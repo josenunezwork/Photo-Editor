@@ -43,7 +43,8 @@ async function fixture(count = 1) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'campaign-core-')); temporary.push(root);
   const catalog = join(root, 'catalog');
   await mkdir(join(catalog, 'evidence', 'photos'), { recursive: true }); await mkdir(join(catalog, 'evidence', 'batch'));
-  const photo = encode(1000, 1000, Buffer.alloc(4_000_000, 255)), font = Buffer.from('verified-font-test-boundary');
+  // Drawing is mocked; only source identity and exact output-channel dimensions belong to this fixture.
+  const photo = encode(16, 16, Buffer.alloc(16 * 16 * 4, 255)), font = Buffer.from('verified-font-test-boundary');
   await writeFile(join(catalog, 'evidence', 'photos', 'SKU.png'), photo); await writeFile(join(catalog, 'evidence', 'batch', 'font.ttf'), font);
   const source: CatalogPlan = { version: 1, engine: 'a'.repeat(64), width: 1, height: 1,
     config: { batch: '/unavailable-originals', photos: '/unavailable-originals', box: { x: 0, y: 0, width: 1, height: 1 }, skuField: 'sku', approvedSrgbWhite: true, allowHeld: true },

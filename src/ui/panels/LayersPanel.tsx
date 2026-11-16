@@ -1,3 +1,6 @@
+import { MaskProperties } from './MaskProperties';
+import { useMaskViewStore } from '@/lib/layer/maskViewStore';
+import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
@@ -765,23 +768,24 @@ function contextMenuItems(
     })),
     { label: '-' },
     {
-      label: 'Add white mask',
+      label: maskCreateOptions[0]!.label,
       action: 'mask-white',
       disabled: maskCreateOptions[0]?.disabled ?? true,
       disabledReason: maskCreateOptions[0]?.disabledReason,
     },
     {
-      label: 'Add black mask',
+      label: maskCreateOptions[1]!.label,
       action: 'mask-black',
       disabled: maskCreateOptions[1]?.disabled ?? true,
       disabledReason: maskCreateOptions[1]?.disabledReason,
     },
     {
-      label: 'Mask from selection',
+      label: maskCreateOptions[2]!.label,
       action: 'mask-selection',
       disabled: maskCreateOptions[2]?.disabled ?? true,
       disabledReason: maskCreateOptions[2]?.disabledReason,
     },
+    { label: maskCreateOptions[3]!.label, action: 'mask-selection-inverted', disabled: maskCreateOptions[3]!.disabled, disabledReason: maskCreateOptions[3]!.disabledReason },
     {
       label: layer.maskEnabled ? 'Disable mask' : 'Enable mask',
       action: 'mask-toggle',
@@ -919,7 +923,7 @@ export function LayersPanel() {
   const setActiveEditTarget = useEditorStore((state) => state.setActiveEditTarget);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
-  const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
+  const duplicateActiveLayer = useCallback(() => requestLayerDuplicate(), []);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
   const moveActiveLayer = useEditorStore((state) => state.moveActiveLayer);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
@@ -1032,8 +1036,10 @@ export function LayersPanel() {
     const measure = () => {
       const row = list.querySelector<HTMLElement>('[data-layer-id]');
       if (!row || viewport.clientHeight === 0) return;
+      // The Pro panel body scrolls on its own, so the panel's bottom padding is part of the tail.
+      const panelStyle = getComputedStyle(panel);
       const tail = viewport.hasAttribute('data-pro-dock-scroll')
-        ? footer.getBoundingClientRect().height + (parseFloat(getComputedStyle(panel).rowGap) || 0)
+        ? footer.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0) + (parseFloat(panelStyle.paddingBottom) || 0)
         : panel.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
       const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop)
         - tail - 2;
@@ -1974,6 +1980,7 @@ export function LayersPanel() {
     if (action === 'mask-white') addLayerMask('white');
     if (action === 'mask-black') addLayerMask('black');
     if (action === 'mask-selection') addLayerMask('selection');
+    if (action === 'mask-selection-inverted') addLayerMask('selection-inverted');
     if (action === 'mask-toggle') toggleLayerMaskEnabled(layer.id);
     if (action === 'mask-apply') requestMaskReview(layer, 'apply');
     if (action === 'mask-delete') requestMaskReview(layer, 'delete');
@@ -1995,7 +2002,8 @@ export function LayersPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
-      <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
+      {/* `shrink-0`: a short panel body scrolls to this strip; the column must not crush it to a rule. */}
+      <div className="shrink-0 overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
         <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 px-2 py-1.5">
           <LayerBlendModeControl document={document} activeLayer={activeLayer}
             selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
@@ -2417,6 +2425,8 @@ export function LayersPanel() {
           ) : null}
         </div>
       </details>
+          {activeLayer?.hasMask && document ? <MaskProperties layer={activeLayer} documentId={document.id}
+            maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} /> : null}
       </div>
 
       <ScrollArea.Root
@@ -2526,12 +2536,19 @@ export function LayersPanel() {
                   activateLayerForAction(layer.id);
                 }}
                 onDragEnd={() => retireLayerDrag()}
-                onDragOver={(event) => overLayerDrag(event, layer)}
+                onDragOver={(event) => {
+                  if (event.dataTransfer.types.includes('application/x-gimpshop-mask')) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; return; }
+                  overLayerDrag(event, layer);
+                }}
                 onDragStart={(event) => {
                   retireLayerRowActionFocus();
                   startLayerDrag(event, layer.id);
                 }}
-                onDrop={(event) => dropLayerDrag(event, layer)}
+                onDrop={(event) => {
+                  const sourceId = event.dataTransfer.getData('application/x-gimpshop-mask');
+                  if (sourceId) { event.preventDefault(); event.stopPropagation(); useEditorStore.getState().copyLayerMask(sourceId, layer.id); return; }
+                  dropLayerDrag(event, layer);
+                }}
                 onKeyDown={(event) => handleLayerKeyDown(layer.id, event)}
                 onRenameCommit={commitRename}
                 onRenameKeyDown={(event) => {
@@ -2553,10 +2570,15 @@ export function LayersPanel() {
                 }}
                 onRenameStart={() => startRename(layer)}
                 onRenameValueChange={setRenameValue}
-                onSelect={(event) => selectLayerFromPointer(layer.id, event)}
-                onSelectPixels={() => activateLayerForAction(layer.id)}
-                onSelectMask={() => {
+                onSelect={(event) => { useMaskViewStore.getState().clear(); selectLayerFromPointer(layer.id, event); }}
+                onSelectPixels={() => { useMaskViewStore.getState().clear(); activateLayerForAction(layer.id); }}
+                onSelectMask={(event) => {
                   activateLayerForAction(layer.id);
+                  if (event.ctrlKey || event.metaKey) {
+                    useEditorStore.getState().selectFromActiveLayerMask(event.shiftKey && event.altKey ? 'intersect' : event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace');
+                    return;
+                  }
+                  if (event.altKey && document) useMaskViewStore.getState().toggle(document.id, layer.id, 'alone');
                   setActiveEditTarget({ kind: 'mask', layerId: layer.id });
                 }}
                 onToggleMaskEnabled={(button) => runLayerRowAction(button, layer.id, 'mask-toggle', () => toggleLayerMaskEnabled(layer.id))}
@@ -2868,7 +2890,7 @@ interface LayerRowProps {
   onRenameValueChange: (value: string) => void;
   onSelect: (event: MouseEvent<HTMLElement>) => void;
   onSelectPixels: () => void;
-  onSelectMask: () => void;
+  onSelectMask: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onToggleMaskEnabled: (button: HTMLButtonElement) => void;
   onToggleCollapse: () => void;
   onToggleVisibility: (solo: boolean, button: HTMLButtonElement) => void;
@@ -3201,23 +3223,32 @@ function LayerRow({
                 <button
                   aria-label={maskMeta.ariaLabel}
                   className={clsx(
-                    'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard',
+                    'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard',
                     maskActive && 'border-accent shadow-[0_0_0_1px_var(--accent)]',
                     !maskActive && layer.maskEnabled && 'border-border',
                     !layer.maskEnabled && 'border-danger opacity-55',
                   )}
+                  aria-pressed={maskActive}
+                  draggable
+                  onDragStart={event => {
+                    event.stopPropagation();
+                    if (!event.altKey) { event.preventDefault(); return; }
+                    event.dataTransfer.effectAllowed = 'copy';
+                    event.dataTransfer.setData('application/x-gimpshop-mask', layer.id);
+                  }}
                   onClick={(event) => {
                     event.stopPropagation();
-                    if (event.shiftKey) {
+                    if (event.shiftKey && !event.ctrlKey && !event.metaKey) {
                       onToggleMaskEnabled(event.currentTarget);
                       return;
                     }
 
-                    onSelectMask();
+                    onSelectMask(event);
                   }}
                   tabIndex={focusable ? 0 : -1}
                   type="button"
                 >
+                  {!layer.maskEnabled ? <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full text-danger" viewBox="0 0 32 32"><path d="M2 2L30 30M30 2L2 30" stroke="currentColor" strokeWidth="3" /></svg> : null}
                   {thumbnail?.mask ? <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail.mask} /> : <SquareDashed aria-hidden="true" className="h-4 w-4 text-secondary" />}
                 </button>
               </Tooltip>

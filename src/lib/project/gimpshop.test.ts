@@ -2017,3 +2017,22 @@ describe('opaque embedded sources', () => {
     for (const mutation of mutations) await expect(parseGimpshopProject(projectFile(rewriteProjectArchive(source, mutation)))).rejects.toThrow(/embedded[- ]source/i);
   });
 });
+
+
+it('round-trips live mask properties and independent mask placement without changing the archive version', async () => {
+  const archive = await simpleProjectArchive();
+  const rewritten = rewriteProjectArchive(archive, manifest => {
+    manifest.layers[0]!.maskProperties = { inverted: true, density: 0.35, feather: 14, offset: { x: -4, y: 8 } };
+    manifest.layers[0]!.maskLinked = false;
+  });
+  const project = await parseGimpshopProject(projectFile(rewritten));
+  expect(project.document.layers[0]!.maskProperties).toEqual({ inverted: true, density: 0.35, feather: 14, offset: { x: -4, y: 8 } });
+  expect(project.document.layers[0]!.maskLinked).toBe(false);
+});
+
+
+it('loads a mask with only inversion saved and defaults the other live properties', async () => {
+  const archive = rewriteProjectArchive(await simpleProjectArchive(), manifest => { manifest.layers[0]!.maskProperties = { inverted: true }; });
+  const project = await parseGimpshopProject(projectFile(archive));
+  expect(project.document.layers[0]!.maskProperties).toEqual({ inverted: true, density: 1, feather: 0 });
+});

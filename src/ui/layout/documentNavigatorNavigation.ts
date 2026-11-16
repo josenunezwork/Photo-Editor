@@ -1,3 +1,4 @@
+import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 
 export interface DocumentNavigatorResult {
@@ -7,7 +8,7 @@ export interface DocumentNavigatorResult {
 
 export function documentNavigatorResults(tabs: readonly DocumentTabSummary[], query: string, unsavedOnly: boolean): DocumentNavigatorResult[] {
   const needle = query.trim().toLocaleLowerCase();
-  return tabs.map((tab, index) => ({ tab, ordinal: index + 1 }))
+  return labeledDocumentTabs(tabs).map((tab, index) => ({ tab, ordinal: index + 1 }))
     .filter(({ tab }) => tab.kind === 'document' && (!unsavedOnly || tab.dirty) && tab.title.toLocaleLowerCase().includes(needle));
 }
 

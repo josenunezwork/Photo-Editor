@@ -1,3 +1,4 @@
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { EXPORT_COMPLETION_COPY } from '@/ui/dialogs/exportCompletionCopy';
 import {
   PNG_SIGNATURE,
@@ -210,7 +211,7 @@ test('a warped styled layer keeps history, and Reset clears the perspective', as
     await positionSection.click();
 
   const list = page.getByRole('treegrid', { name: 'Layers' });
-  const perspectiveRow = page.getByText('Perspective active — drag the corners on canvas to adjust');
+  const perspectiveRow = page.getByText(transformGeometryCopy.perspectiveActive);
 
   // "Hero glass card" is a 640x360 layer at (170,150) carrying a drop shadow
   // and stroke, so this proves that the layer-style path follows the quad.
@@ -237,12 +238,14 @@ test('a warped styled layer keeps history, and Reset clears the perspective', as
       && from.y <= workspaceBox.y + workspaceBox.height,
     name + ' transform handle must be pointable inside the workspace',
   ).toBeTruthy();
+  await page.keyboard.down('ControlOrMeta');
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   // This topology case asserts the committed warp; the corner/edge case above
   // retains interpolated gestures. One captured move avoids unused preview renders.
   await page.mouse.move(to.x, to.y);
   await page.mouse.up();
+  await page.keyboard.up('ControlOrMeta');
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
   await page.mouse.move(2, 2);
   await settleRender(page);

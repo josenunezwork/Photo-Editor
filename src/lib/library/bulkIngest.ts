@@ -33,7 +33,7 @@
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import type { PixelBuffer } from '@/lib/export/encode';
-import { parsePhotoshopBuffer } from '@/lib/project/photoshop';
+import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 
@@ -314,6 +314,7 @@ async function readHandleMeta(file: File, kind: IngestKind): Promise<HandleMeta>
       };
     }
     case 'photoshop': {
+      const { parsePhotoshopBuffer } = await loadPhotoshop();
       const parsed = parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
       const composite = parsed.compositeAsset;
       return {
@@ -391,6 +392,7 @@ async function readRasterSnapshot(file: File, title: string): Promise<SnapshotDe
 }
 
 async function readPhotoshopSnapshot(file: File, title: string): Promise<SnapshotDecode> {
+  const { parsePhotoshopBuffer } = await loadPhotoshop();
   const parsed = parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
   const composite = parsed.compositeAsset
     ? { width: parsed.compositeAsset.width, height: parsed.compositeAsset.height, data: parsed.compositeAsset.data }

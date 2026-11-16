@@ -86,8 +86,350 @@ export interface TileDocumentSnapshot {
   resources: Map<string, { manifest: LayerTileCheckpoint; tiles: RasterTile[] }>;
 }
 
+type StoredTileEncoding = 'solid-rgba8' | 'mask8' | 'mask8-rle' | 'rgba8-rle';
+
 interface StoredTile extends RasterTile {
+  encoding?: StoredTileEncoding;
   fingerprint: string;
+}
+
+const MIN_ENCODED_TILE_RAW_BYTES = 64;
+
+function isStoredTileEncoding(value: unknown): value is StoredTileEncoding {
+  return value === 'solid-rgba8'
+    || value === 'mask8'
+    || value === 'mask8-rle'
+    || value === 'rgba8-rle';
+}
+
+function encodePackBits(source: Uint8Array, maxBytes: number): Uint8Array | null {
+  const out = new Uint8Array(maxBytes);
+  let write = 0;
+  let read = 0;
+  const length = source.byteLength;
+
+  while (read < length) {
+    const first = source[read]!;
+    let run = 1;
+    while (read + run < length && run < 128 && source[read + run] === first) {
+      run += 1;
+    }
+
+    if (run >= 3) {
+      if (write + 2 > maxBytes) return null;
+      out[write] = 257 - run;
+      out[write + 1] = first;
+      write += 2;
+      read += run;
+      continue;
+    }
+
+    const literalStart = read;
+    let literalCount = 0;
+    while (read < length && literalCount < 128) {
+      const b = source[read]!;
+      if (
+        read + 2 < length
+        && source[read + 1] === b
+        && source[read + 2] === b
+      ) {
+        break;
+      }
+      read += 1;
+      literalCount += 1;
+    }
+
+    if (write + 1 + literalCount > maxBytes) return null;
+    out[write] = literalCount - 1;
+    out.set(source.subarray(literalStart, literalStart + literalCount), write + 1);
+    write += 1 + literalCount;
+  }
+
+  return out.slice(0, write);
+}
+
+function decodePackBits(encoded: Uint8Array, expectedLength: number): Uint8Array | null {
+  const out = new Uint8Array(expectedLength);
+  let read = 0;
+  let write = 0;
+
+  while (read < encoded.byteLength) {
+    const header = encoded[read]!;
+    read += 1;
+    if (header < 128) {
+      const count = header + 1;
+      if (read + count > encoded.byteLength || write + count > expectedLength) return null;
+      out.set(encoded.subarray(read, read + count), write);
+      read += count;
+      write += count;
+    } else if (header > 128) {
+      const count = 257 - header;
+      if (read >= encoded.byteLength || write + count > expectedLength) return null;
+      out.fill(encoded[read]!, write, write + count);
+      read += 1;
+      write += count;
+    } else {
+      return null;
+    }
+  }
+
+  return write === expectedLength ? out : null;
+}
+
+function encodeRgbaPackBits(raw: Uint8Array, pixelCount: number, maxBytes: number): Uint8Array | null {
+  const out = new Uint8Array(maxBytes);
+  let write = 0;
+  let pixel = 0;
+
+  const samePixel = (a: number, b: number): boolean => {
+    const oa = a * 4;
+    const ob = b * 4;
+    return raw[oa] === raw[ob]
+      && raw[oa + 1] === raw[ob + 1]
+      && raw[oa + 2] === raw[ob + 2]
+      && raw[oa + 3] === raw[ob + 3];
+  };
+
+  while (pixel < pixelCount) {
+    let run = 1;
+    while (pixel + run < pixelCount && run < 128 && samePixel(pixel, pixel + run)) {
+      run += 1;
+    }
+
+    if (run >= 2) {
+      if (write + 5 > maxBytes) return null;
+      out[write] = 257 - run;
+      const offset = pixel * 4;
+      out[write + 1] = raw[offset]!;
+      out[write + 2] = raw[offset + 1]!;
+      out[write + 3] = raw[offset + 2]!;
+      out[write + 4] = raw[offset + 3]!;
+      write += 5;
+      pixel += run;
+      continue;
+    }
+
+    const literalStart = pixel;
+    let literalCount = 0;
+    while (pixel < pixelCount && literalCount < 128) {
+      if (pixel + 1 < pixelCount && samePixel(pixel, pixel + 1)) {
+        break;
+      }
+      pixel += 1;
+      literalCount += 1;
+    }
+
+    const literalBytes = literalCount * 4;
+    if (write + 1 + literalBytes > maxBytes) return null;
+    out[write] = literalCount - 1;
+    out.set(raw.subarray(literalStart * 4, (literalStart + literalCount) * 4), write + 1);
+    write += 1 + literalBytes;
+  }
+
+  return out.slice(0, write);
+}
+
+function decodeRgbaPackBits(encoded: Uint8Array, pixelCount: number): Uint8Array | null {
+  const expectedBytes = pixelCount * 4;
+  const out = new Uint8Array(expectedBytes);
+  let read = 0;
+  let write = 0;
+
+  while (read < encoded.byteLength) {
+    const header = encoded[read]!;
+    read += 1;
+    if (header < 128) {
+      const byteCount = (header + 1) * 4;
+      if (read + byteCount > encoded.byteLength || write + byteCount > expectedBytes) return null;
+      out.set(encoded.subarray(read, read + byteCount), write);
+      read += byteCount;
+      write += byteCount;
+    } else if (header > 128) {
+      const count = 257 - header;
+      const byteCount = count * 4;
+      if (read + 4 > encoded.byteLength || write + byteCount > expectedBytes) return null;
+      const r = encoded[read]!;
+      const g = encoded[read + 1]!;
+      const b = encoded[read + 2]!;
+      const a = encoded[read + 3]!;
+      read += 4;
+      if (r === g && g === b && b === a) {
+        out.fill(r, write, write + byteCount);
+        write += byteCount;
+      } else {
+        for (let i = 0; i < count; i += 1) {
+          out[write] = r;
+          out[write + 1] = g;
+          out[write + 2] = b;
+          out[write + 3] = a;
+          write += 4;
+        }
+      }
+    } else {
+      return null;
+    }
+  }
+
+  return write === expectedBytes ? out : null;
+}
+
+function expandMaskChannelToRgba8(channel: Uint8Array): Uint8Array {
+  const rgba = new Uint8Array(channel.byteLength * 4);
+  for (let index = 0; index < channel.byteLength; index += 1) {
+    const value = channel[index]!;
+    const offset = index * 4;
+    rgba[offset] = value;
+    rgba[offset + 1] = value;
+    rgba[offset + 2] = value;
+    rgba[offset + 3] = 255;
+  }
+  return rgba;
+}
+
+function encodeStoredTile(tile: RasterTile, fingerprint: string): StoredTile {
+  const raw = tile.data;
+  const pixelCount = tile.width * tile.height;
+  if (raw.byteLength < MIN_ENCODED_TILE_RAW_BYTES || raw.byteLength !== pixelCount * 4) {
+    return { ...tile, data: raw.slice(), fingerprint };
+  }
+
+  const r0 = raw[0]!;
+  const g0 = raw[1]!;
+  const b0 = raw[2]!;
+  const a0 = raw[3]!;
+  let uniform = true;
+  let greyscaleOpaque = r0 === g0 && r0 === b0 && a0 === 255;
+
+  for (let offset = 4; offset < raw.byteLength; offset += 4) {
+    const r = raw[offset]!;
+    const g = raw[offset + 1]!;
+    const b = raw[offset + 2]!;
+    const a = raw[offset + 3]!;
+    if (uniform && (r !== r0 || g !== g0 || b !== b0 || a !== a0)) {
+      uniform = false;
+    }
+    if (greyscaleOpaque && (r !== g || r !== b || a !== 255)) {
+      greyscaleOpaque = false;
+    }
+    if (!uniform && !greyscaleOpaque) {
+      break;
+    }
+  }
+
+  if (uniform) {
+    return {
+      ...tile,
+      data: Uint8Array.of(r0, g0, b0, a0),
+      encoding: 'solid-rgba8',
+      fingerprint,
+    };
+  }
+
+  if (greyscaleOpaque) {
+    const channel = new Uint8Array(pixelCount);
+    for (let index = 0; index < pixelCount; index += 1) {
+      channel[index] = raw[index * 4]!;
+    }
+    const rle = encodePackBits(channel, pixelCount - 1);
+    if (rle) {
+      return { ...tile, data: rle, encoding: 'mask8-rle', fingerprint };
+    }
+    return { ...tile, data: channel, encoding: 'mask8', fingerprint };
+  }
+
+  // Sample 32 strided pixel pairs so noisy camera tiles skip RLE immediately while
+  // sparse text, vector, and graphic tiles compress their transparent/flat runs.
+  const stride = Math.max(1, Math.floor((pixelCount - 1) / 32));
+  let repeatedPairs = 0;
+  let samples = 0;
+  for (let index = 1; index < pixelCount && samples < 32; index += stride) {
+    const offset = index * 4;
+    if (
+      raw[offset] === raw[offset - 4]
+      && raw[offset + 1] === raw[offset - 3]
+      && raw[offset + 2] === raw[offset - 2]
+      && raw[offset + 3] === raw[offset - 1]
+    ) {
+      repeatedPairs += 1;
+    }
+    samples += 1;
+  }
+
+  if (samples > 0 && repeatedPairs * 4 >= samples) {
+    const rle = encodeRgbaPackBits(raw, pixelCount, raw.byteLength - 1);
+    if (rle) {
+      return { ...tile, data: rle, encoding: 'rgba8-rle', fingerprint };
+    }
+  }
+
+  return { ...tile, data: raw.slice(), fingerprint };
+}
+
+function isAdmissibleStoredTileData(tile: StoredTile): boolean {
+  const expectedByteLength = tile.width * tile.height * 4;
+  if (tile.encoding === undefined) {
+    return tile.data.byteLength === expectedByteLength;
+  }
+  if (!isStoredTileEncoding(tile.encoding)) {
+    return false;
+  }
+  if (tile.encoding === 'solid-rgba8') {
+    return tile.data.byteLength === 4;
+  }
+  if (tile.encoding === 'mask8') {
+    return tile.data.byteLength === tile.width * tile.height;
+  }
+  return tile.data.byteLength > 0 && tile.data.byteLength < expectedByteLength;
+}
+
+function decodeStoredTileData(tile: StoredTile): Uint8Array | null {
+  const rawData = tile.data instanceof Uint8Array ? tile.data : new Uint8Array(tile.data);
+  const pixelCount = tile.width * tile.height;
+  const expectedByteLength = pixelCount * 4;
+
+  // Older checkpoints stored uncompressed RGBA8 tiles without an `encoding` field.
+  if (tile.encoding === undefined) {
+    return rawData.byteLength === expectedByteLength ? rawData : null;
+  }
+
+  switch (tile.encoding) {
+    case 'solid-rgba8': {
+      if (rawData.byteLength !== 4) return null;
+      const r = rawData[0]!;
+      const g = rawData[1]!;
+      const b = rawData[2]!;
+      const a = rawData[3]!;
+      const out = new Uint8Array(expectedByteLength);
+      if (r === g && g === b && b === a) {
+        out.fill(r);
+        return out;
+      }
+      out[0] = r;
+      out[1] = g;
+      out[2] = b;
+      out[3] = a;
+      let filled = 4;
+      while (filled < expectedByteLength) {
+        const chunk = Math.min(filled, expectedByteLength - filled);
+        out.set(out.subarray(0, chunk), filled);
+        filled += chunk;
+      }
+      return out;
+    }
+    case 'mask8': {
+      if (rawData.byteLength !== pixelCount) return null;
+      return expandMaskChannelToRgba8(rawData);
+    }
+    case 'mask8-rle': {
+      const channel = decodePackBits(rawData, pixelCount);
+      return channel ? expandMaskChannelToRgba8(channel) : null;
+    }
+    case 'rgba8-rle': {
+      return decodeRgbaPackBits(rawData, pixelCount);
+    }
+    default:
+      return null;
+  }
 }
 
 const DATABASE_NAME = 'gimpshop-tile-checkpoints';
@@ -333,7 +675,7 @@ export class IndexedDbTileStore {
         } else {
           tileWrites.push({
             key: tileStorageKey(record.documentId, checkpoint.layerId, tile),
-            value: { ...tile, data: tile.data.slice(), fingerprint },
+            value: encodeStoredTile(tile, fingerprint),
           });
         }
       }
@@ -538,7 +880,7 @@ export class IndexedDbTileStore {
                         || tile.column !== column || tile.row !== row
                         || tile.width !== Math.min(spec.tileSize, spec.width - column! * spec.tileSize)
                         || tile.height !== Math.min(spec.tileSize, spec.height - row! * spec.tileSize)
-                        || tile.data.byteLength !== tile.width * tile.height * 4
+                        || !isAdmissibleStoredTileData(tile)
                         || tile.fingerprint !== manifest.fingerprints[address]) {
                         refuse();
                         return;
@@ -558,12 +900,20 @@ export class IndexedDbTileStore {
           if (snapshot) {
             for (const { manifest, tiles: captured } of snapshot.resources.values()) {
               for (let index = 0; index < captured.length; index += 1) {
-                const tile = captured[index];
-                if (!tile || tileFingerprint(tile.data) !== manifest.fingerprints[tileAddressKey(tile)]) {
+                const tile = captured[index] as StoredTile | undefined;
+                const decoded = tile ? decodeStoredTileData(tile) : null;
+                if (!tile || !decoded || tileFingerprint(decoded) !== manifest.fingerprints[tileAddressKey(tile)]) {
                   release();
                   resolve(null);
                   return;
                 }
+                captured[index] = {
+                  column: tile.column,
+                  data: decoded,
+                  height: tile.height,
+                  row: tile.row,
+                  width: tile.width,
+                };
               }
             }
           }
@@ -614,14 +964,16 @@ export class IndexedDbTileStore {
     }));
     db.close();
 
-    if (tiles.some((tile, index) => {
-      if (!tile) return true;
+    const decodedTiles: RasterTile[] = [];
+    for (let index = 0; index < tiles.length; index += 1) {
+      const tile = tiles[index];
+      if (!tile) return null;
       const address = addresses[index] ?? '';
       const [column, row] = address.split(':').map(Number);
-      const data = tile.data instanceof Uint8Array ? tile.data : new Uint8Array(tile.data);
       const expectedWidth = Math.min(manifest.tileSize, manifest.width - (column ?? 0) * manifest.tileSize);
       const expectedHeight = Math.min(manifest.tileSize, manifest.height - (row ?? 0) * manifest.tileSize);
-      return !Number.isInteger(column)
+      if (
+        !Number.isInteger(column)
         || !Number.isInteger(row)
         || column! < 0
         || row! < 0
@@ -629,22 +981,26 @@ export class IndexedDbTileStore {
         || tile.row !== row
         || tile.width !== expectedWidth
         || tile.height !== expectedHeight
-        || data.byteLength !== tile.width * tile.height * 4
         || tile.fingerprint !== manifest.fingerprints[address]
-        || tileFingerprint(data) !== manifest.fingerprints[address];
-    })) {
-      return null;
+      ) {
+        return null;
+      }
+      const data = decodeStoredTileData(tile);
+      if (!data || data.byteLength !== tile.width * tile.height * 4 || tileFingerprint(data) !== manifest.fingerprints[address]) {
+        return null;
+      }
+      decodedTiles.push({
+        column: tile.column,
+        data,
+        height: tile.height,
+        row: tile.row,
+        width: tile.width,
+      });
     }
 
     return {
       manifest,
-      tiles: tiles.map((tile) => ({
-        column: tile!.column,
-        data: tile!.data instanceof Uint8Array ? tile!.data : new Uint8Array(tile!.data),
-        height: tile!.height,
-        row: tile!.row,
-        width: tile!.width,
-      })),
+      tiles: decodedTiles,
     };
   }
 

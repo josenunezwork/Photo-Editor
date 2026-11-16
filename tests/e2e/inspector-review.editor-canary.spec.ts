@@ -17,7 +17,7 @@ async function blur(page: Page) {
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Blur', exact: true }).hover();
   await page.getByRole('menuitem', { name: 'Gaussian Blur', exact: true }).click();
-  await page.getByRole('button', { name: 'Open Gaussian Blur in Inspector, 100%', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Gaussian Blur in Inspector, Radius 1.5 px', exact: true }).click();
 }
 
 for (const [width, height] of [[1440, 900], [1280, 720]] as const) {

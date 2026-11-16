@@ -70,30 +70,32 @@ describe('guide announcement channel', () => {
 });
 
 describe('lost crash protection reaches the user', () => {
-  it('raises one non-dismissing notification per transition and none when protection returns', () => {
+  it('raises a condition notification per tab transition and withdraws it when protection returns', () => {
     const effect = sourceSlice(
       CANVAS_VIEW,
       'autosave protection toast effect',
-      'const autosaveProtectionToastedRef = useRef<string | null>(null);',
-      '}, [autosaveProtection, showToast]);',
+      'const autosaveProtectionToastedRef = useRef(new Map<string, string>());',
+      '}, [activeDocumentTabId, autosaveProtection, document?.id, showToast]);',
     );
 
     expect(effect).toContain('autosaveProtectionToastedRef.current');
-    // `'error'` is load-bearing: an error toast does not auto-dismiss and it
-    // stays in Recent notifications, so the condition can be reviewed later.
-    expect(effect).toContain("'error'");
-    expect(effect).toContain("showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? '', 'error');");
+    // The explicit ending keeps the warning until its own tab is protected.
+    expect(effect).toContain("conditionNotificationPolicy(documentId, 'autosave-protection')");
+    expect(effect).toContain('showToast(autosaveProtectionMeta(protection)?.tooltip ?? \'\', \'error\', {');
+    expect(effect).toContain('label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL');
+    expect(effect).toContain('autosaveSaveProjectActionRef.current()');
 
     // The 'protected' branch clears the ref and returns before any toast: the
     // chip disappearing is the signal, and the store records the diagnostic.
     const protectedBranch = sourceSlice(
       effect,
       "autosave protection 'protected' branch",
-      "if (autosaveProtection.code === 'protected') {",
-      '}',
+      "if (documentId === null || protection.code === 'protected') {",
+      '      return;',
     );
-    expect(protectedBranch).toContain('autosaveProtectionToastedRef.current = null;');
+    expect(protectedBranch).toContain('autosaveProtectionToastedRef.current.delete(documentId);');
     expect(protectedBranch).not.toContain('showToast');
+    expect(protectedBranch).toContain("retireNotificationCondition(current, 'autosave-protection'");
   });
 });
 
@@ -115,4 +117,10 @@ describe('retained pixel-buffer accounting', () => {
       expect(body, startAnchor).not.toMatch(/\.invalidate\(\),\s*\n\s*\);/u);
     }
   });
+});
+
+it('clears the live queue with notification history so hidden cards cannot resurface', () => {
+  const clear = sourceSlice(CANVAS_VIEW, 'notification history clearing', 'const clearNotificationHistory = useCallback', 'const openNewDocumentSetup');
+  expect(clear).toContain('setNotificationHistory([])');
+  expect(clear).toContain('setToasts([])');
 });

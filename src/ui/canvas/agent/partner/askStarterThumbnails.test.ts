@@ -529,6 +529,7 @@ describe('photo-specific starter ranking', () => {
       releaseCutout = resolve;
     }));
     const rankedCalls: (readonly string[])[] = [];
+    const subjectStatuses: string[] = [];
     const lookMap = new Map<string, string | null>();
 
     const batchPromise = renderAskStarterThumbnailsBatchV1({
@@ -539,6 +540,7 @@ describe('photo-specific starter ranking', () => {
       signal: new AbortController().signal,
       encodePixels: p => `data:image/test;first=${p.data[0]};last=${p.data[p.data.length - 4]}`,
       onRanked: texts => rankedCalls.push(texts),
+      onSubjectStatus: status => subjectStatuses.push(status),
       onLook: (text, url) => { lookMap.set(text, url); },
     });
 
@@ -550,15 +552,16 @@ describe('photo-specific starter ranking', () => {
     releaseCutout({ width: 60, height: 40, alpha: srcAlpha, backgroundFeatureless: true });
     await batchPromise;
 
-    expect(rankedCalls).toHaveLength(2);
-    // Featureless background skips Blur the background while ranking Darken the background.
-    expect(rankedCalls[1]).not.toContain('Blur the background');
+    // Whole-photo ranking is not re-emitted when the cutout lands, so recommended tiles never reorder.
+    expect(rankedCalls).toHaveLength(1);
+    expect(subjectStatuses).toEqual(['ready']);
+    // Featureless background skips Blur the background while filling in Darken the background.
     expect(lookMap.get('Blur the background')).toBeNull();
-    expect(rankedCalls[1]).toContain('Darken the background');
     expect(lookMap.get('Darken the background')).toContain('data:image/test;');
 
-    // No-subject photo emits no background tile and no error.
+    // No-subject photo reports no-subject and emits null thumbnails without error.
     const noSubjectRanked: (readonly string[])[] = [];
+    const noSubjectStatuses: string[] = [];
     const noSubjectLooks = new Map<string, string | null>();
     await renderAskStarterThumbnailsBatchV1({
       source: { document: doc24Mp, renderer, contentKey: '24mp-empty' },
@@ -568,9 +571,11 @@ describe('photo-specific starter ranking', () => {
       signal: new AbortController().signal,
       encodePixels: p => `data:image/test;v=${p.data[0]}`,
       onRanked: texts => noSubjectRanked.push(texts),
+      onSubjectStatus: status => noSubjectStatuses.push(status),
       onLook: (text, url) => { noSubjectLooks.set(text, url); },
     });
     expect(noSubjectRanked).toEqual([[ASK_STARTERS[2]!.text]]);
+    expect(noSubjectStatuses).toEqual(['no-subject']);
     for (const starter of ASK_SUBJECT_STARTERS) {
       expect(noSubjectLooks.get(starter.text)).toBeNull();
     }
@@ -651,4 +656,42 @@ describe('photo-specific starter ranking', () => {
       'Darken the background',
     ]);
   });
+});
+
+it('compiles every local look as one masked native stack with identical operation values', async () => {
+  const { compileAskLightBackgroundGraphDocumentV1 } = await import('./askStarterThumbnails');
+  const { askOnDeviceGraphV1 } = await import('@/ui/automation/agentRun/creative/partner/askOnDevice');
+  const document = createBlankDocument(4000, 3000);
+  for (const starter of [...ASK_STARTERS, ...ASK_MORE_MOODS]) {
+    const graph = askOnDeviceGraphV1(starter.text, { documentId: document.id, width: 4000, height: 3000 }, unbalancedPhotoStats());
+    if (!graph) continue;
+    const global = compileAskStarterDocumentV1(document, starter.text, unbalancedPhotoStats())!;
+    const masked = compileAskLightBackgroundGraphDocumentV1(document, graph);
+    expect(masked, starter.text).not.toBeNull();
+    const effects = masked!.document.layers.find(layer => layer.id === masked!.maskLayerId)!.effects;
+    expect(effects.map(({ id: _id, ...effect }) => effect), starter.text)
+      .toEqual(global.layers.flatMap(layer => layer.effects).map(({ id: _id, ...effect }) => effect));
+    expect(masked!.document.layers[0]!.effects).toEqual(document.layers[0]!.effects);
+  }
+});
+
+it('passes byte-identical native documents to the sampler for ordinary photos across every local look', async () => {
+  const document = createBlankDocument(800, 600);
+  const pixels = { width: 32, height: 24, data: new Uint8Array(32 * 24 * 4) };
+  for (let i = 0; i < pixels.data.length; i += 4) pixels.data.set([40 + i % 130, 70 + i % 110, 85 + i % 90, 255], i);
+  const stats = analysePhotoStatistics(pixels.data, undefined, pixels)!;
+  const starters = [...ASK_STARTERS, ...ASK_MORE_MOODS];
+  const expected = starters.map(starter => compileAskStarterDocumentV1(document, starter.text, stats)).filter(value => value !== null && value !== document);
+  const samples: string[] = [];
+  const setMask = vi.fn();
+  const renderer: CreativePartnerStarterThumbnailRenderer = {
+    getSourceRevision: () => 1, resources: { getTexture: () => ({}), getMaskGeneration: () => 0 },
+    createDraftThumbnailSampler: () => ({ width: 32, height: 24, scale: 0.04, setMask,
+      sample: value => { if (value !== document) samples.push(JSON.stringify(value)); return pixels; }, dispose: () => undefined }),
+  };
+  await renderAskStarterThumbnailsBatchV1({ source: { document, renderer, contentKey: askStarterPhotoContentKey(document, renderer) },
+    starters, peekPhotoStatistics: () => stats, signal: new AbortController().signal, sliceSize: 100,
+    encodePixels: () => 'data:image/test;', onLook: () => undefined, onRanked: () => undefined });
+  expect(samples).toEqual(expected.map(value => JSON.stringify(value)));
+  expect(setMask).not.toHaveBeenCalled();
 });

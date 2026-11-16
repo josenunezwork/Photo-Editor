@@ -1386,7 +1386,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const trigger = screen.getByRole('button', { name: 'Add layer mask to Background Plate' });
     expect(trigger.getAttribute('aria-disabled')).toBeNull();
     await user.click(trigger);
-    await user.click(await screen.findByRole('menuitem', { name: 'Add white mask' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reveal All' }));
 
     expect(createMask).toHaveBeenCalledWith(expect.objectContaining({ id: base.id }), 1);
     expect(layerById(base.id).hasMask).toBe(true);
@@ -1514,7 +1514,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     await openContextMenu('Background Plate');
     await openContextSubmenu('Masks');
-    await user.click(screen.getByRole('menuitem', { name: 'Add white mask' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Reveal All' }));
 
     expect(createMask).toHaveBeenCalledWith(expect.objectContaining({ id: base.id }), 1);
     expect(layerById(base.id).hasMask).toBe(true);
@@ -1555,11 +1555,11 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(screen.queryByRole('menuitem', { name: 'Vector' })).toBeNull();
     await openContextSubmenu('Masks');
 
-    expect(screen.getByRole('menuitem', { name: 'Mask from selection, unavailable: Make a selection first' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Reveal Selection, unavailable: Make a selection first' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('menuitem', { name: 'Disable mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('menuitem', { name: 'Apply mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('menuitem', { name: 'Delete mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByText('Make a selection first')).toBeTruthy();
+    expect(screen.getAllByText('Make a selection first')).toHaveLength(2);
     expect(screen.getAllByText('Add a layer mask first')).toHaveLength(3);
   });
 

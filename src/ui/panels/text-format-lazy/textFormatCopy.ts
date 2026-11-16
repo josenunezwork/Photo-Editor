@@ -4,6 +4,8 @@ export const TEXT_FORMAT_COPY = {
   mixed: 'Mixed',
   current: (value: string) => `Current: ${value}`,
   font: 'Font family',
+  color: 'Color',
+  colorHelp: 'Enter a six-digit hex color, such as #ff304f.',
   size: 'Size (px)',
   weight: 'Weight',
   italic: 'Italic',

@@ -1,3 +1,5 @@
+import { useMaskViewStore } from '@/lib/layer/maskViewStore';
+import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { useEffect } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
@@ -298,6 +300,10 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Deselect', shortcut: SHORTCUTS.selectNone },
       { action: 'Invert selection', shortcut: SHORTCUTS.selectInvert },
       { action: 'Toggle quick mask', shortcut: SHORTCUTS.quickMask },
+      { action: 'View layer mask alone', shortcut: 'Alt+click mask' },
+      { action: 'Enable or disable layer mask', shortcut: 'Shift+click mask' },
+      { action: 'Mask to selection (replace / add / subtract / intersect)', shortcut: displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click mask') },
+      { action: 'Copy mask to another layer', shortcut: 'Alt+drag mask' },
     ],
   },
   {
@@ -321,7 +327,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Show or hide guides', shortcut: SHORTCUTS.showGuides },
       { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
       { action: 'Compare effects before and after', shortcut: SHORTCUTS.compareEffects },
-      { action: 'Hold to peek before effects', shortcut: SHORTCUTS.peekBeforeEffects },
+      { action: 'Mask overlay when targeting a mask; hold to peek before effects on pixels', shortcut: SHORTCUTS.peekBeforeEffects },
       { action: 'Hold to peek without the selected adjustment', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
       { action: 'Zen mode (distraction-free)', shortcut: SHORTCUTS.zenMode },
     ],
@@ -692,7 +698,9 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       }
 
       if (
-        (isEditableTarget(event.target) && !commandChordSurvivesBoundary(event))
+        (isEditableTarget(event.target) && !commandChordSurvivesBoundary(event)
+          && !(event.code === 'Backslash' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
+            && store.activeEditTarget?.kind === 'mask' && isGridNavigationBoundary(event.target)))
         || event.repeat && event.code === 'Space'
       ) {
         return;
@@ -841,7 +849,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'j') {
-          store.duplicateActiveLayer();
+          requestLayerDuplicate();
           event.preventDefault();
           return;
         }
@@ -927,6 +935,12 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           return;
         }
 
+        const layer = activeLayerOf(store.document);
+        if (store.document && layer?.hasMask && store.activeEditTarget?.kind === 'mask' && store.activeEditTarget.layerId === layer.id) {
+          useMaskViewStore.getState().toggle(store.document.id, layer.id, 'overlay');
+          event.preventDefault();
+          return;
+        }
         store.setCompareEffectsPeek(true);
 
         if (useEditorStore.getState().compareEffectsPeek) {

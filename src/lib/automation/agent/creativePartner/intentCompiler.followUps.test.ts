@@ -1,0 +1,335 @@
+import { describe, expect, it } from 'vitest';
+import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
+import { createCreativeAssignmentDraftV1 } from './assignmentCanonical';
+import {
+  creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentSourceFixtureV1,
+} from './assignmentFixtures';
+import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
+import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
+import {
+  chooseCreativeAssignmentExplorationDirectionV1, interpretCreativeAssignmentLocallyV1,
+  isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1,
+  type CreativeAssignmentConversationV1,
+} from './intentCompiler';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentHintV1, describeCreativeAssignmentInspectionV1 } from './replyLine';
+
+const EMPTY: CreativeAssignmentGraphV1 = {
+  version: 'creative-assignment-graph-v1',
+  sourceDigest: 'a'.repeat(64),
+  operations: [],
+  regions: [],
+  protection: null,
+};
+
+type Input = CreativeAssignmentStageRequestV1 & { text: string; conversation?: CreativeAssignmentConversationV1 | null };
+
+function request(
+  text: string,
+  graph: CreativeAssignmentGraphV1 = EMPTY,
+  brief?: CreativeAssignmentBriefV1,
+  revision = 1,
+  conversation?: CreativeAssignmentConversationV1 | null,
+): Input {
+  return {
+    attempt: { ...creativeAssignmentAttemptFixtureV1(), intentRevision: revision },
+    brief: brief ? { ...brief, intentRevision: revision } : { ...creativeAssignmentBriefFixtureV1(), originalText: text, clauses: [], intentRevision: revision },
+    graph,
+    currentDraft: null,
+    scope: { kind: 'whole-photo' },
+    text,
+    ...(conversation === undefined ? {} : { conversation }),
+  };
+}
+
+function interpret(input: Input) {
+  const result = interpretCreativeAssignmentLocallyV1(input);
+  if (result.code !== 'interpreted') throw new Error(`${input.text}: ${result.reason}`);
+  return result;
+}
+
+function after(text: string, base: CreativeAssignmentGraphV1 = EMPTY) {
+  const result = interpret(request(text, base));
+  const change = { before: base, after: result.graph };
+  const conversation: CreativeAssignmentConversationV1 = {
+    lastChange: { ...change, wordings: [...new Set(result.brief.clauses.map(clause => clause.wording))] },
+    lastStep: change,
+    firstStep: change,
+    baselineGraph: base,
+  };
+  return { result, conversation, graph: result.graph };
+}
+
+const temperature = (graph: CreativeAssignmentGraphV1) => {
+  const op = graph.operations.find(item => item.kind === 'temperature');
+  return op?.kind === 'temperature' ? op.temperaturePermille : 0;
+};
+
+describe('follow-up phrasing families in intentCompiler', () => {
+  it.each([
+    ['a bit less', 400],
+    ['more', 720],
+    ['much more', 960],
+    ['a lot more', 960],
+    ['way more', 960],
+    ['too much', 320],
+    ['way too much', 192],
+    ['much less', 192],
+    ['half that', 240],
+    ['half of that', 240],
+    ['cut that in half', 240],
+    ['double it', 960],
+    ['dial it back', 320],
+    ['dial it back a bit', 400],
+    ['ease off a bit', 400],
+    ['push it further', 720],
+    ['crank it up', 960],
+    ['subtler', 320],
+    ['a bit subtler', 400],
+  ] as const)('magnitude and proportional family: "%s" steers warmth from 480 to %d', (phrasing, expected) => {
+    const first = after('Make it warmer');
+    const next = interpret(request(phrasing, first.graph, first.result.brief, 2, first.conversation));
+    expect(temperature(next.graph)).toBe(expected);
+    expect(next.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+  });
+
+  it('property-steering family backs off gentle recipe values without crossing neutral and strips additive tails', () => {
+    const vintage = after('Give it a vintage look');
+    expect(temperature(vintage.graph)).toBe(250);
+    const lessWarm = interpret(request('not so warm', vintage.graph, vintage.result.brief, 2, vintage.conversation));
+    expect(temperature(lessWarm.graph)).toBe(125);
+
+    const lifted = interpret(request('lift the shadows too', lessWarm.graph, lessWarm.brief, 3, vintage.conversation));
+    expect(lifted.graph.operations.find(op => op.kind === 'shadows-highlights')).toMatchObject({ shadowsPermille: 350 });
+
+    const nearZeroBright: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      operations: [{ instanceId: 'exp-1', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 4 }],
+    };
+    const dimmed = interpret(request('not as bright', nearZeroBright));
+    expect(dimmed.graph.operations.find(op => op.kind === 'exposure')).toMatchObject({ exposureMilliEv: -116 });
+  });
+
+  it('a strength follow-up steers the on-device Film look', () => {
+    const film = after('make it look like film');
+    const kinds = film.graph.operations.map(op => op.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['curves', 'film-grain', 'vignette']));
+    const less = interpret(request('a bit less', film.graph, film.result.brief, 2, film.conversation));
+    expect(less.graph.operations.map(op => op.kind)).toEqual(kinds);
+    expect(less.graph.operations).not.toEqual(film.graph.operations);
+  });
+
+  it('compositional continuation family preserves the active draft without leaving unserved anaphoric clauses', () => {
+    const contrast = after('Increase contrast');
+    const bw = interpret(request('the same but black and white', contrast.graph, contrast.result.brief, 2, contrast.conversation));
+    expect(bw.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+    expect(bw.graph.operations.find(op => op.kind === 'brightness-contrast')).toMatchObject({ contrastPermille: 150 });
+    expect(bw.graph.operations.find(op => op.kind === 'vibrance')).toMatchObject({ saturationPermille: -1000 });
+
+    const grained = interpret(request('keep that and add grain', bw.graph, bw.brief, 3, contrast.conversation));
+    expect(grained.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+    expect(grained.graph.operations.find(op => op.kind === 'film-grain')).toMatchObject({ grainPermille: 200 });
+
+    const sepia = after('Sepia');
+    const monoFromSepia = interpret(request('the same but black and white', sepia.graph, sepia.result.brief, 2, sepia.conversation));
+    expect(monoFromSepia.graph.operations.find(op => op.kind === 'sepia')).toBeUndefined();
+    expect(monoFromSepia.graph.operations.find(op => op.kind === 'vibrance')).toMatchObject({ saturationPermille: -1000 });
+
+    const withGrain = interpret(request('like this but with grain', contrast.graph, contrast.result.brief, 2, contrast.conversation));
+    expect(withGrain.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+    expect(withGrain.graph.operations.find(op => op.kind === 'film-grain')).toMatchObject({ grainPermille: 200 });
+
+    const fromEmpty = interpret(request('the same but black and white'));
+    expect(fromEmpty.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+    expect(fromEmpty.graph.operations.find(op => op.kind === 'vibrance')).toMatchObject({ saturationPermille: -1000 });
+  });
+
+  it('stepping family returns to the previous step, the first draft, or the original photo', () => {
+    const s1 = after('Make it warmer');
+    const s2 = interpret(request('More contrast', s1.graph, s1.result.brief, 2, s1.conversation));
+    const s3 = interpret(request('Add a vignette', s2.graph, s2.brief, 3, {
+      ...s1.conversation,
+      lastChange: { before: s1.graph, after: s2.graph, wordings: ['More contrast'] },
+      lastStep: { before: s1.graph, after: s2.graph },
+    }));
+    const conv3: CreativeAssignmentConversationV1 = {
+      lastChange: { before: s2.graph, after: s3.graph, wordings: ['Add a vignette'] },
+      lastStep: { before: s2.graph, after: s3.graph },
+      firstStep: { before: EMPTY, after: s1.graph },
+      baselineGraph: EMPTY,
+    };
+    const backOne = interpret(request('take that back', s3.graph, s3.brief, 4, conv3));
+    expect(backOne.graph.operations.find(o => o.kind === 'vignette')).toMatchObject({ vignettePermille: 0 });
+    expect(backOne.graph.operations.find(o => o.kind === 'brightness-contrast')).toMatchObject({ contrastPermille: 150 });
+
+    const backFirst = interpret(request('go back to the first one', s3.graph, s3.brief, 4, conv3));
+    expect(backFirst.graph.operations.map(o => o.kind)).toEqual(['temperature']);
+    expect(temperature(backFirst.graph)).toBe(480);
+
+    const reset = interpret(request('start over', s3.graph, s3.brief, 4, conv3));
+    expect(reset.graph.operations).toEqual([]);
+  });
+
+  it('exploration family selects distinct creative directions on consecutive requests', () => {
+    expect(isCreativeAssignmentExplorationRequestV1('try something else')).toBe(true);
+    expect(isCreativeAssignmentExplorationRequestV1('something different')).toBe(true);
+    expect(isCreativeAssignmentExplorationRequestV1('another direction')).toBe(true);
+    expect(isCreativeAssignmentExplorationRequestV1('show me a different look')).toBe(true);
+
+    const warm = after('Make it warmer');
+    const dir1 = chooseCreativeAssignmentExplorationDirectionV1(warm.graph, []);
+    const alt1 = interpret(request('try something else', warm.graph, warm.result.brief, 2, warm.conversation));
+    const dir2 = chooseCreativeAssignmentExplorationDirectionV1(alt1.graph, [dir1]);
+    expect(dir1).not.toBe(dir2);
+    expect(alt1.graph.operations.length).toBeGreaterThan(0);
+    expect(temperature(alt1.graph)).not.toBe(480);
+  });
+
+  it('inspection and nearest-capability hints give one-line plain answers', () => {
+    expect(isCreativeAssignmentInspectionQuestionV1('what did you change?')).toBe(true);
+    expect(isCreativeAssignmentInspectionQuestionV1('what have you done so far?')).toBe(true);
+    expect(describeCreativeAssignmentInspectionV1(EMPTY, EMPTY).text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inspectedNone);
+
+    const warm = after('Make it warmer');
+    const summary = describeCreativeAssignmentInspectionV1(EMPTY, warm.graph);
+    expect(summary).toMatchObject({ kind: 'hint', reason: 'already-there' });
+    expect(summary.text).toContain('warmer (+48 %)');
+
+    expect(describeCreativeAssignmentHintV1({
+      unserved: [{ wording: 'crop to square', support: 'guided' }],
+      conversation: warm.conversation,
+    })).toEqual({ kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestCrop });
+
+    expect(describeCreativeAssignmentHintV1({
+      unserved: [{ wording: 'erase the wire', support: 'guided' }],
+      conversation: warm.conversation,
+    })).toEqual({ kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestRetouch });
+  });
+
+  it('coordinator runs a multi-step conversation with exploration, inspection, first-draft recall, and Keep intact', async () => {
+    const source = creativeAssignmentSourceFixtureV1();
+    const baseGraph: CreativeAssignmentGraphV1 = { ...EMPTY, sourceDigest: source.sourceDigest };
+    let seq = 0;
+    const prepared = (req: CreativeAssignmentStageRequestV1 & { draft: NonNullable<CreativeAssignmentStageRequestV1['currentDraft']> }) => {
+      const frame = {
+        frameId: `frame-${req.attempt.attemptId}`,
+        branchId: req.draft.branchId,
+        graphDigest: req.draft.graphDigest,
+        attempt: req.attempt,
+        renderGeneration: req.attempt.source.rendererGeneration,
+        quality: 'exact' as const,
+      };
+      const evidence = {
+        evidenceId: `proof-${req.attempt.attemptId}`,
+        binding: {
+          attempt: req.attempt,
+          branchId: frame.branchId,
+          graphDigest: frame.graphDigest,
+          frameId: frame.frameId,
+          renderGeneration: frame.renderGeneration,
+          quality: 'exact' as const,
+          contextManifestDigest: null,
+        },
+        clauseIds: [],
+        channel: 'mechanical' as const,
+        kind: 'whole-photo-exact' as const,
+        status: 'proven' as const,
+        proofDigest: 'd'.repeat(64),
+        reason: null,
+      };
+      return { code: 'draft-ready' as const, draft: req.draft, frame, evidence: [evidence] };
+    };
+    const coordinator = createCreativeAssignmentCoordinatorV1({
+      sessionId: 'session-1',
+      assignmentId: 'assignment-1',
+      source,
+      graph: baseGraph,
+      coverage: {
+        getSnapshot: () => ({
+          allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 0,
+          modelAttemptsSpent: 0, modelAttemptsLimit: 0, automaticRevisionsSpent: 0,
+          automaticRevisionsLimit: 0, activeMillisecondsSpent: 0, activeMillisecondsLimit: 0, expiresAt: null,
+        }),
+        admit: () => ({ code: 'admitted' }),
+        revoke: () => undefined,
+        continue: () => ({ code: 'covered' }),
+      },
+      stages: {
+        observe: async req => ({ code: 'observed', source: req.attempt.source }),
+        interpret: async req => interpretCreativeAssignmentLocallyV1(req),
+        propose: async req => {
+          const draft = await createCreativeAssignmentDraftV1({
+            assignmentId: req.attempt.assignmentId,
+            branchId: `branch-${++seq}`,
+            parentBranchId: req.attempt.parentBranchId,
+            intentRevision: req.attempt.intentRevision,
+            graph: req.graph,
+          });
+          return draft ? { code: 'proposed', drafts: [draft] } : { code: 'refused', reason: 'invalid-input' };
+        },
+        render: async req => prepared(req),
+        showRetained: async req => prepared(req),
+        evaluate: async req => ({
+          code: 'evaluated',
+          evaluation: {
+            disposition: req.currentDraft?.graphDigest === req.draft.graphDigest ? 'no-change' : 'present',
+            branchId: req.draft.branchId,
+            clauseIds: [],
+            evidence: req.evidence,
+          },
+        }),
+        release: () => undefined,
+        dismissPreview: () => undefined,
+      },
+    });
+    const settle = (afterRevision: number) => {
+      const done = () => {
+        const v = coordinator.client.getView();
+        return v.execution === 'idle' && v.successor === null && v.viewRevision > afterRevision;
+      };
+      if (done()) return Promise.resolve();
+      return new Promise<void>(resolve => {
+        const unsub = coordinator.client.subscribe(() => {
+          if (done()) { unsub(); resolve(); }
+        });
+      });
+    };
+
+    const say = async (text: string) => {
+      const view = coordinator.client.getView();
+      expect(coordinator.client.dispatch({ type: 'submit', text, context: view.inputContext })).toMatchObject({ code: 'accepted' });
+      await settle(view.viewRevision);
+    };
+
+    await say('Make it warmer');
+    await say('More contrast');
+    const curView = coordinator.client.getView();
+    coordinator.host.notify({
+      type: 'publication-review-prepared',
+      review: {
+        reviewId: 'review-followup',
+        branchId: curView.currentDraft!.branchId,
+        graphDigest: curView.currentDraft!.graphDigest,
+        source: curView.source!,
+        finalFrameId: curView.displayedFrame!.frameId,
+        proofDigests: ['d'.repeat(64)],
+        destination: 'active-document',
+        count: 1,
+      },
+    });
+    expect(coordinator.client.getView().actions.keep.enabled).toBe(true);
+
+    await say('what did you change?');
+    expect(coordinator.client.getView().reply?.text).toContain('Changed so far:');
+    expect(coordinator.client.getView().reply?.text).toContain('warmer (+48 %)');
+    expect(coordinator.client.getView().reply?.text).toContain('more contrast (+15 %)');
+    expect(coordinator.client.getView().actions.keep.enabled).toBe(true);
+
+    await say('try something else');
+    expect(coordinator.client.getView().reply?.kind).toBe('draft');
+    expect(temperature(coordinator.client.getView().currentDraft!.graph)).not.toBe(480);
+
+    await say('go back to the first one');
+    expect(temperature(coordinator.client.getView().currentDraft!.graph)).toBe(480);
+    expect(coordinator.client.getView().currentDraft!.graph.operations.map(o => o.kind)).toEqual(['temperature']);
+  });
+});

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   retainLayerThumbnails,
+  retainLayerThumbnailsAsync,
   type RetainedLayerThumbnail,
   type RetainedThumbnailImage,
 } from './CompositorReadback';
@@ -241,5 +242,44 @@ describe('retainLayerThumbnails', () => {
 
     expect(sources.readbacks()).toEqual([]);
     expect(second.changed).toBe(false);
+  });
+});
+
+describe('retainLayerThumbnailsAsync', () => {
+  it('reuses valid retained entries and resolves changed layers asynchronously', async () => {
+    const sources = new FakeSources(['a', 'b']);
+    const retained = newRetained();
+    const syncPorts = sources.ports();
+    const asyncPorts = {
+      ...syncPorts,
+      captureImage: async (layerId: string) => syncPorts.captureImage(layerId),
+    };
+
+    const first = await retainLayerThumbnailsAsync(['a', 'b'], retained, asyncPorts);
+    expect(first?.changed).toBe(true);
+    expect(first?.readbackLayerIds).toEqual(['a', 'b']);
+
+    sources.calls.length = 0;
+    const second = await retainLayerThumbnailsAsync(['a', 'b'], retained, asyncPorts);
+    expect(second?.changed).toBe(false);
+    expect(sources.readbacks()).toEqual([]);
+  });
+
+  it('returns null and leaves retained untouched when aborted', async () => {
+    const sources = new FakeSources(['a']);
+    const retained = newRetained();
+    const controller = new AbortController();
+    const syncPorts = sources.ports();
+    const asyncPorts = {
+      ...syncPorts,
+      captureImage: async (layerId: string) => {
+        controller.abort();
+        return syncPorts.captureImage(layerId);
+      },
+    };
+
+    const plan = await retainLayerThumbnailsAsync(['a'], retained, asyncPorts, controller.signal);
+    expect(plan).toBeNull();
+    expect(retained.size).toBe(0);
   });
 });

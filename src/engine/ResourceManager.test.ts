@@ -9,6 +9,7 @@ import {
 import { Compositor } from './Compositor';
 import type { GLTextureFormats } from './gl/context';
 import { Texture } from './gl/texture';
+import { planRegionTileHistoryFromRects } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { transformAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
@@ -237,6 +238,35 @@ describe('ResourceManager raw recovery snapshots', () => {
       0xfc00,
       0x7e00,
     ]);
+  });
+
+  it('keeps mask backups in RGBA8 so small strokes retain replayable tile history', () => {
+    const { gl } = fakeGlHarness();
+    const manager = new ResourceManager(gl, floatFormats(gl));
+    manager.createLayerTexture('photo', 8, 8);
+    manager.uploadMaskData('photo', 8, 8, new Float32Array(64).fill(0.25));
+    const rects = [{ x: 0, y: 0, width: 2, height: 2 }];
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      resources: manager,
+      copyTexture: (source: Texture, destination: Texture) => {
+        const [tile] = manager.captureDrawableTiles('photo', 'mask', 'photo', [{ x: 0, y: 0, width: 8, height: 8 }]);
+        expect(destination.internalFormat).toBe(source.internalFormat);
+        destination.uploadPixels(tile!.data, gl.RGBA, gl.UNSIGNED_BYTE);
+      },
+      bumpLayerSourceRevision: vi.fn(),
+    }) as unknown as Compositor;
+    compositor.copyMaskTexture('photo', 'before');
+    manager.uploadMaskData('photo', 8, 8, new Float32Array(64).fill(0.75));
+    const plan = planRegionTileHistoryFromRects({
+      captureTiles: (id, captureRects) => manager.captureDrawableTiles('photo', 'mask', id, captureRects),
+    }, 'before', 'photo', rects, 8, 8);
+    expect(plan.status).toBe('tiles');
+    if (plan.status !== 'tiles') throw new Error('Mask history did not retain tiles.');
+    expect(plan.diff.before[0]!.storage).toBe('rgba8');
+    manager.restoreDrawableTilesChecked('photo', 'mask', plan.diff.before, plan.diff.after);
+    expect(manager.captureDrawableTiles('photo', 'mask', 'photo', rects)).toEqual(plan.diff.before);
+    manager.restoreDrawableTilesChecked('photo', 'mask', plan.diff.after, plan.diff.before);
+    expect(manager.captureDrawableTiles('photo', 'mask', 'photo', rects)).toEqual(plan.diff.after);
   });
 
   it('uses and restores one-byte unpack alignment for odd-width R16F selection uploads', () => {

@@ -1,9 +1,10 @@
-import { getLayerAndDescendantIds, replaceLayers, type Document } from '@/model/Document';
+import { replaceLayers, type Document } from '@/model/Document';
+import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import type { Layer } from '@/model/Layer';
 import { commandPublishedForDocument, documentsSharePublishedLineage } from '@/state/editorStore';
 import type { Command } from '@/state/history';
-import { insertClonesAfterSourceAnchors } from '@/state/layerStateHelpers';
+import { expandedLayerTreeIds, operationLayerIdsForRequestedLayer, insertClonesAfterSourceAnchors } from '@/state/layerStateHelpers';
 import type {
   LayerDuplicateAdmission, LayerDuplicateLiveState, LayerDuplicateObservation,
 } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
@@ -54,7 +55,8 @@ function pathReader(document: Document): (layerId: string) => string {
 export function projectLayerDuplicateScope(admission: LayerDuplicateAdmission): LayerDuplicateScope | null {
   const document = admission.document.deref();
   if (!document || !document.layers.some((layer) => layer.id === admission.sourceId)) return null;
-  const included = getLayerAndDescendantIds(document, admission.sourceId);
+  const roots = operationLayerIdsForRequestedLayer(document, admission.selectedIds, admission.sourceId, 'structural', admission.includeSelection);
+  const included = expandedLayerTreeIds(document, roots);
   const path = pathReader(document);
   const rows = document.layers.filter((layer) => included.has(layer.id)).map((layer) => ({
     id: layer.id, path: path(layer.id), typeLabel: layerTypeLabel(layer), raster: layer.type === 'raster', mask: layer.hasMask,
@@ -110,7 +112,8 @@ export function inspectLayerDuplicateSettlement(
     || !sameReferences(retained, undoBefore.slice(undoBefore.length - retained.length))) return { kind: 'uncertain' };
 
   const sourceIds = new Set(source.layers.map((layer) => layer.id));
-  const forestIds = getLayerAndDescendantIds(source, admission.sourceId);
+  const roots = operationLayerIdsForRequestedLayer(source, admission.selectedIds, admission.sourceId, 'structural', admission.includeSelection);
+  const forestIds = expandedLayerTreeIds(source, roots);
   const forest = source.layers.filter((layer) => forestIds.has(layer.id));
   const copies = document.layers.filter((layer) => !sourceIds.has(layer.id));
   if (copies.length !== forest.length || new Set(document.layers.map((layer) => layer.id)).size !== document.layers.length
@@ -118,14 +121,20 @@ export function inspectLayerDuplicateSettlement(
   const idMap = new Map(forest.map((layer, index) => [layer.id, copies[index].id]));
   const copyId = idMap.get(admission.sourceId);
   if (!copyId || document.activeLayerId !== copyId || after.activeLayerId !== copyId) return { kind: 'uncertain' };
-  const expectedCopies = forest.map((layer): Layer => ({
-    ...layer, id: idMap.get(layer.id) ?? layer.id,
-    parentId: layer.parentId ? idMap.get(layer.parentId) ?? layer.parentId : null,
-    name: layer.id === admission.sourceId ? name.trim() : layer.name,
-  }));
+  const nameLayers = [...source.layers];
+  const expectedCopies = forest.map((layer): Layer => {
+    const copyName = roots.includes(layer.id)
+      ? layer.id === admission.sourceId ? name.trim() : duplicateLayerNameDraft(nameLayers, layer) : layer.name;
+    if (roots.includes(layer.id)) nameLayers.push({ ...layer, name: copyName });
+    return {
+      ...layer, id: idMap.get(layer.id) ?? layer.id,
+      parentId: layer.parentId ? idMap.get(layer.parentId) ?? layer.parentId : null,
+      name: copyName,
+    };
+  });
   // Reuse pure placement/normalization with the actual new IDs, never cloneLayerForest's ID generator.
   const expected = replaceLayers(source,
-    insertClonesAfterSourceAnchors(source, [admission.sourceId], expectedCopies, idMap), copyId);
+    insertClonesAfterSourceAnchors(source, roots, expectedCopies, idMap), copyId);
   if (expected.layers.some((layer, index) => !document.layers[index] || !sameLayer(layer, document.layers[index]))) {
     return { kind: 'uncertain' };
   }
@@ -135,9 +144,7 @@ export function inspectLayerDuplicateSettlement(
   const selected = new Set(admission.selectedIds.map((id) => idMap.get(id)).filter((id): id is string => !!id));
   selected.add(copyId);
   const selectedIds = copies.filter((layer) => selected.has(layer.id)).map((layer) => layer.id);
-  const previousEditLayer = source.layers.find((layer) => layer.id === admission.editTarget?.layerId);
-  const expectedEdit = previousEditLayer && (admission.editTarget?.kind === 'layer' || previousEditLayer.hasMask)
-    ? admission.editTarget : { kind: 'layer', layerId: copyId };
+  const expectedEdit = { kind: admission.editTarget?.kind ?? 'layer', layerId: copyId };
   if (!sameReferences(selectedIds, after.selectedLayerIds)
     || expectedEdit?.kind !== after.activeEditTarget?.kind
     || expectedEdit?.layerId !== after.activeEditTarget?.layerId) return { kind: 'uncertain' };

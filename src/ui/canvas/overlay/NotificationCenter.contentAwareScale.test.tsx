@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,19 +33,19 @@ function contentAwareScaleNotifications(): readonly EditorNotification[] {
   return [
     {
       id: 701,
-      createdAt: Date.now(),
+      ...operationNotificationPolicy(null, 'info'), createdAt: Date.now(),
       message: contentAwareScaleSuccessMessage(1600, 1200),
       tone: 'success',
     },
     {
       id: 702,
-      createdAt: Date.now(),
+      ...operationNotificationPolicy(null, 'info'), createdAt: Date.now(),
       message: contentAwareScaleCancelledMessage,
       tone: 'info',
     },
     {
       id: 703,
-      createdAt: Date.now(),
+      ...operationNotificationPolicy(null, 'info'), createdAt: Date.now(),
       message: contentAwareScalePublicationFailedMessage,
       tone: 'error',
     },
@@ -66,11 +67,11 @@ describe('Content-Aware Scale notifications', () => {
     const user = userEvent.setup();
     const notices = contentAwareScaleNotifications();
     const onDismiss = vi.fn();
-    render(center(notices, notices, onDismiss));
+    render(center(notices.filter((notice) => notice.id !== 702), notices, onDismiss));
 
     const polite = screen.getByRole('status');
     expect(within(polite).getByText(contentAwareScaleSuccessMessage(1600, 1200))).toBeTruthy();
-    expect(within(polite).getByText(contentAwareScaleCancelledMessage)).toBeTruthy();
+
     expect(screen.getByRole('alert').textContent).toContain(contentAwareScalePublicationFailedMessage);
 
     const bell = screen.getByRole('button', { name: 'Recent notifications, 3 total, 1 error' });

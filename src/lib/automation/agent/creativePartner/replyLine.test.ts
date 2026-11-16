@@ -286,3 +286,11 @@ describe('a recipe is named only when the draft made it', () => {
     expect(draft('golden hour')?.text).toBe('Golden hour');
   });
 });
+
+it('describes a whole-frame scope override without inventing opposing temperature changes', () => {
+  const after = graphFor('cinematic');
+  const region = creativeAssignmentRegionFixtureV1();
+  const before: CreativeAssignmentGraphV1 = { ...after, regions: [region], operations: after.operations.map(operation => ({ ...operation, scope: { kind: 'region', regionId: region.regionId } })) };
+  expect(describeCreativeAssignmentDraftReplyV1({ text: 'including the background', before, after }))
+    .toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.includingBackground });
+});

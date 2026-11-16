@@ -26,6 +26,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { ADJUSTMENT_DISCLOSURE_COPY } from './properties/AdjustmentDisclosure';
 import { PropertiesPanel } from './PropertiesPanel';
 
 const SLIDER_LABEL = 'Adjustment or filter opacity';
@@ -169,6 +170,8 @@ function stubPointerTrack(root: HTMLElement) {
 }
 
 function opacitySliderRoot() {
+  const disclosure = screen.getByRole('button', { name: ADJUSTMENT_DISCLOSURE_COPY.settings });
+  if (disclosure.getAttribute('aria-expanded') !== 'true') fireEvent.click(disclosure);
   const root = screen.getByRole('slider', { name: SLIDER_LABEL }).closest('span.relative.flex');
   if (!(root instanceof HTMLElement)) throw new Error('Expected the Radix slider root');
   stubPointerTrack(root);

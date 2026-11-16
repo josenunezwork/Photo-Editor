@@ -20,7 +20,7 @@ function pointer(editor: HTMLElement, type: 'pointercancel' | 'pointerdown' | 'p
 describe('InlineTextEditor deferred mount', () => {
   it('measures text without assigning percentage canvas font stretch', () => {
     const assignments = vi.fn();
-    const context = { font: '', set fontStretch(value: string) { assignments(value); },
+    const context = { translate: vi.fn(), fillText: vi.fn(), font: '', set fontStretch(value: string) { assignments(value); },
       measureText: (value: string) => ({ width: value.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }) };
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
     try {
@@ -30,6 +30,77 @@ describe('InlineTextEditor deferred mount', () => {
           fontStretch: 82, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value="Hello" zoom={1} />);
       expect(assignments).not.toHaveBeenCalled();
       expect(screen.getByRole('textbox', { name: 'Edit text' })).toBeTruthy();
+    } finally { getContext.mockRestore(); }
+  });
+
+  it('previews mixed runs with the committed painter and alphabetic baselines', () => {
+    const draws: Array<{ value: string; font: string; color: string; baseline: string }> = [];
+    const context = {
+      font: '', fillStyle: '', textBaseline: '', textAlign: '', translate: vi.fn(),
+      measureText: (value: string) => ({ width: value.length * 8, fontBoundingBoxAscent: 15, fontBoundingBoxDescent: 4 }),
+      fillText(value: string) { draws.push({ value, font: this.font, color: this.fillStyle, baseline: this.textBaseline }); },
+    };
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    try {
+      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={50} inputRef={createRef<HTMLTextAreaElement>()}
+        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+        text={{ align: 'left', bold: false, color: '#ffffff', content: 'Bold red', fontFamily: 'Arial', fontSize: 18,
+          italic: false, letterSpacing: 0, lineHeight: 1.25, x: 12, y: 16,
+          runs: [{ start: 0, end: 4, style: { fontWeight: 700 } }, { start: 5, end: 8, style: { color: '#ff304f', fontSize: 30 } }] }}
+        value="Bold red" zoom={1} />);
+      expect(draws).toEqual([
+        { value: 'Bold', font: 'normal 700 18px Arial', color: '#ffffff', baseline: 'alphabetic' },
+        { value: ' ', font: 'normal 400 18px Arial', color: '#ffffff', baseline: 'alphabetic' },
+        { value: 'red', font: 'normal 400 30px Arial', color: '#ff304f', baseline: 'alphabetic' },
+      ]);
+      expect(document.querySelector('[data-inline-text-pixels]')).toBeTruthy();
+    } finally { getContext.mockRestore(); }
+  });
+
+  it('extends a point-text input over every newly typed line', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={createRef<HTMLTextAreaElement>()}
+        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+        text={{ align: 'left', bold: false, color: '#fff', content: 'First\nSecond', fontFamily: 'Arial', fontSize: 24,
+          italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value={'First\nSecond'} zoom={1} />);
+      const editor = screen.getByRole('textbox').closest('[data-inline-text-editor]') as HTMLElement;
+      expect(editor.style.height).toBe('60px');
+    } finally { getContext.mockRestore(); }
+  });
+
+  it('places the point-text selection at its canonical right-aligned left edge', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={createRef<HTMLTextAreaElement>()}
+        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+        text={{ align: 'right', bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 20,
+          italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value="Hello" zoom={1} />);
+      const selection = document.querySelector('.bg-accent-veil') as HTMLElement;
+      expect(selection.style.left).toBe('-60px');
+      expect(selection.style.width).toBe('60px');
+    } finally { getContext.mockRestore(); }
+  });
+
+  it.each(['ArrowLeft', 'ArrowRight'])('collapses a multiline selection with %s before moving by characters', key => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const inputRef = createRef<HTMLTextAreaElement>();
+    try {
+      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef}
+        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+        text={{ align: 'left', bold: false, color: '#fff', content: 'Bold color\nTwo lines', fontFamily: 'Arial', fontSize: 24,
+          italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value={'Bold color\nTwo lines'} zoom={1} />);
+      const input = inputRef.current!;
+      fireEvent.keyDown(input, { key });
+      const offset = key === 'ArrowLeft' ? 0 : input.value.length;
+      expect([input.selectionStart, input.selectionEnd]).toEqual([offset, offset]);
+      fireEvent.keyDown(input, { key: key === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft' });
+      const next = key === 'ArrowLeft' ? 1 : input.value.length - 1;
+      expect([input.selectionStart, input.selectionEnd]).toEqual([next, next]);
+      input.setSelectionRange(3, 3);
+      fireEvent.select(input);
+      fireEvent.keyDown(input, { key: 'ArrowRight' });
+      expect([input.selectionStart, input.selectionEnd]).toEqual([4, 4]);
     } finally { getContext.mockRestore(); }
   });
 

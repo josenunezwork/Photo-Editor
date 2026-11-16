@@ -85,12 +85,18 @@ For a usable source alpha or single-component plain-background cutout, the fix:
 4. Encodes deterministic PNGs, decodes them and measures their colour/exposure. Post-fix geometry
    uses the actual output matte, avoiding errors from re-segmenting antialiased edges.
 
-Each correction is independent. A cutout warning withholds background replacement, while white
-balance, exposure and exact sizing can still proceed. A usable subject box permits a crop to the
-target aspect and margin while preserving original edges and background. When that crop cannot
-fit inside the source, the full frame is fitted with measured plain-background padding (white
-for textured backgrounds); the manifest says that
-framing was withheld. Multiple components may still supply conservative enclosing bounds.
+Each correction is independent. Exact background replacement (`cutout`) runs only when source alpha
+is supplied or a single-component shadow-free plain-background cutout has at least 95% colour-line
+edge confidence and 90% sharp outer-boundary contrast. When exact replacement is withheld on an
+already-plain pale studio sweep (including smooth lighting gradients, contact shadows, multi-piece
+products, chains and reflective rims), `plain-background` mode fits a smooth low-frequency
+background illumination field, flattens the unshadowed background to exact white in linear light
+while preserving contact shadows and original product edges, and centres non-bleeding subjects at
+the target margin. Subjects touching the source border retain full-frame placement on the normalized
+white background so edges are never severed in mid-air. When a non-pale plain background cannot be
+normalized, a usable subject box still permits a crop (`bounds-and-tone`) while preserving original
+edges and background, or fits the full frame with measured plain-background padding when that crop
+cannot fit inside the source.
 
 Textured/lifestyle backgrounds and preserved frames receive `tone-and-size-only` candidates:
 no background removal or inferred subject crop. Full-frame exposure uses only other full-frame
@@ -121,7 +127,7 @@ after flags and withheld corrections. Additive fields retain the v1 schemas: eac
 `applied`, `confidence` (`high`, `medium`, `low`, `unavailable`) and `reason` records for background,
 framing, white balance, exposure and size. “Fully” means all five correction paths were available
 without a bounded exposure shortfall; it is not photographic approval. The operations record
-also identifies `cutout`, `bounds-and-tone` or `tone-and-size-only` mode. Older reports without
+also identifies `cutout`, `plain-background`, `bounds-and-tone` or `tone-and-size-only` mode. Older reports without
 full-frame set targets still produce size candidates and explicitly withhold frame exposure.
 
 `images/` contains candidates; `previews/` retains original

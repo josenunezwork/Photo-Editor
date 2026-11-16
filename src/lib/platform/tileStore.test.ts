@@ -442,3 +442,152 @@ describe('create-only document checkpoints', () => {
     expect((await first.loadDocuments()).length).toBe(1);
   });
 });
+
+describe('compressed tile encodings and legacy uncompressed tile compatibility', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  });
+
+  it('compresses uniform, 8-bit mask, and sparse RGBA8 tiles while decoding bit-identically', async () => {
+    const store = new IndexedDbTileStore({ databaseName: 'compression-tests' });
+    const width = 512;
+    const height = 256;
+
+    // Tile (0,0): uniform solid white mask; Tile (1,0): painted smooth 8-bit mask gradient.
+    const maskPixels = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const value = x < 256 ? 255 : (x + y) & 0xf8;
+        const off = (y * width + x) * 4;
+        maskPixels[off] = value;
+        maskPixels[off + 1] = value;
+        maskPixels[off + 2] = value;
+        maskPixels[off + 3] = 255;
+      }
+    }
+
+    // Sparse text-like RGBA8: mostly transparent with a solid glyph bar in tile (0,0).
+    const textPixels = new Uint8Array(width * height * 4);
+    for (let y = 40; y < 80; y += 1) {
+      for (let x = 20; x < 180; x += 1) {
+        const off = (y * width + x) * 4;
+        textPixels[off] = 240;
+        textPixels[off + 1] = 200;
+        textPixels[off + 2] = 40;
+        textPixels[off + 3] = 255;
+      }
+    }
+
+    await store.saveDocument(
+      {
+        documentId: 'doc-compressed',
+        estimatedBytes: 1024,
+        payload: { ok: true },
+        resourceIds: ['mask/a', 'source/text'],
+        savedAt: 1,
+        sessionKey: 'tab-1',
+        version: 1,
+      },
+      [
+        {
+          checkpoint: { documentId: 'doc-compressed', height, layerId: 'mask/a', revision: 1, savedAt: 1, tileSize: 256, width },
+          mode: 'replace',
+          tiles: extractRgbaTiles(maskPixels, width, height, undefined, 256),
+        },
+        {
+          checkpoint: { documentId: 'doc-compressed', height, layerId: 'source/text', revision: 1, savedAt: 1, tileSize: 256, width },
+          mode: 'replace',
+          tiles: extractRgbaTiles(textPixels, width, height, undefined, 256),
+        },
+      ],
+    );
+
+    const rawStoredBytes = await new Promise<number>((resolve, reject) => {
+      const open = indexedDB.open('compression-tests');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('tiles', 'readonly');
+        const req = tx.objectStore('tiles').getAll();
+        req.onsuccess = () => {
+          const rows = req.result as Array<{ data: Uint8Array }>;
+          resolve(rows.reduce((sum, row) => sum + row.data.byteLength, 0));
+        };
+        tx.oncomplete = () => db.close();
+      };
+    });
+
+    // Uncompressed would be 2 resources * 512 * 256 * 4 = 1,048,576 bytes.
+    expect(rawStoredBytes).toBeLessThan(24 * 1024);
+
+    const maskLayer = await store.loadLayer('doc-compressed', 'mask/a');
+    const textLayer = await store.loadLayer('doc-compressed', 'source/text');
+    expect(blitRgbaTiles(maskLayer!.tiles, width, height, 256)).toEqual(maskPixels);
+    expect(blitRgbaTiles(textLayer!.tiles, width, height, 256)).toEqual(textPixels);
+
+    const snapshot = await store.loadDocumentSnapshotIf('doc-compressed', () => [
+      { resourceId: 'mask/a', width, height, tileSize: 256 },
+      { resourceId: 'source/text', width, height, tileSize: 256 },
+    ]);
+    expect(blitRgbaTiles(snapshot!.resources.get('mask/a')!.tiles, width, height, 256)).toEqual(maskPixels);
+    expect(blitRgbaTiles(snapshot!.resources.get('source/text')!.tiles, width, height, 256)).toEqual(textPixels);
+  });
+
+  it('reads pre-compression StoredTile records written without an encoding field', async () => {
+    const store = new IndexedDbTileStore({ databaseName: 'legacy-tile-tests' });
+    const width = 16;
+    const height = 16;
+    const legacyPixels = new Uint8Array(width * height * 4).fill(128);
+    const tile = extractRgbaTiles(legacyPixels, width, height, undefined, 16)[0]!;
+    const fp = tileFingerprint(tile.data);
+
+    // Seed schema via saveDocument, then overwrite the tile with an older record lacking `encoding`.
+    await store.saveDocument(
+      {
+        documentId: 'legacy-doc',
+        estimatedBytes: legacyPixels.byteLength,
+        payload: { v: 'old' },
+        resourceIds: ['source/base'],
+        savedAt: 1,
+        sessionKey: 'tab-old',
+        version: 1,
+      },
+      [{
+        checkpoint: { documentId: 'legacy-doc', height, layerId: 'source/base', revision: 1, savedAt: 1, tileSize: 16, width },
+        mode: 'replace',
+        tiles: [tile],
+      }],
+    );
+
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open('legacy-tile-tests');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('tiles', 'readwrite');
+        tx.objectStore('tiles').put(
+          {
+            column: 0,
+            row: 0,
+            width,
+            height,
+            data: legacyPixels.slice(),
+            fingerprint: fp,
+          },
+          tileStorageKey('legacy-doc', 'source/base', { column: 0, row: 0 }),
+        );
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+
+    const loadedLayer = await store.loadLayer('legacy-doc', 'source/base');
+    expect(blitRgbaTiles(loadedLayer!.tiles, width, height, 16)).toEqual(legacyPixels);
+
+    const snapshot = await store.loadDocumentSnapshotIf('legacy-doc', () => [
+      { resourceId: 'source/base', width, height, tileSize: 16 },
+    ]);
+    expect(blitRgbaTiles(snapshot!.resources.get('source/base')!.tiles, width, height, 16)).toEqual(legacyPixels);
+  });
+});

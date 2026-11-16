@@ -1,9 +1,14 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
+import { LAYER_DUPLICATE_REQUEST } from '@/lib/layer/layerDuplicateRequest';
+import { clippingBaseForLayer } from '@/model/LayerClipping';
+import { expandedLayerTreeIds, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { LAYER_DUPLICATE_COPY } from '@/ui/dialogs/layerDuplicateCopy';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, documentsSharePublishedLineage, useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import type { LayerDuplicateOutcome, LayerDuplicateSettlementInspector } from '@/ui/dialogs/layerDuplicateReviewModel';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
@@ -23,6 +28,7 @@ export interface LayerDuplicateAdmission {
   readonly revision: number;
   readonly selectedIds: readonly string[];
   readonly editTarget: { readonly kind: string; readonly layerId: string } | null;
+  readonly includeSelection: boolean;
   readonly undoCount: number;
   readonly redoCount: number;
 }
@@ -98,8 +104,8 @@ function settledOwnerMatches(owner: DuplicateOwner, state: LayerDuplicateLiveSta
     && state.document === (owner.observation.document?.deref() ?? admission.document.deref())
     && state.history === (owner.observation.history?.deref() ?? admission.history.deref())
     && state.activeLayerId === (published ? outcome.copyId : admission.sourceId)
-    && (published && !admission.editTarget
-      ? state.activeEditTarget?.kind === 'layer' && state.activeEditTarget.layerId === outcome.copyId
+    && (published
+      ? state.activeEditTarget?.kind === (admission.editTarget?.kind ?? 'layer') && state.activeEditTarget.layerId === outcome.copyId
       : sameEditTarget(admission, state))
     && sameIds(published ? outcome.selectedIds : admission.selectedIds, state.selectedLayerIds);
 }
@@ -109,7 +115,6 @@ function observeDispatch(owner: DuplicateOwner, samples: readonly LayerDuplicate
   const observation = owner.observation;
   for (const sample of samples) {
     if (!ambientOwnerMatches(admission, sample)) observation.departed = true;
-    if (admission.editTarget && !sameEditTarget(admission, sample)) observation.diverged = true;
     if (sample.document && sample.document !== admission.document.deref()) {
       if (observation.document && observation.document.deref() !== sample.document) observation.diverged = true;
       observation.document ??= new WeakRef(sample.document);
@@ -138,6 +143,7 @@ function observeDispatch(owner: DuplicateOwner, samples: readonly LayerDuplicate
 /** The visit consumes one native dispatch; every ownership departure survives away/back. */
 export function useLayerDuplicateWorkflow() {
   const focusId = useId();
+  const actions = useCanvasActions();
   const ownerRef = useRef<DuplicateOwner | null>(null);
   const mountedRef = useRef(false);
   const [review, setReview] = useState<LayerDuplicateVisit | null>(null);
@@ -165,7 +171,7 @@ export function useLayerDuplicateWorkflow() {
     };
   }, []);
 
-  const capture = useCallback((opener: WeakRef<HTMLElement> | null, retainedName?: string): 'no-source' | 'busy' | null => {
+  const capture = useCallback((opener: WeakRef<HTMLElement> | null, retainedName?: string, includeSelection = false): 'no-source' | 'busy' | null => {
     const state = useEditorStore.getState();
     const layer = activeLayerOf(state.document);
     if (!mountedRef.current) return 'busy';
@@ -180,7 +186,7 @@ export function useLayerDuplicateWorkflow() {
       epoch: state.documentReplacementEpoch, revision: state.document.revision,
       selectedIds: [...state.selectedLayerIds],
       editTarget: state.activeEditTarget ? { kind: state.activeEditTarget.kind, layerId: state.activeEditTarget.layerId } : null,
-      undoCount: state.history.undoStack.length, redoCount: state.history.redoStack.length,
+      includeSelection, undoCount: state.history.undoStack.length, redoCount: state.history.redoStack.length,
     };
     const view: LayerDuplicateVisit = {
       admission, name: retainedName ?? duplicateLayerNameDraft(state.document.layers, layer), phase: 'ready', outcome: null,
@@ -217,18 +223,6 @@ export function useLayerDuplicateWorkflow() {
     return null;
   }, [retire]);
 
-  const begin = useCallback(() => {
-    // This host owns focus across loading, so the shared next-dialog slot must not outlive this gesture.
-    rememberDialogOpener(null);
-    if (ownerRef.current && !ownerRef.current.closing) return;
-    const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]');
-    const active = globalThis.document.activeElement;
-    const opener = trigger instanceof HTMLElement ? trigger
-      : active instanceof HTMLElement && active !== globalThis.document.body
-        && !active.closest('[role="menu"], [role="dialog"]') ? active : null;
-    capture(opener ? new WeakRef(opener) : null);
-  }, [capture]);
-
   const changeName = useCallback((visit: object, name: string) => {
     const owner = ownerRef.current;
     if (!owner || owner.view.admission.visit !== visit || owner.view.phase !== 'ready' || owner.consumed) return;
@@ -239,7 +233,7 @@ export function useLayerDuplicateWorkflow() {
     const owner = ownerRef.current;
     if (!owner || owner.view.admission.visit !== visit || owner.dispatching || owner.closing
       || !(owner.view.phase === 'retired' || owner.view.outcome?.kind === 'unchanged')) return;
-    const issue = capture(owner.opener, owner.view.name);
+    const issue = capture(owner.opener, owner.view.name, owner.view.admission.includeSelection);
     if (issue) publish(owner, { ...owner.view, refreshIssue: issue });
   }, [capture, publish]);
 
@@ -265,7 +259,8 @@ export function useLayerDuplicateWorkflow() {
       const active = globalThis.document.activeElement;
       const claimed = active instanceof HTMLElement && active.isConnected
         && active !== globalThis.document.body && active !== globalThis.document.documentElement;
-      const opener = owner.opener?.deref();
+      const opener = owner.view.outcome?.kind === 'published'
+        ? globalThis.document.getElementById('canvas-workspace') : owner.opener?.deref();
       if (claimed || !opener?.isConnected || opener.getClientRects().length === 0 || opener.matches(':disabled')
         || opener.closest('[hidden], [inert], [aria-hidden="true"]')) return;
       opener.focus({ preventScroll: true });
@@ -282,6 +277,29 @@ export function useLayerDuplicateWorkflow() {
     publish(owner, { ...owner.view, phase: 'load-failed' });
   }, [publish]);
 
+  const announceCopy = useCallback((before: LayerDuplicateLiveState, after: LayerDuplicateLiveState) => {
+    const command = after.history.undoStack.at(-1);
+    const copy = activeLayerOf(after.document);
+    if (!copy || !command || !before.document || !after.document || before.document === after.document
+      || before.document.id !== after.document.id || before.documentReplacementEpoch !== after.documentReplacementEpoch
+      || before.history.undoStack.includes(command) || before.history.redoStack.includes(command)
+      || command.label !== 'Duplicate layer' || commandPublishedForDocument(after.document) !== command
+      || !documentsSharePublishedLineage(before.document, after.document)
+      || before.document.layers.some((layer) => layer.id === copy.id)) return;
+    const document = after.document;
+    const epoch = after.documentReplacementEpoch;
+    actions?.showToast(LAYER_DUPLICATE_COPY.created(copy.name), 'success', {
+      label: LAYER_DUPLICATE_COPY.undo,
+      run: () => {
+        const live = useEditorStore.getState();
+        if (live.document === document && live.documentReplacementEpoch === epoch && !live.hubOpen
+          && live.history.undoStack.at(-1) === command && !live.effectDraft && !live.opacityDraft
+          && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
+          && !live.studioPublicationTransitionQuarantine) live.undo();
+      },
+    });
+  }, [actions]);
+
   const confirm = useCallback((visit: object, inspect: LayerDuplicateSettlementInspector) => {
     const owner = ownerRef.current;
     if (!mountedRef.current || !owner || owner.view.admission.visit !== visit
@@ -296,7 +314,7 @@ export function useLayerDuplicateWorkflow() {
     owner.observation.warning = null;
     publish(owner, { ...owner.view, phase: 'pending' });
     let threw = false;
-    try { before.duplicateActiveLayer({ name: owner.view.name }, false); }
+    try { before.duplicateActiveLayer({ name: owner.view.name }, owner.view.admission.includeSelection); }
     catch { threw = true; }
     finally { owner.dispatching = false; }
     const after = useEditorStore.getState();
@@ -306,8 +324,50 @@ export function useLayerDuplicateWorkflow() {
     catch { outcome = { kind: 'uncertain' }; }
     owner.focusRetired ||= owner.observation.departed || owner.observation.diverged || outcome.kind === 'uncertain';
     publish(owner, { ...owner.view, phase: 'settled', outcome });
+    if (outcome.kind === 'published') {
+      announceCopy(before, after);
+      close(visit);
+    }
     if (owner.focusRetired) stopObserving(owner);
-  }, [publish, retire]);
+  }, [publish, retire, close, announceCopy]);
+
+  const begin = useCallback((options: { options?: boolean; includeSelection?: boolean } = {}) => {
+    rememberDialogOpener(null);
+    if (ownerRef.current && !ownerRef.current.closing) return;
+    const before = useEditorStore.getState();
+    const document = before.document;
+    const layer = activeLayerOf(document);
+    if (!document || !layer || before.hubOpen || before.effectDraft || before.opacityDraft
+      || before.automationDocumentIsolationActive || before.automationIsolationQuarantine
+      || before.studioPublicationTransitionQuarantine) return;
+    const includeSelection = options.includeSelection ?? false;
+    const roots = operationLayerIdsForRequestedLayer(document, before.selectedLayerIds, layer.id, 'structural', includeSelection);
+    const included = expandedLayerTreeIds(document, roots);
+    const surprising = document.layers.some((candidate) => {
+      const base = clippingBaseForLayer(document.layers, candidate.id);
+      return base && included.has(candidate.id) !== included.has(base.id);
+    });
+    if (!options.options && !surprising) {
+      before.duplicateActiveLayer({}, includeSelection);
+      announceCopy(before, useEditorStore.getState());
+      return;
+    }
+    const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]');
+    const active = globalThis.document.activeElement;
+    const opener = trigger instanceof HTMLElement ? trigger
+      : active instanceof HTMLElement && active !== globalThis.document.body
+        && !active.closest('[role="menu"], [role="dialog"]') ? active : null;
+    capture(opener ? new WeakRef(opener) : null, undefined, includeSelection);
+  }, [announceCopy, capture]);
+
+  useEffect(() => {
+    const request = (event: Event) => {
+      event.preventDefault();
+      begin({ includeSelection: event instanceof CustomEvent && event.detail === true });
+    };
+    window.addEventListener(LAYER_DUPLICATE_REQUEST, request);
+    return () => window.removeEventListener(LAYER_DUPLICATE_REQUEST, request);
+  }, [begin]);
 
   const canFocus = useCallback((visit: object) => {
     const owner = ownerRef.current;

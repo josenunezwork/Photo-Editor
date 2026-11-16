@@ -45,6 +45,26 @@ function preparedRecord(previewUrl: string | null): ReviewedExportRecord {
 }
 
 describe('useCompositeExport', () => {
+  it('reads a bounded native region without encoding and discards canceled or stale readback', async () => {
+    const document = createBlankDocument(6000, 4000);
+    useEditorStore.setState({ document });
+    const pixels = { width: 128, height: 128, data: new Uint8Array(128 * 128 * 4) };
+    const read = vi.fn().mockResolvedValue(pixels);
+    const compositor = { readCompositeRegionPixelsSrgbAsync: read } as unknown as Compositor;
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: compositor } })));
+    const controller = new AbortController();
+    const request = { document, revision: document.revision, signal: controller.signal, scope: 'document' as const,
+      rect: { x: 128, y: 256, w: 128, h: 128 } };
+    expect(await result.current.readExportPreviewPixels(request)).toBe(pixels);
+    expect(read).toHaveBeenCalledWith(document, request.rect, controller.signal);
+    read.mockImplementation(async () => { controller.abort(); return pixels; });
+    expect(await result.current.readExportPreviewPixels(request)).toBeNull();
+    read.mockClear();
+    expect(await result.current.readExportPreviewPixels({ ...request, signal: new AbortController().signal, rect: { x: -1, y: 0, w: 128, h: 128 } })).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    useEditorStore.setState({ document: null });
+  });
+
   it('refuses an interactive export with no engine, toasting the exact sentence and rejecting with it', async () => {
     const showToast = vi.fn();
     const { result } = renderHook(() => useCompositeExport(ports({ showToast })));

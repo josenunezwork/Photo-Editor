@@ -215,6 +215,17 @@ export class ResourceManager {
     return texture;
   }
 
+  /** Mask history keeps the drawable's RGBA8 storage so retained tiles can replay exactly. */
+  createMaskBackupTexture(resourceId: string, width: number, height: number): Texture {
+    this.dispose(resourceId);
+    const texture = new Texture(this.gl, {
+      width, height, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    this.resources.set(resourceId, { texture });
+    return texture;
+  }
+
   createLayerSourceTexture(layer: Layer): Texture {
     const sourceSize = layerSourceSize(layer);
     return this.createLayerTexture(layer.id, sourceSize.w, sourceSize.h);
@@ -314,8 +325,9 @@ export class ResourceManager {
     rects: readonly { x: number; y: number; width: number; height: number }[],
     options?: CaptureRawTextureTilesOptions,
   ): RawTextureTileSnapshot[] {
-    // Stroke backups (including mask backups) are stored as ordinary transient
-    // resources, while the restore target may be a mask attachment.
+    // Stroke backups are ordinary transient resources, while the restore target
+    // may be a mask attachment. Mask backups are allocated as RGBA8 by
+    // `createMaskBackupTexture`, so before and after tiles share one storage.
     const texture = kind === 'mask' && sourceId === layerId
       ? this.getMask(layerId)
       : this.getTexture(sourceId);

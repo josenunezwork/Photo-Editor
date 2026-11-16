@@ -17,6 +17,18 @@ function place() {
 }
 
 describe('new text placement', () => {
+  it('honors a regular text-tool choice instead of retaining the default bold weight', () => {
+    place();
+    useEditorStore.getState().addTextLayer({ content: 'Regular caption', bold: false });
+    const state = useEditorStore.getState();
+    const text = state.document!.layers.find(layer => layer.id === state.activeLayerId)!.text!;
+    expect(text.bold).toBe(false);
+    expect(text.fontWeight).toBe(400);
+    useEditorStore.getState().addTextLayer({ content: 'Custom weight', bold: false, fontWeight: 550 });
+    const custom = useEditorStore.getState();
+    expect(custom.document!.layers.find(layer => layer.id === custom.activeLayerId)!.text!.fontWeight).toBe(550);
+  });
+
   it('cancels only the new placeholder and removes its history and redo entry', () => {
     const { document, layerId, command } = place();
     expect(useEditorStore.getState().cancelTextLayerCreation(layerId, command)).toBe(true);

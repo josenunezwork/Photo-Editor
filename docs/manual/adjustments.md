@@ -99,6 +99,12 @@ canvas. Fixed actions such as Equalize run without a parameter dialog.
 
 ## Where adjustments live: the Inspector
 
+The selected operation's photographic controls come first. Opacity and TRC live under **More
+settings**; shared range settings and Levels clipping have their own compact disclosures. These
+choices are remembered on this device. With the default Pro split, selecting an adjustment gives
+the Inspector a continuous viewport beside a compact Layers area; a split you resize yourself stays
+in control.
+
 Open the **Inspector** panel. Its main card is titled **Adjustments & Filters**, with a subtitle
 showing the active layer's name and kind (`Raster layer`, `Adjustment layer`, `Group layer`,
 `Text layer`, or the vector kind). The dock badge for the Inspector reads `Raster`, `Adjustment`,
@@ -539,36 +545,38 @@ does a linear interpolation lookup. Each colour channel is mapped through its ow
 **then** the value curve (`out = value(channel(in))`). Alpha uses only the alpha curve and never the
 value curve.
 
-One honest limit remains: the model stores an alpha curve, but the Channel dropdown exposes only Value, Red,
-Green, and Blue — there is no UI to edit the alpha curve.
+The Channel dropdown also exposes Alpha. Alpha uses its own curve; it does not show the RGB
+histogram behind it.
 
 ### The Levels editor
 
-A **Channel** dropdown selects Value, Red, Green, or Blue, over a histogram graph. Below it:
+The **Channel** dropdown selects Value, Red, Green, Blue, or Alpha. The histogram sits directly
+above the input black, Gamma and input white number fields, followed by output black and output
+white. Each field is paired with a slider in the same compact group. Exact fields show the complete
+stored number rather than rounding it to three decimals.
 
-- **Input** — a black/white pair of sliders (0..1), with the two values shown numerically.
-- **Gamma** — a scrubby slider, 0.1..10, default 1.
-- **Output** — the same black/white pair for the output range.
-- **Clamp input** and **Clamp output** checkboxes, both on by default.
+Typing stays local until Enter or focus moves away; Escape cancels the typed entry. A slider drag
+or number scrub uses the native live adjustment draft and creates one Undo entry when it finishes.
+Input and output endpoints stay between 0 and 1 in black-to-white order; typed values are bounded
+by the other endpoint. Gamma ranges from 0.1 to 10, default 1. The Input and Output labels reset
+that endpoint pair through the same native edit path.
+
+**Clipping** contains **Clamp input** and **Clamp output**, both on by default. Its open or closed
+state is remembered. **Edit Levels…** in Effect actions now focuses the inline input black field,
+so the photograph and histogram stay beside exact entry; there is no separate settings dialog.
+
+For raster-layer effects, the graph samples that layer after its effects. For adjustment layers,
+Levels and Curves label their graph **Composite after effects** and sample the document composite
+at a maximum edge of 192 px. They retain that readout during a live drag and refresh it when the
+edit settles. Alpha has no histogram here.
 
 The gamma slider follows GIMP: the exponent applied is the **reciprocal** of the number you set, so
-gamma > 1 brightens midtones (GIMP_ALGORITHMS.md §2.2).
-
-For exact endpoints or transparency corrections, choose **Edit Levels…** on the selected Levels
-effect. This settings review includes Value, Red, Green, Blue and Alpha. Enter input black/white,
-Gamma, output black/white and clamps; channel changes preserve unfinished drafts. **Reset Channel**
-changes only that draft channel, while **Restore Original** restores the complete original map.
-The summary shows all original and proposed channels before **Apply Levels** makes one native edit.
-Cancel and unchanged settings add no History entry. TRC, effect strength and other settings stay.
-
-Alpha controls transparent and opaque endpoints independently of Value. This review shows numeric
-settings without an image preview or Alpha histogram. Finish every numeric field before applying;
-crossed black/white endpoints are refused rather than reordered. A changed effect, document or
-editing context requires opening a fresh review. Undo reverses a confirmed changed Apply in one step.
+gamma > 1 brightens midtones (GIMP_ALGORITHMS.md §2.2). Alpha controls transparent and opaque
+endpoints independently of Value.
 
 ### TRC: Perceptual vs Linear
 
-Levels and Curves each carry a **TRC** choice — **Perceptual** (default) or **Linear**. Perceptual
+Under **More settings**, Levels and Curves each carry a **TRC** choice — **Perceptual** (default) or **Linear**. Perceptual
 operates on sRGB-encoded values, matching GIMP's default `R'G'B'A float` domain; Linear operates in
 linear light. The same control points produce visibly different midtones in the two domains.
 
@@ -577,7 +585,7 @@ The same distinction is baked into two separate operations elsewhere: **Invert**
 
 ### Effect opacity (Fade)
 
-Every node has its own strength control, shown as **Adjustment/filter opacity** with a percentage
+Every node has its own strength control under **More settings**, shown as **Adjustment/filter opacity** with a percentage
 readout, a slider, and a numeric field. It mixes the node's *input* with the node's *output*, so 0%
 is a no-op and 100% is the operation at full strength. This is the Photoshop "Fade" idea applied
 per node, and it works for every operation in the catalog — any filter can be dialled back without

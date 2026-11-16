@@ -18,7 +18,9 @@ interface PanelProps {
 
 export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, children, scrollGroup }: PanelProps) {
   const contentId = useId();
-  const expandedClassName = title === 'Layers' ? 'min-h-[216px] flex-[2]' : 'min-h-[84px] flex-1';
+  // Inspector keeps its header and a 64 px control row when its group has to scroll to the panels below it.
+  const expandedClassName = title === 'Layers' ? 'min-h-[216px] flex-[2]'
+    : title === 'Inspector' ? 'min-h-[101px] flex-1' : 'min-h-[84px] flex-1';
   const layoutClassName = scrollGroup ? ' flex flex-col ' + (collapsed ? 'shrink-0' : expandedClassName) : '';
 
   return (
@@ -130,7 +132,8 @@ export function panelHeaderToggleMeta(
 }
 
 export function panelHeaderBadgeClassName(tone: PanelHeaderBadgeTone = 'neutral'): string {
-  const base = 'numeric ml-auto inline-block max-w-[72px] shrink-0 truncate rounded border px-1.5 py-0.5 text-center text-[10px] font-normal';
+  // 88 px holds the longest Navigator reading ("<0.1% visible") whole; a longer label still ellipsises.
+  const base = 'numeric ml-auto inline-block max-w-[88px] shrink-0 truncate rounded border px-1.5 py-0.5 text-center text-[10px] font-normal';
 
   if (tone === 'active') {
     return base + ' border-accent-muted bg-accent-muted text-primary';

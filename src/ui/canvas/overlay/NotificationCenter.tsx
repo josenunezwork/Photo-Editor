@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Bell, CheckCircle2, CircleAlert, Download, Info, Trash2, X } from 'lucide-react';
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
-import { notificationAgeLabel, type EditorNotification } from '@/lib/platform/notifications';
+import { notificationAgeLabel, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
 import { IconButton, Tooltip } from '@/ui/primitives';
 
 import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';
@@ -24,7 +24,6 @@ import { countNoun } from '@/lib/shell/copyFormat';
 // and the Continue strip. The global reduced-motion cap in `index.css` flattens
 // it, so no per-component guard is needed here.
 const TOAST_CARD_CLASS = 'pointer-events-auto flex animate-slide-up-fade items-start gap-2 rounded border px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm';
-const TOAST_OVERFLOW_CLASS = 'flex animate-slide-up-fade items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-secondary shadow-xl shadow-black/30 backdrop-blur-sm';
 const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
   error: 'border-danger bg-danger-surface-strong font-medium',
   info: 'border-border bg-panel',
@@ -82,6 +81,7 @@ async function exportDiagnostics(): Promise<DiagnosticExportOutcome> {
 
 interface NotificationCenterProps {
   active: readonly EditorNotification[];
+  activeDocumentId?: string | null;
   history: readonly EditorNotification[];
   onClearHistory: () => void;
   onDismiss: (id: number) => void;
@@ -99,14 +99,14 @@ function toneIcon(tone: EditorNotification['tone']) {
   return <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />;
 }
 
-export function NotificationCenter({ active, history, onClearHistory, onDismiss }: NotificationCenterProps) {
+export function NotificationCenter({ active, activeDocumentId = null, history, onClearHistory, onDismiss }: NotificationCenterProps) {
   const [open, setOpen] = useState(false);
   const [diagnosticExportNotice, setDiagnosticExportNotice] = useState({ generation: 0, message: '' });
   const panelId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const errorCount = history.filter((notification) => notification.tone === 'error').length;
-  const live = liveNotificationSlice(active);
+  const live = liveNotificationSlice(notificationsForDocument(active, activeDocumentId));
   const closePanel = useCallback((restoreFocus = true) => {
     setOpen(false);
     if (restoreFocus) {
@@ -162,28 +162,17 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
 
   return (
     <>
-      {active.length > 0 ? (
+      {live.shown.length > 0 ? (
         <div
           className="pointer-events-none absolute left-1/2 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2"
           data-canvas-toast-stack="true"
           style={{ top: 'var(--canvas-toast-top, 12px)' }}
         >
-          <div aria-live="assertive" className="flex flex-col items-center gap-2 empty:hidden" role="alert">
-            {live.shown.filter((notification) => notification.tone === 'error').map((notification) => (
-              <NotificationToast key={notification.id} notification={notification} onDismiss={onDismiss} />
-            ))}
-          </div>
-          <div aria-live="polite" className="flex flex-col items-center gap-2 empty:hidden" role="status">
-            {live.shown.filter((notification) => notification.tone !== 'error').map((notification) => (
-              <NotificationToast key={notification.id} notification={notification} onDismiss={onDismiss} />
-            ))}
-          </div>
-          {live.hidden > 0 ? (
-            // Outside both live regions: the withheld entries were already
-            // announced as they arrived, and the bell's own name carries the
-            // running total.
-            <div className={TOAST_OVERFLOW_CLASS}>{NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden)}</div>
-          ) : null}
+          {live.shown.map((notification) => (
+            <div aria-live={notification.tone === 'error' ? 'assertive' : 'polite'} className="flex flex-col items-center" key={notification.id} role={notification.tone === 'error' ? 'alert' : 'status'}>
+              <NotificationToast notification={notification} onDismiss={onDismiss} />
+            </div>
+          ))}
         </div>
       ) : null}
 
@@ -249,7 +238,8 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
                       ) : null}
                       <div className="mt-0.5 text-[10px] text-secondary">{notificationAgeLabel(notification.createdAt)}</div>
                     </div>
-                    {notification.action ? (
+                    {notification.action && (notification.ending.kind !== 'condition' || active.some((item) => item.id === notification.id))
+                      && (notification.subject.kind === 'application' || notification.subject.documentId === activeDocumentId) ? (
                       <button
                         className="focus-ring h-6 shrink-0 rounded border border-border bg-input px-2 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                         onClick={() => notification.action?.run()}
@@ -267,14 +257,15 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
             <button
               aria-controls={open ? panelId : undefined}
               aria-expanded={open}
-              aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + countNoun(errorCount, 'error') : '')}
+              aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + countNoun(errorCount, 'error') : '') + (live.hidden > 0 ? ', ' + NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden) : '')}
               className="focus-ring relative grid h-8 w-8 place-items-center rounded-full border border-border bg-panel text-secondary shadow-xl shadow-black/30 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={() => setOpen((current) => !current)}
               ref={triggerRef}
               type="button"
             >
               <Bell aria-hidden="true" className="h-3.5 w-3.5" />
-              {errorCount > 0 ? <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-danger" /> : null}
+              {live.hidden > 0 ? <span aria-hidden="true" className="absolute -right-1 -top-1 rounded-full bg-panel-raised px-1 text-[10px] font-semibold text-primary">{live.hidden}</span> : null}
+              {errorCount > 0 && live.hidden === 0 ? <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-danger" /> : null}
             </button>
           </Tooltip>
         </div>

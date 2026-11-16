@@ -94,8 +94,8 @@ function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: 
   for (let index = 0; index < operations.length; index++) {
     const operation = operations[index]!, id = ids[index]!;
     if (regional && !(CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 as readonly string[]).includes(operation.kind)
-      && !(subjectBackground && ['brightness-contrast', 'vibrance', 'gaussian-blur'].includes(operation.kind))) return null;
-    if (regional && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
+      && !(subjectBackground && (CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 as readonly string[]).includes(operation.kind))) return null;
+    if (regional && !subjectBackground && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
     const order = CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.indexOf(operation.kind);
     if (order <= previous || id.instanceId !== operation.instanceId) return null;
     const { instanceId: _instance, scope: _scope, ...value } = operation;
@@ -161,7 +161,8 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       || !Number.isSafeInteger(anchor.revision) || anchor.revision < source.revision || anchor.selection !== null) return refused('stale-source');
     const ids = nativeIds(input.ownedIds);
     if (!ids || ids.baseLayerId !== source.layers[0]!.id) return refused('ownership-changed');
-    if (tier === 'S4' && (graph.regions.length !== 0 || graph.protection !== null || graph.operations.some(operation => operation.scope.kind !== 'whole-photo'))) return refused('unsupported');
+    if (tier === 'S4' && (graph.protection !== null || graph.regions.some(region =>
+      !subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region)))) return refused('unsupported');
     if ((tier === 'S3' || tier === 'S4') !== (ids.adjustmentLayerId !== null)) return refused('ownership-changed');
     const baselineIds = new Set(source.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
     const freshIds = [...ids.globalEffects.map(entry => entry.effectId), ...(ids.adjustmentLayerId === null ? [] : [ids.adjustmentLayerId]),

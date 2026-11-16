@@ -9,6 +9,8 @@ export const LAYER_DUPLICATE_HOST_COPY = {
 
 export const LAYER_DUPLICATE_COPY = {
   name: 'Name',
+  undo: 'Undo',
+  created: (name: string) => `Created “${name}”.`,
   source: 'Source',
   inspect: 'Inspect Included Layers',
   duplicate: 'Duplicate',
@@ -17,8 +19,9 @@ export const LAYER_DUPLICATE_COPY = {
   reviewCurrent: 'Review Current Layer',
   refreshNoSource: 'Open or create a document before reviewing a layer again. Select the layer to copy.',
   refreshBusy: 'Finish the active edit or recovery before reviewing the current layer.',
-  activeOnly: 'Copies the active layer, including all layers inside it if it is a group. Other selected layers are not copied.',
-  placement: 'The copy is placed after the source and its included layers and clipping run. Clipping relationships may change at the copy’s new position.',
+  activeOnly: 'Copies the named layer and any layers inside it.',
+  selected: 'Copies the selected layers and any layers inside them.',
+  placement: 'The copy goes above the source’s clipping group. Its clipping relationships may change.',
   backingLimit: 'The layer copy was confirmed. Check the canvas to verify its appearance and masks.',
   retired: 'The document or editing state changed. Your proposed name is kept. Choose Review Current Layer to review what will be copied.',
   unavailable: 'The opening source is no longer available for inspection.',

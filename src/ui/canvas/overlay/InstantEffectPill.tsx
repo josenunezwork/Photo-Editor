@@ -6,7 +6,6 @@ import {
   stepAppliedEffect,
   subscribeAppliedEffects,
   undoAppliedEffect,
-  APPLIED_EFFECT_STRENGTH_FLOOR,
   type AppliedEffectOfferV1,
   type AppliedEffectStepDirection,
 } from '@/lib/shell/lastAppliedEffect';
@@ -40,8 +39,9 @@ const BUTTON_CLASS = 'focus-ring rounded-full px-2.5 py-1 text-[11px] font-mediu
 export function InstantEffectPill() {
   const [offer, setOffer] = useState<AppliedEffectOfferV1 | null>(null);
   const [portal, setPortal] = useState<HTMLElement | null>(null);
-  // A primitive, so the selector is stable between renders; -1 once the offer is stale.
-  const percent = useEditorStore((state) => (offer ? appliedEffectStatus(offer, state)?.strengthPercent ?? -1 : -1));
+  // A primitive keeps the selector stable between renders; an empty value retires a stale offer.
+  const valueText = useEditorStore((state) => (offer ? appliedEffectStatus(offer, state)?.valueText ?? '' : ''));
+  const status = offer ? appliedEffectStatus(offer, useEditorStore.getState()) : null;
 
   useEffect(() => {
     setPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
@@ -49,8 +49,8 @@ export function InstantEffectPill() {
   }, []);
 
   useEffect(() => {
-    if (offer && percent < 0) setOffer(null);
-  }, [offer, percent]);
+    if (offer && !valueText) setOffer(null);
+  }, [offer, valueText]);
 
   useEffect(() => {
     if (!offer) return;
@@ -87,9 +87,9 @@ export function InstantEffectPill() {
   return createPortal(
     <>
       <span aria-live="polite" aria-atomic="true" role="status" className="sr-only">
-        {offer && percent >= 0 ? INSTANT_EFFECT_PILL_COPY.announcement(offer.label) : ''}
+        {offer && status && valueText ? INSTANT_EFFECT_PILL_COPY.announcement(offer.label) : ''}
       </span>
-      {offer && percent >= 0 ? <div className={INSTANT_EFFECT_PILL_SEAT_CLASS} data-instant-effect-pill-seat="true">
+      {offer && status && valueText ? <div className={INSTANT_EFFECT_PILL_SEAT_CLASS} data-instant-effect-pill-seat="true">
         <section
           aria-label={'Last change: ' + offer.label}
           className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-accent-muted bg-panel p-1 shadow-xl shadow-black/25 backdrop-blur-md"
@@ -98,20 +98,20 @@ export function InstantEffectPill() {
         >
           <Tooltip content="Open in Inspector" side="top">
             <button
-              aria-label={'Open ' + offer.label + ' in Inspector, ' + percent.toString() + '%'}
+              aria-label={'Open ' + offer.label + ' in Inspector, ' + valueText}
               className={BUTTON_CLASS + ' text-primary'}
               data-instant-effect-pill-action="inspect"
               onClick={openInInspector}
               type="button"
             >
-              {offer.label} <span className="numeric text-muted">{percent}%</span>
+              {offer.label} <span className="numeric text-muted">{valueText}</span>
             </button>
           </Tooltip>
           <button
             aria-label={'Less ' + offer.label}
             className={BUTTON_CLASS}
             data-instant-effect-pill-action="less"
-            disabled={percent <= APPLIED_EFFECT_STRENGTH_FLOOR * 100}
+            disabled={!status.canLess}
             onClick={() => step('less')}
             type="button"
           >
@@ -121,7 +121,7 @@ export function InstantEffectPill() {
             aria-label={'More ' + offer.label}
             className={BUTTON_CLASS}
             data-instant-effect-pill-action="more"
-            disabled={percent >= 100}
+            disabled={!status.canMore}
             onClick={() => step('more')}
             type="button"
           >
