@@ -10,7 +10,7 @@
  * finishing. Departure retires feedback and prevents filing fresh pixels
  * under stale metadata.
  */
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -180,6 +180,35 @@ afterEach(() => {
 });
 
 describe('ProjectPanel save-version document identity', () => {
+  it.each(['assessment', 'capture'] as const)('keeps a version save through a thumbnail refresh during %s', async (phase) => {
+    const open = createBlankDocument(800, 600, 'Hero retouch');
+    useEditorStore.setState({ document: open });
+    let finishAssessment!: () => void;
+    let finishCapture!: () => void;
+    mocks.assessCapacity.mockImplementation(() => new Promise(resolve => {
+      finishAssessment = () => resolve({ decision: 'save-requested' });
+    }));
+    const capture = vi.fn(() => new Promise(resolve => {
+      finishCapture = () => resolve({ estimatedBytes: 4096, fidelity: 'editable', tileDocumentId: 'tiles/new-head' });
+    })) as unknown as CanvasActions['captureLibrarySnapshot'];
+    const actions = makeActions(capture);
+    mocks.actions.current = actions;
+    const { rerender } = render(<ProjectPanel />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+    if (phase === 'capture') {
+      await act(async () => finishAssessment());
+      await waitFor(() => expect(capture).toHaveBeenCalledOnce());
+    }
+    mocks.actions.current = { ...actions, documentTabs: [] };
+    rerender(<ProjectPanel />);
+    if (phase === 'assessment') {
+      await act(async () => finishAssessment());
+      await waitFor(() => expect(capture).toHaveBeenCalledOnce());
+    }
+    await act(async () => finishCapture());
+    await waitFor(() => expect(pushDocumentVersion).toHaveBeenCalledOnce());
+  });
+
   it('fences the editable capture on the exact document object and revision', async () => {
     const open = createBlankDocument(800, 600, 'Hero retouch');
     useEditorStore.setState({ document: open });

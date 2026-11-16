@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -59,4 +59,21 @@ it('does not clear a look audition it did not start when the canvas authority re
 
   expect(first).not.toHaveBeenCalledWith({ kind: 'clear' });
   expect(second).not.toHaveBeenCalledWith({ kind: 'clear' });
+});
+
+it('keeps its own focused Look preview through a thumbnail refresh and ends it on port replacement', () => {
+  const preview = vi.fn(() => true);
+  persistInspectorDisclosurePrefs({ ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS, looks: true });
+  const actions = fakeActions(preview);
+  render(<CanvasActionsProvider><Publisher initial={actions} /><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+  const preset = document.querySelector<HTMLButtonElement>('button[data-look-preset-id]');
+  expect(preset).not.toBeNull();
+  fireEvent.focus(preset!);
+  expect(preview).toHaveBeenCalledWith(expect.objectContaining({ kind: 'show' }));
+  preview.mockClear();
+  act(() => publish?.({ ...actions, documentTabs: [] }));
+  expect(preview).not.toHaveBeenCalled();
+  expect(preset!.getAttribute('data-look-previewing')).toBe('true');
+  act(() => publish?.(fakeActions(vi.fn(() => true))));
+  expect(preview).toHaveBeenCalledWith(expect.objectContaining({ kind: 'hide' }));
 });
