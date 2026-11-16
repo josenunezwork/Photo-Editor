@@ -29,6 +29,8 @@ export const ASK_COPY = Object.freeze({
       : 'Try this with the image engine…';
   },
   connectEngine: 'Connect Image Engine…',
+  clickSpot: 'Click the spot',
+  spotRepaired: 'Spot repaired',
   editorTools: 'That’s a tool in the editor.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,

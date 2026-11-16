@@ -1,3 +1,4 @@
+import { isSpotHealRequest } from '@/lib/automation/agent/creativePartner/spotHealRequest';
 import { commandAliasKeywords, commandPhraseRank } from './commandAliases';
 import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
@@ -8,6 +9,7 @@ const normalized = (words: string): string => words.trim().toLowerCase().replace
 /** Reuse Search Commands' first result; additional choices must name the exact same alias. */
 export function askEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const query = normalized(words);
+  if (isSpotHealRequest(words)) return commands.filter(command => command.id === 'tool:heal' || command.id === 'tool.heal').slice(0, 1);
   // Mood requests belong to the draft, and printing has no registered editor command.
   if (!query || /^(?:warmer|cooler|golden hour|noir|cinematic|vintage|moody|dreamy)$/.test(query)) return [];
   if (query === 'print' && !commands.some(command => normalized(command.title) === query)) return [];

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskEditorTools } from './AskEditorTools';
@@ -158,4 +159,24 @@ describe('Ask tool handoff', () => {
     expect(screen.getAllByRole('button', { name: 'Free Transform' })).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Crop' })).toBeTruthy();
   });
+});
+
+
+it('arms a submitted spot request once across command-list rerenders and returns to Ask after the stroke', async () => {
+  store().setDocument(createDocument({ name: 'Photo', width: 100, height: 100 }));
+  store().setActiveTool('move');
+  const tool = command({ id: 'tool:heal', title: 'Healing Brush', run: vi.fn(() => store().setActiveTool('heal')) });
+  const composerRef = createRef<HTMLTextAreaElement>();
+  const rendered = render(<><textarea ref={composerRef} aria-label="Ask" /><AskEditorTools commands={[tool]} getCommands={() => [tool]} composerRef={composerRef} alternative={false} spotRequestKey="submitted-spot" /></>);
+  expect(screen.getByText(ASK_COPY.clickSpot)).toBeTruthy();
+  expect(tool.run).toHaveBeenCalledOnce();
+  rendered.rerender(<><textarea ref={composerRef} aria-label="Ask" /><AskEditorTools commands={[tool]} getCommands={() => [tool]} composerRef={composerRef} alternative={false} spotRequestKey="submitted-spot" /></>);
+  await act(async () => {
+    const history = store().history;
+    useEditorStore.setState({ history: { ...history, undoStack: [{ label: 'Healing brush', do: () => {}, undo: () => {} }] } });
+    await Promise.resolve();
+  });
+  expect(store().activeTool).toBe('move');
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Ask' }));
+  expect(tool.run).toHaveBeenCalledOnce();
 });
