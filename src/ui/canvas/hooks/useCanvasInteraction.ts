@@ -5821,6 +5821,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && selectionMathLoadFinishRef.current) {
+        clearWandPreview();
         selectionMathLoadEpochRef.current += 1;
         selectionMathLoadFinishRef.current();
         event.preventDefault();
