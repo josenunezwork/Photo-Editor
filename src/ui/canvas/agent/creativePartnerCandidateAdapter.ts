@@ -9,7 +9,7 @@ import { readHistoryRecipeMintTransitionV1 } from '@/lib/automation/recipe/histo
 import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/creativePartner/existingGraphAdmission';
 import { combineSubjectBackgroundCapabilitiesV1, issueSubjectBackgroundCapabilityV1, type SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { regionMaskIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionAdmission';
-import type { SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import type { DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
 import type { CreativePartnerProviderImageV1, CreativePartnerProviderCaptureV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/providerTypes';
@@ -107,7 +107,7 @@ export interface CreativePartnerCandidateAdapterV1 {
   getSource(): CreativeAssignmentSourceV1;
   isFrameCurrent(frame: CreativeAssignmentFrameV1): boolean;
   adoptRegion(input: Readonly<{ region: CreativeAssignmentRegionV1; alpha8: Uint8Array; frame: CreativeAssignmentFrameV1 }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1 }> | CreativeAssignmentRefusedV1>;
-  adoptLocalSubjectBackground(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; target: SubjectBackgroundTarget; alpha8: Uint8Array; forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null> }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
+  adoptLocalSubjectBackground(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; target: DraftScopeRegionTargetV1; alpha8: Uint8Array; forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null> }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
   getSubjectBackgroundCapability(): SubjectBackgroundCapabilityV1 | undefined;
   releaseRegion(region: CreativeAssignmentRegionV1): void;
   freezeProtection(input: Readonly<{ region: CreativeAssignmentRegionV1; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'frozen'; protection: NonNullable<CreativeAssignmentGraphV1['protection']> }> | CreativeAssignmentRefusedV1>;
@@ -823,7 +823,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!c || !region || !adapter.isFrameCurrent(input.frame) || signal.aborted || !same(region.source, c.attempt.source)
         || region.referenceBranchId !== c.draft.branchId || region.referenceFrameId !== input.frame.frameId
         || region.width !== sourceDocument.width || region.height !== sourceDocument.height
-        || new Set([...masks.values()].map(value => value.region.regionId)).size >= 3 && ![...masks.values()].some(value => value.region.regionId === region.regionId)) return refused('stale-region');
+        || new Set([...masks.values()].filter(value => value.region.provenance !== 'local-match').map(value => value.region.regionId)).size >= 3 && ![...masks.values()].some(value => value.region.regionId === region.regionId)) return refused('stale-region');
       if (!(input.alpha8 instanceof Uint8Array) || !(input.alpha8.buffer instanceof ArrayBuffer)
         || masks.has(region.acceptanceId)) return refused('invalid-input');
       const bytes = new Uint8Array(input.alpha8.length); bytes.set(input.alpha8);
@@ -838,8 +838,22 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const attempt = parseCreativeAssignmentAttemptV1(input.attempt);
       if (!attempt || attempt.origin !== 'local' || !same(attempt.source, source) || signal.aborted || !anchorCurrent()) return refused('stale-attempt');
       if (tier === 'S4') return refused('unsupported');
-      if (input.target !== 'subject' && input.target !== 'background'
-        || !regionMaskIsAdmittedV1(input.alpha8, sourceDocument.width, sourceDocument.height, Number.MAX_SAFE_INTEGER) || masks.size >= 3) return refused('invalid-input');
+      const admittedTargets: readonly DraftScopeRegionTargetV1[] = ['subject', 'background', 'sky', 'non-sky', 'left', 'right', 'top', 'bottom'];
+      if (!admittedTargets.includes(input.target)
+        || !regionMaskIsAdmittedV1(input.alpha8, sourceDocument.width, sourceDocument.height, Number.MAX_SAFE_INTEGER)) return refused('invalid-input');
+      if (masks.size >= 8) {
+        const referencedLocal = new Set<string>([
+          ...(committedDraft?.graph.regions.map(item => item.acceptanceId) ?? []),
+          ...[...candidates.values()].flatMap(item => item.draft.graph.regions.map(r => r.acceptanceId)),
+        ]);
+        for (const [accId, entry] of masks) {
+          if (masks.size < 8) break;
+          if (entry.region.provenance === 'local-match' && !referencedLocal.has(accId) && frozenProtection?.binding.regionId !== entry.region.regionId) {
+            masks.delete(accId);
+          }
+        }
+      }
+      if (masks.size >= 8) return refused('invalid-input');
       const bytes = input.alpha8.slice();
       const digest = reviewedSelectionAlpha8DigestV1(sourceDocument.width, sourceDocument.height, bytes);
       if (!digest || signal.aborted || !anchorCurrent() || !same(attempt.source, source)) return refused('stale-source');
@@ -848,14 +862,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         mapping: 'identity-v1', maskGeneration: 0, maskDigest: digest, provenance: 'local-match', polarity: 'edit-inside' });
       const prior = subjectBackgroundRegions.filter(value => masks.has(value.acceptanceId)
         && (same(value.source, attempt.source) || committedDraft?.graph.regions.some(kept => same(kept, value))));
-      if (prior.length !== subjectBackgroundRegions.length) {
-        if (prior.length) return refused('stale-region');
-        subjectBackgroundCapability = undefined;
-      }
+      if (!prior.length) subjectBackgroundCapability = undefined;
       const freshCapability = issueSubjectBackgroundCapabilityV1(attempt, [region]);
-      const capability = freshCapability && subjectBackgroundCapability
+      let capability = freshCapability && subjectBackgroundCapability
         ? combineSubjectBackgroundCapabilitiesV1([subjectBackgroundCapability, freshCapability]) : freshCapability;
-      if (!capability || prior.length >= 2) return refused('unsupported');
+      if (!capability && freshCapability && prior.every(value => same(value.source, attempt.source))) {
+        capability = issueSubjectBackgroundCapabilityV1(attempt, [...prior.slice(-7), region]);
+      }
+      if (!capability || prior.length >= 8) return refused('unsupported');
       const regions = [...prior, region];
       masks.set(region.acceptanceId, Object.freeze({ region, alpha8: bytes, localPreview: true, forKeep: input.forKeep }));
       subjectBackgroundRegions = regions; subjectBackgroundCapability = capability;

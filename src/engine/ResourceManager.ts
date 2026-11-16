@@ -325,8 +325,9 @@ export class ResourceManager {
     rects: readonly { x: number; y: number; width: number; height: number }[],
     options?: CaptureRawTextureTilesOptions,
   ): RawTextureTileSnapshot[] {
-    // Stroke backups (including mask backups) are stored as ordinary transient
-    // resources, while the restore target may be a mask attachment.
+    // Stroke backups are ordinary transient resources, while the restore target
+    // may be a mask attachment. Mask backups are allocated as RGBA8 by
+    // `createMaskBackupTexture`, so before and after tiles share one storage.
     const texture = kind === 'mask' && sourceId === layerId
       ? this.getMask(layerId)
       : this.getTexture(sourceId);

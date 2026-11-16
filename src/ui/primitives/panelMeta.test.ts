@@ -38,7 +38,7 @@ describe('panelHeaderBadgeClassName', () => {
   it('keeps badge labels bounded inside compact panel headers', () => {
     const className = panelHeaderBadgeClassName('active');
 
-    expect(className).toContain('max-w-[72px]');
+    expect(className).toContain('max-w-[88px]');
     expect(className).toContain('truncate');
     expect(className).toContain('shrink-0');
   });

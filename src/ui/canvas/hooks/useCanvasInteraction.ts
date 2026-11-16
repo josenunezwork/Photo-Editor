@@ -1,3 +1,4 @@
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Command } from '@/state/history';
 import { paintForegroundColor } from '@/state/slices/workspaceSlice';
 import {
@@ -112,7 +113,8 @@ import {
   type WandSelectOptions,
 } from '@/tools/select/fuzzy';
 import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
-import { computeReducedWandPreview, type WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
+import { computeReducedWandPreview } from '@/tools/select/wandReducedPreview';
+import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import {
   DEFAULT_DECIMATION_TOLERANCE,
   buildCostMap,
@@ -1721,6 +1723,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         rects,
         target.width,
         target.height,
+        target.kind,
       );
     },
     [],
@@ -1748,6 +1751,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         {
           ...options,
           disposeRetainedSnapshots: parts.dispose,
+          spillController: parts.spill,
         },
       );
       const committed = useEditorStore.getState().document;
@@ -4323,6 +4327,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     if (!document) {
+      return;
+    }
+
+    const pixelsBlocked = fullResolutionBlockReason(document.id);
+    if (pixelsBlocked && event.button !== 1 && activeTool !== 'hand' && !spacePressedRef.current) {
+      event.preventDefault();
+      showToast(pixelsBlocked, 'info');
       return;
     }
 

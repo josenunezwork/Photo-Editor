@@ -1,0 +1,51 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { decodeImageInWorker } from './decodeWorkerClient';
+import { decodeToDocument } from './open';
+import type { ResourceManager } from '@/engine/ResourceManager';
+
+vi.mock('./decodeWorkerClient', () => ({ decodeImageInWorker: vi.fn() }));
+afterEach(() => vi.unstubAllGlobals());
+
+function encodedHeader(kind: 'jpeg' | 'png'): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(45);
+  const view = new DataView(bytes.buffer);
+  if (kind === 'jpeg') {
+    bytes.set([0xff, 0xd8, 0xff, 0xc0, 0, 9, 8]);
+    view.setUint16(7, 6000); view.setUint16(9, 8000);
+    bytes.set([0xff, 0xda], 13);
+  } else {
+    bytes.set([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+    view.setUint32(16, 8000); view.setUint32(20, 6000);
+    bytes.set([8, 6, 0, 0, 0], 24);
+    bytes.set([73, 68, 65, 84], 37);
+  }
+  return bytes;
+}
+
+describe('progressive import format parity', () => {
+  it.each(['jpeg', 'png'] as const)('previews %s without allocating full-size GPU storage and upgrades exact full pixels', async (kind) => {
+    vi.mocked(decodeImageInWorker).mockReset();
+    vi.stubGlobal('createImageBitmap', vi.fn());
+    class Bitmap {
+      close = vi.fn();
+      constructor(readonly width: number, readonly height: number) {}
+    }
+    vi.stubGlobal('ImageBitmap', Bitmap);
+    const preview = new Bitmap(2048, 1536) as unknown as ImageBitmap;
+    const full = new Bitmap(8000, 6000) as unknown as ImageBitmap;
+    vi.mocked(decodeImageInWorker).mockResolvedValueOnce({ bitmap: preview }).mockResolvedValueOnce({ bitmap: full });
+    const createLayerSourceTexture = vi.fn();
+    const resources = { disposeAll: vi.fn(), dispose: vi.fn(), createLayerSourceTexture } as unknown as ResourceManager;
+    const upload = vi.fn();
+    const uploadPreview = vi.fn();
+    const file = new File([encodedHeader(kind)], `photo.${kind}`, { type: `image/${kind}` });
+    const opened = await decodeToDocument(file, resources, upload, { progressive: true, uploadPreviewToLayer: uploadPreview });
+    expect(opened.document).toMatchObject({ width: 8000, height: 6000 });
+    expect(createLayerSourceTexture).not.toHaveBeenCalled();
+    expect(uploadPreview).toHaveBeenCalledWith(opened.document.layers[0]!.id, preview, 8000, 6000);
+    expect(upload).not.toHaveBeenCalled();
+    expect(preview.close).toHaveBeenCalledOnce();
+    expect((await opened.fullResolutionReady)?.bitmap).toBe(full);
+    expect(decodeImageInWorker).toHaveBeenLastCalledWith(expect.objectContaining({ file, width: 8000, height: 6000, preview: false }));
+  });
+});

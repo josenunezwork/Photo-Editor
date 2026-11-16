@@ -1,3 +1,4 @@
+import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
@@ -36,7 +37,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
-import { retainLayerThumbnails, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
+import { retainLayerThumbnailsAsync, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
 // Type-only: a value import would pull the inspector's perceptual-analysis code into the boot chunk.
 import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { LayerResourceSnapshot, ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
@@ -53,6 +54,7 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
+import { inlineTextDraftBounds } from './inlineTextDraftBounds';
 import { inlineTextEditorKeyHint, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
@@ -100,7 +102,12 @@ import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSele
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
-import { autosaveProtectionMeta, autosaveProtectionSnapshot, subscribeAutosaveProtection } from '@/lib/platform/autosaveStatus';
+import {
+  AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
+  autosaveProtectionMeta,
+  autosaveProtectionSnapshot,
+  subscribeAutosaveProtection,
+} from '@/lib/platform/autosaveStatus';
 import {
   effectComparisonSliderValueText,
   effectComparisonSplitFromKey,
@@ -1881,6 +1888,7 @@ export function CanvasView() {
         {
           ...options,
           disposeRetainedSnapshots: parts.dispose,
+          spillController: parts.spill,
         },
       );
       const committed = useEditorStore.getState().document;
@@ -3391,6 +3399,7 @@ export function CanvasView() {
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
         invalidateEffectCaches: (nodeIds) => compositor.invalidateEffectCaches(nodeIds),
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
+        captureHistogramAsync: (layer, signal) => compositor.captureLayerHistogramAsync(layer, 256, 192, signal),
         captureCompositeSample: (maxEdge) => {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument
@@ -3786,6 +3795,17 @@ export function CanvasView() {
       || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
+    let lightHandleInk: string | null = null;
+    const refreshHandleInk = () => {
+      const root = globalThis.document.documentElement;
+      lightHandleInk = root.dataset.theme === 'light'
+        ? getComputedStyle(root).getPropertyValue('--action-border').trim()
+        : null;
+      paintedOverlaySignature = null;
+    };
+    refreshHandleInk();
+    window.addEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
+
 
     if (!quickMaskActive) {
       // Do not retain a stale (up to 4M px) tint raster across an exit.
@@ -3875,11 +3895,12 @@ export function CanvasView() {
     };
 
     const drawRect = (rect: RectShape, accent = '#3b82f6') => {
+      accent = lightHandleInk ?? accent;
       const a = toScreen({ x: rect.x, y: rect.y });
       const w = rect.w * viewport.zoom;
       const h = rect.h * viewport.zoom;
       context.strokeStyle = accent;
-      context.lineWidth = 1;
+      context.lineWidth = lightHandleInk ? 2 : 1;
       context.setLineDash([]);
       context.strokeRect(a.x, a.y, w, h);
 
@@ -3959,6 +3980,7 @@ export function CanvasView() {
     // the same four document-space corners (ADR 0012). Square handles mark the
     // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
     const drawTransformQuad = (quadCorners: TransformCorners, accent = '#5a98ff') => {
+      accent = lightHandleInk ?? accent;
       const corners = quadCorners.map(toScreen);
       const first = corners[0];
 
@@ -3967,7 +3989,7 @@ export function CanvasView() {
       }
 
       context.strokeStyle = accent;
-      context.lineWidth = 1;
+      context.lineWidth = lightHandleInk ? 2 : 1;
       context.setLineDash([]);
       context.beginPath();
       context.moveTo(first.x, first.y);
@@ -4840,12 +4862,16 @@ export function CanvasView() {
     };
 
     frame = window.requestAnimationFrame(draw);
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
+  const [thumbnailRefreshNonce, setThumbnailRefreshNonce] = useState(0);
   const layerThumbnailRetentionRef = useRef<{
     documentId: string | null;
     entries: Map<string, RetainedLayerThumbnail<LayerResourceResidencyWitnessV1>>;
@@ -4872,10 +4898,11 @@ export function CanvasView() {
       return undefined;
     }
 
+    const controller = new AbortController();
     const frame = window.requestAnimationFrame(() => {
       const current = useEditorStore.getState().document;
 
-      if (!current) {
+      if (!current || controller.signal.aborted) {
         return;
       }
 
@@ -4893,7 +4920,7 @@ export function CanvasView() {
       // residency proof (texture and mask identity + their storage-mutation
       // generations + the layer source revision + the mask generation) decides
       // which sources actually moved; anything it cannot prove is re-read.
-      const plan = retainLayerThumbnails<LayerResourceResidencyWitnessV1>(
+      void retainLayerThumbnailsAsync<LayerResourceResidencyWitnessV1>(
         current.layers.map((layer) => layer.id),
         retention.entries,
         {
@@ -4908,35 +4935,48 @@ export function CanvasView() {
             return compositor.captureLayerResourceWitness(layerId, sourceSize.w, sourceSize.h);
           },
           witnessCurrent: (witness) => compositor.layerResourceWitnessMatches(witness),
-          captureImage: (layerId) => {
+          captureImage: async (layerId) => {
             const layer = layersById.get(layerId);
 
             if (!layer) {
               return {};
             }
 
-            const layerThumb = layer.type === 'raster' ? compositor.captureLayerThumbnail(layer) : null;
-            const maskThumb = layer.hasMask ? compositor.captureLayerThumbnail(layer, true) : null;
+            const [layerThumb, maskThumb] = await Promise.all([
+              layer.type === 'raster'
+                ? compositor.captureLayerThumbnailAsync(layer, false, 40, 32, controller.signal)
+                : Promise.resolve(null),
+              layer.hasMask
+                ? compositor.captureLayerThumbnailAsync(layer, true, 40, 32, controller.signal)
+                : Promise.resolve(null),
+            ]);
             return {
               layer: layerThumb ?? undefined,
               mask: maskThumb ?? undefined,
             };
           },
         },
-      );
-
-      // Republish whenever an image moved, and whenever the store no longer
-      // holds the exact object this effect last published — a document install
-      // resets the map, and retention must not leave a stale one standing.
-      if (plan.changed || useEditorStore.getState().layerThumbnails !== retention.published) {
-        const thumbnails: Record<string, LayerThumbnail> = plan.images;
-        retention.published = thumbnails;
-        setLayerThumbnails(thumbnails);
-      }
+        controller.signal,
+      ).then((plan) => {
+        if (!plan || controller.signal.aborted) {
+          return;
+        }
+        // Republish whenever an image moved, and whenever the store no longer
+        // holds the exact object this effect last published — a document install
+        // resets the map, and retention must not leave a stale one standing.
+        if (plan.changed || useEditorStore.getState().layerThumbnails !== retention.published) {
+          const thumbnails: Record<string, LayerThumbnail> = plan.images;
+          retention.published = thumbnails;
+          setLayerThumbnails(thumbnails);
+        }
+      });
     });
 
-    return () => window.cancelAnimationFrame(frame);
-  }, [thumbnailDocumentId, thumbnailDocumentRevision, setLayerThumbnails]);
+    return () => {
+      controller.abort();
+      window.cancelAnimationFrame(frame);
+    };
+  }, [thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
 
   const showZoomReadout = useCallback((zoom: number) => {
     zoomReadoutControllerRef.current?.(zoom);
@@ -5094,6 +5134,7 @@ export function CanvasView() {
     the code is all the de-duplication a one-shot consumer needs.
   */
   const autosaveProtection = useSyncExternalStore(subscribeAutosaveProtection, autosaveProtectionSnapshot, autosaveProtectionSnapshot);
+  const autosaveSaveProjectActionRef = useRef<() => void>(() => undefined);
   const autosaveProtectionToastedRef = useRef<string | null>(null);
   useEffect(() => {
     if (autosaveProtection.code === 'protected') {
@@ -5108,7 +5149,12 @@ export function CanvasView() {
     }
 
     autosaveProtectionToastedRef.current = autosaveProtection.code;
-    showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? '', 'error');
+    showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? '', 'error', {
+      label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
+      run: () => {
+        autosaveSaveProjectActionRef.current();
+      },
+    });
   }, [autosaveProtection, showToast]);
 
   const clearNotificationHistory = useCallback(() => {
@@ -5377,6 +5423,7 @@ export function CanvasView() {
     saveInFlightRef,
     documentTabsRef,
     fileInputRef,
+    onSampleLayersHydrated: () => setThumbnailRefreshNonce((n) => n + 1),
     filePickerModeRef,
     inlineTextEditRef,
     interactionRef,
@@ -5428,6 +5475,9 @@ export function CanvasView() {
     nativeSave: saveProject,
     readDestination: readProjectSaveDestination,
   });
+  autosaveSaveProjectActionRef.current = () => {
+    void projectSaveFeedback.save();
+  };
   // Crash recovery is intentionally separate from ordinary live tab switching.
   // Every dirty tab gets one structured metadata record plus fingerprinted
   // RGBA8 tiles; clean tabs remove only their own record/tile document. This is
@@ -5493,6 +5543,8 @@ export function CanvasView() {
       {
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        readLayerPixelRevision: (layer) => compositor.getLayerPixelRevisionToken(layer.id),
+        readMaskPixelRevision: (layer) => compositor.getMaskPixelRevisionToken(layer.id),
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
             const paging = await import('./hooks/documentTabPaging');
@@ -5737,6 +5789,7 @@ export function CanvasView() {
   const {
     copyCompositeToClipboard,
     deepColorExportAvailable,
+    readExportPreviewPixels,
     discardPreparedExport,
     downloadPreparedExport,
     exportComposite,
@@ -6807,19 +6860,7 @@ export function CanvasView() {
       try {
         // Yield until after the opened photo presents its first frame so thumbnail
         // readback never competes with shader warmup or first composite paint.
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            resolve();
-          };
-          const timer = window.setTimeout(finish, 40);
-          window.requestAnimationFrame(() => {
-            window.clearTimeout(timer);
-            finish();
-          });
-        });
+        await afterImagePaint();
         if (token && !isCurrentRecentCapture(captureLedger, id, token)) return;
         const snapshot = await snapshotComposite({
           expectedDocument,
@@ -7074,6 +7115,8 @@ export function CanvasView() {
   }, [cancelContentAwareScale]);
 
   useEffect(() => {
+    // The cache object is created once and never replaced, so the instance read here is the one to clear.
+    const selectionSourceCache = selectionSourceCacheRef.current;
     wandWorkerClosedRef.current = false;
     // Cleared on EVERY mount, not just the first. React 18 StrictMode mounts, unmounts and mounts
     // again in development, so a closed flag that is only ever set would stay set for the life of
@@ -7113,7 +7156,7 @@ export function CanvasView() {
       wandWorkerClosedRef.current = true;
       wandWorkerHostRef.current?.dispose();
       wandWorkerHostRef.current = null;
-      selectionSourceCacheRef.current.clear();
+      selectionSourceCache.clear();
     };
   }, []);
 
@@ -8776,10 +8819,10 @@ export function CanvasView() {
     }
   }, []);
 
-  const beginWandBusyOverlay = useCallback((onCancel: () => void): (() => void) => {
+  const beginWandBusyOverlay = useCallback((onCancel: () => void, label = wandSelectionBusyLabel): (() => void) => {
     const entry = {
       firstFrame: null as number | null,
-      label: wandSelectionBusyLabel,
+      label,
       reject: onCancel,
       resolve: () => { /* settled by caller */ },
       secondFrame: null as number | null,
@@ -8787,10 +8830,10 @@ export function CanvasView() {
       timer: null as number | null,
     };
     deferHeavyWorkRef.current.add(entry);
-    setBusyLabel(wandSelectionBusyLabel);
+    setBusyLabel(label);
     setCancellableBusyWork({
       cancel: onCancel,
-      label: wandSelectionBusyLabel,
+      label,
       owner: entry,
     });
     return () => {
@@ -8863,7 +8906,11 @@ export function CanvasView() {
     return useEditorStore.getState().document === expectedDocument && !signal.aborted ? fallback : null;
   }, [resolveWandWorkerHost]);
 
-  const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; });
+  const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
+    () => !!latestRef.current.document && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
+      && canvasInteractionState.panRef.current === null && pinchRef.current === null
+      && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
+    beginWandBusyOverlay);
   const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode) => {
     if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode);
     const currentDocument = useEditorStore.getState().document;
@@ -9572,6 +9619,7 @@ export function CanvasView() {
       exportComposite,
       exportCompositeWithMetadata,
       deepColorExportAvailable,
+      readExportPreviewPixels,
       prepareReviewedExport,
       downloadPreparedExport,
       discardPreparedExport,
@@ -9944,12 +9992,12 @@ export function CanvasView() {
         y: viewport.panY + inlineTextOrigin.y * viewport.zoom,
       }
     : null;
-  const inlineTextScreenBounds = inlineTextLayer?.text && inlineTextEdit
+  const inlineTextLiveBounds = useMemo(() => inlineTextEdit
+    ? inlineTextDraftBounds(inlineTextEdit.currentText, inlineTextEdit.bounds)
+    : null, [inlineTextEdit]);
+  const inlineTextScreenBounds = inlineTextLayer?.text && inlineTextLiveBounds
     ? (() => {
-        const x = inlineTextLayer.text.boxWidth ? inlineTextLayer.text.x : inlineTextEdit.bounds.x;
-        const y = inlineTextLayer.text.boxWidth ? inlineTextLayer.text.y : inlineTextEdit.bounds.y;
-        const w = inlineTextLayer.text.boxWidth ?? inlineTextEdit.bounds.w;
-        const h = inlineTextLayer.text.boxHeight ?? inlineTextEdit.bounds.h;
+        const { x, y, w, h } = inlineTextLiveBounds;
         const points = [
           { x, y }, { x: x + w, y }, { x, y: y + h }, { x: x + w, y: y + h },
         ].map((point) => sourceToDocumentPoint(inlineTextLayer, point));

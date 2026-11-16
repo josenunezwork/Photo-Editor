@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 class FakeWorker {
   static instances: FakeWorker[] = [];
-  onmessage: ((event: { data: { id: number; blob: Blob } }) => void) | null = null;
+  onmessage: ((event: { data: { id: number; blob: Blob; thumbnailPending?: boolean; thumbnail?: boolean } }) => void) | null = null;
   onerror: (() => void) | null = null;
   terminate = vi.fn();
   postMessage = vi.fn((request: { id: number }, _transfer?: Transferable[]) => {
@@ -12,6 +12,22 @@ class FakeWorker {
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); FakeWorker.instances = []; });
 describe('export encoding worker boundary', () => {
+  it.each(['thumbnail', 'abort'])('keeps only the bounded overview decoder alive after size publication, then handles %s', async finish => {
+    class HeldWorker extends FakeWorker { postMessage = vi.fn(); }
+    vi.stubGlobal('Worker', HeldWorker);
+    const { encodePreviewInWorker } = await import('./encoderWorker');
+    const controller = new AbortController(), thumbnail = vi.fn();
+    const result = encodePreviewInWorker({ width: 8000, height: 6000, data: new Uint8Array(4) }, { format: 'png' }, controller.signal, thumbnail);
+    const worker = FakeWorker.instances[0]!;
+    const full = new Blob(['full']);
+    worker.onmessage?.({ data: { id: 1, blob: full, thumbnailPending: true } });
+    expect((await result).blob).toBe(full);
+    expect(worker.terminate).not.toHaveBeenCalled();
+    if (finish === 'abort') controller.abort();
+    else worker.onmessage?.({ data: { id: 1, blob: new Blob(['overview']), thumbnail: true } });
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(thumbnail).toHaveBeenCalledTimes(finish === 'abort' ? 0 : 1);
+  });
   it('transfers owned buffers and leaves borrowed buffers with the caller', async () => {
     vi.stubGlobal('Worker', FakeWorker);
     const { encodeInWorker } = await import('./encoderWorker');
@@ -20,6 +36,21 @@ describe('export encoding worker boundary', () => {
     expect(FakeWorker.instances[0]!.postMessage.mock.calls[0]![1]).toEqual([]);
     await encodeInWorker(pixels, { format: 'png' }, true);
     expect(FakeWorker.instances[0]!.postMessage.mock.calls[1]![1]).toEqual([pixels.data.buffer]);
+  });
+  it('cancels both sampled and full pixel encodes without touching the delivery worker', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    const { encodeInWorker, encodePreviewInWorker } = await import('./encoderWorker');
+    const pixels = { width: 1, height: 1, data: new Uint8Array(4) };
+    await encodeInWorker(pixels, { format: 'png' });
+    for (const input of [pixels, { visible: pixels, tiles: Array(25).fill(pixels), width: 6000, height: 4000 }]) {
+      const controller = new AbortController();
+      const request = encodePreviewInWorker(input, { format: 'webp' }, controller.signal);
+      const worker = FakeWorker.instances.at(-1)!;
+      controller.abort();
+      await expect(request).rejects.toThrow('Preview canceled');
+      expect(worker.terminate).toHaveBeenCalledOnce();
+    }
+    expect(FakeWorker.instances[0]!.terminate).not.toHaveBeenCalled();
   });
   it('terminates an obsolete preview without affecting the delivery encoder', async () => {
     vi.stubGlobal('Worker', FakeWorker);

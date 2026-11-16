@@ -135,7 +135,7 @@ export function EffectColorReview({ owner, original, sources, available, message
             <p className="text-[11px] leading-5 text-secondary" id={helpId}>{COPY.help}</p>
             <button className={BUTTON} data-effect-color-action disabled={!enabled} onClick={() => { if (originalHex) replace(originalHex); }} type="button">{COPY.restore}</button>
           </form>
-          <dl className="grid grid-cols-2 gap-3 rounded border border-border bg-canvas p-3">
+          <dl className="grid grid-cols-2 gap-3 rounded border border-border bg-inset p-3">
             {([{ label: COPY.original, hex: originalHex }, { label: COPY.candidate, hex: candidate }]).map(({ label, hex }) => <div className="min-w-0 space-y-2" key={label}>
               <dt className="text-[11px] text-secondary">{label}</dt>
               <dd className="flex items-center gap-2 font-mono text-[12px] text-primary">
