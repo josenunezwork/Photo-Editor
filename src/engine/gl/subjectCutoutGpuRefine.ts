@@ -8,7 +8,8 @@ void main() {
   gl_Position = vec4(pos, 0.0, 1.0);
 }`;
 
-const coarseCellFragmentShader = `#version 300 es
+function coarseCellFragmentShader(): string {
+  return `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -29,8 +30,10 @@ void main() {
   float alpha = texelFetch(uSeed, seedCoord, 0).r;
   outColor = vec4(srgb, alpha);
 }`;
+}
 
-const refinePassFragmentShader = `#version 300 es
+function refinePassFragmentShader(): string {
+  return `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -124,6 +127,7 @@ void main() {
   }
   outAlpha = floor(clamp(val, 0.0, 255.0) + 0.5) / 255.0;
 }`;
+}
 
 const featherHorizontalFragmentShader = `#version 300 es
 precision highp float;
@@ -338,8 +342,8 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
     if (!refineProg && pendingRefine) { refineProg = finalizePendingProgram(gl, pendingRefine); pendingRefine = null; }
     if (!featherHProg && pendingFeatherH) { featherHProg = finalizePendingProgram(gl, pendingFeatherH); pendingFeatherH = null; }
     if (!featherVProg && pendingFeatherV) { featherVProg = finalizePendingProgram(gl, pendingFeatherV); pendingFeatherV = null; }
-    coarseProg ??= compileProgram(gl, coarseCellFragmentShader);
-    refineProg ??= compileProgram(gl, refinePassFragmentShader);
+    coarseProg ??= compileProgram(gl, coarseCellFragmentShader());
+    refineProg ??= compileProgram(gl, refinePassFragmentShader());
     featherHProg ??= compileProgram(gl, featherHorizontalFragmentShader);
     featherVProg ??= compileProgram(gl, featherVerticalPackFragmentShader);
     return Boolean(vao && coarseProg && refineProg && featherHProg && featherVProg);
@@ -532,8 +536,8 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
       if (vao && coarseProg && refineProg && featherHProg && featherVProg) return;
       withCreativePartnerCaptureGlStateV1(gl, () => {
         vao ??= gl.createVertexArray();
-        if (!coarseProg && !pendingCoarse) pendingCoarse = startProgramCompile(gl, coarseCellFragmentShader);
-        if (!refineProg && !pendingRefine) pendingRefine = startProgramCompile(gl, refinePassFragmentShader);
+        if (!coarseProg && !pendingCoarse) pendingCoarse = startProgramCompile(gl, coarseCellFragmentShader());
+        if (!refineProg && !pendingRefine) pendingRefine = startProgramCompile(gl, refinePassFragmentShader());
         if (!featherHProg && !pendingFeatherH) pendingFeatherH = startProgramCompile(gl, featherHorizontalFragmentShader);
         if (!featherVProg && !pendingFeatherV) pendingFeatherV = startProgramCompile(gl, featherVerticalPackFragmentShader);
         gl.flush?.();

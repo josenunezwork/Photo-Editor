@@ -43,6 +43,8 @@ import {
   AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
   EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
+  RENDERER_FIRST_USE_SOURCE_PATHS,
+  AUTOMATION_RUNTIME_SOURCE_PATHS,
   CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
   CULL_ON_DEMAND_CHUNK_NAMES,
   DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
@@ -191,8 +193,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(214);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(214);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(192);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(192);
     for (const path of EDITOR_BOOT_COLOCATION_SOURCE_PATHS) {
       expect(path.startsWith('src/')).toBe(true);
       expect(BOOT_FORBIDDEN_SOURCE_PREFIXES.some(prefix => path.startsWith(prefix))).toBe(false);
@@ -203,6 +205,38 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/src/engine/CompositorExtra.ts')).toBeUndefined();
     expect(manualChunkForPinnedSource('/project/src/ui/layout/AppShell.tsx')).toBeUndefined();
     expect(manualChunkForPinnedSource('/project/node_modules/react/index.js')).toBeUndefined();
+  });
+
+  it('loads the renderer closure with the document without delaying a stroke or Undo', () => {
+    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(31);
+    for (const path of RENDERER_FIRST_USE_SOURCE_PATHS) {
+      expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
+      for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('renderer');
+      }
+    }
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/engine/ops/gaussianPyramid.ts');
+    expect(manualChunkForPinnedSource('/project/src/lib/shell/programWarmupRequest.ts')).toBe('editor-core');
+    expect(emittedChunkFileName('renderer')).toBe('assets/[name]-[hash].js');
+  });
+
+  it('co-locates only the already unconditional automation host closure', () => {
+    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(79);
+    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(79);
+    for (const path of AUTOMATION_RUNTIME_SOURCE_PATHS) {
+      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('AutomationRoot');
+      expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
+    }
+    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).not.toContain('src/lib/automation/project/memory/types.ts');
+    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).not.toContain('src/ui/automation/shared/automationProjectManagement.ts');
+    expect(emittedChunkFileName('AutomationRoot')).toBe('assets/[name]-[hash].js');
+  });
+
+  it('keeps Ask native capture and subject refinement in an independent first-use chunk', () => {
+    for (const file of ['creativePartnerGpuProof', 'creativePartnerCaptureLease', 'subjectCutoutGpuRefine']) {
+      expect(manualChunkForPinnedSource(`/project/src/engine/gl/${file}.ts`)).toBe('creativePartnerGpuProof');
+    }
+    expect(emittedChunkFileName('creativePartnerGpuProof')).toBe('agent-lazy/[name]-[hash].js');
   });
 
   it('keeps synchronous snapshot tab identity installed outside the optional dialog', () => {
@@ -341,11 +375,11 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     }
   });
 
-  it('leaves the shared Hub recipe contracts unpinned in every artifact mode', () => {
+  it('keeps the shared Hub recipe contracts installed in every artifact mode', () => {
     for (const path of HUB_RECIPE_SOURCES) {
       expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).not.toContain(path);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBeUndefined();
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('AutomationRoot');
       }
     }
   });
@@ -387,16 +421,16 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryMaintenance.');
   });
 
-  it('defers project-document parsing while preserving first-use offline availability', () => {
+  it('keeps project documents in the installed automation-host closure', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectDocuments.ts'))
-      .toBe('library-optional-actions');
+      .toBe('AutomationRoot');
     expect(manualChunkForPinnedSource('/project/src/lib/library/libraryVersionActions.ts'))
-      .toBe('library-optional-actions');
+      .toBe('AutomationRoot');
     expect(manualChunkForPinnedSource('/project/src/lib/library/creativeCompanionActions.ts'))
-      .toBe('library-optional-actions');
-    expect(emittedChunkFileName('library-optional-actions')).toBe('assets/[name]-[hash].js');
-    const manifest = JSON.parse(buildPrecacheManifest(['assets/library-optional-actions-abc123.js'])) as string[];
-    expect(manifest).toContain('./assets/library-optional-actions-abc123.js');
+      .toBe('AutomationRoot');
+    expect(emittedChunkFileName('AutomationRoot')).toBe('assets/[name]-[hash].js');
+    const manifest = JSON.parse(buildPrecacheManifest(['assets/AutomationRoot-abc123.js'])) as string[];
+    expect(manifest).toContain('./assets/AutomationRoot-abc123.js');
     expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/projectDocuments.');
     expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryVersionActions.');
     expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/creativeCompanionActions.');
@@ -743,6 +777,11 @@ describe('the pinned filter set is derived from the registry, not remembered', (
 });
 
 describe('manualChunks dispatches every source pin through the shared resolver', () => {
+  it('keeps the CommonJS helper with vendor rather than a source-less application barrel', () => {
+    const source = readFileSync(resolve('vite.config.ts'), 'utf8');
+    expect(source).toContain("if (id === '\\0commonjsHelpers.js') return 'vendor';");
+  });
+
   it('optimizes the shared worker decoder before a cold Export can trigger a page reload', () => {
     if (typeof config !== 'function') throw new Error('Expected a Vite config factory');
     const resolved = config({ command: 'serve', mode: 'development' });
