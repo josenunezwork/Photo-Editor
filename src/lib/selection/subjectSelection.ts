@@ -41,19 +41,22 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
   let disposed = false;
   let cached: { key: string; scope: object; width: number; height: number; masks: Partial<Record<'subject' | 'background', WeakRef<Selection>>> } | null = null;
   return {
-    async select(target: 'subject' | 'background', mode: SelectionCombineMode) {
+    async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal?: AbortSignal) {
       const refused = (reason: string) => { ports.notify(reason); return { status: 'no-op' as const, reason }; };
       if (disposed || active) return refused(SUBJECT_SELECTION_COPY.busy);
       const source = ports.read();
       if (!source) return refused(SUBJECT_SELECTION_COPY.unavailable);
       const abort = new AbortController(); active = abort;
+      const cancel = () => { abort.abort(); preparation.invalidate(); };
+      signal?.addEventListener('abort', cancel, { once: true });
+      if (signal?.aborted) cancel();
       try {
         const matching = cached && source.versionKey !== undefined && cached.key === source.versionKey
           && cached.scope === source.cacheScope && cached.width === source.width && cached.height === source.height ? cached : null;
         const retained = matching?.masks[target]?.deref();
         const opposite = matching?.masks[target === 'subject' ? 'background' : 'subject']?.deref();
         const alpha = retained || opposite ? null : await preparation.getRefined(target, abort.signal);
-        if (disposed || abort.signal.aborted) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.stale };
+        if (disposed || abort.signal.aborted) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
         const live = ports.read();
         if (!live || live.identity !== source.identity || live.revision !== source.revision
           || live.publicationToken !== source.publicationToken || live.publicationEpoch !== source.publicationEpoch) return refused(SUBJECT_SELECTION_COPY.stale);
@@ -68,8 +71,15 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
           cached!.masks[target] = new WeakRef(selection);
         }
         return { status: 'applied' as const };
-      } catch { return refused(SUBJECT_SELECTION_COPY.unavailable); }
-      finally { if (active === abort) active = null; }
+      } catch { return abort.signal.aborted ? { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled } : refused(SUBJECT_SELECTION_COPY.unavailable); }
+      finally { signal?.removeEventListener('abort', cancel); if (active === abort) active = null; }
+    },
+    async warmPhoto(signal: AbortSignal) {
+      if (active || disposed || signal.aborted) return;
+      const cancel = () => preparation.invalidate();
+      signal.addEventListener('abort', cancel, { once: true });
+      try { await preparation.getWorking(signal); }
+      finally { signal.removeEventListener('abort', cancel); }
     },
     dispose() { disposed = true; cached = null; active?.abort(); preparation.dispose(); },
   };

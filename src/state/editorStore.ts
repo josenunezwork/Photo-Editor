@@ -1,3 +1,4 @@
+import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
@@ -464,6 +465,8 @@ export interface LayerResourceBridge {
   invalidateEffectCache: (nodeId: string) => void;
   invalidateEffectCaches: (nodeIds: Iterable<string>) => void;
   captureHistogram: (layer: Layer) => HistogramData | null;
+  captureCurveInput?: (layerId: string, nodeId: string) => ScopeSourceData | null;
+  captureHistogramAsync?: (layer: Layer, signal?: AbortSignal) => Promise<HistogramData | null>;
   captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
   getPerfStats: () => PerfStats | null;
   runBenchmark: (iterations?: number) => BenchmarkResult | null;
@@ -1715,6 +1718,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     transitionToken?: DocumentTransitionToken,
   ): void => {
     assertDocumentTransitionAllowed(transitionToken);
+    if (!transitionToken) assertFullResolutionReady(get().document?.id);
     if (activeDocumentIsolation && (activeDocumentIsolation.phase !== 'running' || !get().automationDocumentIsolationActive)) {
       throw new Error('Automation recovery is required before editing can continue.');
     }
@@ -3849,6 +3853,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           throw new Error('The document-transition rollback session cannot be disposed.');
         }
       }
+      if (session.document) forgetFullResolutionUpgrade(session.document.id);
       const errors: unknown[] = [];
       try {
         clearHistoryState(session.history);
@@ -5880,7 +5885,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const color = normalizeHexColor(options.color ?? '') ?? baseText.color;
       const align = options.align ?? baseText.align;
       const bold = typeof options.bold === 'boolean' ? options.bold : baseText.bold;
-      const fontWeight = clampFiniteNumber(options.fontWeight, baseText.fontWeight ?? (bold ? 700 : 400), 1, 1000);
+      const fontWeight = clampFiniteNumber(options.fontWeight, bold ? 700 : 400, 1, 1000);
       const fontStretch = clampFiniteNumber(options.fontStretch, baseText.fontStretch ?? 100, 50, 200);
       const italic = typeof options.italic === 'boolean' ? options.italic : baseText.italic;
       const boxWidth = options.boxWidth === undefined ? undefined : clampFiniteNumber(options.boxWidth, before.width, 1, before.width);
@@ -6885,15 +6890,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         },
         () => get().resourceBridge?.restoreMask(maskBackup, layerId),
         [maskBackup],
-        // 8 B/px, not the mask's own 4: `copyMask` reaches
-        // `Compositor.copyMaskTexture`, which allocates the backup through
-        // `ResourceManager.createLayerTexture` (the RGBA16F/HALF_FLOAT layer
-        // format), never `createMaskTexture` (RGBA8). Matches the three sibling
-        // retained-texture bills — Delete layer, Layer crop, Apply layer mask —
-        // and `documentStats.RGBA16F_BYTES_PER_PIXEL`. Unconditional like all of
-        // them: the store holds no GL caps, and over-billing the rare
-        // `EXT_color_buffer_float`-absent fallback is the safe direction for a
-        // trim/admission budget.
+        // Billed at 8 B/px although `Compositor.copyMaskTexture` now allocates
+        // the backup as RGBA8 (4 B/px) through
+        // `ResourceManager.createMaskBackupTexture`. The figure matches the
+        // three sibling retained-texture bills — Delete layer, Layer crop, Apply
+        // layer mask — and `documentStats.RGBA16F_BYTES_PER_PIXEL`; over-billing
+        // is the safe direction for a trim/admission budget.
         layerSourceSize(layer).w * layerSourceSize(layer).h * 8,
       );
     },

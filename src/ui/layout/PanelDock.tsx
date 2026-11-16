@@ -50,7 +50,7 @@ import {
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
   PRO_PANEL_DOCK_PANEL_HEADER_PX,
   clampProPanelDockSplitPercent,
-  defaultProPanelDockStackHeight,
+  proPanelDockStackHeight,
   hasSavedProPanelDockSplit,
   essentialPanelDockPanelLabel,
   isAutomationPanelCommandEventDetail,
@@ -218,6 +218,9 @@ export function PanelDock({
   const [customProSplit, setCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [defaultStackHeight, setDefaultStackHeight] = useState<number | null>(null);
   const [defaultSplitPercent, setDefaultSplitPercent] = useState(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+  // An unsaved split gives the selected adjustment's primary control a continuous viewport;
+  // `proPanelDockStackHeight` decides how many layer rows stay beside it.
+  const prioritizeAdjustment = !customProSplit && !collapsedPanels.properties && activeLayerKind !== 'text' && activeLayerEffectCount > 0;
   const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history ? 37 : 84) + (collapsedPanels.color ? 37 : 84);
   const effectiveSplitPercent = customProSplit ? proSplitPercent : defaultSplitPercent;
   const proDockRef = useRef<HTMLElement | null>(null);
@@ -243,7 +246,11 @@ export function PanelDock({
         + 2 * PRO_PANEL_DOCK_PANEL_HEADER_PX;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
       const rowHeight = row.getBoundingClientRect().height;
-      const height = Math.max(stackMinimum, defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, rowHeight, layerCount));
+      const height = proPanelDockStackHeight({
+        height: dock.clientHeight, handle, chrome, row: rowHeight, layerCount,
+        floor: stackMinimum, adjustmentSelected: prioritizeAdjustment, userSplit: customProSplit,
+      });
+      if (height === null) return;
       setDefaultStackHeight(height);
       setDefaultSplitPercent(clampProPanelDockSplitPercent(height / (dock.clientHeight - handle) * 100));
     };
@@ -251,9 +258,16 @@ export function PanelDock({
     const observer = new ResizeObserver(measure);
     observer.observe(dock);
     const panel = dock.querySelector<HTMLElement>('[data-layer-search-query]');
-    if (panel) observer.observe(panel);
-    return () => observer.disconnect();
-  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum]);
+    if (!panel) return () => observer.disconnect();
+    observer.observe(panel);
+    // The panel fills its viewport, so its own size says nothing about the rows above the list.
+    // Blend guidance, find tools and the selection review come and go as its children.
+    const observeChrome = () => { for (const child of panel.children) observer.observe(child); };
+    observeChrome();
+    const children = new MutationObserver(() => { observeChrome(); measure(); });
+    children.observe(panel, { childList: true });
+    return () => { observer.disconnect(); children.disconnect(); };
+  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum, prioritizeAdjustment]);
   useLayoutEffect(() => {
     if (customProSplit) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
@@ -598,6 +612,7 @@ export function PanelDock({
         detail="Keep Layers visible while you tune the Inspector"
         label="Stack, history & color"
         name="stack"
+        prioritizeAdjustment={prioritizeAdjustment}
       >
         <Panel
           badge={panelDockBadgeMeta('layers', badgeInput)}
@@ -674,6 +689,7 @@ export function PanelDock({
         detail="Selected-layer controls first; specialist panels stay nearby"
         label="Inspector & precision"
         name="inspector"
+        prioritizeAdjustment={prioritizeAdjustment}
       >
         <Panel
           badge={panelDockBadgeMeta('properties', badgeInput)}
@@ -806,18 +822,22 @@ function ProDockGroup({
   detail,
   label,
   name,
+  prioritizeAdjustment = false,
 }: {
   children: ReactNode;
   detail: string;
   label: string;
   name: 'stack' | 'inspector';
+  prioritizeAdjustment?: boolean;
 }) {
   const detailId = useId();
   return (
     <section
       aria-describedby={detailId}
       aria-label={label}
-      className={'flex min-h-0 min-w-0 w-full flex-col ' + (name === 'inspector' ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden')}
+      className={clsx('flex min-h-0 min-w-0 w-full flex-col', name === 'inspector' ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden',
+        prioritizeAdjustment && name === 'inspector' && '[&>section:first-of-type]:min-h-full [&>section:first-of-type]:shrink-0')}
+      data-adjustment-priority={prioritizeAdjustment || undefined}
       data-pro-dock-group={name}
       role="group"
     >

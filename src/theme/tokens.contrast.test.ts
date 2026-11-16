@@ -281,6 +281,23 @@ describe('Graphite shared chrome', () => {
 
 
 describe('complete light appearance', () => {
+  it('keeps light crop and transform outlines visible on white and black photographs', () => {
+    const ink = tokenValue(SELECTOR.light, 'action-border');
+    for (const photo of ['#ffffff', '#000000']) {
+      expect(contrastRatio(ink, photo)).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+    }
+  });
+
+  it('separates inset editor controls from the photo surround without changing dark fills', () => {
+    expect(tokenValue(SELECTOR.dark, 'bg-inset')).toBe(tokenValue(SELECTOR.dark, 'bg-canvas'));
+    for (const theme of THEMES) {
+      for (const text of ['text-primary', 'text-secondary', 'text-muted']) {
+        expect(contrastRatio(tokenValue(SELECTOR[theme], text), tokenValue(SELECTOR[theme], 'bg-inset')),
+          theme + ' ' + text + ' on inset controls').toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+      }
+    }
+  });
+
   it('keeps preview messages readable on the dark surround in both appearances', () => {
     for (const theme of THEMES) {
       expect(contrastRatio(tokenValue(SELECTOR[theme], 'text-on-canvas'), tokenValue(SELECTOR[theme], 'bg-canvas')))

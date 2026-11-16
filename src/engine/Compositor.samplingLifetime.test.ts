@@ -4,6 +4,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 
 import { Compositor } from './Compositor';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import type { Framebuffer } from './gl/framebuffer';
 
 const NEAREST = 1;
@@ -105,7 +106,7 @@ describe('composite sampling filter lifetime', () => {
     expect(composite).toHaveBeenCalledOnce();
   });
 
-  it('presents a progressive single-layer preview directly with linear filtering and materializes full size on backup copy', () => {
+  it('presents a progressive preview but refuses to use it as a full-size stroke backup', () => {
     let previewFilter = NEAREST;
     const previewTexture = {
       width: 2048,
@@ -144,15 +145,8 @@ describe('composite sampling filter lifetime', () => {
     expect(draw).toHaveBeenCalledOnce();
     expect(previewFilter).toBe(NEAREST);
 
-    // Starting a stroke backup materializes the preview texture to full layer dimensions once.
-    compositor.copyLayerTexture('photo', 'photo');
-    expect(resampleDrawableToLayer).toHaveBeenCalledWith(
-      'photo',
-      'layer',
-      { x: 0, y: 0, w: 2048, h: 1536 },
-      8000,
-      6000,
-    );
-    expect(previewTargetSizes.has('photo')).toBe(false);
+    expect(() => compositor.copyLayerTexture('photo', 'photo')).toThrow(FULL_RESOLUTION_COPY.pending);
+    expect(resampleDrawableToLayer).not.toHaveBeenCalled();
+    expect(previewTargetSizes.has('photo')).toBe(true);
   });
 });

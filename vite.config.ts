@@ -9,6 +9,7 @@ import {
   EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
   EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES,
   EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS,
+  WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS,
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
@@ -55,7 +56,6 @@ import {
   historyReturnOnDemandChunkRoot,
   layerAlignmentOnDemandChunkRoot,
   channelMixerReviewOnDemandChunkRoot,
-  levelsReviewOnDemandChunkRoot,
   libraryVersionReviewOnDemandChunkRoot,
   savedSelectionManagementOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
@@ -242,6 +242,7 @@ function hostedArtifactPostBuild() {
         editorCoach: emittedFiles(resolve(dist, 'editor-coach-lazy')),
         contentAwareScale: emittedFiles(resolve(dist, 'content-aware-scale-lazy')),
         exportDialog: emittedFiles(resolve(dist, 'export-dialog-lazy')),
+        wandSelectHost: emittedFiles(resolve(dist, 'wand-select-host-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
@@ -275,7 +276,6 @@ function hostedArtifactPostBuild() {
         historyReturn: emittedFiles(resolve(dist, 'history-return-lazy')),
         layerAlignment: emittedFiles(resolve(dist, 'layer-alignment-lazy')),
         channelMixerReview: emittedFiles(resolve(dist, 'channel-mixer-review-lazy')),
-        levelsReview: emittedFiles(resolve(dist, 'levels-review-lazy')),
         libraryVersionReview: emittedFiles(resolve(dist, 'library-version-review-lazy')),
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
@@ -369,6 +369,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/lib/seamCarving.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts' },
+  ...WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'wand-select-host' as const, match: 'exact' as const, path })),
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
@@ -547,6 +548,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // keeps it out of install precache without coupling it to Agent Run.
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
+  // Vite's `?worker` wrapper for the factory's import: its module id carries the query, so only a
+  // prefix pin reaches it. Unpinned it becomes a source-less install-precached chunk of its own.
+  { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
@@ -579,6 +583,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-size-pack', match: 'prefix', path: 'src/ui/projects/image-size-pack-lazy/' },
   { chunk: 'image-size-pack', match: 'prefix', path: 'src/lib/export/pngSizePack/' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/morphology.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/cutoutDetails.ts' },
@@ -599,7 +604,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'history-return', match: 'prefix', path: 'src/ui/panels/history-return-lazy/' },
   { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
-  { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
   // IMP55 split `recipes.ts` by responsibility, but the catalog remains one
@@ -733,6 +737,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // substring would let unrelated canvas code escape install caching unchecked.
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectCutoutIdle.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectSelection.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx' },
   { chunk: 'local-segmentation', match: 'exact', modes: ['agentic'], path: 'src/ui/canvas/segmentation-lazy/SamSelectionHost.tsx' },
@@ -1103,8 +1109,6 @@ export function emittedChunkFileName(chunkName: string): string {
   if (channelMixerReviewRoot) return `${channelMixerReviewRoot}/[name]-[hash].js`;
   const effectColorReviewRoot = effectColorReviewOnDemandChunkRoot(chunkName);
   if (effectColorReviewRoot) return `${effectColorReviewRoot}/[name]-[hash].js`;
-  const levelsReviewRoot = levelsReviewOnDemandChunkRoot(chunkName);
-  if (levelsReviewRoot) return `${levelsReviewRoot}/[name]-[hash].js`;
   const libraryVersionReviewRoot = libraryVersionReviewOnDemandChunkRoot(chunkName);
   if (libraryVersionReviewRoot) return `${libraryVersionReviewRoot}/[name]-[hash].js`;
   const savedSelectionManagementRoot = savedSelectionManagementOnDemandChunkRoot(chunkName);

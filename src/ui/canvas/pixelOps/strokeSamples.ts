@@ -86,6 +86,7 @@ function strokeToSourceSample(
   layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
   sourceWidth: number,
   sourceHeight: number,
+  sourceOrigin: LocalPoint = { x: 0, y: 0 },
 ): { sx: number; sy: number } | null {
   const sourcePoint = sampleSpace === 'document' && layerGeometry
     ? (() => {
@@ -96,8 +97,8 @@ function strokeToSourceSample(
         };
       })()
     : { x: x + sampleOffset.x, y: y + sampleOffset.y };
-  const sx = Math.floor(sourcePoint.x);
-  const sy = Math.floor(sourcePoint.y);
+  const sx = Math.floor(sourcePoint.x) - sourceOrigin.x;
+  const sy = Math.floor(sourcePoint.y) - sourceOrigin.y;
 
   if (sx < 0 || sy < 0 || sx >= sourceWidth || sy >= sourceHeight) {
     return null;
@@ -127,6 +128,7 @@ export function clonePixelsFromStroke(
   layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null = null,
   rect: StrokeDirtyRect | null = null,
   out: Uint8Array | null = null,
+  sourceOrigin: LocalPoint = { x: 0, y: 0 },
 ): Uint8Array {
   const originX = rect?.x ?? 0;
   const originY = rect?.y ?? 0;
@@ -148,7 +150,7 @@ export function clonePixelsFromStroke(
         continue;
       }
 
-      const sample = strokeToSourceSample(x, y, sampleOffset, sampleSpace, layerGeometry, source.width, source.height);
+      const sample = strokeToSourceSample(x, y, sampleOffset, sampleSpace, layerGeometry, source.width, source.height, sourceOrigin);
 
       if (!sample) {
         continue;
@@ -178,15 +180,47 @@ export function cloneFramePixels(session: CloneSession, rect: StrokeDirtyRect): 
     ? session.frameBuffer
     : new Uint8Array(bytes);
   session.frameBuffer = buffer;
+  let source = session.sourcePixels;
+  let origin = { x: 0, y: 0 };
+  if (session.sourceSnapshot) {
+    const sourceRect = cloneSourceRegion(rect, session.sampleOffset, session.sampleSpace, session.layerGeometry,
+      session.sourceSnapshot.width, session.sourceSnapshot.height);
+    if (!sourceRect) {
+      buffer.fill(0);
+      return buffer.subarray(0, bytes);
+    }
+    const pixels = session.sourceSnapshot.readRegion(sourceRect);
+    if (!pixels) throw new Error('Could not read the Clone source region.');
+    source = pixels;
+    origin = sourceRect;
+  }
   return clonePixelsFromStroke(
-    session.stroke,
-    session.sourcePixels,
-    session.sampleOffset,
-    session.sampleSpace,
-    session.layerGeometry,
-    rect,
-    buffer.length === bytes ? buffer : buffer.subarray(0, bytes),
+    session.stroke, source, session.sampleOffset, session.sampleSpace, session.layerGeometry, rect,
+    buffer.length === bytes ? buffer : buffer.subarray(0, bytes), origin,
   );
+}
+
+/** Bounds the integer source samples, including rotated/scaled Sample Merged geometry and clipped edges. */
+export function cloneSourceRegion(
+  rect: StrokeDirtyRect,
+  offset: LocalPoint,
+  space: 'layer' | 'document',
+  geometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'>,
+  width: number,
+  height: number,
+): StrokeDirtyRect | null {
+  const points = [
+    { x: rect.x, y: rect.y }, { x: rect.x + rect.w - 1, y: rect.y },
+    { x: rect.x, y: rect.y + rect.h - 1 }, { x: rect.x + rect.w - 1, y: rect.y + rect.h - 1 },
+  ].map((p) => {
+    const point = space === 'document' ? sourceToDocumentPoint(geometry, { x: p.x + 0.5, y: p.y + 0.5 }) : p;
+    return { x: Math.floor(point.x + offset.x), y: Math.floor(point.y + offset.y) };
+  });
+  const x = Math.max(0, Math.min(...points.map((p) => p.x)));
+  const y = Math.max(0, Math.min(...points.map((p) => p.y)));
+  const right = Math.min(width, Math.max(...points.map((p) => p.x)) + 1);
+  const bottom = Math.min(height, Math.max(...points.map((p) => p.y)) + 1);
+  return right > x && bottom > y ? { x, y, w: right - x, h: bottom - y } : null;
 }
 /** Long-edge cap (px) for the per-continue heal membrane solve, bounding cost on long strokes. */
 const HEAL_SOLVE_CAP = 320;

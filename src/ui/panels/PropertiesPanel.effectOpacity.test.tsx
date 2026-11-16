@@ -19,6 +19,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { ADJUSTMENT_DISCLOSURE_COPY } from './properties/AdjustmentDisclosure';
 import { PropertiesPanel } from './PropertiesPanel';
 
 const SLIDER_LABEL = 'Adjustment or filter opacity';
@@ -70,6 +71,9 @@ function renderOpacityEditor(startingOpacity = 0.5) {
       </TooltipProvider>
     </CanvasActionsProvider>,
   );
+
+  const disclosure = screen.getByRole('button', { name: ADJUSTMENT_DISCLOSURE_COPY.settings });
+  if (disclosure.getAttribute('aria-expanded') !== 'true') fireEvent.click(disclosure);
 
   const node = () => useEditorStore.getState().document!.layers
     .find((layer) => layer.id === layerId)!.effects.find((effect) => effect.id === nodeId)!;

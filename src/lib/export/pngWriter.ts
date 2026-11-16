@@ -7,8 +7,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
  *
  * ## Why this exists rather than reusing the canvas encoder
  *
- * `encodePixelsToBlob(..., { format: 'png' })` encodes by way of
- * `putImageData` into a 2D canvas and then `convertToBlob`. A 2D canvas backing
+ * A canvas encoder writes via `putImageData` and `convertToBlob`. Its backing
  * store is **premultiplied 8-bit**, so straight-alpha RGB is multiplied by
  * alpha on the way in, rounded, and divided back out on the way to the encoder.
  * The error is bounded by roughly `255 / (2a)`: one code value at alpha 128,
@@ -64,7 +63,7 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function chunk(type: string, data: Uint8Array): Uint8Array {
+function chunk(type: string, data: Uint8Array): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(data.length + 12);
   const view = new DataView(out.buffer);
 
@@ -224,4 +223,51 @@ export function encodeRgba8Png(pixels: Rgba8Pixels, options: PngWriterOptions = 
   }
 
   return out;
+}
+
+/** Scores sparse pixels per row; only the winning predictor touches the full row. */
+function fastFilterScanlines(pixels: Uint8Array, width: number, height: number): Uint8Array<ArrayBuffer> {
+  const stride = width * 4;
+  const out = new Uint8Array((stride + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * stride;
+    let winner = 0;
+    let best = Infinity;
+    const residual = (index: number, filter: number) => {
+      const raw = pixels[row + index]!;
+      const left = index >= 4 ? pixels[row + index - 4]! : 0;
+      const up = y > 0 ? pixels[row + index - stride]! : 0;
+      const corner = y > 0 && index >= 4 ? pixels[row + index - stride - 4]! : 0;
+      return (raw - (filter === 0 ? 0 : filter === 1 ? left : filter === 2 ? up
+        : filter === 3 ? (left + up) >> 1 : paeth(left, up, corner))) & 255;
+    };
+    for (let filter = 0; filter <= 4; filter += 1) {
+      let score = 0;
+      for (let x = 0; x < width; x += 16) {
+        for (let channel = 0; channel < 4; channel += 1) {
+          const byte = residual(x * 4 + channel, filter);
+          score += Math.min(byte, 256 - byte);
+        }
+      }
+      if (score < best) { best = score; winner = filter; }
+    }
+    const offset = y * (stride + 1);
+    out[offset] = winner;
+    for (let index = 0; index < stride; index += 1) out[offset + 1 + index] = residual(index, winner);
+  }
+  return out;
+}
+
+/** Fast deflate trades a little compression for export latency without changing a pixel. */
+export async function encodeRgba8PngFast(pixels: Rgba8Pixels): Promise<Blob> {
+  if (pixels.data.byteLength !== checkedRgba8BufferByteLength(pixels.width, pixels.height, 'PNG image')) {
+    throw new Error('Pixel buffer size does not match PNG image dimensions.');
+  }
+  const filtered = fastFilterScanlines(pixels.data, pixels.width, pixels.height);
+  const compressed = zlibSync(filtered, { level: 1 });
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, pixels.width); view.setUint32(4, pixels.height);
+  header[8] = BIT_DEPTH_8; header[9] = COLOR_TYPE_RGBA;
+  return new Blob([SIGNATURE, chunk('IHDR', header), chunk('IDAT', compressed), chunk('IEND', new Uint8Array(0))], { type: 'image/png' });
 }

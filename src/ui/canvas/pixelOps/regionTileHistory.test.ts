@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { normalizeMaskHistoryTiles } from '@/engine/ResourceManager';
 import { captureRawTextureTiles, rawTileGlY, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 
+import { loadRegionTileCodec } from './regionTileCodec';
 import {
   clampRegionRect,
   coverageBytesDirtyRect,
@@ -307,7 +307,8 @@ describe('region geometry helpers', () => {
     ]);
   });
 
-  it('normalizes float mask backups to RGBA8 and stores compressed 8-bit touched mask tiles', () => {
+  it('stores RGBA8 mask backup and live tiles as compressed 8-bit touched mask tiles', async () => {
+    await loadRegionTileCodec();
     const docWidth = 5184;
     const docHeight = 3456;
     const rects = regionTileRects({ x: 1200, y: 900, w: 300, h: 280 }, docWidth, docHeight);
@@ -317,25 +318,17 @@ describe('region geometry helpers', () => {
     const allMaskRects = regionTileRects({ x: 0, y: 0, w: docWidth, h: docHeight }, docWidth, docHeight);
     expect(regionTilesAreCheaper(allMaskRects, docWidth, docHeight, 'mask')).toBe(true);
 
-    const makeFloatBackupTile = (rect: { x: number; y: number; width: number; height: number }): RawTextureTileSnapshot => {
-      const data = new Float32Array(rect.width * rect.height * 4);
-      for (let pixel = 0; pixel < rect.width * rect.height; pixel += 1) {
-        data[pixel * 4] = 1;
-        data[pixel * 4 + 1] = 1;
-        data[pixel * 4 + 2] = 1;
-        data[pixel * 4 + 3] = 1;
-      }
-      return {
-        role: 'resource-mask',
-        storage: 'rgba16f-float32',
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
-        glY: rawTileGlY(docHeight, rect.y, rect.height),
-        data,
-      };
-    };
+    // `copyMaskTexture` allocates the stroke backup as RGBA8, the live mask's own storage.
+    const makeBackupTile = (rect: { x: number; y: number; width: number; height: number }): RawTextureTileSnapshot => ({
+      role: 'resource-mask',
+      storage: 'rgba8',
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+      glY: rawTileGlY(docHeight, rect.y, rect.height),
+      data: new Uint8Array(rect.width * rect.height * 4).fill(255),
+    });
 
     const makeLiveMaskTile = (rect: { x: number; y: number; width: number; height: number }): RawTextureTileSnapshot => {
       const data = new Uint8Array(rect.width * rect.height * 4);
@@ -366,9 +359,8 @@ describe('region geometry helpers', () => {
 
     const plan = planRegionTileHistoryFromRects(
       {
-        captureTiles: (sourceId, captureRects) => normalizeMaskHistoryTiles(
-          captureRects.map((rect) => (sourceId === 'backup' ? makeFloatBackupTile(rect) : makeLiveMaskTile(rect))),
-        ),
+        captureTiles: (sourceId, captureRects) =>
+          captureRects.map((rect) => (sourceId === 'backup' ? makeBackupTile(rect) : makeLiveMaskTile(rect))),
       },
       'backup',
       'mask-layer',
@@ -398,36 +390,5 @@ describe('region geometry helpers', () => {
     const [, , restoredBefore, expectedAfter] = restoreDrawableTilesChecked.mock.calls[0]!;
     expect(restoredBefore).toEqual(plan.diff.before);
     expect(expectedAfter).toEqual(plan.diff.after);
-  });
-
-  it('round-trips every 8-bit mask value [0..255] bit-identically through float backup normalization', () => {
-    const floatData = new Float32Array(256 * 4);
-    const expectedRgba8 = new Uint8Array(256 * 4);
-    for (let value = 0; value < 256; value += 1) {
-      // Simulate IEEE-754 binary16 quantization on the GPU backup texture.
-      const f16 = new Float16Array([value / 255])[0]!;
-      floatData[value * 4] = f16;
-      floatData[value * 4 + 1] = f16;
-      floatData[value * 4 + 2] = f16;
-      floatData[value * 4 + 3] = 1;
-      expectedRgba8[value * 4] = value;
-      expectedRgba8[value * 4 + 1] = value;
-      expectedRgba8[value * 4 + 2] = value;
-      expectedRgba8[value * 4 + 3] = 255;
-    }
-
-    const [normalized] = normalizeMaskHistoryTiles([{
-      role: 'resource-mask',
-      storage: 'rgba16f-float32',
-      x: 0,
-      y: 0,
-      width: 16,
-      height: 16,
-      glY: 0,
-      data: floatData,
-    }]);
-
-    expect(normalized?.storage).toBe('rgba8');
-    expect(normalized?.data).toEqual(expectedRgba8);
   });
 });

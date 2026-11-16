@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 /**
  * Native renderer qualification for the A187 mask-paint history branch. The
  * hook's pointer settlement is covered by its wiring test; this gate proves
- * the formats supplied to that settlement and the full-resource fallback on
+ * the formats supplied to that settlement (the RGBA8 backup allocated by
+ * `copyMaskTexture`), the retained tile path and the full-resource path on
  * Chromium's actual WebGL backend.
  */
 async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
@@ -13,6 +14,9 @@ async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
     const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
     const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
     const history = await (0, eval)('import("/src/ui/canvas/pixelOps/regionTileHistory.ts")') as typeof import('./regionTileHistory');
+    const codec = await (0, eval)('import("/src/ui/canvas/pixelOps/regionTileCodec.ts")') as typeof import('./regionTileCodec');
+    // A mask gesture starts this download; the qualification measures the compressed steady state.
+    await codec.loadRegionTileCodec();
     // One 256px retained tile costs less than the full-resource pair here.
     // Keep renderer and planner dimensions identical: a 4px texture with a
     // synthetic 1024px planner would only prove a fabricated admission path.

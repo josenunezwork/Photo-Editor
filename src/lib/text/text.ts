@@ -1112,6 +1112,10 @@ function drawDecorations(ctx: CanvasRenderingContext2D, style: ResolvedRunStyle,
  * class as `renderVectorToPixels`. `AGENTS.md` bans canvas2d for compositing and
  * filters, which this is not.
  */
+export function renderTextToContext(ctx: CanvasRenderingContext2D, text: TextContent): void {
+  paintText(ctx, text);
+}
+
 export function renderTextToPixels(text: TextContent, width: number, height: number): Uint8Array {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, width);
@@ -1130,7 +1134,7 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
 }
 
 /** Shares the exact paint calls with measurement, including tracking and run decorations. */
-function paintText(ctx: CanvasRenderingContext2D, text: TextContent): void {
+export function paintText(ctx: CanvasRenderingContext2D, text: TextContent): void {
   ctx.fillStyle = text.color;
   // Layout measures first and paints second. Ascent metrics are baseline-relative,
   // so the measuring pass must sit on the alphabetic baseline; the uniform paint

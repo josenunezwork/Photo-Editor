@@ -76,12 +76,16 @@ export interface AskBeforeImage {
   isCurrent(): boolean;
 }
 
+export type AskStarterSubjectStatus = 'pending' | 'ready' | 'no-subject' | 'unavailable';
+
 export interface AskStarterThumbnailsView {
   readonly ranked?: readonly string[];
   /** Quiet plain-photo placeholder rendered first from the shared downscaled source. */
   readonly plainUrl: string | null;
   /** Split images keyed by `starter.text`; null means not offered, absent means pending. */
   readonly looks: Readonly<Record<string, string | null>>;
+  /** Outcome of background cutout preparation for the current photo. */
+  readonly subjectStatus?: AskStarterSubjectStatus;
 }
 
 /**

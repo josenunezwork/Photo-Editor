@@ -4,7 +4,7 @@ import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativeP
 import { useEditorStore } from '@/state/editorStore';
 import { askStarterAvailableInArea } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import type { AskStarterThumbnailsView } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import type { AskStarterSubjectStatus, AskStarterThumbnailsView } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askStarterModelKey } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 
@@ -24,6 +24,7 @@ interface CachedStarterThumbnails {
   plainUrl: string | null;
   looks: Record<string, string | null>;
   ranked?: readonly string[];
+  subjectStatus?: AskStarterSubjectStatus;
 }
 
 const SAME_DOCUMENT_EDIT_DEBOUNCE_MS = 60;
@@ -95,12 +96,21 @@ export function useAskStarterThumbnails({
           previous?.documentId === documentId
           && previous.view.ranked === cached.ranked
           && previous.view.plainUrl === cached.plainUrl
+          && previous.view.subjectStatus === cached.subjectStatus
           && Object.keys(previous.view.looks).length === Object.keys(cached.looks).length
           && Object.entries(cached.looks).every(([key, value]) => previous.view.looks[key] === value)
         ) {
           return previous;
         }
-        return { documentId, view: { plainUrl: cached.plainUrl, looks: { ...cached.looks }, ranked: cached.ranked } };
+        return {
+          documentId,
+          view: {
+            plainUrl: cached.plainUrl,
+            looks: { ...cached.looks },
+            ranked: cached.ranked,
+            subjectStatus: cached.subjectStatus,
+          },
+        };
       });
     }
 
@@ -143,7 +153,12 @@ export function useAskStarterThumbnails({
         if (abort.signal.aborted || cacheRef.current !== entry) return;
         setRendered({
           documentId,
-          view: { plainUrl: entry.plainUrl, looks: { ...entry.looks }, ranked: entry.ranked },
+          view: {
+            plainUrl: entry.plainUrl,
+            looks: { ...entry.looks },
+            ranked: entry.ranked,
+            subjectStatus: entry.subjectStatus,
+          },
         });
       };
       const scheduleFlush = () => {
@@ -171,6 +186,12 @@ export function useAskStarterThumbnails({
         onRanked: texts => {
           if (abort.signal.aborted || cacheRef.current !== entry) return;
           entry.ranked = texts;
+          scheduleFlush();
+        },
+        onSubjectStatus: status => {
+          if (abort.signal.aborted || cacheRef.current !== entry) return;
+          if (entry.subjectStatus === status) return;
+          entry.subjectStatus = status;
           scheduleFlush();
         },
         onLook: (starterText, url) => {

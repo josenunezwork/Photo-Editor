@@ -11,7 +11,7 @@ import {
 } from '@/model/Layer';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { createAdjustmentNode } from '@/engine/ops/registry';
-import { renderTextToPixels } from '@/lib/text/text';
+import { renderTextToContext } from '@/lib/text/text';
 
 import type { ResourceManager } from '@/engine/ResourceManager';
 import type { LayerUploader } from './open';
@@ -38,22 +38,37 @@ export interface SampleDocumentModel {
   rasterLayers: SampleRasterLayer[];
 }
 
+export function uploadSampleLayer(
+  resources: ResourceManager,
+  uploadToLayer: LayerUploader,
+  raster: SampleRasterLayer,
+): void {
+  resources.createLayerSourceTexture(raster.layer);
+  uploadToLayer(raster.layer.id, createSampleBitmap(raster.role, raster.layer));
+}
+
+export function uploadSampleMask(
+  resources: ResourceManager,
+  mask: SampleMaskLayer,
+): void {
+  const sourceSize = layerSourceSize(mask.layer);
+  resources.uploadMaskData(
+    mask.layer.id,
+    sourceSize.w,
+    sourceSize.h,
+    createSampleMask(mask.role, sourceSize.w, sourceSize.h),
+  );
+}
+
 export async function createSampleDocument(resources: ResourceManager, uploadToLayer: LayerUploader) {
   const sample = createSampleDocumentModel();
 
   for (const raster of sample.rasterLayers) {
-    resources.createLayerSourceTexture(raster.layer);
-    uploadToLayer(raster.layer.id, createSampleBitmap(raster.role, raster.layer));
+    uploadSampleLayer(resources, uploadToLayer, raster);
   }
 
   for (const mask of sample.maskLayers) {
-    const sourceSize = layerSourceSize(mask.layer);
-    resources.uploadMaskData(
-      mask.layer.id,
-      sourceSize.w,
-      sourceSize.h,
-      createSampleMask(mask.role, sourceSize.w, sourceSize.h),
-    );
+    uploadSampleMask(resources, mask);
   }
 
   return sample.document;
@@ -192,14 +207,16 @@ export function createSampleMask(role: SampleMaskRole, width: number, height: nu
   for (let y = 0; y < safeHeight; y += 1) {
     const ny = safeHeight <= 1 ? 0 : y / (safeHeight - 1);
     const verticalFade = smoothStep(0.02, 0.18, ny) * (1 - smoothStep(0.82, 0.98, ny));
+    if (verticalFade === 0) continue;
 
+    const rowOffset = y * safeWidth;
     for (let x = 0; x < safeWidth; x += 1) {
       const nx = safeWidth <= 1 ? 0 : x / (safeWidth - 1);
       const leftBloom = radialFalloff(nx, ny, 0.24, 0.29, 0.32, 0.16);
       const topBloom = radialFalloff(nx, ny, 0.71, 0.26, 0.25, 0.18);
       const lowerBloom = radialFalloff(nx, ny, 0.57, 0.72, 0.34, 0.2);
       const coverage = Math.max(leftBloom, topBloom, lowerBloom) * verticalFade;
-      mask[y * safeWidth + x] = Math.min(1, Math.max(0, coverage));
+      mask[rowOffset + x] = Math.min(1, Math.max(0, coverage));
     }
   }
 
@@ -223,8 +240,10 @@ function sampleStyle(type: LayerStyleType, params: Record<string, number | strin
 function radialFalloff(x: number, y: number, centerX: number, centerY: number, radiusX: number, radiusY: number): number {
   const dx = (x - centerX) / radiusX;
   const dy = (y - centerY) / radiusY;
-  const distance = Math.sqrt(dx * dx + dy * dy);
-  return 1 - smoothStep(0.45, 1, distance);
+  const distSq = dx * dx + dy * dy;
+  if (distSq >= 1) return 0;
+  if (distSq <= 0.2025) return 1;
+  return 1 - smoothStep(0.45, 1, Math.sqrt(distSq));
 }
 
 function smoothStep(edge0: number, edge1: number, value: number): number {
@@ -348,10 +367,7 @@ function createTextBitmap(layer: Layer | undefined): HTMLCanvasElement {
     return canvas;
   }
 
-  const pixels = renderTextToPixels(layer.text, SAMPLE_WIDTH, SAMPLE_HEIGHT);
-  const imageData = context.createImageData(SAMPLE_WIDTH, SAMPLE_HEIGHT);
-  imageData.data.set(pixels);
-  context.putImageData(imageData, 0, 0);
+  renderTextToContext(context, layer.text);
   return canvas;
 }
 

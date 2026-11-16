@@ -19,8 +19,6 @@
  * compositor's checked `captureDrawableTiles` seam.
  */
 
-import { deflateSync, inflateSync } from 'fflate';
-
 import {
   RASTER_HISTORY_TILE_SIZE,
   pruneIdenticalRawTextureTilePairs,
@@ -30,6 +28,7 @@ import {
 } from '@/engine/gl/rawTextureTileSnapshot';
 import type { CommandSpillController } from '@/state/history';
 
+import { loadRegionTileCodec, regionTileCodecIfLoaded, type RegionTileCodec } from './regionTileCodec';
 import {
   createRegionTileSpillId,
   deleteRegionTileSpillRecord,
@@ -139,7 +138,8 @@ export function tileRectsArea(rects: readonly TileCaptureRect[]): number {
  * full-layer fallback pins two RGBA16F textures at 16 B/px total, so a layer
  * tile diff is cheaper below half the drawable area. Mask tiles are 1-channel
  * 8-bit compressed payloads (at most 2 B/px even before compression) against
- * the same 16 B/px RGBA16F backup pair, so mask tile diffs are always cheaper.
+ * an RGBA8 backup pair of 8 B/px total (billed here at the layer figure), so
+ * mask tile diffs are always cheaper.
  */
 export function regionTilesAreCheaper(
   rects: readonly TileCaptureRect[],
@@ -223,6 +223,8 @@ function packRetainedTile(tile: RawTextureTileSnapshot): RetainedTileEntry {
 
   const src = tile.data;
   const pixelCount = tile.width * tile.height;
+  // Without the codec yet, the tile is kept as plain bytes; a canonical mask still drops to one channel.
+  const codec = regionTileCodecIfLoaded();
   let canonicalMask = true;
 
   for (let index = 0; index < src.length; index += 4) {
@@ -238,8 +240,8 @@ function packRetainedTile(tile: RawTextureTileSnapshot): RetainedTileEntry {
     for (let pixel = 0; pixel < pixelCount; pixel += 1) {
       gray[pixel] = src[pixel * 4]!;
     }
-    const deflated = deflateSync(gray, { level: 1 });
-    const useDeflated = deflated.byteLength < gray.byteLength;
+    const deflated = codec?.deflateSync(gray, { level: 1 });
+    const useDeflated = deflated !== undefined && deflated.byteLength < gray.byteLength;
     return {
       kind: 'compressed-mask',
       role: tile.role,
@@ -254,8 +256,8 @@ function packRetainedTile(tile: RawTextureTileSnapshot): RetainedTileEntry {
     };
   }
 
-  const deflated = deflateSync(src, { level: 1 });
-  const useDeflated = deflated.byteLength < src.byteLength;
+  const deflated = codec?.deflateSync(src, { level: 1 });
+  const useDeflated = deflated !== undefined && deflated.byteLength < src.byteLength;
   return {
     kind: 'compressed-mask',
     role: tile.role,
@@ -270,13 +272,22 @@ function packRetainedTile(tile: RawTextureTileSnapshot): RetainedTileEntry {
   };
 }
 
+/** A deflated payload exists only because the codec packed or hydrated it, so it is in memory here. */
+function inflateRetainedPayload(payload: Uint8Array): Uint8Array {
+  const codec = regionTileCodecIfLoaded();
+  if (!codec) {
+    throw new Error('Retained raster tile history is compressed and its codec is not loaded.');
+  }
+  return codec.inflateSync(payload);
+}
+
 function unpackRetainedTile(entry: RetainedTileEntry): RawTextureTileSnapshot {
   if (entry.kind === 'raw') {
     return entry.tile;
   }
 
   if (entry.encoding === 'mask8-deflate' || entry.encoding === 'mask8-raw') {
-    const gray = entry.encoding === 'mask8-deflate' ? inflateSync(entry.payload) : entry.payload;
+    const gray = entry.encoding === 'mask8-deflate' ? inflateRetainedPayload(entry.payload) : entry.payload;
     const pixelCount = entry.width * entry.height;
     const data = new Uint8Array(pixelCount * 4);
 
@@ -301,7 +312,7 @@ function unpackRetainedTile(entry: RetainedTileEntry): RawTextureTileSnapshot {
     };
   }
 
-  const data = entry.encoding === 'rgba8-deflate' ? inflateSync(entry.payload) : entry.payload.slice();
+  const data = entry.encoding === 'rgba8-deflate' ? inflateRetainedPayload(entry.payload) : entry.payload.slice();
   return {
     role: entry.role,
     storage: entry.storage,
@@ -338,6 +349,7 @@ const SPILL_STORAGES: readonly RawTextureTileSnapshot['storage'][] = [
 function serializeRetainedTilePair(
   before: readonly RetainedTileEntry[],
   after: readonly RetainedTileEntry[],
+  codec: RegionTileCodec,
 ): Uint8Array {
   const allEntries = [...before, ...after];
   const prepared = allEntries.map((entry) => {
@@ -347,7 +359,7 @@ function serializeRetainedTilePair(
         entry.tile.data.byteOffset,
         entry.tile.data.byteLength,
       );
-      const compressed = deflateSync(rawView, { level: 1 });
+      const compressed = codec.deflateSync(rawView, { level: 1 });
       const useCompressed = compressed.byteLength < rawView.byteLength;
       return {
         kindCode: 0,
@@ -416,6 +428,7 @@ function serializeRetainedTilePair(
 
 function deserializeRetainedTilePair(
   blob: Uint8Array,
+  codec: RegionTileCodec,
 ): { before: RetainedTileEntry[]; after: RetainedTileEntry[] } | null {
   if (blob.byteLength < 12 || blob[0] !== 0x47 || blob[1] !== 0x55 || blob[2] !== 0x53 || blob[3] !== 0x31) {
     return null;
@@ -450,7 +463,7 @@ function deserializeRetainedTilePair(
     offset += payloadLength;
 
     if (kindCode === 0) {
-      const rawBytes = encodingCode === 1 ? inflateSync(payloadSlice) : payloadSlice.slice();
+      const rawBytes = encodingCode === 1 ? codec.inflateSync(payloadSlice) : payloadSlice.slice();
       const aligned = rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
       const data = storage === 'rgba16f-float32'
         ? new Float32Array(aligned)
@@ -582,15 +595,14 @@ export function createCompatibleRegionTileDiffCommandParts(
       const epoch = ++spillEpoch;
       const snapshot = resident;
       const id = spillId ?? (spillId = createRegionTileSpillId());
-      let encoded: Uint8Array;
-      try {
-        encoded = serializeRetainedTilePair(snapshot.before, snapshot.after);
-      } catch {
-        logicalSpilled = false;
-        return Promise.resolve(false);
-      }
 
-      spillPromise = writeRegionTileSpillRecord(id, encoded).then(
+      // The first spill of a session waits here for the codec; the command stays resident
+      // and replayable until the record is on disk.
+      spillPromise = loadRegionTileCodec().then((codec) => (
+        disposed
+          ? 'unavailable' as const
+          : writeRegionTileSpillRecord(id, serializeRetainedTilePair(snapshot.before, snapshot.after, codec))
+      )).then(
         (backend) => {
           spillPromise = null;
           if (disposed) {
@@ -636,13 +648,13 @@ export function createCompatibleRegionTileDiffCommandParts(
       }
 
       const id = spillId;
-      hydratePromise = readRegionTileSpillRecord(id).then(
-        (bytes) => {
+      hydratePromise = Promise.all([readRegionTileSpillRecord(id), loadRegionTileCodec()]).then(
+        ([bytes, codec]) => {
           hydratePromise = null;
           if (disposed || !bytes) {
             return false;
           }
-          const decoded = deserializeRetainedTilePair(bytes);
+          const decoded = deserializeRetainedTilePair(bytes, codec);
           if (!decoded) {
             return false;
           }
