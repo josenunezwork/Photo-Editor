@@ -8,13 +8,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { cropActionStripCopy } from './cropActionStripCopy';
-import { CropActionStrip } from './CropActionStrip';
+import { CropActionStrip, type CropPreviewCompletion } from './CropActionStrip';
 
 afterEach(cleanup);
 
 const rect = { x: 12, y: 18, w: 80, h: 60 };
 
-function renderStrip() {
+function renderStrip(completionRef = createRef<CropPreviewCompletion>()) {
   const canvasFocusRef = createRef<HTMLDivElement>();
   const onApply = vi.fn();
   const onCancel = vi.fn();
@@ -23,6 +23,7 @@ function renderStrip() {
     <TooltipProvider>
       <div ref={canvasFocusRef} id="canvas-workspace" tabIndex={-1} onKeyDown={onCanvasKeyDown}>
         <CropActionStrip
+          completionRef={completionRef}
           canvasFocusRef={canvasFocusRef}
           bottomControlsInsetPx={0}
           canvasSize={{ width: 320, height: 240, dpr: 1 }}
@@ -41,6 +42,15 @@ function renderStrip() {
 }
 
 describe('CropActionStrip geometry shortcuts', () => {
+  it('exposes draft completion through the normal prop used by the lazy surface', () => {
+    const completionRef = createRef<CropPreviewCompletion>();
+    const { onApply } = renderStrip(completionRef);
+    expect(completionRef.current).not.toBeNull();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Crop width' }), { target: { value: '' } });
+    expect(completionRef.current?.apply()).toBe(false);
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
   it('applies a valid crop on Enter and cancels on Escape without reaching canvas keys', () => {
     const { onApply, onCancel, onCanvasKeyDown } = renderStrip();
     const x = screen.getByRole('spinbutton', { name: 'Crop X position' });

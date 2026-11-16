@@ -35,9 +35,8 @@ import {
 } from 'lucide-react';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
-import { isSupportedImageFile } from '@/lib/image/open';
-import { isGimpshopProjectFile } from '@/lib/project/gimpshop';
-import { isOpenRasterFile } from '@/lib/project/openRaster';
+import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';

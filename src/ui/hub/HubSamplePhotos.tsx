@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 
-import { warmImageOpen } from '@/lib/image/open';
 import {
   clearHubOpenTransitionFrame,
   setHubOpenTransitionFrame,
@@ -30,6 +29,7 @@ export function HubSamplePhotos() {
       const response = await fetch(sample.url);
       if (!response.ok) throw new Error('Sample unavailable');
       const file = new File([await response.blob()], sample.file, { type: 'image/jpeg' });
+      const { warmImageOpen } = await import('@/lib/image/open');
       warmImageOpen(file);
       return file;
     })();

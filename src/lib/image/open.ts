@@ -101,16 +101,7 @@ export interface ImportedLayer {
   warning: string | null;
 }
 
-export function isSupportedImageFile(file: File): boolean {
-  const name = file.name.toLowerCase();
-  return (
-    file.type.startsWith('image/') ||
-    name.endsWith('.png') ||
-    name.endsWith('.jpg') ||
-    name.endsWith('.jpeg') ||
-    name.endsWith('.webp')
-  );
-}
+export { isSupportedImageFile } from './imageFileSupport';
 
 /** Starts decoding a hub sample or hovered file once so clicking consumes the ready bitmap. */
 export function warmImageOpen(file: File): void {

@@ -7,7 +7,7 @@ import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
 import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import type { PickedColorReadout, ToolOptionsState } from '@/model/EditorValueTypes';
-import { colorSettingsSummary, type DocumentColorSettings } from '@/lib/image/colorProfile';
+import { colorSettingsSummary, type DocumentColorSettings } from '@/lib/image/documentColorSettings';
 import { dimensionText, gridText } from './copyFormat';
 
 export interface StatusBarMeta {

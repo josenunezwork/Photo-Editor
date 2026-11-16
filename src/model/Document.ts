@@ -14,7 +14,7 @@ import type { Guide } from './Guide';
 import type { Annotation } from './Annotation';
 import type { Selection } from './Selection';
 import { normalizeLayoutFrames, type LayoutFrame } from './LayoutFrame';
-import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
+import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/documentColorSettings';
 import { normalizeLayerQuads } from '@/lib/layer/layerQuad';
 import { activeLayerWorkflowFilterCount, layerMatchesWorkflowFilters, type LayerWorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { cloneEmbeddedSources, type DocumentEmbeddedSources } from './EmbeddedSource';

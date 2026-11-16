@@ -45,7 +45,7 @@ import {
   MAX_EMBEDDED_ICC_PROFILE_BYTES,
   normalizeDocumentColorSettings,
   type DocumentColorSettings,
-} from '@/lib/image/colorProfile';
+} from '@/lib/image/documentColorSettings';
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';

@@ -14,6 +14,8 @@ export interface CropPreviewCompletion {
 }
 
 interface CropActionStripProps {
+  /** React 18 reserves ref on the lazy wrapper, so the completion handle travels as a prop. */
+  completionRef?: MutableRefObject<CropPreviewCompletion | null>;
   rect: RectShape;
   canvasSize: CanvasSize;
   documentSize: { width: number; height: number };
@@ -40,11 +42,12 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   viewport,
   bottomControlsInsetPx,
   canvasFocusRef,
+  completionRef,
   onRectChange,
   onApply,
   onCancel,
   angle = 0, constrain = true, drawing = false, straightenDisabled = false, onAngleChange, onConstrainChange, onDrawHorizon, onAuto,
-}, completionRef) {
+}, forwardedCompletionRef) {
   const stripRef = useRef<HTMLDivElement>(null);
   const geometryScrollRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; scrollLeft: number } | null>(null);
@@ -75,7 +78,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       canvasFocusRef.current.focus({ preventScroll: true });
     }
   };
-  useImperativeHandle(completionRef, () => ({
+  useImperativeHandle(completionRef ?? forwardedCompletionRef, () => ({
     apply: () => applyPreview(false),
     focusGeometry: () => {
       const field = stripRef.current?.querySelector<HTMLInputElement>('input[type="number"]');

@@ -78,6 +78,8 @@ const HISTORY_RECORDER_CHUNK_NAME = 'history-recipe-recorder';
 /** Literal inventory: a removed production registry cannot remove a routing probe. */
 const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'image-size-pack',
+  'content-aware-scale',
+  'export-dialog',
   'text-format',
   'color-comparison',
   'library-organization',
@@ -695,6 +697,26 @@ describe('manualChunks dispatches every source pin through the shared resolver',
     expect(output.manualChunks('\0vite/preload-helper-extra.js', context)).toBeUndefined();
   });
 
+  it('keeps startup file-name helpers outside the archive codec module', () => {
+    for (const path of ['src/ui/panels/LayersPanel.tsx', 'src/ui/dialogs/SaveProjectAsDialog.tsx']) {
+      const source = readFileSync(resolve(process.cwd(), path), 'utf8');
+      expect(source).toContain("from '@/lib/project/projectFileKinds'");
+      expect(source).not.toContain("from '@/lib/project/gimpshop'");
+      expect(source).not.toContain("from '@/lib/project/openRaster'");
+    }
+  });
+
+  it('keeps compression out of the eager vendor chunk without matching another package', () => {
+    if (typeof config !== 'function') throw new Error('Expected a Vite config factory');
+    const resolved = config({ command: 'build', mode: 'production' });
+    if (resolved instanceof Promise) throw new Error('Expected a synchronous Vite config');
+    const output = resolved.build?.rollupOptions?.output;
+    if (!output || Array.isArray(output) || typeof output.manualChunks !== 'function') throw new Error('Missing manual chunk callback');
+    const context = { getModuleInfo: () => null, getModuleIds: () => [][Symbol.iterator]() };
+    expect(output.manualChunks('/project/node_modules/fflate/esm/browser.js', context)).toBe('image-codecs');
+    expect(output.manualChunks('/project/node_modules/fflate-extra/index.js', context)).toBe('vendor');
+  });
+
   // A resolver-only test cannot prove the inline Vite closure uses it. Keep
   // this source-level assertion independent of the pin registry so a future
   // per-root arm or a second resolver call cannot silently change precedence.
@@ -936,6 +958,55 @@ function sourcePinCollisions(paths: readonly string[]): Record<string, string[]>
 
 /** Source admission oracle, separate from the production pin registry. */
 const REVIEWED_WORKFLOW_SOURCE_PINS = [
+  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/summary.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/workspace.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportDeliveryPreset.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportBatchCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportDeepColorCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportPreviewCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportOptionsDisclosure.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportFlowCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportWorkspaceCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportQueuePanel.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportPresetInventoryCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPresetDeliverySummary.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPresetPanel.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportFormatSetCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportSourceReviewCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportByteLimitCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportRemainingRevisionCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportRunManifest.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportByteLimitModel.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportByteLimitPanel.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportFormatSetModel.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportFormatSetPanel.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportWorkspaceModel.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportRemainingRevisionModel.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportPresetInventory.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportPresetInventory.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportEncodingComparisonOwner.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportEncodingComparisonOwnerCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportWidthSetOwner.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportWidthSetOwnerCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportDeliveryReceiptOwnerCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportDeliveryReceiptOwner.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportCompletionCopy.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportMoreOptions.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportFlowSettings.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportDialog.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportDeliveryReceipt.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportDeliveryReceiptModel.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportSourceReview.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportScopeCopy.ts' },
+  { chunk: 'content-aware-scale', match: 'exact', path: 'src/lib/seamCarving.ts' },
+  { chunk: 'content-aware-scale', match: 'exact', path: 'src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts' },
+  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
+  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },
+  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
+  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/fastHeaderProbe.ts' },
+  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
+  { chunk: 'composite-export', match: 'exact', path: 'src/ui/canvas/hooks/compositeExportActions.ts' },
+  { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatModel.ts' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatCopy.ts' },
@@ -944,6 +1015,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonCopy.ts' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
+  { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
+  { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
   { chunk: 'mask-reuse', match: 'prefix', path: 'src/ui/panels/mask-reuse-lazy/' },
   { chunk: 'gradient-ramp', match: 'prefix', path: 'src/ui/panels/gradient-ramp-lazy/' },
@@ -996,7 +1069,7 @@ describe('reviewed workflow source routing', () => {
   it('pins the complete admitted source set without broadening its residency', () => {
     const names = new Set<string>([
       ...REVIEWED_WORKFLOW_CHUNK_NAMES,
-      'agent-reviewed-areas',
+      'agent-reviewed-areas', 'image-open', 'composite-export', 'crop-controls', 'selection-refinement-host',
     ]);
     const configured = MANUAL_CHUNK_SOURCE_PINS.filter(pin => names.has(pin.chunk));
     expect(configured).toEqual(REVIEWED_WORKFLOW_SOURCE_PINS);

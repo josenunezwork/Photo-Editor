@@ -7,6 +7,8 @@ import { deriveCacheVersion, offlinePreloadPlugin, rewriteServiceWorkerVersion, 
 import {
   isAgentRunOnDemandChunkName,
   EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
+  EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES,
+  EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS,
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
@@ -238,6 +240,8 @@ function hostedArtifactPostBuild() {
         // rather than accidental-by-omission.
         agentLook: emittedFiles(resolve(dist, 'agent-look-lazy')),
         editorCoach: emittedFiles(resolve(dist, 'editor-coach-lazy')),
+        contentAwareScale: emittedFiles(resolve(dist, 'content-aware-scale-lazy')),
+        exportDialog: emittedFiles(resolve(dist, 'export-dialog-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
@@ -362,6 +366,16 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     match: 'exact' as const,
     path,
   })),
+  ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
+  { chunk: 'content-aware-scale', match: 'exact', path: 'src/lib/seamCarving.ts' },
+  { chunk: 'content-aware-scale', match: 'exact', path: 'src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts' },
+  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
+  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },
+  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
+  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/fastHeaderProbe.ts' },
+  { chunk: 'image-open', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
+  { chunk: 'composite-export', match: 'exact', path: 'src/ui/canvas/hooks/compositeExportActions.ts' },
+  { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatModel.ts' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatCopy.ts' },
@@ -535,6 +549,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
+  { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
+  { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/historyRecorderCopy.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/HistoryRecorderDetails.tsx' },
@@ -994,6 +1010,7 @@ export function hostedVendorChunkForModule(id: string, hostedBuild: boolean): 'h
  * to `assets/`, where the existing precache and boot guards see it.
  */
 export function emittedChunkFileName(chunkName: string): string {
+  if ((EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(chunkName)) return `${chunkName}-lazy/[name]-[hash].js`;
   const isAgentRunChunk = isAgentRunOnDemandChunkName(chunkName);
   const isLutPickerChunk = isLutPickerOnDemandChunkName(chunkName);
   const isPixelProvenanceChunk = isPixelProvenanceOnDemandChunkName(chunkName);
@@ -1229,6 +1246,8 @@ export default defineConfig(({ command }) => {
           // local segmentation runtime above; model and WASM retain their
           // separately reviewed first-use paths.
           if (id.includes('node_modules/@litertjs/')) return 'litert-runtime';
+          // Compression belongs to image and project I/O, each reached through an explicit first use.
+          if (id.includes('node_modules/fflate/')) return 'image-codecs';
           if (!id.includes('node_modules')) return undefined;
           if (
             id.includes('node_modules/ag-psd')
