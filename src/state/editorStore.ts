@@ -461,6 +461,7 @@ export interface LayerResourceBridge {
   invalidateEffectCache: (nodeId: string) => void;
   invalidateEffectCaches: (nodeIds: Iterable<string>) => void;
   captureHistogram: (layer: Layer) => HistogramData | null;
+  captureHistogramAsync?: (layer: Layer, signal?: AbortSignal) => Promise<HistogramData | null>;
   captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
   getPerfStats: () => PerfStats | null;
   runBenchmark: (iterations?: number) => BenchmarkResult | null;

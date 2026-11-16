@@ -700,12 +700,24 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       return;
     }
 
+    const controller = new AbortController();
     const frame = window.requestAnimationFrame(() => {
       histogramLayerIdRef.current = activeLayer.id;
-      setHistogram(bridge.captureHistogram(activeLayer));
+      if (bridge.captureHistogramAsync) {
+        void bridge.captureHistogramAsync(activeLayer, controller.signal).then((next) => {
+          if (!controller.signal.aborted) {
+            setHistogram(next);
+          }
+        });
+      } else {
+        setHistogram(bridge.captureHistogram(activeLayer));
+      }
     });
 
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      controller.abort();
+      window.cancelAnimationFrame(frame);
+    };
   }, [active, activeLayer, bridge, histogramDocumentRevision]);
 
   const runEmptyStateAction = (kind: PropertiesPanelEmptyAction['kind']) => {

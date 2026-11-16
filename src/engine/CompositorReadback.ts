@@ -188,6 +188,27 @@ void main() {
 }
 `;
 
+export interface PendingPboRead {
+  pbo: WebGLBuffer;
+  sync: WebGLSync;
+  byteLength: number;
+}
+
+function encodeThumbnailDataUrl(pixels: Uint8ClampedArray, width: number, height: number): string | null {
+  const flipped = new Uint8ClampedArray(pixels.length);
+  const rowBytes = width * 4;
+  for (let y = 0; y < height; y += 1) {
+    flipped.set(pixels.subarray(y * rowBytes, (y + 1) * rowBytes), (height - 1 - y) * rowBytes);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.putImageData(new ImageData(flipped, width, height), 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
 function waitGpuFenceAsync(
   gl: WebGL2RenderingContext,
   sync: WebGLSync,
@@ -894,15 +915,102 @@ export class CompositorReadback {
         target.destroy();
       }
     });
-    const flipped = new Uint8ClampedArray(pixels.length);
-    const rowBytes = width * 4;
-    for (let y = 0; y < height; y += 1) flipped.set(pixels.subarray(y * rowBytes, (y + 1) * rowBytes), (height - 1 - y) * rowBytes);
-    const canvas = document.createElement('canvas');
-    canvas.width = width; canvas.height = height;
-    const context = canvas.getContext('2d');
-    if (!context) return null;
-    context.putImageData(new ImageData(flipped, width, height), 0, 0);
-    return canvas.toDataURL('image/png');
+    return encodeThumbnailDataUrl(pixels, width, height);
+  }
+
+  /**
+   * Asynchronous PBO + fenceSync sibling of {@link captureThumbnail} so layer
+   * thumbnail readbacks do not stall the main thread waiting on the GPU.
+   */
+  async captureThumbnailAsync(
+    texture: Texture,
+    maskOnly: boolean,
+    width: number,
+    height: number,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    if (signal?.aborted) return null;
+    const gl = this.gl;
+    if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
+      return this.captureThumbnail(texture, maskOnly, width, height);
+    }
+    let pending: PendingPboRead | null = null;
+    this.withGlState(() => {
+      const target = Framebuffer.create(gl, {
+        width, height, internalFormat: gl.RGBA8, format: gl.RGBA,
+        type: gl.UNSIGNED_BYTE, filter: gl.LINEAR, wrap: gl.CLAMP_TO_EDGE,
+      });
+      try {
+        target.bind();
+        this.renderThumbnail(texture, maskOnly);
+        pending = this.submitBoundFramebufferPboRead(width, height);
+      } finally {
+        target.destroy();
+      }
+    });
+    if (!pending) return null;
+    const raw = await this.finishPboReadRgba8Async(pending, signal);
+    if (!raw) return null;
+    return encodeThumbnailDataUrl(new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength), width, height);
+  }
+
+  submitBoundFramebufferPboRead(width: number, height: number): PendingPboRead | null {
+    const gl = this.gl;
+    if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
+      return null;
+    }
+    const byteLength = width * height * 4;
+    const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+    let pbo: WebGLBuffer | null = null;
+    let sync: WebGLSync | null = null;
+    try {
+      pbo = gl.createBuffer();
+      if (!pbo) return null;
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, byteLength, gl.STREAM_READ);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
+      sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!sync) {
+        gl.deleteBuffer(pbo);
+        return null;
+      }
+      gl.flush();
+      return { pbo, sync, byteLength };
+    } catch {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
+      if (sync) try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
+      if (pbo) try { gl.deleteBuffer(pbo); } catch { /* Ignore cleanup on lost context. */ }
+      return null;
+    }
+  }
+
+  async finishPboReadRgba8Async(pending: PendingPboRead, signal?: AbortSignal): Promise<Uint8Array | null> {
+    const gl = this.gl;
+    const { pbo, sync, byteLength } = pending;
+    try {
+      const signaled = await waitGpuFenceAsync(gl, sync, signal);
+      if (!signaled || signal?.aborted || gl.isContextLost()) {
+        return null;
+      }
+      const data = new Uint8Array(byteLength);
+      const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+      try {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
+      } finally {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
+      }
+      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+        return null;
+      }
+      return data;
+    } catch {
+      return null;
+    } finally {
+      try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
+      try { gl.deleteBuffer(pbo); } catch { /* Ignore cleanup on lost context. */ }
+    }
   }
 
   private renderThumbnail(texture: Texture, maskOnly: boolean, exact = false): void {
@@ -1122,6 +1230,81 @@ export function retainLayerThumbnails<Witness>(
       continue;
     }
 
+    retained.set(layerId, { witness, image });
+    images[layerId] = image;
+    changed = true;
+  }
+
+  for (const layerId of [...retained.keys()]) {
+    if (!live.has(layerId)) {
+      retained.delete(layerId);
+      changed = true;
+    }
+  }
+
+  return { images, changed, readbackLayerIds };
+}
+
+export interface AsyncLayerThumbnailRetentionPorts<Witness> {
+  captureWitness(layerId: string): Witness | null;
+  witnessCurrent(witness: Witness): boolean;
+  captureImage(layerId: string): Promise<RetainedThumbnailImage>;
+}
+
+/**
+ * Asynchronous sibling of {@link retainLayerThumbnails} for PBO + fenceSync
+ * readbacks. Returns `null` if aborted before completion without mutating
+ * `retained`.
+ */
+export async function retainLayerThumbnailsAsync<Witness>(
+  layerIds: readonly string[],
+  retained: Map<string, RetainedLayerThumbnail<Witness>>,
+  ports: AsyncLayerThumbnailRetentionPorts<Witness>,
+  signal?: AbortSignal,
+): Promise<LayerThumbnailRetentionResult | null> {
+  const images: Record<string, RetainedThumbnailImage> = {};
+  const readbackLayerIds: string[] = [];
+  const live = new Set<string>();
+  const pending: Array<{
+    layerId: string;
+    entry: RetainedLayerThumbnail<Witness> | undefined;
+    witness: Witness | null;
+    promise: Promise<RetainedThumbnailImage>;
+  }> = [];
+  let changed = false;
+
+  for (const layerId of layerIds) {
+    live.add(layerId);
+    const entry = retained.get(layerId);
+
+    if (entry && entry.witness !== null && ports.witnessCurrent(entry.witness)) {
+      images[layerId] = entry.image;
+      continue;
+    }
+
+    readbackLayerIds.push(layerId);
+    const witness = ports.captureWitness(layerId);
+    pending.push({
+      layerId,
+      entry,
+      witness,
+      promise: ports.captureImage(layerId),
+    });
+  }
+
+  const resolvedImages = await Promise.all(pending.map((item) => item.promise));
+  if (signal?.aborted) {
+    return null;
+  }
+
+  for (let index = 0; index < pending.length; index += 1) {
+    const { layerId, entry, witness } = pending[index]!;
+    const image = resolvedImages[index]!;
+    if (entry && retainedThumbnailImagesEqual(entry.image, image)) {
+      entry.witness = witness;
+      images[layerId] = entry.image;
+      continue;
+    }
     retained.set(layerId, { witness, image });
     images[layerId] = image;
     changed = true;
