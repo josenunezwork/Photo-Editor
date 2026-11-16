@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import type { ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
 
@@ -50,9 +51,13 @@ export function ProjectDocumentSelectionResults({ result, removal, progress, bus
     const count = (status: ProjectDocumentOutcome['status']) => result?.outcomes.filter(outcome => outcome.status === status).length ?? 0;
     return { outcomes, targets, summary: COPY.summary(count('changed'), count('no-op') + count('absent'), count('unconfirmed'), count('missing'), count('not-attempted'), count('download-requested')) };
   }, [result]);
+  const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
+    && result.outcomes.every(outcome => outcome.status === 'download-requested');
+  const ResultContainer = compactExport ? 'details' : 'section';
   return <>
-    <p aria-live="polite" aria-atomic="true" className="mt-2 text-[12px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : result ? projection.summary : null}</p>
-    {result ? <section aria-label={COPY.results} className="mt-2 rounded border border-border bg-panel p-3">
+    {!compactExport ? <p aria-live="polite" aria-atomic="true" className="mt-2 text-[12px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : result ? projection.summary : null}</p> : null}
+    {result ? <ResultContainer aria-label={COPY.results} className="mt-2 rounded border border-border bg-panel p-3">
+      {compactExport ? <summary className="focus-ring cursor-pointer rounded text-[12px] text-secondary">{PROJECT_BATCH_EXPORT_COPY.details}</summary> : null}
       <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
       <p className="mt-1 text-[11px] text-secondary">{COPY.resultKinds[result.operation.kind]}
         {result.operation.kind === 'rating' ? ' · ' + (result.operation.value === null ? COPY.unrated : COPY.ratingValue(result.operation.value)) : null}
@@ -71,7 +76,7 @@ export function ProjectDocumentSelectionResults({ result, removal, progress, bus
           onDismiss();
         }} type="button">{COPY.dismiss}</button>
       </div>
-    </section> : null}
+    </ResultContainer> : null}
     <Dialog description={COPY.removeBody(removal?.targets.length ?? 0)} dismissable={!busy} initialFocusRef={cancel}
       onOpenChange={open => { if (!open) onClose(); }} open={removal !== null} role="alertdialog" showCloseButton={!busy} title={COPY.removeTitle}>
       {removal ? <TargetPages items={removal.targets} render={target => <><span className="font-medium text-primary">“{target.title}”</span> · {COPY[target.sourceKind]}</>} /> : null}
