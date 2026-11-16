@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, DIALOG_FOOTER_CLASS,
+import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, DIALOG_PINNED_FOOTER_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { PROJECT_IMPORT_RESULT_COPY as COPY } from '@/ui/projects/projectImportResultCopy';
 import { folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
@@ -38,6 +38,8 @@ export function ProjectImportResultDialog({ result, review, workflow }: ProjectI
             {totals.map(({ label, value }) =>
               <div key={label}><dt className="text-secondary">{label}</dt><dd className="numeric text-primary">{COPY.count(value)}</dd></div>)}
           </dl>
+          <p className="mt-3 text-[13px] text-primary">{COPY.summary(result)}</p>
+          <details className="mt-3 text-[12px] text-secondary"><summary className="focus-ring cursor-pointer">{COPY.details}</summary>
           <div className="mt-3 space-y-2 text-[12px] leading-5 text-secondary">
             {result.kind === 'incomplete' ? <><p className="text-primary">{COPY.incompleteBody}</p><p className="[overflow-wrap:anywhere]">{result.failure?.text}</p></> : <p>{COPY.evidence}</p>}
             <p>{COPY.scope}</p>
@@ -59,11 +61,12 @@ export function ProjectImportResultDialog({ result, review, workflow }: ProjectI
             <span role="status" aria-live="polite" className="text-secondary">{COPY.page(page + 1, pages)}</span>
             <button type="button" disabled={page + 1 >= pages} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setPage(current => current + 1)}>{COPY.next}</button>
           </nav> : null}
-          <div className={DIALOG_FOOTER_CLASS}>
+          </details>
+        </div>
+          <div className={DIALOG_PINNED_FOOTER_CLASS}>
             <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => workflow.dismiss(result.id)}>{COPY.dismiss}</button>
             <button ref={closeButton} type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => workflow.close(review)}>{COPY.close}</button>
           </div>
-        </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   </DialogPrimitive.Root>;

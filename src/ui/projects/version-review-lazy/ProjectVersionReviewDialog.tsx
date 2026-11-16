@@ -15,9 +15,9 @@ function Preview({ label, source, preview, canvas, time }: {
     <h3 className="text-[12px] font-semibold text-primary">{label}</h3>
     <p className="mt-1 break-words text-[12px] text-primary">{source.title}</p>
     <p className="mt-1 break-words text-[11px] leading-4 text-secondary">{time}</p>
-    <p className="mt-1 break-all text-[10px] leading-4 text-secondary">{COPY.snapshot(source.tileDocumentId)}</p>
+    <details className="mt-1 text-[11px] text-secondary"><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p className="break-all">{COPY.snapshot(source.tileDocumentId)}</p></details>
     <p className="mt-1 text-[11px] text-secondary">{metadata ? COPY.metadata(metadata) : COPY.fidelity(source.fidelity)}</p>
-    <div className="mt-3 flex h-56 min-w-0 items-center justify-center overflow-hidden rounded border border-border bg-canvas sm:h-64"
+    <div className="mt-3 flex h-56 min-w-0 items-center justify-center overflow-hidden rounded border border-border bg-canvas sm:h-[min(16rem,24vh)]"
       style={{ backgroundImage: 'conic-gradient(var(--checker-tint) 25%, transparent 0 50%, var(--checker-tint) 0 75%, transparent 0)', backgroundSize: '16px 16px' }}>
       <canvas aria-label={COPY.image(label, source.title, source.tileDocumentId, metadata)} className="max-h-full max-w-full object-contain"
         height={0} hidden={preview.status !== 'ready'} ref={canvas} role="img" width={0} />
@@ -47,7 +47,6 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
     <p aria-atomic="true" className="sr-only" role="status">
       {previews.chosen.description + ' · ' + versionReviewPreviewStatus(COPY.head, previews.head) + ' · ' + versionReviewPreviewStatus(COPY.version, previews.version)}
     </p>
-    <p className="text-[11px] leading-4 text-secondary">{COPY.local}</p>
     <p className="text-[11px] leading-4 text-secondary">{COPY.actionNotice}</p>
     <div className="flex flex-wrap gap-2">
       <button className={ACTION} disabled={previews.busy} onClick={() => props.openCopy(previews.chosen.id)} type="button">{COPY.open}</button>
