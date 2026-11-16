@@ -362,7 +362,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
 export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'gaussian blur': ['blur'],
   'blur / sharpen brush': ['blur brush', 'sharpen brush', 'blur and sharpen', 'blur sharpen brush', 'sharpen the eyes', 'sharpen eyes'],
-  'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise'],
+  'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise', 'make it less grainy', 'less grainy', 'less grain', 'reduce grain'],
   'free transform': ['straighten it', 'level the horizon'],
   'crop: square (1:1)': ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram'],
   'crop: 4:3': ['crop 4:3'],
@@ -404,25 +404,34 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'hide before/after effects': ['compare', 'before and after'],
 };
 
-function stripPhraseFiller(query: string): string {
-  return query
+/** Articles carry no command meaning; content words remain available to the coverage check. */
+export function commandWordsWithoutArticles(query: string): string {
+  return normalizeTitle(query).replace(/\b(?:the|a|an)\b/gu, ' ').replace(/\s+/gu, ' ').trim();
+}
+
+export function normalizeCommandPhrase(query: string): string {
+  return commandWordsWithoutArticles(normalizeTitle(query)
     .replace(/^(?:please |can you |could you )+/u, '')
     .replace(/ please$/u, '')
     .replace(/\b(?:it|this|that|(?:my|this|the) (?:photo|image|picture)) /gu, '')
     .replace(/ (?:it|this|that|(?:my|this|the) (?:photo|image|picture))$/u, '')
-    .replace(/\bthe noise\b/gu, 'noise');
+  );
+}
+
+const PHRASE_TITLES = new Map<string, string[]>();
+for (const [title, phrases] of Object.entries(COMMAND_PHRASES)) {
+  for (const phrase of phrases) {
+    const key = normalizeCommandPhrase(phrase);
+    const titles = PHRASE_TITLES.get(key) ?? [];
+    if (!titles.includes(title)) titles.push(title);
+    PHRASE_TITLES.set(key, titles);
+  }
 }
 
 /** Lower ranks name the photo before its individual layers, without changing command ids. */
 export function commandPhraseRank(title: string, query: string): number | null {
-  const normalizedQuery = normalizeTitle(query);
-  let titles = Object.keys(COMMAND_PHRASES).filter(key => COMMAND_PHRASES[key].includes(normalizedQuery));
-  if (titles.length === 0) {
-    const stripped = stripPhraseFiller(normalizedQuery);
-    if (stripped !== normalizedQuery) {
-      titles = Object.keys(COMMAND_PHRASES).filter(key => COMMAND_PHRASES[key].includes(stripped));
-    }
-  }
+  const normalizedQuery = normalizeCommandPhrase(query);
+  const titles = PHRASE_TITLES.get(normalizedQuery) ?? [];
   const rank = titles.indexOf(normalizeTitle(title));
   return rank < 0 ? null : rank;
 }
@@ -439,4 +448,9 @@ export function commandAliasKeywords(title: string): string | undefined {
     .replace(/^focus properties panel$/, 'focus inspector panel')
     .replace(/^toggle (scopes|navigator) panel$/, 'hide $1 panel');
   return COMMAND_ALIASES[key];
+}
+
+/** Ask and Search Commands read noise wording through the same complete-phrase matcher. */
+export function isNoiseReductionRequest(query: string): boolean {
+  return commandPhraseRank('Denoise (Non-Local Means)', query) !== null;
 }
