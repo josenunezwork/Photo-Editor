@@ -190,3 +190,13 @@ it('answers a local spot request without the optional engine status', () => {
   expect(screen.getByRole('button', { name: tool.title })).toBeTruthy();
   expect(screen.queryByTestId('engine-status')).toBeNull();
 });
+
+
+it('keeps a repaired spot on the local path after source refresh clears the unsupported clause', () => {
+  const tool = command({ id: 'tool:heal', title: 'Healing Brush' });
+  const onOpenEngine = vi.fn();
+  render(experience([tool], { view: creativeAssignmentViewFixtureV1({ brief: null }), messages: [{ id: 'spot-request', role: 'user', text: 'remove the spot' }], onOpenEngine, slots: { engineStatus: <p data-testid="engine-status" /> } }));
+  expect(screen.queryByTestId('engine-status')).toBeNull();
+  expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+  expect(onOpenEngine).not.toHaveBeenCalled();
+});
