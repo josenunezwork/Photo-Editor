@@ -6,6 +6,10 @@
  * count that was not the count of the cards below it — so these assert the
  * rendered tree rather than the copy functions.
  */
+import { StrictMode } from 'react';
+import { useEditorStore } from '@/state/editorStore';
+import { requestProjectCreation } from '@/ui/projects/projectCreationRequest';
+import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -282,4 +286,15 @@ describe('the Projects toolbar count', () => {
       expect(document.activeElement).toBe(document.querySelector('[data-project-create="true"]'));
     });
   });
+});
+
+it('keeps the Start create dialog editable after Strict Mode mount replay', async () => {
+  useEditorStore.setState({ hubOpen: true });
+  useLibraryStore.setState({ hubSection: 'projects', cullRequest: null, projectAutomationProjectId: null });
+  requestProjectCreation();
+  render(<StrictMode><CanvasActionsProvider><TooltipProvider><ProjectsSection /></TooltipProvider></CanvasActionsProvider></StrictMode>);
+  const input = await screen.findByRole('textbox', { name: PROJECT_CREATE_COPY.name });
+  await userEvent.setup().type(input, 'Campaign');
+  expect((input as HTMLInputElement).value).toBe('Campaign');
+  expect((screen.getByRole('button', { name: PROJECT_CREATE_COPY.create, exact: true }) as HTMLButtonElement).disabled).toBe(false);
 });

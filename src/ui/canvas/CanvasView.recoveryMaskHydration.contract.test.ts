@@ -14,7 +14,14 @@ describe('recovery mask hydration boundary', () => {
     const restore = source.slice(start, end);
     expect(restore).toMatch(/maskPixels = await loadTiledRecoveryMaskFloat32\(snapshot, references\.mask\)/u);
     expect(restore).toMatch(/resources\.uploadMaskDataTopDown\(\s*layer\.id,\s*sourceSize\.w,\s*sourceSize\.h,\s*mask/u);
-    expect(source).toContain('uploadMask: (layerId, width, height, data) => compositor.resources.uploadMaskData(layerId, width, height, data)');
+    expect(source).toContain('uploadMask: (layerId, width, height, data) => compositor.uploadMaskData(layerId, width, height, data)');
+    // The compositor's bridge first pages in lazy mask backups, then uploads in native (bottom-up) rows.
+    const compositor = readFileSync(resolve(process.cwd(), 'src/engine/Compositor.ts'), 'utf8');
+    const bridgeStart = compositor.indexOf('  uploadMaskData(layerId: string, width: number, height: number, data: Float32Array): Texture {');
+    expect(bridgeStart).toBeGreaterThan(-1);
+    const bridge = compositor.slice(bridgeStart, compositor.indexOf('\n  }\n', bridgeStart));
+    expect(bridge).toContain('return this.resources.uploadMaskData(layerId, width, height, data);');
+    expect(bridge).not.toContain('TopDown');
   });
 
   it('keeps recovery coverage in its stored upper-left row order for both 8-bit and legacy RGBA8 masks', () => {

@@ -1,0 +1,15 @@
+export const PROJECT_GRID_COPY = {
+  size: 'Thumbnail size', sizes: ['S', 'M', 'L'], square: 'Square crop',
+  details: (title: string) => `Photo details: ${title}`,
+  select: (title: string) => `Select photo: ${title}`,
+  rename: 'Rename Photos', name: 'Display name', pattern: 'Name pattern',
+  patternHelp: 'Use {n} for consecutive numbers. Only display names change; files on disk keep their names.',
+  save: 'Rename', cancel: 'Cancel', undo: 'Undo Rename',
+  renamed: (count: number) => `${count} photo${count === 1 ? '' : 's'} renamed.`,
+  failed: 'Names could not be confirmed. Reopen Rename to check the saved names before trying again.',
+  refresh: 'Names saved. Reopen the project to refresh the grid.',
+  conflict: 'These photos changed. Reopen Rename to review the current names.',
+  quickLook: 'Quick Look', previewUnavailable: 'A larger preview is unavailable. Open the saved source to grant file access.',
+  metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',
+  keyboard: 'Arrows select · Space previews · Enter opens · F2 renames · 1–5 rate · P/X pick/reject',
+};

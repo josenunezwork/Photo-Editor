@@ -694,7 +694,11 @@ test('withheld visual evidence requires explicit human review before native publ
   expect(await page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(0);
   await keep.click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
-  // ADR 0116 keeps the panel open after Keep with the Kept banner and follow-up controls ready.
+  const receipt = page.locator('[data-general-image-completion="kept"]');
+  await expect(receipt).toBeVisible();
+  await expect(panel).toBeHidden();
+  await expect(page.locator('[data-ask-composer]')).toBeFocused();
+  await receipt.getByRole('button', { name: COPY.refineKept, exact: true }).click();
   await expect(panel.locator('[data-general-image-kept]')).toBeVisible();
   await expect(panel.locator('[data-general-image-followups]')).toBeVisible();
 });

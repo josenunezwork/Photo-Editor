@@ -13,6 +13,7 @@ import { automationJobsBatchOutcomeSummary } from '@/ui/automation/jobs/automati
 import { automationJobStatusLabel } from '@/ui/automation/jobs/automationJobsViewModel';
 import { projectAutomationDiscardLocalWorkCopy } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import {
+  openProjectPhotoDetails,
   assertNoViewportOverflow,
   collectBrowserErrors,
   dropImagePngsOnto,
@@ -1861,6 +1862,7 @@ test('AI Treatment consumes provider consent after one successful planning attem
       status: 200,
     });
   });
+  await openProjectPhotoDetails(page, detail.locator('[data-project-doc-tile]').first());
   await detail.locator('[data-project-doc-open]').first().click();
   await page.getByRole('button', { name: 'Open the Project Hub' }).click();
   const reopenedDetail = detail;
@@ -4823,6 +4825,7 @@ test('keeps AI Treatment plan changes local, advisory, and bound to a fresh cana
     .toBe(1);
   // The disposable canary opens a temporary editor tab, so retain a source
   // tab while returning to the project route for this end-to-end journey.
+  await openProjectPhotoDetails(page, detail.locator('[data-project-doc-tile]').first());
   await detail.locator('[data-project-doc-open]').first().click();
   await expect(page.locator('#project-hub')).toBeHidden();
   await page.getByRole('button', { name: 'Open the Project Hub' }).click();
@@ -5074,6 +5077,7 @@ test('imports a strict text-treatment plan, reviews a real canary, and queues on
   // Keep a real editor document active while the canary opens its disposable
   // tab. Starting from the Hub has no source tab, so cleanup would correctly
   // return to the Hub and hide the planner.
+  await openProjectPhotoDetails(page, detail.locator('[data-project-doc-tile]').first());
   await detail.locator('[data-project-doc-open]').first().click();
   await expect(page.locator('#project-hub')).toBeHidden();
   await page.getByRole('button', { name: 'Open the Project Hub' }).click();
@@ -5443,6 +5447,7 @@ test('imports a compound frozen-look plan, reviews ordered steps, and queues its
   const detail = page.locator(`[data-project-detail="${createdProject.id}"]`);
   await expect(detail).toBeVisible();
   await dropImagePngsOnto(page, detail, ['look-canary-target.png']);
+  await openProjectPhotoDetails(page, detail.locator('[data-project-doc-tile]').first());
   await detail.locator('[data-project-doc-open]').first().click();
   await expect(page.locator('#project-hub')).toBeHidden();
   await page.getByRole('button', { name: 'Open the Project Hub' }).click();

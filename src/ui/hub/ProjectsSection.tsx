@@ -1,5 +1,8 @@
+import { ProjectDeletionNotice, ProjectLifecycleNavigation, ProjectLifecycleList } from '@/ui/projects/ProjectLifecycleArea';
+import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
+import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 
 import { Cloud, FolderInput, FolderKanban, FolderPlus } from 'lucide-react';
 
@@ -147,7 +150,9 @@ export function ProjectsSection() {
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hydrationFailure = useLibraryStore((state) => state.hydrationFailure);
-  const projects = useLibraryStore((state) => state.projects);
+  const allProjects = useLibraryStore((state) => state.projects);
+  const projects = useMemo(() => projectsInView(allProjects, 'active'), [allProjects]);
+  const [lifecycleView, setLifecycleView] = useState<ProjectLifecycleView>('active');
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
@@ -156,6 +161,15 @@ export function ProjectsSection() {
   const actions = useCanvasActions();
   const duplicate = useProjectDuplicateWorkflow();
   const creation = useProjectCreationWorkflow('hub');
+  useEffect(() => {
+    if (!hydrated) return;
+    // Strict Mode replays mount effects; consume the gesture only after that replay.
+    const frame = requestAnimationFrame(() => {
+      const opener = document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]');
+      if (opener && takeProjectCreationRequest()) creation.begin(opener);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hydrated, creation]);
   const importResults = useProjectImportResults();
   const { capture: captureImportResult, publish: publishImportResult } = importResults;
 
@@ -516,7 +530,7 @@ export function ProjectsSection() {
         if (!useEditorStore.getState().hubOpen
           || currentLibrary.hubSection !== 'projects'
           || currentLibrary.hubProjectId !== null
-          || currentLibrary.projects !== projects
+          || currentLibrary.projects !== allProjects
           || currentLibrary.remoteProjects !== remoteProjects
           || !currentLibrary.projects.some((project) => project.id === projectId)) return;
         const ownerDocument = sectionRoot.ownerDocument;
@@ -554,7 +568,7 @@ export function ProjectsSection() {
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [hubProjectId, projects, remoteProjects, visibleProjects]);
+  }, [hubProjectId, allProjects, projects, remoteProjects, visibleProjects]);
 
   const handleDeleted = ({ deletedProjectId }: { deletedProjectId: string }) => {
     const target = projectDeletionFocusTarget(visibleProjects.map((project) => project.id), deletedProjectId);
@@ -585,6 +599,8 @@ export function ProjectsSection() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
+      <ProjectDeletionNotice />
+      {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={setLifecycleView} /> : null}
       <ProjectImportResultNotice workflow={importResults} />
       {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={reviewedImportResult.id}
         result={reviewedImportResult} review={importResultReview}
@@ -624,6 +640,8 @@ export function ProjectsSection() {
             ) : null}
           </div>
         </div>
+      ) : !selectedProject && lifecycleView !== 'active' ? (
+        <ProjectLifecycleList key={lifecycleView} view={lifecycleView} />
       ) : selectedProject ? (
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy

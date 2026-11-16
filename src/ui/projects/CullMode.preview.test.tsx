@@ -15,7 +15,7 @@ vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission }));
 
 import { CullMode } from './CullMode';
 import { CullPreviewCache } from './cullPreviewCache';
-import { CULL_PREVIEW_RETRY_LABEL, CULL_PREVIEW_UNAVAILABLE } from './cullPreviewCopy';
+import { CULL_PREVIEW_LOAD_LABEL, CULL_PREVIEW_PERMISSION_DENIED, CULL_PREVIEW_RETRY_LABEL, CULL_PREVIEW_UNAVAILABLE } from './cullPreviewCopy';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 const putImageData = vi.fn();
@@ -227,9 +227,8 @@ describe('CullMode preview cache wiring', () => {
     vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() })));
     openStrict([handleDocument('handle')]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load full preview' }));
-
-    await waitFor(() => expect(ensureReadPermission).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-canvas]')).toBeTruthy());
+    expect(ensureReadPermission).not.toHaveBeenCalled();
     await waitFor(() => expect(putImageData).toHaveBeenCalled());
   });
 });
@@ -285,5 +284,54 @@ describe('CullMode walks the documents the grid was showing', () => {
 
     expect(filmIds()).toEqual(['a', 'b']);
     expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('1 of 2');
+  });
+});
+
+describe('automatic linked-photo previews', () => {
+  it('loads current, next two and previous on navigation without a click, with display sizing', async () => {
+    const decode = vi.fn(async (_file: Blob, _options: ImageBitmapOptions) => ({ width: 1600, height: 1067, close: vi.fn() }));
+    vi.stubGlobal('createImageBitmap', decode);
+    const documents = Array.from({ length: 5 }, (_, index) => ({ ...handleDocument(`photo-${index}`), width: 6000, height: 4000 }));
+    open(documents);
+    await waitFor(() => expect(decode).toHaveBeenCalledTimes(3));
+    expect(decode.mock.calls[0]?.[1]).toMatchObject({ resizeWidth: 1600, resizeHeight: 1067 });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(decode).toHaveBeenCalledTimes(4));
+    expect(document.querySelector('[data-cull-preview-canvas]')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await act(async () => undefined);
+    expect(decode).toHaveBeenCalledTimes(4);
+  });
+
+  it('never requests renewed permission in the background and leaves an explicit retry', async () => {
+    const requestPermission = vi.fn();
+    const document = handleDocument('locked');
+    Object.assign(document.source.kind === 'handle' ? document.source.handle : {}, {
+      queryPermission: vi.fn(async () => 'prompt'), requestPermission,
+    });
+    open([document]);
+    expect((await screen.findByRole('alert')).textContent).toBe(CULL_PREVIEW_PERMISSION_DENIED);
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(ensureReadPermission).not.toHaveBeenCalled();
+    expect(document.source.kind === 'handle' && document.source.handle.getFile).not.toHaveBeenCalled();
+    ensureReadPermission.mockResolvedValue(false);
+    fireEvent.click(screen.getByRole('button', { name: CULL_PREVIEW_LOAD_LABEL }));
+    await waitFor(() => expect(ensureReadPermission).toHaveBeenCalledTimes(1));
+  });
+
+
+  it('fits by default and loads native resolution only for Z, then resets fit on navigation', async () => {
+    const decode = vi.fn(async (_file: Blob, options: ImageBitmapOptions) => ({
+      width: options.resizeWidth ?? 6000, height: options.resizeHeight ?? 4000, close: vi.fn(),
+    }));
+    vi.stubGlobal('createImageBitmap', decode);
+    open([{ ...handleDocument('first'), width: 6000, height: 4000 }, handleDocument('second')]);
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
+    fireEvent.keyDown(window, { key: 'z' });
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy());
+    await waitFor(() => expect(decode.mock.calls.some(([, options]) => options.resizeWidth === undefined)).toBe(true));
+    expect(document.querySelector('[data-cull-load-preview]')).toBeNull();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
   });
 });

@@ -1,4 +1,4 @@
-import { runChunkedAskRange, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
+import { runChunkedAskRange, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { LightBackgroundMask, LightBackgroundReference } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import {
@@ -55,7 +55,8 @@ async function chunkedAlpha8Digest(
     { signal },
   );
   if (!completed) return null;
-  return `a8:${width}x${height}:${alpha8.length}:${first >>> 0}:${second >>> 0}`;
+  // An identifier, not copy: the ASCII x is part of the mask digest format.
+  return `a8:${[width, height].join('x')}:${alpha8.length}:${first >>> 0}:${second >>> 0}`;
 }
 
 async function chunkedFlippedFloatMask(

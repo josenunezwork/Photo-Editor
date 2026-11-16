@@ -2046,7 +2046,7 @@ export class OpExecutor {
 
   private applyMaskedColorFill(node: AdjustmentNode, source: Texture, mask: Texture, width: number, height: number): Framebuffer {
     const target = this.pool.acquire(width, height);
-    const program = this.program('masked-color-fill', maskedColorFillFragmentShader);
+    const program = this.program('masked-color-fill', maskedColorFillFragmentShader());
     const refMin = this.docCoordFrame
       ? Math.min(this.docCoordFrame.fullWidth, this.docCoordFrame.fullHeight)
       : Math.min(width, height);

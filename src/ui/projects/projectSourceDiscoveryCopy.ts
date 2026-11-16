@@ -5,15 +5,15 @@ export const PROJECT_SOURCE_DISCOVERY_COPY = {
   group: 'Saved Sources', source: 'Source', structure: 'Snapshot Structure', versions: 'Saved Versions',
   inventory: 'Project Source Counts',
   inventoryHelp: 'Includes every document in this project.',
-  structureHelp: 'Snapshot structure applies only to saved snapshots.',
+  structureHelp: 'Layer information is available for photos saved in the project.',
   metadataHelp: 'Counts describe saved records. Open a document or version to check its availability.',
   selectionHelp: 'Filters keep hidden documents selected.',
   recoveryHelp: 'Recover Sources reviews the whole project.',
-  editableInventory: 'Editable snapshots', flattenedInventory: 'Flattened snapshots', unspecifiedInventory: 'Legacy/unspecified snapshots',
+  editableInventory: 'Editable photos', flattenedInventory: 'Flattened photos', unspecifiedInventory: 'Other saved photos',
 } as const;
 
 export const PROJECT_SAVED_SOURCE_LABELS: Record<ProjectSavedSource, string> = {
-  any: 'Any source', snapshot: 'Saved snapshot', handle: 'Linked file',
+  any: 'Any source', snapshot: 'Saved photo', handle: 'Linked file',
   'remote-pending': 'Cloud-copy placeholder', 'remote-handle': 'File on another device',
 };
 

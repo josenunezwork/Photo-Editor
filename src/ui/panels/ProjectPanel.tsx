@@ -1,3 +1,4 @@
+import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
@@ -82,7 +83,8 @@ interface AddCurrentOwner {
  */
 export function ProjectPanel() {
   const hydrated = useLibraryStore((state) => state.hydrated);
-  const projects = useLibraryStore((state) => state.projects);
+  const allProjects = useLibraryStore((state) => state.projects);
+  const projects = allProjects.filter(project => project.deletedAt === undefined && project.archivedAt === undefined);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
@@ -344,6 +346,7 @@ export function ProjectPanel() {
 
   return (
     <div className="flex min-h-0 flex-col gap-3 p-3" data-project-panel="true" id="project-panel" ref={batchExport.hostRef}>
+      <ProjectDeletionNotice />
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] leading-4 text-secondary">
           {LIBRARY_STORAGE_COPY.bestEffort}

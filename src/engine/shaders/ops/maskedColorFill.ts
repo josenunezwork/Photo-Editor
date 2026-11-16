@@ -17,7 +17,20 @@ import { colorManagementGLSL } from '@/engine/shaders/common';
  * pass outputs straight-alpha `vec4(hatFgLinear, src.a * (1 - m * uOpacity))` directly: exact
  * `src` at `m == 0`, decontaminated straight-alpha edge at `0 < m < 1`, and `vec4(0.0)` at `m == 1`.
  */
-export const maskedColorFillFragmentShader = `#version 300 es
+let maskedColorFillSource: string | null = null;
+
+/**
+ * The fragment source, built on first use. Rollup places this module in a chunk that the engine chunk
+ * and the engine chunk's own importers share, so a top-level read of `colorManagementGLSL` could run
+ * before the engine chunk finishes evaluating (a temporal-dead-zone error on a cold lazy load).
+ */
+export function maskedColorFillFragmentShader(): string {
+  maskedColorFillSource ??= buildMaskedColorFillFragmentShader();
+  return maskedColorFillSource;
+}
+
+function buildMaskedColorFillFragmentShader(): string {
+  return `#version 300 es
 precision highp float;
 precision highp sampler2D;
 
@@ -131,3 +144,4 @@ void main() {
   outColor = vec4(clamp(adjustedLin, vec3(-8.0), vec3(8.0)), src.a);
 }
 `;
+}

@@ -17,7 +17,7 @@ export const PROJECT_CARD_COPY = {
   duplicateAction: 'Duplicate Project',
   duplicateTitle: 'Duplicate Project',
   duplicatePending: (name: string) => `Creating a local copy of “${name}”…`,
-  duplicateSemantics: 'The copy keeps project metadata and source references. Stored snapshot pixels and linked device files are shared; Cloud backup stays off.',
+  duplicateSemantics: 'The copy shares photos and saved versions with this project. It keeps your notes and brief. Cloud backup stays off.',
   duplicateSourceTiming: 'The copy uses available project data when duplication runs; unfinished imports may be excluded.',
   duplicateCreated: (source: string, name: string, count: number) => `Created “${name}” from “${source}” with ${countNoun(count, 'document')}.`,
   duplicateUnavailable: (name: string) => `“${name}” is unavailable. This request did not create a copy.`,
@@ -26,7 +26,7 @@ export const PROJECT_CARD_COPY = {
   duplicateOpen: 'Open Copy',
   duplicateViewProjects: 'View Projects',
   duplicateClose: 'Close',
-  duplicatePendingNotice: 'Closing is unavailable while this request finishes. Leaving this view does not cancel admitted duplication.',
+  duplicatePendingNotice: 'Wait for the copy to finish before closing. It may finish after you leave this view.',
 } as const;
 
 export function projectCardStopLabel(projectName: string, phase: 'preparing' | 'adding' | 'stopping'): string {
