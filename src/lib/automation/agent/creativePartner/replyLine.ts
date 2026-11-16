@@ -472,8 +472,8 @@ export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmen
 
 /** Concise plain-words History label for a kept Ask draft. */
 export function creativeAssignmentHistoryLabelV1(graph: CreativeAssignmentGraphV1): string {
-  const parsed = parseCreativeAssignmentGraphV1(graph);
-  if (!parsed) return 'Ask: photo adjustment';
+  const parsed = parseCreativeAssignmentGraphV1(graph) ?? graph;
+  if (!parsed || !Array.isArray(parsed.operations)) return 'Ask: photo adjustment';
   const empty: CreativeAssignmentGraphV1 = {
     version: parsed.version,
     sourceDigest: parsed.sourceDigest,

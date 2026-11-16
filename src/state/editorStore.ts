@@ -5758,6 +5758,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }));
 
       const command: Command = {
+        icon: 'adjustment',
         label: 'Add ' + label,
         do: () => {
           setDocumentFromCommand(after);

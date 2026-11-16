@@ -130,6 +130,22 @@ const ADJUSTMENT_LABEL_TERMS = [
   '3d lut',
   'filter',
   'tone',
+  'spread',
+  'edge detect',
+  'twirl',
+  'ripple',
+  'waves',
+  'pinch',
+  'lens',
+  'polar coordinates',
+  'chromatic aberration',
+  'film grain',
+  'kaleidoscope',
+  'tilt-shift',
+  'scanlines',
+  'high pass',
+  'clouds',
+  'glitch',
 ] as const;
 
 const FILL_LABEL_TERMS = ['fill', 'bucket', 'gradient'] as const;
