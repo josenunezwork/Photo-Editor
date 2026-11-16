@@ -1124,7 +1124,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   for (const [kind, field, step, smallStep] of steps) {
     const entry = values.get(kind)!;
     const cur = entry[field] ?? 0;
-    const delta = (decrease || complaint) && cur !== 0 && Math.sign(cur) === -Math.sign(direction) && Math.abs(cur) < Math.abs(step) && !large && !strong
+    const delta = (decrease || complaint) && Math.abs(cur) >= Math.round(Math.abs(smallStep) / 2) && Math.sign(cur) === -Math.sign(direction) && Math.abs(cur) < Math.abs(step) && !large && !strong
       ? Math.sign(direction) * (small ? Math.min(Math.abs(smallStep), Math.max(1, Math.round(Math.abs(cur) / 2))) : Math.max(1, Math.round(Math.abs(cur) * 2 / 3)))
       : (small ? smallStep : step * (strong || complaint && large ? 2 : 1)) * direction;
     entry[field] = clampField(request.attempt.origin, kind, field, cur + delta);
@@ -1302,8 +1302,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       ...input, text: direction, graph: baseGraph, brief: { ...brief, clauses: baseClauses }, scope: { kind: 'whole-photo' },
     }, 'local');
   }
-  const hasDraftContext = route === 'local' && (graph.operations.length > 0 || Boolean(input.conversation?.lastChange || input.conversation?.lastStep));
-  const words = splitSubmission(input.text, hasDraftContext);
+  const words = splitSubmission(input.text, route === 'local');
   // Wording that splits into nothing at all is not a request this grammar can read; it was never
   // a budget question, so it does not borrow a budget's answer either.
   if (words.length === 0) return { code: 'refused', reason: 'invalid-input' };
@@ -1318,7 +1317,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
   const counts = new Map<string, number>();
   for (const item of parsed) if (item.operation) { const key = `${scopeKey(item.scope)}:${item.operation.kind}`; counts.set(key, (counts.get(key) ?? 0) + 1); }
   const operations = [...graph.operations];
-  const clauses: CreativeAssignmentClauseV1[] = [...brief.clauses];
+  const clauses: CreativeAssignmentClauseV1[] = brief.clauses.filter(clause => clause.support !== 'already-satisfied');
   const submittedIds = new Set<string>();
   for (let index = 0; index < parsed.length; index++) {
     const item = parsed[index]!;

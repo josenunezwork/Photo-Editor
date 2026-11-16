@@ -100,6 +100,13 @@ describe('follow-up phrasing families in intentCompiler', () => {
 
     const lifted = interpret(request('lift the shadows too', lessWarm.graph, lessWarm.brief, 3, vintage.conversation));
     expect(lifted.graph.operations.find(op => op.kind === 'shadows-highlights')).toMatchObject({ shadowsPermille: 350 });
+
+    const nearZeroBright: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      operations: [{ instanceId: 'exp-1', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 4 }],
+    };
+    const dimmed = interpret(request('not as bright', nearZeroBright));
+    expect(dimmed.graph.operations.find(op => op.kind === 'exposure')).toMatchObject({ exposureMilliEv: -116 });
   });
 
   it('compositional continuation family preserves the active draft without leaving unserved anaphoric clauses', () => {
@@ -121,6 +128,10 @@ describe('follow-up phrasing families in intentCompiler', () => {
     const withGrain = interpret(request('like this but with grain', contrast.graph, contrast.result.brief, 2, contrast.conversation));
     expect(withGrain.brief.clauses.every(c => c.support === 'executable')).toBe(true);
     expect(withGrain.graph.operations.find(op => op.kind === 'film-grain')).toMatchObject({ grainPermille: 200 });
+
+    const fromEmpty = interpret(request('the same but black and white'));
+    expect(fromEmpty.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+    expect(fromEmpty.graph.operations.find(op => op.kind === 'vibrance')).toMatchObject({ saturationPermille: -1000 });
   });
 
   it('stepping family returns to the previous step, the first draft, or the original photo', () => {
