@@ -2571,7 +2571,9 @@ export class Compositor {
     // Let the submitted frame reach the screen before importing or preparing shaders.
     requestAnimationFrame(() => {
       if (this.disposed || this.isContextLost()) return;
-      this.ensureGpuPaintPrograms();
+      // Best effort: a refused link here is retried by the first GPU stroke and must
+      // not cost the idle warmup below.
+      try { this.ensureGpuPaintPrograms(); } catch { /* compiled on first use instead */ }
       void import('./gl/idleProgramWarmup').then(({ IdleProgramWarmup }) => {
         if (this.disposed || this.isContextLost() || !this.warmupBusy) return;
         this.programWarmup = new IdleProgramWarmup(this.gl, this.ops.programCache, this.warmupBusy);
