@@ -215,3 +215,35 @@ for (const { width, height, minimumRows, adjustmentRows } of [
     browserErrors.assertClean();
   });
 }
+
+
+test('the short Essentials list exposes only whole rows', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  const layers = page.getByRole('treegrid', { name: 'Layers' });
+  await expect.poll(() => layers.evaluate(tree => {
+    const viewport = tree.closest<HTMLElement>('[data-layer-list-scroll]')!;
+    const bounds = viewport.getBoundingClientRect();
+    const rows = [...tree.querySelectorAll('[data-layer-id]')].map(row => row.getBoundingClientRect());
+    const exposed = rows.filter(row => row.bottom > bounds.top + 1 && row.top < bounds.bottom - 1);
+    return exposed.length === 4 && exposed.every(row => row.top >= bounds.top - 0.1 && row.bottom <= bounds.bottom + 0.1);
+  })).toBe(true);
+});
+
+test('the coarse-pointer Pro Layers header contains the whole Find button', async ({ browser, baseURL }) => {
+  const touch = await browser.newContext({ baseURL, viewport: { width: 1024, height: 768 }, hasTouch: true });
+  try {
+    const touchPage = await touch.newPage();
+    await openFreshEditor(touchPage);
+    await openLayeredSample(touchPage);
+    await touchPage.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+    const find = touchPage.locator('[data-layer-find-tools="reveal"]');
+    await expect(find).toBeVisible();
+    expect(await find.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      const header = button.closest('header')!.getBoundingClientRect();
+      return box.height >= 44 && box.top >= header.top && box.bottom <= header.bottom;
+    })).toBe(true);
+  } finally { await touch.close(); }
+});

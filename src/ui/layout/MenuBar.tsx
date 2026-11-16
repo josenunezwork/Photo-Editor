@@ -2531,37 +2531,47 @@ export function MenuBar() {
               },
               { label: '-' },
               {
-                label: 'Copy Recent Colors',
-                sideEffect: 'external',
-                disabled: recentColors.length === 0,
-                disabledReason: 'Pick, paste, or edit colors before copying recent colors',
-                onSelect: copyRecentColors,
-              },
-              {
-                label: 'Copy Recent Colors CSS Tokens',
-                sideEffect: 'external',
-                disabled: recentColors.length === 0,
-                disabledReason: 'Pick, paste, or edit colors before copying recent color CSS tokens',
-                onSelect: copyRecentColorCssTokens,
-              },
-              {
-                label: 'Save Recent Colors to Palette',
-                sideEffect: 'external',
-                disabled: recentColors.length === 0,
-                disabledReason: 'Pick, paste, or edit colors before saving recent colors',
-                onSelect: saveRecentColors,
-              },
-              {
-                label: 'Clear Recent Colors',
-                sideEffect: 'destructive',
-                disabled: recentColors.length === 0,
-                disabledReason: 'No recent colors to clear',
-                onSelect: clearRecentColorsFromMenu,
+                label: 'Recent Colors',
+                children: [
+                  {
+                    label: 'Copy Recent Colors',
+                    sideEffect: 'external',
+                    disabled: recentColors.length === 0,
+                    disabledReason: 'Pick, paste, or edit colors before copying recent colors',
+                    onSelect: copyRecentColors,
+                  },
+                  {
+                    label: 'Copy Recent Colors CSS Tokens',
+                    sideEffect: 'external',
+                    disabled: recentColors.length === 0,
+                    disabledReason: 'Pick, paste, or edit colors before copying recent color CSS tokens',
+                    onSelect: copyRecentColorCssTokens,
+                  },
+                  {
+                    label: 'Save Recent Colors to Palette',
+                    sideEffect: 'external',
+                    disabled: recentColors.length === 0,
+                    disabledReason: 'Pick, paste, or edit colors before saving recent colors',
+                    onSelect: saveRecentColors,
+                  },
+                  {
+                    label: 'Clear Recent Colors',
+                    sideEffect: 'destructive',
+                    disabled: recentColors.length === 0,
+                    disabledReason: 'No recent colors to clear',
+                    onSelect: clearRecentColorsFromMenu,
+                  },
+                ],
               },
               { label: '-' },
-              { label: 'Copy Last Picked Color', sideEffect: 'external', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: copyLastPickedColor },
-              { label: 'Save Last Picked Color', sideEffect: 'external', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: saveLastPickedColor },
-              { label: 'Send Last Pick to Opposite Swatch', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: sendLastPickedColorToOppositeSwatch },
+              {
+                label: 'Last Picked Color',
+                children: [
+                  { label: 'Copy Last Picked Color', sideEffect: 'external', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: copyLastPickedColor },
+                  { label: 'Save Last Picked Color', sideEffect: 'external', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: saveLastPickedColor },
+                  { label: 'Send Last Pick to Opposite Swatch', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: sendLastPickedColorToOppositeSwatch },
+                ],
+              },
             ],
           },
           { label: '-' },
@@ -2648,29 +2658,30 @@ export function MenuBar() {
           { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
           { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
-          // Layer visibility is document state: these run through
-          // runDocumentCommand, land on the undo stack, and change what exports.
-          // Inference read the leading Show/Hide as a View-menu camera verb and
-          // reported them to agents as 'view' — i.e. as changing nothing.
           {
-            commandId: 'editor.layer.toggle-layer',
-            label: activeLayer?.visible === false ? 'Show Layer' : 'Hide Layer',
-            sideEffect: 'reversible-edit',
-            disabled: !hasActiveLayer,
-            onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible, false),
+            label: 'Visibility & Locking',
+            children: [
+              // Layer visibility is document state: these run through
+              // runDocumentCommand, land on the undo stack, and change what exports.
+              // Inference read the leading Show/Hide as a View-menu camera verb and
+              // reported them to agents as 'view' — i.e. as changing nothing.
+              {
+                commandId: 'editor.layer.toggle-layer',
+                label: activeLayer?.visible === false ? 'Show Layer' : 'Hide Layer',
+                sideEffect: 'reversible-edit',
+                disabled: !hasActiveLayer,
+                onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible, false),
+              },
+              { commandId: 'editor.layer.toggle-only-this-layer', label: 'Show Only This Layer', sideEffect: 'reversible-edit', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
+              { commandId: 'editor.layer.toggle-all-layers', label: 'Show All Layers', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: showAllLayers },
+              {
+                commandId: 'editor.layer.toggle-layer-lock',
+                label: activeLayer?.locked ? 'Unlock Layer' : 'Lock Layer',
+                disabled: !hasActiveLayer,
+                onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked, false),
+              },
+            ],
           },
-          { commandId: 'editor.layer.toggle-only-this-layer', label: 'Show Only This Layer', sideEffect: 'reversible-edit', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
-          { commandId: 'editor.layer.toggle-all-layers', label: 'Show All Layers', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: showAllLayers },
-          {
-            commandId: 'editor.layer.toggle-layer-lock',
-            label: activeLayer?.locked ? 'Unlock Layer' : 'Lock Layer',
-            disabled: !hasActiveLayer,
-            onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked, false),
-          },
-          // The Layer menu overflows every supported viewport height and Radix's
-          // DropdownMenu paints no scroll affordance, so the commands that act on a
-          // multi-layer selection nest into this submenu instead of adding top-level
-          // rows that nothing on screen would say are there.
           {
             label: 'Selected Layers',
             children: [
@@ -2722,11 +2733,11 @@ export function MenuBar() {
               },
             ],
           },
-          { label: 'Move Layer Up', shortcut: SHORTCUTS.moveLayerUp, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
-          { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
           {
-            label: 'Move to Boundary',
+            label: 'Arrange',
             children: [
+              { label: 'Move Layer Up', shortcut: SHORTCUTS.moveLayerUp, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
+              { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
               { label: 'Move Layer to Top', shortcut: SHORTCUTS.moveLayerToTop, disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(1) },
               { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(-1) },
             ],
@@ -2932,127 +2943,132 @@ export function MenuBar() {
             ],
           },
           {
-            label: 'Text',
-            children: [
-              { label: 'Center Text in Canvas', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id) },
-              { label: 'Center Text Horizontally', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'horizontal') },
-              { label: 'Center Text Vertically', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'vertical') },
-              // Resizes the text layer — a document mutation, despite the
-              // 'Fit' prefix the View menu uses for camera framing.
-              { label: 'Fit Text to Canvas', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id) },
-              { label: 'Fit Text to Selection', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id, 'selection') },
-              { label: 'Fit Text to Canvas Width', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id) },
-              { label: 'Fit Text to Selection Width', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id, 'selection') },
-              { label: '-' },
-              { label: 'Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id) },
-              { label: 'Add Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'add') },
-              { label: 'Subtract Text from Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'subtract') },
-              { label: 'Intersect Text with Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'intersect') },
-              { label: '-' },
-              { label: 'Rasterize Text Layer', sideEffect: 'destructive', disabled: !canRasterizeText, onSelect: () => activeLayer && rasterizeTextLayer(activeLayer.id) },
-            ],
-          },
-          {
-            label: 'Smart Object',
+            label: 'Specialist Tools',
             children: [
               {
-                label: 'Convert to Smart Object',
-                sideEffect: 'reversible-edit',
-                disabled: !activeLayer || activeLayer.type !== 'raster' || activeLayer.locked
-                  || Boolean(activeLayer.smartObject) || Boolean(activeLayer.text) || Boolean(activeLayer.vector),
-                disabledReason: !activeLayer
-                  ? 'Select a layer first'
-                  : activeLayer.smartObject
-                    ? 'This layer is already a Smart Object'
-                    : activeLayer.text || activeLayer.vector
-                      ? 'Text and shape layers already re-draw from their own contents'
-                      : activeLayer.type !== 'raster'
-                        ? 'Only raster layers can become Smart Objects'
-                        : activeLayer.locked ? 'This layer is locked' : undefined,
-                onSelect: () => activeLayer && convertToSmartObject(activeLayer.id),
+                label: 'Text',
+                children: [
+                  { label: 'Center Text in Canvas', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id) },
+                  { label: 'Center Text Horizontally', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'horizontal') },
+                  { label: 'Center Text Vertically', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'vertical') },
+                  // Resizes the text layer — a document mutation, despite the
+                  // 'Fit' prefix the View menu uses for camera framing.
+                  { label: 'Fit Text to Canvas', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id) },
+                  { label: 'Fit Text to Selection', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id, 'selection') },
+                  { label: 'Fit Text to Canvas Width', sideEffect: 'reversible-edit', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id) },
+                  { label: 'Fit Text to Selection Width', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id, 'selection') },
+                  { label: '-' },
+                  { label: 'Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id) },
+                  { label: 'Add Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'add') },
+                  { label: 'Subtract Text from Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'subtract') },
+                  { label: 'Intersect Text with Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'intersect') },
+                  { label: '-' },
+                  { label: 'Rasterize Text Layer', sideEffect: 'destructive', disabled: !canRasterizeText, onSelect: () => activeLayer && rasterizeTextLayer(activeLayer.id) },
+                ],
               },
               {
-                label: 'Edit Contents',
-                sideEffect: 'external',
-                disabled: !activeLayer?.smartObject || activeLayer.locked,
-                disabledReason: !activeLayer?.smartObject
-                  ? 'The selected layer is not a Smart Object'
-                  : activeLayer.locked ? 'This layer is locked' : undefined,
-                onSelect: () => actions?.editSmartObjectContents(),
+                label: 'Smart Object',
+                children: [
+                  {
+                    label: 'Convert to Smart Object',
+                    sideEffect: 'reversible-edit',
+                    disabled: !activeLayer || activeLayer.type !== 'raster' || activeLayer.locked
+                      || Boolean(activeLayer.smartObject) || Boolean(activeLayer.text) || Boolean(activeLayer.vector),
+                    disabledReason: !activeLayer
+                      ? 'Select a layer first'
+                      : activeLayer.smartObject
+                        ? 'This layer is already a Smart Object'
+                        : activeLayer.text || activeLayer.vector
+                          ? 'Text and shape layers already re-draw from their own contents'
+                          : activeLayer.type !== 'raster'
+                            ? 'Only raster layers can become Smart Objects'
+                            : activeLayer.locked ? 'This layer is locked' : undefined,
+                    onSelect: () => activeLayer && convertToSmartObject(activeLayer.id),
+                  },
+                  {
+                    label: 'Edit Contents',
+                    sideEffect: 'external',
+                    disabled: !activeLayer?.smartObject || activeLayer.locked,
+                    disabledReason: !activeLayer?.smartObject
+                      ? 'The selected layer is not a Smart Object'
+                      : activeLayer.locked ? 'This layer is locked' : undefined,
+                    onSelect: () => actions?.editSmartObjectContents(),
+                  },
+                  {
+                    label: 'Commit Contents',
+                    sideEffect: 'reversible-edit',
+                    disabled: !editingSmartObjectContents,
+                    disabledReason: editingSmartObjectContents
+                      ? undefined
+                      : 'This tab is not editing Smart Object contents',
+                    onSelect: () => actions?.commitSmartObjectContents(),
+                  },
+                  {
+                    // Undo restores the marker and the pixels never changed, so this is reversible.
+                    label: 'Rasterize Smart Object',
+                    sideEffect: 'reversible-edit',
+                    disabled: !activeLayer?.smartObject || activeLayer.locked,
+                    disabledReason: !activeLayer?.smartObject
+                      ? 'The selected layer is not a Smart Object'
+                      : activeLayer.locked ? 'This layer is locked' : undefined,
+                    onSelect: () => activeLayer && rasterizeSmartObject(activeLayer.id),
+                  },
+                ],
               },
               {
-                label: 'Commit Contents',
-                sideEffect: 'reversible-edit',
-                disabled: !editingSmartObjectContents,
-                disabledReason: editingSmartObjectContents
-                  ? undefined
-                  : 'This tab is not editing Smart Object contents',
-                onSelect: () => actions?.commitSmartObjectContents(),
+                label: 'Vector',
+                children: [
+                  {
+                    label: 'Vector Path to Selection',
+                    sideEffect: 'reversible-edit',
+                    disabled: !canVectorPathToSelection,
+                    disabledReason: vectorPathToSelectionDisabledReason(activeLayer) ?? undefined,
+                    onSelect: () => activeLayer && vectorLayerToSelection(activeLayer.id),
+                  },
+                  {
+                    // Undo restores the sidecar, so this is reversible rather than
+                    // destructive — the classification is declared here, not inferred.
+                    label: 'Rasterize Vector Layer',
+                    sideEffect: 'reversible-edit',
+                    disabled: !canRasterizeVector,
+                    disabledReason: rasterizeVectorLayerDisabledReason(activeLayer) ?? undefined,
+                    onSelect: () => activeLayer && rasterizeVectorLayer(activeLayer.id),
+                  },
+                ],
               },
               {
-                // Undo restores the marker and the pixels never changed, so this is reversible.
-                label: 'Rasterize Smart Object',
-                sideEffect: 'reversible-edit',
-                disabled: !activeLayer?.smartObject || activeLayer.locked,
-                disabledReason: !activeLayer?.smartObject
-                  ? 'The selected layer is not a Smart Object'
-                  : activeLayer.locked ? 'This layer is locked' : undefined,
-                onSelect: () => activeLayer && rasterizeSmartObject(activeLayer.id),
+                label: 'Handoff',
+                children: [
+                  { label: 'Copy Layer Stack Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying layer stack summary', onSelect: copyLayerStackSummary },
+                  {
+                    label: 'Copy Layer Position CSS',
+                    sideEffect: 'external',
+                    disabled: !hasActiveLayer,
+                    disabledReason: 'Select a layer before copying layer CSS',
+                    onSelect: () => copyActiveLayerHandoff('css'),
+                  },
+                  {
+                    label: 'Copy Layer Position HTML',
+                    sideEffect: 'external',
+                    disabled: !hasActiveLayer,
+                    disabledReason: 'Select a layer before copying layer HTML',
+                    onSelect: () => copyActiveLayerHandoff('html'),
+                  },
+                  {
+                    label: 'Copy Layer Position HTML and CSS',
+                    sideEffect: 'external',
+                    disabled: !hasActiveLayer,
+                    disabledReason: 'Select a layer before copying layer HTML and CSS',
+                    onSelect: () => copyActiveLayerHandoff('html-css'),
+                  },
+                  { label: '-' },
+                  { label: 'Copy Text Content', sideEffect: 'external', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('text') },
+                  { label: 'Copy Text CSS', sideEffect: 'external', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('css') },
+                  { label: 'Copy Text HTML', sideEffect: 'external', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('html') },
+                  { label: 'Copy Text HTML and CSS', sideEffect: 'external', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('html-css') },
+                  { label: 'Copy Text SVG', sideEffect: 'external', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('svg') },
+                ],
               },
-            ],
-          },
-          {
-            label: 'Vector',
-            children: [
-              {
-                label: 'Vector Path to Selection',
-                sideEffect: 'reversible-edit',
-                disabled: !canVectorPathToSelection,
-                disabledReason: vectorPathToSelectionDisabledReason(activeLayer) ?? undefined,
-                onSelect: () => activeLayer && vectorLayerToSelection(activeLayer.id),
-              },
-              {
-                // Undo restores the sidecar, so this is reversible rather than
-                // destructive — the classification is declared here, not inferred.
-                label: 'Rasterize Vector Layer',
-                sideEffect: 'reversible-edit',
-                disabled: !canRasterizeVector,
-                disabledReason: rasterizeVectorLayerDisabledReason(activeLayer) ?? undefined,
-                onSelect: () => activeLayer && rasterizeVectorLayer(activeLayer.id),
-              },
-            ],
-          },
-          {
-            label: 'Handoff',
-            children: [
-              { label: 'Copy Layer Stack Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying layer stack summary', onSelect: copyLayerStackSummary },
-              {
-                label: 'Copy Layer Position CSS',
-                sideEffect: 'external',
-                disabled: !hasActiveLayer,
-                disabledReason: 'Select a layer before copying layer CSS',
-                onSelect: () => copyActiveLayerHandoff('css'),
-              },
-              {
-                label: 'Copy Layer Position HTML',
-                sideEffect: 'external',
-                disabled: !hasActiveLayer,
-                disabledReason: 'Select a layer before copying layer HTML',
-                onSelect: () => copyActiveLayerHandoff('html'),
-              },
-              {
-                label: 'Copy Layer Position HTML and CSS',
-                sideEffect: 'external',
-                disabled: !hasActiveLayer,
-                disabledReason: 'Select a layer before copying layer HTML and CSS',
-                onSelect: () => copyActiveLayerHandoff('html-css'),
-              },
-              { label: '-' },
-              { label: 'Copy Text Content', sideEffect: 'external', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('text') },
-              { label: 'Copy Text CSS', sideEffect: 'external', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('css') },
-              { label: 'Copy Text HTML', sideEffect: 'external', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('html') },
-              { label: 'Copy Text HTML and CSS', sideEffect: 'external', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('html-css') },
-              { label: 'Copy Text SVG', sideEffect: 'external', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('svg') },
             ],
           },
           {
@@ -3365,7 +3381,6 @@ export function MenuBar() {
           },
           { label: '-' },
           { commandId: 'editor.view.toggle-rulers', label: showRulers ? 'Hide Rulers' : 'Show Rulers', shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
-          { commandId: 'editor.view.toggle-guides', label: showGuides ? 'Hide Guides' : 'Show Guides', shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
           {
             commandId: 'editor.view.add-annotation',
             humanOnly: true,
@@ -3390,13 +3405,19 @@ export function MenuBar() {
             disabledReason: 'Open or create a document before showing annotations',
             onSelect: toggleAnnotations,
           },
-          { commandId: 'editor.view.toggle-snap-to-guides', label: snapToGuides ? 'Disable Snap to Guides' : 'Enable Snap to Guides', disabled: !hasDocument, onSelect: toggleGuideSnapping },
-          { label: 'New Guide…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGuideDialog },
           {
-            label: 'Clear Guides',
-            disabled: !hasDocument || !hasGuides,
-            disabledReason: !hasDocument ? 'Open or create a document first' : 'Add a guide before clearing guides',
-            onSelect: clearGuides,
+            label: 'Guides',
+            children: [
+              { commandId: 'editor.view.toggle-guides', label: showGuides ? 'Hide Guides' : 'Show Guides', shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
+              { commandId: 'editor.view.toggle-snap-to-guides', label: snapToGuides ? 'Disable Snap to Guides' : 'Enable Snap to Guides', disabled: !hasDocument, onSelect: toggleGuideSnapping },
+              { label: 'New Guide…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGuideDialog },
+              {
+                label: 'Clear Guides',
+                disabled: !hasDocument || !hasGuides,
+                disabledReason: !hasDocument ? 'Open or create a document first' : 'Add a guide before clearing guides',
+                onSelect: clearGuides,
+              },
+            ],
           },
           { commandId: 'editor.view.toggle-pixel-grid', label: showPixelGrid ? 'Hide Pixel Grid' : 'Show Pixel Grid', shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
           {

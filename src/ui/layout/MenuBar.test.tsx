@@ -927,7 +927,7 @@ describe('menu information architecture', () => {
       'Copy Composite at Scale ▸3',
       'Paste / Place Image',
       'Handoff & Status ▸9',
-      'Color Palette ▸23',
+      'Color Palette ▸18',
       '-',
       'Content-Aware Fill',
       'Smooth Fill (Poisson)',
@@ -965,15 +965,26 @@ describe('menu information architecture', () => {
       'Sort Saved Palette by Hue',
       'Undo Saved Palette Change',
       '-',
-      'Copy Recent Colors',
-      'Copy Recent Colors CSS Tokens',
-      'Save Recent Colors to Palette',
-      'Clear Recent Colors',
+      'Recent Colors',
       '-',
-      'Copy Last Picked Color',
-      'Save Last Picked Color',
-      'Send Last Pick to Opposite Swatch',
+      'Last Picked Color',
     ]);
+  });
+
+  it('keeps common layer actions direct and groups ordering, visibility and specialist tools', () => {
+    renderMenusWithDocument();
+    const layer = capturedMenu('Layer');
+    for (const label of ['New Layer…', 'New Group…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Arrange', 'Groups', 'Masks']) {
+      expect(layer.some(item => item.label === label)).toBe(true);
+    }
+    expect(layer.find(item => item.label === 'Arrange')?.children?.map(item => item.label)).toEqual([
+      'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom',
+    ]);
+    expect(layer.find(item => item.label === 'Specialist Tools')?.children?.map(item => item.label)).toEqual([
+      'Text', 'Smart Object', 'Vector', 'Handoff',
+    ]);
+    expect(layer.find(item => item.label === 'Visibility & Locking')?.children).toHaveLength(4);
+    expect(capturedMenu('View').find(item => item.label === 'Guides')?.children).toHaveLength(4);
   });
 
   it('reports two evictions from a full saved palette and lets the menu undo the exact replacement', () => {
@@ -992,7 +1003,7 @@ describe('menu information architecture', () => {
 
     const colorPalette = capturedMenu('Edit').find((item) => item.label === 'Color Palette')?.children ?? [];
     act(() => {
-      colorPalette.find((item) => item.label === 'Save Recent Colors to Palette')?.onSelect?.();
+      colorPalette.find((item) => item.label === 'Recent Colors')?.children?.find((item) => item.label === 'Save Recent Colors to Palette')?.onSelect?.();
     });
 
     expect(showToast).toHaveBeenLastCalledWith(savedPaletteReceiptMessage({
