@@ -35,6 +35,7 @@ import { onRecoveryInventoryChange, readRecoveryInventory } from '@/lib/platform
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
+import { START_SECTION_COPY } from './startSectionCopy';
 import {
   HUB_SECTION_METAS,
   type HubSection,
@@ -641,6 +642,7 @@ export function ProjectHub(props: ProjectHubProps) {
   return (
     <section
       aria-label="Project Hub"
+      aria-busy={props.documentTabsBusy ?? false}
       className="absolute inset-0 z-30 flex flex-col bg-app"
       id="project-hub"
       onDragEnter={warmEditorEntry}
@@ -649,6 +651,9 @@ export function ProjectHub(props: ProjectHubProps) {
       // the canvas pointer-capture path and swallow button clicks.
       onPointerDown={(event) => event.stopPropagation()}
     >
+      {props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-app/80" data-hub-opening="true">
+        <p role="status" className="rounded-lg border border-border bg-panel px-4 py-3 text-[13px] text-primary shadow-xl">{START_SECTION_COPY.openingPhoto}</p>
+      </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:px-4">
         {/* The title truncates on compact headers and yields its row to the
             expanded phone search field, preventing horizontal overflow at 320px. */}
