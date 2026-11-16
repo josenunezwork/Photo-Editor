@@ -1051,8 +1051,9 @@ export function MenuBar() {
     setRenameLayerDialogOpen(true);
   }, []);
 
-  const openDuplicateLayerDialog = useCallback(() => layerDuplicateWorkflow.begin(), [layerDuplicateWorkflow.begin]);
-  const openDuplicateLayerOptionsDialog = useCallback(() => layerDuplicateWorkflow.begin({ options: true }), [layerDuplicateWorkflow.begin]);
+  const beginLayerDuplicate = layerDuplicateWorkflow.begin;
+  const openDuplicateLayerDialog = useCallback(() => beginLayerDuplicate(), [beginLayerDuplicate]);
+  const openDuplicateLayerOptionsDialog = useCallback(() => beginLayerDuplicate({ options: true }), [beginLayerDuplicate]);
 
   const openDeleteLayerDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
