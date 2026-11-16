@@ -254,8 +254,10 @@ describe('raster session-machine behavior wiring', () => {
     // machinery; the original refactor must still save at least 30 lines.
     const healingEntry = sliceRequired(phaseRegion('Clone', 'begin'), "if (mode === 'heal')", 'return cloneSessionMachine.begin');
     const existingMachineLines = currentLines - physicalLineSpan(healingEntry);
-    expect(existingMachineLines).toBeLessThanOrEqual(520);
-    expect(554 - existingMachineLines).toBeGreaterThanOrEqual(30);
+    // Clone now owns GPU source retention and first-frame regional sampling.
+    // Include that added behavior in the coordinator's measured line budget.
+    expect(existingMachineLines).toBeLessThanOrEqual(540);
+    expect(554 - existingMachineLines).toBeGreaterThanOrEqual(14);
   });
 
   it('settles discard, tile, and snapshot history in their original order', () => {

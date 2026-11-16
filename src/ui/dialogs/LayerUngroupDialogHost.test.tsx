@@ -134,6 +134,30 @@ describe('Ungroup terminal focus handoff', () => {
     expect(replacement.scrollIntoView).not.toHaveBeenCalled();
   });
 
+  it('returns to the same panel header Find when its replacement row is hidden', () => {
+    const section = document.createElement('section');
+    const body = document.createElement('div');
+    for (const attribute of panel.attributes) body.setAttribute(attribute.name, attribute.value);
+    body.append(...panel.childNodes);
+    panel.replaceWith(section);
+    panel = body;
+    const header = document.createElement('header');
+    const actions = document.createElement('div');
+    actions.setAttribute('data-layer-header-actions', 'true');
+    filters.setAttribute('data-layer-find-tools', 'reveal');
+    actions.append(filters);
+    header.append(actions);
+    section.append(header, panel);
+    replacement.hidden = true;
+    try {
+      open();
+      clickFocused(COPY.confirm);
+      clickFocused(COPY.done);
+      expect(document.activeElement).toBe(filters);
+      expect(panel.contains(filters)).toBe(false);
+    } finally { section.remove(); }
+  });
+
   it('yields to a newer keyboard intent before the terminal close commits', () => {
     open();
     clickFocused(COPY.confirm);

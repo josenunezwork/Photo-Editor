@@ -12,13 +12,13 @@ export function LayerBlendModeExplanation({ layer }: { readonly layer: Layer | n
   const removesBackdrop = mode.fIndex === BLEND_F.ERASE || mode.fIndex === BLEND_F.SPLIT || mode.fIndex === BLEND_F.COLOR_ERASE;
   if (!mode.compositeAtop && !removesBackdrop) return null;
   const explanation = removesBackdrop ? COPY.removesBackdrop(mode.label) : COPY.backdrop(mode.label);
-  return <div className="px-2 pb-1 text-[11px] text-secondary" role="note">
+  return <div className="absolute right-0.5 top-2 text-[11px] text-secondary" role="note">
     <Tooltip content={<p className="max-w-[240px] leading-4">{explanation}</p>} side="left"
       open={open} onOpenChange={setOpen}>
-      <button aria-label={explanation} className="focus-ring flex h-6 w-full items-center gap-1 rounded text-left hover:text-primary [@media(pointer:coarse)]:h-11"
+      <button aria-label={explanation} className="focus-ring flex h-6 w-6 items-center justify-center rounded text-left hover:text-primary [@media(pointer:coarse)]:h-11"
         onClick={(event) => { event.preventDefault(); setOpen(true); }} type="button">
         <span aria-hidden="true">ⓘ</span>
-        {removesBackdrop ? COPY.removesBackdropSummary : COPY.backdropSummary}
+        <span className="sr-only">{removesBackdrop ? COPY.removesBackdropSummary : COPY.backdropSummary}</span>
       </button>
     </Tooltip>
   </div>;

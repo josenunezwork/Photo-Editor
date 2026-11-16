@@ -7,9 +7,13 @@ describe('local subject and background words', () => {
     ['darken the background', 'background', 'exposure'], ['dim the background', 'background', 'exposure'],
     ['brighter background', 'background', 'exposure'], ['brighten the background', 'background', 'exposure'],
     ['whiter background', 'background', 'exposure'], ['make the background whiter', 'background', 'exposure'],
-    ['cleaner background', 'background', 'exposure'],
+    ['cleaner background', 'background', 'exposure'], ['pure white background', 'background', 'exposure'],
     ['brighten the subject', 'subject', 'exposure'], ['brighten the person', 'subject', 'exposure'], ['brighten them', 'subject', 'exposure'],
-    ['warm up the subject', 'subject', 'temperature'], ['make the background black and white', 'background', 'vibrance'],
+    ['brighter face', 'subject', 'exposure'], ['brighten the plate', 'subject', 'exposure'],
+    ['warm up the subject', 'subject', 'temperature'], ['warmer skin tones', 'subject', 'temperature'],
+    ['more contrast on the shoe', 'subject', 'brightness-contrast'],
+    ['make the product stand out', 'subject', 'brightness-contrast'],
+    ['make the background black and white', 'background', 'vibrance'],
     ['colour pop', 'background', 'vibrance'], ['color pop', 'background', 'vibrance'],
     ['keep only the subject in colour', 'background', 'vibrance'], ['desaturate the background', 'background', 'vibrance'],
   ])('reads %s as a proposal without a region identity', (words, target, kind) => {
@@ -82,11 +86,22 @@ describe('private local subject capability', () => {
     expect(subjectBackgroundCapabilityAdmitsV1(combined, 'local', laterRegion)).toBe(true);
     expect(combineSubjectBackgroundCapabilitiesV1([capability!, { ...laterTicket }])).toBeNull();
   });
-  it('expresses starting blur in reference document units and recognizes strong', () => {
+  it('expresses starting blur in reference document units and recognizes strong and gentle blur on real sizes', () => {
     const small = readSubjectBackgroundRequest('blur the background', 'local', { width: 500, height: 500 })![0]!.operations[0]!;
     const large = readSubjectBackgroundRequest('blur the background strong', 'local', { width: 1500, height: 2000 })![0]!.operations[0]!;
+    const gentlePortrait = readSubjectBackgroundRequest('blur the background a little', 'local', { width: 3392, height: 5080 })![0]!.operations[0]!;
     expect(small).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 12000 });
     expect(large).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 18000 });
+    expect(gentlePortrait).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 5800 });
     expect(readSubjectBackgroundRequest('blur the background a lot', 'local', { width: 2000, height: 1500 })![0]!.operations[0]).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 18000 });
+  });
+  it('boosts product stand-out without dimming white studio sweeps while separating scene subjects', () => {
+    const product = readSubjectBackgroundRequest('make the product stand out', 'local', { width: 4000, height: 5000 });
+    expect(product?.map(item => item.target)).toEqual(['subject']);
+    expect(product?.[0]?.operations.map(op => op.kind)).toEqual(['brightness-contrast', 'vibrance', 'shadows-highlights']);
+    const studioSubject = readSubjectBackgroundRequest('make the subject pop', 'local', { width: 4000, height: 5000 }, { studioLightBackground: true });
+    expect(studioSubject?.map(item => item.target)).toEqual(['subject']);
+    const dogPop = readSubjectBackgroundRequest('make the dog pop', 'local', { width: 4000, height: 5000 });
+    expect(dogPop?.map(item => item.target)).toEqual(['subject', 'background']);
   });
 });

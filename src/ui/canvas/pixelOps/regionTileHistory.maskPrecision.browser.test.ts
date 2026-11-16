@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 /**
  * Native renderer qualification for the A187 mask-paint history branch. The
  * hook's pointer settlement is covered by its wiring test; this gate proves
- * the formats supplied to that settlement and the full-resource fallback on
+ * the formats supplied to that settlement (the RGBA8 backup allocated by
+ * `copyMaskTexture`), the retained tile path and the full-resource path on
  * Chromium's actual WebGL backend.
  */
 async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {

@@ -131,7 +131,10 @@ describe('everyday reply labels', () => {
     expect(creativeAssignmentNamedTreatmentV1('vivid')).toBeNull();
     expect(creativeAssignmentNamedTreatmentV1('more dramatic')).toBeNull();
     expect(creativeAssignmentNamedTreatmentV1('Dramatic')).toMatchObject({ kind: 'look', look: { id: 'dramatic' } });
-    expect(creativeAssignmentNamedTreatmentV1('make it look like film')).toBeNull();
+    expect(creativeAssignmentNamedTreatmentV1('make it look like film')).toEqual({ kind: 'recipe', label: 'Film look' });
+    expect(draft('make it look like film')?.text).toBe('Film look');
+    expect(draft('make it look more appetizing')?.text).toBe('More appetizing');
+    expect(draft('more moody and cinematic')?.text).toBe('Moodier and cinematic feel');
   });
 });
 
@@ -234,6 +237,42 @@ describe('computed subject and background replies', () => {
     expect(draft('Brighter')?.text).toBe('Brighter, +0.35 EV');
     expect(draft('black and white')?.text).toBe(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label);
   });
+  it('describes multi-operation subject and background results instead of listing sliders', () => {
+    const whiteBg: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      regions: [region],
+      operations: [
+        { kind: 'exposure', exposureMilliEv: 350, instanceId: 'bg-ex', scope: { kind: 'region', regionId: region.regionId } },
+        { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -600, instanceId: 'bg-vi', scope: { kind: 'region', regionId: region.regionId } },
+      ],
+    };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'pure white background', before: EMPTY, after: whiteBg })?.text)
+      .toBe('Background cleaner and whiter');
+    const productOut: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      regions: [region],
+      operations: [
+        { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 160, instanceId: 's-bc', scope: { kind: 'region', regionId: region.regionId } },
+        { kind: 'vibrance', vibrancePermille: 200, saturationPermille: 0, instanceId: 's-vi', scope: { kind: 'region', regionId: region.regionId } },
+        { kind: 'shadows-highlights', shadowsPermille: 240, highlightsPermille: 0, instanceId: 's-sh', scope: { kind: 'region', regionId: region.regionId } },
+      ],
+    };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'make the product stand out', before: EMPTY, after: productOut })?.text)
+      .toBe('Subject brought out with more contrast and colour');
+    const bgRegion = { ...region, source: { ...region.source }, regionId: 'bg-region', acceptanceId: 'bg-acceptance' };
+    const dogPop: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      regions: [region, bgRegion],
+      operations: [
+        { kind: 'exposure', exposureMilliEv: 150, instanceId: 's-ex', scope: { kind: 'region', regionId: region.regionId } },
+        { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 100, instanceId: 's-bc', scope: { kind: 'region', regionId: region.regionId } },
+        { kind: 'vibrance', vibrancePermille: 180, saturationPermille: 0, instanceId: 's-vi', scope: { kind: 'region', regionId: region.regionId } },
+        { kind: 'exposure', exposureMilliEv: -180, instanceId: 'bg-ex', scope: { kind: 'region', regionId: bgRegion.regionId } },
+      ],
+    };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'make the dog pop', before: EMPTY, after: dogPop })?.text)
+      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.subjectPopped);
+  });
 });
 
 describe('a recipe is named only when the draft made it', () => {
@@ -246,4 +285,12 @@ describe('a recipe is named only when the draft made it', () => {
     expect(draft('vintage')?.text).toBe('Vintage feel');
     expect(draft('golden hour')?.text).toBe('Golden hour');
   });
+});
+
+it('describes a whole-frame scope override without inventing opposing temperature changes', () => {
+  const after = graphFor('cinematic');
+  const region = creativeAssignmentRegionFixtureV1();
+  const before: CreativeAssignmentGraphV1 = { ...after, regions: [region], operations: after.operations.map(operation => ({ ...operation, scope: { kind: 'region', regionId: region.regionId } })) };
+  expect(describeCreativeAssignmentDraftReplyV1({ text: 'including the background', before, after }))
+    .toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.includingBackground });
 });

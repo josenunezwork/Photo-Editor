@@ -86,8 +86,6 @@ export const toolOptionsBarCopy = {
   cloneSourceArmTooltip: 'Set the clone source with the next canvas press',
   healSourceArmTooltip: 'Set the healing source with the next canvas press',
 
-  quadRotationUnavailableLabel: (layerName: string) => `Rotation angle unavailable for ${layerName} while perspective is active`,
-  quadRotationUnavailableTooltip: (layerName: string) => `Clear the perspective transform for ${layerName} before editing rotation angle`,
 
   gradientStopColor: (ordinal: number) => `Gradient stop ${ordinal} color`,
   gradientStopPosition: (ordinal: number) => `Gradient stop ${ordinal} position`,

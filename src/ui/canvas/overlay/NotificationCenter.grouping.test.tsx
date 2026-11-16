@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -12,8 +13,8 @@ vi.mock('@/ui/primitives', () => ({
 afterEach(cleanup);
 
 it('shows a repeat count on the live error and keeps individual history entries', () => {
-  const first = { createdAt: 1, id: 1, message: 'Failed', tone: 'error' as const };
-  const second = { ...first, id: 2, createdAt: 2 };
+  const first = { ...operationNotificationPolicy(null, 'info'), createdAt: 1, id: 1, message: 'Failed', tone: 'error' as const };
+  const second = { ...first, id: 2, ...operationNotificationPolicy(null, 'info'), createdAt: 2 };
   const dismiss = vi.fn();
   render(<NotificationCenter active={[{ ...second, count: 2 }]} history={[first, second]} onClearHistory={vi.fn()} onDismiss={dismiss} />);
   expect(screen.getByText(NOTIFICATION_CENTER_COPY.repeated(2))).toBeTruthy(); expect(screen.getByText('×2')).toBeTruthy();

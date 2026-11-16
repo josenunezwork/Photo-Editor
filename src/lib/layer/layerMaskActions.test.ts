@@ -5,16 +5,17 @@ import { canCreateLayerMask, layerMaskCreateOptions } from './layerMaskActions';
 describe('layerMaskCreateOptions', () => {
   it('enables white and black masks for unmasked layers', () => {
     expect(layerMaskCreateOptions({ hasMask: false }, false)).toEqual([
-      { fill: 'white', label: 'Add white mask', disabled: false },
-      { fill: 'black', label: 'Add black mask', disabled: false },
-      { fill: 'selection', label: 'Mask from selection', disabled: true, disabledReason: 'Make a selection first' },
+      { fill: 'white', label: 'Reveal All', disabled: false },
+      { fill: 'black', label: 'Hide All', disabled: false },
+      { fill: 'selection', label: 'Reveal Selection', disabled: true, disabledReason: 'Make a selection first' },
+      { fill: 'selection-inverted', label: 'Hide Selection', disabled: true, disabledReason: 'Make a selection first' },
     ]);
   });
 
   it('enables selection masks only when a selection exists', () => {
     expect(layerMaskCreateOptions({ hasMask: false }, true)[2]).toEqual({
       fill: 'selection',
-      label: 'Mask from selection',
+      label: 'Reveal Selection',
       disabled: false,
     });
   });
@@ -31,8 +32,10 @@ describe('layerMaskCreateOptions', () => {
       'Select a layer first',
       'Select a layer first',
       'Select a layer first',
+      'Select a layer first',
     ]);
     expect(layerMaskCreateOptions({ hasMask: true }, true).map((option) => option.disabledReason)).toEqual([
+      'Active layer already has a mask',
       'Active layer already has a mask',
       'Active layer already has a mask',
       'Active layer already has a mask',

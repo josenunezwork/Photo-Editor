@@ -5,14 +5,17 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   title: 'Project Save Details',
   entry: 'Review project save details and recovery',
   nextSave: 'Next Save',
+  diagnostics: 'Save Diagnostics',
+  continueEditing: 'You can close these details and keep editing.',
+  nextStep: 'Check the file, then use Save Project As to save another copy if needed.',
   lastSavepoint: 'Last Savepoint',
-  latestAttempt: 'Latest Ordinary Save Attempt',
-  fileName: 'Archive name',
+  latestAttempt: 'Latest Save',
+  fileName: 'File name',
   openedFile: 'Opened file',
   permission: 'Saving to an opened file may request write permission; this readout does not check it.',
   historical: 'This is a historical attempt. Later edits and saved-selection changes are not certified by this receipt.',
-  noAttempt: 'None in this document visit.',
-  pending: 'The native Save attempt is pending. Closing these details does not cancel it.',
+  noAttempt: 'This document has not been saved yet. Choose Save Current Document to save it.',
+  pending: 'Saving is still in progress. Closing these details does not cancel it.',
   missingReceipt: 'No completed delivery receipt was observed. A failed write or close may still have changed the opened file. Check the file before saving again.',
   completeWithoutReceipt: 'Save returned complete without a delivery receipt. Review the editor and file before saving again.',
   needsReview: 'The editor could not finish every save step. Review its state before saving again or closing the document.',
@@ -44,7 +47,7 @@ export const PROJECT_SAVE_DETAILS_COPY = {
       ? `Requested a browser download for “${outcome.fileName}”.`
       : `The download request for “${outcome.fileName}” could not be confirmed. It may already have reached your browser.`,
   result: (attempt: Readonly<ProjectSaveAttempt>): string => attempt.pending
-    ? 'The native Save attempt is pending.'
+    ? 'Saving is still in progress.'
     : attempt.rejected ? 'Save ended with an error.'
-      : attempt.nativeResult === true ? 'Native Save returned complete.' : 'Native Save returned incomplete.',
+      : attempt.nativeResult === true ? 'Save finished.' : 'Save did not finish.',
 } as const;

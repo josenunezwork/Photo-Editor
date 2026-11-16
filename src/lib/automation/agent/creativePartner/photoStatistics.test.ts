@@ -110,9 +110,18 @@ describe('local photo estimates and conservative correction', () => {
   });
   it('matches whole requests and never swallows additional instructions', () => {
     for (const words of ['enhance', 'auto', 'auto enhance', 'auto fix', 'fix it', 'fix this photo', 'make it better', 'improve it', 'improve this photo', 'make it look professional']) expect(autoCorrectionKind(words)).toBe('all');
-    for (const words of ['fix the lighting', 'fix the exposure']) expect(autoCorrectionKind(words)).toBe('light');
-    for (const words of ['fix the colors', 'fix the colours', 'fix the white balance', 'remove the color cast', 'balance the colors']) expect(autoCorrectionKind(words)).toBe('colour');
+    for (const words of ['fix the lighting', 'fix lighting', 'fix the exposure', 'fix exposure']) expect(autoCorrectionKind(words)).toBe('light');
+    for (const words of ['fix the colors', 'fix the colours', 'fix the white balance', 'fix white balance', 'correct the white balance', 'remove the color cast', 'remove the colour cast', 'remove colour cast', 'balance the colors']) expect(autoCorrectionKind(words)).toBe('colour');
     for (const words of ['auto crop', 'enhance the sky', 'enhance and remove a person', 'do not enhance', 'enhance 30%']) expect(autoCorrectionKind(words)).toBeNull();
+  });
+  it('cools a warm tungsten interior on explicit white-balance requests while keeping general Enhance conservative', () => {
+    const tungstenInterior = analysePhotoStatistics(image(i => i < 330 ? [185, 118, 62, 255] : [152, 132, 114, 255], 1000))!;
+    expect(tungstenInterior.colourfulFraction).toBeGreaterThan(0.25);
+    expect(tungstenInterior.colourfulFraction).toBeLessThan(0.55);
+    expect(autoCorrection(tungstenInterior, 'all').some(op => op.kind === 'temperature')).toBe(false);
+    const explicitColour = autoCorrection(tungstenInterior, autoCorrectionKind('remove the colour cast')!);
+    expect(explicitColour).toHaveLength(1);
+    expect(explicitColour[0]?.kind === 'temperature' && explicitColour[0].temperaturePermille).toBeLessThan(-100);
   });
 });
 

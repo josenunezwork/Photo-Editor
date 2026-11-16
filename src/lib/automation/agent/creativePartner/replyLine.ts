@@ -1,3 +1,4 @@
+import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -24,6 +25,9 @@ const TARGET_LABEL: Readonly<Record<DraftScopeRegionTargetV1, string>> = Object.
 
 export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   scoped: (target: DraftScopeRegionTargetV1, description: string) => `${TARGET_LABEL[target]} ${lower(description)}`,
+  backgroundWhitened: 'Cleaner and whiter',
+  subjectStandOut: 'Brought out with more contrast and colour',
+  subjectPopped: 'Brought out the subject and dimmed the background',
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
@@ -43,6 +47,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   undone: (wording: string) => `Took back “${wording}”`,
   look: (label: string) => `${label} look`,
   noChange: 'No change',
+  includingBackground: 'Including the background',
   balancedPhoto: 'This photo already looks balanced.',
   balancedLight: 'The light already looks balanced.',
   balancedColour: 'The colours already look balanced.',
@@ -110,7 +115,7 @@ const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
   'Golden hour': 'Less golden', 'Winter tones': 'Less wintry', 'Autumn tones': 'Less autumn warmth', Pastel: 'Less pastel',
   'Night look': 'Less night', 'High key': 'Less high key', 'Low key': 'Less low key', 'Noir: black and white, more contrast': 'Less noir',
   'More pop': 'Less pop', Moodier: 'Less moody', 'Vintage feel': 'Less vintage', 'Cinematic feel': 'Less cinematic', Softer: 'Crisper',
-  Cleaner: 'Less clean', 'More natural': 'Less natural',
+  Cleaner: 'Less clean', 'More natural': 'Less natural', 'Film look': 'Less film', 'More appetizing': 'Less appetizing',
 });
 
 function joinWords(words: readonly string[], connective: 'and' | 'or'): string {
@@ -221,16 +226,37 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
       : { kind: 'draft' as const, text, parts });
   };
   if (input.undone === true) return reply(copy.undone(wording));
+  if (readWholeFrameLook(input.text).includingBackground) return reply(copy.includingBackground);
   if (changes.length === 0) return reply(copy.noChange);
   const correctionKind = autoCorrectionKind(input.text);
   if (correctionKind) {
-    const details = listed.map(item => `${item.words} ${amount(item.change)}`).join(', ');
+    const tempMag = Math.abs(changes.find(item => item.field === 'temperaturePermille')?.to ?? 0);
+    const filtered = listed.filter(item => !(item.change.field === 'tintPermille' && Math.abs(item.change.to) <= 45 && tempMag >= 80));
+    const details = (filtered.length > 0 ? filtered : listed).map(item => `${item.words} ${amount(item.change)}`).join(', ');
     const describe = correctionKind === 'light' ? copy.correctedLight : correctionKind === 'colour' ? copy.correctedColour : copy.corrected;
     return reply(input.requestedScope?.kind === 'region' && changes.every(change => change.scope.kind === 'whole-photo')
       ? `${describe(details)}. ${copy.wholePhotoCorrection}` : describe(details));
   }
   if (target && changes.length === 1 && changes[0]!.field === 'saturationPermille' && changes[0]!.to === -1000) {
     return reply(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label!);
+  }
+  if (!follow && target === 'background' && requests?.length === 1
+    && changes.some(change => change.field === 'exposureMilliEv' && change.to > change.from)
+    && changes.some(change => change.field === 'saturationPermille' && change.to < change.from)) {
+    return reply(copy.backgroundWhitened);
+  }
+  if (!follow && target === 'subject' && requests?.length === 1
+    && changes.some(change => change.field === 'contrastPermille' && change.to > change.from)
+    && changes.some(change => change.field === 'vibrancePermille' && change.to > change.from)
+    && changes.some(change => change.field === 'shadowsPermille' && change.to > change.from)) {
+    return reply(copy.subjectStandOut);
+  }
+  const changedRegionIds = [...new Set(changes.flatMap(change => change.scope.kind === 'region' ? [change.scope.regionId] : []))];
+  if (!follow && requests?.length === 2 && changedRegionIds.length === 2
+    && changedRegionIds.every(id => after.regions.find(regionItem => regionItem.regionId === id)?.provenance === 'local-match')
+    && changes.some(change => change.field === 'exposureMilliEv' && change.to < change.from)
+    && changes.some(change => (change.field === 'contrastPermille' || change.field === 'vibrancePermille') && change.to > change.from)) {
+    return reply(copy.subjectPopped);
   }
   const toggle = changes.find(change => change.kind === 'invert');
   if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);
@@ -239,14 +265,36 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
   // A recipe is named only when the draft made it: "warmer and a vintage film look" drafts the warmth alone, and
   // calling that "Vintage feel" would claim the part Ask could not do.
-  const recipeSpec = named?.kind === 'recipe' ? Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label) : undefined;
+  const allSpecs = Object.values(CREATIVE_ASSIGNMENT_STEPS_V1);
+  const recipeSpecs = named?.kind === 'recipe'
+    ? (() => {
+      const exact = allSpecs.find(item => item.label === named.label);
+      if (exact) return [exact];
+      for (const firstSpec of allSpecs) {
+        if (!firstSpec.label) continue;
+        for (const secondSpec of allSpecs) {
+          if (!secondSpec.label || firstSpec.label === secondSpec.label) continue;
+          if (named.label === `${firstSpec.label} and ${lower(secondSpec.label)}`) return [firstSpec, secondSpec];
+        }
+      }
+      return [];
+    })()
+    : [];
+  const recipeSpec = recipeSpecs[0];
   // A step already at its limit changes nothing and still belongs to the recipe; an operation the draft lacks does not.
-  const recipeMade = !recipeSpec || recipeSpec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind));
+  const recipeMade = recipeSpecs.length === 0
+    || recipeSpecs.every(spec => spec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind)));
   if (colours.length > 0 || (split && !(named?.kind === 'recipe' && recipeMade) && !listed.some(item => item.reduction))) {
     const descriptions = listed.map(item => `${capitalise(item.words)}, ${amount(item.change)}`);
     for (const range of COLOR_RANGES) {
       const fields = colours.filter(change => change.field.startsWith(range));
       if (fields.length === 0) continue;
+      const satField = fields.find(change => change.field.includes('Saturation'));
+      const lightField = fields.find(change => change.field.includes('Lightness'));
+      if (fields.length === 2 && satField && lightField && satField.to > 0 && lightField.to < 0) {
+        descriptions.push(copy.colorRange(range, 'richer and deeper', amount(satField), satField.scope.kind === 'region'));
+        continue;
+      }
       const details = fields.map(change => {
         const label = change.field.includes('Hue') ? (change.to < 0 ? 'hue shifted cooler' : 'hue shifted warmer')
           : change.field.includes('Lightness') ? (change.to > 0 ? 'brighter' : 'darker') : change.to > 0 ? 'richer' : 'less saturated';

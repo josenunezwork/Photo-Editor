@@ -1121,7 +1121,7 @@ describe('disabled selection and mask commands name their own blocker', () => {
     const masked = createRasterLayer({ hasMask: true, height: 12, id: 'masked', name: 'Masked', width: 16 });
     renderWith(masked);
 
-    const fromSelection = menuRow('Layer', ['Masks', 'Add Mask from Selection']);
+    const fromSelection = menuRow('Layer', ['Masks', 'Reveal Selection']);
     const expected = layerMaskCreateOptions(masked, false).find((option) => option.fill === 'selection');
 
     expect(fromSelection.disabled).toBe(true);

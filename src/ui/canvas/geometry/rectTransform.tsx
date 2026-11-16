@@ -130,8 +130,8 @@ export function pointInQuad(point: LocalPoint, corners: TransformCorners): boole
 }
 
 /**
- * Handle priority: corners first (perspective is the headline gesture), then edge
- * midpoints (skew), then the rotate arcs, then the body. The outside-the-quad
+ * Handle priority: corners first, then edge
+ * midpoints, then the rotate arcs, then the body. The outside-the-quad
  * rotate fallback is the pre-quad behavior, preserved.
  */
 export function hitTransformHandle(corners: TransformCorners, point: LocalPoint, zoom: number): TransformHandle | null {
@@ -189,35 +189,37 @@ export function cornersWithMovedCorner(corners: TransformCorners, index: number,
   return mapCorners(corners, (corner, position) => (position === index ? { x: point.x, y: point.y } : { x: corner.x, y: corner.y }));
 }
 
-/**
- * Skew: drag an edge and its two corners slide *along* the edge, so the opposite
- * edge stays put and the layer shears rather than stretching. The pointer delta
- * is projected onto the edge direction, which is what makes the gesture feel
- * locked to the edge no matter where the pointer wanders.
- */
-export function cornersWithSkewedEdge(corners: TransformCorners, index: number, dx: number, dy: number): TransformCorners {
-  const start = corners[index] as LocalPoint;
-  const end = corners[(index + 1) % 4] as LocalPoint;
-  const edgeX = end.x - start.x;
-  const edgeY = end.y - start.y;
-  const length = Math.hypot(edgeX, edgeY);
-
-  if (length <= 1e-6) {
-    return corners;
-  }
-
-  const unitX = edgeX / length;
-  const unitY = edgeY / length;
-  const projection = dx * unitX + dy * unitY;
-  const shiftX = unitX * projection;
-  const shiftY = unitY * projection;
-  const moved = new Set([index, (index + 1) % 4]);
-
-  return mapCorners(corners, (corner, position) => (
-    moved.has(position)
-      ? { x: corner.x + shiftX, y: corner.y + shiftY }
-      : { x: corner.x, y: corner.y }
-  ));
+/** Resize in the edge basis so rotated handles follow the photo's axes. */
+export function cornersScaledFromHandle(
+  corners: TransformCorners, kind: 'corner' | 'edge', index: number,
+  dx: number, dy: number, lockAspect: boolean, fromCenter: boolean,
+): TransformCorners {
+  const ux = (corners[1].x - corners[0].x + corners[2].x - corners[3].x) / 2;
+  const uy = (corners[1].y - corners[0].y + corners[2].y - corners[3].y) / 2;
+  const vx = (corners[3].x - corners[0].x + corners[2].x - corners[1].x) / 2;
+  const vy = (corners[3].y - corners[0].y + corners[2].y - corners[1].y) / 2;
+  const det = ux * vy - uy * vx;
+  if (Math.abs(det) < 1e-9) return corners;
+  const a = (dx * vy - dy * vx) / det;
+  const b = (dy * ux - dx * uy) / det;
+  const xSign = kind === 'corner' ? (index === 0 || index === 3 ? -1 : 1) : index === 1 ? 1 : index === 3 ? -1 : 0;
+  const ySign = kind === 'corner' ? (index < 2 ? -1 : 1) : index === 2 ? 1 : index === 0 ? -1 : 0;
+  const multiplier = fromCenter ? 2 : 1;
+  let sx = 1 + a * xSign * multiplier;
+  let sy = 1 + b * ySign * multiplier;
+  if (kind === 'corner' && lockAspect) sx = sy = Math.abs(sx - 1) > Math.abs(sy - 1) ? sx : sy;
+  sx = Math.max(0.001, sx);
+  sy = Math.max(0.001, sy);
+  const pivot = fromCenter ? quadCentroid(corners) : kind === 'corner'
+    ? corners[(index + 2) % 4]!
+    : transformEdgeMidpoints(corners)[(index + 2) % 4]!;
+  return mapCorners(corners, (p) => {
+    const x = p.x - pivot.x;
+    const y = p.y - pivot.y;
+    const localX = (x * vy - y * vx) / det * sx;
+    const localY = (y * ux - x * uy) / det * sy;
+    return { x: pivot.x + localX * ux + localY * vx, y: pivot.y + localX * uy + localY * vy };
+  });
 }
 
 export function cornersTranslated(corners: TransformCorners, dx: number, dy: number): TransformCorners {

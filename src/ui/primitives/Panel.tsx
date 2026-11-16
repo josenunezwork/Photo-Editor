@@ -18,7 +18,9 @@ interface PanelProps {
 
 export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, children, scrollGroup }: PanelProps) {
   const contentId = useId();
-  const expandedClassName = title === 'Layers' ? 'min-h-[216px] flex-[2]' : 'min-h-[84px] flex-1';
+  // Inspector fills its group before the specialist panels that follow in the group scroll.
+  const expandedClassName = title === 'Layers' ? 'min-h-[216px] flex-[2]'
+    : title === 'Inspector' ? 'h-full shrink-0' : 'min-h-[84px] flex-1';
   const layoutClassName = scrollGroup ? ' flex flex-col ' + (collapsed ? 'shrink-0' : expandedClassName) : '';
 
   return (
@@ -101,6 +103,7 @@ export function PanelHeader({ title, badge, collapsed, contentId, onToggle, head
       <Tooltip content={toggleMeta.tooltip} side="left">
         {button}
       </Tooltip>
+      {title === 'Layers' ? <div className="flex items-center" data-layer-header-actions="true" /> : null}
     </header>
   );
 }

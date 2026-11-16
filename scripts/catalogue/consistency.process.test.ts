@@ -70,18 +70,24 @@ it('writes graded partial candidates for uncertain products and lifestyle sets, 
     for (let i = 0; i < 64 * 64; i++) data.set(i % 2 ? [50, 110, 150, 255] : [130, 70, 45, 255], i * 4);
     await writeFile(join(input, 'lifestyle', n + '.png'), encodeRgba8Png({ width: 64, height: 64, data }));
   }
-  const shadow = new Uint8Array(64 * 64 * 4).fill(255);
+  const shadow = new Uint8Array(64 * 64 * 4);
+  for (let i = 0; i < 64 * 64; i++) shadow.set([242, 240, 238, 255], i * 4);
   for (let y = 15; y < 45; y++) for (let x = 15; x < 45; x++) shadow.set([80, 40, 60, 255], (y * 64 + x) * 4);
-  for (let y = 45; y < 49; y++) for (let x = 15; x < 45; x++) shadow.set([230, 230, 230, 255], (y * 64 + x) * 4);
+  for (let y = 45; y < 49; y++) for (let x = 15; x < 45; x++) shadow.set([220, 218, 216, 255], (y * 64 + x) * 4);
   await writeFile(join(input, 'product-a', 'shadow.png'), encodeRgba8Png({ width: 64, height: 64, data: shadow }));
+  const colouredBackdrop = new Uint8Array(64 * 64 * 4);
+  for (let i = 0; i < 64 * 64; i++) colouredBackdrop.set([135, 175, 205, 255], i * 4);
+  for (let y = 15; y < 45; y++) for (let x = 15; x < 45; x++) colouredBackdrop.set([80, 40, 60, 255], (y * 64 + x) * 4);
+  for (let y = 15; y < 45; y++) colouredBackdrop.set([220, 200, 40, 255], (y * 64 + 15) * 4);
+  await writeFile(join(input, 'product-a', 'coloured.png'), encodeRgba8Png({ width: 64, height: 64, data: colouredBackdrop }));
   await writeFile(join(input, 'product-a', 'empty.png'), encodeRgba8Png({ width: 64, height: 64, data: new Uint8Array(64 * 64 * 4) }));
   await reportCatalogue(input, join(root, 'report'), policy);
   const first = join(root, 'first'), second = join(root, 'second');
-  expect(await fixCatalogue(join(root, 'report/report.json'), first)).toMatchObject({ fixed: 6, skipped: 1 });
+  expect(await fixCatalogue(join(root, 'report/report.json'), first)).toMatchObject({ fixed: 7, skipped: 1, backgroundConsistent: 4 });
   await fixCatalogue(join(root, 'report/report.json'), second);
   const bytes = await readFile(join(first, 'manifest.json'));
   expect(bytes).toEqual(await readFile(join(second, 'manifest.json')));
-  const manifest = JSON.parse(bytes.toString()) as { rows: { path: string; status: string; withheld: string[]; confidence: Record<string, { applied: boolean; confidence: string }>; operations: { mode: string } }[] };
+  const manifest = JSON.parse(bytes.toString()) as { rows: { path: string; status: string; withheld: string[]; afterFlags: { metric: string }[] | null; confidence: Record<string, { applied: boolean; confidence: string }>; operations: { mode: string } }[] };
   const lifestyle = manifest.rows.filter(row => row.path.startsWith('lifestyle/'));
   expect(lifestyle).toHaveLength(2);
   for (const row of lifestyle) {
@@ -90,8 +96,17 @@ it('writes graded partial candidates for uncertain products and lifestyle sets, 
     expect(row.confidence.exposure).toMatchObject({ applied: true, confidence: 'low' });
     expect(row.confidence.background.applied).toBe(false);
   }
-  expect(manifest.rows.find(row => row.path.endsWith('shadow.png'))?.status).toBe('corrected-partly');
+  const shadowRow = manifest.rows.find(row => row.path.endsWith('shadow.png'))!;
+  expect(shadowRow.status).toBe('corrected-fully');
+  expect(shadowRow.operations.mode).toBe('plain-background');
+  expect(shadowRow.confidence.background).toMatchObject({ applied: true, confidence: 'medium' });
+  expect(shadowRow.afterFlags?.some(flag => flag.metric === 'background-colour' || flag.metric === 'background-evenness')).toBe(false);
+  const colouredRow = manifest.rows.find(row => row.path.endsWith('coloured.png'))!;
+  expect(colouredRow.status).toBe('corrected-partly');
+  expect(colouredRow.confidence.background.applied).toBe(false);
   expect(manifest.rows.find(row => row.path.endsWith('empty.png'))).toMatchObject({ status: 'skipped', withheld: expect.arrayContaining(['No visible pixels in source alpha']) });
   for (const file of await readdir(join(first, 'images'))) expect(await readFile(join(first, 'images', file))).toEqual(await readFile(join(second, 'images', file)));
-  expect(await readFile(join(first, 'contact-sheet.html'), 'utf8')).toContain('tone-and-size-only');
+  const sheetHtml = await readFile(join(first, 'contact-sheet.html'), 'utf8');
+  expect(sheetHtml).toContain('tone-and-size-only');
+  expect(sheetHtml).toContain('plain-background');
 }, 120000);

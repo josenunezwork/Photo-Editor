@@ -138,7 +138,8 @@ export function tileRectsArea(rects: readonly TileCaptureRect[]): number {
  * full-layer fallback pins two RGBA16F textures at 16 B/px total, so a layer
  * tile diff is cheaper below half the drawable area. Mask tiles are 1-channel
  * 8-bit compressed payloads (at most 2 B/px even before compression) against
- * the same 16 B/px RGBA16F backup pair, so mask tile diffs are always cheaper.
+ * an RGBA8 backup pair of 8 B/px total (billed here at the layer figure), so
+ * mask tile diffs are always cheaper.
  */
 export function regionTilesAreCheaper(
   rects: readonly TileCaptureRect[],

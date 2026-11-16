@@ -1,3 +1,4 @@
+import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 
@@ -25,7 +26,7 @@ export async function loadCullFilePreview(file: File): Promise<CullFilePreview |
   }
   const name = file.name.toLowerCase();
   if (name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === 'image/vnd.adobe.photoshop') {
-    const { parsePhotoshopFile } = await import('@/lib/project/photoshop');
+    const { parsePhotoshopFile } = await loadPhotoshop();
     const pixels = (await parsePhotoshopFile(file)).compositeAsset;
     return pixels ? { width: pixels.width, height: pixels.height, data: pixels.data, previewKind: 'saved-composite' } : null;
   }

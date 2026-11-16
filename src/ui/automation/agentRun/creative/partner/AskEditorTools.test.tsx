@@ -148,4 +148,14 @@ describe('Ask tool handoff', () => {
     expect(document.activeElement).toBe(buttons[1]);
     expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
   });
+
+  it('deduplicates commands sharing the same visible title such as menu and tool Free Transform', () => {
+    const menuTransform = command({ id: 'editor.edit.free-transform', title: 'Free Transform', group: 'Edit' });
+    const toolTransform = command({ id: 'tool.transform', title: 'Free Transform', group: 'Tools' });
+    const crop = command({ id: 'tool.crop', title: 'Crop', group: 'Tools' });
+    const all = [menuTransform, toolTransform, crop];
+    render(<AskEditorTools commands={all} getCommands={() => all} composerRef={createRef()} alternative={false} />);
+    expect(screen.getAllByRole('button', { name: 'Free Transform' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Crop' })).toBeTruthy();
+  });
 });

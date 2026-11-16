@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { inspectLayerDuplicateSettlement } from '@/ui/dialogs/layerDuplicateReviewModel';
+import { LAYER_DUPLICATE_COPY as COPY } from '@/ui/dialogs/layerDuplicateCopy';
+import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
+import { useLayerDuplicateWorkflow } from './useLayerDuplicateWorkflow';
+
+const { showToast } = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({ showToast }) }));
+
+beforeEach(() => {
+  showToast.mockReset();
+  useEditorStore.setState({ hubOpen: false, resourceBridge: null });
+});
+afterEach(() => { cleanup(); useEditorStore.getState().setDocument(null); });
+
+function setup(clipped = false) {
+  const source = createRasterLayer({ name: 'Product', width: 8, height: 8 });
+  const clip = createRasterLayer({ name: 'Lighting', width: 8, height: 8, clipToBelow: true });
+  const document = createDocument({ name: 'Scene', width: 8, height: 8,
+    layers: clipped ? [source, clip] : [source], activeLayerId: source.id });
+  useEditorStore.getState().setDocument(document);
+  return { document, source, clip, ...renderHook(useLayerDuplicateWorkflow) };
+}
+
+function toastUndo(): ToastAction {
+  expect(showToast).toHaveBeenLastCalledWith(expect.any(String), 'success', expect.objectContaining({ label: COPY.undo }));
+  return showToast.mock.lastCall![2] as ToastAction;
+}
+
+describe('manual layer duplication', () => {
+  it('duplicates at once, numbers copies, and undoes the exact newest copy', () => {
+    const { document, result } = setup();
+    act(() => result.current.begin());
+    expect(result.current.review).toBeNull();
+    expect(useEditorStore.getState().document?.layers.at(-1)?.name).toBe('Product copy');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().activeEditTarget?.layerId).toBe(useEditorStore.getState().activeLayerId);
+    act(() => toastUndo().run());
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().activeEditTarget?.layerId).toBe(document.activeLayerId);
+    act(() => useEditorStore.getState().redo());
+    expect(useEditorStore.getState().activeEditTarget?.layerId).toBe(useEditorStore.getState().activeLayerId);
+    act(() => useEditorStore.getState().undo());
+    act(() => { result.current.begin(); result.current.begin(); });
+    expect(useEditorStore.getState().document?.layers.at(-1)?.name).toBe('Product copy 2');
+  });
+
+  it('does not let an old toast undo a later edit or another document', () => {
+    const { result } = setup();
+    act(() => result.current.begin());
+    const firstUndo = toastUndo();
+    act(() => result.current.begin());
+    const after = useEditorStore.getState().document;
+    act(() => firstUndo.run());
+    expect(useEditorStore.getState().document).toBe(after);
+    const latestUndo = toastUndo();
+    act(() => useEditorStore.getState().setDocument(createDocument({ name: 'Other', width: 8, height: 8 })));
+    const other = useEditorStore.getState().document;
+    act(() => latestUndo.run());
+    expect(useEditorStore.getState().document).toBe(other);
+  });
+
+  it('does not offer Undo for a document replaced during dispatch', () => {
+    const { result } = setup();
+    const native = useEditorStore.getState().duplicateActiveLayer;
+    const otherLayer = createRasterLayer({ name: 'Other', width: 8, height: 8 });
+    const other = createDocument({ name: 'Other', width: 8, height: 8, layers: [otherLayer], activeLayerId: otherLayer.id });
+    useEditorStore.setState({ duplicateActiveLayer: (options, includeSelection) => {
+      native(options, includeSelection);
+      useEditorStore.setState({ document: other, activeLayerId: otherLayer.id });
+    } });
+    try { act(() => result.current.begin()); }
+    finally { useEditorStore.setState({ duplicateActiveLayer: native }); }
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('routes panel and shortcut requests through the same immediate action', () => {
+    const { result } = setup();
+    act(() => requestLayerDuplicate());
+    expect(result.current.review).toBeNull();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(2);
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('reviews clipping consequences, then closes automatically after one publication', () => {
+    const { source, result } = setup(true);
+    act(() => result.current.begin());
+    expect(useEditorStore.getState().document?.layers).toHaveLength(2);
+    const visit = result.current.review!.admission.visit;
+    expect(result.current.review!.admission.sourceId).toBe(source.id);
+    act(() => result.current.confirm(visit, inspectLayerDuplicateSettlement));
+    expect(result.current.review).toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().document?.layers).toHaveLength(3);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    act(() => result.current.confirm(visit, inspectLayerDuplicateSettlement));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it('preserves multiple selected roots through clipping review', () => {
+    const { source, result } = setup(true);
+    const other = createRasterLayer({ name: 'Other', width: 8, height: 8 });
+    const before = useEditorStore.getState().document!;
+    act(() => useEditorStore.getState().setDocument({ ...before, layers: [...before.layers, other] }));
+    act(() => useEditorStore.setState({ selectedLayerIds: [source.id, other.id] }));
+    act(() => requestLayerDuplicate());
+    const visit = result.current.review!.admission.visit;
+    act(() => result.current.confirm(visit, inspectLayerDuplicateSettlement));
+    expect(result.current.review).toBeNull();
+    expect(useEditorStore.getState().selectedLayerIds).toHaveLength(2);
+    expect(useEditorStore.getState().document?.layers.map((layer) => layer.name)).toContain('Other copy');
+    expect(useEditorStore.getState().activeEditTarget?.layerId).toBe(useEditorStore.getState().activeLayerId);
+  });
+
+  it('keeps optional naming reachable without changing the ordinary action', () => {
+    const { result } = setup();
+    act(() => result.current.begin({ options: true }));
+    const visit = result.current.review!.admission.visit;
+    act(() => result.current.changeName(visit, 'Retouch'));
+    act(() => result.current.confirm(visit, inspectLayerDuplicateSettlement));
+    expect(useEditorStore.getState().document?.layers.at(-1)?.name).toBe('Retouch');
+    expect(result.current.review).toBeNull();
+  });
+});

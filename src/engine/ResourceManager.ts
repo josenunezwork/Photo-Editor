@@ -84,37 +84,6 @@ export interface ResourceManagerSnapshot {
   selection: RawTextureSnapshot | null;
 }
 
-/**
- * Converts mask tiles read from an RGBA16F working-precision stroke backup back
- * to the RGBA8 storage used by live mask attachments. Every 8-bit mask value
- * (`u / 255`) stored in IEEE-754 binary16 round-trips bit-exactly via rounding.
- */
-export function normalizeMaskHistoryTiles(tiles: readonly RawTextureTileSnapshot[]): RawTextureTileSnapshot[] {
-  if (tiles.every((tile) => tile.storage === 'rgba8')) {
-    return tiles as RawTextureTileSnapshot[];
-  }
-
-  return tiles.map((tile) => {
-    if (tile.storage === 'rgba8') {
-      return tile;
-    }
-
-    const src = tile.data;
-    const dst = new Uint8Array(src.length);
-
-    for (let index = 0; index < src.length; index += 1) {
-      const value = src[index]!;
-      dst[index] = !(value > 0) ? 0 : value >= 1 ? 255 : Math.round(value * 255);
-    }
-
-    return {
-      ...tile,
-      storage: 'rgba8',
-      data: dst,
-    };
-  });
-}
-
 class RasterTileRollbackError extends Error {
   readonly causes: readonly unknown[];
 
@@ -246,6 +215,17 @@ export class ResourceManager {
     return texture;
   }
 
+  /** Mask history keeps the drawable's RGBA8 storage so retained tiles can replay exactly. */
+  createMaskBackupTexture(resourceId: string, width: number, height: number): Texture {
+    this.dispose(resourceId);
+    const texture = new Texture(this.gl, {
+      width, height, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    this.resources.set(resourceId, { texture });
+    return texture;
+  }
+
   createLayerSourceTexture(layer: Layer): Texture {
     const sourceSize = layerSourceSize(layer);
     return this.createLayerTexture(layer.id, sourceSize.w, sourceSize.h);
@@ -345,16 +325,14 @@ export class ResourceManager {
     rects: readonly { x: number; y: number; width: number; height: number }[],
     options?: CaptureRawTextureTilesOptions,
   ): RawTextureTileSnapshot[] {
-    // Stroke backups (including mask backups) are stored as ordinary transient
-    // resources at working precision, while the live mask attachment is RGBA8.
-    // Normalizing mask readbacks from float backups back to RGBA8 keeps before
-    // and after tiles storage-compatible without retaining full-layer textures.
+    // Stroke backups are ordinary transient resources, while the restore target
+    // may be a mask attachment. Mask backups are allocated as RGBA8 by
+    // `createMaskBackupTexture`, so before and after tiles share one storage.
     const texture = kind === 'mask' && sourceId === layerId
       ? this.getMask(layerId)
       : this.getTexture(sourceId);
     if (!texture) throw new Error('Cannot capture raster history tiles from a missing drawable.');
-    const captured = captureRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', rects, options);
-    return kind === 'mask' ? normalizeMaskHistoryTiles(captured) : captured;
+    return captureRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', rects, options);
   }
 
   captureDrawableTilePair(
@@ -374,7 +352,7 @@ export class ResourceManager {
     if (!beforeTex || !afterTex) {
       throw new Error('Cannot capture raster history tiles from a missing drawable.');
     }
-    const pair = captureRawTextureTilePair(
+    return captureRawTextureTilePair(
       this.gl,
       beforeTex,
       afterTex,
@@ -382,9 +360,6 @@ export class ResourceManager {
       rects,
       options,
     );
-    return kind === 'mask'
-      ? { before: normalizeMaskHistoryTiles(pair.before), after: normalizeMaskHistoryTiles(pair.after) }
-      : pair;
   }
 
   restoreDrawableTiles(layerId: string, kind: 'layer' | 'mask', tiles: readonly RawTextureTileSnapshot[]): void {
@@ -626,6 +601,18 @@ export class ResourceManager {
       throw new Error('Layer resource changed during native verification.');
     }
     return matches;
+  }
+
+  /** A geometry transaction owns exact disk checkpoints before releasing any predecessor texture. */
+  replaceDocumentGeometryLayer(entry: AgentDocumentGeometryResourcePlanEntry, source: Texture | null, mask: Texture | null): void {
+    const live = this.resources.get(entry.layerId);
+    if (!live || !!live.mask !== entry.mask || !!source !== entry.source || !!mask !== entry.mask
+      || (source && (source.width !== entry.width || source.height !== entry.height))
+      || (mask && (mask.width !== entry.width || mask.height !== entry.height))) throw new Error('Geometry replacement does not match its plan.');
+    if (mask) this.bumpMaskGeneration(entry.layerId);
+    this.resources.set(entry.layerId, { texture: source ?? live.texture, ...(mask ? { mask } : {}) });
+    if (source) live.texture.destroy();
+    if (mask) live.mask?.destroy();
   }
 
   captureAgentDocumentGeometryResources(

@@ -86,7 +86,7 @@ describe('Ask editor command offers', () => {
 
 const phrases: ReadonlyArray<readonly [string, string | null]> = [
   ['crop to square', 'Crop: Square (1:1)'], ['square crop', 'Crop: Square (1:1)'], ['crop 1:1', 'Crop: Square (1:1)'],
-  ['crop 16:9', 'Crop: 16:9'], ['crop for instagram', 'Crop: Square (1:1)'], ['crop', 'Crop'],
+  ['crop 16:9', 'Crop: 16:9'], ['crop for instagram', 'Crop: Square (1:1)'], ['crop it for Instagram', 'Crop: Square (1:1)'], ['crop', 'Crop'],
   ['flip it', 'Flip Horizontal'], ['flip', 'Flip Horizontal'], ['mirror it', 'Flip Horizontal'],
   ['flip horizontal', 'Flip Horizontal'], ['flip vertical', 'Flip Vertical'],
   ['resize for instagram', 'Prepare Image Sizes'], ['resize for facebook', 'Prepare Image Sizes'],
@@ -100,10 +100,11 @@ const phrases: ReadonlyArray<readonly [string, string | null]> = [
   ['make it smaller', 'Image Size'], ['shrink it', 'Image Size'], ['image size', 'Image Size'],
   ['text', 'Text'], ['texture', 'Normal Map'], ['film grain', 'Film Grain'],
   ['blur', 'Gaussian Blur'], ['blur brush', 'Blur / Sharpen Brush'], ['blur and sharpen', 'Blur / Sharpen Brush'],
+  ['sharpen the eyes', 'Blur / Sharpen Brush'], ['reduce noise', 'Denoise (Non-Local Means)'], ['reduce the noise', 'Denoise (Non-Local Means)'],
   ['undo', 'Undo'], ['redo', 'Redo'], ['zoom in', 'Zoom In'], ['zoom out', 'Zoom Out'],
   ['fit to screen', 'Fit on Screen'], ['fit on screen', 'Fit on Screen'],
   ['compare', 'Show Before/After Effects'], ['before and after', 'Show Before/After Effects'],
-  ['save', 'Save Project'], ['actual size', 'Actual Size'], ['straighten', 'Free Transform'],
+  ['save', 'Save Project'], ['actual size', 'Actual Size'], ['straighten', 'Free Transform'], ['straighten it', 'Free Transform'],
   ['remove the background', 'Subject'], ['select the subject', 'Subject'], ['blur the background', 'Gaussian Blur'],
   ['make it look professional', null], ['make it better', null], ['nice', null],
   ['hello', null], ['what can you do', null], ['remove the car', null], ['remove the person', 'Subject'], ['delete the sky', null], ['warmer', null], ['golden hour', null],

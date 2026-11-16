@@ -1,3 +1,6 @@
+import { layerTransformSize } from '@/lib/layer/layerQuad';
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
+import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
@@ -155,6 +158,9 @@ import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './properties/useInspectorEffectSelection';
 import { GradientRampReviewLauncher } from './properties/GradientRampReviewLauncher';
+import { useAdjustmentHistogram } from './properties/useAdjustmentHistogram';
+import { LEVELS_INLINE_COPY } from './properties/toneWidgetsCopy';
+import { AdjustmentDisclosure } from './properties/AdjustmentDisclosure';
 import { LevelsReviewLauncher } from './properties/LevelsReviewLauncher';
 import { ChannelMixerReviewLauncher } from './properties/ChannelMixerReviewLauncher';
 import { EffectSettingsReuseLauncher } from './properties/EffectSettingsReuseLauncher';
@@ -1204,16 +1210,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
               sectionRef={effectSectionRef}
             /> : null}
-            {selectedNode.type === 'levels' ? <LevelsReviewLauncher
-              active={active}
-              dispatch={effectBrowser.applyReviewedLevels}
-              documentId={document?.id ?? null}
-              key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
-              layerId={activeLayer.id}
-              nodeId={selectedNode.id}
-              previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
-              sectionRef={effectSectionRef}
-            /> : null}
+            {selectedNode.type === 'levels' ? <LevelsReviewLauncher active={active} sectionRef={effectSectionRef} /> : null}
             {selectedNode.type === 'channel-mixer' ? <ChannelMixerReviewLauncher
               active={active}
               documentId={document?.id ?? null}
@@ -1258,6 +1255,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
                 sectionRef={effectSectionRef}>
                 {(openColorReview) => <NodeEditor
+                  active={active}
                   admit={effectBrowser.admit}
                   histogram={histogram}
                   key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
@@ -1489,9 +1487,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           + ', '
           + Math.round(activeLayer.offset.y).toString()
           + ' · '
-          + Math.round(activeLayer.size.w).toString()
+          + Math.round(layerTransformSize(activeLayer).w).toString()
           + '×'
-          + Math.round(activeLayer.size.h).toString()
+          + Math.round(layerTransformSize(activeLayer).h).toString()
         }
         title="Position & transform"
       >
@@ -1752,7 +1750,7 @@ function LayerPositionSection({
     <div className="space-y-2 p-3">
       {layer.quad ? (
         <div className="flex items-center justify-between gap-2 rounded border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-secondary">
-          <span>Perspective active — drag the corners on canvas to adjust</span>
+          <span>{transformGeometryCopy.perspectiveActive}</span>
           <TooltipButton
             className="focus-ring inline-flex h-6 shrink-0 items-center justify-center rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             disabled={canvasDisabled}
@@ -1796,6 +1794,7 @@ function LayerPositionSection({
           value={layerRotationDegrees(layer.rotation)}
         />
       </div>
+      <LayerTransformFields key={layer.id} layer={layer} />
       <div className="grid grid-cols-[auto_1fr] items-center gap-2">
         <ToggleGroup
           coarse="floor"
@@ -3844,6 +3843,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, label, me
 }
 
 interface NodeEditorProps {
+  active: boolean;
   openColorReview: OpenEffectColorReview;
   admit: () => boolean;
   histogram: HistogramData | null;
@@ -3854,6 +3854,7 @@ interface NodeEditorProps {
 }
 
 function NodeEditor({
+  active,
   openColorReview,
   admit,
   histogram,
@@ -3864,6 +3865,7 @@ function NodeEditor({
 }: NodeEditorProps) {
   const gestures = useEffectDraftGesture(layerId, node.id);
   const rangeComposingRef = useRef(false);
+  const tone = useAdjustmentHistogram(active, layerId, node.type, histogram);
   if (!hasOp(node.type)) return null;
   const definition = getOpDefinition(node.type);
   const setParam = (paramName: string, value: AdjustmentParamValue) => setEffectParam(layerId, node.id, paramName, value);
@@ -3874,7 +3876,31 @@ function NodeEditor({
     <div className="min-h-0 rounded border border-border bg-input"
       onCompositionStartCapture={() => { rangeComposingRef.current = true; }}
       onCompositionEndCapture={() => { rangeComposingRef.current = false; }}>
-      <div className="border-b border-border px-3 py-2">
+      <div className="space-y-3 p-2">
+        {tone.composite ? <div className="text-[10px] text-secondary">{LEVELS_INLINE_COPY.compositeSource}</div> : null}
+        {definition.params.length === 0 ? (
+          <div className="rounded border border-border bg-inset px-3 py-4 text-center text-[12px] text-muted">
+            This node has no editable parameters.
+          </div>
+        ) : rangeLayout ? (
+          <RangeAdjustmentEditor admit={admit} createGesture={gestures.parameter} histogram={histogram}
+            isComposing={() => rangeComposingRef.current} key={node.type} layout={rangeLayout} node={node} setParam={setParam} />
+        ) : (
+          definition.params.filter(spec => spec.name !== 'space').map((spec) => (
+            <ParamControl
+              createGesture={gestures.parameter}
+              histogram={tone.histogram}
+              key={spec.name}
+              node={node}
+              openColorReview={openColorReview}
+              isComposing={() => rangeComposingRef.current}
+              setParam={setParam}
+              spec={spec}
+            />
+          ))
+        )}
+      </div>
+      <AdjustmentDisclosure id="secondary">
         <div className="flex items-center justify-between text-[11px] text-muted">
           <EffectParameterLabel createGesture={gestures.opacity} defaultValue={1} label="Adjustment/filter opacity" value={node.opacity ?? 1} />
           <span className="numeric text-secondary">{opacityPercent}%</span>
@@ -3893,30 +3919,10 @@ function NodeEditor({
             onSet={value => setEffectOpacity(layerId, node.id, clampFinite(value, 0, 100) / 100)}
             step={1} value={opacityPercent} />
         </div>
-      </div>
-      <div className="space-y-3 p-3">
-        {definition.params.length === 0 ? (
-          <div className="rounded border border-border bg-inset px-3 py-4 text-center text-[12px] text-muted">
-            This node has no editable parameters.
-          </div>
-        ) : rangeLayout ? (
-          <RangeAdjustmentEditor admit={admit} createGesture={gestures.parameter} histogram={histogram}
-            isComposing={() => rangeComposingRef.current} key={node.type} layout={rangeLayout} node={node} setParam={setParam} />
-        ) : (
-          definition.params.map((spec) => (
-            <ParamControl
-              createGesture={gestures.parameter}
-              histogram={histogram}
-              key={spec.name}
-              node={node}
-              openColorReview={openColorReview}
-              isComposing={() => rangeComposingRef.current}
-              setParam={setParam}
-              spec={spec}
-            />
-          ))
-        )}
-      </div>
+        {definition.params.filter(spec => spec.name === 'space').map(spec => <ParamControl
+          createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
+          setParam={setParam} spec={spec} />)}
+      </AdjustmentDisclosure>
     </div>
   );
 }

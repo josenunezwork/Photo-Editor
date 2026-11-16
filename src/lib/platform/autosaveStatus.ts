@@ -82,11 +82,26 @@ function publish(): void {
   const next = computeSnapshot();
 
   if (next.code === snapshot.code && next.tabCount === snapshot.tabCount) {
+    listeners.forEach((listener) => listener());
     return;
   }
 
   snapshot = next;
   listeners.forEach((listener) => listener());
+}
+
+const TAB_SNAPSHOTS: Record<AutosaveProtectionCode, AutosaveProtectionSnapshot> = {
+  protected: PROTECTED_SNAPSHOT,
+  failed: Object.freeze({ code: 'failed', tabCount: 1 }),
+  limit: Object.freeze({ code: 'limit', tabCount: 1 }),
+  quota: Object.freeze({ code: 'quota', tabCount: 1 }),
+  unavailable: Object.freeze({ code: 'unavailable', tabCount: 1 }),
+};
+
+/** Read the active tab without presenting another tab's recovery problem. */
+export function autosaveProtectionForTab(tabId: string): AutosaveProtectionSnapshot {
+  const code = codeByTab.get(tabId) ?? 'protected';
+  return TAB_SNAPSHOTS[code];
 }
 
 /** Maps a writer result onto a protection code; `null` means "tells us nothing". */

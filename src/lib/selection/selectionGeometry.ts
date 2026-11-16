@@ -16,7 +16,8 @@ export type SelectionGeometryOperation =
   | Readonly<{ kind: 'flip-horizontal' }>
   | Readonly<{ kind: 'flip-vertical' }>
   | Readonly<{ kind: 'rotate-90-cw' }>
-  | Readonly<{ kind: 'rotate-90-ccw' }>;
+  | Readonly<{ kind: 'rotate-90-ccw' }>
+  | Readonly<{ kind: 'rotate-180' }>;
 
 export interface SelectionGeometryPlan {
   /** Exact source reference retained by the caller's currentness fence. */
@@ -48,6 +49,7 @@ function canonicalOperation(input: SelectionGeometryOperation): SelectionGeometr
     case 'flip-vertical': return Object.freeze({ kind: 'flip-vertical' });
     case 'rotate-90-cw': return Object.freeze({ kind: 'rotate-90-cw' });
     case 'rotate-90-ccw': return Object.freeze({ kind: 'rotate-90-ccw' });
+    case 'rotate-180': return Object.freeze({ kind: 'rotate-180' });
     default: throw new Error('Selection geometry operation is unsupported.');
   }
 }
@@ -116,6 +118,7 @@ function outputShape(source: Selection, operation: SelectionGeometryOperation): 
     return { width: operation.width, height: operation.height, unchanged: operation.width === source.width && operation.height === source.height };
   }
 
+  if (operation.kind === 'rotate-180') return { width: source.width, height: source.height, unchanged: source.width === 1 && source.height === 1 };
   if (operation.kind === 'flip-horizontal') return { width: source.width, height: source.height, unchanged: source.width === 1 };
   if (operation.kind === 'flip-vertical') return { width: source.width, height: source.height, unchanged: source.height === 1 };
   return { width: source.height, height: source.width, unchanged: source.width === 1 && source.height === 1 };
@@ -200,7 +203,9 @@ function materializePermutation(plan: SelectionGeometryPlan): Float32Array {
   for (let y = 0; y < height; y += 1) {
     const outputRow = y * width;
     for (let x = 0; x < width; x += 1) {
-      const sourceIndex = operation.kind === 'flip-horizontal'
+      const sourceIndex = operation.kind === 'rotate-180'
+        ? (source.height - 1 - y) * source.width + source.width - 1 - x
+        : operation.kind === 'flip-horizontal'
         ? y * source.width + (source.width - 1 - x)
         : operation.kind === 'flip-vertical'
           ? (source.height - 1 - y) * source.width + x

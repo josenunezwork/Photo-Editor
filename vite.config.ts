@@ -56,7 +56,6 @@ import {
   historyReturnOnDemandChunkRoot,
   layerAlignmentOnDemandChunkRoot,
   channelMixerReviewOnDemandChunkRoot,
-  levelsReviewOnDemandChunkRoot,
   libraryVersionReviewOnDemandChunkRoot,
   savedSelectionManagementOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
@@ -244,6 +243,8 @@ function hostedArtifactPostBuild() {
         contentAwareScale: emittedFiles(resolve(dist, 'content-aware-scale-lazy')),
         exportDialog: emittedFiles(resolve(dist, 'export-dialog-lazy')),
         wandSelectHost: emittedFiles(resolve(dist, 'wand-select-host-lazy')),
+        photoshop: emittedFiles(resolve(dist, 'photoshop-lazy')),
+        photoshopVendor: emittedFiles(resolve(dist, 'photoshop-vendor-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
@@ -277,7 +278,6 @@ function hostedArtifactPostBuild() {
         historyReturn: emittedFiles(resolve(dist, 'history-return-lazy')),
         layerAlignment: emittedFiles(resolve(dist, 'layer-alignment-lazy')),
         channelMixerReview: emittedFiles(resolve(dist, 'channel-mixer-review-lazy')),
-        levelsReview: emittedFiles(resolve(dist, 'levels-review-lazy')),
         libraryVersionReview: emittedFiles(resolve(dist, 'library-version-review-lazy')),
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
@@ -385,6 +385,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/CapturedColorComparison.tsx' },
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonModel.ts' },
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonCopy.ts' },
+  // Only PSD read/write gestures reach this codec and its exclusive helpers.
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshop.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSourceEnvelope.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
@@ -606,7 +613,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'history-return', match: 'prefix', path: 'src/ui/panels/history-return-lazy/' },
   { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
-  { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
   // IMP55 split `recipes.ts` by responsibility, but the catalog remains one
@@ -1112,8 +1118,6 @@ export function emittedChunkFileName(chunkName: string): string {
   if (channelMixerReviewRoot) return `${channelMixerReviewRoot}/[name]-[hash].js`;
   const effectColorReviewRoot = effectColorReviewOnDemandChunkRoot(chunkName);
   if (effectColorReviewRoot) return `${effectColorReviewRoot}/[name]-[hash].js`;
-  const levelsReviewRoot = levelsReviewOnDemandChunkRoot(chunkName);
-  if (levelsReviewRoot) return `${levelsReviewRoot}/[name]-[hash].js`;
   const libraryVersionReviewRoot = libraryVersionReviewOnDemandChunkRoot(chunkName);
   if (libraryVersionReviewRoot) return `${libraryVersionReviewRoot}/[name]-[hash].js`;
   const savedSelectionManagementRoot = savedSelectionManagementOnDemandChunkRoot(chunkName);

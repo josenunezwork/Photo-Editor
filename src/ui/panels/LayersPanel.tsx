@@ -1,3 +1,7 @@
+import { createPortal } from 'react-dom';
+import { MaskProperties } from './MaskProperties';
+import { useMaskViewStore } from '@/lib/layer/maskViewStore';
+import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
@@ -12,7 +16,6 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   Copy,
   CornerDownRight,
   Eye,
@@ -115,7 +118,7 @@ import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkfl
 import { useLayerPhotographicMergeWorkflow } from './useLayerPhotographicMergeWorkflow';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LayerWorkflowFilters } from './LayerWorkflowFilters';
-import { LAYER_FIND_TOOLS_COPY, layerFindToolsCollapsible, layerFindToolsShown } from './layerFindTools';
+import { LAYER_FIND_TOOLS_COPY, layerFindToolsShown, loadLayerFindToolsOpen, persistLayerFindToolsOpen } from './layerFindTools';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -765,23 +768,24 @@ function contextMenuItems(
     })),
     { label: '-' },
     {
-      label: 'Add white mask',
+      label: maskCreateOptions[0]!.label,
       action: 'mask-white',
       disabled: maskCreateOptions[0]?.disabled ?? true,
       disabledReason: maskCreateOptions[0]?.disabledReason,
     },
     {
-      label: 'Add black mask',
+      label: maskCreateOptions[1]!.label,
       action: 'mask-black',
       disabled: maskCreateOptions[1]?.disabled ?? true,
       disabledReason: maskCreateOptions[1]?.disabledReason,
     },
     {
-      label: 'Mask from selection',
+      label: maskCreateOptions[2]!.label,
       action: 'mask-selection',
       disabled: maskCreateOptions[2]?.disabled ?? true,
       disabledReason: maskCreateOptions[2]?.disabledReason,
     },
+    { label: maskCreateOptions[3]!.label, action: 'mask-selection-inverted', disabled: maskCreateOptions[3]!.disabled, disabledReason: maskCreateOptions[3]!.disabledReason },
     {
       label: layer.maskEnabled ? 'Disable mask' : 'Enable mask',
       action: 'mask-toggle',
@@ -919,7 +923,7 @@ export function LayersPanel() {
   const setActiveEditTarget = useEditorStore((state) => state.setActiveEditTarget);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
-  const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
+  const duplicateActiveLayer = useCallback(() => requestLayerDuplicate(), []);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
   const moveActiveLayer = useEditorStore((state) => state.moveActiveLayer);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
@@ -1008,12 +1012,29 @@ export function LayersPanel() {
   const layerFilterKey = layerWorkflowFilterKey(layerSearch, layerColorFilter, layerWorkflowFilters);
   const [layerToolsOpen, setLayerToolsOpen] = useState(false);
   const [layerFiltersExpanded, setLayerFiltersExpanded] = useState(false);
-  const [findLayersRevealed, setFindLayersRevealed] = useState(false);
+  const [findLayersRevealed, setFindLayersRevealed] = useState(loadLayerFindToolsOpen);
+  const [headerActions, setHeaderActions] = useState<HTMLElement | null>(null);
+  useEffect(() => { persistLayerFindToolsOpen(findLayersRevealed); }, [findLayersRevealed]);
   const [focusLayerSearch, setFocusLayerSearch] = useState(false);
   const layerSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [restoreFilterDisclosureFocus, setRestoreFilterDisclosureFocus] = useState(false);
   const selectionAnchorRef = useRef<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const section = panelRef.current?.closest('section');
+    setHeaderActions(section?.querySelector<HTMLElement>('[data-layer-header-actions]') ?? null);
+    const find = (event: globalThis.KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        event.stopPropagation();
+        setFindLayersRevealed(true);
+        setFocusLayerSearch(true);
+      }
+    };
+    const host = section ?? panelRef.current;
+    host?.addEventListener('keydown', find);
+    return () => host?.removeEventListener('keydown', find);
+  }, []);
   const layerListRef = useRef<HTMLDivElement | null>(null);
   const layerScrollRef = useRef<HTMLDivElement | null>(null);
   const initialRevealRef = useRef({ documentId: document?.id, pending: true });
@@ -1032,8 +1053,10 @@ export function LayersPanel() {
     const measure = () => {
       const row = list.querySelector<HTMLElement>('[data-layer-id]');
       if (!row || viewport.clientHeight === 0) return;
+      // The Pro panel body scrolls on its own, so the panel's bottom padding is part of the tail.
+      const panelStyle = getComputedStyle(panel);
       const tail = viewport.hasAttribute('data-pro-dock-scroll')
-        ? footer.getBoundingClientRect().height + (parseFloat(getComputedStyle(panel).rowGap) || 0)
+        ? footer.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0) + (parseFloat(panelStyle.paddingBottom) || 0)
         : panel.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
       const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop)
         - tail - 2;
@@ -1136,9 +1159,8 @@ export function LayersPanel() {
   const visibleLayerIds = layers.map((layer) => layer.id);
   const workflowFilterCount = activeLayerWorkflowFilterCount(layerWorkflowFilters);
   const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all' || workflowFilterCount > 0;
-  const findToolsCollapsible = Boolean(document) && layerFindToolsCollapsible(document?.layers.length ?? 0);
-  const findToolsShown = Boolean(document) && layerFindToolsShown({
-    layerCount: document?.layers.length ?? 0, filterActive: layerFilterActive || layerSearch.length > 0, revealed: findLayersRevealed,
+  const findToolsShown = layerFindToolsShown({
+    filterActive: layerFilterActive || layerSearch.length > 0, revealed: findLayersRevealed,
   });
   const { runLayerRowAction, retireLayerRowActionFocus } = useLayerRowActionFocus(
     document, layerFilterKey, visibleLayerIds, panelRef, layerListRef, filterDisclosureRef,
@@ -1195,8 +1217,8 @@ export function LayersPanel() {
   const photographicMergeWorkflow = useLayerPhotographicMergeWorkflow(panelRef, layerFilterKey, actions, filteredLayerIdSet);
   const layerToolActive = Boolean(photographicMergeWorkflow.presentation || namingWorkflow.presentation || alignmentWorkflow.presentation
     || styleSelectionWorkflow.presentation || clippingWorkflow.presentation || maskReuseWorkflow.presentation);
-  // Once a tool has been used the disclosure stays open, so its launcher can take focus back.
-  useEffect(() => { if (layerToolActive) setLayerToolsOpen(true); }, [layerToolActive]);
+  // A running tool keeps its launcher visible for focus restoration.
+  useEffect(() => { if (layerToolActive) { setLayerToolsOpen(true); setFindLayersRevealed(true); } }, [layerToolActive]);
   const PhotographicMergeWorkspace = photographicMergeWorkflow.presentation?.workspace;
   const selectedOutsideFilteredViewCount = layerFilterActive
     ? selectedLayerIds.filter((layerId) => !filteredLayerIdSet.has(layerId)).length
@@ -1238,6 +1260,17 @@ export function LayersPanel() {
     const row = [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
       .find((candidate) => candidate.dataset.layerId === activeLayerId);
     row?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (previous?.documentId !== documentId) return;
+    // Selecting an adjustment shrinks the list after this effect; reveal again once its whole-row size settles.
+    let frame = 0;
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (row?.isConnected && useEditorStore.getState().activeLayerId === activeLayerId) {
+          row.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+        }
+      });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [activeLayerId, document?.id, layerFilterActive]);
   const activeFacetFilterCount = (layerSearchResult.colorLabel === 'all' ? 0 : 1) + workflowFilterCount;
   const matchedLayerCount = layerSearchResult.matchingLayerIds.size;
@@ -1565,6 +1598,7 @@ export function LayersPanel() {
     closeLayerMove();
     retireLayerRowActionFocus();
     setLayerSearch(query);
+    if (!query && layerSearch) { setFindLayersRevealed(false); setRestoreFilterDisclosureFocus(true); }
   };
   const changeLayerColorFilter = (color: LayerColorFilter) => {
     retireLayerDrag();
@@ -1583,6 +1617,7 @@ export function LayersPanel() {
     closeLayerMove();
     retireLayerRowActionFocus();
     setLayerSearch('');
+    setFindLayersRevealed(false);
     setLayerColorFilter('all');
     setLayerWorkflowFilters(DEFAULT_LAYER_WORKFLOW_FILTERS);
     setRestoreFilterDisclosureFocus(true);
@@ -1974,6 +2009,7 @@ export function LayersPanel() {
     if (action === 'mask-white') addLayerMask('white');
     if (action === 'mask-black') addLayerMask('black');
     if (action === 'mask-selection') addLayerMask('selection');
+    if (action === 'mask-selection-inverted') addLayerMask('selection-inverted');
     if (action === 'mask-toggle') toggleLayerMaskEnabled(layer.id);
     if (action === 'mask-apply') requestMaskReview(layer, 'apply');
     if (action === 'mask-delete') requestMaskReview(layer, 'delete');
@@ -1993,10 +2029,27 @@ export function LayersPanel() {
     if (action === 'group-normal') setLayerBlendMode(layer.id, 'normal', false);
   };
 
+  const findButton = (
+    <Tooltip content={findToolsShown ? LAYER_FIND_TOOLS_COPY.hideTooltip : LAYER_FIND_TOOLS_COPY.revealTooltip} side="bottom">
+      <button
+        aria-expanded={findToolsShown}
+        aria-label={findToolsShown ? LAYER_FIND_TOOLS_COPY.hide : LAYER_FIND_TOOLS_COPY.reveal}
+        className="focus-ring inline-flex h-8 w-8 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        data-layer-find-tools={findToolsShown ? 'hide' : 'reveal'}
+        onClick={() => { if (findToolsShown) hideFindLayers(); else revealFindLayers(); }}
+        ref={findToolsShown ? undefined : filterDisclosureRef}
+        type="button"
+      >
+        <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      </button>
+    </Tooltip>
+  );
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
-      <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
-        <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 px-2 py-1.5">
+    <div className="relative flex h-full min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
+      {/* `shrink-0`: a short panel body scrolls to this strip; the column must not crush it to a rule. */}
+      <div className="relative shrink-0 rounded border border-border bg-panel" data-selected-layer-strip="true">
+        <div className="grid grid-cols-[minmax(0,1fr)_80px] gap-2 pl-2 pr-7 py-1.5">
           <LayerBlendModeControl document={document} activeLayer={activeLayer}
             selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
           <LayerOpacityControl layerId={activeLayer?.id ?? null} value={opacity} mixed={selectedOpacityMixed}
@@ -2007,56 +2060,18 @@ export function LayersPanel() {
         <LayerOpacityRecovery />
       </div>
 
-      {/* A short stack keeps search, the counter-and-filter row and Select/Add Matches behind Find Layers. While they
-          are hidden, Find Layers is the filter disclosure's stand-in as the panel's fallback focus target. */}
-      <div className={clsx('grid gap-2', findToolsShown && findToolsCollapsible ? 'grid-cols-[minmax(0,1fr)_auto_auto]' : 'grid-cols-[minmax(0,1fr)_auto]')}>
-        {findToolsShown ? <SearchInput
-          clearLabel="Clear layer search"
-          countLabel={layerFilterCount?.label}
-          countTooltip={layerFilterCount?.tooltip}
-          disabled={!document}
-          disabledLabel={layerSearchMeta.ariaLabel}
-          disabledTooltip={layerSearchMeta.tooltip}
-          inputRef={layerSearchInputRef}
-          label={layerSearchMeta.ariaLabel}
-          onChange={changeLayerSearch}
-          onClear={() => changeLayerSearch('')}
-          placeholder="Search layers"
-          value={layerSearch}
-        /> : (
-          <Tooltip content={document ? LAYER_FIND_TOOLS_COPY.revealTooltip : layerSearchMeta.tooltip} side="bottom">
-            <button
-              aria-disabled={!document || undefined}
-              aria-label={document ? LAYER_FIND_TOOLS_COPY.reveal : layerSearchMeta.ariaLabel}
-              className="focus-ring inline-flex h-7 items-center gap-1 justify-self-start rounded px-1.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-11"
-              data-layer-find-tools="reveal"
-              onClick={() => { if (document) revealFindLayers(); }}
-              ref={filterDisclosureRef}
-              type="button"
-            >
-              <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              {LAYER_FIND_TOOLS_COPY.reveal}
-            </button>
-          </Tooltip>
-        )}
-        <TooltipIconButton
-          disabled={!document}
-          label={layerStackCopyMeta.ariaLabel}
-          onClick={copyLayerStackSummary}
-          side="bottom"
-          size="sm"
-          tooltip={layerStackCopyMeta.tooltip}
-        >
-          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        {findToolsShown && findToolsCollapsible ? (
-          <TooltipIconButton data-layer-find-tools="hide" label={LAYER_FIND_TOOLS_COPY.hide} onClick={hideFindLayers}
-            side="bottom" size="sm" tooltip={LAYER_FIND_TOOLS_COPY.hideTooltip}>
-            <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-        ) : null}
+      {headerActions ? createPortal(findButton, headerActions) : <div className="shrink-0 self-end">{findButton}</div>}
+      <div className={clsx('absolute inset-x-2 top-[50px] z-20 max-h-[calc(100%-58px)] flex-col gap-1 overflow-y-auto rounded border border-border bg-panel p-2 shadow-xl', !findToolsShown && !layerToolActive ? 'hidden' : 'flex')}
+        onKeyDown={(event) => { if (event.key === 'Escape' && !layerToolActive) { event.stopPropagation(); hideFindLayers(); } }}
+        data-layer-find-surface="true" hidden={!findToolsShown && !layerToolActive}>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+        <SearchInput clearLabel="Clear layer search" countLabel={layerFilterCount?.label} countTooltip={layerFilterCount?.tooltip}
+          disabled={!document} disabledLabel={layerSearchMeta.ariaLabel} disabledTooltip={layerSearchMeta.tooltip}
+          inputRef={layerSearchInputRef} label={layerSearchMeta.ariaLabel} onChange={changeLayerSearch}
+          onClear={() => changeLayerSearch('')} placeholder="Search layers" value={layerSearch} />
+        <TooltipIconButton disabled={!document} label={layerStackCopyMeta.ariaLabel} onClick={copyLayerStackSummary}
+          side="bottom" size="sm" tooltip={layerStackCopyMeta.tooltip}><Copy aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
       </div>
-
       {findToolsShown ? <div className="flex h-7 items-center gap-1 rounded border border-border bg-input px-1">
         {layerStackStatus ? (
           <Tooltip content={layerStackStatus.tooltip} side="bottom">
@@ -2210,18 +2225,12 @@ export function LayersPanel() {
         />
       ) : null}
 
-      {/*
-        The selection tools are one disclosure, closed until wanted, so the layer list is the first thing under the
-        search. It opens itself whenever one of its tools is in use — from here, a menu or a command — and stays open
-        afterwards, so each launcher is still there to take focus back when its tool closes.
-      */}
-      {/* The selected layer's lock and Clip (or an adjustment's scope) sit on the Layer Tools row rather than costing
-          the list a row of their own; the blend row cannot take them at 288px without truncating the blend mode. The
-          overlay lets clicks between them fall through to the summary. */}
-      <div className="relative shrink-0">
-        <div className="pointer-events-none absolute left-1 right-1 top-0.5 z-10 flex h-8 items-center justify-end gap-1 [@media(pointer:coarse)]:h-11" data-selected-layer-controls="true">
-          {/* Keeps the controls (and a narrowing adjustment scope) clear of the summary's own label. */}
-          <span aria-hidden="true" className="w-20 shrink-0" />
+      {/* A running tool keeps its disclosure open so its launcher can receive focus when the review closes. */}
+      <details className="shrink-0 rounded border border-border bg-input" data-layer-tools="true" open={layerToolsOpen || layerToolActive}
+        onToggle={(event) => { const open = event.currentTarget.open; if (open !== layerToolsOpen && !(layerToolActive && !open)) setLayerToolsOpen(open); }}>
+        <summary className="focus-ring min-h-8 cursor-pointer px-2 py-1.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3">{LAYER_TOOLS_LABEL}</summary>
+        <div className="grid gap-1.5 border-t border-border p-1.5">
+        <div className="flex min-h-8 items-center justify-end gap-1" data-selected-layer-controls="true">
           <TooltipIconButton
             active={activeLayer?.locked ?? false}
             aria-pressed={selectedLockMixed ? 'mixed' : activeLayer?.locked ?? false}
@@ -2289,10 +2298,6 @@ export function LayersPanel() {
             </Tooltip>
           )}
         </div>
-      <details className="shrink-0 rounded border border-border bg-input" data-layer-tools="true" open={layerToolsOpen || layerToolActive}
-        onToggle={(event) => { const open = event.currentTarget.open; if (open !== layerToolsOpen && !(layerToolActive && !open)) setLayerToolsOpen(open); }}>
-        <summary className="focus-ring min-h-8 cursor-pointer px-2 py-1.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3">{LAYER_TOOLS_LABEL}</summary>
-        <div className="grid gap-1.5 border-t border-border p-1.5">
           <Tooltip content={document ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.tooltip : LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.unavailable}>
             <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
               aria-disabled={!document || selectedLayerIds.length === 0 || !photographicMergeWorkflow.available || Boolean(photographicMergeWorkflow.presentation) || undefined}
@@ -2415,6 +2420,9 @@ export function LayersPanel() {
               onClose={maskReuseWorkflow.close} onMakeSelection={maskReuseWorkflow.makeSelection}
               readDocument={maskReuseWorkflow.readDocument} review={maskReuseWorkflow.presentation.review} />
           ) : null}
+          {activeLayer?.hasMask && document ? <MaskProperties layer={activeLayer} documentId={document.id}
+            maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} /> : null}
+
         </div>
       </details>
       </div>
@@ -2526,12 +2534,19 @@ export function LayersPanel() {
                   activateLayerForAction(layer.id);
                 }}
                 onDragEnd={() => retireLayerDrag()}
-                onDragOver={(event) => overLayerDrag(event, layer)}
+                onDragOver={(event) => {
+                  if (event.dataTransfer.types.includes('application/x-gimpshop-mask')) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; return; }
+                  overLayerDrag(event, layer);
+                }}
                 onDragStart={(event) => {
                   retireLayerRowActionFocus();
                   startLayerDrag(event, layer.id);
                 }}
-                onDrop={(event) => dropLayerDrag(event, layer)}
+                onDrop={(event) => {
+                  const sourceId = event.dataTransfer.getData('application/x-gimpshop-mask');
+                  if (sourceId) { event.preventDefault(); event.stopPropagation(); useEditorStore.getState().copyLayerMask(sourceId, layer.id); return; }
+                  dropLayerDrag(event, layer);
+                }}
                 onKeyDown={(event) => handleLayerKeyDown(layer.id, event)}
                 onRenameCommit={commitRename}
                 onRenameKeyDown={(event) => {
@@ -2553,10 +2568,15 @@ export function LayersPanel() {
                 }}
                 onRenameStart={() => startRename(layer)}
                 onRenameValueChange={setRenameValue}
-                onSelect={(event) => selectLayerFromPointer(layer.id, event)}
-                onSelectPixels={() => activateLayerForAction(layer.id)}
-                onSelectMask={() => {
+                onSelect={(event) => { useMaskViewStore.getState().clear(); selectLayerFromPointer(layer.id, event); }}
+                onSelectPixels={() => { useMaskViewStore.getState().clear(); activateLayerForAction(layer.id); }}
+                onSelectMask={(event) => {
                   activateLayerForAction(layer.id);
+                  if (event.ctrlKey || event.metaKey) {
+                    useEditorStore.getState().selectFromActiveLayerMask(event.shiftKey && event.altKey ? 'intersect' : event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace');
+                    return;
+                  }
+                  if (event.altKey && document) useMaskViewStore.getState().toggle(document.id, layer.id, 'alone');
                   setActiveEditTarget({ kind: 'mask', layerId: layer.id });
                 }}
                 onToggleMaskEnabled={(button) => runLayerRowAction(button, layer.id, 'mask-toggle', () => toggleLayerMaskEnabled(layer.id))}
@@ -2605,12 +2625,8 @@ export function LayersPanel() {
 
       {/*
         `sticky`, because in Pro this panel renders inside PanelDock's
-        ScrollArea.Viewport: the stack group scrolls and the whole footer sat
-        below the fold with only a hairline scrollbar to say so. The dock's
-        PRO_DOCK_STACK_CHROME_PX counts this ~38px footer with the chrome above
-        the list, because it covers the list's last visible row. `bg-input` is
-        already opaque, so the rows scroll under it; the declaration is inert
-        while the panel fits.
+        scrolling viewport. PanelDock measures the footer with the chrome above
+        the list so every promised row stays clear of its opaque background.
       */}
       <div className="sticky bottom-0 z-10 flex items-center justify-between rounded border border-border bg-input p-1">
         <div className="flex items-center gap-1">
@@ -2868,7 +2884,7 @@ interface LayerRowProps {
   onRenameValueChange: (value: string) => void;
   onSelect: (event: MouseEvent<HTMLElement>) => void;
   onSelectPixels: () => void;
-  onSelectMask: () => void;
+  onSelectMask: (event: React.MouseEvent<HTMLButtonElement>) => void;
   onToggleMaskEnabled: (button: HTMLButtonElement) => void;
   onToggleCollapse: () => void;
   onToggleVisibility: (solo: boolean, button: HTMLButtonElement) => void;
@@ -3201,23 +3217,32 @@ function LayerRow({
                 <button
                   aria-label={maskMeta.ariaLabel}
                   className={clsx(
-                    'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard',
+                    'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard',
                     maskActive && 'border-accent shadow-[0_0_0_1px_var(--accent)]',
                     !maskActive && layer.maskEnabled && 'border-border',
                     !layer.maskEnabled && 'border-danger opacity-55',
                   )}
+                  aria-pressed={maskActive}
+                  draggable
+                  onDragStart={event => {
+                    event.stopPropagation();
+                    if (!event.altKey) { event.preventDefault(); return; }
+                    event.dataTransfer.effectAllowed = 'copy';
+                    event.dataTransfer.setData('application/x-gimpshop-mask', layer.id);
+                  }}
                   onClick={(event) => {
                     event.stopPropagation();
-                    if (event.shiftKey) {
+                    if (event.shiftKey && !event.ctrlKey && !event.metaKey) {
                       onToggleMaskEnabled(event.currentTarget);
                       return;
                     }
 
-                    onSelectMask();
+                    onSelectMask(event);
                   }}
                   tabIndex={focusable ? 0 : -1}
                   type="button"
                 >
+                  {!layer.maskEnabled ? <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full text-danger" viewBox="0 0 32 32"><path d="M2 2L30 30M30 2L2 30" stroke="currentColor" strokeWidth="3" /></svg> : null}
                   {thumbnail?.mask ? <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail.mask} /> : <SquareDashed aria-hidden="true" className="h-4 w-4 text-secondary" />}
                 </button>
               </Tooltip>
