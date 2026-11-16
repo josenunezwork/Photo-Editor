@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { describe, expect, it } from 'vitest';
-import { LocalSegmentationCancelledError, LocalSegmentationCorruptModelError, LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
+import { describe, expect, it, vi } from 'vitest';
+import { LocalSegmentationCancelledError, LocalSegmentationCorruptModelError, LocalSegmentationRuntime, routeLiteRtLog } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 import { installPrototypePoison } from '@/test/prototypePoison';
 import { mintLocalSegmentationAcceptanceToken, readLocalSegmentationCandidateAlpha8, type LocalSegmentationSourceBinding } from './localSegmentation';
 
@@ -15,6 +15,45 @@ function module(webGpu = true, webGpuFails = false) {
     Tensor: class { constructor(_data: Float32Array, _shape: readonly number[]) {} delete() { deleted.push('input'); } },
   } };
 }
+
+describe('LiteRT runtime logs', () => {
+  it('sends the native start-up notes to debug and keeps errors as errors', () => {
+    const sink = { debug: vi.fn(), error: vi.fn() };
+    for (const line of [
+      'INFO: [environment.cc:36] Creating LiteRT environment with options',
+      'WARNING: [npu_registry.cc:34] NPU accelerator could not be loaded and registered: kLiteRtStatusErrorInvalidArgument.',
+      'INFO: Created TensorFlow Lite XNNPACK delegate for CPU.',
+    ]) routeLiteRtLog(line, 'err', sink);
+    routeLiteRtLog('plain stdout note', 'out', sink);
+    expect(sink.debug).toHaveBeenCalledTimes(4);
+    expect(sink.error).not.toHaveBeenCalled();
+    routeLiteRtLog('ERROR: [compiled_model.cc:1] Failed to compile', 'err', sink);
+    routeLiteRtLog('FATAL: out of memory', 'out', sink);
+    routeLiteRtLog('Aborted(RuntimeError: unreachable)', 'err', sink);
+    expect(sink.error).toHaveBeenCalledTimes(3);
+  });
+
+  it('installs the routing on the Module LiteRT loads with, keeping a worker locateFile', async () => {
+    const host = globalThis as typeof globalThis & { Module?: Record<string, unknown> };
+    const locateFile = (path: string) => 'https://app.test/litert-wasm/' + path;
+    host.Module = { locateFile };
+    let seen: Record<string, unknown> | undefined;
+    const mock = module(false);
+    const loadLiteRt = mock.value.loadLiteRt;
+    mock.value.loadLiteRt = async (path: string) => { seen = { ...host.Module }; await loadLiteRt(path); };
+    const runtime = new LocalSegmentationRuntime({ fetchModel: async () => modelBytes(), loadModule: async () => mock.value, wasmUrl: 'litert-route-test/' });
+    try {
+      await runtime.initialize();
+      expect(seen?.locateFile).toBe(locateFile);
+      const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      (seen?.printErr as (line: string) => void)('INFO: [environment.cc:36] Creating LiteRT environment with options');
+      expect(debug).toHaveBeenCalledTimes(1);
+      expect(error).not.toHaveBeenCalled();
+      debug.mockRestore(); error.mockRestore();
+    } finally { runtime.dispose(); delete host.Module; }
+  });
+});
 
 describe('LocalSegmentationRuntime', () => {
   it('uses WebGPU opportunistically, cleans tensors, and disposes the model', async () => {
