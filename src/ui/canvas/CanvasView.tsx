@@ -5731,7 +5731,7 @@ export function CanvasView() {
             transitionToken,
           });
         }
-      });
+      }, { allowSessionByteCeiling: true });
 
       if (opened) {
         recoverySuccessObserverRef.current?.(session);

@@ -177,13 +177,15 @@ export function documentTabSessionCapacityError(
   tabs: readonly DocumentTabSession[],
   sessionBytes: number,
   replacingTabId: string,
+  options?: { readonly maxTabBytes?: number },
 ): string | null {
   if (!Number.isSafeInteger(sessionBytes) || sessionBytes < 0) {
     return 'The document tab has an invalid memory estimate.';
   }
 
-  if (sessionBytes > MAX_DOCUMENT_TAB_SESSION_BYTES) {
-    return `This document retains about ${formatBytes(sessionBytes)}, above the ${formatBytes(MAX_DOCUMENT_TAB_SESSION_BYTES)} per-tab safety limit. Save and close another document, reduce its pixel data, or clear unneeded history before switching.`;
+  const maxTabBytes = options?.maxTabBytes ?? MAX_DOCUMENT_TAB_SESSION_BYTES;
+  if (sessionBytes > maxTabBytes) {
+    return `This document retains about ${formatBytes(sessionBytes)}, above the ${formatBytes(maxTabBytes)} per-tab safety limit. Save and close another document, reduce its pixel data, or clear unneeded history before switching.`;
   }
 
   const total = documentTabsMemoryBytes(tabs, replacingTabId) + sessionBytes;

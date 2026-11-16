@@ -141,6 +141,23 @@ describe('document tabs', () => {
     expect(documentTabSessionCapacityError([first], 11, 'next')).toContain('live-session safety limit');
     expect(documentTabSessionCapacityError([first], 10, 'next')).toBeNull();
     expect(documentTabsMemoryBytes([first])).toBe(MAX_DOCUMENT_TABS_SESSION_BYTES - 10);
+
+    // Recovery and saved-project restores admit documents up to the 1 GiB editor
+    // ceiling (such as a 48 MP raster + mask at ~549 MiB) while still enforcing
+    // the aggregate live-session safety limit across open tabs.
+    const empty = createEmptyDocumentTab('restoring');
+    const masked48MpBytes = 8000 * 6000 * 12;
+    expect(masked48MpBytes).toBeGreaterThan(MAX_DOCUMENT_TAB_SESSION_BYTES);
+    expect(
+      documentTabSessionCapacityError([empty], masked48MpBytes, 'restoring', {
+        maxTabBytes: MAX_DOCUMENT_TABS_SESSION_BYTES,
+      }),
+    ).toBeNull();
+    expect(
+      documentTabSessionCapacityError([first], masked48MpBytes, 'restoring', {
+        maxTabBytes: MAX_DOCUMENT_TABS_SESSION_BYTES,
+      }),
+    ).toContain('live-session safety limit');
   });
 
   it('caps the tab count and chooses the adjacent tab after close', () => {
