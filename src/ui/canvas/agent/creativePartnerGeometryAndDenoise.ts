@@ -25,8 +25,8 @@ import {
   wholeLayerPixelOpPublicationIsExact,
 } from '@/ui/canvas/pixelOps/wholeLayerPixelOpTransaction';
 
-/** Draft preview edge for destructive denoise, small enough to steer interactively inside NLM's 1024 cap. */
-export const CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1 = 640;
+/** Draft preview edge for destructive denoise, matching desktop viewport width inside NLM's 1024 cap. */
+export const CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1 = 896;
 const NLM_FULL_RES_WORKING_EDGE = 1024;
 
 export type DenoiseKernelRunnerV1 = (

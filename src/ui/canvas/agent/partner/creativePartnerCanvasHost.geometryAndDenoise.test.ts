@@ -530,8 +530,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     ).toBe('accepted');
 
     await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
-    // Preview ran at 640x480 draft resolution (500 permille -> NLM h = 32), leaving the 960x720 base pixels and History untouched.
-    expect(h.denoiseCalls).toEqual([{ width: 640, height: 480, strength: 32 }]);
+    // Preview ran at 896x672 draft resolution (500 permille -> NLM h = 32), leaving the 960x720 base pixels and History untouched.
+    expect(h.denoiseCalls).toEqual([{ width: 896, height: 672, strength: 32 }]);
     expect(h.layerStore.get('base')!.data[0]).toBe(40);
     expect(useEditorStore.getState().history.undoStack.length).toBe(0);
 
@@ -544,7 +544,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       }).code,
     ).toBe('accepted');
     await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
-    expect(h.denoiseCalls.at(-1)).toEqual({ width: 640, height: 480, strength: 48 });
+    expect(h.denoiseCalls.at(-1)).toEqual({ width: 896, height: 672, strength: 48 });
 
     // Keep runs full-size 960x720 denoise and commits 1 History command.
     const review = h.session.client.getView().publicationReview!;

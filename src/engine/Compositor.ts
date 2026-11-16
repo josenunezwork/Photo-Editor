@@ -94,6 +94,7 @@ import {
   resolveAskDraftPreviewWindow,
   scaleAdjustmentEffectsForPreview,
   scaleAskDraftDocument,
+  scaledDraftSourceAxis,
   shouldPreviewAtViewport,
   windowAskDraftDocument,
   type AskDraftPreviewWindow,
@@ -1119,12 +1120,14 @@ export class Compositor {
         }
         continue;
       }
+      const origDisplayW = scale > 0 ? layer.size.w / scale : layer.size.w;
+      const origDisplayH = scale > 0 ? layer.size.h / scale : layer.size.h;
       const width = window.cropped
         ? window.width
-        : Math.max(1, Math.round((source?.width ?? mask!.width) * scale));
+        : source ? scaledDraftSourceAxis(source.width, origDisplayW, scale) : Math.max(1, Math.round(mask!.width * scale));
       const height = window.cropped
         ? window.height
-        : Math.max(1, Math.round((source?.height ?? mask!.height) * scale));
+        : source ? scaledDraftSourceAxis(source.height, origDisplayH, scale) : Math.max(1, Math.round(mask!.height * scale));
       const maskWidth = window.cropped
         ? window.width
         : mask ? Math.max(1, Math.round(mask.width * scale)) : 0;
@@ -1159,11 +1162,13 @@ export class Compositor {
       const target = mask ? child.resources.ensureLayerTexture(layer.id, width, height) : child.resources.createLayerTexture(layer.id, width, height);
       if (source) {
         if (window.cropped) {
+          const sx = document.width > 0 ? source.width / document.width : 1;
+          const sy = document.height > 0 ? source.height / document.height : 1;
           this.resampleDraftTexture(source, target, {
-            x: window.x / scale,
-            y: window.y / scale,
-            width: window.width / scale,
-            height: window.height / scale,
+            x: (window.x / scale) * sx,
+            y: (window.y / scale) * sy,
+            width: (window.width / scale) * sx,
+            height: (window.height / scale) * sy,
           });
         } else {
           this.copyDraftTexture(source, target);
