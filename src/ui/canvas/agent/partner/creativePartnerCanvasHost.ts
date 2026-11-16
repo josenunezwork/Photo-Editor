@@ -190,15 +190,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const read = (): Environment | null => { try { return ports.readEnvironment(); } catch { return null; } };
   const photoStatistics = createCreativePartnerPhotoStatistics(read);
   type PhotoSnapshot = NonNullable<ReturnType<typeof photoStatistics.peek>>;
-  const lookStatisticsCache = new WeakMap<object, { cutout: object | null; statistics: PhotoSnapshot['whole'] }>();
+  // Keyed on the cutout's alpha plane, not the cutout: `peekWorking` builds a new wrapper on every call, and Ask reads
+  // these statistics through `useSyncExternalStore`, which re-renders without end when a snapshot's identity never repeats.
+  const lookStatisticsCache = new WeakMap<object, { alpha: Uint8Array | null; statistics: PhotoSnapshot['whole'] }>();
   const lookStatistics = (snapshot: PhotoSnapshot) => {
     const whole = snapshot.whole;
     if (!whole) return null;
     const cutout = subjectBackground?.peekWorking() ?? null;
+    const alpha = cutout?.alpha ?? null;
     const cached = lookStatisticsCache.get(whole);
-    if (cached?.cutout === cutout) return cached.statistics;
+    if (cached && cached.alpha === alpha) return cached.statistics;
     const statistics = analyseLookPhoto(snapshot.sample, whole, cutout);
-    lookStatisticsCache.set(whole, { cutout, statistics });
+    lookStatisticsCache.set(whole, { alpha, statistics });
     return statistics;
   };
   /**
