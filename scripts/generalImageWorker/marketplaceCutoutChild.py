@@ -25,7 +25,7 @@ import sys
 import numpy as np
 
 CHILD_REVISION = "marketplace-cutout-child-v1"
-MAX_PIXELS = 40_000_000
+MAX_PIXELS = 64_000_000
 SHADOW_LIMIT = 4_194_304  # add_contact_shadow size limit
 SHADOW_ARGS = ("light_dir_deg", "contact_strength", "cast_strength", "cast_length_px", "softness_px", "components")
 CUTOUT_OPTIONS = {"bgHint": "bg_hint", "bandPx": "band_px", "matting": "matting",

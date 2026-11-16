@@ -26,10 +26,12 @@ writeFileSync(join(process.env.BATCH_WORK, 'listings.json'), JSON.stringify({
   listings: files.map((path, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`, images: [{ path }] }))
 }, null, 2));
 writeFileSync(join(process.env.BATCH_WORK, 'spec.json'), JSON.stringify({
-  version: 1, background: '#ffffff', sizes: [{ name: 'square', width: 2000, height: 2000 }],
+  version: 1, background: '#ffffff', shadow: 'keep',
+  sizes: [{ name: 'square', width: 2000, height: 2000 }],
   format: 'jpeg', quality: 95, framing: { rule: 'centre', margin: 0.075 }, mark: null,
-  filename: '{listingId}-{n}.{ext}', blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background'],
-  stages: { separation: 'marketplace-cpu', tone: 'none' }
+  filename: '{listingId}-{n}.{ext}',
+  blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background'],
+  stages: { separation: 'editor', tone: 'match' }
 }, null, 2));
 JS
 npm run catalogue:prepare -- --listings "$BATCH_WORK/listings.json" --assets "$PHOTO_INPUT" \
@@ -45,12 +47,17 @@ cat "$BATCH_WORK/prepared/summary.md"
 Keep these JSON inputs stable for retries: rerun the final command to reuse intact candidates
 and retry errors, or add `--dry-run` to see each planned action first. The final candidate paths
 are in `summary.json` and `manifest.json`; do not collect stage thumbnails as deliverables.
-The 0.075 margin requests 85% fill on the subject's longest side when separation is available.
-Held candidates still require visual review. Exit 0 means a report was completed, even with errors.
-CMYK, 16-bit and corrupt sources need a local colour-managed re-export to 8-bit sRGB before retry.
-This route does **not** match brightness: `tone: none` preserves source tone. Use the separate
-[bounded local tone workflow](../AUTOMATION.md#bounded-local-catalogue-tone) with an explicit
-policy when tone matching is needed; its browser requirements and PNG/project outputs differ.
+The 0.075 margin requests 85% fill on the whole product's longest axis (measured across matte
+bounds including thin straps, laces and glass rims). With `stages.separation: "editor"`, one
+reused local headless Chromium + WebGL2 editor session runs the editor's cached on-device cutout
+and GPU edge refinement across the whole set, converts CMYK and wide-gamut ICC inputs (Adobe RGB,
+Display P3, ProPhoto RGB, ISO Coated CMYK) to sRGB automatically, normalizes product brightness
+and white balance across the set when `stages.tone: "match"` is selected, and re-opens each
+written JPEG/PNG to verify border purity, matte-to-source coverage sanity (catching label-only
+shrinkage), edge-band halo freedom, framing, dimensions and 8-bit sRGB container headers. Images
+that pass post-encoding qualification are marked `approvedForRelease: true` (`PASS` in
+`summary.json`); only real failures are `held` (`approvedForRelease: false`) with the failed check
+name and measured number. Exit 0 means a report was completed, even with held or errored rows.
 
 ```sh
 npm run catalogue:prepare -- \
@@ -101,12 +108,13 @@ reordering an array does not change image identity. Duplicate paths need distinc
 Top-level scrape facts, arbitrary listing fields and per-image metadata remain in `manifest.json`.
 
 The closed `shop-presentation.json` schema rejects unknown fields and unsupported policies with
-a field-specific error. Every field below is required except `stages`:
+a field-specific error. Every field below is required except `stages` and `shadow`:
 
 ```json
 {
   "version": 1,
   "background": "#ffffff",
+  "shadow": "keep",
   "sizes": [{ "name": "shop", "width": 800, "height": 800 }],
   "format": "png",
   "quality": 95,
@@ -114,13 +122,14 @@ a field-specific error. Every field below is required except `stages`:
   "mark": { "file": "shop-mark.png", "anchor": "bottom-right", "inset": 24, "opacity": 75 },
   "filename": "{sku}-{n}-{slug}.{ext}",
   "blockingQc": ["segmentation", "drift", "enlargement"],
-  "stages": { "separation": "marketplace-cpu", "tone": "none" }
+  "stages": { "separation": "editor", "tone": "match" }
 }
 ```
 
-- Background is currently `#ffffff`; the shipped marketplace and graphics stages support white.
-  Centred framing is the shipped rule. Other colours and groundline alignment fail during validation
-  instead of quietly receiving another treatment.
+- `background` accepts `#ffffff` on all stages and any 6-digit `#rrggbb` colour when
+  `stages.separation` is `"editor"`. `shadow` is optional (`"keep"`, `"rebuild"`, or `"none"`,
+  default `"keep"`), controlling whether the original soft studio contact shadow is preserved or
+  synthesized subtly on the policy background. Centred framing (`"centre"`) is the shipped rule.
 - `margin` is the per-side margin on the subject's longest axis of the intermediate square:
   fill = `1 - 2 × margin`. It is between 0 and 0.475. Differently shaped products do not receive
   equal margins on all four sides. Rectangular targets contain that square, adding white padding.
@@ -181,10 +190,13 @@ The output directory must be separate from the assets, listings, spec and mark. 
 | `candidates/<input-and-spec-hash>/<attempt>/…` | Named final candidates, separate from original sources and proof files |
 | `stages/<image-id>/attempt-000001/…` | Original snapshots, intermediate reports, size/mark proofs and a final row record |
 
-`prepared` means candidate preparation finished without a configured blocking finding. It is not
-approval. `held` means outputs exist with a blocking exception or an incomplete set of sizes.
-`error` means no final candidate was prepared. Every row says `approvedForRelease: false`.
-Neither a numerical pass nor an internal graphics sRGB/white assertion grants customer approval.
+`prepared` means candidate preparation finished without a configured blocking finding. On the
+legacy `marketplace-cpu` stage every row retains `approvedForRelease: false` for manual review.
+On `stages.separation: "editor"`, every encoded output is re-opened from disk and checked for
+8-bit sRGB container headers, exact dimensions, border-band background purity, silhouette coverage
+against both cutout and source envelope, outer/inner edge-band halo freedom, and whole-product
+framing; rows passing all checks set `approvedForRelease: true` (`PASS`), while any failed check
+sets `status: "held"` and `approvedForRelease: false` with the check name and measured value.
 
 Consistency is measured before marking and JPEG encoding, over the matte-defined background.
 Clutter inside that matte can pass the background check. Badges, watermarks, title/picture mismatch,

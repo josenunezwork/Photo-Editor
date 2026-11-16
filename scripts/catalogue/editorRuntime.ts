@@ -1,0 +1,709 @@
+import { Compositor } from '@/engine/Compositor';
+import { isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { openImageFile } from '@/lib/image/open';
+import type { ColorProfileSummary } from '@/lib/image/documentColorSettings';
+import { checkMarketplaceImage } from '@/lib/marketplace/checker';
+import { applyCutoutDetailMask, type CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
+import { estimateStudioSweepField, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { MARKETPLACE_PROFILES } from '@/lib/marketplace/profiles';
+import { measureMaxSourceEdgeContact, measureSourceObjectEnvelope, type SourceObjectEnvelope } from '@/lib/marketplace/qualification';
+import type { MarketplaceReportOutput } from '@/lib/marketplace/report';
+import { canonicalPresetHash, SHADOW_PRESETS } from '@/lib/marketplace/shadowPresets';
+import { maskSanity, measureSourceSubject, type SourceSubjectEvidence } from '@/lib/marketplace/subject';
+import type { Rect, Size } from '@/lib/marketplace/types';
+import {
+  frameSubjectOnBackground,
+  parseHexBackgroundColor,
+  wholeProductBounds,
+  type ContactShadowPolicy,
+} from '@/lib/selection/subjectBackgroundFill';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import {
+  computeSubjectCutout,
+  resetRetainedSubjectCutoutRuntime,
+  warmSubjectCutoutRuntime,
+} from '@/ui/projects/marketplace-batch-lazy/subjectCutout';
+import {
+  buildToneChannelLuts,
+  measureProductToneSample,
+  type ImageToneAdjustment,
+  type ProductToneSample,
+} from './toneMatch';
+
+export interface AnalyzeSourceRequest {
+  readonly blobUrl: string;
+  readonly fileName: string;
+  readonly cacheKey: string;
+}
+
+export interface AnalyzeSourceResponse {
+  readonly width: number;
+  readonly height: number;
+  readonly originalWidth: number;
+  readonly originalHeight: number;
+  readonly colorProfile: ColorProfileSummary;
+  readonly segmentationStatus: 'ok' | 'uncertain';
+  readonly segmentationReason: string | null;
+  readonly cutoutMethod: 'portrait' | 'plain-background' | 'alpha-input' | 'none';
+  readonly sourceBorderContact: number;
+  readonly sourceEnvelope: SourceObjectEnvelope | null;
+  readonly toneSample: ProductToneSample;
+  readonly timingsMs: {
+    readonly decodeMs: number;
+    readonly cutoutMs: number;
+  };
+}
+
+export interface RenderSizeSpec {
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  readonly rgbaPutUrl: string;
+  readonly alphaPutUrl: string;
+  readonly footprintPutUrl: string;
+}
+
+export interface RenderCandidateRequest {
+  readonly blobUrl: string;
+  readonly fileName: string;
+  readonly cacheKey: string;
+  readonly backgroundHex: string;
+  readonly shadow: ContactShadowPolicy;
+  readonly margin: number;
+  readonly sizes: readonly RenderSizeSpec[];
+  readonly toneAdjustment: ImageToneAdjustment | null;
+}
+
+export interface RenderCandidateSizeResult {
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  readonly marketplaceOutput: MarketplaceReportOutput;
+}
+
+export interface RenderCandidateResponse {
+  readonly width: number;
+  readonly height: number;
+  readonly colorProfile: ColorProfileSummary;
+  readonly segmentationStatus: 'ok' | 'uncertain';
+  readonly segmentationReason: string | null;
+  readonly cutoutMethod: 'portrait' | 'plain-background' | 'alpha-input' | 'none';
+  readonly sourceBorderContact: number;
+  readonly sourceCutoutCoverage: number | null;
+  readonly sourceCutoutNormBbox: Rect | null;
+  readonly sourceEnvelope: SourceObjectEnvelope | null;
+  readonly renderedSizes: readonly RenderCandidateSizeResult[];
+  readonly timingsMs: {
+    readonly decodeMs: number;
+    readonly cutoutMs: number;
+    readonly gpuRefineMs: number;
+    readonly toneMs: number;
+    readonly compositeMs: number;
+  };
+}
+
+interface CachedWorkingAnalysis {
+  readonly width: number;
+  readonly height: number;
+  readonly originalWidth: number;
+  readonly originalHeight: number;
+  readonly colorProfile: ColorProfileSummary;
+  readonly workingWidth: number;
+  readonly workingHeight: number;
+  readonly workingAlpha: Uint8Array | null;
+  readonly cutoutMethod: 'portrait' | 'plain-background' | 'alpha-input' | 'none';
+  readonly seed: Uint8Array | null;
+  readonly seedGrid: SubjectCutoutGrid | null;
+  readonly details: CutoutDetailMask | null;
+  readonly sweep: StudioSweepField | null;
+  readonly sourceEnvelope: SourceObjectEnvelope | null;
+  readonly segmentationStatus: 'ok' | 'uncertain';
+  readonly segmentationReason: string | null;
+  readonly sourceBorderContact: number;
+  readonly subjectContrast: SourceSubjectEvidence['contrast'];
+  readonly toneSample: ProductToneSample;
+}
+
+const MAX_CACHED_ANALYSES = 32;
+let sharedCompositor: Compositor | null = null;
+let runtimeWarmed = false;
+const analysisCache = new Map<string, CachedWorkingAnalysis>();
+
+function ensureCompositor(): Compositor {
+  if (sharedCompositor) return sharedCompositor;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const gl = canvas.getContext('webgl2', {
+    alpha: true,
+    premultipliedAlpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+  });
+  if (!gl || !gl.getExtension('EXT_color_buffer_float')) {
+    throw new Error('Float WebGL2 is required for the headless editor cutout.');
+  }
+  sharedCompositor = new Compositor(canvas);
+  sharedCompositor.warmSubjectCutoutGpuRefiner();
+  return sharedCompositor;
+}
+
+function closeTexSource(bitmap: TexImageSource): void {
+  if ('close' in bitmap && typeof bitmap.close === 'function') {
+    bitmap.close();
+  }
+}
+
+function storeCachedAnalysis(key: string, value: CachedWorkingAnalysis): void {
+  analysisCache.delete(key);
+  analysisCache.set(key, value);
+  while (analysisCache.size > MAX_CACHED_ANALYSES) {
+    const oldest = analysisCache.keys().next().value;
+    if (oldest === undefined) break;
+    analysisCache.delete(oldest);
+  }
+}
+
+function detectAlphaInput(rgba: Uint8Array): boolean {
+  let hasOpaque = false, hasTransparent = false;
+  for (let p = 3; p < rgba.length; p += 4) {
+    const a = rgba[p]!;
+    if (a > 0) hasOpaque = true;
+    if (a < 255) hasTransparent = true;
+    if (hasOpaque && hasTransparent) return true;
+  }
+  return false;
+}
+
+function flattenStraightAlphaOverColor(rgba: Uint8Array, bg: readonly [number, number, number]): Uint8Array {
+  const out = new Uint8Array(rgba.length);
+  for (let p = 0; p < rgba.length; p += 4) {
+    const a = rgba[p + 3]! / 255;
+    out[p] = Math.round(rgba[p]! * a + bg[0] * (1 - a));
+    out[p + 1] = Math.round(rgba[p + 1]! * a + bg[1] * (1 - a));
+    out[p + 2] = Math.round(rgba[p + 2]! * a + bg[2] * (1 - a));
+    out[p + 3] = 255;
+  }
+  return out;
+}
+
+async function fetchSourceDocument(
+  compositor: Compositor,
+  blobUrl: string,
+  fileName: string,
+): Promise<{
+  readonly document: Document;
+  readonly layerId: string;
+  readonly openedPixels: { width: number; height: number; data: Uint8Array } | null;
+  readonly originalWidth: number;
+  readonly originalHeight: number;
+  readonly colorProfile: ColorProfileSummary;
+}> {
+  const response = await fetch(blobUrl);
+  if (!response.ok) throw new Error(`Source fetch failed (${response.status})`);
+  const blob = await response.blob();
+  const file = new File([blob], fileName, { type: blob.type || 'application/octet-stream' });
+  const maxTex = compositor.maxTextureSize;
+  const opened = await openImageFile(file, { maxTextureSize: maxTex });
+  const layer = createRasterLayer({ id: 'catalogue-source', name: 'Source', width: opened.width, height: opened.height });
+  const doc = createDocument({
+    id: 'catalogue-editor-doc',
+    name: opened.name,
+    width: opened.width,
+    height: opened.height,
+    layers: [layer],
+  });
+  try {
+    if (opened.pixels && !opened.resized) {
+      compositor.uploadPixelsToLayer(layer.id, opened.width, opened.height, opened.pixels.data);
+    } else {
+      compositor.uploadImageToLayer(layer.id, opened.bitmap);
+    }
+  } finally {
+    closeTexSource(opened.bitmap);
+  }
+  return {
+    document: doc,
+    layerId: layer.id,
+    openedPixels: opened.pixels && !opened.resized ? opened.pixels : null,
+    originalWidth: opened.originalWidth,
+    originalHeight: opened.originalHeight,
+    colorProfile: opened.colorProfile,
+  };
+}
+
+async function computeWorkingAnalysisForDocument(
+  compositor: Compositor,
+  doc: Document,
+  openedPixels: { width: number; height: number; data: Uint8Array } | null,
+  originalWidth: number,
+  originalHeight: number,
+  colorProfile: ColorProfileSummary,
+  cacheKey: string,
+  signal: AbortSignal,
+): Promise<{ analysis: CachedWorkingAnalysis; cutoutMs: number }> {
+  const tCutout0 = performance.now();
+
+  if (openedPixels && detectAlphaInput(openedPixels.data)) {
+    const sample = compositor.captureCompositeSample(doc, 1500);
+    const w = sample.width, h = sample.height;
+    const workingAlpha = new Uint8Array(w * h);
+    for (let y = 0; y < h; y += 1) {
+      const sy = Math.min(doc.height - 1, Math.floor((y + 0.5) * doc.height / h));
+      for (let x = 0; x < w; x += 1) {
+        const sx = Math.min(doc.width - 1, Math.floor((x + 0.5) * doc.width / w));
+        workingAlpha[y * w + x] = openedPixels.data[(sy * doc.width + sx) * 4 + 3]!;
+      }
+    }
+    const flatWorking = flattenStraightAlphaOverColor(sample.data, [255, 255, 255]);
+    const toneSample = measureProductToneSample({
+      id: cacheKey,
+      width: w,
+      height: h,
+      rgba: flatWorking,
+      subjectAlpha: workingAlpha,
+      sweep: null,
+      includeInSetMedian: true,
+    });
+    const floatWorking = new Float32Array(workingAlpha.length);
+    for (let i = 0; i < workingAlpha.length; i += 1) floatWorking[i] = workingAlpha[i]! / 255;
+    const subjectEv = measureSourceSubject(
+      floatWorking,
+      { width: w, height: h },
+      1,
+      { status: 'ok', reason: null },
+      flatWorking,
+    );
+    const analysis: CachedWorkingAnalysis = {
+      width: doc.width,
+      height: doc.height,
+      originalWidth,
+      originalHeight,
+      colorProfile,
+      workingWidth: w,
+      workingHeight: h,
+      workingAlpha,
+      cutoutMethod: 'alpha-input',
+      seed: workingAlpha,
+      seedGrid: { width: w, height: h },
+      details: null,
+      sweep: null,
+      sourceEnvelope: null,
+      segmentationStatus: 'ok',
+      segmentationReason: null,
+      sourceBorderContact: 0,
+      subjectContrast: subjectEv.contrast ?? null,
+      toneSample,
+    };
+    return { analysis, cutoutMs: performance.now() - tCutout0 };
+  }
+
+  const sample = compositor.captureCompositeSample(doc, 1500);
+  const workingW = sample.width, workingH = sample.height;
+  const workingRgba = sample.data;
+  for (let i = 3; i < workingRgba.length; i += 4) workingRgba[i] = 255;
+
+  const sweep = estimateStudioSweepField({ width: workingW, height: workingH, data: workingRgba });
+  const sourceEnvelope = measureSourceObjectEnvelope({ width: workingW, height: workingH, data: workingRgba });
+  const outcome = await computeSubjectCutout(
+    { width: workingW, height: workingH, rgba: workingRgba, documentId: cacheKey },
+    signal,
+    undefined,
+    { retainRuntime: true },
+  );
+
+  if (!outcome) {
+    const fallbackAlpha = new Uint8Array(workingW * workingH);
+    const toneSample = measureProductToneSample({
+      id: cacheKey,
+      width: workingW,
+      height: workingH,
+      rgba: workingRgba,
+      subjectAlpha: fallbackAlpha,
+      sweep,
+      includeInSetMedian: false,
+    });
+    const analysis: CachedWorkingAnalysis = {
+      width: doc.width,
+      height: doc.height,
+      originalWidth,
+      originalHeight,
+      colorProfile,
+      workingWidth: workingW,
+      workingHeight: workingH,
+      workingAlpha: null,
+      cutoutMethod: 'none',
+      seed: null,
+      seedGrid: null,
+      details: null,
+      sweep,
+      sourceEnvelope,
+      segmentationStatus: 'uncertain',
+      segmentationReason: 'no-qualified-subject-matte',
+      sourceBorderContact: 1,
+      subjectContrast: null,
+      toneSample,
+    };
+    return { analysis, cutoutMs: performance.now() - tCutout0 };
+  }
+
+  const workingAlpha = outcome.alpha;
+  const cutoutMethod = outcome.method;
+  const details = outcome.details ?? null;
+  const rawSeed = outcome.seedAlpha;
+
+  let seedGrid: SubjectCutoutGrid;
+  let seed: Uint8Array;
+  if (cutoutMethod === 'plain-background' || rawSeed?.length === workingW * workingH) {
+    seedGrid = { width: workingW, height: workingH };
+    seed = rawSeed && rawSeed.length === workingW * workingH ? rawSeed.slice() : workingAlpha.slice();
+  } else {
+    seedGrid = subjectCutoutGrid(workingW, workingH);
+    seed = new Uint8Array(seedGrid.width * seedGrid.height);
+    for (let y = 0; y < seedGrid.height; y += 1) {
+      for (let x = 0; x < seedGrid.width; x += 1) {
+        const px = Math.min(workingW - 1, Math.floor((x + 0.5) * workingW / seedGrid.width));
+        const py = Math.min(workingH - 1, Math.floor((y + 0.5) * workingH / seedGrid.height));
+        seed[y * seedGrid.width + x] = rawSeed?.length === seed.length
+          ? rawSeed[y * seedGrid.width + x]!
+          : workingAlpha[py * workingW + px]!;
+      }
+    }
+  }
+
+  const sanity = maskSanity(workingAlpha, { width: workingW, height: workingH });
+  const maxEdgeContact = measureMaxSourceEdgeContact(workingAlpha, { width: workingW, height: workingH });
+  const sourceBorderContact = Math.max(sanity.borderContact, maxEdgeContact);
+  const featureless = isBackgroundFeaturelessV1(workingW, workingH, workingRgba, workingAlpha);
+  const floatWorkingAlpha = new Float32Array(workingAlpha.length);
+  for (let i = 0; i < workingAlpha.length; i += 1) floatWorkingAlpha[i] = workingAlpha[i]! / 255;
+  const subjectEv = measureSourceSubject(
+    floatWorkingAlpha,
+    { width: workingW, height: workingH },
+    1,
+    { status: 'ok', reason: null },
+    workingRgba,
+  );
+
+  let segmentationStatus: 'ok' | 'uncertain' = 'ok';
+  let segmentationReason: string | null = null;
+  if (!sanity.sane) {
+    segmentationStatus = 'uncertain';
+    segmentationReason = sanity.reason ?? 'mask-sanity-failed';
+  } else if (sourceBorderContact > 0.025) {
+    segmentationStatus = 'uncertain';
+    segmentationReason = `cropped-at-source-frame:${sourceBorderContact.toFixed(3)}`;
+  } else if (
+    cutoutMethod === 'portrait'
+    && !featureless
+    && !sweep
+    && subjectEv.contrast?.measured
+    && subjectEv.contrast.ringGradient >= 12
+    && subjectEv.contrast.colourOverlap >= 0.45
+  ) {
+    segmentationStatus = 'uncertain';
+    segmentationReason = `cluttered-surroundings:grad=${subjectEv.contrast.ringGradient.toFixed(1)},overlap=${subjectEv.contrast.colourOverlap.toFixed(2)}`;
+  }
+
+  const toneSample = measureProductToneSample({
+    id: cacheKey,
+    width: workingW,
+    height: workingH,
+    rgba: workingRgba,
+    subjectAlpha: workingAlpha,
+    sweep,
+    includeInSetMedian: segmentationStatus === 'ok',
+  });
+
+  const analysis: CachedWorkingAnalysis = {
+    width: doc.width,
+    height: doc.height,
+    originalWidth,
+    originalHeight,
+    colorProfile,
+    workingWidth: workingW,
+    workingHeight: workingH,
+    workingAlpha,
+    cutoutMethod,
+    seed,
+    seedGrid,
+    details,
+    sweep,
+    sourceEnvelope,
+    segmentationStatus,
+    segmentationReason,
+    sourceBorderContact,
+    subjectContrast: subjectEv.contrast ?? null,
+    toneSample,
+  };
+  return { analysis, cutoutMs: performance.now() - tCutout0 };
+}
+
+export async function warmCatalogueEditor(): Promise<void> {
+  const compositor = ensureCompositor();
+  compositor.warmSubjectCutoutGpuRefiner();
+  if (!runtimeWarmed) {
+    const controller = new AbortController();
+    await warmSubjectCutoutRuntime(controller.signal);
+    runtimeWarmed = true;
+  }
+}
+
+export async function analyzeSourceInBrowser(request: AnalyzeSourceRequest): Promise<AnalyzeSourceResponse> {
+  const compositor = ensureCompositor();
+  const controller = new AbortController();
+  const t0 = performance.now();
+  const loaded = await fetchSourceDocument(compositor, request.blobUrl, request.fileName);
+  const decodeMs = performance.now() - t0;
+  try {
+    const { analysis, cutoutMs } = await computeWorkingAnalysisForDocument(
+      compositor,
+      loaded.document,
+      loaded.openedPixels,
+      loaded.originalWidth,
+      loaded.originalHeight,
+      loaded.colorProfile,
+      request.cacheKey,
+      controller.signal,
+    );
+    storeCachedAnalysis(request.cacheKey, analysis);
+    return {
+      width: analysis.width,
+      height: analysis.height,
+      originalWidth: analysis.originalWidth,
+      originalHeight: analysis.originalHeight,
+      colorProfile: analysis.colorProfile,
+      segmentationStatus: analysis.segmentationStatus,
+      segmentationReason: analysis.segmentationReason,
+      cutoutMethod: analysis.cutoutMethod,
+      sourceBorderContact: analysis.sourceBorderContact,
+      sourceEnvelope: analysis.sourceEnvelope,
+      toneSample: analysis.toneSample,
+      timingsMs: { decodeMs, cutoutMs },
+    };
+  } finally {
+    compositor.resources.disposeAll();
+  }
+}
+
+async function putBinary(url: string, data: ArrayBufferView): Promise<void> {
+  const view = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  const copy = new Uint8Array(view.byteLength);
+  copy.set(view);
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: copy,
+  });
+  if (!res.ok) throw new Error(`Failed posting binary output (${res.status})`);
+}
+
+export async function renderCandidateInBrowser(request: RenderCandidateRequest): Promise<RenderCandidateResponse> {
+  const compositor = ensureCompositor();
+  const controller = new AbortController();
+  const backgroundRgb = parseHexBackgroundColor(request.backgroundHex);
+  const targetFill = 1 - 2 * request.margin;
+
+  const tDecode0 = performance.now();
+  const loaded = await fetchSourceDocument(compositor, request.blobUrl, request.fileName);
+  const decodeMs = performance.now() - tDecode0;
+
+  let cutoutMs = 0;
+  let gpuRefineMs = 0;
+  let toneMs = 0;
+  let compositeMs = 0;
+
+  try {
+    let cached = analysisCache.get(request.cacheKey) ?? null;
+    if (!cached || cached.width !== loaded.document.width || cached.height !== loaded.document.height) {
+      const computed = await computeWorkingAnalysisForDocument(
+        compositor,
+        loaded.document,
+        loaded.openedPixels,
+        loaded.originalWidth,
+        loaded.originalHeight,
+        loaded.colorProfile,
+        request.cacheKey,
+        controller.signal,
+      );
+      cached = computed.analysis;
+      cutoutMs = computed.cutoutMs;
+      storeCachedAnalysis(request.cacheKey, cached);
+    }
+
+    const { width, height } = loaded.document;
+    const tRefine0 = performance.now();
+    let fullAlpha: Uint8Array;
+    if (cached.cutoutMethod === 'alpha-input' && loaded.openedPixels) {
+      fullAlpha = new Uint8Array(width * height);
+      for (let i = 0; i < fullAlpha.length; i += 1) {
+        fullAlpha[i] = loaded.openedPixels.data[i * 4 + 3]!;
+      }
+    } else if (cached.seed && cached.seedGrid) {
+      let refined = await compositor.refineSubjectCutoutGpu(loaded.document, cached.seed, cached.seedGrid);
+      if (!refined || refined.length !== width * height) {
+        refined = new Uint8Array(width * height);
+        for (let y = 0; y < height; y += 1) {
+          const sy = Math.min(cached.seedGrid.height - 1, Math.floor((y + 0.5) * cached.seedGrid.height / height));
+          for (let x = 0; x < width; x += 1) {
+            const sx = Math.min(cached.seedGrid.width - 1, Math.floor((x + 0.5) * cached.seedGrid.width / width));
+            refined[y * width + x] = cached.seed[sy * cached.seedGrid.width + sx]!;
+          }
+        }
+      }
+      if (cached.details) applyCutoutDetailMask(refined, width, height, cached.details);
+      fullAlpha = refined;
+    } else {
+      fullAlpha = new Uint8Array(width * height);
+      fullAlpha.fill(255);
+    }
+    gpuRefineMs = performance.now() - tRefine0;
+
+    let fullRgba: Uint8Array;
+    if (loaded.openedPixels) {
+      fullRgba = cached.cutoutMethod === 'alpha-input'
+        ? flattenStraightAlphaOverColor(loaded.openedPixels.data, backgroundRgb)
+        : loaded.openedPixels.data;
+    } else {
+      fullRgba = compositor.readCompositePixelsSrgb(loaded.document).data;
+    }
+    compositor.resources.disposeAll();
+
+    const tTone0 = performance.now();
+    const toneLuts = request.toneAdjustment && !request.toneAdjustment.identity
+      ? buildToneChannelLuts(request.toneAdjustment)
+      : null;
+    toneMs = performance.now() - tTone0;
+
+    let sourceCutoutCoverage: number | null = null;
+    let sourceCutoutNormBbox: Rect | null = null;
+    let sourceBorderContact = cached.sourceBorderContact;
+    let perimeterBorderContact = cached.sourceBorderContact;
+    if (cached.cutoutMethod !== 'none') {
+      const fullSanity = maskSanity(fullAlpha, { width, height });
+      sourceCutoutCoverage = fullSanity.coverage;
+      const bounds = wholeProductBounds(fullAlpha, { width, height });
+      if (bounds) {
+        sourceCutoutNormBbox = {
+          x: bounds.x / width,
+          y: bounds.y / height,
+          width: bounds.width / width,
+          height: bounds.height / height,
+        };
+      }
+      if (cached.cutoutMethod !== 'alpha-input') {
+        perimeterBorderContact = fullSanity.borderContact;
+        const fullMaxEdge = measureMaxSourceEdgeContact(fullAlpha, { width, height });
+        sourceBorderContact = Math.max(fullSanity.borderContact, fullMaxEdge);
+      } else {
+        perimeterBorderContact = 0;
+        sourceBorderContact = 0;
+      }
+    }
+
+    const tComp0 = performance.now();
+    const shadowPresetId = request.shadow === 'none' ? 'none' : 'contact-soft';
+    const presetHash = await canonicalPresetHash(SHADOW_PRESETS[shadowPresetId]);
+    const renderedSizes: RenderCandidateSizeResult[] = [];
+
+    for (const target of request.sizes) {
+      const targetSize: Size = { width: target.width, height: target.height };
+      const framed = frameSubjectOnBackground({
+        width,
+        height,
+        rgba: fullRgba,
+        subjectAlpha: fullAlpha,
+        background: backgroundRgb,
+        shadow: cached.segmentationStatus === 'ok' ? request.shadow : 'none',
+        sweep: cached.sweep,
+        toneLuts,
+        targetSize,
+        targetFill,
+      });
+
+      const profile = {
+        ...MARKETPLACE_PROFILES.shopify,
+        id: 'catalogue',
+        label: 'Shop presentation',
+        sourceStatus: 'owner-supplied' as const,
+        exportCanvas: targetSize,
+        adaptiveCanvas: false,
+        square: target.width === target.height ? ('fail' as const) : ('none' as const),
+        size: { minLongest: null, recommendedLongest: null, exact: targetSize },
+        fill: {
+          min: null,
+          targetMin: Math.max(0, targetFill - 0.025),
+          targetMax: Math.min(1, targetFill + 0.025),
+          layoutTarget: targetFill,
+        },
+      };
+      const subjectEv: SourceSubjectEvidence = {
+        borderContact: cached.cutoutMethod === 'alpha-input' ? null : (cached.cutoutMethod === 'none' ? 1 : perimeterBorderContact),
+        coverage: sourceCutoutCoverage ?? 1,
+        subjectLongestPx: Math.max(framed.sourceBbox.width, framed.sourceBbox.height),
+        enlargement: framed.transform.scale,
+        segmentation: { status: cached.segmentationStatus, reason: cached.segmentationReason },
+        contrast: cached.subjectContrast ?? null,
+      };
+      const checked = checkMarketplaceImage({
+        output: { width: framed.width, height: framed.height, data: framed.rgba },
+        alpha: framed.alpha,
+        resampledSource: framed.resampledSource,
+        shadowFootprint: framed.shadowFootprint,
+        shadowPresetId,
+        profiles: [profile],
+        layoutMode: 'centre',
+        subject: subjectEv,
+      });
+
+      await Promise.all([
+        putBinary(target.rgbaPutUrl, framed.rgba),
+        putBinary(target.alphaPutUrl, framed.alpha),
+        putBinary(target.footprintPutUrl, framed.shadowFootprint),
+      ]);
+
+      renderedSizes.push({
+        name: target.name,
+        width: target.width,
+        height: target.height,
+        marketplaceOutput: {
+          profileId: profile.id,
+          path: `candidates/${target.name}`,
+          format: 'png',
+          presetHash,
+          canvasChoice: targetSize,
+          metrics: checked.metrics,
+          verdict: checked.verdicts[0]!,
+        },
+      });
+    }
+    compositeMs = performance.now() - tComp0;
+
+    return {
+      width,
+      height,
+      colorProfile: cached.colorProfile,
+      segmentationStatus: cached.segmentationStatus,
+      segmentationReason: cached.segmentationReason,
+      cutoutMethod: cached.cutoutMethod,
+      sourceBorderContact,
+      sourceCutoutCoverage,
+      sourceCutoutNormBbox,
+      sourceEnvelope: cached.sourceEnvelope,
+      renderedSizes,
+      timingsMs: { decodeMs, cutoutMs, gpuRefineMs, toneMs, compositeMs },
+    };
+  } finally {
+    compositor.resources.disposeAll();
+  }
+}
+
+export function disposeCatalogueEditor(): void {
+  analysisCache.clear();
+  resetRetainedSubjectCutoutRuntime();
+  sharedCompositor?.dispose();
+  sharedCompositor = null;
+  runtimeWarmed = false;
+}
