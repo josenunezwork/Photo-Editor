@@ -447,7 +447,7 @@ export function AgentProjectBriefEditor({
 
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
         {listField('keep', 'Keep', 'Details the agent should preserve')}
-        {listField('avoid', 'Constraints', '{PROJECT_BRIEF_EDITOR_COPY.constraintsHelp}')}
+        {listField('avoid', 'Constraints', PROJECT_BRIEF_EDITOR_COPY.constraintsHelp)}
         {listField('successChecks', 'Success Checks', 'Visible checks for the finished work')}
       </div>
 

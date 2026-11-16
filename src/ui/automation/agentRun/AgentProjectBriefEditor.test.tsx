@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PROJECT_BRIEF_EDITOR_COPY } from './projectBriefEditorCopy';
 import { discardProjectBriefDraft } from './projectBriefDrafts';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { StrictMode } from 'react';
@@ -265,4 +266,9 @@ it('saves ordinary negative constraints', async () => {
   fireEvent.change(screen.getByLabelText('Project brief constraints'), { target: { value: 'Do not change brand labels.' } });
   fireEvent.blur(screen.getByLabelText('Project brief constraints'));
   await waitFor(() => expect(libraryState.setProjectBrief).toHaveBeenCalledWith('project-1', expect.objectContaining({ avoid: ['Do not change brand labels.'] })));
+});
+
+it('renders the natural-constraint helper as product copy', () => {
+  renderEditor();
+  expect(screen.getByText(PROJECT_BRIEF_EDITOR_COPY.constraintsHelp)).toBeTruthy();
 });
