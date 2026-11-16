@@ -1382,3 +1382,24 @@ it('keeps engine setup in More Options while local requests stay next to the pho
   expect(options.open).toBe(false);
   expect(document.querySelector('[data-ask-composer]')?.closest('details')).toBeNull();
 });
+
+it('offers the live menu export beside a kept result and rechecks it at the click', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const run = vi.fn();
+  const command = { id: 'editor.file.export-as', title: 'Export As', group: 'File', enabled: true, run };
+  let commands = [command];
+  const input = props({ view: checked, editorCommands: [command], getEditorCommands: () => commands });
+  const mounted = render(<AskExperience {...input} />);
+  expect(screen.queryByRole('button', { name: ASK_COPY.export })).toBeNull();
+  expect(run).not.toHaveBeenCalled();
+  mounted.rerender(<AskExperience {...input} view={{ ...checked, publication: 'committed', publicationReview: null,
+    displayedFrame: null, presentation: 'live-document' }} />);
+  const exportButton = screen.getByRole('button', { name: ASK_COPY.export });
+  expect(run).not.toHaveBeenCalled();
+  fireEvent.click(exportButton);
+  expect(run).toHaveBeenCalledOnce();
+  commands = [{ ...command, enabled: false }];
+  fireEvent.click(exportButton);
+  expect(run).toHaveBeenCalledOnce();
+  expect(screen.getByText(ASK_COPY.exportUnavailable)).toBeTruthy();
+});

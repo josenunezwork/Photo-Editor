@@ -26,6 +26,8 @@ import type { AskBodyView, AskExperienceProps as BaseAskExperienceProps } from '
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
 
+const EXPORT_COMMAND_ID = 'editor.file.export-as';
+
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 
@@ -468,8 +470,17 @@ export function AskExperience(props: AskExperienceProps) {
     <span id={`${id}-keep-reason`} className="sr-only">{view.decision?.kind === 'partial' && keepControl.canKeep ? ASK_COPY.keepPartialDetail : keepControl.reason}</span>
     {keepControl.failure ? <span className="text-[12px] leading-5 text-primary">{keepControl.failure}</span> : null}
   </> : null;
-  const keptAction = kept && !undone && (keptUndo?.available || props.onApplyToOtherPhotos)
-    ? <>{keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : null}{props.onApplyToOtherPhotos ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onApplyToOtherPhotos}>{ASK_SET_COPY.action}</button> : null}</> : null;
+  const exportCommand = props.editorCommands?.find(command => command.id === EXPORT_COMMAND_ID);
+  const openKeptExport = () => {
+    const command = (props.getEditorCommands?.() ?? props.editorCommands)?.find(entry => entry.id === EXPORT_COMMAND_ID);
+    if (!command?.enabled) { publishFailure(ASK_COPY.exportUnavailable); return; }
+    try {
+      const result = command.run();
+      if (result instanceof Promise) void result.catch(() => publishFailure(ASK_COPY.exportUnavailable));
+    } catch { publishFailure(ASK_COPY.exportUnavailable); }
+  };
+  const keptAction = kept && !undone && (exportCommand || keptUndo?.available || props.onApplyToOtherPhotos)
+    ? <>{exportCommand ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!exportCommand.enabled} onClick={openKeptExport}>{ASK_COPY.export}</button> : null}{keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : null}{props.onApplyToOtherPhotos ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onApplyToOtherPhotos}>{ASK_SET_COPY.action}</button> : null}</> : null;
   const engineOneLineLink = enginePrompt.kind === 'one-line' ? (
     <button key="engine-one-line-link" type="button" data-ask-engine-link="true"
       className="focus-ring w-fit border-0 bg-transparent p-0 text-left text-[12px] leading-5 text-secondary underline underline-offset-2 hover:text-primary"
@@ -550,7 +561,7 @@ export function AskExperience(props: AskExperienceProps) {
   // MAGIC1 A2: a hint is Ask's line in the conversation; a refusal the view also carries still says its reason here
   // (R27: an attempt announces the reason it actually has).
   const duplicateAreaStatus = needsAreaHint && currentFailure === ASK_REFUSAL_COPY['needs-target'] && (hasRequests || view.brief !== null);
-  const statusShown = subjectBackgroundFailure !== null || enginePrompt.kind === 'none' && !hasTools && !duplicateAreaStatus && (currentFailure !== null || engineReply);
+  const statusShown = subjectBackgroundFailure !== null || kept && currentLocalFailure !== null || enginePrompt.kind === 'none' && !hasTools && !duplicateAreaStatus && (currentFailure !== null || engineReply);
   const announcedReply = useRef<{ key: string; text: string } | null>(null);
   const replyStatus = view.announcement === null || ['idle', 'working', 'draft-ready', 'partial'].includes(view.announcement.code);
   // A request owns one spoken reply; view revisions and strength ticks do not speak it again.
@@ -575,7 +586,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : enginePrompt.kind === 'full' ? <span key={`engine-disconnected-${replyRequestKey}`}>{enginePrompt.message}</span> : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? <span key={`engine-disconnected-link-${replyRequestKey}`}>{enginePrompt.linkLabel}</span> : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
+          {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : kept && currentLocalFailure ? <span>{currentLocalFailure.message}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : enginePrompt.kind === 'full' ? <span key={`engine-disconnected-${replyRequestKey}`}>{enginePrompt.message}</span> : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? <span key={`engine-disconnected-link-${replyRequestKey}`}>{enginePrompt.linkLabel}</span> : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
             : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
             : requestReply ? <span key={`reply-${replyRequestKey}`}>{requestReply}</span>
