@@ -1044,7 +1044,7 @@ describe('AI treatment external runner guards', () => {
   it('poisons a pixel-bearing page after a delayed redirect attempt', async () => {
     const server = createHttpServer((_request, response) => {
       response.writeHead(200, { 'content-type': 'text/html' });
-      response.end('<!doctype html><title>GIMPshop</title><script>setTimeout(() => { location.href = "https://example.invalid/collect"; }, 20);</script>');
+      response.end('<!doctype html><title>GIMPshop</title>');
     });
     await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', () => resolveListen()));
     const address = server.address();
@@ -1056,7 +1056,11 @@ describe('AI treatment external runner guards', () => {
     try {
       await page.goto(appUrl);
       guard.assertTrusted();
-      await page.waitForTimeout(100);
+      const blocked = page.waitForEvent('requestfailed', request =>
+        request.isNavigationRequest() && request.url() === 'https://example.invalid/collect',
+      );
+      await page.evaluate(() => { location.href = 'https://example.invalid/collect'; });
+      await blocked;
       expect(() => guard.assertTrusted()).toThrow('attempted to navigate away');
       await expect(annotateVisionContext(page, {
         imageUrl: 'data:image/png;base64,AA==',
@@ -1176,32 +1180,38 @@ describe('AI treatment external runner guards', () => {
   });
 
   it('escalates a hung startup child and rejects only after it terminates', async () => {
-    const child = new FakeViteChild();
-    let settled = false;
-    const startup = startViteOnPort(5179, {
-      forceKillWaitMs: 40,
-      spawn: () => child,
-      startupTimeoutMs: 5,
-      terminationGraceMs: 20,
-    }).finally(() => { settled = true; });
-    await new Promise((resolveWait) => setTimeout(resolveWait, 10));
-    expect(child.signals).toEqual(['SIGTERM']);
-    child.emit('error', new Error('SIGTERM was not delivered'));
-    expect(settled).toBe(false);
-    await new Promise((resolveWait) => setTimeout(resolveWait, 20));
-    expect(child.signals).toEqual(['SIGTERM', 'SIGKILL']);
-    expect(settled).toBe(false);
-    child.exitCode = 1;
-    child.emit('exit', 1, 'SIGKILL');
-    child.emit('close', 1, 'SIGKILL');
-    await expect(startup).rejects.toThrow('Timed out waiting');
-    expect(child.exitCode).toBe(1);
-    await new Promise((resolveWait) => setTimeout(resolveWait, 50));
-    expect(child.listenerCount('error')).toBe(0);
-    expect(child.listenerCount('exit')).toBe(0);
-    expect(child.listenerCount('close')).toBe(0);
-    expect(child.stdout.listenerCount('data')).toBe(0);
-    expect(child.stderr.listenerCount('data')).toBe(0);
-    expect(child.signals).toEqual(['SIGTERM', 'SIGKILL']);
+    vi.useFakeTimers();
+    try {
+      const child = new FakeViteChild();
+      let settled = false;
+      const startup = startViteOnPort(5179, {
+        forceKillWaitMs: 40,
+        spawn: () => child,
+        startupTimeoutMs: 5,
+        terminationGraceMs: 20,
+      }).finally(() => { settled = true; });
+      const rejected = expect(startup).rejects.toThrow('Timed out waiting');
+      await vi.advanceTimersByTimeAsync(5);
+      expect(child.signals).toEqual(['SIGTERM']);
+      child.emit('error', new Error('SIGTERM was not delivered'));
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(child.signals).toEqual(['SIGTERM', 'SIGKILL']);
+      expect(settled).toBe(false);
+      child.exitCode = 1;
+      child.emit('exit', 1, 'SIGKILL');
+      child.emit('close', 1, 'SIGKILL');
+      await rejected;
+      expect(child.exitCode).toBe(1);
+      await vi.advanceTimersByTimeAsync(40);
+      expect(child.listenerCount('error')).toBe(0);
+      expect(child.listenerCount('exit')).toBe(0);
+      expect(child.listenerCount('close')).toBe(0);
+      expect(child.stdout.listenerCount('data')).toBe(0);
+      expect(child.stderr.listenerCount('data')).toBe(0);
+      expect(child.signals).toEqual(['SIGTERM', 'SIGKILL']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

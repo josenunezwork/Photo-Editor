@@ -27,11 +27,15 @@ afterEach(() => controllers.splice(0).forEach(controller => controller.dispose()
 type Gate = NonNullable<NonNullable<GeneralImageTaskControllerOptions['deliveryPolicy']>['gate']>;
 function fixture(script: { gate?: Gate; flag?: boolean; mask?: boolean; critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; planner?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; relaxed?: boolean; variants?: boolean } = {}) {
   const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = [], contexts: GeneralImageDeliveryGateContext[] = [];
+  let notifyCriticStarted!: () => void, notifyGateStarted!: () => void;
+  const criticStarted = new Promise<void>(resolve => { notifyCriticStarted = resolve; });
+  const gateStarted = new Promise<void>(resolve => { notifyGateStarted = resolve; });
   const passed = new WeakSet<GeneralImagePixels>(), deliveries: { candidate: GeneralImageCandidate; gate: GeneralImageDeliveryGateResult }[] = [];
   let edits = 0; const service = { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' };
   const outputs = new Map<string, GeneralImageWorkingOutputProof>();
   const gate: Gate = (candidate, context) => {
     if (context) contexts.push(context);
+    notifyGateStarted();
     const result = (script.gate ?? (() => FAIL))(candidate, context);
     const record = (value: GeneralImageDeliveryGateResult) => { if (value.pass === true && Array.isArray(value.failures) && value.failures.length === 0 && Array.isArray(value.measured)) passed.add(candidate.pixels); return value; };
     return result instanceof Promise ? result.then(record) : record(result);
@@ -40,7 +44,7 @@ function fixture(script: { gate?: Gate; flag?: boolean; mask?: boolean; critic?:
     status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 1 }, imageService: service, generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true }, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true }, ...(script.variants ? { imageVariants: { version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, executionRevision: GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, ready: true, maxVariants: 3 as const, selection: GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, revocation: GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION } } : {}) })),
     propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
       if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, (script.planner ?? (() => ({ ...edit, maskAssetId: script.mask ? 'mask' : null })))(request, planners.length)); }
-      critics.push(request); const turn = generalImageTestTurn(request, (script.critic ?? (request => review(request)))(request, critics.length));
+      critics.push(request); notifyCriticStarted(); const turn = generalImageTestTurn(request, (script.critic ?? (request => review(request)))(request, critics.length));
       const proof = request.workingReview ? outputs.get(request.workingReview.outputId) : null;
       return proof ? { ...turn, workingAcceptedReview: { version: 'general-image-working-input-v1', taskId: request.taskId, intentEpoch: request.intentEpoch, outputId: proof.outputId, acceptedReviewId: `${proof.outputId}-review`, scopeDigest: proof.scopeDigest, candidatePixelDigest: proof.candidatePixelDigest, reviewInputDigest: 'c'.repeat(64), routingPolicyId: request.routingPolicyId, model: turn.receipt.model, metRequirementIds: [], unmetRequirementIds: [] } } : turn;
     }),
@@ -73,7 +77,7 @@ function fixture(script: { gate?: Gate; flag?: boolean; mask?: boolean; critic?:
   });
   const invariant = () => { for (const { candidate, gate } of deliveries) { expect(passed.has(candidate.pixels)).toBe(true); expect(gate.pass).toBe(true); } };
   const start = controller.start({ goal: 'Improve appearance', assets: script.mask ? [source, mask] : [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10000000 });
-  return { controller, worker, start, planners, critics, contexts, invariant };
+  return { controller, worker, start, planners, critics, contexts, invariant, criticStarted, gateStarted };
 }
 
 describe('opt-in host identity veto across delivery paths', () => {
@@ -116,13 +120,14 @@ describe('opt-in host identity veto across delivery paths', () => {
     let resolve!: (value: GeneralImageDeliveryGateResult) => void;
     const promise = new Promise<GeneralImageDeliveryGateResult>(done => { resolve = done; });
     const f = fixture({ gate: () => promise });
-    await vi.waitFor(() => expect(f.contexts).toHaveLength(1));
-    expect(f.critics).toHaveLength(1); expect(f.controller.getSnapshot().candidates[0]!.review).toBe('pending');
+    await Promise.all([f.gateStarted, f.criticStarted]);
+    expect(f.contexts).toHaveLength(1); expect(f.critics).toHaveLength(1); expect(f.controller.getSnapshot().candidates[0]!.review).toBe('pending');
     expect(f.controller.getSnapshot().delivery).toBeNull(); resolve(PASS); await f.start;
     expect(f.controller.getSnapshot().delivery).toMatchObject({ basis: 'accepted', gate: PASS }); f.invariant();
     let settle!: (value: GeneralImageDeliveryGateResult) => void;
     const stopped = fixture({ gate: () => new Promise(done => { settle = done; }) });
-    await vi.waitFor(() => expect(stopped.contexts).toHaveLength(1)); stopped.controller.stop();
+    await Promise.all([stopped.gateStarted, stopped.criticStarted]);
+    expect(stopped.contexts).toHaveLength(1); stopped.controller.stop();
     expect(stopped.controller.getSnapshot().delivery).toBeNull(); settle(FAIL); await stopped.start;
     expect(stopped.controller.getSnapshot().delivery).toBeNull(); stopped.invariant();
   });
@@ -139,7 +144,8 @@ describe('opt-in host identity veto across delivery paths', () => {
   it('does not accept an old-direction review when steering occurs during the gate wait', async () => {
     let resolve!: (value: GeneralImageDeliveryGateResult) => void;
     const f = fixture({ planner: (_r, index) => index === 1 ? edit : finish, gate: () => new Promise(done => { resolve = done; }) });
-    await vi.waitFor(() => expect(f.contexts).toHaveLength(1)); expect(f.controller.steer('Keep the color and change only the background.')).toBe('queued');
+    await Promise.all([f.gateStarted, f.criticStarted]);
+    expect(f.contexts).toHaveLength(1); expect(f.controller.steer('Keep the color and change only the background.')).toBe('queued');
     resolve(PASS); await f.start;
     expect(f.controller.getSnapshot().candidates[0]!.review).not.toBe('accepted');
     expect(f.planners.at(-1)!.intentEpoch).toBe(1); expect(f.controller.getSnapshot().delivery?.basis).not.toBe('accepted'); f.invariant();
