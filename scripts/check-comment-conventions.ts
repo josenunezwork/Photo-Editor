@@ -296,7 +296,6 @@ export const ORPHANED_JSDOC_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/automation/agent/run/agentRunPlan.ts': 1,
   'src/lib/hosted/syncEngine.ts': 1,
   'src/lib/pixelOps/lutCube.ts': 1,
-  'src/lib/seamCarving.ts': 1,
   'src/model/Layer.ts': 1,
   'src/state/editorStore.ts': 1,
   'src/tools/paint/spotHeal.ts': 1,
