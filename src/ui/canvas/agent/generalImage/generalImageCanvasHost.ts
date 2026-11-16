@@ -325,42 +325,6 @@ export async function renderGeneralImageScaledPreviewAsync(
   return { previewRgba: rendered.previewRgba, width: scaled.previewWidth, height: scaled.previewHeight };
 }
 
-function createDocumentRectReader(compositor: Compositor, document: Document) {
-  let fallbackFull: { width: number; height: number; data: Uint8Array } | null = null;
-  return (rect: AreaEditRect): Uint8Array => {
-    const out = readPixelOnlyDocumentOutput('general-image-capture', document, (target) => {
-      const regionReader = (compositor as Compositor & {
-        readCompositeRegionPixelsSrgb?: (doc: Document, r: { x: number; y: number; w: number; h: number }) => { width: number; height: number; data: Uint8Array } | null;
-      }).readCompositeRegionPixelsSrgb;
-      if (typeof regionReader === 'function') {
-        const region = regionReader.call(compositor, target, {
-          x: rect.x,
-          y: rect.y,
-          w: rect.width,
-          h: rect.height,
-        });
-        if (region) return region;
-      }
-      if (!fallbackFull) {
-        fallbackFull = compositor.readCompositePixelsSrgb(target);
-      }
-      if (fallbackFull.width !== target.width || fallbackFull.height !== target.height) {
-        throw new Error('Composite dimensions did not match document.');
-      }
-      return {
-        width: rect.width,
-        height: rect.height,
-        data: sliceRgbaRect(fallbackFull.data, target.width, rect),
-      };
-    });
-    checkedRgba8BufferByteLength(out.width, out.height, 'General image strip');
-    if (out.width !== rect.width || out.height !== rect.height || out.data.byteLength !== rect.width * rect.height * 4) {
-      throw new Error('Composite strip dimensions did not match requested rectangle.');
-    }
-    return out.data;
-  };
-}
-
 function createDocumentRectReaderAsync(compositor: Compositor, document: Document, signal: AbortSignal) {
   let fallbackFull: { width: number; height: number; data: Uint8Array } | null = null;
   return async (rect: AreaEditRect): Promise<Uint8Array> => {

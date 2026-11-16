@@ -1245,20 +1245,6 @@ function tryCreateInlineWorkerPool(signal: AbortSignal): InlineWorkerPool | null
   };
 }
 
-function tryCreateInlineWorker(signal: AbortSignal): InlineWorkerHandle | null {
-  const pool = tryCreateInlineWorkerPool(signal);
-  if (!pool) return null;
-  const worker = pool.spawn();
-  if (!worker) {
-    pool.disposeAll();
-    return null;
-  }
-  return {
-    request: (message, transfer) => worker.request(message, transfer),
-    dispose: () => pool.disposeAll(),
-  };
-}
-
 function toTransferableArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);

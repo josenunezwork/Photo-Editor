@@ -99,8 +99,8 @@ function project(id = 'project-1', documents: LibraryDocumentRef[] = [versionedD
 }
 
 function InstallActions({ actions }: { actions: CanvasActions }) {
-  const registry = useCanvasActionsRegistry();
-  useEffect(() => { registry.setActions(actions); }, [actions, registry.setActions]);
+  const { setActions } = useCanvasActionsRegistry();
+  useEffect(() => { setActions(actions); }, [actions, setActions]);
   return null;
 }
 

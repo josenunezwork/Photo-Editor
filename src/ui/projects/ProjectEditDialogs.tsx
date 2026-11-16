@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
+import type { LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useEditorStore } from '@/state/editorStore';
