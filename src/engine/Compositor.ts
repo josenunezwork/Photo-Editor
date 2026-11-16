@@ -3456,7 +3456,7 @@ export class Compositor {
       return;
     }
 
-    const destination = this.resources.createLayerTexture(targetId, source.width, source.height);
+    const destination = this.resources.createMaskBackupTexture(targetId, source.width, source.height);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(targetId);
   }
@@ -3803,6 +3803,40 @@ export class Compositor {
     });
     this.bumpLayerSourceRevisionRegion(layerId, kind, { x: rx, y: ry, w: rw, h: rh });
     return true;
+  }
+
+  /** Keeps Clone's source fixed on the GPU while CPU sampling follows only the stroke footprint. */
+  createRasterStrokeSource(document: Document, layer: Layer, sampleMerged: boolean, backupId: string): {
+    width: number;
+    height: number;
+    readRegion: (rect: { x: number; y: number; w: number; h: number }) => ReadbackPixels | null;
+    dispose: () => void;
+  } {
+    const source = sampleMerged ? this.composite(document).texture : this.resources.getTexture(backupId);
+    if (!source) throw new Error('Clone source is unavailable.');
+    const { width, height } = source;
+    const retained = sampleMerged ? new Texture(this.gl, {
+      width, height, internalFormat: this.formats.internalFormat, format: this.formats.format,
+      type: this.formats.type, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+    }) : source;
+    try {
+      if (sampleMerged) this.copyTexture(source, retained);
+    } catch (error) {
+      retained.destroy();
+      throw error;
+    }
+    let disposed = false;
+    return {
+      width, height,
+      readRegion: (rect) => {
+        if (disposed) throw new Error('Clone source has been retired.');
+        return this.readback.readTextureRegionSrgb(retained, width, height, rect);
+      },
+      dispose: () => {
+        if (!disposed && sampleMerged) retained.destroy();
+        disposed = true;
+      },
+    };
   }
 
   readLayerPixelsSrgb(layer: Layer): ReadbackPixels | null {

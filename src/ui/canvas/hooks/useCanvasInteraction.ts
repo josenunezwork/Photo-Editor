@@ -592,6 +592,11 @@ function applyCloneFrame(ports: CloneContinuePorts, session: CloneSession, targe
     }
   }
 
+  if (session.sourceSnapshot) {
+    const source = session.sourceSnapshot.readRegion({ x: 0, y: 0, w: session.sourceSnapshot.width, h: session.sourceSnapshot.height });
+    if (!source) throw new Error('Could not read the Clone source.');
+    session.sourcePixels = source;
+  }
   session.outputPixels = session.mode === 'heal' && session.destPixels
     ? healPixelsFromStroke(session.stroke, session.sourcePixels, session.destPixels, session.sampleOffset, session.sampleSpace, session.layerGeometry)
     : clonePixelsFromStroke(session.stroke, session.sourcePixels, session.sampleOffset, session.sampleSpace, session.layerGeometry);
@@ -601,6 +606,8 @@ function applyCloneFrame(ports: CloneContinuePorts, session: CloneSession, targe
 
 interface CloneBeginPorts {
   readonly applyImage: ApplyImagePort;
+  readonly applyImageRegion: ApplyImageRegionPort;
+  readonly restoreTarget: RestoreTargetPort;
   readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
   readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
   readonly compositorRef: MutableRefObject<Compositor | null>;
@@ -707,21 +714,23 @@ const cloneSessionMachine = createLayerSessionMachine<
 
     const layerPoint = documentToSourcePoint(target.layer, docPoint);
     if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) return null;
-    const sourcePixels = ports.toolOptions.cloneSampleMerged
-      ? compositor.readCompositePixelsSrgb(currentDocument)
-      : compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels) return null;
-
-    const sourceBufferPoint = ports.toolOptions.cloneSampleMerged
-      ? sourcePoint
-      : documentToSourcePoint(target.layer, sourcePoint);
-    if (sourceBufferPoint.x < 0 || sourceBufferPoint.y < 0 || sourceBufferPoint.x >= sourcePixels.width || sourceBufferPoint.y >= sourcePixels.height) {
-      ports.showToast(ports.toolOptions.cloneSampleMerged ? 'Clone source is outside the document.' : 'Clone source is outside the active layer.', 'info');
+    const sampleMerged = ports.toolOptions.cloneSampleMerged;
+    const sourceSize = sampleMerged ? { w: currentDocument.width, h: currentDocument.height } : { w: target.width, h: target.height };
+    const sourceBufferPoint = sampleMerged ? sourcePoint : documentToSourcePoint(target.layer, sourcePoint);
+    if (sourceBufferPoint.x < 0 || sourceBufferPoint.y < 0 || sourceBufferPoint.x >= sourceSize.w || sourceBufferPoint.y >= sourceSize.h) {
+      ports.showToast(sampleMerged ? 'Clone source is outside the document.' : 'Clone source is outside the active layer.', 'info');
       return null;
     }
-
     const backupId = createId('clone-backup');
     ports.copyTarget(target, backupId);
+    const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, sampleMerged, backupId);
+    const sourcePixels = sourceSnapshot
+      ? { width: sourceSize.w, height: sourceSize.h, data: new Uint8Array(0) }
+      : sampleMerged ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(target.layer);
+    if (!sourcePixels) {
+      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+      return null;
+    }
     const stroke = beginBrushStroke(
       target.width,
       target.height,
@@ -746,7 +755,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       size: { ...target.layer.size },
       sourceSize: { ...target.layer.sourceSize },
     };
-    const outputPixels = clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
+    const outputPixels = new Uint8Array(0);
     const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
     const session: CloneSession = {
       pointerId: event.pointerId,
@@ -756,6 +765,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       height: target.height,
       backupId,
       stroke,
+      sourceSnapshot,
       sourcePixels,
       destPixels: null,
       outputPixels,
@@ -769,7 +779,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       kind: 'session',
       target,
       session,
-      apply: () => ports.applyImage(target, session.outputPixels, ports.toolOptions.brushOpacity / 100),
+      apply: () => applyCloneFrame({ ...ports, document: currentDocument }, session, target),
     };
   },
   motion: {
@@ -786,6 +796,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     },
   },
   planFinish: (ports, session, target) => {
+    session.sourceSnapshot?.dispose();
     if (ports.toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) return { kind: 'discard' };
     const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
     const dirtyRect = strokeDirtyRect(session.stroke);
@@ -2474,11 +2485,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       return cloneSessionMachine.begin(
         cloneRef, getDrawableTarget,
-        { applyImage, cloneAlignedOffsetRef, cloneSourceRef, compositorRef, copyTarget, showToast, toolOptions },
+        { applyImage, applyImageRegion, restoreTarget, cloneAlignedOffsetRef, cloneSourceRef, compositorRef, copyTarget, showToast, toolOptions },
         event, docPoint, mode,
       );
     },
-    [applyBoundedSpotHeal, applyImage, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, showToast, toolOptions],
+    [applyBoundedSpotHeal, applyImage, applyImageRegion, restoreTarget, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, showToast, toolOptions],
   );
 
   const continueClone = useCallback(
@@ -4180,6 +4191,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (clone) {
       bridge?.restoreLayer(clone.backupId, clone.layerId);
+      clone.sourceSnapshot?.dispose();
       bridge?.disposeBackup(clone.backupId);
       cloneRef.current = null;
     }
@@ -5565,6 +5577,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (clone?.pointerId === event.pointerId) {
         bridge?.restoreLayer(clone.backupId, clone.layerId);
+        clone.sourceSnapshot?.dispose();
         bridge?.disposeBackup(clone.backupId);
         cloneRef.current = null;
       }

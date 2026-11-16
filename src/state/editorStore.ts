@@ -6890,15 +6890,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         },
         () => get().resourceBridge?.restoreMask(maskBackup, layerId),
         [maskBackup],
-        // 8 B/px, not the mask's own 4: `copyMask` reaches
-        // `Compositor.copyMaskTexture`, which allocates the backup through
-        // `ResourceManager.createLayerTexture` (the RGBA16F/HALF_FLOAT layer
-        // format), never `createMaskTexture` (RGBA8). Matches the three sibling
-        // retained-texture bills — Delete layer, Layer crop, Apply layer mask —
-        // and `documentStats.RGBA16F_BYTES_PER_PIXEL`. Unconditional like all of
-        // them: the store holds no GL caps, and over-billing the rare
-        // `EXT_color_buffer_float`-absent fallback is the safe direction for a
-        // trim/admission budget.
+        // Billed at 8 B/px although `Compositor.copyMaskTexture` now allocates
+        // the backup as RGBA8 (4 B/px) through
+        // `ResourceManager.createMaskBackupTexture`. The figure matches the
+        // three sibling retained-texture bills — Delete layer, Layer crop, Apply
+        // layer mask — and `documentStats.RGBA16F_BYTES_PER_PIXEL`; over-billing
+        // is the safe direction for a trim/admission budget.
         layerSourceSize(layer).w * layerSourceSize(layer).h * 8,
       );
     },
