@@ -1,3 +1,4 @@
+import { geminiImageCostBound, IMAGE_PRICES } from './imagePrices';
 import { createHash, randomBytes } from 'node:crypto';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
@@ -29,7 +30,7 @@ export const GEMINI_IMAGE_LITE_REVISION_SUFFIX = '-lite-v1';
 // Standard paid tier, https://ai.google.dev/gemini-api/docs/pricing (now aistudio.google.com/docs/pricing), verified 2026-11-04:
 // $0.25 per 1M input tokens, $1.50 per 1M text-and-thinking output tokens, $30 per 1M image output tokens (1K image = 1,120 tokens).
 // Micros per token.
-export const GEMINI_IMAGE_LITE_RATES = Object.freeze({ input: 0.25, textOutput: 1.5, imageOutput: 30 });
+export const GEMINI_IMAGE_LITE_RATES = IMAGE_PRICES['gemini-3.1-flash-lite-image'];
 // Admitted usage: 65,536 input tokens (model page and catalog), 4,096 output tokens (model page and the body's max_output_tokens),
 // 65,536 thought tokens (catalog outputTokenLimit). Input counted twice (total + initial), output all at the image rate, thought
 // at the text rate: 0.25 * 131,072 + 30 * 4,096 + 1.5 * 65,536 = 253,952, held as $0.30.
@@ -450,7 +451,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       abortIfNeeded(signal);
       const callReference = referenceCall && recipientDigest ? resolveOriginalReferenceCall(referenceCall, request, recipientDigest, signal) : null;
       if (referenceCall ? !originalReferenceEnabled || !callReference || request.reference?.source !== 'ORIGINAL' : request.reference !== undefined) throw new ImageServiceFailure('input', 'notSent', 'Original reference execution is not admitted.');
-      if (!Number.isSafeInteger(request.maxCostMicros) || request.maxCostMicros < cap || typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) throw new ImageServiceFailure('input', 'notSent', 'Gemini image request is not admitted.');
+      if (!Number.isSafeInteger(request.maxCostMicros) || request.maxCostMicros < 1 || typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) throw new ImageServiceFailure('input', 'notSent', 'Gemini image request is not admitted.');
+      const reservedMicros = geminiImageCostBound(imageModel, imageSize);
+      if (reservedMicros === null || reservedMicros > cap || reservedMicros > request.maxCostMicros) throw new ImageServiceFailure('billing', 'notSent', reservedMicros === null ? 'This image model has no reviewed price bound.' : `This image request needs ${String(reservedMicros)} micro-dollars; the remaining allowance is ${String(Math.min(cap, request.maxCostMicros))}.`);
       if ((originalDetail || fullFrame || originalReferenceEnabled) && (!request.imageService || request.imageService.provider !== 'gemini' || request.imageService.model !== imageModel || request.imageService.executionRevision !== executionRevision || request.imageService.maxCostMicrosPerCall !== cap)) throw new ImageServiceFailure('input', 'notSent', 'Gemini execution identity is not admitted.');
       const source = decodeGeneralImagePixels(request.source);
       const mask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
@@ -524,7 +527,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
         providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
         ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
-      return { pixels, summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.', measurements, chargedMicros: cap, costStatus: 'upper-bound' };
+      return { pixels, summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.', measurements, chargedMicros: reservedMicros, costStatus: 'upper-bound' };
   }
   return Object.freeze({
     status,

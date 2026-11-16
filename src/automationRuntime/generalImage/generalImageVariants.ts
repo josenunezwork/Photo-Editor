@@ -77,7 +77,7 @@ export function generalImageVariantsRevokeRelease(batch: Pick<GeneralImageVarian
   const ack = parseGeneralImageImageVariantsRevokeResult(value), { identity, count, ceiling } = batch;
   if (!ack || ack.taskId !== identity.taskId || ack.intentEpoch !== identity.intentEpoch || ack.requestId !== identity.requestId) return null;
   if (!ack.generationAdmitted) return ack.imageReceipts.length === 0 ? Object.freeze({ admitted: false, assignmentMicros: count * ceiling, ceilingMicros: count * ceiling, calls: count }) : null;
-  if (ack.imageReceipts.length !== count || ack.imageReceipts.some(receipt => receipt.reservedMicros !== ceiling || receipt.retainedMicros < 0 || receipt.retainedMicros > ceiling)) return null;
+  if (ack.imageReceipts.length !== count || ack.imageReceipts.some(receipt => receipt.reservedMicros > ceiling || receipt.retainedMicros < 0 || receipt.retainedMicros > ceiling)) return null;
   const unsent = ack.imageReceipts.filter(receipt => receipt.dispatch === 'notSent');
   return Object.freeze({ admitted: true, assignmentMicros: unsent.reduce((sum, receipt) => sum + ceiling - receipt.retainedMicros, 0), ceilingMicros: unsent.length * ceiling, calls: unsent.length });
 }
@@ -132,7 +132,7 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
     result = parsed;
     if (!result || result.taskId !== request.taskId || result.intentEpoch !== request.intentEpoch || result.requestId !== request.requestId || result.outcomes.length !== request.variants.length
       || new Set(result.outcomes.map(outcome => outcome.receipt.ordinal)).size !== request.variants.length
-      || result.outcomes.some(outcome => outcome.receipt.taskId !== request.taskId || outcome.receipt.intentEpoch !== request.intentEpoch || outcome.receipt.batchId !== result!.batchId || outcome.receipt.ordinal >= request.variants.length || outcome.receipt.reservedMicros !== request.maxCostMicrosPerCall)
+      || result.outcomes.some(outcome => outcome.receipt.taskId !== request.taskId || outcome.receipt.intentEpoch !== request.intentEpoch || outcome.receipt.batchId !== result!.batchId || outcome.receipt.ordinal >= request.variants.length || outcome.receipt.reservedMicros > request.maxCostMicrosPerCall || outcome.receipt.reservedMicros !== request.maxCostMicrosPerCall && (outcome.kind !== 'candidate' || outcome.result.costStatus !== 'upper-bound' || outcome.result.chargedMicros !== outcome.receipt.reservedMicros))
       || result.humanSelection !== request.humanSelection || !request.humanSelection && !holds.bind(result)) { result = null; return partial(COPY.invalid); }
     if (!ports.current()) return stale();
     ports.accountImages(result);

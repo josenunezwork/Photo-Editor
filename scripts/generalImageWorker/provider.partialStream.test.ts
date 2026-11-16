@@ -46,7 +46,7 @@ describe('OpenAI imageEdit SSE partial image streaming', () => {
     ]));
     const backend = createGeneralImageProviderBackend({
       environment: { OPENAI_API_KEY: 'sk-test' },
-      fetcher,
+      fetcher: async (url, init) => String(url).endsWith('/input_tokens') ? new Response(JSON.stringify({ input_tokens: 100 })) : fetcher(url, init),
       imageService: { maxCostMicrosPerCall: 250_000, model: 'gpt-image-2.5-sunburst' },
       workerId: 'worker-1',
     });
@@ -87,7 +87,7 @@ describe('OpenAI imageEdit SSE partial image streaming', () => {
     ));
     const backend = createGeneralImageProviderBackend({
       environment: { OPENAI_API_KEY: 'sk-test' },
-      fetcher,
+      fetcher: async (url, init) => String(url).endsWith('/input_tokens') ? new Response(JSON.stringify({ input_tokens: 100 })) : fetcher(url, init),
       imageService: { maxCostMicrosPerCall: 250_000, model: 'gpt-image-2.5-sunburst' },
       workerId: 'worker-1',
     });
