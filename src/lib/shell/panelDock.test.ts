@@ -21,6 +21,7 @@ import {
   clampPanelDockWidth,
   defaultProPanelDockStackHeight,
   proPanelDockStackHeight,
+  proPanelDockColorHeight,
   wholeLayerListHeight,
   hasSavedProPanelDockSplit,
   clampProPanelDockSplitPercent,
@@ -224,6 +225,18 @@ describe('adaptive panel dock geometry', () => {
         expect(Number.isInteger(stack)).toBe(true);
         expect(rows(stack, 217.25)).toBe(adjustmentSelected ? 4 : 7);
       }
+    });
+
+    it.each([612, 792])('reserves Color entries before layer rows in a %i px dock', height => {
+      const color = proPanelDockColorHeight(height);
+      const floor = 216 + 37 + color;
+      const stack = proPanelDockStackHeight({ ...base, height, floor, colorOpen: true })!;
+      expect(color).toBe(height === 612 ? 232 : 264);
+      expect(stack).toBeGreaterThanOrEqual(floor);
+      expect(stack / (height - 24) * 100).toBeLessThan(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 0.5);
+      expect(stack - color - 37).toBeGreaterThanOrEqual(216);
+      expect(stack).toBeGreaterThan(proPanelDockStackHeight({ ...base, height })! - 53);
+      expect(proPanelDockStackHeight({ ...base, height, floor, colorOpen: true, userSplit: true })).toBeNull();
     });
 
     it('leaves a divider the person placed alone in every state', () => {

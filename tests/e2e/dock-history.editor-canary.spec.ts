@@ -70,8 +70,15 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
       await expectCurrentVisible(page);
       await page.getByRole('button', { name: /^Expand Color panel/ }).click();
       const spectrum = page.getByRole('group', { name: 'Color spectrum with saturation, value, and hue controls' });
-      await spectrum.scrollIntoViewIfNeeded();
       await expect(spectrum).toBeVisible();
+      for (const control of [spectrum, page.locator('#color-panel-active-hex'),
+        page.getByRole('spinbutton', { name: 'Foreground blue channel', exact: true })]) {
+        await expect.poll(() => control.evaluate(element => {
+          const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          return box.top >= viewport.top && box.bottom <= viewport.bottom;
+        })).toBe(true);
+      }
       const layers = page.getByRole('region', { name: 'Layers', exact: true });
       await expect(layers).toBeInViewport();
       await expect.poll(() => page.locator('[data-layer-list-scroll]').evaluate(element => element.clientHeight)).toBeGreaterThanOrEqual(53);
@@ -80,14 +87,18 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
       const before = Number(await separator.getAttribute('aria-valuenow'));
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 60, { steps: 6 });
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 40, { steps: 6 });
       await page.mouse.up();
       const saved = await separator.getAttribute('aria-valuenow');
-      expect(Number(saved)).toBeGreaterThan(before);
+      expect(Number(saved)).toBeLessThan(before);
       await expect.poll(() => page.locator('[data-pro-dock-group="inspector"]').evaluate(group => {
         const panel = group.querySelector('section')!;
         return Math.abs(panel.getBoundingClientRect().height - group.clientHeight) < 2;
       })).toBe(true);
+      const placedHeight = await page.locator('[data-pro-dock-group="stack"]').evaluate(element => element.clientHeight);
+      await page.getByRole('button', { name: /^Collapse Color panel/ }).click();
+      await page.getByRole('button', { name: /^Expand Color panel/ }).click();
+      expect(await page.locator('[data-pro-dock-group="stack"]').evaluate(element => element.clientHeight)).toBe(placedHeight);
       expect(await page.evaluate(() => localStorage.getItem('gimpshop:proPanelDockSplit'))).toBe(saved);
       await page.getByRole('button', { name: /Current workspace: Pro/ }).click();
       await page.getByRole('button', { name: /Current workspace: Essentials/ }).click();
@@ -121,7 +132,6 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
         await expect(page.locator('[data-layer-id][aria-selected="true"]')).toBeInViewport({ ratio: 1 });
         const primary = type === 'Levels' ? page.locator('[data-levels-fields] > div').nth(height === 720 ? 0 : 1)
           : page.getByRole('group', { name: CURVE_EDIT_COPY.editor, exact: true });
-        if (type === 'Curves' && height === 720) continue;
         await expect.poll(() => primary.evaluate(element => {
           const box = element.getBoundingClientRect();
           const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
