@@ -76,7 +76,7 @@ export const ASK_COPY = Object.freeze({
   withdraw: 'Remove',
   draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
-  kept: 'Kept', keptReceipt: 'Kept.', undoKeep: 'Undo',
+  kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
   keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',
   keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',

@@ -72,7 +72,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
     className={`${frame} ${recovery ? 'bg-warn-surface' : 'bg-panel'}`}>
     <h3 id={`${id}-title`} ref={headingRef} tabIndex={-1} data-agent-run-sheet-focus-target="true" className={quietKeep || receipt && !keptPartial ? 'sr-only' : 'text-[12px] font-medium text-primary outline-none'}>
       {recovery ? ASK_DECISION_COPY.recovery : view.publication === 'committing' ? ASK_COPY.keeping
-        : receipt ? keptPartial ? ASK_COPY.partial : ASK_COPY.kept
+        : receipt ? keptPartial ? ASK_COPY.keptPartial : ASK_COPY.kept
         : decision?.kind === 'keep-review' ? ASK_DECISION_COPY['keep-review'] : decision ? ASK_DECISION_COPY[decision.kind] : partial ? ASK_COPY.partial : ASK_DECISION_COPY['keep-review']}
     </h3>
     {recovery ? <><p className="text-[12px] leading-5 text-primary">{ASK_COPY.recovery}</p>
