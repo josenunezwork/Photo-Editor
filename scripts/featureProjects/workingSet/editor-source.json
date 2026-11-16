@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "45ec7b4925a300ad93e2f512350f395f0c0b69d0",
-  "editorRevision": "45ec7b4925a300ad93e2f512350f395f0c0b69d0",
+  "qualifiedBase": "ffc44b8668ed5805a907e15c5051861ffa95bd0a",
+  "editorRevision": "ffc44b8668ed5805a907e15c5051861ffa95bd0a",
   "files": [
     {
       "path": "index.html",
@@ -12221,8 +12221,8 @@
     },
     {
       "path": "src/ui/dialogs/menuBarDialogs.ts",
-      "sha256": "801d4116efcfdd8012f1bf12c48346bb395e56544cca0fd9acad7d9ee8ba09b1",
-      "bytes": 2260
+      "sha256": "1209d1eac5bba8914debb44271473a25a9207080a7f8a852cf94fbd494c373c6",
+      "bytes": 2176
     },
     {
       "path": "src/ui/dialogs/newGuideDialogCopy.ts",
@@ -12231,8 +12231,8 @@
     },
     {
       "path": "src/ui/dialogs/projectSaveDetailsCopy.ts",
-      "sha256": "22bb166b15ff8674d62491ffbbea3dd9fd0e98643a7945c3077f018ef6158141",
-      "bytes": 4929
+      "sha256": "23b36bbe1bf37f25e30bb869d5fcf5097ea12d33190ad83b734a51a8a04ee6a5",
+      "bytes": 4919
     },
     {
       "path": "src/ui/dialogs/quickExport.ts",
@@ -12566,8 +12566,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "677f238a6f18a5130802892d23fe730b5cfd57cabddf91517b5d251cc2e20a33",
-      "bytes": 227384
+      "sha256": "f43388a6516fb8b3e3e8846f29505ecdc3ab12162f100341a43ec57106997ccd",
+      "bytes": 227536
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -12581,8 +12581,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "0478ec90a9a11c85b75061375e21f873fa19644d0c77bf2e82ef6692de54caa0",
-      "bytes": 20197
+      "sha256": "62c2aaa139da556ee3acc9e4b1e626d7dffc45d8e96d80defad5d3e542aa2394",
+      "bytes": 20862
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
@@ -14596,8 +14596,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "299c16f6142a01cd53275d74ab50fe5d86c474210afaea7d91aaeb8060489b83",
-      "bytes": 101295
+      "sha256": "ad13f38b823148b9b873cb0f4b2a6630fc6c6e12934d5bd0a9f2bc73daf9e1da",
+      "bytes": 102360
     }
   ]
 }
