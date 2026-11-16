@@ -6576,10 +6576,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
             if (dirtyRect) {
               const label = isClear
-                ? 'Clear selection'
+                ? 'Delete Selected Pixels'
                 : isForegroundFill
-                  ? 'Fill with foreground color'
-                  : 'Fill with background color';
+                  ? 'Fill with Foreground Color'
+                  : 'Fill with Background Color';
               const backupId = createId('keyfill-backup');
               copyTarget(target, backupId);
               applyCoverage(
