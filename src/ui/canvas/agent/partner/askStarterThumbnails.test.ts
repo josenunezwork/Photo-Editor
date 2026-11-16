@@ -529,6 +529,7 @@ describe('photo-specific starter ranking', () => {
       releaseCutout = resolve;
     }));
     const rankedCalls: (readonly string[])[] = [];
+    const subjectStatuses: string[] = [];
     const lookMap = new Map<string, string | null>();
 
     const batchPromise = renderAskStarterThumbnailsBatchV1({
@@ -539,6 +540,7 @@ describe('photo-specific starter ranking', () => {
       signal: new AbortController().signal,
       encodePixels: p => `data:image/test;first=${p.data[0]};last=${p.data[p.data.length - 4]}`,
       onRanked: texts => rankedCalls.push(texts),
+      onSubjectStatus: status => subjectStatuses.push(status),
       onLook: (text, url) => { lookMap.set(text, url); },
     });
 
@@ -550,15 +552,16 @@ describe('photo-specific starter ranking', () => {
     releaseCutout({ width: 60, height: 40, alpha: srcAlpha, backgroundFeatureless: true });
     await batchPromise;
 
-    expect(rankedCalls).toHaveLength(2);
-    // Featureless background skips Blur the background while ranking Darken the background.
-    expect(rankedCalls[1]).not.toContain('Blur the background');
+    // Whole-photo ranking is not re-emitted when the cutout lands, so recommended tiles never reorder.
+    expect(rankedCalls).toHaveLength(1);
+    expect(subjectStatuses).toEqual(['ready']);
+    // Featureless background skips Blur the background while filling in Darken the background.
     expect(lookMap.get('Blur the background')).toBeNull();
-    expect(rankedCalls[1]).toContain('Darken the background');
     expect(lookMap.get('Darken the background')).toContain('data:image/test;');
 
-    // No-subject photo emits no background tile and no error.
+    // No-subject photo reports no-subject and emits null thumbnails without error.
     const noSubjectRanked: (readonly string[])[] = [];
+    const noSubjectStatuses: string[] = [];
     const noSubjectLooks = new Map<string, string | null>();
     await renderAskStarterThumbnailsBatchV1({
       source: { document: doc24Mp, renderer, contentKey: '24mp-empty' },
@@ -568,9 +571,11 @@ describe('photo-specific starter ranking', () => {
       signal: new AbortController().signal,
       encodePixels: p => `data:image/test;v=${p.data[0]}`,
       onRanked: texts => noSubjectRanked.push(texts),
+      onSubjectStatus: status => noSubjectStatuses.push(status),
       onLook: (text, url) => { noSubjectLooks.set(text, url); },
     });
     expect(noSubjectRanked).toEqual([[ASK_STARTERS[2]!.text]]);
+    expect(noSubjectStatuses).toEqual(['no-subject']);
     for (const starter of ASK_SUBJECT_STARTERS) {
       expect(noSubjectLooks.get(starter.text)).toBeNull();
     }

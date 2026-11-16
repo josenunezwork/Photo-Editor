@@ -216,6 +216,7 @@ export interface CreativePartnerStarterThumbnailsJobV1 {
   readonly onPlain?: (plainUrl: string) => void;
   readonly onLook: (starterText: string, url: string | null) => void;
   readonly onRanked?: (texts: readonly string[]) => void;
+  readonly onSubjectStatus?: (status: 'ready' | 'no-subject' | 'unavailable') => void;
 }
 
 /**
