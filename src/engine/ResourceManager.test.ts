@@ -828,6 +828,24 @@ describe('lossless local photo paging', () => {
     write.mockRestore(); vi.unstubAllGlobals();
   });
 
+  it('invalidates a cached page after a GPU-only semantic revision and preserves other tab ownership', async () => {
+    await localStorage();
+    const pages = await import('./documentResourcePage');
+    const write = vi.spyOn(pages, 'writeDocumentResourcePage');
+    const { gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    resources.createLayerTexture('source', 3, 2);
+    resources.createLayerTexture('background', 3, 2);
+    resources.rememberDocumentResourceIds('background-document', ['background']);
+    expect(resources.residentLayerResourceIds('source-document')).toEqual(['source']);
+    await resources.pageLayerResource('source', () => true, 1);
+    await resources.hydrateLayerResource('source');
+    await resources.pageLayerResource('source', () => true, 2);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(resources.getTexture('background')).not.toBeNull();
+    resources.disposeAll(); write.mockRestore(); vi.unstubAllGlobals();
+  });
+
   it('retains the source when its owner becomes visible during a page write', async () => {
     await localStorage();
     const { gl } = fakeGlHarness();

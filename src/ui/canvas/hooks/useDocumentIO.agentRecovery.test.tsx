@@ -203,7 +203,7 @@ describe('opening images safely', () => {
     ports.compositorRef.current = {
       caps: { maxTextureSize: 4096 },
       captureCompositeSample: () => ({ width: 1, height: 1, data: new Uint8Array(4) }),
-      invalidateLayerCache: vi.fn(),
+      getSourceRevision: () => 0, invalidateLayerCache: vi.fn(),
       resources: { disposeAll: vi.fn(), pageLayerResource: vi.fn().mockResolvedValue(true), hydrateLayerResource: vi.fn(),
         isLayerResourcePaged: () => false, residentLayerResourceIds: () => [], documentResourceIds: () => undefined,
         rememberDocumentResourceIds: vi.fn() },

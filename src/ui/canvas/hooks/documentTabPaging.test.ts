@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
 import { createHistoryState } from '@/state/history';
@@ -22,7 +22,7 @@ function renderer() {
     }),
     isLayerResourcePaged: (id: string) => cold.has(id),
   };
-  return { resident, cold, renderer: { resources, invalidateLayerCache: vi.fn() } as unknown as Compositor };
+  return { resident, cold, renderer: { resources, getSourceRevision: () => 0, invalidateLayerCache: vi.fn() } as unknown as Compositor };
 }
 
 describe('shared full-size photo visits', () => {
@@ -198,4 +198,15 @@ it('pages and restores History-owned GPU snapshots alongside the photo', async (
   await hydrateDocumentResources(fake.renderer, document);
   expect(fake.cold.size).toBe(0);
   expect(fake.resident.has('crop-before')).toBe(true);
+});
+
+it('releases group effect caches without requiring an unmasked group to own a source texture', async () => {
+  const fake = renderer();
+  const document = createBlankDocument(6000, 4000);
+  const group = createGroupLayer({ name: 'Group', width: 6000, height: 4000 });
+  document.layers.push(group);
+  useEditorStore.getState().setDocument(document);
+  await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
+  expect(fake.renderer.resources.pageLayerResource).not.toHaveBeenCalledWith(group.id, expect.any(Function), expect.any(Number));
+  expect(fake.renderer.invalidateLayerCache).toHaveBeenCalledWith(group.id);
 });

@@ -1,6 +1,7 @@
 import type { RawTextureTileSnapshot, RawTextureTileStorage } from './gl/rawTextureTileSnapshot';
 
-export const RESOURCE_PAGE_STRIP_BYTES = 4 * 1024 * 1024;
+// A single bounded strip amortizes native readback and file-write round trips without retaining a whole photo.
+export const RESOURCE_PAGE_STRIP_BYTES = 16 * 1024 * 1024;
 export interface ResourcePageTexture { readonly width: number; readonly height: number; readonly storage: RawTextureTileStorage }
 export type ResourcePageKind = 'layer' | 'mask';
 export interface DocumentResourcePage {
@@ -29,40 +30,125 @@ function openDatabase(): Promise<IDBDatabase> {
   return database;
 }
 
-function transact<T>(db: IDBDatabase, mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const transaction = db.transaction('pages', mode);
-  const request = operation(transaction.objectStore('pages'));
-  return waitForTransaction(transaction, request);
+const localFiles = new Set<string>();
+let localDirectory: Promise<FileSystemDirectoryHandle | null> | null = null;
+async function openLocalDirectory(): Promise<FileSystemDirectoryHandle | null> {
+  if (!globalThis.navigator?.storage?.getDirectory) return null;
+  localDirectory ??= navigator.storage.getDirectory()
+    .then(root => root.getDirectoryHandle('gimpshop-photo-pages', { create: true }))
+    .then(directory => {
+      globalThis.window?.addEventListener('pagehide', event => {
+        if (event.persisted) return;
+        for (const name of localFiles) void directory.removeEntry(name).catch(() => {});
+      });
+      return directory;
+    })
+    .catch(() => null);
+  return localDirectory;
 }
 
-// Event handlers hold only the request; a completed write must not retain the capture callback's pixels.
-function waitForTransaction<T>(transaction: IDBTransaction, request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const clear = () => { transaction.oncomplete = null; transaction.onabort = null; transaction.onerror = null; request.onerror = null; };
-    transaction.oncomplete = () => { const result = request.result; clear(); resolve(result); };
-    transaction.onabort = () => { const error = transaction.error; clear(); reject(error ?? new Error('Local photo storage is unavailable.')); };
-    request.onerror = () => { const error = request.error; clear(); reject(error ?? new Error('The local photo page could not be read.')); };
+interface FileStrip extends Omit<RawTextureTileSnapshot, 'data'> {
+  readonly kind: ResourcePageKind;
+  readonly offset: number;
+  readonly byteLength: number;
+}
+
+function pixelBytes(storage: RawTextureTileStorage): number {
+  return storage === 'rgba16f-float32' ? 16 : storage === 'rgba16f-half' ? 8
+    : storage === 'rgba8' ? 4 : storage === 'r16f-half' ? 2 : 1;
+}
+
+function localFilePage(directory: FileSystemDirectoryHandle, file: FileSystemFileHandle, name: string,
+  source: ResourcePageTexture, mask: ResourcePageTexture | null, strips: readonly FileStrip[]): DocumentResourcePage {
+  return {
+    source, mask,
+    restore: async write => {
+      const image = await file.getFile();
+      for (const strip of strips) {
+        const buffer = await image.slice(strip.offset, strip.offset + strip.byteLength).arrayBuffer();
+        if (buffer.byteLength !== strip.byteLength) throw new Error('The local photo page is incomplete.');
+        const data = strip.storage === 'rgba16f-float32' ? new Float32Array(buffer)
+          : strip.storage === 'rgba16f-half' || strip.storage === 'r16f-half' ? new Uint16Array(buffer) : new Uint8Array(buffer);
+        write(strip.kind, { ...strip, data });
+      }
+    },
+    remove: async () => { await directory.removeEntry(name); localFiles.delete(name); },
+  };
+}
+
+async function writeLocalFilePage(directory: FileSystemDirectoryHandle, source: ResourcePageTexture, mask: ResourcePageTexture | null,
+  capture: Parameters<typeof writeDocumentResourcePage>[2]): Promise<DocumentResourcePage | null> {
+  const name = `${crypto.randomUUID()}.bin`;
+  const file = await directory.getFileHandle(name, { create: true });
+  localFiles.add(name);
+  if (!file.createWritable) { await directory.removeEntry(name); localFiles.delete(name); return null; }
+  const writable = await file.createWritable().catch(async error => {
+    await directory.removeEntry(name).catch(() => {});
+    localFiles.delete(name);
+    throw error;
   });
+  const strips: FileStrip[] = [];
+  let offset = 0;
+  try {
+    for (const kind of ['layer', 'mask'] as const) {
+      const texture = kind === 'layer' ? source : mask;
+      if (!texture) continue;
+      let rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes(texture.storage))));
+      for (let y = 0; y < texture.height;) {
+        const tile = await capture(kind, { x: 0, y, width: texture.width, height: Math.min(rows, texture.height - y) });
+        const { data, ...metadata } = tile;
+        if (data.byteLength > RESOURCE_PAGE_STRIP_BYTES) throw new Error('The local photo strip is too large.');
+        await writable.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength));
+        strips.push({ ...metadata, kind, offset, byteLength: data.byteLength });
+        offset += data.byteLength;
+        y += tile.height;
+        rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes(tile.storage))));
+      }
+    }
+    await writable.close();
+  } catch (error) {
+    await Promise.resolve(writable.abort?.()).catch(() => {});
+    await directory.removeEntry(name).catch(() => {});
+    localFiles.delete(name);
+    throw error;
+  }
+  return localFilePage(directory, file, name, source, mask, strips);
 }
 
 interface Strip { readonly key: string; readonly kind: ResourcePageKind }
-interface StoredTile extends Omit<RawTextureTileSnapshot, 'data'> { readonly data: Blob }
+interface StoredTile extends Omit<RawTextureTileSnapshot, 'data'> { readonly data: ArrayBuffer }
 
 // Handles retain metadata and keys only; the capture callback and its pixels never enter this closure.
 function pageHandle(db: IDBDatabase, source: ResourcePageTexture, mask: ResourcePageTexture | null, strips: readonly Strip[]): DocumentResourcePage {
   return {
     source, mask,
-    restore: async write => {
-      for (const strip of strips) {
-        const stored: StoredTile | undefined = await transact(db, 'readonly', store => store.get(strip.key));
-        if (!stored) throw new Error('The local photo page is unavailable.');
-        if (stored.data.size > RESOURCE_PAGE_STRIP_BYTES) throw new Error('The local photo strip is too large.');
-        const buffer = await stored.data.arrayBuffer();
-        const data = stored.storage === 'rgba16f-float32' ? new Float32Array(buffer)
-          : (stored.storage === 'r16f-half' || stored.storage === 'rgba16f-half') ? new Uint16Array(buffer) : new Uint8Array(buffer);
-        write(strip.kind, { ...stored, data });
-      }
-    },
+    restore: write => new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('pages', 'readonly');
+      const store = transaction.objectStore('pages');
+      let index = 0;
+      let failure: unknown;
+      const next = () => {
+        const strip = strips[index++];
+        if (!strip) return;
+        const request = store.get(strip.key);
+        request.onsuccess = () => {
+          request.onsuccess = null;
+          try {
+            const stored: StoredTile | undefined = request.result;
+            if (!stored) throw new Error('The local photo page is unavailable.');
+            if (!(stored.data instanceof ArrayBuffer) || stored.data.byteLength > RESOURCE_PAGE_STRIP_BYTES) throw new Error('The local photo strip is invalid.');
+            const data = stored.storage === 'rgba16f-float32' ? new Float32Array(stored.data)
+              : (stored.storage === 'r16f-half' || stored.storage === 'rgba16f-half') ? new Uint16Array(stored.data) : new Uint8Array(stored.data);
+            write(strip.kind, { ...stored, data });
+            next();
+          } catch (error) { failure = error; transaction.abort(); }
+        };
+      };
+      const clear = () => { transaction.oncomplete = null; transaction.onabort = null; };
+      transaction.oncomplete = () => { clear(); resolve(); };
+      transaction.onabort = () => { const error = failure ?? transaction.error; clear(); reject(error ?? new Error('Local photo storage is unavailable.')); };
+      next();
+    }),
     remove: async () => {
       await new Promise<void>((resolve, reject) => {
         const transaction = db.transaction('pages', 'readwrite');
@@ -79,8 +165,13 @@ function pageHandle(db: IDBDatabase, source: ResourcePageTexture, mask: Resource
 export async function writeDocumentResourcePage(
   source: ResourcePageTexture,
   mask: ResourcePageTexture | null,
-  capture: (kind: ResourcePageKind, rect: { x: number; y: number; width: number; height: number }) => RawTextureTileSnapshot,
+  capture: (kind: ResourcePageKind, rect: { x: number; y: number; width: number; height: number }) => RawTextureTileSnapshot | Promise<RawTextureTileSnapshot>,
 ): Promise<DocumentResourcePage> {
+  const directory = await openLocalDirectory();
+  if (directory) {
+    const page = await writeLocalFilePage(directory, source, mask, capture);
+    if (page) return page;
+  }
   const db = await openDatabase();
   const prefix = crypto.randomUUID();
   const strips: Strip[] = [];
@@ -89,20 +180,25 @@ export async function writeDocumentResourcePage(
     for (const kind of ['layer', 'mask'] as const) {
       const texture = kind === 'layer' ? source : mask;
       if (!texture) continue;
-      const pixelBytes = texture.storage === 'rgba16f-float32' ? 16 : texture.storage === 'rgba16f-half' ? 8 : texture.storage === 'rgba8' ? 4 : texture.storage === 'r16f-half' ? 2 : 1;
-      const rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes)));
-      for (let y = 0; y < texture.height; y += rows) {
-        const tile = capture(kind, { x: 0, y, width: texture.width, height: Math.min(rows, texture.height - y) });
-        const strip = { key: `${prefix}:${kind}:${y}`, kind };
+      let rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes(texture.storage))));
+      for (let y = 0; y < texture.height;) {
+        const tile = await capture(kind, { x: 0, y, width: texture.width, height: Math.min(rows, texture.height - y) });
         const { data, ...metadata } = tile;
-        const stored: StoredTile = { ...metadata, data: new Blob([new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength)]) };
-        await transact(db, 'readwrite', store => store.put(stored, strip.key));
+        if (data.byteLength > RESOURCE_PAGE_STRIP_BYTES) throw new Error('The local photo strip is too large.');
+        const strip = { key: `${prefix}:${kind}:${y}`, kind };
+        const stored: StoredTile = { ...metadata, data: data.byteOffset === 0 && data.byteLength === data.buffer.byteLength && data.buffer instanceof ArrayBuffer
+          ? data.buffer : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer };
+        await new Promise<void>((resolve, reject) => {
+          const transaction = db.transaction('pages', 'readwrite');
+          transaction.objectStore('pages').put(stored, strip.key);
+          transaction.oncomplete = () => { transaction.oncomplete = null; transaction.onabort = null; resolve(); };
+          transaction.onabort = () => { const error = transaction.error; transaction.oncomplete = null; transaction.onabort = null; reject(error); };
+        });
         strips.push(strip);
+        y += tile.height;
+        rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes(tile.storage))));
       }
     }
-    return handle;
-  } catch (error) {
-    await handle.remove().catch(() => {});
-    throw error;
-  }
+  } catch (error) { await handle.remove().catch(() => {}); throw error; }
+  return handle;
 }

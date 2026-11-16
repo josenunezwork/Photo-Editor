@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { captureRawTextureTiles, filterTileRectsByCoverage, pruneIdenticalRawTextureTilePairs, rawTextureTilesByteLength, rawTileGlY, restoreRawTextureTiles, tileRectsForDirtyRect } from './rawTextureTileSnapshot';
+import { describe, expect, it, vi } from 'vitest';
+import { captureRawTextureTileAsync, captureRawTextureTiles, filterTileRectsByCoverage, pruneIdenticalRawTextureTilePairs, rawTextureTilesByteLength, rawTileGlY, restoreRawTextureTiles, tileRectsForDirtyRect } from './rawTextureTileSnapshot';
 
 describe('raster tile history geometry', () => {
   it('covers an odd edge dirty rect with bounded 256px tiles', () => {
@@ -144,3 +144,47 @@ function createStatefulRestoreTexture(state: ReturnType<typeof createTextureUnit
     },
   } as never;
 }
+
+it('reads exact native half words through a fenced buffer and restores pixel-pack state before yielding', async () => {
+  vi.useFakeTimers();
+  const previousRead = {}, previousBuffer = {};
+  const state = new Map<number, unknown>([[20, previousRead], [21, previousBuffer], [22, 8], [23, 4], [24, 3], [25, 2]]);
+  let ready = false, error = false;
+  const readPixels = vi.fn();
+  const deleteBuffer = vi.fn(), deleteFramebuffer = vi.fn(), deleteSync = vi.fn();
+  const gl = {
+    RGBA16F: 1, RGBA8: 2, R16F: 3, R8: 4, RGBA: 5, RED: 6, FLOAT: 7, HALF_FLOAT: 8, UNSIGNED_BYTE: 9,
+    READ_FRAMEBUFFER: 10, COLOR_ATTACHMENT0: 11, TEXTURE_2D: 12, FRAMEBUFFER_COMPLETE: 13,
+    READ_FRAMEBUFFER_BINDING: 20, PIXEL_PACK_BUFFER_BINDING: 21,
+    PACK_ALIGNMENT: 22, PACK_ROW_LENGTH: 23, PACK_SKIP_ROWS: 24, PACK_SKIP_PIXELS: 25,
+    PIXEL_PACK_BUFFER: 26, STREAM_READ: 27, SYNC_GPU_COMMANDS_COMPLETE: 28,
+    ALREADY_SIGNALED: 30, CONDITION_SATISFIED: 31, WAIT_FAILED: 32, NO_ERROR: 0,
+    IMPLEMENTATION_COLOR_READ_FORMAT: 40, IMPLEMENTATION_COLOR_READ_TYPE: 41,
+    getParameter: (key: number) => key === 40 ? 5 : key === 41 ? 8 : state.get(key),
+    createFramebuffer: () => ({}), deleteFramebuffer,
+    createBuffer: () => ({}), deleteBuffer,
+    bindFramebuffer: (_target: number, value: unknown) => { state.set(20, value); },
+    bindBuffer: (_target: number, value: unknown) => { state.set(21, value); },
+    pixelStorei: (key: number, value: number) => { state.set(key, value); },
+    framebufferTexture2D: vi.fn(), checkFramebufferStatus: () => 13, bufferData: vi.fn(), readPixels,
+    fenceSync: () => ({}), flush: vi.fn(), clientWaitSync: () => ready ? 30 : 33, isContextLost: () => false,
+    getBufferSubData: (_target: number, _offset: number, data: Uint16Array) => data.set([0x8000, 0x0001, 0x7e01, 0x3c00]),
+    getError: () => error ? 1 : 0, deleteSync,
+  } as unknown as WebGL2RenderingContext;
+  const texture = { width: 1, height: 2, internalFormat: 1, handle: {} } as never;
+  try {
+    const pending = captureRawTextureTileAsync(gl, texture, 'resource-color', { x: 0, y: 0, width: 1, height: 1 });
+    expect(readPixels).toHaveBeenCalledWith(0, 1, 1, 1, 5, 8, 0);
+    expect([...state.values()]).toEqual([previousRead, previousBuffer, 8, 4, 3, 2]);
+    expect(deleteBuffer).not.toHaveBeenCalled();
+    ready = true;
+    await vi.advanceTimersByTimeAsync(2);
+    const tile = await pending;
+    expect(tile.storage).toBe('rgba16f-half');
+    expect(tile.data).toEqual(new Uint16Array([0x8000, 0x0001, 0x7e01, 0x3c00]));
+    expect(deleteBuffer).toHaveBeenCalledOnce(); expect(deleteFramebuffer).toHaveBeenCalledOnce(); expect(deleteSync).toHaveBeenCalledOnce();
+    error = true;
+    await expect(captureRawTextureTileAsync(gl, texture, 'resource-color', { x: 0, y: 0, width: 1, height: 1 })).rejects.toThrow('exactly');
+    expect([...state.values()]).toEqual([previousRead, previousBuffer, 8, 4, 3, 2]);
+  } finally { vi.useRealTimers(); }
+});

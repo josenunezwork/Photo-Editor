@@ -117,7 +117,7 @@ it('keeps exact native tile words and both History stacks through a full tab pag
   );
   const command = { label: 'Paint', do: parts.redo, undo: parts.undo, spill: parts.spill, memoryBytes: parts.memoryBytes };
   let history = { ...createHistoryState(), undoStack: [command], estimatedMemoryBytes: 32 };
-  const renderer = { invalidateLayerCache: vi.fn(), resources: {
+  const renderer = { getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), resources: {
     residentLayerResourceIds: () => [layerId], documentResourceIds: () => owned,
     rememberDocumentResourceIds: (_id: string, ids: readonly string[]) => { owned = ids; },
     pageLayerResource: async () => { page = pixels.slice(); pixels = new Uint16Array(); return true; },

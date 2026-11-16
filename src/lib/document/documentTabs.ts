@@ -22,6 +22,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
  * `MAX_SAVED_SELECTIONS_PER_DOCUMENT` is a different cap and must NOT be moved by pattern-match.
  */
 export const MAX_DOCUMENT_TABS = 24;
+/** Legacy edit-admission calibration; ordinary tab residency is governed by local page writes. */
 export const MAX_DOCUMENT_TAB_SESSION_BYTES = 512 * 1024 * 1024;
 export const MAX_DOCUMENT_TABS_SESSION_BYTES = 1024 * 1024 * 1024;
 
@@ -261,7 +262,7 @@ export function formatDocumentTabsMemory(tabs: readonly DocumentTabSession[]): s
 }
 
 /**
- * Byte formatter shared by the tab-capture gate copy and the byte-admission
+ * Byte formatter shared by the tab memory label and the byte-admission
  * refusal copy (`src/lib/document/documentByteAdmission.ts`), so both render sizes
  * identically. Distinct from `src/lib/dimensions.ts`'s formatter on purpose —
  * do not swap one for the other.

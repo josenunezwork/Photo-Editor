@@ -8907,7 +8907,7 @@ export function CanvasView() {
   }, [resolveWandWorkerHost]);
 
   const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
-    () => !!latestRef.current.document && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
+    () => !!latestRef.current.document && !tabTransitionRef.current && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
       && canvasInteractionState.panRef.current === null && pinchRef.current === null
       && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
     beginWandBusyOverlay);

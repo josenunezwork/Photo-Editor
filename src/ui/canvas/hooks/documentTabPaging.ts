@@ -40,7 +40,7 @@ export async function pageInactiveDocument(renderer: Compositor, document: Docum
   for (const id of documentResourceIds(renderer, document)) {
     if (useEditorStore.getState().document?.id === document.id) return;
     if (renderer.resources.isLayerResourcePaged(id)) continue;
-    try { await renderer.resources.pageLayerResource(id, () => useEditorStore.getState().document?.id !== document.id); }
+    try { await renderer.resources.pageLayerResource(id, () => useEditorStore.getState().document?.id !== document.id, renderer.getSourceRevision(id)); }
     catch (error) {
       const failures = failedPages.get(renderer) ?? new Map<string, Document>();
       failures.set(document.id, document); failedPages.set(renderer, failures); throw error;
@@ -82,13 +82,16 @@ export async function spillDocumentHistory(history: HistoryState): Promise<void>
 export async function pageTransitionDocument(renderer: Compositor, document: Document, history: HistoryState, ownsTransition: () => boolean): Promise<void> {
   try {
     await spillDocumentHistory(history);
-    const ids = [...new Set([...document.layers.filter(layer => layer.type === 'raster' || layer.hasMask).map(layer => layer.id), ...renderer.resources.residentLayerResourceIds()])];
+    const ids = [...new Set([...document.layers.filter(layer => layer.type === 'raster' || layer.hasMask).map(layer => layer.id), ...renderer.resources.residentLayerResourceIds(document.id)])];
     renderer.resources.rememberDocumentResourceIds(document.id, ids);
     for (const id of ids) {
       if (!ownsTransition()) throw new Error('The document changed while preparing its local page.');
-      const released = await renderer.resources.pageLayerResource(id, ownsTransition);
+      const released = await renderer.resources.pageLayerResource(id, ownsTransition, renderer.getSourceRevision(id));
       if (released === false) throw new Error('The document changed while preparing its local page.');
       renderer.invalidateLayerCache(id);
+    }
+    for (const layer of document.layers) {
+      if (!ids.includes(layer.id)) renderer.invalidateLayerCache(layer.id);
     }
   } catch (error) {
     // A multi-layer write can fail after earlier layers released their textures.
@@ -111,10 +114,13 @@ export async function captureDocumentTabPreview(renderer: Compositor, document: 
   const cached = previews.get(document);
   if (cached) return cached;
   const sample = renderer.captureCompositeSample(document, 1024);
-  const [{ encodeRgba8Png }, { blobToDataUrl }] = await Promise.all([
-    import('@/lib/export/pngWriter'), import('@/ui/canvas/snapshot/snapshotEncode'),
-  ]);
-  const preview = await blobToDataUrl(new Blob([encodeRgba8Png(sample, { level: 1 })], { type: 'image/png' }));
+  const { encodeRgba8Png } = await import('@/lib/export/pngWriter');
+  const bytes = encodeRgba8Png(sample, { level: 1 });
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 16_384) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 16_384));
+  }
+  const preview = `data:image/png;base64,${btoa(binary)}`;
   previews.set(document, preview);
   return preview;
 }

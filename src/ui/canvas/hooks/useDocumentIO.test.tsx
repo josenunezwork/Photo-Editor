@@ -84,7 +84,7 @@ function lifecyclePorts(
       get current() { return compositor; },
       set current(value) {
         if (value) {
-          Object.assign(value, Object.assign({ invalidateLayerCache: vi.fn(), captureCompositeSample: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })) }, value));
+          Object.assign(value, Object.assign({ getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), captureCompositeSample: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })) }, value));
           Object.assign(value, { resources: Object.assign({ residentLayerResourceIds: () => [], documentResourceIds: () => undefined, rememberDocumentResourceIds: vi.fn(), pageLayerResource: vi.fn().mockResolvedValue(true), hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false }, value.resources) });
         }
         compositor = value;
@@ -481,7 +481,7 @@ describe('useDocumentLifecycle close ordering', () => {
     const ports = lifecyclePorts(source);
     ports.compositorRef.current = {
       resources: { pageLayerResource, hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false },
-      invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
+      getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
     } as never;
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     await result.current.prepareAskSetPaging();
@@ -570,7 +570,7 @@ describe('useDocumentLifecycle close ordering', () => {
     const ports = lifecyclePorts(source);
     ports.compositorRef.current = {
       resources: { pageLayerResource, hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false },
-      invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
+      getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
     } as never;
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     await result.current.prepareAskSetPaging();

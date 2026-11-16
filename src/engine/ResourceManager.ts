@@ -16,6 +16,7 @@ import {
 import { Texture } from './gl/texture';
 import {
   captureRawTextureTilePair,
+  captureRawTextureTileAsync,
   captureRawTextureTiles,
   rawTextureTilesEqual,
   restoreRawTextureTiles,
@@ -134,9 +135,11 @@ export class ResourceManager {
     page: import('./documentResourcePage').DocumentResourcePage;
     resource: LayerResources;
     sourceGeneration: number;
+    sourceRevision: number;
     maskGeneration: number | undefined;
     mask: Texture | undefined;
   }>();
+  private pageSourceRevisions = new Map<string, number>();
   private documentPageResources = new Map<string, readonly string[]>();
   private pendingHydration = new Map<string, Promise<void>>();
   private pagingSuspended = false;
@@ -145,8 +148,12 @@ export class ResourceManager {
   documentResourceIds(documentId: string): readonly string[] | undefined { return this.documentPageResources.get(documentId); }
   rememberDocumentResourceIds(documentId: string, ids: readonly string[]): void { this.documentPageResources.set(documentId, ids); }
 
-  /** Includes private History backup IDs; the fenced source tab owns all resident document resources. */
-  residentLayerResourceIds(): readonly string[] { return [...this.resources.keys()]; }
+  /** Private History backups follow their tab; an unrelated resource visit must not steal an existing owner. */
+  residentLayerResourceIds(documentId?: string): readonly string[] {
+    if (documentId === undefined) return [...this.resources.keys()];
+    const others = new Set([...this.documentPageResources].filter(([id]) => id !== documentId).flatMap(([, ids]) => ids));
+    return [...this.resources.keys()].filter(id => !others.has(id));
+  }
 
   isLayerResourcePaged(id: string): boolean { return this.pagedResources.has(id); }
 
@@ -163,12 +170,14 @@ export class ResourceManager {
     target.pagingStarted = this.pagingStarted;
     for (const [id, page] of this.pagedResources) target.pagedResources.set(id, page);
     this.pagedResources.clear();
+    for (const [id, revision] of this.pageSourceRevisions) target.pageSourceRevisions.set(id, revision);
+    this.pageSourceRevisions.clear();
     for (const [id, resources] of this.documentPageResources) target.documentPageResources.set(id, resources);
     this.documentPageResources.clear();
   }
 
   /** Publishes a cold page only after its local write completes; a failed write leaves the texture intact. */
-  async pageLayerResource(id: string, canRelease: () => boolean = () => true): Promise<boolean> {
+  async pageLayerResource(id: string, canRelease: () => boolean = () => true, sourceRevision = 0): Promise<boolean> {
     if (this.pagingSuspended) throw new Error('The photo renderer is being replaced.');
     const resource = this.resources.get(id);
     if (!resource) return this.pagedResources.has(id);
@@ -176,7 +185,7 @@ export class ResourceManager {
     const backing = this.backingPages.get(id);
     if (backing) {
       this.backingPages.delete(id);
-      if (backing.resource === resource && backing.sourceGeneration === resource.texture.storageMutationGeneration
+      if (backing.sourceRevision === sourceRevision && backing.resource === resource && backing.sourceGeneration === resource.texture.storageMutationGeneration
         && backing.mask === resource.mask && backing.maskGeneration === resource.mask?.storageMutationGeneration && canRelease()) {
         this.dispose(id, true);
         this.pagedResources.set(id, backing.page);
@@ -189,12 +198,13 @@ export class ResourceManager {
     const { writeDocumentResourcePage } = await import('./documentResourcePage');
     const metadata = (texture: Texture) => ({ width: texture.width, height: texture.height, storage: rawTextureStorageForInternalFormat(this.gl, texture.internalFormat) });
     const page = await writeDocumentResourcePage(metadata(resource.texture), resource.mask ? metadata(resource.mask) : null,
-      (kind, rect) => captureRawTextureTiles(this.gl, kind === 'layer' ? resource.texture : resource.mask!,
-        kind === 'layer' ? 'resource-color' : 'resource-mask', [rect], { preferHalfFloat: true })[0]!);
+      (kind, rect) => captureRawTextureTileAsync(this.gl, kind === 'layer' ? resource.texture : resource.mask!,
+        kind === 'layer' ? 'resource-color' : 'resource-mask', rect));
     if (this.pagingSuspended || this.resources.get(id) !== resource || !canRelease() || this.gl.isContextLost()
       || sourceGeneration !== resource.texture.storageMutationGeneration || maskGeneration !== resource.mask?.storageMutationGeneration) { await page.remove(); return false; }
     this.dispose(id, true);
     this.pagedResources.set(id, page);
+    this.pageSourceRevisions.set(id, sourceRevision);
     return true;
   }
 
@@ -220,7 +230,7 @@ export class ResourceManager {
       this.pagedResources.delete(id);
       // An unchanged photo can page out again without another GPU readback or disk write.
       this.backingPages.set(id, { page, resource: next, sourceGeneration: next.texture.storageMutationGeneration,
-        maskGeneration: next.mask?.storageMutationGeneration, mask: next.mask });
+        maskGeneration: next.mask?.storageMutationGeneration, mask: next.mask, sourceRevision: this.pageSourceRevisions.get(id) ?? 0 });
     })();
     this.pendingHydration.set(id, hydration);
     try { await hydration; } finally { this.pendingHydration.delete(id); }
@@ -930,6 +940,7 @@ export class ResourceManager {
 
   dispose(layerId: string, retainPageOwner = false): void {
     if (!retainPageOwner) {
+      this.pageSourceRevisions.delete(layerId);
       for (const [documentId, ids] of this.documentPageResources) {
         const remaining = ids.filter(id => id !== layerId);
         if (remaining.length === 0) this.documentPageResources.delete(documentId);
