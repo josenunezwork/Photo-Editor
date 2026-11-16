@@ -3,6 +3,7 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 export const LAYER_MASK_REVIEW_COPY = {
   applyTitle: 'Apply Layer Mask', deleteTitle: 'Delete Layer Mask',
   apply: 'Apply Mask', delete: 'Delete Mask', cancel: 'Cancel', close: 'Close',
+  applied: 'Mask applied', deleted: 'Mask deleted', undoAction: 'Undo',
   inspect: 'Inspect Layer', reviewCurrent: 'Review Current Mask',
   consequences: 'Stack Context',
   applyConfirmation: (name: string) => `Apply the mask to “${name}”? This permanently merges it into the layer’s transparency. You can Undo this action.`,

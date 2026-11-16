@@ -1097,8 +1097,8 @@ export function MenuBar() {
 
     setDeleteLayerId(null);
     setMergeDownLayerId(null);
-    requestLayerMaskReview('apply', layer.id);
-  }, []);
+    requestLayerMaskReview('apply', layer.id, undefined, actions?.showToast);
+  }, [actions?.showToast]);
 
   const openDeleteLayerMaskDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
@@ -1110,8 +1110,8 @@ export function MenuBar() {
 
     setDeleteLayerId(null);
     setMergeDownLayerId(null);
-    requestLayerMaskReview('delete', layer.id);
-  }, []);
+    requestLayerMaskReview('delete', layer.id, undefined, actions?.showToast);
+  }, [actions?.showToast]);
 
   const openCropToSelectionDialog = useCallback(() => {
     if (!cropToSelectionSummary(useEditorStore.getState().document)) {

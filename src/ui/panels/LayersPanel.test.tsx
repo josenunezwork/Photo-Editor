@@ -1539,8 +1539,44 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(lastHistoryLabel()).toBe('Add white mask');
   });
 
-  it('gates context-menu mask deletion behind confirmation before mutating resources', async () => {
+  it('deletes a simple layer mask immediately from the context menu with an Undo notice', async () => {
     const { hero } = installStandardDocument();
+    const copyMask = vi.fn();
+    const deleteMask = vi.fn();
+    const showToast = vi.fn();
+    useEditorStore.getState().setResourceBridge({
+      copyMask,
+      deleteMask,
+    } as unknown as LayerResourceBridge);
+    const user = userEvent.setup();
+    renderPanel({ showToast });
+
+    await openContextMenu('Hero Glow');
+    await openContextSubmenu('Masks');
+    await user.click(screen.getByRole('menuitem', { name: 'Delete mask' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(copyMask).toHaveBeenCalledWith(hero.id, expect.stringMatching(/^delete-mask-backup-/));
+    expect(deleteMask).toHaveBeenCalledWith(hero.id);
+    expect(layerById(hero.id).hasMask).toBe(false);
+    expect(lastHistoryLabel()).toBe('Delete layer mask');
+    expect(showToast).toHaveBeenCalledWith(
+      MASK_COPY.deleted,
+      'success',
+      expect.objectContaining({ label: MASK_COPY.undoAction }),
+    );
+  });
+
+  it('gates context-menu mask deletion behind confirmation when consequences exist', async () => {
+    const fixture = standardDocument();
+    const heroWithEffect: Layer = {
+      ...fixture.hero,
+      effects: [{ id: 'fx-1', type: 'gaussian-blur', enabled: true, params: { radius: 4 } }],
+    };
+    installDocument({
+      ...fixture.document,
+      layers: fixture.document.layers.map((layer) => (layer.id === fixture.hero.id ? heroWithEffect : layer)),
+    });
     const copyMask = vi.fn();
     const deleteMask = vi.fn();
     useEditorStore.getState().setResourceBridge({
@@ -1556,12 +1592,12 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const dialog = await screen.findByRole('dialog', { name: MASK_COPY.deleteTitle });
     expect(copyMask).not.toHaveBeenCalled();
     expect(deleteMask).not.toHaveBeenCalled();
-    expect(layerById(hero.id).hasMask).toBe(true);
+    expect(layerById(fixture.hero.id).hasMask).toBe(true);
 
     await user.click(within(dialog).getByRole('button', { name: MASK_COPY.delete }));
-    expect(copyMask).toHaveBeenCalledWith(hero.id, expect.stringMatching(/^delete-mask-backup-/));
-    expect(deleteMask).toHaveBeenCalledWith(hero.id);
-    expect(layerById(hero.id).hasMask).toBe(false);
+    expect(copyMask).toHaveBeenCalledWith(fixture.hero.id, expect.stringMatching(/^delete-mask-backup-/));
+    expect(deleteMask).toHaveBeenCalledWith(fixture.hero.id);
+    expect(layerById(fixture.hero.id).hasMask).toBe(false);
     expect(lastHistoryLabel()).toBe('Delete layer mask');
   });
 
