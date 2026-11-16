@@ -1,4 +1,5 @@
 import { createSubjectBackgroundPreparation, type SubjectBackgroundPreparationPorts } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
+import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import type { CreativePartnerRegionReviewV1, CreativePartnerSubjectBackgroundControls } from './creativePartnerCanvasTypes';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
 
@@ -9,6 +10,17 @@ export interface CreativePartnerSubjectBackgroundPorts extends SubjectBackground
   cancelReview(review: CreativePartnerRegionReviewV1): void;
 }
 
+export interface ResolvedSubjectBackgroundMask {
+  readonly alpha8: Uint8Array;
+  readonly precomputed?: Readonly<{
+    digest: string;
+    flippedFloatMask: Float32Array | null;
+    ownedAlpha8: boolean;
+  }>;
+}
+
+const WORKER_MASK_EXPANSION_MIN_PIXELS = 1_000_000;
+
 /** Source-bound inference is shared by starter tiles, typed drafts and explicit region review. */
 export function createCreativePartnerSubjectBackground(ports: CreativePartnerSubjectBackgroundPorts) {
   const cache = createSubjectBackgroundPreparation(ports);
@@ -16,6 +28,13 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
   let failure: string | null = null;
   const admitted = () => ports.isAdmitted ? ports.isAdmitted() : ports.read() !== null;
   const refused = <T extends keyof typeof SUBJECT_BACKGROUND_REFUSAL_COPY>(reason: T) => ({ code: 'refused' as const, reason, message: SUBJECT_BACKGROUND_REFUSAL_COPY[reason] });
+  const recordMissingMaskFailure = (sourceTier: NonNullable<ReturnType<CreativePartnerSubjectBackgroundPorts['read']>>['sourceTier']) => {
+    const status = cache.getStatus();
+    failure = status === 'no-subject' || status === 'too-large' || status === 'unavailable'
+      ? SUBJECT_BACKGROUND_REFUSAL_COPY[status]
+      : sourceTier === 'S4' ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered
+        : status === 'translucent' ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported;
+  };
   async function resolve(target: 'subject' | 'background', signal: AbortSignal) {
     failure = null;
     if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
@@ -26,13 +45,58 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
     }
     if (!mask) {
-      const status = cache.getStatus();
-      failure = status === 'no-subject' || status === 'too-large' || status === 'unavailable'
-        ? SUBJECT_BACKGROUND_REFUSAL_COPY[status]
-        : source.sourceTier === 'S4' ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered
-          : status === 'translucent' ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported;
+      recordMissingMaskFailure(source.sourceTier);
     }
     return mask;
+  }
+  async function resolvePrepared(target: 'subject' | 'background', signal: AbortSignal): Promise<ResolvedSubjectBackgroundMask | null> {
+    failure = null;
+    if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
+    const source = ports.read();
+    if (!source) return null;
+    if (
+      source.width * source.height >= WORKER_MASK_EXPANSION_MIN_PIXELS
+      && askPreparationWorkerAvailable()
+      && !cache.hasRefinedMask()
+    ) {
+      const working = await cache.getWorking(signal);
+      if (disposed || signal.aborted || !ports.isLocal()) return null;
+      if (!admitted() || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
+        failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source'];
+        return null;
+      }
+      if (!working) {
+        recordMissingMaskFailure(source.sourceTier);
+        return null;
+      }
+      const expanded = await askPreparationWorkerClient.expandAndDigestMask({
+        workingAlpha: working.alpha,
+        workingWidth: working.width,
+        workingHeight: working.height,
+        width: source.width,
+        height: source.height,
+        complement: target === 'background',
+        buildFlippedFloatMask: true,
+        signal,
+      });
+      if (disposed || signal.aborted || !ports.isLocal()) return null;
+      if (!admitted() || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
+        failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source'];
+        return null;
+      }
+      if (expanded && expanded.admitted && expanded.digest) {
+        return {
+          alpha8: expanded.alpha8,
+          precomputed: {
+            digest: expanded.digest,
+            flippedFloatMask: expanded.flippedFloatMask,
+            ownedAlpha8: true,
+          },
+        };
+      }
+    }
+    const mask = await resolve(target, signal);
+    return mask ? { alpha8: mask } : null;
   }
   const prepare: CreativePartnerSubjectBackgroundControls['prepare'] = async () => {
     if (disposed || !ports.isLocal()) return 'unsupported';
@@ -60,6 +124,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     prepare,
     propose,
     resolve,
+    resolvePrepared,
     peekWorking: () => (!disposed && ports.isLocal() ? cache.peekWorking() : null),
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
     getStatus: () => cache.getStatus(),

@@ -1,5 +1,6 @@
 import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/partner/askStarterThumbnails';
+import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import { proveCreativePartnerKeptComplementV1 } from './creativePartnerKeptProof';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
@@ -109,7 +110,13 @@ export interface CreativePartnerCandidateAdapterV1 {
   getSource(): CreativeAssignmentSourceV1;
   isFrameCurrent(frame: CreativeAssignmentFrameV1): boolean;
   adoptRegion(input: Readonly<{ region: CreativeAssignmentRegionV1; alpha8: Uint8Array; frame: CreativeAssignmentFrameV1 }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1 }> | CreativeAssignmentRefusedV1>;
-  adoptLocalSubjectBackground(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; target: DraftScopeRegionTargetV1; alpha8: Uint8Array; forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null> }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
+  adoptLocalSubjectBackground(input: Readonly<{
+    attempt: CreativeAssignmentAttemptV1;
+    target: DraftScopeRegionTargetV1;
+    alpha8: Uint8Array;
+    forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null>;
+    precomputed?: Readonly<{ digest: string; flippedFloatMask?: Float32Array | null; ownedAlpha8?: boolean }>;
+  }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
   getSubjectBackgroundCapability(): SubjectBackgroundCapabilityV1 | undefined;
   releaseRegion(region: CreativeAssignmentRegionV1): void;
   freezeProtection(input: Readonly<{ region: CreativeAssignmentRegionV1; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'frozen'; protection: NonNullable<CreativeAssignmentGraphV1['protection']> }> | CreativeAssignmentRefusedV1>;
@@ -437,6 +444,29 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     const visitCurrent = () => !signal.aborted && c.visit === visit && current(c);
     const abortVisit = () => { if (c.visit === visit) c.visit++; clearVisit(); };
     signal.addEventListener('abort', abortVisit, { once: true });
+    try {
+      for (const r of c.compiled.resourcePlan) {
+        if (r.kind !== 'mask-only') continue;
+        const mask = c.masks.find(m => m.region.regionId === r.regionId);
+        if (mask && mask.localPreview && !previewMaskData.has(mask) && mask.region.width * mask.region.height >= 1_000_000) {
+          const prepared = await askPreparationWorkerClient.digestAndFloatMask({
+            alpha8: mask.alpha8,
+            width: mask.region.width,
+            height: mask.region.height,
+            buildFlippedFloatMask: true,
+            signal,
+          });
+          if (!visitCurrent()) return refused('cancelled');
+          if (prepared?.admitted && prepared.digest === mask.region.maskDigest && prepared.flippedFloatMask) {
+            previewMaskData.set(mask, prepared.flippedFloatMask);
+          }
+        }
+      }
+    } catch {
+      signal.removeEventListener('abort', abortVisit);
+      return refused('proof-unavailable');
+    }
+    if (!visitCurrent()) { signal.removeEventListener('abort', abortVisit); return refused('cancelled'); }
     if (active && !clear(active)) { signal.removeEventListener('abort', abortVisit); return refused('recovery-required'); }
     if (!absent(c)) { signal.removeEventListener('abort', abortVisit); return refused('ownership-changed'); }
     c.frame = null; c.proof = null; c.releasedForKeep = false; c.suspended = false;
@@ -855,8 +885,33 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         }
       }
       if (masks.size >= 8) return refused('invalid-input');
-      const bytes = input.alpha8.slice();
-      const digest = reviewedSelectionAlpha8DigestV1(sourceDocument.width, sourceDocument.height, bytes);
+      let bytes: Uint8Array;
+      let digest: string | null = null;
+      let prebuiltFloatMask: Float32Array | null = null;
+      const expectedPrefix = `a8:${sourceDocument.width}x${sourceDocument.height}:${input.alpha8.length}:`;
+      if (input.precomputed && input.precomputed.digest.startsWith(expectedPrefix)) {
+        bytes = input.precomputed.ownedAlpha8 ? input.alpha8 : input.alpha8.slice();
+        digest = input.precomputed.digest;
+        if (input.precomputed.flippedFloatMask && input.precomputed.flippedFloatMask.length === bytes.length) {
+          prebuiltFloatMask = input.precomputed.flippedFloatMask;
+        }
+      } else if (sourceDocument.width * sourceDocument.height >= 1_000_000) {
+        const copied = input.alpha8.slice();
+        const offThread = await askPreparationWorkerClient.digestAndFloatMask({
+          alpha8: copied,
+          width: sourceDocument.width,
+          height: sourceDocument.height,
+          buildFlippedFloatMask: true,
+          transferAlpha8: true,
+          signal,
+        });
+        bytes = offThread?.alpha8 ?? copied;
+        digest = offThread?.admitted ? offThread.digest : null;
+        prebuiltFloatMask = offThread?.flippedFloatMask ?? null;
+      } else {
+        bytes = input.alpha8.slice();
+        digest = reviewedSelectionAlpha8DigestV1(sourceDocument.width, sourceDocument.height, bytes);
+      }
       if (!digest || signal.aborted || !anchorCurrent() || !same(attempt.source, source)) return refused('stale-source');
       const region: CreativeAssignmentRegionV1 = Object.freeze({ regionId: createId('cp-region'), acceptanceId: createId('cp-acceptance'),
         source: Object.freeze({ ...source }), referenceBranchId: sourceBranchId, referenceFrameId: sourceFrameId, width: sourceDocument.width, height: sourceDocument.height,
@@ -872,7 +927,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       }
       if (!capability || prior.length >= 8) return refused('unsupported');
       const regions = [...prior, region];
-      masks.set(region.acceptanceId, Object.freeze({ region, alpha8: bytes, localPreview: true, forKeep: input.forKeep }));
+      const maskEntry: Mask = Object.freeze({ region, alpha8: bytes, localPreview: true, forKeep: input.forKeep });
+      if (prebuiltFloatMask) previewMaskData.set(maskEntry, prebuiltFloatMask);
+      masks.set(region.acceptanceId, maskEntry);
       subjectBackgroundRegions = regions; subjectBackgroundCapability = capability;
       return Object.freeze({ code: 'accepted', region, capability });
     },

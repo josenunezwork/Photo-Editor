@@ -283,6 +283,16 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     invalidate,
     getStatus(): SubjectBackgroundStatus { if (!matches(source, ports.read())) invalidate(); return status; },
     isBackgroundFeatureless(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && backgroundFeatureless; },
+    hasRefinedMask(): boolean {
+      const current = ports.read();
+      if (!current) return false;
+      if (matches(source, current) && fullMask !== null) return true;
+      if (current.versionKey !== undefined) {
+        const cached = readVersionCache(current.cacheScope ?? instanceScope, current.versionKey);
+        return cached?.kind === 'ready' && cached.width === current.width && cached.height === current.height && cached.fullSubjectMask !== null;
+      }
+      return false;
+    },
     peekWorking(): WorkingSubjectCutout | null {
       if (disposed) return null;
       const current = ports.read();

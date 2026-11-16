@@ -492,10 +492,17 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (protection) protectedScopeRegions.add(draftScope); else protectedScopeRegions.delete(draftScope);
             if (draftScope === 'subject' || draftScope === 'background') {
               const preparation = await loadSubjectBackground();
-              const alpha8 = await preparation.resolve(draftScope, signal);
-              if (!alpha8) return refused(signal.aborted ? 'cancelled' : 'unsupported');
+              const resolved = await preparation.resolvePrepared(draftScope, signal);
+              const rawAlpha = resolved ? withinProtection(resolved.alpha8, request.attempt.source.width, request.attempt.source.height) : null;
+              if (!rawAlpha) return refused(signal.aborted ? 'cancelled' : 'unsupported');
               if (native !== adapter || !environmentCurrent()) return refused('stale-source');
-              const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: draftScope, alpha8, forKeep: keepSignal => preparation.forKeep(draftScope, keepSignal) }, signal);
+              const admitted = await adapter.adoptLocalSubjectBackground({
+                attempt: request.attempt,
+                target: draftScope,
+                alpha8: rawAlpha,
+                forKeep: keepSignal => preparation.forKeep(draftScope, keepSignal),
+                ...(rawAlpha === resolved?.alpha8 && resolved?.precomputed ? { precomputed: resolved.precomputed } : {}),
+              }, signal);
               if (admitted.code !== 'accepted') return admitted;
               region = admitted.region; subjectBackgroundRegions.set(draftScope, region);
             } else if (draftScope === 'sky' || draftScope === 'non-sky') {
@@ -563,10 +570,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         const adapter = native;
         const preparation = await loadSubjectBackground();
-        let preResolvedBackground: Uint8Array | null = null;
+        let preResolvedBackground: Awaited<ReturnType<typeof preparation.resolvePrepared>> = null;
         if (isBackgroundBlurOnlyRequestV1(request.text, request.attempt.origin)) {
           if (!subjectBackgroundRegions.has('background')) {
-            preResolvedBackground = await preparation.resolve('background', signal);
+            preResolvedBackground = await preparation.resolvePrepared('background', signal);
             if (!preResolvedBackground) return refused(signal.aborted ? 'cancelled' : 'unsupported');
           } else if (await preparation.prepare() !== 'ready') {
             return refused(signal.aborted ? 'cancelled' : 'unsupported');
@@ -591,13 +598,19 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         for (const target of targets) {
           let region = subjectBackgroundRegions.get(target.target);
           if (!region) {
-            const alpha8 = target.target === 'background' && preResolvedBackground
+            const resolved = target.target === 'background' && preResolvedBackground
               ? preResolvedBackground
-              : await preparation.resolve(target.target, signal);
+              : await preparation.resolvePrepared(target.target, signal);
             if (target.target === 'background') preResolvedBackground = null;
-            if (!alpha8) return refused(signal.aborted ? 'cancelled' : 'unsupported');
+            if (!resolved) return refused(signal.aborted ? 'cancelled' : 'unsupported');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
-            const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: target.target, alpha8, forKeep: keepSignal => preparation.forKeep(target.target, keepSignal) }, signal);
+            const admitted = await adapter.adoptLocalSubjectBackground({
+              attempt: request.attempt,
+              target: target.target,
+              alpha8: resolved.alpha8,
+              forKeep: keepSignal => preparation.forKeep(target.target, keepSignal),
+              ...(resolved.precomputed ? { precomputed: resolved.precomputed } : {}),
+            }, signal);
             if (admitted.code !== 'accepted') return admitted;
             region = admitted.region; subjectBackgroundRegions.set(target.target, region);
           }
