@@ -188,7 +188,6 @@ export function rebindDemonstratedDraftV1(draft: AskDraft, captured: CreativePar
   return { text: draft.text, context: live.client.getView().inputContext };
 }
 
-/** Presentation owns unsent words; the Canvas session owns all native work. */
 /**
  * The kept look that Apply to Other Photos carries, and whether its sheet is open. Held above the per-photo host: the
  * sheet switches photos to apply the look, and state inside a host keyed by the photo would be discarded on the first switch.
@@ -218,6 +217,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   </>;
 }
 
+/** Presentation owns unsent words; the Canvas session owns all native work. */
 function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook }: CreativePartnerWorkspaceHostProps
   & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding }>) {
   const workspaceRef = useRef(documentWorkspace);

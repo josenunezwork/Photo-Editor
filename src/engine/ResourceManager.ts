@@ -992,13 +992,7 @@ export class ResourceManager {
       ? await captureRawTextureSnapshotAsync(this.gl, initialSelection, 'selection-mask', checkedLimit, options.signal)
       : null;
     if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
-
-    return {
-      version: RESOURCE_MANAGER_SNAPSHOT_VERSION,
-      byteLength,
-      resources,
-      selection,
-    };
+    return { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength, resources, selection };
   }
 
   /**
