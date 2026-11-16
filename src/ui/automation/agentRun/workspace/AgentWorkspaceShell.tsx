@@ -103,7 +103,10 @@ function useAgentWorkspaceOpeningFocus(
       const target = agentWorkspacePreferredTarget(body, focusSelector);
       if (!target) return;
       stop();
-      target.focus({ preventScroll: true });
+      // Opening focus is navigation; Ask must not mistake it for a request to prepare photo pixels.
+      target.setAttribute('data-workspace-opening-focus', 'true');
+      try { target.focus({ preventScroll: true }); }
+      finally { target.removeAttribute('data-workspace-opening-focus'); }
     };
 
     // Async Ask session creation and nested Suspense reveal their focus target

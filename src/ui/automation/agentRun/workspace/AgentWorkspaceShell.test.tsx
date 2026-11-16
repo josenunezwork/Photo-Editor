@@ -866,13 +866,20 @@ it('focuses the composer when a photo opens Ask automatically and on a later man
   const opener = document.createElement('button');
   document.body.append(opener); opener.focus();
   const frames = controlAnimationFrames();
+  let openingFocus = false;
+  const observeFocus = (event: FocusEvent) => {
+    if (event.target instanceof Element && event.target.hasAttribute('data-workspace-opening-focus')) openingFocus = true;
+  };
+  document.addEventListener('focusin', observeFocus);
   try {
     renderShell();
     frames.flush(1);
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mock Ask composer' }));
+    expect(openingFocus).toBe(true);
+    expect(document.activeElement?.hasAttribute('data-workspace-opening-focus')).toBe(false);
     opener.focus();
     act(() => useAgentWorkspaceStore.getState().openWorkspace());
     frames.flush(1);
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mock Ask composer' }));
-  } finally { frames.restore(); opener.remove(); }
+  } finally { frames.restore(); opener.remove(); document.removeEventListener('focusin', observeFocus); }
 });
