@@ -1,7 +1,7 @@
 /**
  * In-memory linkage from a live editor {@link Document} back to the project
  * document ref it was opened from. Powers ProjectPanel's "Save version" action,
- * which needs to know which snapshot ref the active document maps to so it can
+ * which needs to know which project item the active document maps to so it can
  * archive the outgoing head instead of minting a sibling ref.
  *
  * Deliberately module-scoped and NEVER persisted: the mapping is keyed by the
@@ -30,7 +30,7 @@ export function rememberProjectDocumentLink(documentId: string, link: ProjectDoc
 /**
  * Returns the project/ref the live document `documentId` was opened from, or
  * `undefined` when the document has no known project linkage (opened from a
- * file, a new document, or a non-snapshot ref that was never recorded).
+ * file, a new document, or an unrelated source that was never recorded).
  */
 export function getProjectDocumentLink(documentId: string): ProjectDocumentLink | undefined {
   return links.get(documentId);

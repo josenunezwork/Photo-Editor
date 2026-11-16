@@ -1,3 +1,4 @@
+import { saveProjectEdit } from './saveProjectEdit';
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -130,6 +131,12 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     const captureSnapshot = attempt.captureSnapshot.deref();
     if (!document || !captureSnapshot) return;
     publish(attempt, { ...attempt.view, fidelity, phase: 'capturing', message: COPY.capturing });
+    const linkedRef = useLibraryStore.getState().projects.find(project => project.id === attempt.view.projectId)?.documents.find(ref => ref.id === attempt.view.refId);
+    if (linkedRef?.source.kind === 'handle' && ports.current.actions) {
+      const ref = await saveProjectEdit(attempt.view.projectId, linkedRef, document, ports.current.actions, fidelity);
+      publish(attempt, { ...attempt.view, phase: 'saved', message: COPY.saved(ref.versions?.length ?? 0) });
+      return;
+    }
     const saved = await captureSnapshot(fidelity, {
       documentId: document.id, expectedDocument: document, expectedRevision: attempt.view.revision,
     });
@@ -137,7 +144,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     publish(attempt, { ...attempt.view, phase: 'attaching', message: COPY.attaching, tileDocumentId: saved.tileDocumentId });
     if (!attempt.current()) return;
     attempt.dispatched = true;
-    const result = await useLibraryStore.getState().pushDocumentVersion(attempt.view.projectId, attempt.view.refId, {
+    const result = await useLibraryStore.getState().pushDocumentVersionIfCapacity(attempt.view.projectId, attempt.view.refId, {
       ...saved, title: document.name.trim() || 'Untitled', width: document.width, height: document.height,
       layerCount: document.layers.length, revision: attempt.view.revision,
     });
@@ -181,7 +188,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     if (!mounted.current || owner.current?.reserved || !document || !sourceActions || !dockVisible(state)
       || useCreativeStudioLayoutStore.getState().open || library.cullRequest || library.projectAutomationProjectId
       || (sheet && sheet.getAttribute('data-narrow-panel-sheet') !== 'open')
-      || link?.projectId !== project.id || link.refId !== ref.id || ref.source.kind !== 'snapshot'
+      || link?.projectId !== project.id || link.refId !== ref.id || ref.source.kind === 'placeholder'
       || library.projects.find(candidate => candidate.id === project.id)?.documents.find(candidate => candidate.id === ref.id) !== ref) return;
     const releaseWork = ports.current.work.claim();
     if (!releaseWork) return;

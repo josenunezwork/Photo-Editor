@@ -18,7 +18,9 @@ import { createId } from '@/model/Layer';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { saveProjectEdit } from './saveProjectEdit';
+import { useLibraryStore } from '@/state/libraryStore';
+import { getProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 export interface AddCurrentDocumentDeps {
   projectId: string;
@@ -40,6 +42,10 @@ export async function addCurrentDocument({
   addDocumentToProject,
   fidelity = 'editable',
 }: AddCurrentDocumentDeps): Promise<LibraryDocumentRef> {
+  const link = getProjectDocumentLink(document.id);
+  const existing = link?.projectId === projectId ? useLibraryStore.getState().projects.find(item => item.id === projectId)?.documents.find(item => item.id === link.refId) : undefined;
+  if (existing) return saveProjectEdit(projectId, existing, document, actions, fidelity);
+
   // Both captures are identity- and revision-bound. A same-ID replacement is
   // still a different document: never combine its pixels with this metadata.
   const captureRequest = {

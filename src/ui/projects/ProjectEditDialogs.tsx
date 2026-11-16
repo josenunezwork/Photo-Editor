@@ -1,0 +1,62 @@
+import { useEffect, useRef, useState } from 'react';
+import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { useEditorStore } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { projectEditorSession } from './projectEditorSession';
+import { saveProjectEdit } from './saveProjectEdit';
+import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+
+const BUTTON = 'focus-ring rounded border border-border bg-input px-3 py-2 text-[12px] hover:bg-hover disabled:opacity-50';
+export type ProjectExportChoice = 'edited' | 'originals' | null;
+
+export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { project: LibraryProject; refId: string; actions: CanvasActions; onClose: () => void }) {
+  const [fidelity, setFidelity] = useState<SnapshotFidelity>('editable');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const save = async () => {
+    if (busy) return;
+    setBusy(true); setMessage(COPY.saving);
+    try {
+      const tabs = useDocumentTabsStore.getState();
+      const session = projectEditorSession(project.id, refId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
+      const ref = useLibraryStore.getState().projects.find(item => item.id === project.id)?.documents.find(item => item.id === refId);
+      if (!session || !ref) throw new Error(COPY.changed);
+      await actions.switchDocumentTab(session.tabId);
+      if (useEditorStore.getState().document !== session.document) throw new Error(COPY.changed);
+      await saveProjectEdit(project.id, ref, session.document, actions, fidelity);
+      setMessage(COPY.saved);
+    } catch (error) { setMessage(error instanceof Error ? error.message : COPY.failed); }
+    finally { setBusy(false); }
+  };
+  return <Dialog open title={COPY.saveTitle} description={COPY.saveMeaning} dismissable={!busy} onOpenChange={open => { if (!open && !busy) onClose(); }}>
+    <label className="grid gap-2 text-[13px]">
+      <select aria-label={COPY.saveTitle} value={fidelity} disabled={busy} onChange={event => setFidelity(event.target.value as SnapshotFidelity)} className={BUTTON}>
+        <option value="editable">{COPY.editable}</option><option value="flattened">{COPY.rendered}</option>
+      </select>
+      {fidelity === 'flattened' ? COPY.renderedMeaning : COPY.saveMeaning}
+    </label>
+    {message ? <p role="status" className="mt-3 text-[12px]">{message}</p> : null}
+    <div className="mt-4 flex gap-2"><button type="button" className={BUTTON} disabled={busy || message === COPY.saved} onClick={() => { void save(); }}>{COPY.save}</button>
+      <button type="button" className={BUTTON} disabled={busy} onClick={onClose}>{COPY.close}</button></div>
+  </Dialog>;
+}
+
+/** A pending export choice is canceled on departure; no default silently selects originals. */
+export function useProjectExportChoice(projectId: string) {
+  const [open, setOpen] = useState(false);
+  const pending = useRef<((choice: ProjectExportChoice) => void) | null>(null);
+  useEffect(() => () => { pending.current?.(null); pending.current = null; }, [projectId]);
+  const settle = (choice: ProjectExportChoice) => { const resolve = pending.current; pending.current = null; setOpen(false); resolve?.(choice); };
+  return {
+    showing: open,
+    choose: () => new Promise<ProjectExportChoice>(resolve => { pending.current?.(null); pending.current = resolve; setOpen(true); }),
+    dialog: open ? <Dialog open title={COPY.exportTitle} description={COPY.exportMeaning} onOpenChange={shown => { if (!shown) settle(null); }}>
+      <div className="flex flex-wrap gap-2 pt-3"><button type="button" className={BUTTON} onClick={() => settle('edited')}>{COPY.exportEdited}</button>
+        <button type="button" className={BUTTON} onClick={() => settle('originals')}>{COPY.exportOriginals}</button>
+        <button type="button" className={BUTTON} onClick={() => settle(null)}>{COPY.cancel}</button></div>
+    </Dialog> : null,
+  };
+}

@@ -1,3 +1,7 @@
+import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
+import { projectEditorSession, projectEditorThumbnail } from './projectEditorSession';
+import { projectEditExportFile } from './projectEditExport';
+import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -25,7 +29,6 @@ import {
   summarizeProjectExport,
 } from '@/lib/library/batchExport';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import {
   editsSinceAdded,
@@ -205,18 +208,14 @@ export function cullControlsVisibilityClass(rating: number | null): string {
     : '';
 }
 
-/**
- * Mirror ProjectPanel's exact-snapshot linkage after the editor has accepted
- * the hydrated tab. Handle-source and failed snapshot opens deliberately leave
- * no linkage, so Save Version stays scoped to durable snapshot heads only.
- */
+/** Records a project association only after native opening accepts the photo. */
 export function rememberHubSnapshotOpenLink(
   projectId: string,
   ref: LibraryDocumentRef,
   openedDocumentId: string | undefined,
   rememberLink: typeof rememberProjectDocumentLink = rememberProjectDocumentLink,
 ): void {
-  if (ref.source.kind === 'snapshot' && openedDocumentId) {
+  if (ref.source.kind !== 'placeholder' && openedDocumentId) {
     rememberLink(openedDocumentId, { projectId, refId: ref.id });
   }
 }
@@ -295,6 +294,12 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
 
   const actions = useCanvasActions();
   const activeDocument = useEditorStore((state) => state.document);
+  const editorTabs = useDocumentTabsStore(state => state.tabs);
+  const editorActiveTabId = useDocumentTabsStore(state => state.activeTabId);
+  const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
+  const exportChoice = useProjectExportChoice(project.id);
+  const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
+  const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => { const session = editSession(ref); return !!ref.originalHandle || !!session && session.document.revision !== (ref.revisionAtAdd ?? 0); });
   const activeTabTitle = useDocumentTabsStore((state) => (
     state.activeTabId === null ? null : state.tabs.find((tab) => tab.id === state.activeTabId)?.title ?? null
   ));
@@ -409,9 +414,16 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const snapshotProjectId = project.id;
   const snapshotOpen = useProjectSnapshotOpenWorkflow(snapshotProjectId, {
     reserve: selection.reserveWork,
-    open: target => actions && target.tileDocumentId
-      ? actions.openLibrarySnapshotInTab(target.tileDocumentId, target.title, { preserveHubOnOpen: true })
-      : Promise.resolve({ opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused }),
+    open: async target => {
+      if (!actions) return { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
+      if (target.tileDocumentId) return actions.openLibrarySnapshotInTab(target.tileDocumentId, target.title, { preserveHubOnOpen: true });
+      const ref = useLibraryStore.getState().projects.find(item => item.id === snapshotProjectId)?.documents.find(item => item.id === target.id);
+      if (ref?.source.kind !== 'handle') return { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
+      const file = await resolveDocumentFile(ref);
+      if (!file) return { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
+      const result = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, ref.source.handle);
+      return result.opened ? { opened: true, fidelity: 'editable' } : { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
+    },
     linked: async (target, documentId) => {
       rememberProjectDocumentLink(documentId, { projectId: snapshotProjectId, refId: target.id });
       await useLibraryStore.getState().touchProjectOpened(snapshotProjectId, target.id);
@@ -598,8 +610,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
-  }, [archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
+    onDialogOpenChange(saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
+  }, [saveEditRefId, exportChoice.showing, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -817,10 +829,6 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           }
           return;
         }
-        // `openLibrarySnapshotInTab` has now completed, so the active editor
-        // document is the exact hydrated snapshot. Record the same linkage the
-        // Pro ProjectPanel uses to make Save Version available for this head.
-        rememberHubSnapshotOpenLink(requestedProject.id, ref, useEditorStore.getState().document?.id);
       } else {
         const file = await resolveDocumentFile(ref);
         if (!file) {
@@ -829,12 +837,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           }
           return;
         }
-        const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true });
+        const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, ref.source.handle);
         if (!opened.opened) {
           documentOpenWorkflow.report(attempt, 'not-opened');
           return;
         }
       }
+      rememberHubSnapshotOpenLink(requestedProject.id, ref, useEditorStore.getState().document?.id);
       didOpen = true;
       void touchProjectOpened(requestedProject.id, ref.id);
       documentOpenWorkflow.opened(attempt);
@@ -950,9 +959,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     }
     setWorking(true);
     try {
-      // Handle-aware resolution so a linked-file ref exports its original bytes;
-      // snapshot refs rebuild + encode a PNG via `projectDocumentToFile`.
-      const file = await resolveDocumentFile(ref);
+      // An explicit choice binds this request to the editor appearance or the original file.
+      const choice = hasEdits([ref]) ? await exportChoice.choose() : 'originals';
+      if (!choice) return;
+      const file = await projectEditExportFile(project.id, ref, choice, actions, resolveDocumentFile);
       if (!file) {
         actions.showToast('This document’s pixels are no longer available.', 'error');
         return;
@@ -971,11 +981,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     if (!actions || documentWorkRef.current || visibleDocuments.length === 0) {
       return;
     }
+    const choice = hasEdits(visibleDocuments) ? await exportChoice.choose() : 'originals';
+    if (!choice) return;
     const request = selection.reserveWork();
     if (!request) return;
     try {
       const result = await batchExport.run(project, photoQueryBatchExportLabel(photoQuery.query), visibleDocuments, {
-        resolveFile: resolveDocumentFile,
+        resolveFile: ref => projectEditExportFile(project.id, ref, choice, actions, resolveDocumentFile),
         download: (file, fileName) => downloadBlob(file, fileName),
       }, request);
       if (result?.termination === 'completed' && request.current() && result.current()) {
@@ -1010,10 +1022,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     const currentProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
     return selection.capture(sortDocuments(currentProject?.documents ?? [], docSort));
   };
-  const selectedExport: ProjectSelectionExport = (refs, request, progress) => batchExport.run(
-    project, PROJECT_BATCH_EXPORT_COPY.selected, refs,
-    { resolveFile: resolveDocumentFile, download: (file, fileName) => downloadBlob(file, fileName) }, request, progress,
-  );
+  const selectedExport: ProjectSelectionExport = async (refs, request, progress) => {
+    if (!actions) return null;
+    const choice = hasEdits(refs) ? await exportChoice.choose() : 'originals';
+    if (!choice || !request.current()) return null;
+    return batchExport.run(project, PROJECT_BATCH_EXPORT_COPY.selected, refs,
+      { resolveFile: ref => projectEditExportFile(project.id, ref, choice, actions, resolveDocumentFile), download: (file, fileName) => downloadBlob(file, fileName) }, request, progress);
+  };
   const retrySelectedAvailable = (selection.result?.operation.kind !== 'export' || actions !== null)
     && (selection.result?.outcomes.some(outcome => outcome.status === 'unconfirmed'
       && project.documents.some(ref => ref.id === outcome.target.id)) ?? false);
@@ -1699,6 +1714,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           data-project-doc-grid="true"
         >
           {visibleDocuments.map((ref) => {
+            const session = editSession(ref);
+            const unsavedEdit = !!session && session.document.revision !== (ref.revisionAtAdd ?? 0);
+            const edited = unsavedEdit || !!ref.originalHandle;
+            const tileThumbnail = projectEditorThumbnail(ref, session?.preview);
             const isPlaceholder = ref.source.kind === 'placeholder';
             // Revision counts belong only to the exact project/ref captured by this live document.
             const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
@@ -1737,18 +1756,19 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                   <span className="min-w-0 break-words">{PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)}</span>
                 </label> : null}
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
-                  {isBoundedLocalLibraryThumbnail(ref.thumbnail) ? (
+                  {tileThumbnail ? (
                     <img
                       alt=""
                       className="h-full w-full object-cover"
                       data-project-doc-thumbnail={ref.id}
-                      src={ref.thumbnail}
+                      src={tileThumbnail}
                     />
                   ) : (
                     <div className="grid h-full w-full place-items-center text-muted">
                       <ImageIcon aria-hidden="true" className="h-7 w-7" />
                     </div>
                   )}
+                  {edited ? <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white" data-project-edited={ref.id}>{PROJECT_LINKED_COPY.edited}</span> : null}
                   {/* (D2) Source badge only for the notable provenances — File and
                       On another device; snapshot tiles carry none. */}
                   {shouldShowSourceBadge(ref) ? (
@@ -1919,6 +1939,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                         </button>
                       </Tooltip>
                     ) : null}
+                      {session && unsavedEdit ? <button type="button" className="focus-ring rounded border border-border px-2 py-1 text-[11px] hover:bg-hover" disabled={working} onClick={() => setSaveEditRefId(ref.id)}>{PROJECT_LINKED_COPY.save}</button> : null}
                     {isSnapshot ? (
                       <Popover.Root open={versionsOpen}
                         onOpenChange={open => {
@@ -2321,6 +2342,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         </div>
       </Dialog> : null}
 
+      {exportChoice.dialog}
+      {saveEditRefId && actions ? <ProjectEditSaveDialog project={project} refId={saveEditRefId} actions={actions} onClose={() => setSaveEditRefId(null)} /> : null}
       {restoreTarget ? <ProjectVersionRestoreDialog target={restoreTarget} restore={confirmRestoreVersion}
         close={closeRestoreVersion} viewVersions={viewRestoreVersions} /> : null}
 

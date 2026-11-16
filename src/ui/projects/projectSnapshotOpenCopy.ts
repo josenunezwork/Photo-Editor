@@ -2,12 +2,12 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_SNAPSHOT_OPEN_COPY = {
   launch: 'Open Selected…',
-  title: 'Open Selected Snapshots',
-  preparing: 'Preparing the selected snapshot review…',
+  title: 'Open Selected Photos',
+  preparing: 'Preparing the selected photos…',
   unavailable: 'This review could not load. Close it and try again when the app is available online.',
   limit: 'Select between one and 24 documents for this review. Nothing has been opened.',
-  mixed: 'Every selected document must be a local snapshot. Use individual Open for linked files, or recover unavailable sources separately. Nothing has been opened.',
-  description: 'Open the complete selection in order, including hidden documents. Each snapshot keeps its stored fidelity. The Hub stays open until you choose Continue Editing.',
+  mixed: 'Recover unavailable sources before opening this selection. Nothing has been opened.',
+  description: 'Open the complete selection in order, including hidden documents. Linked files open from this device; snapshots keep their stored fidelity. The Hub stays open until you choose Continue Editing.',
   scope: (count: number, hidden: number) => `${countNoun(count, 'document')} selected; ${countNoun(hidden, 'hidden document')} included.`,
   capacity: (count: number) => `${countNoun(count, 'tab')} currently open; the native limit is 24. An empty active tab can be reused. This review reserves no tab capacity or memory.`,
   memory: 'Opening can stop at a tab or memory limit. Opened tabs keep their resources until you close them normally.',
@@ -30,7 +30,7 @@ export const PROJECT_SNAPSHOT_OPEN_COPY = {
   editable: 'Editable snapshot',
   flattened: 'Flattened snapshot',
   unknownFidelity: 'Fidelity checked during native opening',
-  linked: 'Linked file — use individual Open',
+  linked: 'Linked file',
   missing: 'Unavailable source — use individual recovery',
   linkageUnconfirmed: 'The tab opened, but its project linkage could not be confirmed. Inspect the tabs before starting a fresh review.',
 } as const;

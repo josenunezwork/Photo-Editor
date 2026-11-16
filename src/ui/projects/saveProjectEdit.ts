@@ -1,0 +1,48 @@
+import type { Document } from '@/model/Document';
+import type { LibraryDocumentRef, SnapshotFidelity } from '@/lib/library/types';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
+import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
+import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { createId } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+
+/** A Keep-bound capture installs one head, preserving all old versions and the original handle. */
+export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef, document: Document, actions: CanvasActions, fidelity: SnapshotFidelity = 'editable') {
+  const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
+  if (!project || project.documents.find(item => item.id === ref.id) !== ref) throw new Error(COPY.changed);
+  const current = () => useEditorStore.getState().document === document;
+  if (!current()) throw new Error(COPY.changed);
+  const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
+  const thumbnail = await captureFittingLibraryThumbnail(async () => (await actions.snapshotComposite({ maxEdge: 192, ...request }))?.dataUrl ?? null);
+  if (!thumbnail || !current()) throw new Error(COPY.changed);
+  const saved = await actions.captureLibrarySnapshot(fidelity, request);
+  if (!current()) throw new Error(COPY.changed);
+  const next = { ...saved, title: document.name, width: document.width, height: document.height, layerCount: document.layers.length, revision: document.revision };
+  const now = Date.now();
+  const result = await mutateProjectTileReferences(projectId, fresh => {
+    const target = fresh.documents.find(item => item.id === ref.id);
+    if (!current() || fresh.createdAt !== project.createdAt || fresh.updatedAt !== project.updatedAt || !target
+      || target.source.kind !== ref.source.kind || target.revisionAtAdd !== ref.revisionAtAdd
+      || (target.versions?.length ?? 0) !== (ref.versions?.length ?? 0)
+      || (target.source.kind === 'snapshot' && ref.source.kind === 'snapshot' && target.source.tileDocumentId !== ref.source.tileDocumentId)) return null;
+    if (target.source.kind === 'placeholder') return null;
+    if (target.source.kind === 'handle') {
+      const originalHandle = target.source.handle;
+      return { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
+        ...target, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+        originalHandle, thumbnail, storageBytes: saved.estimatedBytes,
+        width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision,
+      } : item) };
+    }
+    const plan = planCapacitySafeProjectDocumentVersionV1(fresh, ref.id, next, createId('library-doc-version'), now, MAX_DOCUMENT_VERSIONS,
+      { mode: 'archive-head', assertMaySave: current, expectedHeadTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : undefined });
+    if (plan.refusal === 'version-slots-full') throw new Error(COPY.full);
+    return plan.project ? { ...plan.project, documents: plan.project.documents.map(item => item.id === ref.id ? { ...item, thumbnail } : item) } : null;
+  }, 'version-eviction', now);
+  if (result.status !== 'changed') throw new Error(COPY.changed);
+  useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === projectId && item.updatedAt <= result.project.updatedAt ? result.project : item) }));
+  return result.project.documents.find(item => item.id === ref.id)!;
+}

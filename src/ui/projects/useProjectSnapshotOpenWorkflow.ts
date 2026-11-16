@@ -1,3 +1,4 @@
+import { projectSelectionCanOpen } from './projectSelectedOpenModel';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
@@ -103,7 +104,7 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
         ...(ref.source.kind === 'snapshot' ? { fidelity: ref.source.fidelity } : {}) }
         : { id, title: id, identity: '', kind: 'missing', tileDocumentId: null };
     }) : [];
-    const admissible = bounded && targets.every(target => target.kind === 'snapshot' && target.tileDocumentId);
+    const admissible = bounded && projectSelectionCanOpen(targets);
     const visit: Visit = { active: true, pending: false, stopped: false, sourcesValid: true, createdAt: project.createdAt,
       reservation, observer: null, resetBaseline: () => {}, dispose: () => {}, run: null,
       view: { projectName: project.name, count: ids.length, hidden, rows: targets.map(target => ({ target, status: 'not-started' })),

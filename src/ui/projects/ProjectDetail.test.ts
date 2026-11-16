@@ -218,7 +218,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(cullControlsVisibilityClass(3)).toBe('');
   });
 
-  it('links a Hub-opened snapshot only after its tab hydrated, never for failed or handle opens', () => {
+  it('links both snapshots and linked files only after their tabs publish', () => {
     const links: Array<{ documentId: string; projectId: string; refId: string }> = [];
     const remember = (documentId: string, link: { projectId: string; refId: string }) => links.push({ documentId, ...link });
     const snapshot = { id: 'snapshot-ref', source: { kind: 'snapshot', tileDocumentId: 'tile-1' } } as unknown as LibraryDocumentRef;
@@ -228,7 +228,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     rememberHubSnapshotOpenLink('project-1', snapshot, undefined, remember);
     rememberHubSnapshotOpenLink('project-1', handle, 'editor-document-2', remember);
 
-    expect(links).toEqual([{ documentId: 'editor-document-1', projectId: 'project-1', refId: 'snapshot-ref' }]);
+    expect(links).toEqual([{ documentId: 'editor-document-1', projectId: 'project-1', refId: 'snapshot-ref' }, { documentId: 'editor-document-2', projectId: 'project-1', refId: 'handle-ref' }]);
   });
 
   it('only records linked-file opens after the canvas reports a published tab', () => {
@@ -236,7 +236,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
       PROJECT_DETAIL_SOURCE.indexOf('const handleOpenDocument'),
       PROJECT_DETAIL_SOURCE.indexOf('const handleOpenVersionCopy'),
     );
-    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\', { preserveHubOnOpen: true, interactiveOpenFromHub: true });');
+    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, ref.source.handle);');
     expect(linkedOpen).toContain('if (!opened.opened) {');
     expect(linkedOpen.indexOf('if (!opened.opened) {')).toBeLessThan(linkedOpen.indexOf('void touchProjectOpened'));
   });
