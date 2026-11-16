@@ -19,6 +19,7 @@ function withoutSelection(document: Document): Document {
 }
 
 export function createCanvasSubjectSelection(readRenderer: () => Compositor | null, editIsActive: () => boolean, notify: (message: string) => void, markDirty: () => void) {
+  let warming = false;
   const read = (): SubjectBackgroundSource | null => {
     const state = useEditorStore.getState(), renderer = readRenderer(), document = state.document;
     if (!renderer || !document || editIsActive() || state.studioPublicationTransitionQuarantine) return null;
@@ -40,7 +41,9 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       const renderer = readRenderer(), document = useEditorStore.getState().document;
       if (!renderer || document !== source.identity) return null;
       const sample = renderer.captureCompositeSample(withoutSelection(document), 1500);
-      renderer.warmSubjectCutoutGpuRefiner(); markDirty();
+      // Shader compilation is synchronous; idle preparation leaves it for the explicit selection command.
+      if (!warming) renderer.warmSubjectCutoutGpuRefiner();
+      markDirty();
       return sample;
     },
     refineFullFromSource: async (source, seed, grid, signal) => {
@@ -68,6 +71,11 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     notify,
   });
   return { ...selection,
+    async warmPhoto(signal: AbortSignal) {
+      warming = true;
+      try { await selection.warmPhoto(signal); }
+      finally { warming = false; }
+    },
     async warmModel(signal: AbortSignal) {
       const { warmSubjectCutoutRuntime } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
       await warmSubjectCutoutRuntime(signal);
