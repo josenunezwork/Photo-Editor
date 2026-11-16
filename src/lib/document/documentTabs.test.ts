@@ -135,11 +135,12 @@ describe('document tabs', () => {
     expect(estimateDocumentRetainedBytes(document)).toBe(Number.MAX_SAFE_INTEGER);
   });
 
-  it('enforces per-tab and aggregate live-session safety limits', () => {
+  it('allows local paging rather than refusing a valid document at a fixed RAM estimate', () => {
     const first = { ...createEmptyDocumentTab('first'), memoryBytes: MAX_DOCUMENT_TABS_SESSION_BYTES - 10 };
-    expect(documentTabSessionCapacityError([first], MAX_DOCUMENT_TAB_SESSION_BYTES + 1, 'next')).toContain('per-tab safety limit');
-    expect(documentTabSessionCapacityError([first], 11, 'next')).toContain('live-session safety limit');
+    expect(documentTabSessionCapacityError([first], MAX_DOCUMENT_TAB_SESSION_BYTES + 1, 'next')).toBeNull();
+    expect(documentTabSessionCapacityError([first], 11, 'next')).toBeNull();
     expect(documentTabSessionCapacityError([first], 10, 'next')).toBeNull();
+    expect(documentTabSessionCapacityError([first], Number.NaN, 'next')).toContain('invalid memory estimate');
     expect(documentTabsMemoryBytes([first])).toBe(MAX_DOCUMENT_TABS_SESSION_BYTES - 10);
   });
 

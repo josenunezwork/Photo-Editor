@@ -5,6 +5,7 @@ export interface HubOpenTransitionFrame {
   readonly width: number;
   readonly height: number;
   readonly revokeOnClear?: boolean;
+  readonly viewport?: Readonly<{ panX: number; panY: number; zoom: number }>;
 }
 
 const warmupCallbacks = new Set<() => void>();

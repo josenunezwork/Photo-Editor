@@ -3562,7 +3562,8 @@ export function CanvasView() {
     const render = (nowMs: number) => {
       const compositor = compositorRef.current;
 
-      if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost()) {
+      if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost()
+        && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
         const latest = latestRef.current;
 
         try {
@@ -3696,6 +3697,7 @@ export function CanvasView() {
             && !useEditorStore.getState().hubOpen
             && latest.canvasSize.width > 1
             && latest.canvasSize.height > 1
+            && !tabTransitionRef.current
             && getHubOpenTransitionFrame() !== null
           ) {
             window.requestAnimationFrame(() => clearHubOpenTransitionFrame());
@@ -8954,7 +8956,7 @@ export function CanvasView() {
   }, [resolveWandWorkerHost]);
 
   const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
-    () => !!latestRef.current.document && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
+    () => !!latestRef.current.document && !tabTransitionRef.current && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
       && canvasInteractionState.panRef.current === null && pinchRef.current === null
       && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
     beginWandBusyOverlay);
@@ -10204,10 +10206,10 @@ export function CanvasView() {
           draggable={false}
           src={hubOpenTransitionFrame.src}
           style={{
-            left: viewport.panX,
-            top: viewport.panY,
-            width: document.width * viewport.zoom,
-            height: document.height * viewport.zoom,
+            left: hubOpenTransitionFrame.viewport?.panX ?? viewport.panX,
+            top: hubOpenTransitionFrame.viewport?.panY ?? viewport.panY,
+            width: (hubOpenTransitionFrame.width || document.width) * (hubOpenTransitionFrame.viewport?.zoom ?? viewport.zoom),
+            height: (hubOpenTransitionFrame.height || document.height) * (hubOpenTransitionFrame.viewport?.zoom ?? viewport.zoom),
           }}
         />
       ) : null}

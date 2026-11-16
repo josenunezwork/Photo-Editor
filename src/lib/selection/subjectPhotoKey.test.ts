@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { createFullSelection } from '@/model/Selection';
 import { creativePartnerDocumentWithoutSelectionV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
@@ -21,6 +21,15 @@ it('uses exactly the same visual version for ordinary selections and Ask, includ
   expect(subjectPhotoContentKey(selected, renderer)).not.toBe(changed);
 });
 
+it('versions a paged photo without asking a cold texture for pixels', () => {
+  const photo = createBlankDocument(6000, 4000);
+  const getTexture = vi.fn(() => { throw new Error('cold resource'); });
+  const renderer = { getSourceRevision: () => 1, resources: {
+    isLayerResourcePaged: () => true, getTexture, getMaskGeneration: () => 0,
+  } };
+  expect(subjectPhotoContentKey(photo, renderer)).toContain('paged');
+  expect(getTexture).not.toHaveBeenCalled();
+});
 
 it('invalidates subject and Ask photo caches when live mask properties change', () => {
   const document = createBlankDocument(30, 20, 'white');

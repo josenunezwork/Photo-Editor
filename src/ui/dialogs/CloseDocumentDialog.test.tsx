@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { DOCUMENT_PAGING_COPY } from '@/ui/canvas/hooks/documentPagingCopy';
 import { CloseDocumentDialog } from './CloseDocumentDialog';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from './CloseDocumentDialog.copy';
 
@@ -92,4 +93,24 @@ describe('CloseDocumentDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Switch to Tab to Save' }));
     expect(resolve).toHaveBeenCalledWith('switch-to-save');
   });
+});
+
+it('offers keeping work or saving when local storage is full, with no destructive shortcut', async () => {
+  const resolve = vi.fn();
+  const user = userEvent.setup();
+  render(<CloseDocumentDialog request={{ canSave: true, storagePressure: true, resolve, title: 'Photo' }} />);
+  expect(screen.getByText(DOCUMENT_PAGING_COPY.unavailable)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Close without saving' })).toBeNull();
+  expect(screen.getByRole('button', { name: DOCUMENT_PAGING_COPY.saveAndClose })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: DOCUMENT_PAGING_COPY.keepWorking }));
+  expect(resolve).toHaveBeenCalledWith('cancel');
+});
+
+it('keeps an imported photo open until the person confirms the project download arrived', () => {
+  const request = { canSave: false, storagePressure: true, resolve: vi.fn(), title: 'Photo' };
+  const { rerender } = render(<CloseDocumentDialog request={request} />);
+  expect(screen.queryByRole('button', { name: DOCUMENT_PAGING_COPY.savedClose })).toBeNull();
+  expect(screen.getByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy })).toBeTruthy();
+  rerender(<CloseDocumentDialog request={{ ...request, feedback: CLOSE_DOCUMENT_DIALOG_COPY.copyRequested }} />);
+  expect(screen.getByRole('button', { name: DOCUMENT_PAGING_COPY.savedClose })).toBeTruthy();
 });
