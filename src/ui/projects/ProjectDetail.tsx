@@ -1,3 +1,6 @@
+import { projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
+import { useProjectEditingSession } from './useProjectEditingSession';
+import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -53,7 +56,7 @@ import type {
 import { useEditorStore } from '@/state/editorStore';
 import { setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { getProjectSyncBackend, projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
+import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
@@ -72,8 +75,6 @@ import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { projectPhotoHitNeedsReset } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
-import { CLOUD_BACKUP_CHECKING } from './syncCopy';
-import { retainedCloudCopyState } from './syncModel';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { projectDeleteConfirmationBody } from './projectDeleteCopy';
@@ -132,7 +133,6 @@ import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from '.
 import { getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
-  discardProjectNotesDraft,
   editProjectNotesDraft,
   flushProjectNotesDraft,
   getProjectNotesDraft,
@@ -317,11 +317,6 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const [notesOpen, setNotesOpen] = useState(() => getProjectNotesDraft(project.id) !== null || notesDefaultOpen(project.notes));
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<LibraryDocumentRef | null>(null);
-  // Cloud-delete state for the delete-project dialog (item 4). Default ON so a
-  // backed-up project's cloud copy is removed alongside the local one unless the
-  // user opts to keep it. `deleteError` surfaces a failed remote delete inline.
-  const [alsoDeleteCloud, setAlsoDeleteCloud] = useState(true);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   // True while the Cloud-backup section's disable dialog is open (Esc-guard coord).
   const [cloudDialogOpen, setCloudDialogOpen] = useState(false);
@@ -485,6 +480,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     project, liveDocument: activeDocument, actions, blocked: openSessionBlocked,
     reserve: selection.reserveWork, isCurrentView: selection.isCurrentView,
   });
+  useProjectEditingSession(project, openSession.sessions);
   const clearPhotoQuery = photoQuery.clear;
   useLayoutEffect(() => {
     if (!inspectionRequest || inspectionRequest.projectId !== project.id) return;
@@ -643,19 +639,6 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   }, [project.id, project.documents]);
 
   const canAddCurrent = Boolean(actions && activeDocument) && !working;
-  const accountBoundAuthority = useLibraryStore((state) => (
-    projectSyncAuthorityProjection(state, project.id, hosted.userId)
-  ));
-  const accountBoundDisabled = useLibraryStore((state) => (
-    state.syncAuthorityReady && state.syncAuthorityAccountId === hosted.userId
-    && state.syncAuthorityByProjectId[project.id] === false
-  ));
-  const pendingCloudDelete = retainedCloudCopyState(project, accountBoundDisabled)
-    === 'delete-pending';
-  const cloudAuthorityUnknown = Boolean(
-    hosted.enabled && hosted.grant && accountBoundAuthority === 'unknown',
-  );
-
   const commitTitle = () => {
     if (suppressTitleBlurRef.current) {
       suppressTitleBlurRef.current = false;
@@ -664,48 +647,22 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     rename.submit();
   };
 
-  // The delete dialog offers the cloud checkbox only for a backed-up project on a
-  // hosted, signed-in build (item 4). Standalone / local-only projects keep the
-  // plain ConfirmDialog with no cloud copy referenced anywhere.
-  const showCloudDeleteOption = Boolean(
-      hosted.enabled &&
-      hosted.grant &&
-      ((accountBoundAuthority === 'enabled' && getProjectSyncBackend()?.canMutateCloud)
-        || pendingCloudDelete || cloudAuthorityUnknown),
-  );
-
   const openDeleteDialog = () => {
-    setAlsoDeleteCloud(true);
-    setDeleteError(null);
     setDeleteBusy(false);
     setDeleteOpen(true);
   };
 
   const confirmDelete = async () => {
     if (deleteBusy) return;
-    if (cloudAuthorityUnknown) return;
     setDeleteBusy(true);
-    setDeleteError(null);
     try {
-      // Remote deletion still precedes local deletion when explicitly selected.
-      if (pendingCloudDelete || (showCloudDeleteOption && alsoDeleteCloud)) {
-        const backend = getProjectSyncBackend();
-        if (!backend) throw new Error('Cloud backup is unavailable.');
-        await backend.deleteLocalAndCloudProject(project.id);
-      } else {
-        // A committed local deletion resolves even when its cleanup remains pending.
-        await deleteProject(project.id);
-      }
-      discardProjectNotesDraft(project.id);
+      await deleteProject(project.id);
       setDeleteOpen(false);
       onDeleted?.({ deletedProjectId: project.id });
       onBack();
     } catch (error) {
       const message = error instanceof Error ? error.message : PROJECT_CLEANUP_COPY.deleteFailed;
-      setDeleteError(message);
-      // The shared confirmation catches rejection itself; the custom cloud
-      // dialog renders deleteError and must never leak a rejected click promise.
-      if (!showCloudDeleteOption) throw new Error(message);
+      throw new Error(message);
     } finally {
       setDeleteBusy(false);
     }
@@ -798,12 +755,12 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     return projectDocumentToFile(ref);
   };
 
-  const handleOpenDocument = async (ref: LibraryDocumentRef, requestedProject = project) => {
+  const handleOpenDocument = async (ref: LibraryDocumentRef, requestedProject = project, keepHubOpen = false): Promise<boolean> => {
     if (!actions || documentWorkRef.current || ref.source.kind === 'placeholder') {
-      return;
+      return false;
     }
     const attempt = documentOpenWorkflow.begin(requestedProject, ref);
-    if (!attempt) return;
+    if (!attempt) return false;
     warmEditorEntry();
     const hadTransitionFrame = Boolean(ref.thumbnail);
     if (ref.thumbnail) {
@@ -816,7 +773,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openTabLimit)) {
           actions.showToast(PROJECT_DETAIL_COPY.openTabLimit, 'error');
         }
-        return;
+        return false;
       }
       if (ref.source.kind === 'snapshot') {
         const opened = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { preserveHubOnOpen: true });
@@ -825,7 +782,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           if (currentView && (!Object.hasOwn(opened, 'failureReported') || opened.failureReported !== true)) {
             actions.showToast(opened.reason, 'error');
           }
-          return;
+          return false;
         }
         // `openLibrarySnapshotInTab` has now completed, so the active editor
         // document is the exact hydrated snapshot. Record the same linkage the
@@ -837,17 +794,19 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openPixelsUnavailable)) {
             actions.showToast(PROJECT_DETAIL_COPY.openPixelsUnavailable, 'error');
           }
-          return;
+          return false;
         }
         const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true });
         if (!opened.opened) {
           documentOpenWorkflow.report(attempt, 'not-opened');
-          return;
+          return false;
         }
       }
+      const openedDocument = useEditorStore.getState().document;
+      if (openedDocument) rememberProjectDocumentLink(openedDocument.id, { projectId: requestedProject.id, refId: ref.id });
       didOpen = true;
       void touchProjectOpened(requestedProject.id, ref.id);
-      documentOpenWorkflow.opened(attempt);
+      if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
     } catch (error) {
       const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openDocumentFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
@@ -857,6 +816,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       }
       if (documentOpenWorkflow.finish(attempt)) setWorking(false);
     }
+    return didOpen;
   };
 
   // Open a saved version as a NON-DESTRUCTIVE copy in a new tab. Reuses the exact
@@ -1288,6 +1248,11 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const selectionToggle = <ProjectDocumentSelectionToggle busy={working} enabled={selection.enabled} onToggle={selection.toggleMode} triggerRef={selectionTriggerRef} />;
   const projectOptionActions: ProjectOptionsAction[] = [
     {
+      key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
+      refused: working || ingestBusy,
+      onSelect: () => { void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error')); },
+    },
+    {
       key: 'add-current', label: addCurrentLabel,
       ariaLabel: canAddCurrent ? addCurrentLabel : refusedProjectControlName(addCurrentLabel, working ? PROJECT_BUSY_REFUSAL : null),
       detail: working ? PROJECT_BUSY_REFUSAL : canAddCurrent ? undefined : 'Open or create a document before adding it',
@@ -1431,8 +1396,25 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             </button>
           </Tooltip>
         ) : null}
+        <button type="button" data-project-continue="true"
+          aria-disabled={openSessionBlocked || project.documents.length === 0}
+          title={project.documents.length === 0 ? PROJECT_CONTEXT_RETURN_COPY.noPhotos : undefined}
+          className="focus-ring inline-flex h-8 shrink-0 items-center rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:opacity-40"
+          onClick={event => {
+            if (openSessionBlocked) return;
+            const target = projectContinueTarget(project, openSession.sessions);
+            if (target) { openSession.begin([target], event.currentTarget); return; }
+            const requestedId = project.id;
+            const sources = projectContinueSources(project);
+            void reopenProjectSources(sources,
+              () => useEditorStore.getState().hubOpen && useLibraryStore.getState().hubProjectId === requestedId,
+              (ref, keepHubOpen) => handleOpenDocument(ref, project, keepHubOpen)).then(completed => {
+                if (completed) return useLibraryStore.getState().setProjectEditingSession(requestedId,
+                  { documentIds: sources.map(ref => ref.id), activeDocumentId: sources.at(-1)?.id });
+              }).catch(() => {});
+          }}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button>
         <button type="button" aria-expanded={contextOpen} aria-controls="project-context-return"
-          className={`focus-ring inline-flex h-8 shrink-0 items-center rounded border px-3 text-[12px] font-semibold transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${project.documents.length > 0 ? 'border-action-border bg-action text-white hover:bg-action-hover' : 'border-border bg-panel-raised text-primary hover:bg-hover'}`}
+          className="focus-ring inline-flex h-8 shrink-0 items-center rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
           onClick={() => setContextOpen(open => !open)}>{PROJECT_CONTEXT_RETURN_COPY.title}</button>
         <ProjectOptionsMenu
           actions={projectOptionActions}
@@ -2224,70 +2206,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         ) : null}
       </div>
 
-      {showCloudDeleteOption ? (
-        <Dialog
-          description={projectDeleteConfirmationBody(project)}
-          descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
-          dismissable={!deleteBusy}
-          onOpenChange={(open) => {
-            if (!deleteBusy) {
-              setDeleteOpen(open);
-            }
-          }}
-          open={deleteOpen}
-          role="alertdialog"
-          showCloseButton={!deleteBusy}
-          title="Delete Project"
-        >
-          <label className="mt-3 flex cursor-pointer items-start gap-2 text-[11px] leading-4 text-secondary">
-            <input
-              checked={pendingCloudDelete || alsoDeleteCloud}
-              className="mt-0.5"
-              data-project-delete-cloud="true"
-              disabled={deleteBusy || pendingCloudDelete || cloudAuthorityUnknown}
-              onChange={(event) => setAlsoDeleteCloud(event.currentTarget.checked)}
-              type="checkbox"
-            />
-            {cloudAuthorityUnknown
-              ? CLOUD_BACKUP_CHECKING
-              : pendingCloudDelete
-              ? PROJECT_CLEANUP_COPY.pendingCloudDelete
-              : 'Also delete the cloud backup. Leave unchecked to keep an “In cloud” copy in your account.'}
-          </label>
-          {deleteError ? (
-            <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" data-project-delete-error="true" role="alert">
-              {deleteError}
-            </p>
-          ) : null}
-          <div className="mt-4 flex justify-end gap-2">
-            <button
-              className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-40"
-              disabled={deleteBusy}
-              onClick={() => setDeleteOpen(false)}
-              type="button"
-            >
-              Cancel
-            </button>
-            <button
-              className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={deleteBusy || cloudAuthorityUnknown}
-              onClick={() => void confirmDelete()}
-              type="button"
-            >
-              {deleteBusy ? 'Deleting…' : 'Delete Project'}
-            </button>
-          </div>
-        </Dialog>
-      ) : (
-        <ConfirmDialog
-          body={projectDeleteConfirmationBody(project)}
-          confirmLabel="Delete Project"
-          onConfirm={confirmDelete}
-          onOpenChange={setDeleteOpen}
-          open={deleteOpen}
-          title="Delete Project"
-        />
-      )}
+      <ConfirmDialog
+        body={projectDeleteConfirmationBody(project)} confirmLabel="Delete Project"
+        onConfirm={confirmDelete} onOpenChange={setDeleteOpen} open={deleteOpen} title="Delete Project"
+      />
 
       {removeTarget ? (
         <ConfirmDialog

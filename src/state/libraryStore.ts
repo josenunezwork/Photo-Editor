@@ -336,8 +336,13 @@ interface LibraryState {
   duplicateProject: (projectId: string) => Promise<LibraryProject | null>;
   createProjectSubset: (request: import('@/lib/library/organization-lazy/projectSubsetActions').ProjectSubsetRequest) => Promise<ProjectSubsetCreationOutcome>;
   appendProjectCollection: (request: import('@/lib/library/organization-lazy/projectCollectionAppendActions').ProjectCollectionAppendRequest) => Promise<ProjectCollectionAppendOutcome>;
-  /** Deletes a project, cascading snapshot-backed document deletions. */
+  /** Moves a project to Recently deleted without reclaiming any stored content. */
   deleteProject: (id: string, expectedIncarnation?: string) => Promise<void>;
+  restoreDeletedProject: (id: string) => Promise<void>;
+  archiveProject: (id: string, archived: boolean) => Promise<void>;
+  permanentlyDeleteProject: (id: string, expectedDeletedAt?: number) => Promise<void>;
+  lastDeletedProjectId: string | null;
+  setProjectEditingSession: (id: string, session: NonNullable<LibraryProject['editingSession']>) => Promise<void>;
   /** Appends a document ref to a project (bumps `updatedAt`) and persists it. */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
   /** Removes a document ref and returns the native result after cache publication. */
@@ -609,6 +614,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrationStatus: 'loading',
   hydrationFailure: null,
   projects: [],
+  lastDeletedProjectId: null,
   recentAssets: {},
   pendingProjectCleanup: [],
   projectCleanupStatus: 'idle',
@@ -781,10 +787,53 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   deleteProject: async (id, expectedIncarnation) => {
+    const result = await mutateProject(id, project => project.deletedAt !== undefined ? null : ({ ...project, deletedAt: Date.now() }), expectedIncarnation);
+    if (result.status !== 'changed') return;
+    projectDeletionRevision += 1;
+    set(state => ({
+      projects: applyProjectMutation(state.projects, id, result, true),
+      lastDeletedProjectId: id,
+      cullRequest: state.cullRequest?.projectId === id ? null : state.cullRequest,
+      hubProjectId: state.hubProjectId === id ? null : state.hubProjectId,
+      projectAutomationProjectId: state.projectAutomationProjectId === id ? null : state.projectAutomationProjectId,
+    }));
+  },
+
+  setProjectEditingSession: async (id, session) => {
+    const result = await mutateProject(id, project => ({ ...project, editingSession: session }));
+    set(state => ({ projects: applyProjectMutation(state.projects, id, result, true) }));
+  },
+
+  restoreDeletedProject: async id => {
+    const result = await mutateProject(id, project => {
+      if (project.deletedAt === undefined) return null;
+      const next = { ...project };
+      delete next.deletedAt;
+      return next;
+    });
+    projectDeletionRevision += 1;
+    set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
+      lastDeletedProjectId: state.lastDeletedProjectId === id ? null : state.lastDeletedProjectId }));
+  },
+
+  archiveProject: async (id, archived) => {
+    const result = await mutateProject(id, project => {
+      if (project.deletedAt !== undefined) return null;
+      const next = { ...project };
+      if (archived) next.archivedAt = Date.now();
+      else delete next.archivedAt;
+      return next;
+    });
+    projectDeletionRevision += 1;
+    set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
+      hubProjectId: state.hubProjectId === id ? null : state.hubProjectId }));
+  },
+
+  permanentlyDeleteProject: async (id, expectedDeletedAt) => {
     let pending: { operationId: string; projectId: string } | null = null;
     let deleted: LibraryProject | null = null;
     try {
-      deleted = await deleteProjectWithTileIntegrity(id, Date.now(), expectedIncarnation);
+      deleted = await deleteProjectWithTileIntegrity(id, Date.now(), undefined, true, expectedDeletedAt);
     } catch (error) {
       // Only this typed post-commit outcome proves the project is already gone.
       // Ordinary persistence failures retain the project and reject to its dialog.
@@ -792,7 +841,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       pending = { operationId: error.operationId, projectId: error.project.id };
       deleted = error.project;
     }
-    if (expectedIncarnation !== undefined && deleted === null) return;
+    if (deleted === null) return;
     const cleanup = pending;
     projectDeletionRevision += 1;
     set((state) => ({

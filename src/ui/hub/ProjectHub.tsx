@@ -1,3 +1,4 @@
+import { cancelProjectCreationRequest, requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { ProjectsLoading } from './ProjectsLoading';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import {
@@ -225,9 +226,11 @@ export function ProjectHub(props: ProjectHubProps) {
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
-  const projects = useLibraryStore((state) => state.projects);
+  const allProjects = useLibraryStore((state) => state.projects);
+  const projects = useMemo(() => allProjects.filter(project => project.deletedAt === undefined && project.archivedAt === undefined), [allProjects]);
   const projectCount = projects.length;
   const hubSection = useLibraryStore((state) => state.hubSection);
+  useEffect(() => { if (hubSection !== 'projects') cancelProjectCreationRequest(); }, [hubSection]);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
   const { selectHubProject, setHubSearchHit, setHubSection } =
     useLibraryStore.getState();
@@ -990,7 +993,7 @@ export function ProjectHub(props: ProjectHubProps) {
                 onImportFolder={onImportFolder}
                 onOpenFilePicker={onOpenFilePicker}
                 onOpenNewDocumentSetup={onOpenNewDocumentSetup}
-                onOpenProjects={() => navigate('projects')}
+                onOpenProjects={() => { requestProjectCreation(); navigate('projects'); }}
                 onOpenSampleTour={props.onOpenSampleTour}
                 onPasteImage={props.onPasteImage}
                 openMeta={props.openMeta}

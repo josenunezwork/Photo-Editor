@@ -10,24 +10,24 @@ function timeText(time: number): string {
 }
 
 export const VERSION_REVIEW_COPY = {
-  head: 'Current Saved Library Head',
-  version: 'Chosen Saved Version',
+  head: 'Current version',
+  version: 'Selected version',
+  details: 'Details',
   choose: 'Saved version to review',
   fitted: 'Each preview fits independently. Different sizes are not aligned for pixel comparison. The checkerboard shows transparency.',
-  local: 'Review reads local saved composites only. It does not open tabs, change the project or transfer Cloud content.',
   loading: 'Reading the saved preview…',
-  missing: 'This exact saved composite is missing or unreadable on this device. No thumbnail or newer snapshot is substituted.',
-  corrupt: 'This saved snapshot’s metadata or composite is inconsistent. Its preview cannot be shown.',
-  oversize: 'This saved preview exceeds the local review memory allowance. Use the existing Open Copy action to inspect it separately.',
+  missing: 'This version’s preview is unavailable on this device.',
+  corrupt: 'This version could not be read. Its preview cannot be shown.',
+  oversize: 'This photo is too large to preview here. Choose Open Copy to inspect it in the editor.',
   displayUnavailable: 'This browser could not prepare the fitted preview. The saved snapshot has not changed.',
   open: 'Open Copy',
   restore: 'Restore…',
-  actionNotice: 'Open Copy uses a new editor tab. Restore opens the existing confirmation. Both recheck the selected saved source.',
-  added: (time: number) => `Library reference added ${timeText(time)}. The saved head’s save time is not recorded.`,
-  saved: (time: number) => `Version archived ${timeText(time)}`,
+  actionNotice: 'Open Copy creates a new editing tab. Restore replaces the current version after you confirm.',
+  added: (time: number) => `Added ${timeText(time)}`,
+  saved: (time: number) => `Saved ${timeText(time)}`,
   snapshot: (id: string) => `Snapshot identity: ${id}`,
-  image: (role: string, title: string, snapshotId: string, metadata?: VersionReviewMetadata) =>
-    `${role} for “${title}” · Snapshot identity: ${snapshotId}${metadata ? ` · ${dimensionText(metadata.width, metadata.height)}` : ''}`,
+  image: (role: string, title: string, _snapshotId: string, metadata?: VersionReviewMetadata) =>
+    `${role} for “${title}”${metadata ? ` · ${dimensionText(metadata.width, metadata.height)}` : ''}`,
   metadata: (metadata: VersionReviewMetadata) => `${dimensionText(metadata.width, metadata.height)} · ${metadata.fidelity === 'editable' ? 'Editable' : 'Flattened'}`,
   fidelity: (fidelity?: 'editable' | 'flattened') => fidelity === 'editable' ? 'Editable' : fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot',
 } as const;

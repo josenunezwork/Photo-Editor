@@ -282,12 +282,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectRenameOutcome id="project-detail-rename-outcome" workflow={rename} />');
   });
 
-  it('shares the typed-first account-bound cloud deletion retry projection', () => {
-    expect(PROJECT_DETAIL_SOURCE).toContain(
-      'retainedCloudCopyState(project, accountBoundDisabled)',
-    );
-    expect(PROJECT_DETAIL_SOURCE).not.toContain(
-      "project.sync?.lastError?.startsWith('Cloud copy deletion failed:')",
-    );
+  it('moves local projects to trash without deleting their Cloud backup', () => {
+    const confirmation = PROJECT_DETAIL_SOURCE.slice(PROJECT_DETAIL_SOURCE.indexOf('  const confirmDelete ='), PROJECT_DETAIL_SOURCE.indexOf('  const confirmRemoveDocument ='));
+    expect(confirmation).toContain('await deleteProject(project.id)');
+    expect(confirmation).not.toContain('deleteLocalAndCloudProject');
+    expect(PROJECT_DETAIL_SOURCE).not.toContain('data-project-delete-cloud');
   });
 });
