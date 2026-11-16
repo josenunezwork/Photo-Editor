@@ -1,3 +1,8 @@
+import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import {
+  buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
+  readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
+} from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
@@ -9,7 +14,7 @@ import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creative
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
-import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentFrameV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
@@ -111,7 +116,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   type SubjectBackgroundHost = ReturnType<typeof import('./creativePartnerSubjectBackground').createCreativePartnerSubjectBackground>;
   let subjectBackground: SubjectBackgroundHost | null = null;
   let subjectBackgroundLoading: Promise<SubjectBackgroundHost> | null = null;
-  const subjectBackgroundRegions = new Map<SubjectBackgroundTarget, CreativeAssignmentRegionV1>();
+  const subjectBackgroundRegions = new Map<DraftScopeRegionTargetV1, CreativeAssignmentRegionV1>();
+  // Automatic light-background protection: the private subject region, the mask it was expanded from
+  // (kept so a later area mask can be intersected with it), and whether an explicit area choice
+  // ("only the background", "the whole photo instead", "including the background") has replaced it.
+  let lightBackgroundRegion: CreativeAssignmentRegionV1 | null = null;
+  let lightBackgroundMask: Readonly<{ working: LightBackgroundMask; selection: Parameters<typeof expandLightBackgroundMask>[3] }> | null = null;
+  let automaticProtectionOff = false;
+  /** Area regions whose cached mask was intersected with the protection; reused only while that still holds. */
+  const protectedScopeRegions = new Set<DraftScopeRegionTargetV1>();
   let bound: Environment | null = null;
   let boundModel = '';
   let disposed = false;
@@ -279,7 +292,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const protectionTarget = (): CreativeAssignmentRegionV1 | null => {
     const kept = keptGraph();
     if (!kept || !kept.isCurrent()) return null;
-    const regions = kept.draft.graph.regions;
+    const regions = kept.draft.graph.regions.filter(region => region.regionId !== lightBackgroundRegion?.regionId);
     const scope = controller.client.getView().scope;
     const scoped = scope.kind === 'region' ? regions.find(region => region.regionId === scope.regionId) : undefined;
     return scoped ?? (regions.length === 1 ? regions[0]! : null);
@@ -297,7 +310,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // it, so the active target counts as a reviewed area on its own; the offer must
     // appear the moment the area exists, not only once a draft names it.
     const reviewed = view.scope.kind === 'region'
-      || (view.currentDraft?.graph.regions.length ?? 0) > 0 || (kept?.draft.graph.regions.length ?? 0) > 0;
+      || (view.currentDraft?.graph.regions.some(region => region.regionId !== lightBackgroundRegion?.regionId) ?? false)
+      || (kept?.draft.graph.regions.some(region => region.regionId !== lightBackgroundRegion?.regionId) ?? false);
     if (!reviewed) return 'no-area';
     if (!creativePartnerProtectionAdmittedV1()) return 'not-admitted';
     if (disposed || recovering || publishing || protectionWorking || currentRegion) return 'busy';
@@ -432,9 +446,95 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     async interpret(request, signal) {
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
+      // Statistics are read once, and only by the routes that use them (sky relocation, plain wording).
+      let sampling: ReturnType<typeof photoStatistics.get> | null = null;
+      const readSample = () => request.attempt.origin === 'local' ? sampling ??= photoStatistics.get(signal) : null;
+      const draftScope = readDraftScopeFollowUpV1(request.text, request.attempt.origin);
+      const baseGraph = keptGraph()?.draft.graph ?? null;
       const targets = readSubjectBackgroundRequest(request.text, request.attempt.origin);
-      let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
-      if (targets && native) {
+      let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1> | null = null;
+      if (draftScope && native && hasUnkeptDraftOperationsV1(request.graph, baseGraph)) {
+        const adapter = native;
+        // Naming the background, the subject or the whole photo is the person's own area choice and
+        // replaces the automatic protection; any other area (a side, the sky) is narrowed by it instead.
+        const explicitArea = draftScope === 'whole-photo' || draftScope === 'subject' || draftScope === 'background';
+        const protection = lightBackgroundRegion && !automaticProtectionOff && !explicitArea ? lightBackgroundMask : null;
+        const withinProtection = (alpha8: Uint8Array | null, width: number, height: number): Uint8Array | null => {
+          if (!alpha8 || !protection) return alpha8;
+          const keep = expandLightBackgroundMask(protection.working, width, height, protection.selection);
+          const out = new Uint8Array(alpha8.length);
+          let any = false;
+          for (let index = 0; index < out.length; index++) { out[index] = Math.min(alpha8[index]!, keep[index]!); any ||= out[index]! > 0; }
+          return any ? out : null;
+        };
+        let region: CreativeAssignmentRegionV1 | null = null;
+        if (draftScope !== 'whole-photo') {
+          region = protectedScopeRegions.has(draftScope) === (protection !== null) ? subjectBackgroundRegions.get(draftScope) ?? null : null;
+          if (!region) {
+            subjectBackgroundRegions.delete(draftScope);
+            if (protection) protectedScopeRegions.add(draftScope); else protectedScopeRegions.delete(draftScope);
+            if (draftScope === 'subject' || draftScope === 'background') {
+              const preparation = await loadSubjectBackground();
+              const alpha8 = await preparation.resolve(draftScope, signal);
+              if (!alpha8) return refused(signal.aborted ? 'cancelled' : 'unsupported');
+              if (native !== adapter || !environmentCurrent()) return refused('stale-source');
+              const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: draftScope, alpha8, forKeep: keepSignal => preparation.forKeep(draftScope, keepSignal) }, signal);
+              if (admitted.code !== 'accepted') return admitted;
+              region = admitted.region; subjectBackgroundRegions.set(draftScope, region);
+            } else if (draftScope === 'sky' || draftScope === 'non-sky') {
+              const invert = draftScope === 'non-sky';
+              const sample = await readSample();
+              if (signal.aborted) return refused('cancelled');
+              const sampleSnap = sample?.sample, wholeSnap = sample?.whole;
+              const sky = buildSkyMaskAlpha8V1(sampleSnap, wholeSnap, request.attempt.source.width, request.attempt.source.height, invert);
+              const alpha8 = withinProtection(sky, request.attempt.source.width, request.attempt.source.height);
+              if (!sky) {
+                const clauseId = `intent-${request.attempt.intentRevision}-0`;
+                const brief = parseCreativeAssignmentBriefV1({
+                  ...request.brief,
+                  clauses: [...request.brief.clauses, {
+                    clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical',
+                    operation: null, scope: { kind: 'whole-photo' }, support: 'already-satisfied',
+                    assessment: 'unattempted', dependsOn: [], conflictsWith: [],
+                  }],
+                });
+                return brief
+                  ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
+                  : refused('capacity');
+              }
+              if (!alpha8) return refused('unsupported');
+              if (native !== adapter || !environmentCurrent()) return refused('stale-source');
+              const admitted = await adapter.adoptLocalSubjectBackground({
+                attempt: request.attempt, target: draftScope, alpha8,
+                forKeep: async () => bound ? withinProtection(buildSkyMaskAlpha8V1(sampleSnap, wholeSnap, bound.document.width, bound.document.height, invert), bound.document.width, bound.document.height) : null,
+              }, signal);
+              if (admitted.code !== 'accepted') return admitted;
+              region = admitted.region; subjectBackgroundRegions.set(draftScope, region);
+            } else {
+              const alpha8 = withinProtection(buildHalfPlaneMaskAlpha8V1(draftScope, request.attempt.source.width, request.attempt.source.height), request.attempt.source.width, request.attempt.source.height);
+              if (!alpha8) return refused('unsupported');
+              if (native !== adapter || !environmentCurrent()) return refused('stale-source');
+              const admitted = await adapter.adoptLocalSubjectBackground({
+                attempt: request.attempt, target: draftScope, alpha8,
+                forKeep: async () => bound ? withinProtection(buildHalfPlaneMaskAlpha8V1(draftScope, bound.document.width, bound.document.height), bound.document.width, bound.document.height) : null,
+              }, signal);
+              if (admitted.code !== 'accepted') return admitted;
+              region = admitted.region; subjectBackgroundRegions.set(draftScope, region);
+            }
+          }
+        }
+        if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
+        interpreted = relocateDraftOperationsToScopeV1({
+          request, baselineGraph: baseGraph, target: draftScope, region,
+          subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
+        });
+        if (interpreted?.code === 'interpreted' && lightBackgroundRegion && !automaticProtectionOff) {
+          if (explicitArea) automaticProtectionOff = true;
+          // Anything the relocation left on the whole photo (a vignette beside other edits) stays protected.
+          else interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true);
+        }
+      }
+      if (!interpreted && targets && native) {
         const adapter = native;
         const preparation = await loadSubjectBackground();
         let preResolvedBackground: Uint8Array | null = null;
@@ -479,8 +579,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
         interpreted = interpretSubjectBackgroundRequestV1({ ...request, subjectBackgroundCapability: adapter.getSubjectBackgroundCapability() }, bindings);
-      } else {
-        const sample = request.attempt.origin === 'local' ? await photoStatistics.get(signal) : null;
+      } else if (!interpreted) {
+        const sample = await readSample();
         if (signal.aborted) return refused('cancelled');
         let regionStatistics = null;
         if (sample && request.scope.kind === 'region' && native) {
@@ -495,9 +595,55 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             } finally { inspection.release(); }
           });
         }
-        interpreted = interpretCreativeAssignmentLocallyV1({ ...request,
-          photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
-          regionPhotoStatistics: regionStatistics });
+        const wholeFrame = readWholeFrameLook(request.text);
+        const adapter = native;
+        // Interpret in the original whole-photo slots so photo-aware recipes and conversational
+        // amounts keep their existing values; only the final stack receives the private mask.
+        // Once an area choice has replaced the protection, a kept protected look is left where it is.
+        const region = automaticProtectionOff && !wholeFrame.includingBackground ? null : lightBackgroundRegion;
+        const unmasked = region ? scopeLightBackgroundLook(request, region, false) : request;
+        const talk = (request as typeof request & { conversation?: CreativeAssignmentConversationV1 | null }).conversation;
+        const unmaskGraph = (graph: CreativeAssignmentGraphV1) => region
+          ? scopeLightBackgroundLook({ graph, brief: request.brief }, region, false).graph : graph;
+        const unmaskStep = <T extends Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }>>(step: T | null | undefined) =>
+          step ? { ...step, before: unmaskGraph(step.before), after: unmaskGraph(step.after) } : step;
+        const conversation = talk && region ? { ...talk,
+          lastChange: unmaskStep(talk.lastChange) ?? null, lastStep: unmaskStep(talk.lastStep) ?? null,
+          ...(talk.firstStep ? { firstStep: unmaskStep(talk.firstStep) } : {}),
+          ...(talk.baselineGraph ? { baselineGraph: unmaskGraph(talk.baselineGraph) } : {}),
+        } : talk;
+        interpreted = wholeFrame.includingBackground && !wholeFrame.text && region
+          ? { ...unmasked, code: 'interpreted', submittedClauseIds: unmasked.brief.clauses.map(clause => clause.clauseId) }
+          : interpretCreativeAssignmentLocallyV1({ ...unmasked, text: wholeFrame.text, conversation,
+            photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
+            regionPhotoStatistics: regionStatistics });
+        if (interpreted.code === 'interpreted') {
+          if (!automaticProtectionOff && !wholeFrame.includingBackground && !lightBackgroundRegion && sample
+            && request.scope.kind === 'whole-photo' && adapter
+            && request.graph.regions.length === 0
+            && interpreted.graph.operations.some(operation => operation.scope.kind === 'whole-photo')
+            && interpreted.brief.clauses.every(clause => clause.support === 'executable' || clause.support === 'already-satisfied')) {
+            const reference = analyseLightBackground(sample.sample);
+            if (reference) {
+              const pixels = sample.source.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(sample.source.document), 1500);
+              const working = lightBackgroundSubjectMask(pixels, reference, subjectBackground?.peekWorking());
+              const alpha8 = expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection);
+              if (alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
+                const adopted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'subject', alpha8 }, signal);
+                if (adopted.code !== 'accepted') return adopted;
+                if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
+                lightBackgroundRegion = adopted.region;
+                lightBackgroundMask = { working, selection: sample.source.document.selection };
+              } else if (!alpha8.some(value => value > 0)) {
+                const submitted = new Set(interpreted.submittedClauseIds);
+                interpreted = { ...interpreted, graph: request.graph, brief: { ...interpreted.brief,
+                  clauses: interpreted.brief.clauses.map(clause => submitted.has(clause.clauseId) ? { ...clause, support: 'already-satisfied', assessment: 'unattempted' } : clause) } };
+              }
+            }
+          }
+          if (wholeFrame.includingBackground) automaticProtectionOff = true;
+          if (lightBackgroundRegion && !automaticProtectionOff) interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true);
+        }
       }
       if (interpreted.code !== 'interpreted') return interpreted;
       const contextual = applyCreativeAssignmentContextV1({ ...request, brief: interpreted.brief, graph: interpreted.graph });
@@ -1078,7 +1224,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
       if (held) held.bound = true;
       notifyInvalidation(); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
-      subjectBackgroundRegions.clear();
+      subjectBackgroundRegions.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       const source = next.getSource();
       provider.bindSource(source);
@@ -1133,6 +1279,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
           return (await loadSubjectBackground()).prepareWorking(signal);
         },
+        getSubjectStatus: () => subjectBackground?.getStatus() ?? null,
         isCurrent: () => {
           const now = read();
           return !disposed && !recovering && !publishing && !!now && sameEnvironment(now, initial)
@@ -1141,19 +1288,23 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         onPlain: job.onPlain,
         onLook: job.onLook,
         onRanked: job.onRanked,
+        onSubjectStatus: job.onSubjectStatus,
       });
     },
     async audition(graph, options) {
       releaseReviewedPreview();
       if (disposed || recovering) return refused('recovery-required');
       if (publishing || currentRegion || preparingReview) return refused('busy');
+      const sample = !automaticProtectionOff ? photoStatistics.peek() : null;
+      const reference = sample ? analyseLightBackground(sample.sample) : null;
+      const lightMask = sample && reference ? lightBackgroundSubjectMask(sample.sample, reference, subjectBackground?.peekWorking()) : null;
       if (!native && controller.client.getView().currentDraft === null) {
-        return starterAudition.show(graph, options?.presentation ?? { visualLabel: COPY.draftPreview, announceShown: '', announceCleared: '' });
+        return starterAudition.show(graph, options?.presentation ?? { visualLabel: COPY.draftPreview, announceShown: '', announceCleared: '' }, lightMask);
       }
       const adapter = await auditionAdapter();
       if (!adapter) return refused('needs-source');
       if (disposed || publishing || currentRegion) return refused('busy');
-      const shown = adapter.audition(graph, options?.presentation);
+      const shown = adapter.audition(graph, options?.presentation, lightMask);
       if (shown.code !== 'auditioning') return shown;
       const handle: CreativePartnerAuditionV1 = { code: 'auditioning', isShowing: shown.isShowing, clear: shown.clear };
       return Object.freeze(handle);

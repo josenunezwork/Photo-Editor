@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
+import * as photoshopLoader from '@/lib/project/photoshopLoader';
+import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -457,6 +461,61 @@ describe('useDocumentLifecycle close ordering', () => {
     vi.restoreAllMocks();
     resetTabAndEditorStores();
   });
+
+  it('offers Retry for a first-use PSD fetch failure after restoring the source tab', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const session = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
+    const showToast = vi.fn();
+    const ports = { ...lifecyclePorts(source, showToast), isPhotoshop: () => true };
+    ports.compositorRef.current = {
+      resources: { disposeLayer: vi.fn() }, invalidate: vi.fn(),
+    } as never;
+    const load = vi.spyOn(photoshopLoader, 'loadPhotoshop').mockRejectedValue(
+      new photoshopLoader.PhotoshopSupportUnavailableError(new TypeError('offline')),
+    );
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await expect(result.current.openPhotoshopInDocumentTab(new File(['psd'], 'offline.psd'))).resolves.toBe(false);
+      expect(showToast).toHaveBeenCalledWith(photoshopSupportCopy.unavailable, 'error', expect.objectContaining({ label: photoshopSupportCopy.retry }));
+      expect(useEditorStore.getState().document).toBe(source);
+      expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      expect(useEditorStore.getState().history).toBe(session.history);
+      const action = showToast.mock.calls.find(call => call[2]?.label === photoshopSupportCopy.retry)?.[2];
+      action.run();
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(ports.tabOperationBusyRef.current).toBe(false));
+    } finally { load.mockRestore(); }
+  });
+
+  it('offers Retry for a PSD export fetch failure without readback or History', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const history = useEditorStore.getState().history;
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(source, showToast);
+    const readLayerPixelsSrgb = vi.fn();
+    ports.compositorRef.current = { isContextLost: () => false, readLayerPixelsSrgb } as never;
+    const load = vi.spyOn(photoshopLoader, 'loadPhotoshop').mockRejectedValue(
+      new photoshopLoader.PhotoshopSupportUnavailableError(new TypeError('offline')),
+    );
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await expect(result.current.exportPhotoshop()).resolves.toMatchObject({ status: 'not-requested', reason: photoshopSupportCopy.unavailable });
+      expect(showToast).toHaveBeenCalledWith(photoshopSupportCopy.unavailable, 'error', expect.objectContaining({ label: photoshopSupportCopy.retry }));
+      expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(source);
+      expect(useEditorStore.getState().history).toBe(history);
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      const action = showToast.mock.calls.find(call => call[2]?.label === photoshopSupportCopy.retry)?.[2];
+      action.run();
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(ports.tabOperationBusyRef.current).toBe(false));
+    } finally { load.mockRestore(); }
+  });
+
 
   it.each([false, true])('pages ordinary opens but retains a temporary lease source (retained busy: %s)', async retainBusyOnSuccess => {
     const source = createBlankDocument(8, 8, 'Source');
@@ -1496,9 +1555,9 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     expect(ports.tabOperationBusyRef.current).toBe(false);
   });
 
-  it('upgrades a progressive hub open to full resolution only while its preview layer witness still matches', async () => {
+  it.each([true, false])('uses progressive full pixels from Hub %s and protects the preview until its witness matches', async (hubOpen) => {
     useEditorStore.getState().setDocument(null, { dirty: false });
-    useEditorStore.getState().setHubOpen(true);
+    useEditorStore.getState().setHubOpen(hubOpen);
     const emptyTab = createEmptyDocumentTab('hub-tab');
     useDocumentTabsStore.getState().publish([emptyTab], emptyTab.id);
 
@@ -1547,6 +1606,8 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     expect(useEditorStore.getState().dirty).toBe(false);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
+    expect(fullResolutionBlockReason(openedDoc.id)).toBe(FULL_RESOLUTION_COPY.pending);
+    expect(() => useEditorStore.getState().setLayerOpacity(primaryLayer.id, 0.5)).toThrow(FULL_RESOLUTION_COPY.pending);
     ports.dirtyRef.current = false;
     const closeFirst = vi.fn();
     const fullBitmap = { width: 4800, height: 3200 } as ImageBitmap;
@@ -1557,7 +1618,8 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     expect(useEditorStore.getState().dirty).toBe(false);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
-    // Second open where the user edits the layer before Stage 2 finishes: witness mismatch skips upload.
+    expect(fullResolutionBlockReason(openedDoc.id)).toBeNull();
+    // A changed resource witness cannot silently promote a preview to the original.
     useEditorStore.getState().setDocument(null, { dirty: false });
     useEditorStore.getState().setHubOpen(true);
     useDocumentTabsStore.getState().publish([emptyTab], emptyTab.id);
@@ -1579,6 +1641,9 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     resolveSecond({ layerId: secondDoc.layers[0]!.id, bitmap: fullBitmap, close: closeSecond });
     await waitFor(() => expect(closeSecond).toHaveBeenCalledTimes(1));
     expect(uploadImageToLayer).not.toHaveBeenCalled();
+    await expect(awaitPendingFullResolutionUpgrade(secondDoc.id)).rejects.toThrow(FULL_RESOLUTION_COPY.failed);
+    expect(() => useEditorStore.getState().setLayerOpacity(secondDoc.layers[0]!.id, 0.5)).toThrow(FULL_RESOLUTION_COPY.failed);
+    forgetFullResolutionUpgrade(secondDoc.id);
   });
 });
 

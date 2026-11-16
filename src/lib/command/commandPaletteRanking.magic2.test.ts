@@ -111,6 +111,7 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
         "invert": [
           "Image > Invert",
           "Select > Invert",
+          "Layer > Invert Mask",
           "Image > Linear Invert",
           "Image > Solarize",
           "Select > Load Selection",
@@ -123,13 +124,13 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
         ],
         "mask": [
           "Layer > Mask to Selection",
+          "Layer > Invert Mask",
+          "Layer > Unlink Mask",
           "Layer > Create Clipping Mask",
-          "Layer > Add White Layer Mask",
-          "Layer > Add Black Layer Mask",
-          "Layer > Add Mask from Selection",
           "Layer > Disable Layer Mask",
+          "Layer > Show Mask Alone",
+          "Layer > Show Mask Overlay",
           "Layer > Apply Layer Mask",
-          "Layer > Delete Layer Mask",
         ],
         "new layer": [
           "Layer > New Layer",
@@ -216,6 +217,14 @@ describe('MAGIC2 P2: request phrases find the command first', () => {
       return best?.command.title.toLowerCase() !== command.title.toLowerCase();
     }).map((command) => command.title);
     expect(outranked).toEqual([]);
+  });
+
+  it('keeps the image adjustment first for invert and finds the mask commands by their own words', () => {
+    expect(top('invert', 1)).toEqual(['Image > Invert']);
+    expect(top('invert mask', 1)).toEqual(['Layer > Invert Mask']);
+    // The creation rows are titled Reveal/Hide; the old "add ... mask" wording still reaches them.
+    expect(top('add mask')).toEqual(['Layer > Reveal Selection', 'Layer > Reveal All', 'Layer > Hide All']);
+    expect(top('add layer mask')).toEqual(['Layer > Reveal All', 'Layer > Hide All']);
   });
 });
 

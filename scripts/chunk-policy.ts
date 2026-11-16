@@ -539,7 +539,17 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 ] as const);
 
 /** Independent first-use chunks share accounting, never a static implementation bundle. */
-export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'export-dialog'] as const);
+export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor'] as const);
+
+/**
+ * The main-thread host of the Magic Wand worker. The worker it starts already ships in
+ * `worker-lazy/`, so precaching the host alone bought nothing offline: both are fetched by the
+ * first large-photo wand click, and that click falls back to the in-page wand when either is absent.
+ */
+export const WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS = Object.freeze([
+  'src/tools/select/wandSelectWorkerFactory.ts',
+  'src/tools/select/wandSelectWorkerHost.ts',
+] as const);
 
 export const TEXT_FORMAT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['text-format'] as const);
 
@@ -578,7 +588,6 @@ export const HISTORY_RETURN_ON_DEMAND_CHUNK_NAMES = Object.freeze(['history-retu
 export const PALETTE_EXTRACTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['palette-extraction'] as const);
 export const LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-alignment'] as const);
 export const CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['channel-mixer-review'] as const);
-export const LEVELS_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['levels-review'] as const);
 export const LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-version-review'] as const);
 export const SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['saved-selection-management'] as const);
 
@@ -1025,10 +1034,6 @@ function walk(
 
 export function layerGroupingOnDemandChunkRoot(name: string): string | null {
   return (LAYER_GROUPING_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
-}
-
-export function levelsReviewOnDemandChunkRoot(name: string): string | null {
-  return (LEVELS_REVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function vectorAnchorGeometryOnDemandChunkRoot(name: string): string | null {

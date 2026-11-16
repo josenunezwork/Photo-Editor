@@ -1,0 +1,16 @@
+import { measureTextInkBounds } from '@/lib/text/text';
+import type { TextContent } from '@/model/Layer';
+
+type Bounds = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+
+/** Actions follow the draft's ink rather than the placeholder or last committed caption. */
+export function inlineTextDraftBounds(text: TextContent, fallback: Bounds): Bounds {
+  const ink = measureTextInkBounds(text);
+  const x = text.boxWidth ? text.x : ink?.left ?? fallback.x;
+  const y = text.boxWidth ? text.y : ink?.top ?? fallback.y;
+  return {
+    x, y,
+    w: text.boxWidth ?? (ink ? ink.right - x : fallback.w),
+    h: text.boxHeight ?? (ink ? ink.bottom - y : fallback.h),
+  };
+}

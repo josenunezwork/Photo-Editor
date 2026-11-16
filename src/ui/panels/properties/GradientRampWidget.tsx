@@ -17,7 +17,7 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
   };
 
   return (
-    <div className="space-y-2 rounded border border-border bg-canvas p-2">
+    <div className="space-y-2 rounded border border-border bg-inset p-2">
       {/* Decorative: a roleless div is role=generic, where ARIA 1.2 prohibits naming,
           and every stop this strip previews is a labelled control in the rows below. */}
       <div

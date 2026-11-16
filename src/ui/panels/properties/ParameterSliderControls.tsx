@@ -129,8 +129,9 @@ export function EffectParameterLabel({ createGesture, defaultValue, label, value
 }
 
 /** Text entry stays local; crossing the horizontal drag threshold opens one native gesture. */
-export function EffectNumberInput({ createGesture, label, max, min, onSet, step, value }: {
+export function EffectNumberInput({ createGesture, exact = false, label, max, min, onSet, step, value }: {
   createGesture: EffectGestureFactory<number>;
+  exact?: boolean;
   label: string;
   max: number;
   min: number;
@@ -162,7 +163,7 @@ export function EffectNumberInput({ createGesture, label, max, min, onSet, step,
   }}>
     <DraftNumberInput aria-label={label} label="" max={max} min={min} step={step}
       className={scrubbing ? 'cursor-ew-resize select-none' : undefined}
-      value={Number(value.toFixed(3))} onCommit={onSet}
+      value={exact ? value : Number(value.toFixed(3))} onCommit={onSet}
       onPointerDown={event => {
         if (event.button !== 0 || drag.current || event.currentTarget.dataset.draftActive) return;
         event.currentTarget.setPointerCapture(event.pointerId);

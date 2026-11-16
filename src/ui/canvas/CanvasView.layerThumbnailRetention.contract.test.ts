@@ -34,15 +34,18 @@ describe('CanvasView layer-thumbnail retention', () => {
 
   it('decides reuse with the engine residency proof, never with the document revision alone', () => {
     const effect = thumbnailEffect();
-    expect(effect).toContain('retainLayerThumbnails<LayerResourceResidencyWitnessV1>(');
+    expect(effect).toContain('retainLayerThumbnailsAsync<ThumbnailWitness>(');
+    expect(effect).toContain('type ThumbnailWitness = { resource: LayerResourceResidencyWitnessV1; layerId: string; maskKey: string }');
     expect(effect).toContain('compositor.captureLayerResourceWitness(layerId, sourceSize.w, sourceSize.h)');
-    expect(effect).toContain('witnessCurrent: (witness) => compositor.layerResourceWitnessMatches(witness)');
+    // Live mask properties change the mask thumbnail without writing the mask
+    // texture, so the proof must hold both the engine witness and the mask key.
+    expect(effect).toContain('maskKey(layer) === witness.maskKey && compositor.layerResourceWitnessMatches(witness.resource)');
   });
 
   it('discards retention when the document changes, before any proof is consulted', () => {
     const effect = thumbnailEffect();
     const swap = effect.indexOf('if (retention.documentId !== current.id) {');
-    const plan = effect.indexOf('retainLayerThumbnails<');
+    const plan = effect.indexOf('retainLayerThumbnailsAsync<');
     expect(swap).toBeGreaterThanOrEqual(0);
     expect(plan).toBeGreaterThan(swap);
     const reset = effect.slice(swap, plan);

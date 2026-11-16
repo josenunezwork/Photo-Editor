@@ -919,7 +919,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
         onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? openEngine : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
         // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
-        onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample().then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
+        onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample({ awaitFullHydration: true }).then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
         slots={{ engineStatus: generalImageTasksAvailable ? <GeneralImageConnectionStatus active={active} working={connection.working === true} onConnected={() => { if (engineWordsPending) openEngine(draft.text); }} /> : null,

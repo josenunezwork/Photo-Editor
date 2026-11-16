@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync, copyFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -7,7 +7,7 @@ import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
-  listFiles, parseOptions, planGroups, testSteps, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, discoverUnitFiles, relatedCoversCorpus,
+  listFiles, parseOptions, planGroups, testSteps, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
 } from './gate.mjs';
 
 // A landing gate started with a named base exports it to this process; the fixtures below test the default base.
@@ -17,7 +17,7 @@ const selected = (paths: string[] | null, options = {}) => planGroups(options, p
 const temporary: string[] = [];
 afterEach(() => { for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true }); });
 function temporaryRoot() {
-  const root = mkdtempSync(resolve(tmpdir(), 'gate-test-'));
+  const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'gate-test-')));
   temporary.push(root);
   return root;
 }
@@ -62,7 +62,7 @@ describe('gate scope', () => {
     expect(selected([])).not.toHaveLength(TEST_GROUPS.length);
     expect(selected(Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, index) => `src/${index}.ts`))).toHaveLength(TEST_GROUPS.length);
   });
-  it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'playwright.agent.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts'])(
+  it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'playwright.agent.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate-unit-shards.test.ts', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts'])(
     'fails open for infrastructure %s', path => {
       expect(isInfrastructure(path)).toBe(true);
       expect(selected([path])).toHaveLength(TEST_GROUPS.length);
@@ -198,18 +198,29 @@ it('uses the qualified browser default and rejects unqualified capacities', () =
 });
 
 
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string) {
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string> } = {}) {
   const root = temporaryRoot();
-  const inventory = JSON.stringify(UNIT_GUARDS.map(([file]) => ({ file: resolve(file) })));
-  const npxBody = `if [ "$1" = vitest ]; then ${discoveryBody ?? `printf '%s\\n' '${inventory}'`}; else ${npmBody}; fi`;
-  for (const [name, body] of Object.entries({ ps: psBody, npm: npmBody, npx: npxBody })) {
+  for (const folder of ['scripts', 'src', 'tests/runner', 'tests/e2e']) mkdirSync(resolve(root, folder), { recursive: true });
+  for (const file of ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'package.json', 'tests/runner/dependency-qualification.json']) copyFileSync(resolve(file), resolve(root, file));
+  for (const [file] of UNIT_GUARDS) {
+    mkdirSync(resolve(root, file, '..'), { recursive: true });
+    writeFileSync(resolve(root, file), '');
+  }
+  const reportWriter = resolve(root, 'report.cjs');
+  writeFileSync(reportWriter, `const fs = require('node:fs'); const path = require('node:path');
+    const output = process.argv.find(arg => arg.startsWith('--outputFile='))?.slice('--outputFile='.length);
+    if (output) fs.writeFileSync(output, JSON.stringify({ success: true, testResults: JSON.parse(process.env.GATE_UNIT_FILES).map(file => ({ name: path.resolve(${JSON.stringify(root)}, file), startTime: 0, endTime: 1, status: 'passed', assertionResults: [] })) }));`);
+  const unitBody = `${options.reports === false ? '' : `'${process.execPath}' '${reportWriter}' "$@"\n`}${npmBody}`;
+  const inventory = JSON.stringify(UNIT_GUARDS.map(([file]) => ({ file: resolve(root, file) })));
+  const npxBody = `if [ "$1" = vitest ]; then ${discoveryBody ?? `printf '%s\\n' '${inventory}'`}; else ${unitBody}; fi`;
+  for (const [name, body] of Object.entries({ ps: psBody, npm: unitBody, npx: npxBody })) {
     const file = resolve(root, name);
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
   }
-  return spawnSync(process.execPath, ['scripts/gate.mjs', ...args], {
-    cwd: process.cwd(), encoding: 'utf8',
-    env: { ...process.env, PATH: `${root}:${process.env.PATH}` },
+  return spawnSync(process.execPath, [resolve(root, 'scripts/gate.mjs'), ...args], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, ...options.env, PATH: `${root}:${process.env.PATH}` },
   });
 }
 
@@ -218,7 +229,7 @@ it('warns once for competing jobs and retains explicit strict admission', () => 
   for (const flag of [[], ['--allow-concurrent']]) {
     const allowed = gateCli(['--only', 'editor-unit', ...flag], busy);
     expect(allowed.status).toBe(0);
-    expect(allowed.stderr.trim().split('\n')).toHaveLength(1);
+    expect(allowed.stderr.split('\n').filter(line => line.startsWith('Warning'))).toHaveLength(1);
     expect(allowed.stderr).toContain('Warning: 1 competing gate/test job(s)');
     expect(allowed.stdout).toContain('GATE_RESULT=GREEN scope=only:editor-unit');
     expect(allowed.stdout).toContain('unit-groups=editor-unit');
@@ -227,7 +238,7 @@ it('warns once for competing jobs and retains explicit strict admission', () => 
   const refused = gateCli(['--check-jobs'], busy);
   expect(refused.status).toBe(1);
   expect(refused.stderr).toContain('Another gate/test job is active');
-  expect(refused.stdout).not.toContain('=== editor-unit:');
+  expect(refused.stdout).not.toContain('=== unit:');
   expect(gateCli(['--check-jobs', '--allow-concurrent'], busy).status).toBe(1);
   const quiet = gateCli(['--check-jobs']);
   expect(quiet.status).toBe(0);
@@ -312,6 +323,23 @@ describe('complete failure reporting', () => {
     expect(failureReasons('ok\nFAIL src/file.test.ts > example\nError: reason', 1)).toEqual(['FAIL src/file.test.ts > example', 'Error: reason']);
     expect(failureReasons('', 2)).toEqual(['exit 2']);
     expect(failureReasons('ordinary output', 2)).toEqual(['exit 2: ordinary output']);
+    const timing = ['real 1.33', 'user 1.30', 'sys 0.03', '363593728 maximum resident set size',
+      '0 average shared memory size', '0 average unshared data size', '0 average unshared stack size',
+      '34266 page reclaims', '203 page faults', '0 swaps', '0 block input operations',
+      '0 block output operations', '126 messages sent', '173 messages received', '403 signals received',
+      '286 voluntary context switches', '12273 involuntary context switches',
+      '1791129368 instructions retired', '1039955904 cycles elapsed', '52108392 peak memory footprint'].join('\n');
+    const violation = '- On-demand Agent Run JavaScript is 376.30 kB gzip, over the 375.00 kB budget.';
+    const policies = ['Budgets: entry and boot limits.', 'Boot-set shape guard: imports remain deferred.',
+      'WASM budgets: exact artifacts.', 'Install precache: optional roots remain excluded.'].join('\n');
+    for (const heading of ['Bundle-size budget exceeded:', 'Artifact validation failed:']) {
+      expect(failureReasons(`${heading}\n${violation}\n\n${policies}\n${timing}`, 1)).toEqual([heading, violation]);
+    }
+    expect(failureReasons(`ordinary output\n${timing}`, 2)).toEqual(['exit 2: ordinary output']);
+    expect(failureReasons(`ordinary output\n${timing}\nactual tool failure`, 2))
+      .toEqual(['exit 2: ordinary output — actual tool failure']);
+    expect(failureReasons('ordinary output\nreal 1.33\nuser 1.30\nsys 0.03\nlate diagnostic', 2))
+      .toEqual(['exit 2: ordinary output — late diagnostic']);
     expect(failureReasons('check-ui-contract: 1 violation(s)\n\nsrc/engine/gl/program.ts:10\nrule: title-case\ninvalid program name', 1)).toContain('src/engine/gl/program.ts:10: rule: title-case — invalid program name');
     expect(staticSteps().map(step => step.name)).toContain('build');
     expect(staticSteps().map(step => step.name)).not.toContain('verify');
@@ -360,7 +388,7 @@ it('uses exact unit paths without accidentally including similarly prefixed file
 
 it('pins mandatory safety families independently of the production table', () => {
   expect(UNIT_GUARDS.map(([file]) => file)).toEqual(expect.arrayContaining([
-    'scripts/gate.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
+    'scripts/gate.test.ts', 'scripts/gate-unit-shards.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
     'scripts/check-bundle-budget.startupResidency.test.ts', 'scripts/chunk-policy.test.ts',
     'scripts/check-chunk-evaluation.test.ts',
     'scripts/vite.config.chunk-policy.test.ts', 'scripts/check-ui-contract.test.ts',
@@ -423,8 +451,13 @@ it('does not turn an empty change set into full dependency discovery', () => {
 it('uses the installed Vitest changed-file CLI through the qualified config', () => {
   if (!qualification.candidatePlatforms.includes(process.platform)
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) return;
-  const files = discoverUnitFiles(['editor-unit'], 'HEAD');
-  expect(files.every(file => classifyUnitTest(file) === 'editor-unit')).toBe(true);
+  const selectedFile = 'src/engine/blendModes.test.ts';
+  const output = execFileSync(process.execPath, [
+    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
+    '--file-parallelism', '--filesOnly', '--json', '--changed', 'HEAD',
+  ], { encoding: 'utf8', env: { ...process.env, GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([selectedFile]) } });
+  const files = (JSON.parse(output) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, ''));
+  expect(files.every(file => file === selectedFile && classifyUnitTest(file) === 'editor-unit')).toBe(true);
 });
 
 
@@ -474,6 +507,103 @@ it('reruns an overlapped step alone before counting it red, and keeps a repeated
   expect(real.results.map(result => result.code)).toEqual([0, 1]);
 });
 
+
+it('refuses empty discovery and missing successful unit reports without claiming proof', () => {
+  const empty = gateCli(['--full'], 'exit 0', 'echo checked', "printf '[]'");
+  expect(empty.status).toBe(1);
+  expect(empty.stdout).toContain('GATE_RESULT=RED:unit-discovery');
+  const missing = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo checked', undefined, { reports: false });
+  expect(missing.status).toBe(1);
+  expect(missing.stdout).toContain('unit=unproven');
+  expect(missing.stdout).not.toContain('GATE_RESULT=GREEN');
+});
+
+it('refuses inherited pin writers and shared Vite debug dumps before launching work', () => {
+  for (const key of ['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'UPDATE_EDITOR_STORE_SURFACE', 'VITE_NODE_DEBUG_DUMP']) {
+    const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo checked', undefined, { env: { [key]: '1' } });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('read-only unit execution');
+    expect(result.stdout).not.toContain('=== unit:');
+  }
+});
+
+it('overlaps independent lanes while retaining serial order and completed dependencies', async () => {
+  const events: string[] = [];
+  let releaseUnit!: () => void;
+  const heldUnit = new Promise<void>(resolve => { releaseUnit = resolve; });
+  const steps = [
+    { name: 'static-first', serialGroup: 'static' }, { name: 'build', serialGroup: 'static' },
+    { name: 'unit' }, { name: 'default-browser', after: ['build'] },
+    { name: 'bundle', after: ['build'], needsBuild: true, serialGroup: 'artifacts' },
+    { name: 'chunk', after: ['build'], needsBuild: true, serialGroup: 'artifacts' },
+    { name: 'ask', after: ['default-browser', 'unit'] },
+  ].map(step => ({ ...step, command: 'fixture', args: [], env: {}, overlapGroup: 'landing' }));
+  const result = await runSteps(steps, false, async step => {
+    events.push(`start:${step.name}`);
+    if (step.name === 'unit') await heldUnit;
+    if (step.name === 'default-browser') releaseUnit();
+    await new Promise(resolve => setImmediate(resolve));
+    events.push(`end:${step.name}`);
+    return { code: 0, output: '' };
+  });
+  expect(result.results.map(row => row.name)).toEqual(steps.map(step => step.name));
+  expect(events.indexOf('start:unit')).toBeLessThan(events.indexOf('end:static-first'));
+  for (const [before, after] of [['end:static-first', 'start:build'], ['end:build', 'start:default-browser'], ['end:build', 'start:bundle'], ['end:bundle', 'start:chunk'], ['end:unit', 'start:ask'], ['end:default-browser', 'start:ask']]) {
+    expect(events.indexOf(before)).toBeLessThan(events.indexOf(after));
+  }
+});
+
+it('waits for every peer and dependent before retrying a failed overlapped step alone', async () => {
+  let active = 0;
+  const attempts = new Map<string, number>();
+  const steps = [{ name: 'failure' }, { name: 'peer' }, { name: 'dependent', after: ['peer'] }]
+    .map(step => ({ ...step, command: 'fixture', args: [], env: {}, overlapGroup: 'g' }));
+  const result = await runSteps(steps, false, async step => {
+    const attempt = (attempts.get(step.name) ?? 0) + 1; attempts.set(step.name, attempt);
+    if (attempt > 1) expect(active).toBe(0);
+    active++;
+    await new Promise(resolve => setImmediate(resolve)); active--;
+    return { code: step.name === 'failure' ? 1 : 0, output: 'Error: retained failure' };
+  });
+  expect(result.results.find(row => row.name === 'failure')?.code).toBe(1);
+  expect(attempts.get('failure')).toBe(2);
+  expect(attempts.get('dependent')).toBe(1);
+});
+
+it('releases skipped build consumers only after an isolated build recovery', async () => {
+  let builds = 0;
+  const calls: string[] = [];
+  const steps = [{ name: 'build' }, { name: 'browser' }, { name: 'bundle', after: ['build'], needsBuild: true }]
+    .map(step => ({ ...step, command: 'fixture', args: [], env: {}, overlapGroup: 'g' }));
+  const result = await runSteps(steps, false, async step => {
+    calls.push(step.name);
+    return { code: step.name === 'build' && ++builds === 1 ? 1 : 0, output: '' };
+  });
+  expect(calls).toEqual(['build', 'browser', 'build', 'bundle']);
+  expect(result.skipped).toEqual([]);
+  expect(result.results.every(row => row.code === 0)).toBe(true);
+});
+
+it('collects thrown execution errors and rejects ambiguous or forward dependencies before work starts', async () => {
+  const steps = ['a', 'b'].map(name => ({ name, command: 'fixture', args: [], env: {}, overlapGroup: 'g' }));
+  const result = await runSteps(steps, false, async step => { if (step.name === 'a') throw new Error('spawn failed'); return { code: 0, output: '' }; });
+  expect(result.results.map(row => row.code)).toEqual([1, 0]);
+  expect(result.results[0].reasons).toEqual(['Error: spawn failed']);
+  let calls = 0;
+  const execute = async () => { calls++; return { code: 0, output: '' }; };
+  await expect(runSteps([steps[0], steps[0]], false, execute)).rejects.toThrow('Duplicate');
+  await expect(runSteps([{ ...steps[0], after: ['b'] }, steps[1]], false, execute)).rejects.toThrow('precede');
+  expect(calls).toBe(0);
+});
+
+it('releases the single production build after typecheck while source checks retain their order', () => {
+  const parallel = staticSteps({ full: true, parallel: true });
+  expect(parallel.find(step => step.name === 'build')).toMatchObject({ after: ['typecheck'] });
+  expect(parallel.find(step => step.name === 'build')?.serialGroup).toBeUndefined();
+  expect(parallel.filter(step => step.name !== 'build').every(step => step.serialGroup === 'static')).toBe(true);
+  expect(staticSteps({ full: true }).every(step => step.serialGroup === 'static')).toBe(true);
+  expect(parallel.map(step => step.name)).toEqual(staticSteps({ full: true }).map(step => step.name));
+});
 
 it('measures all census contexts but gates only desktop contexts on landing', () => {
   const landing = gateCli([]);

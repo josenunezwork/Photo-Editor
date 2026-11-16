@@ -6,6 +6,7 @@ import type { Document } from '@/model/Document';
 import type { ActiveEditTarget } from '@/state/editorStore';
 
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import { warmRegionTileCodec } from '@/ui/canvas/pixelOps/regionTileCodec';
 
 export interface DrawableTargetPorts {
   readonly document: Document | null;
@@ -38,8 +39,11 @@ export interface DrawableBackupPort {
 }
 
 export function copyDrawableTarget(bridge: DrawableBackupPort | null | undefined, target: DrawableTarget, backupId: string): void {
-  if (target.kind === 'mask') bridge?.copyMask(target.layer.id, backupId);
-  else if (bridge?.stageLayerBackup) bridge.stageLayerBackup(target.layer.id, backupId);
+  if (target.kind === 'mask') {
+    // A mask gesture is starting: its undo tiles are stored deflated, so fetch the codec now.
+    warmRegionTileCodec();
+    bridge?.copyMask(target.layer.id, backupId);
+  } else if (bridge?.stageLayerBackup) bridge.stageLayerBackup(target.layer.id, backupId);
   else bridge?.copyLayer(target.layer.id, backupId);
 }
 

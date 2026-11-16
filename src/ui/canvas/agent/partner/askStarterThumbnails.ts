@@ -1,3 +1,4 @@
+import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { subjectPhotoModelKey, subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 import { ASK_STARTER_THUMBNAIL_CSS_PX } from '@/engine/askDraftPreview';
 import type { DraftThumbnailSampler, ReadbackPixels } from '@/engine/Compositor';
@@ -13,10 +14,12 @@ import {
 import type {
   CreativeAssignmentAttemptV1,
   CreativeAssignmentGraphV1,
+  CreativeAssignmentOperationValueV1,
   CreativeAssignmentRegionV1,
   CreativeAssignmentSourceV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { issueSubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
+import type { SubjectBackgroundStatus } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import {
   isBackgroundBlurOnlyRequestV1,
   readSubjectBackgroundRequest,
@@ -62,6 +65,7 @@ export interface RenderAskStarterThumbnailsBatchInputV1 {
   readonly subjectStarters?: readonly AskStarterThumbnailItemV1[];
   readonly peekSubjectCutout?: () => AskStarterWorkingCutoutV1 | null;
   readonly prepareSubjectCutout?: (signal: AbortSignal) => Promise<AskStarterWorkingCutoutV1 | null>;
+  readonly getSubjectStatus?: () => SubjectBackgroundStatus | null;
   readonly dpr?: number;
   readonly sliceSize?: number;
   readonly peekPhotoStatistics?: () => PhotoStatistics | null;
@@ -71,6 +75,7 @@ export interface RenderAskStarterThumbnailsBatchInputV1 {
   readonly onPlain?: (plainUrl: string) => void;
   readonly onLook: (starterText: string, url: string | null) => void;
   readonly onRanked?: (texts: readonly string[]) => void;
+  readonly onSubjectStatus?: (status: 'ready' | 'no-subject' | 'unavailable') => void;
 }
 
 const SELECTION_NEUTRAL_COMPILER = createCreativePartnerSelectionNeutralCompilerV1(CREATIVE_ASSIGNMENT_COMPILER_V1);
@@ -179,15 +184,16 @@ const THUMB_SAFE_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 export function compileAskBackgroundStarterDocumentV1(
   document: Document,
   starterText: string,
+  lookOperations?: readonly CreativeAssignmentOperationValueV1[],
 ): Readonly<{ document: Document; maskLayerId: string }> | null {
   if (document.width > 65536 || document.height > 65536 || !THUMB_SAFE_ID.test(document.id)) return null;
-  const resolved = resolveStarterPlainTier(document, false);
+  const resolved = resolveStarterPlainTier(document, lookOperations !== undefined);
   if (!resolved) return null;
   const { plain, tier, existingIds } = resolved;
 
   const requests = readSubjectBackgroundRequest(starterText, 'local', { width: document.width, height: document.height });
-  if (!requests || requests.length !== 1 || requests[0]!.target !== 'background' || !requests[0]!.operations.length) return null;
-  const operations = requests[0]!.operations;
+  if (!lookOperations && (!requests || requests.length !== 1 || requests[0]!.target !== 'background' || !requests[0]!.operations.length)) return null;
+  const operations = lookOperations ?? requests![0]!.operations;
 
   const source: CreativeAssignmentSourceV1 = {
     documentId: plain.id,
@@ -254,7 +260,7 @@ export function compileAskBackgroundStarterDocumentV1(
     ownedIds: {
       strategy: 'masked-adjustment-v1',
       baseLayerId: plain.layers[0]!.id,
-      adjustmentLayerId: tier === 'S3' ? uniqueThumbId(existingIds, 'ask-starter-thumb-adjustment') : null,
+      adjustmentLayerId: tier === 'S3' || tier === 'S4' ? uniqueThumbId(existingIds, 'ask-starter-thumb-adjustment') : null,
       protectionLayerId: null,
       globalEffects: [],
       regionAdjustments: [{
@@ -268,6 +274,12 @@ export function compileAskBackgroundStarterDocumentV1(
     },
   });
   return compiled.code === 'compiled' ? { document: compiled.document, maskLayerId } : null;
+}
+
+/** The thumbnail and hover paths use the same masked stack as an admitted local draft. */
+export function compileAskLightBackgroundGraphDocumentV1(document: Document, graph: CreativeAssignmentGraphV1) {
+  if (graph.regions.length || graph.protection || graph.operations.some(operation => operation.scope.kind !== 'whole-photo')) return null;
+  return compileAskBackgroundStarterDocumentV1(document, '', graph.operations.map(({ instanceId: _id, scope: _scope, ...value }) => value));
 }
 
 /**
@@ -804,6 +816,8 @@ export async function renderAskStarterThumbnailsBatchV1(
     let statistics = input.peekPhotoStatistics?.() ?? null;
     let statisticsComputed = statistics !== null;
     let renderedInSlice = 0;
+    const lightReference = analyseLightBackground(plainPixels);
+    const lightMask = lightReference ? lightBackgroundSubjectMask(plainPixels, lightReference, input.peekSubjectCutout?.()) : null;
 
     for (let index = 0; index < input.starters.length; index += 1) {
       if (!stillCurrent()) return;
@@ -817,7 +831,19 @@ export async function renderAskStarterThumbnailsBatchV1(
         onNullLook(starter.text);
         continue;
       }
-      const lookPixels = sampler.sample(compiled);
+      let protectedLook: ReturnType<typeof compileAskLightBackgroundGraphDocumentV1> = null;
+      let protectedMask: LightBackgroundMask | null = null;
+      if (lightMask && typeof sampler.setMask === 'function') {
+        const graph = askOnDeviceGraphV1(starter.text, { documentId: input.source.document.id, width: input.source.document.width, height: input.source.document.height }, statistics);
+        protectedLook = graph ? compileAskLightBackgroundGraphDocumentV1(input.source.document, graph) : null;
+        if (protectedLook) {
+          protectedMask = lightMask;
+          sampler.setMask(protectedLook.maskLayerId, Float32Array.from(expandLightBackgroundMask(protectedMask, sampler.width, sampler.height, input.source.document.selection), value => value / 255));
+        }
+      }
+      let lookPixels: ReadbackPixels;
+      try { lookPixels = sampler.sample(protectedLook?.document ?? compiled); }
+      finally { if (protectedLook) sampler.setMask!(protectedLook.maskLayerId, null); }
       const crop = chooseAskStarterCrop(plainPixels, lookPixels);
       const lookUrl = crop ? encode(splitAskStarterPixels(plainPixels, lookPixels, crop)) : null;
       if (!stillCurrent()) return;
@@ -834,11 +860,15 @@ export async function renderAskStarterThumbnailsBatchV1(
     const cachedCutout = subjectStarters.length > 0 ? input.peekSubjectCutout?.() ?? null : null;
     if (cachedCutout) {
       cachedCutoutHandled = true;
+      input.onSubjectStatus?.('ready');
       const subjectLooks = sampleBackgroundStarterLooks(
         input.source.document, sampler, subjectStarters, cachedCutout, plainPixels, encode, stillCurrent, onNullLook,
       );
       if (!stillCurrent()) return;
-      looks.push(...subjectLooks);
+      for (const look of subjectLooks) {
+        if (!stillCurrent()) return;
+        input.onLook(look.text, look.url);
+      }
     }
 
     publishRanked(looks);
@@ -850,12 +880,22 @@ export async function renderAskStarterThumbnailsBatchV1(
     return;
   }
   if (!(await yieldAfterFirstTilesPaint(input.signal)) || !stillCurrent()) return;
-  const cutout = await input.prepareSubjectCutout(input.signal);
+  let cutout: AskStarterWorkingCutoutV1 | null = null;
+  let cutoutFailed = false;
+  try {
+    cutout = await input.prepareSubjectCutout(input.signal);
+  } catch {
+    cutoutFailed = true;
+  }
   if (!stillCurrent()) return;
   if (!cutout) {
+    const rawStatus = cutoutFailed ? 'unavailable' : (input.getSubjectStatus?.() ?? null);
+    const status = rawStatus === 'unavailable' || cutoutFailed ? 'unavailable' : 'no-subject';
+    input.onSubjectStatus?.(status);
     for (const starter of subjectStarters) onNullLook(starter.text);
     return;
   }
+  input.onSubjectStatus?.('ready');
 
   const bgSampler = input.source.renderer.createDraftThumbnailSampler(input.source.document, longEdge);
   if (!bgSampler) return;
@@ -864,7 +904,10 @@ export async function renderAskStarterThumbnailsBatchV1(
       input.source.document, bgSampler, subjectStarters, cutout, plainPixels, encode, stillCurrent, onNullLook,
     );
     if (!stillCurrent() || subjectLooks.length === 0) return;
-    publishRanked([...looks, ...subjectLooks]);
+    for (const look of subjectLooks) {
+      if (!stillCurrent()) return;
+      input.onLook(look.text, look.url);
+    }
   } finally {
     bgSampler.dispose();
   }

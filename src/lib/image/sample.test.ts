@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { createSampleDocumentModel, createSampleMask, SAMPLE_HEIGHT, SAMPLE_WIDTH } from './sample';
@@ -91,5 +92,12 @@ describe('createSampleDocumentModel', () => {
     expect(mask[49 * 80]).toBe(0);
     expect(createSampleMask('bloom-spotlight', 0, 50)).toHaveLength(0);
     expect(createSampleMask('bloom-spotlight', -1, 50)).toHaveLength(0);
+  });
+
+  it('pins the full-resolution bloom-spotlight mask digest', () => {
+    const mask = createSampleMask('bloom-spotlight', SAMPLE_WIDTH, SAMPLE_HEIGHT);
+    const bytes = new Uint8Array(mask.buffer, mask.byteOffset, mask.byteLength);
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    expect(digest).toBe('15ac5d18ae2369f0c799273bfa47978c20fcd2bff9f7676eaaf15dfcd432cdcc');
   });
 });
