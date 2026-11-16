@@ -510,11 +510,13 @@ function tryScheduleAsyncLayerTileCommit<Witness>(
   ) {
     return false;
   }
-  const bridge = useEditorStore.getState().resourceBridge;
+  const store = useEditorStore.getState();
+  const bridge = store.resourceBridge;
   if (!bridge?.beginCaptureDrawableTilePairAsync || !bridge.restoreDrawableTilesChecked) {
     return false;
   }
   pendingRef.current?.settleSync();
+  const expectedDocumentId = useEditorStore.getState().document?.id ?? null;
   const capture = bridge.beginCaptureDrawableTilePairAsync(
     target.layer.id,
     'layer',
@@ -532,15 +534,24 @@ function tryScheduleAsyncLayerTileCommit<Witness>(
   }
   let timer: ReturnType<typeof setTimeout> | null = null;
   let done = false;
+  let unregisterFromStore: (() => void) | null = null;
   const finishNow = () => {
     if (done) return;
     done = true;
+    unregisterFromStore?.();
+    unregisterFromStore = null;
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
     }
     if (pendingRef.current === entry) {
       pendingRef.current = null;
+    }
+    const currentDocumentId = useEditorStore.getState().document?.id ?? null;
+    if (expectedDocumentId !== null && currentDocumentId !== expectedDocumentId) {
+      capture.cancel();
+      onSettled?.(null);
+      return;
     }
     const { before, after } = capture.finishSync();
     if (
@@ -567,6 +578,8 @@ function tryScheduleAsyncLayerTileCommit<Witness>(
   const cancel = () => {
     if (done) return;
     done = true;
+    unregisterFromStore?.();
+    unregisterFromStore = null;
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
@@ -588,6 +601,7 @@ function tryScheduleAsyncLayerTileCommit<Witness>(
   };
   const entry: PendingAsyncTileCommit = { settleSync: finishNow, cancel };
   pendingRef.current = entry;
+  unregisterFromStore = useEditorStore.getState().registerPendingRasterCommit?.(finishNow) ?? null;
   timer = setTimeout(poll, 2);
   return true;
 }
@@ -1632,7 +1646,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
   useEffect(() => () => {
     pendingAsyncCommitRef.current?.settleSync();
-  }, [document?.id]);
+  }, []);
   // UI/runtime identity belongs here rather than in the reusable paint model.
   const brushFlushStateRef = useRef(new WeakMap<BrushStroke, BrushFlushState>());
   const initialBrushChannelsRef = useRef(useEditorStore.getState().channelTarget);
@@ -4848,7 +4862,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    const hadPendingAsyncCommit = pendingAsyncCommitRef.current !== null;
     pendingAsyncCommitRef.current?.settleSync();
+    const currentDocument = hadPendingAsyncCommit ? (useEditorStore.getState().document ?? document) : document;
     zoomRegionGesture?.preparePointer(event.pointerId);
     if (tabOperationBusyRef.current) {
       straightPaintGesture?.retire();
@@ -5362,7 +5378,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       moveRef.current = {
         pointerId: event.pointerId,
-        before: document,
+        before: currentDocument ?? document,
         layerId: layer.id,
         start: docPoint,
         offset: layer.offset,
@@ -5560,7 +5576,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           distort: toolOptions.transformMode === 'distort' || event.ctrlKey || event.metaKey,
           lockAspect: !layer.text && !layer.vector,
           layerId: layer.id,
-          before: document,
+          before: currentDocument ?? document,
           start: docPoint,
           current: docPoint,
           rect,
@@ -5582,7 +5598,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         type: 'transform',
         mode: rotate ? 'rotate' : 'scale',
         layerId: layer.id,
-        before: document,
+        before: currentDocument ?? document,
         start,
         current: docPoint,
         // A quad layer's rotate arc spins its corners instead of the scalar angle.

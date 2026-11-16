@@ -1141,6 +1141,8 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   setLayerSelection: (layerIds: readonly string[], activeLayerId?: string) => void;
   setCursor: (cursor: CursorPosition | null) => void;
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
+  registerPendingRasterCommit: (flush: () => void) => () => void;
+  flushPendingRasterCommit: () => void;
   setActiveEditTarget: (target: ActiveEditTarget | null) => void;
   applySelection: (selection: Selection, mode?: SelectionCombineMode, label?: string) => void;
   setSelectionDirect: (selection: Selection | null, label?: string) => void;
@@ -1697,6 +1699,21 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const assertHistoryTransactionIdle = (): void => {
     if (activeHistoryTransaction !== null) {
       throw new Error('An undo or redo transition is already running.');
+    }
+  };
+  let pendingRasterCommitFlush: (() => void) | null = null;
+  let flushingPendingRasterCommit = false;
+  const flushPendingRasterCommit = (): void => {
+    const flush = pendingRasterCommitFlush;
+    if (!flush || flushingPendingRasterCommit || activeHistoryTransaction !== null) {
+      return;
+    }
+    flushingPendingRasterCommit = true;
+    try {
+      pendingRasterCommitFlush = null;
+      flush();
+    } finally {
+      flushingPendingRasterCommit = false;
     }
   };
   const isRejectedNestedHistoryTransition = (error: unknown): boolean => {
@@ -2529,6 +2546,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
   const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
     assertHistoryTransactionIdle();
+    flushPendingRasterCommit();
     assertDocumentMutationAllowed(options?.isolationToken);
     const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
     const nativeWitness = completedDocumentCommandWitnesses.get(command);
@@ -2620,6 +2638,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     completedOpacityDraft?: ActiveLayerOpacityDraft,
   ): DocumentCommitWitness | null => {
     assertHistoryTransactionIdle();
+    flushPendingRasterCommit();
     assertDocumentMutationAllowed(options?.isolationToken);
     if (savedSelectionMetadata) assertSavedSelectionMetadataAllowed();
     const contextual = commandWithFreshCanvasLifecycle(command, options);
@@ -3059,6 +3078,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     retainReplayWitness = false,
     editTargetAfter?: ActiveEditTarget,
   ) => {
+    flushPendingRasterCommit();
     const beforeState = get();
     const before = beforeState.document;
 
@@ -3127,6 +3147,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     options?: DocumentMutationOptions,
     onResourceEntry?: () => void,
   ) => {
+    flushPendingRasterCommit();
     const source = get();
     const layer = findLayerById(source.document?.layers, layerId);
     if (!source.document) return false;
@@ -3410,6 +3431,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // A transition baseline must be a settled, complete session rather than
       // a subscriber-observed midpoint of an undo/redo or command publish.
       assertHistoryTransactionIdle();
+      flushPendingRasterCommit();
       if (activeDocumentIsolation !== null || get().automationDocumentIsolationActive) {
         throw new Error('An automation variant is still restoring the active document.');
       }
@@ -3521,6 +3543,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       assertDocumentTransitionAllowed();
     },
     captureDocumentSession: () => {
+      flushPendingRasterCommit();
       const state = get();
 
       return {
@@ -3552,6 +3575,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // A tab transition has its own exact capability and rollback witness.
       // Never overlap it with the permissive/strict automation authority.
       assertDocumentTransitionAllowed();
+      flushPendingRasterCommit();
       const document = get().document;
 
       if (!document || document.id !== documentId) {
@@ -3661,6 +3685,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     restoreDocumentSession: (session, isolationToken, transitionToken) => {
       assertHistoryTransactionIdle();
+      flushPendingRasterCommit();
       assertDocumentMutationAllowed(isolationToken, transitionToken);
       assertEffectDraftSettled();
       activeHistoryTransaction = historyTransactionSentinel;
@@ -3908,6 +3933,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return result as T;
     },
     disposeDocumentSession: (session, transitionToken) => {
+      if (session.document && session.document.id === get().document?.id) {
+        flushPendingRasterCommit();
+      }
       const transition = activeDocumentTransition;
       if (transition === null) {
         if (transitionToken !== undefined) {
@@ -3962,6 +3990,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setDocument: (document, options) => {
       assertHistoryTransactionIdle();
+      flushPendingRasterCommit();
       assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
       const installedDocument = documentWithActiveLayerInvariant(document);
       if (!installedDocument && options?.initialSavedSelections?.length) throw new Error(SAVED_SELECTION_METADATA_COPY.hydrationOwnership);
@@ -4280,6 +4309,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return witness;
     },
     commitCompletedResourceCommand: (label, redo, undo, backupIds, memoryBytes, options) => {
+      flushPendingRasterCommit();
       const publication: CompletedResourceCommandWitness = {
         predecessor: get().document,
         initialPublishedAfter: null,
@@ -4345,6 +4375,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     newDocument: (width, height) => {
       assertHistoryTransactionIdle();
+      flushPendingRasterCommit();
       assertDocumentReplacementAllowed();
       documentReplacementEpoch += 1;
       const document = createBlankDocument(width, height);
@@ -4417,6 +4448,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       runDocumentCommand('Canvas size', (document) => bumpResizedCanvasDocumentV1(document, safeWidth, safeHeight, anchor), undefined, undefined, undefined, undefined, options);
     },
     setActiveLayer: (layerId) => {
+      flushPendingRasterCommit();
       assertDocumentMutationAllowed();
       set((state) => {
         if (!state.document) {
@@ -4440,6 +4472,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
     },
     setLayerSelection: (layerIds, requestedActiveLayerId) => {
+      flushPendingRasterCommit();
       assertDocumentMutationAllowed();
       set((state) => {
         if (!state.document) {
@@ -4478,8 +4511,26 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
     },
     setCursor: (cursor) => set({ cursor }),
-    setResourceBridge: (bridge) => set({ resourceBridge: bridge }),
+    setResourceBridge: (bridge) => {
+      if (bridge !== get().resourceBridge) {
+        flushPendingRasterCommit();
+      }
+      set({ resourceBridge: bridge });
+    },
+    registerPendingRasterCommit: (flush) => {
+      if (pendingRasterCommitFlush && pendingRasterCommitFlush !== flush) {
+        flushPendingRasterCommit();
+      }
+      pendingRasterCommitFlush = flush;
+      return () => {
+        if (pendingRasterCommitFlush === flush) {
+          pendingRasterCommitFlush = null;
+        }
+      };
+    },
+    flushPendingRasterCommit,
     setActiveEditTarget: (target) => {
+      flushPendingRasterCommit();
       assertDocumentMutationAllowed();
       set({ activeEditTarget: target });
     },
@@ -4565,6 +4616,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     undo: () => {
       assertHistoryTransactionIdle();
+      flushPendingRasterCommit();
       assertDocumentMutationAllowed();
       const opacityDraft = get().opacityDraft;
       if (opacityDraft) {
@@ -4743,6 +4795,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     redo: () => {
       assertHistoryTransactionIdle();
+      flushPendingRasterCommit();
       assertDocumentMutationAllowed();
       if (get().effectDraft || get().opacityDraft) return;
       sanitizeTombstonedHistory();
@@ -4912,6 +4965,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     jumpToHistory: (entryIndex) => {
       assertHistoryTransactionIdle();
+      flushPendingRasterCommit();
       assertDocumentMutationAllowed();
       sanitizeTombstonedHistory();
       const targetUndoLength = Math.max(0, entryIndex + 1);
@@ -4956,6 +5010,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     clearHistory: () => {
       assertHistoryTransactionIdle();
+      flushPendingRasterCommit();
       assertDocumentMutationAllowed();
       activeHistoryTransaction = historyTransactionSentinel;
       try {

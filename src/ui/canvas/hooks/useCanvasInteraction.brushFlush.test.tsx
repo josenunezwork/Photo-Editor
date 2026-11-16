@@ -28,7 +28,7 @@ function bridgeRecorder() {
   } satisfies LayerResourceBridge;
 }
 
-function event(type: 'pointerdown' | 'pointermove' | 'pointercancel', x: number, y: number): PointerEvent<HTMLElement> {
+function event(type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel', x: number, y: number): PointerEvent<HTMLElement> {
   const target = document.createElement('div');
   target.getBoundingClientRect = () => new DOMRect(0, 0, 96, 96);
   target.setPointerCapture = vi.fn();
@@ -212,5 +212,104 @@ describe('brush changed-since-flush uploads', () => {
 
     act(() => result.current.endPointer(event('pointercancel', 34, 20)));
     unmount();
+  });
+
+  it('flushes a pending async PBO stroke commit synchronously on immediate Undo and tab session capture', () => {
+    vi.useFakeTimers();
+    try {
+      const finishCalls: number[] = [];
+      const cancelCalls: number[] = [];
+      const restoreDrawableTilesChecked = vi.fn<NonNullable<LayerResourceBridge['restoreDrawableTilesChecked']>>();
+      const beginCaptureDrawableTilePairAsync = vi.fn<NonNullable<LayerResourceBridge['beginCaptureDrawableTilePairAsync']>>(
+        (_layerId, _kind, _beforeId, _afterId, rects) => ({
+          pollReady: () => false,
+          finishSync: () => {
+            finishCalls.push(rects.length);
+            return {
+              before: rects.map((r) => ({
+                version: 1 as const,
+                storage: 'rgba16f-half' as const,
+                role: 'resource-color' as const,
+                x: r.x,
+                y: r.y,
+                glY: 2000 - (r.y + r.height),
+                width: r.width,
+                height: r.height,
+                data: new Uint16Array(r.width * r.height * 4).fill(1),
+              })),
+              after: rects.map((r) => ({
+                version: 1 as const,
+                storage: 'rgba16f-half' as const,
+                role: 'resource-color' as const,
+                x: r.x,
+                y: r.y,
+                glY: 2000 - (r.y + r.height),
+                width: r.width,
+                height: r.height,
+                data: new Uint16Array(r.width * r.height * 4).fill(2),
+              })),
+            };
+          },
+          cancel: () => { cancelCalls.push(1); },
+        }),
+      );
+      const bridge: LayerResourceBridge = {
+        ...bridgeRecorder(),
+        applyGpuBrushDabs: vi.fn(() => true),
+        beginLazyLayerBackup: vi.fn(() => true),
+        beginCaptureDrawableTilePairAsync,
+        restoreDrawableTilesChecked,
+      };
+      const firstPhoto = createBlankDocument(2500, 2000, 'photo-1');
+      const secondPhoto = createBlankDocument(2500, 2000, 'photo-2');
+      useEditorStore.setState({
+        resourceBridge: bridge,
+        document: firstPhoto,
+        toolOptions: { ...useEditorStore.getState().toolOptions, symmetryMode: 'off', brushSize: 20, brushSpacing: 25, brushSmoothing: 0 },
+      });
+      const { result, unmount } = renderHook(useHarness);
+
+      // Stroke 1: immediate Undo before the 2 ms PBO poll timer fires must settle and undo the stroke.
+      act(() => {
+        result.current.onPointerDown(event('pointerdown', 40, 40));
+        result.current.endPointer(event('pointerup', 40, 40));
+      });
+      expect(beginCaptureDrawableTilePairAsync).toHaveBeenCalledTimes(1);
+      expect(finishCalls).toHaveLength(0);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+      act(() => useEditorStore.getState().undo());
+      expect(finishCalls).toHaveLength(1);
+      expect(restoreDrawableTilesChecked).toHaveBeenCalledTimes(1);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+
+      // Stroke 2: immediate tab switch (`captureDocumentSession` + `setDocument`) just after pointer-up
+      // must keep Stroke 2 on `photo-1`'s session History and leave `photo-2` clean.
+      act(() => {
+        result.current.onPointerDown(event('pointerdown', 60, 60));
+        result.current.endPointer(event('pointerup', 60, 60));
+      });
+      expect(beginCaptureDrawableTilePairAsync).toHaveBeenCalledTimes(2);
+      expect(finishCalls).toHaveLength(1);
+
+      let capturedFirstSession!: ReturnType<ReturnType<typeof useEditorStore.getState>['captureDocumentSession']>;
+      act(() => {
+        capturedFirstSession = useEditorStore.getState().captureDocumentSession();
+        useEditorStore.getState().setDocument(secondPhoto);
+      });
+      expect(finishCalls).toHaveLength(2);
+      expect(capturedFirstSession.history.undoStack).toHaveLength(1);
+      expect(useEditorStore.getState().document?.id).toBe(secondPhoto.id);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+      act(() => { vi.advanceTimersByTime(20); });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(cancelCalls).toHaveLength(0);
+
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
