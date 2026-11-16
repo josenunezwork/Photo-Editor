@@ -139,4 +139,59 @@ describe('catalogue source consistency and correction', () => {
     expect(result.image!.rgba[0]).toBeLessThan(source.rgba[0]!);
   });
 
+  it('flattens plain and gradient studio sweeps to white while preserving contact shadows and multi-piece subjects', () => {
+    const source = photo([242, 240, 236], [90, 55, 40], 20);
+    // Add a second product piece and a soft contact shadow under both pieces.
+    for (let y = 25; y < 55; y++) for (let x = 58; x < 78; x++) source.rgba.set([90, 55, 40, 255], (y * 100 + x) * 4);
+    for (let y = 60; y < 65; y++) for (let x = 20; x < 50; x++) source.rgba.set([220, 218, 214, 255], (y * 100 + x) * 4);
+    const matte = cutout(source);
+    expect(matte.usable).toBe(false);
+    expect(matte.route).toBe('plain-background-field');
+    const m = measure(source, matte);
+    const result = correct(source, setTarget([m, m]), policy, matte, m);
+    expect(result.status).toBe('corrected-fully');
+    expect(result.operations.mode).toBe('plain-background');
+    expect(result.operations.background).toBe('#ffffff');
+    expect(result.operations.backgroundMethod).toBe('shadow-preserving-field');
+    expect(result.grades.background).toMatchObject({ applied: true, confidence: 'medium' });
+    expect([...result.image!.rgba.slice(0, 4)]).toEqual([255, 255, 255, 255]);
+    // Verify the contact shadow remains darker than white underneath the placed first piece rather than being erased.
+    let darkestShadow = 255;
+    for (let y = 60; y < 76; y++) for (let x = 15; x < 45; x++) {
+      const r = result.image!.rgba[(y * 100 + x) * 4]!;
+      if (r > 180 && r < darkestShadow) darkestShadow = r;
+    }
+    expect(darkestShadow).toBeLessThan(248);
+
+    // Smooth warm lighting falloff exceeding global border threshold is recognized as a plain sweep and flattened to white.
+    const gradient = photo([252, 240, 226], [85, 110, 65], 32);
+    for (let y = 0; y < 80; y++) for (let x = 0; x < 100; x++) {
+      if (x >= 32 && x < 62 && y >= 20 && y < 60) continue;
+      const drop = Math.round((x / 100) * 26 + (y / 80) * 10);
+      gradient.rgba.set([254 - drop, 242 - drop, 228 - drop, 255], (y * 100 + x) * 4);
+    }
+    const gradMatte = cutout(gradient);
+    expect(gradMatte.route).toBe('plain-background-field');
+    const gradM = measure(gradient, gradMatte);
+    const gradFixed = correct(gradient, setTarget([gradM, gradM]), policy, gradMatte, gradM);
+    expect(gradFixed.status).toBe('corrected-fully');
+    expect([...gradFixed.image!.rgba.slice(0, 4)]).toEqual([255, 255, 255, 255]);
+    expect([...gradFixed.image!.rgba.slice((79 * 100 + 99) * 4, (79 * 100 + 99) * 4 + 4)]).toEqual([255, 255, 255, 255]);
+  });
+
+  it('normalizes plain-sweep background while retaining full-frame placement when a subject touches the source border', () => {
+    const hanging = photo([232, 230, 236], [40, 35, 35], 44);
+    // Extend a chain-like stem to the top frame border so shrinking to margin would sever it in mid-air.
+    for (let y = 0; y < 20; y++) for (let x = 48; x < 52; x++) hanging.rgba.set([160, 130, 70, 255], (y * 100 + x) * 4);
+    const matte = cutout(hanging);
+    const m = measure(hanging, matte);
+    const result = correct(hanging, setTarget([m, m]), policy, matte, m);
+    expect(result.operations.mode).toBe('plain-background');
+    expect(result.grades.background.applied).toBe(true);
+    expect(result.grades.framing.applied).toBe(false);
+    expect(result.status).toBe('corrected-partly');
+    expect(result.withheld).toContain('Full frame retained on normalized white background: subject touches source border');
+    expect([...result.image!.rgba.slice(0, 4)]).toEqual([255, 255, 255, 255]);
+  });
+
 });
