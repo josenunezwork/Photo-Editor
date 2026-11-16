@@ -4959,7 +4959,7 @@ export class Compositor {
     ) {
       return null;
     }
-    if (!this.resources || document.selection || !Array.isArray(document.layers) || document.layers.length !== 1) {
+    if (!this.resources || this.creativeSamplingMaskOnlyLayerId || !Array.isArray(document.layers) || document.layers.length !== 1) {
       return null;
     }
     const layer = document.layers[0]!;

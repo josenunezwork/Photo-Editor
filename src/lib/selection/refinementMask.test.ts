@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { createSelectionFromMask } from '@/model/Selection';
-import { screenRefinementSource } from './refinementMask';
+import { getSelectionBlockSummary } from '@/model/selectionBlockSummary';
+import { refinementMask, screenRefinementSource } from './refinementMask';
 
 it('bounds the display grid, preserves aspect ratio and samples original coverage without changing the source', () => {
   const data = Float32Array.from({ length: 80 }, (_, i) => i / 80);
@@ -11,4 +12,16 @@ it('bounds the display grid, preserves aspect ratio and samples original coverag
   expect(screen.data.at(-1)).toBe(source.data[79]);
   expect(source.data).toEqual(data);
   expect(screenRefinementSource(source, 20)).toBe(source);
+});
+
+it('attaches a SelectionBlockSummary to refined masks for immediate Apply boundary extraction', () => {
+  const mask = new Float32Array(32 * 32);
+  for (let y = 8; y < 24; y += 1) {
+    mask.fill(1, y * 32 + 8, y * 32 + 24);
+  }
+  const source = createSelectionFromMask(32, 32, mask);
+  for (const kind of ['feather', 'grow', 'shrink', 'border', 'smooth'] as const) {
+    const refined = refinementMask(source, kind, 3);
+    expect(getSelectionBlockSummary(refined)).not.toBeNull();
+  }
 });

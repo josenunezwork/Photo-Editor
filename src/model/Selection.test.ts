@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildSelectionBlockSummary, getSelectionBlockSummary } from './selectionBlockSummary';
 import {
   applyFeatherRadius,
   borderSelection,
@@ -794,8 +795,12 @@ describe('windowed combineSelections & featherSelection parity', () => {
     const edgeTouching = new Float32Array(width * height);
     edgeTouching[0] = 1;
     edgeTouching[(height - 1) * width + (width - 1)] = 0.8;
+    const largeSolidBlock = new Float32Array(width * height);
+    for (let y = 1; y < height - 1; y += 1) {
+      largeSolidBlock.fill(1, y * width + 1, (y + 1) * width - 1);
+    }
 
-    for (const raw of [interior, edgeTouching, new Float32Array(width * height)]) {
+    for (const raw of [interior, edgeTouching, largeSolidBlock, new Float32Array(width * height).fill(1), new Float32Array(width * height)]) {
       const sel = createSelectionFromMask(width, height, raw);
       for (const radius of [2, 7]) {
         for (const edgeLock of [true, false]) {
@@ -803,6 +808,125 @@ describe('windowed combineSelections & featherSelection parity', () => {
           const expected = fullFeather(sel, radius, edgeLock);
           expect(Array.from(actual.data)).toEqual(Array.from(expected));
           expect(actual.bounds).toEqual(boundsFromMask(width, height, expected));
+        }
+      }
+    }
+  });
+
+  it('span-accelerated rasterizeRectangle, rasterizeEllipse, and Van Herk morph match reference scalar loops bit-for-bit and attach exact block summaries', () => {
+    const width = 43;
+    const height = 35;
+    const samples = [
+      { x: 0.25, y: 0.25 },
+      { x: 0.75, y: 0.25 },
+      { x: 0.25, y: 0.75 },
+      { x: 0.75, y: 0.75 },
+    ];
+
+    for (const rect of [
+      { x: 3.3, y: 4.7, w: 31.4, h: 24.8 },
+      { x: -5.2, y: -3.1, w: 50.6, h: 40.9 },
+      { x: 18.25, y: 12.75, w: 0.4, h: 0.4 },
+    ]) {
+      for (const antialias of [true, false]) {
+        const activeSamples = antialias ? samples : [{ x: 0.5, y: 0.5 }];
+        const x0 = Math.min(rect.x, rect.x + rect.w);
+        const y0 = Math.min(rect.y, rect.y + rect.h);
+        const x1 = Math.max(rect.x, rect.x + rect.w);
+        const y1 = Math.max(rect.y, rect.y + rect.h);
+
+        const expectedRect = new Float32Array(width * height);
+        const expectedEllipse = new Float32Array(width * height);
+        const rx = Math.max(0.0001, (x1 - x0) * 0.5);
+        const ry = Math.max(0.0001, (y1 - y0) * 0.5);
+        const cx = x0 + rx;
+        const cy = y0 + ry;
+
+        for (let y = 0; y < height; y += 1) {
+          for (let x = 0; x < width; x += 1) {
+            let inRect = 0;
+            let inEll = 0;
+            for (const s of activeSamples) {
+              const sx = x + s.x;
+              const sy = y + s.y;
+              if (sx >= x0 && sx < x1 && sy >= y0 && sy < y1) inRect += 1;
+              const dx = (sx - cx) / rx;
+              const dy = (sy - cy) / ry;
+              if (dx * dx + dy * dy <= 1) inEll += 1;
+            }
+            expectedRect[y * width + x] = inRect / activeSamples.length;
+            expectedEllipse[y * width + x] = inEll / activeSamples.length;
+          }
+        }
+
+        const actualRect = rasterizeRectangle(rect, { width, height, antialias });
+        expect(Array.from(actualRect.data)).toEqual(Array.from(expectedRect));
+        expect(actualRect.bounds).toEqual(boundsFromMask(width, height, expectedRect));
+        const rectSummary = getSelectionBlockSummary(actualRect);
+        expect(rectSummary).not.toBeNull();
+        expect(Array.from(rectSummary!.states)).toEqual(
+          Array.from(buildSelectionBlockSummary(width, height, actualRect.data, actualRect.bounds).states),
+        );
+
+        const actualEllipse = rasterizeEllipse(rect, { width, height, antialias });
+        expect(Array.from(actualEllipse.data)).toEqual(Array.from(expectedEllipse));
+        expect(actualEllipse.bounds).toEqual(boundsFromMask(width, height, expectedEllipse));
+        const ellSummary = getSelectionBlockSummary(actualEllipse);
+        expect(ellSummary).not.toBeNull();
+        expect(Array.from(ellSummary!.states)).toEqual(
+          Array.from(buildSelectionBlockSummary(width, height, actualEllipse.data, actualEllipse.bounds).states),
+        );
+      }
+    }
+
+    // Verify Van Herk grow/shrink bit-for-bit against scalar reference across greyscale and edge-touching masks
+    const mixed = new Float32Array(width * height);
+    for (let y = 4; y < 29; y += 1) {
+      for (let x = 5; x < 37; x += 1) {
+        mixed[y * width + x] = ((x * 3 + y * 5) % 9) / 8;
+      }
+    }
+    const refMorph = (src: Float32Array, r: number, mode: 'max' | 'min', edgeLock: boolean) => {
+      const outside = mode === 'min' && edgeLock ? 1 : 0;
+      const horiz = new Float32Array(width * height);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          let v = mode === 'max' ? 0 : 1;
+          for (let dx = -r; dx <= r; dx += 1) {
+            const nx = x + dx;
+            const s = nx < 0 || nx >= width ? outside : src[y * width + nx]!;
+            v = mode === 'max' ? Math.max(v, s) : Math.min(v, s);
+          }
+          horiz[y * width + x] = v;
+        }
+      }
+      const vert = new Float32Array(width * height);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          let v = mode === 'max' ? 0 : 1;
+          for (let dy = -r; dy <= r; dy += 1) {
+            const ny = y + dy;
+            const s = ny < 0 || ny >= height ? outside : horiz[ny * width + x]!;
+            v = mode === 'max' ? Math.max(v, s) : Math.min(v, s);
+          }
+          vert[y * width + x] = clamp01(v);
+        }
+      }
+      return vert;
+    };
+
+    for (const base of [createSelectionFromMask(width, height, mixed), createFullSelection(width, height)]) {
+      for (const radius of [1, 4, 11]) {
+        const grown = growSelection(base, radius);
+        const expectedGrown = refMorph(base.data, radius, 'max', false);
+        expect(Array.from(grown.data)).toEqual(Array.from(expectedGrown));
+        expect(grown.bounds).toEqual(boundsFromMask(width, height, expectedGrown));
+
+        for (const edgeLock of [true, false]) {
+          const shrunk = shrinkSelection(base, radius, edgeLock);
+          const expectedShrunk = refMorph(base.data, radius, 'min', edgeLock);
+          expect(Array.from(shrunk.data)).toEqual(Array.from(expectedShrunk));
+          expect(shrunk.bounds).toEqual(boundsFromMask(width, height, expectedShrunk));
         }
       }
     }

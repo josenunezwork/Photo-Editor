@@ -173,6 +173,7 @@ import type { CaptureRawTextureTilesOptions, RawTextureTileSnapshot } from '@/en
 import {
   borderSelection,
   combineSelections,
+  combineSelectionsOwned,
   createFullSelection,
   createSelectionFromMask,
   documentPairSelectionBuffers,
@@ -4493,7 +4494,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const combined = combineSelections(before.selection, selection, mode ?? get().toolOptions.selectionMode, before.width, before.height);
+      const resolvedMode = mode ?? get().toolOptions.selectionMode;
+      const combined = selection.width === before.width && selection.height === before.height
+        ? combineSelectionsOwned(before.selection, selection, resolvedMode, before.width, before.height)
+        : combineSelections(before.selection, selection, resolvedMode, before.width, before.height);
       const after = setDocumentSelection(before, combined);
 
       executeCommand({

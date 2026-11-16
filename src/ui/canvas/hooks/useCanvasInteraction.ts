@@ -8,11 +8,27 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
   type PointerEvent,
   type WheelEvent,
 } from 'react';
+import { preloadSelectionOutline } from '@/ui/canvas/overlay/useSelectionOutline';
+import type { SelectionCombineMode } from '@/model/Selection';
+import {
+  beginLassoSelectionGesture,
+  beginMarqueeSelectionGesture,
+  effectiveLassoCombineMode,
+  isSelectionTool,
+  resolveMarqueeDragConstraints,
+  resolveModifierCombineMode,
+  selectionCursorClass,
+  stepMarqueeDrag,
+  type LassoGestureState,
+  type MarqueeGestureState,
+  type SelectionModifierKeys,
+} from '@/lib/selection/selectionInteraction';
 
 import type { Compositor } from '@/engine/Compositor';
 import {
@@ -1711,15 +1727,81 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const wandPreviewPointerInsideRef = useRef(false);
   const wandToleranceScrubActiveRef = useRef(false);
   const wandPreviewCacheRef = useRef<CachedWandPreview | null>(null);
+  const marqueeGestureRef = useRef<MarqueeGestureState | null>(null);
+  const lassoGestureRef = useRef<LassoGestureState | null>(null);
+  const cancelledSelectionPointerIdRef = useRef<number | null>(null);
+  const modifierKeysRef = useRef<SelectionModifierKeys>({ shiftKey: false, altKey: false });
+  const [modifierKeys, setModifierKeys] = useState<SelectionModifierKeys>({ shiftKey: false, altKey: false });
+
+  const syncModifierKeys = useCallback((shiftKey: boolean, altKey: boolean) => {
+    const prev = modifierKeysRef.current;
+    if (prev.shiftKey === shiftKey && prev.altKey === altKey) {
+      return false;
+    }
+    const next = { shiftKey, altKey };
+    modifierKeysRef.current = next;
+    setModifierKeys(next);
+    return true;
+  }, []);
+
+  useEffect(() => {
+    if (isSelectionTool(activeTool)) {
+      void preloadSelectionOutline();
+    }
+  }, [activeTool]);
+
+  useEffect(() => {
+    const refreshMarqueeForModifiers = (shiftKey: boolean, altKey: boolean) => {
+      const live = interactionRef.current;
+      if (live?.type !== 'marquee' || live.drag?.kind !== 'draw') {
+        return;
+      }
+      if (!spacePressedRef.current) {
+        const constraints = resolveMarqueeDragConstraints(marqueeGestureRef.current, { shiftKey, altKey });
+        const aspectRatio = aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
+        live.rect = normalizedRect(live.start, live.current, constraints.constrainAspect, constraints.fromCenter, aspectRatio);
+      }
+      if (brushCursorRef.current) {
+        brushCursorRef.current = { ...brushCursorRef.current };
+      }
+    };
+
+    const onSelectionModifierKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) {
+        return;
+      }
+      const changed = syncModifierKeys(event.shiftKey, event.altKey);
+      if (changed || event.code === 'Space') {
+        refreshMarqueeForModifiers(event.shiftKey, event.altKey);
+      }
+    };
+
+    const onWindowBlur = () => {
+      if (syncModifierKeys(false, false)) {
+        refreshMarqueeForModifiers(false, false);
+      }
+    };
+
+    window.addEventListener('keydown', onSelectionModifierKey);
+    window.addEventListener('keyup', onSelectionModifierKey);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('keydown', onSelectionModifierKey);
+      window.removeEventListener('keyup', onSelectionModifierKey);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, [brushCursorRef, interactionRef, spacePressedRef, syncModifierKeys, toolOptions.marqueeAspectRatio]);
   const canvasKeyboardInteractionPorts = useMemo(() => ({
     isAutomationWorkspaceTarget,
     isEditableTarget,
     getViewState: useEditorStore.getState,
     spacePressedRef,
     setSpacePanning,
+    ownsActiveCanvasDrag: () => marqueeGestureRef.current !== null
+      || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag)),
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
     showError: (error: unknown) => showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error'),
-  }), [openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
+  }), [interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);
 
   const canvasPointerCoordinatePorts = useMemo(() => ({
@@ -3634,8 +3716,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [activeTool, clearWandPreview, document, requestWandPreview, toolOptions.wandPreview]);
 
   const runWandSelect = useCallback(
-    function select(docPoint: LocalPoint) {
-      if (deferSelectionMath(() => select(docPoint))) return;
+    function select(docPoint: LocalPoint, modeOverride?: SelectionCombineMode) {
+      if (deferSelectionMath(() => select(docPoint, modeOverride))) return;
       const { computeReducedWandPreview } = wandSelectionMathIfLoaded()!;
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
@@ -3652,7 +3734,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         documentToSourcePoint(layer, docPoint),
       );
       const sourceCache = getSelectionSourceCache();
-      const mode = toolOptions.selectionMode;
+      const mode = modeOverride ?? toolOptions.selectionMode;
       const wandOptions: WandSelectOptions = {
         antialias: toolOptions.wandAntialias,
         contiguous: toolOptions.wandContiguous,
@@ -4111,14 +4193,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           height: currentDocument.height,
           antialias: true,
         });
+        const combineMode = effectiveLassoCombineMode(
+          lassoGestureRef.current,
+          modifierKeysRef.current,
+          toolOptions.selectionMode,
+        );
         applySelection(
           applyFeatherRadius(selection, toolOptions.featherRadius, true),
-          toolOptions.selectionMode,
+          combineMode,
           'Magnetic lasso select',
         );
       }
     }
 
+    lassoGestureRef.current = null;
     setInteraction(null);
     releaseMagneticSession();
   }, [applySelection, releaseMagneticSession, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
@@ -4961,6 +5049,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    cancelledSelectionPointerIdRef.current = null;
+    syncModifierKeys(event.shiftKey, event.altKey);
+
     if (event.button === 0 && !spacePressedRef.current) {
       const rulerOrientation = showRulers && showGuides
         ? point.y >= 0 && point.y < RULER_TOP_HEIGHT && point.x >= RULER_LEFT_WIDTH
@@ -5193,7 +5284,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'wand') {
-      runWandSelect(docPoint);
+      const wandMode = resolveModifierCombineMode(
+        { shiftKey: event.shiftKey, altKey: event.altKey },
+        toolOptions.selectionMode,
+      );
+      runWandSelect(docPoint, wandMode);
       event.preventDefault();
       return;
     }
@@ -5376,6 +5471,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // the click point, clamped into the document. A 'move' drag lets the user
       // reposition the same-size rect before releasing; pointer-up rasterizes it
       // through the shared feather/selection-mode path below.
+      const marqueeStart = beginMarqueeSelectionGesture({
+        pointerId: event.pointerId,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        defaultMode: toolOptions.selectionMode,
+        hasActiveSelection: Boolean(document.selection?.bounds),
+      });
+      marqueeGestureRef.current = marqueeStart.gesture;
       const rect = fixedSizeRect(docPoint, toolOptions.marqueeFixedWidth, toolOptions.marqueeFixedHeight, {
         width: document.width,
         height: document.height,
@@ -5401,7 +5504,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const aspectRatio = activeTool === 'crop'
         ? sessionCropRatio(toolOptions.cropAspectRatio, document)
         : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
-      const rect = normalizedRect(docPoint, docPoint, event.shiftKey, event.altKey, aspectRatio);
+      let constrainAspect = event.shiftKey;
+      let fromCenter = event.altKey;
+      if (activeTool === 'marquee') {
+        const marqueeStart = beginMarqueeSelectionGesture({
+          pointerId: event.pointerId,
+          shiftKey: event.shiftKey,
+          altKey: event.altKey,
+          defaultMode: toolOptions.selectionMode,
+          hasActiveSelection: Boolean(document.selection?.bounds),
+        });
+        marqueeGestureRef.current = marqueeStart.gesture;
+        constrainAspect = marqueeStart.constrainAspect;
+        fromCenter = marqueeStart.fromCenter;
+      }
+      const rect = normalizedRect(docPoint, docPoint, constrainAspect, fromCenter, aspectRatio);
       setInteraction({
         type: activeTool,
         ...(activeTool === 'crop' ? { constrain: useCropSession.getState().constrain } : {}),
@@ -5423,13 +5540,27 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'lasso') {
       if (toolOptions.lassoMode === 'polygon') {
         const existing = interaction?.type === 'lasso' && interaction.mode === 'polygon' ? interaction : null;
+        if (!existing) {
+          lassoGestureRef.current = beginLassoSelectionGesture(
+            null,
+            event.shiftKey,
+            event.altKey,
+            toolOptions.selectionMode,
+          );
+        }
         const points = existing ? [...existing.points, docPoint] : [docPoint];
 
         if (event.detail >= 2 && points.length >= 3) {
+          const combineMode = effectiveLassoCombineMode(
+            lassoGestureRef.current,
+            { shiftKey: event.shiftKey, altKey: event.altKey },
+            toolOptions.selectionMode,
+          );
+          lassoGestureRef.current = null;
           const selection = rasterizePolygon(points, { width: document.width, height: document.height, antialias: true });
           applySelection(
             applyFeatherRadius(selection, toolOptions.featherRadius, true),
-            toolOptions.selectionMode,
+            combineMode,
             'Polygon lasso select',
           );
           setInteraction(null);
@@ -5444,6 +5575,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         setInteraction({ type: 'lasso', mode: 'ring-assist', points: [docPoint] });
       } else {
         setInteraction({ type: 'lasso', mode: 'freehand', points: [docPoint] });
+        lassoGestureRef.current = beginLassoSelectionGesture(
+          event.pointerId,
+          event.shiftKey,
+          event.altKey,
+          toolOptions.selectionMode,
+        );
       }
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -5458,6 +5595,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const existing = interaction?.type === 'magneticLasso' ? interaction : null;
 
       if (!existing) {
+        lassoGestureRef.current = beginLassoSelectionGesture(
+          null,
+          event.shiftKey,
+          event.altKey,
+          toolOptions.selectionMode,
+        );
         releaseMagneticSession();
         setInteraction({
           anchors: [anchor],
@@ -5679,6 +5822,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     const docPoint = screenToDocument(point);
+    syncModifierKeys(event.shiftKey, event.altKey);
+    if (cancelledSelectionPointerIdRef.current === event.pointerId) {
+      updateCursor(point);
+      event.preventDefault();
+      return;
+    }
     if (spacePressedRef.current) straightPaintGesture?.leave();
     else straightPaintGesture?.move(event, docPoint, strokeRef.current !== null);
     if (zoomRegionGesture?.move(event, docPoint)) {
@@ -5823,17 +5972,46 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if ((interaction?.type === 'marquee' || interaction?.type === 'crop') && interaction.drag?.pointerId === event.pointerId) {
-      const aspectRatio = interaction.type === 'crop'
-        ? sessionCropRatio(toolOptions.cropAspectRatio, document)
-        : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
+    const liveInteraction = interactionRef.current ?? interaction;
+    if (liveInteraction?.type === 'marquee' && liveInteraction.drag?.pointerId === event.pointerId) {
+      const aspectRatio = aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
+      const constraints = resolveMarqueeDragConstraints(marqueeGestureRef.current, {
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+      });
+      const dragKind = liveInteraction.drag.kind === 'move' ? 'move' : 'draw';
+      const stepped = stepMarqueeDrag({
+        start: liveInteraction.start,
+        current: liveInteraction.current,
+        rect: liveInteraction.rect,
+        dragKind,
+        dragStart: liveInteraction.drag.start,
+        baseRect: liveInteraction.drag.baseRect,
+        nextDocPoint: docPoint,
+        spacePressed: spacePressedRef.current,
+        constrainAspect: constraints.constrainAspect,
+        fromCenter: constraints.fromCenter,
+        aspectRatio,
+        documentBounds: document ? { width: document.width, height: document.height } : null,
+      });
+      liveInteraction.start = stepped.start;
+      liveInteraction.current = stepped.current;
+      liveInteraction.rect = stepped.rect;
+      liveInteraction.drag.start = stepped.dragStart;
+      liveInteraction.drag.baseRect = stepped.baseRect;
+      event.preventDefault();
+      return;
+    }
+
+    if (interaction?.type === 'crop' && interaction.drag?.pointerId === event.pointerId) {
+      const aspectRatio = sessionCropRatio(toolOptions.cropAspectRatio, document);
       const dx = docPoint.x - interaction.drag.start.x;
       const dy = docPoint.y - interaction.drag.start.y;
       const rect = interaction.drag.kind === 'draw'
         ? normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey, aspectRatio)
         : interaction.drag.kind === 'move' && document
           ? moveRectWithinBounds(interaction.drag.baseRect, dx, dy, { width: document.width, height: document.height })
-          : interaction.type === 'crop' && document && isCropResizeHandle(interaction.drag.kind)
+          : document && isCropResizeHandle(interaction.drag.kind)
             ? resizeRectFromHandle(
                 interaction.drag.baseRect,
                 dx,
@@ -5922,20 +6100,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (interaction?.type === 'lasso') {
-      if (interaction.mode === 'polygon') {
-        setInteraction({ ...interaction, preview: docPoint });
+    if (liveInteraction?.type === 'lasso') {
+      if (liveInteraction.mode === 'polygon') {
+        liveInteraction.preview = docPoint;
         event.preventDefault();
         return;
       }
 
-      const last = interaction.points[interaction.points.length - 1];
+      const last = liveInteraction.points[liveInteraction.points.length - 1];
 
       if (!last || Math.hypot(docPoint.x - last.x, docPoint.y - last.y) >= 2) {
-        // `interaction.mode` is carried through unchanged: a ring gesture and a
-        // freehand gesture sample the pointer identically, and only pointer-up
-        // tells them apart.
-        setInteraction({ type: 'lasso', mode: interaction.mode, points: [...interaction.points, docPoint] });
+        // `liveInteraction.mode` stays unchanged: a ring gesture and a freehand
+        // gesture sample the pointer identically, and only pointer-up tells
+        // them apart. Mutating in place avoids re-rendering CanvasView per move;
+        // `updateCursor(point)` already invalidates the overlay signature.
+        liveInteraction.points.push(docPoint);
       }
 
       event.preventDefault();
@@ -6208,6 +6387,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
+    syncModifierKeys(event.shiftKey, event.altKey);
+    if (cancelledSelectionPointerIdRef.current === event.pointerId) {
+      cancelledSelectionPointerIdRef.current = null;
+      marqueeGestureRef.current = null;
+      lassoGestureRef.current = null;
+      setInteraction(null);
+      return;
+    }
+
     if (cancelled && interaction) {
       if (interaction.type === 'transform') {
         restoreDragStartDocument(interaction.before);
@@ -6235,7 +6423,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         setInteraction(null);
       }
     } else if (document && interaction?.type === 'marquee') {
-      const rect = clampRectToDocument(interaction.rect, document);
+      const liveMarquee = interactionRef.current?.type === 'marquee' ? interactionRef.current : interaction;
+      const combineMode = marqueeGestureRef.current?.latchedMode ?? toolOptions.selectionMode;
+      marqueeGestureRef.current = null;
+      const rect = clampRectToDocument(liveMarquee.rect, document);
 
       if (rectHasArea(rect)) {
         const selection = toolOptions.marqueeShape === 'ellipse'
@@ -6243,7 +6434,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           : rasterizeRectangle(rect, { width: document.width, height: document.height, antialias: true });
         applySelection(
           applyFeatherRadius(selection, toolOptions.featherRadius, true),
-          toolOptions.selectionMode,
+          combineMode,
           'Marquee select',
         );
       }
@@ -6267,11 +6458,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         circleItRingRef.current?.onRingCancelled?.();
       }
     } else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {
+      const combineMode = effectiveLassoCombineMode(
+        lassoGestureRef.current,
+        { shiftKey: event.shiftKey, altKey: event.altKey },
+        toolOptions.selectionMode,
+      );
+      lassoGestureRef.current = null;
       if (interaction.points.length >= 3) {
         const selection = rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true });
         applySelection(
           applyFeatherRadius(selection, toolOptions.featherRadius, true),
-          toolOptions.selectionMode,
+          combineMode,
           'Lasso select',
         );
       }
@@ -6494,6 +6691,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      if (event.key === 'Escape' && interaction?.type === 'marquee') {
+        cancelledSelectionPointerIdRef.current = interaction.drag?.pointerId ?? null;
+        marqueeGestureRef.current = null;
+        interactionRef.current = null;
+        setInteraction(null);
+        if (brushCursorRef.current) {
+          brushCursorRef.current = { ...brushCursorRef.current };
+        }
+        event.preventDefault();
+        return;
+      }
+
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
         if (interaction.type === 'lasso' && interaction.mode === 'ring-assist') {
           circleItRingRef.current?.onRingCleared();
@@ -6502,6 +6711,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (interaction.type === 'transform') {
           cancelActiveTransform(interaction);
         } else {
+          if (interaction.type === 'lasso') {
+            cancelledSelectionPointerIdRef.current = lassoGestureRef.current?.pointerId ?? null;
+            lassoGestureRef.current = null;
+            interactionRef.current = null;
+          }
           setInteraction(null);
         }
 
@@ -6560,12 +6774,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (event.key === 'Enter' && interaction?.type === 'lasso' && interaction.mode === 'polygon') {
         const currentDocument = useEditorStore.getState().document;
+        const combineMode = effectiveLassoCombineMode(
+          lassoGestureRef.current,
+          modifierKeysRef.current,
+          toolOptions.selectionMode,
+        );
+        lassoGestureRef.current = null;
 
         if (currentDocument && interaction.points.length >= 3) {
           const selection = rasterizePolygon(interaction.points, { width: currentDocument.width, height: currentDocument.height, antialias: true });
           applySelection(
             applyFeatherRadius(selection, toolOptions.featherRadius, true),
-            toolOptions.selectionMode,
+            combineMode,
             'Polygon lasso select',
           );
         }
@@ -6722,7 +6942,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applyCoverage, applySelection, backgroundColor, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, foregroundColor, getDrawableTarget, interaction, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
+  }, [activeTool, applyCoverage, applySelection, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
@@ -6749,23 +6969,40 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       )
     : null;
   const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass;
+  const activeSelectionCursorClass = selectionCursorClass({
+    activeTool,
+    defaultMode: toolOptions.selectionMode,
+    hasActiveSelection: Boolean(document?.selection?.bounds),
+    shiftKey: modifierKeys.shiftKey,
+    altKey: modifierKeys.altKey,
+    spacePressed: spacePanning,
+    interactionType: interaction?.type ?? null,
+    lassoMode: interaction?.type === 'lasso' ? interaction.mode : null,
+    ringArmed: Boolean(circleItRingRef.current?.armed),
+    marqueeGesture: marqueeGestureRef.current,
+    lassoGesture: lassoGestureRef.current,
+  });
   const cursorClass = guideDraft
     ? guideDraft.orientation === 'vertical' ? 'cursor-ew-resize' : 'cursor-ns-resize'
     : isPanning
       ? 'cursor-grabbing'
-      : activeTool === 'hand' || spacePanning
-        ? 'cursor-grab'
-        : activeHandleCursorClass
-          ? activeHandleCursorClass
-          : activeTool === 'move' || activeTool === 'transform'
-            ? 'cursor-move'
-            : activeTool === 'zoom'
-              ? 'cursor-zoom-tool'
-              : activeTool === 'picker'
-                ? 'cursor-picker-tool'
-                : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket' || activeTool === 'pen' || activeTool === 'shape'
-                  ? 'cursor-crosshair'
-                  : 'cursor-default';
+      : interaction?.type === 'marquee' && activeSelectionCursorClass
+        ? activeSelectionCursorClass
+        : activeTool === 'hand' || spacePanning
+          ? 'cursor-grab'
+          : activeHandleCursorClass
+            ? activeHandleCursorClass
+            : activeSelectionCursorClass
+              ? activeSelectionCursorClass
+              : activeTool === 'move' || activeTool === 'transform'
+                ? 'cursor-move'
+                : activeTool === 'zoom'
+                  ? 'cursor-zoom-tool'
+                  : activeTool === 'picker'
+                    ? 'cursor-picker-tool'
+                    : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge' || activeTool === 'liquify' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket' || activeTool === 'pen' || activeTool === 'shape'
+                      ? 'cursor-crosshair'
+                      : 'cursor-default';
   const clearPointerCursor = useCallback(() => {
     straightPaintGesture?.leave();
     brushCursorRef.current = null;

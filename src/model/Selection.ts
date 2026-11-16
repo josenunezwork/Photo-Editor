@@ -1,6 +1,27 @@
 import { bufferMaxCapacityBytes } from '@/lib/retainedBufferBytes';
 import type { Document } from '@/model/Document';
 import { clamp01 } from '@/lib/mathUtils';
+import {
+  attachCombinedSelectionBlockSummary,
+  attachInteriorSpanBlockSummary,
+  attachSelectionBlockSummary,
+  attachUniformSelectionBlockSummary,
+  ensureSelectionBlockSummary,
+  getSelectionBlockSummary,
+  SELECTION_BLOCK_INSIDE,
+  SELECTION_BLOCK_OUTSIDE,
+} from './selectionBlockSummary';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Types and Construction      — Mask, bounds and shape types; ids, clones, value lookup, and full/empty/mask constructors.
+//   2. Bounds and Boolean Combines — Bounds scans and window clamps feed the replace/add/subtract/intersect combines and invert.
+//   3. Shape Rasterization         — Rectangle, ellipse and polygon rasterizers, antialiased by supersampling.
+//   4. Feather and Morphology      — Gaussian feather, grow/shrink/border via van Herk morphology, chunked convolution.
+//   5. Retained Buffer Accounting  — Retained-byte figures history uses to budget selection masks.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Types and Construction ────────────────────────────────────────────────
 
 export { clamp01 };
 
@@ -64,11 +85,16 @@ function createSelectionId(): string {
 }
 
 export function cloneSelection(selection: Selection): Selection {
-  return {
+  const cloned: Selection = {
     ...selection,
     id: createSelectionId(),
     data: new Float32Array(selection.data),
   };
+  const summary = getSelectionBlockSummary(selection);
+  if (summary) {
+    attachSelectionBlockSummary(cloned, summary);
+  }
+  return cloned;
 }
 
 export function selectionValueAt(selection: Selection | null, x: number, y: number): number {
@@ -100,7 +126,7 @@ export function createSelectionFromMask(
   const clamped = new Float32Array(data.length);
 
   for (let index = 0; index < data.length; index += 1) {
-    clamped[index] = clamp01(data[index] ?? 0);
+    clamped[index] = clamp01(data[index]!);
   }
 
   return createSelectionFromNormalizedMask(width, height, clamped, feather);
@@ -133,32 +159,67 @@ export function createSelectionFromNormalizedMask(
 }
 
 export function createFullSelection(width: number, height: number): Selection {
-  return createSelectionFromMask(width, height, new Float32Array(width * height).fill(1));
+  const data = new Float32Array(width * height);
+  data.fill(1);
+  const bounds = width > 0 && height > 0 ? { x: 0, y: 0, w: width, h: height } : null;
+  const selection = createSelectionFromNormalizedMask(width, height, data, 0, bounds);
+  attachUniformSelectionBlockSummary(selection, SELECTION_BLOCK_INSIDE);
+  return selection;
 }
 
 export function createEmptySelection(width: number, height: number): Selection {
-  return createSelectionFromMask(width, height, new Float32Array(width * height));
+  const data = new Float32Array(width * height);
+  const selection = createSelectionFromNormalizedMask(width, height, data, 0, null);
+  attachUniformSelectionBlockSummary(selection, SELECTION_BLOCK_OUTSIDE);
+  return selection;
 }
 
-export function boundsFromMask(width: number, height: number, data: Float32Array): SelectionBounds | null {
-  let minX = width;
-  let minY = height;
+// ── 2. Bounds and Boolean Combines ───────────────────────────────────────────
+
+function boundsInWindow(
+  width: number,
+  data: Float32Array,
+  xStart: number,
+  xEndExclusive: number,
+  yStart: number,
+  yEndExclusive: number,
+): SelectionBounds | null {
+  if (xEndExclusive <= xStart || yEndExclusive <= yStart) {
+    return null;
+  }
+
+  let minX = xEndExclusive;
+  let minY = yEndExclusive;
   let maxX = -1;
   let maxY = -1;
 
-  for (let y = 0; y < height; y += 1) {
+  for (let y = yStart; y < yEndExclusive; y += 1) {
     const row = y * width;
+    let firstX = -1;
 
-    for (let x = 0; x < width; x += 1) {
-      if ((data[row + x] ?? 0) <= 0) {
-        continue;
+    for (let x = xStart; x < xEndExclusive; x += 1) {
+      if (!(data[row + x]! <= 0)) {
+        firstX = x;
+        break;
       }
-
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
     }
+
+    if (firstX < 0) {
+      continue;
+    }
+
+    let lastX = firstX;
+    for (let x = xEndExclusive - 1; x > firstX; x -= 1) {
+      if (!(data[row + x]! <= 0)) {
+        lastX = x;
+        break;
+      }
+    }
+
+    if (firstX < minX) minX = firstX;
+    if (lastX > maxX) maxX = lastX;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
   }
 
   if (maxX < minX || maxY < minY) {
@@ -171,6 +232,10 @@ export function boundsFromMask(width: number, height: number, data: Float32Array
     w: maxX - minX + 1,
     h: maxY - minY + 1,
   };
+}
+
+export function boundsFromMask(width: number, height: number, data: Float32Array): SelectionBounds | null {
+  return boundsInWindow(width, data, 0, width, 0, height);
 }
 
 function unionSelectionBounds(
@@ -242,6 +307,20 @@ function clampBoundsToCanvas(
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+function copyBoundsRows(
+  source: Float32Array,
+  dest: Float32Array,
+  width: number,
+  bounds: SelectionBounds,
+): void {
+  const x0 = bounds.x;
+  const x1 = bounds.x + bounds.w;
+  for (let y = bounds.y; y < bounds.y + bounds.h; y += 1) {
+    const row = y * width;
+    dest.set(source.subarray(row + x0, row + x1), row + x0);
+  }
+}
+
 function combineSelectionMasks(
   current: Selection,
   addOn: Selection,
@@ -285,21 +364,96 @@ function combineSelectionMasks(
     const bounds = maxX < minX || maxY < minY
       ? null
       : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
-    return createSelectionFromNormalizedMask(width, height, result, 0, bounds);
+    const out = createSelectionFromNormalizedMask(width, height, result, 0, bounds);
+    ensureSelectionBlockSummary(out);
+    return out;
   }
 
-  const activeWindow = mode === 'add'
-    ? unionSelectionBounds(current.bounds, addOn.bounds, width, height)
-    : mode === 'subtract'
-      ? (current.bounds ? clampBoundsToCanvas(current.bounds, width, height) : null)
-      : intersectSelectionBounds(current.bounds, addOn.bounds, width, height);
+  const currentWindow = current.bounds ? clampBoundsToCanvas(current.bounds, width, height) : null;
+  const addOnWindow = addOn.bounds ? clampBoundsToCanvas(addOn.bounds, width, height) : null;
 
+  if (mode === 'add') {
+    const unionWindow = unionSelectionBounds(currentWindow, addOnWindow, width, height);
+    if (!unionWindow) {
+      const empty = createSelectionFromNormalizedMask(width, height, result, 0, null);
+      attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+      return empty;
+    }
+    if (currentWindow) {
+      copyBoundsRows(current.data, result, width, currentWindow);
+    }
+    if (addOnWindow) {
+      const axEnd = addOnWindow.x + addOnWindow.w;
+      const ayEnd = addOnWindow.y + addOnWindow.h;
+      const addData = addOn.data;
+      for (let y = addOnWindow.y; y < ayEnd; y += 1) {
+        const row = y * width;
+        for (let x = addOnWindow.x; x < axEnd; x += 1) {
+          const index = row + x;
+          const clamped = clamp01(result[index]! + addData[index]!);
+          if (clamped > 0 || Number.isNaN(clamped)) {
+            result[index] = clamped;
+          }
+        }
+      }
+    }
+    const bounds = boundsInWindow(
+      width,
+      result,
+      unionWindow.x,
+      unionWindow.x + unionWindow.w,
+      unionWindow.y,
+      unionWindow.y + unionWindow.h,
+    );
+    const out = createSelectionFromNormalizedMask(width, height, result, 0, bounds);
+    attachCombinedSelectionBlockSummary(current, addOn, out, mode);
+    return out;
+  }
+
+  if (mode === 'subtract') {
+    if (!currentWindow) {
+      const empty = createSelectionFromNormalizedMask(width, height, result, 0, null);
+      attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+      return empty;
+    }
+    copyBoundsRows(current.data, result, width, currentWindow);
+    const overlap = intersectSelectionBounds(currentWindow, addOnWindow, width, height);
+    if (overlap) {
+      const oxEnd = overlap.x + overlap.w;
+      const oyEnd = overlap.y + overlap.h;
+      const addData = addOn.data;
+      for (let y = overlap.y; y < oyEnd; y += 1) {
+        const row = y * width;
+        for (let x = overlap.x; x < oxEnd; x += 1) {
+          const index = row + x;
+          result[index] = clamp01(result[index]! - addData[index]!);
+        }
+      }
+    }
+    const bounds = boundsInWindow(
+      width,
+      result,
+      currentWindow.x,
+      currentWindow.x + currentWindow.w,
+      currentWindow.y,
+      currentWindow.y + currentWindow.h,
+    );
+    const out = createSelectionFromNormalizedMask(width, height, result, 0, bounds);
+    attachCombinedSelectionBlockSummary(current, addOn, out, mode);
+    return out;
+  }
+
+  const activeWindow = intersectSelectionBounds(currentWindow, addOnWindow, width, height);
   if (!activeWindow) {
-    return createSelectionFromNormalizedMask(width, height, result, 0, null);
+    const empty = createSelectionFromNormalizedMask(width, height, result, 0, null);
+    attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+    return empty;
   }
 
   const xEnd = activeWindow.x + activeWindow.w;
   const yEnd = activeWindow.y + activeWindow.h;
+  const curData = current.data;
+  const addData = addOn.data;
   let minX = width;
   let minY = height;
   let maxX = -1;
@@ -310,10 +464,7 @@ function combineSelectionMasks(
 
     for (let x = activeWindow.x; x < xEnd; x += 1) {
       const index = row + x;
-      const m = current.data[index] ?? 0;
-      const a = addOn.data[index] ?? 0;
-      const raw = mode === 'add' ? m + a : mode === 'subtract' ? m - a : Math.min(m, a);
-      const clamped = clamp01(raw);
+      const clamped = clamp01(Math.min(curData[index]!, addData[index]!));
 
       if (clamped > 0 || Number.isNaN(clamped)) {
         result[index] = clamped;
@@ -331,7 +482,9 @@ function combineSelectionMasks(
   const bounds = maxX < minX || maxY < minY
     ? null
     : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
-  return createSelectionFromNormalizedMask(width, height, result, 0, bounds);
+  const out = createSelectionFromNormalizedMask(width, height, result, 0, bounds);
+  attachCombinedSelectionBlockSummary(current, addOn, out, mode);
+  return out;
 }
 
 export function combineSelections(
@@ -347,7 +500,9 @@ export function combineSelections(
 
   if (!current) {
     if (mode === 'subtract') {
-      return createSelectionFromNormalizedMask(width, height, new Float32Array(width * height), 0, null);
+      const empty = createSelectionFromNormalizedMask(width, height, new Float32Array(width * height), 0, null);
+      attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+      return empty;
     }
 
     return cloneSelection(addOn);
@@ -373,7 +528,9 @@ export function combineSelectionsOwned(
 
   if (!current) {
     if (mode === 'subtract') {
-      return createSelectionFromNormalizedMask(width, height, new Float32Array(width * height), 0, null);
+      const empty = createSelectionFromNormalizedMask(width, height, new Float32Array(width * height), 0, null);
+      attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+      return empty;
     }
 
     return addOn;
@@ -383,18 +540,33 @@ export function combineSelectionsOwned(
 }
 
 export function invertSelection(selection: Selection | null, width: number, height: number): Selection {
-  const result = new Float32Array(width * height);
-
   if (!selection) {
     return createEmptySelection(width, height);
   }
 
-  for (let index = 0; index < result.length; index += 1) {
-    result[index] = 1 - (selection.data[index] ?? 0);
+  const total = width * height;
+  const result = new Float32Array(total);
+  const src = selection.data;
+  const sameSize = src.length === total;
+
+  if (sameSize) {
+    for (let index = 0; index < total; index += 1) {
+      const raw = 1 - src[index]!;
+      result[index] = raw < 0 ? 0 : raw > 1 ? 1 : raw;
+    }
+  } else {
+    for (let index = 0; index < total; index += 1) {
+      result[index] = clamp01(1 - (src[index] ?? 0));
+    }
   }
 
-  return createSelectionFromMask(width, height, result, selection.feather);
+  const bounds = boundsFromMask(width, height, result);
+  const inverted = createSelectionFromNormalizedMask(width, height, result, selection.feather, bounds);
+  ensureSelectionBlockSummary(inverted);
+  return inverted;
 }
+
+// ── 3. Shape Rasterization ───────────────────────────────────────────────────
 
 export function rasterizeRectangle(
   rect: RectShape,
@@ -405,28 +577,110 @@ export function rasterizeRectangle(
   const y0 = Math.min(rect.y, rect.y + rect.h);
   const x1 = Math.max(rect.x, rect.x + rect.w);
   const y1 = Math.max(rect.y, rect.y + rect.h);
-  const samples = antialias ? AA_SAMPLES : [{ x: 0.5, y: 0.5 }];
 
-  for (let y = 0; y < height; y += 1) {
+  if (width <= 0 || height <= 0 || !(x1 > x0 && y1 > y0)) {
+    const empty = createSelectionFromNormalizedMask(width, height, data, 0, null);
+    attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+    return empty;
+  }
+
+  const axisOffsets = antialias ? [0.25, 0.75] : [0.5];
+  const axisCount = axisOffsets.length;
+  const minOffset = axisOffsets[0]!;
+  const maxOffset = axisOffsets[axisCount - 1]!;
+  const invTotal = 1 / (axisCount * axisCount);
+
+  const ry0 = Math.max(0, Math.floor(y0 - maxOffset));
+  const ry1 = Math.min(height - 1, Math.ceil(y1 - minOffset));
+  const rx0 = Math.max(0, Math.floor(x0 - maxOffset));
+  const rx1 = Math.min(width - 1, Math.ceil(x1 - minOffset));
+
+  if (ry1 < ry0 || rx1 < rx0) {
+    const empty = createSelectionFromNormalizedMask(width, height, data, 0, null);
+    attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+    return empty;
+  }
+
+  const fullX0 = Math.max(rx0, Math.ceil(x0 - minOffset));
+  const fullX1 = Math.min(rx1, Math.ceil(x1 - maxOffset) - 1);
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  let contourFullY0 = height;
+  let contourFullY1 = -1;
+
+  for (let y = ry0; y <= ry1; y += 1) {
+    let yHits = 0;
+    for (let i = 0; i < axisCount; i += 1) {
+      const sy = y + axisOffsets[i]!;
+      if (sy >= y0 && sy < y1) {
+        yHits += 1;
+      }
+    }
+    if (yHits === 0) {
+      continue;
+    }
+
     const row = y * width;
+    let rowFirstX = -1;
+    let rowLastX = -1;
+    const midValue = (yHits * axisCount) * invTotal;
 
-    for (let x = 0; x < width; x += 1) {
-      let inside = 0;
-
-      for (const sample of samples) {
-        const sx = x + sample.x;
-        const sy = y + sample.y;
-
-        if (sx >= x0 && sx < x1 && sy >= y0 && sy < y1) {
-          inside += 1;
+    const leftEnd = fullX1 >= fullX0 ? fullX0 - 1 : rx1;
+    for (let x = rx0; x <= leftEnd; x += 1) {
+      let xHits = 0;
+      for (let i = 0; i < axisCount; i += 1) {
+        const sx = x + axisOffsets[i]!;
+        if (sx >= x0 && sx < x1) {
+          xHits += 1;
         }
       }
+      if (xHits > 0) {
+        data[row + x] = (xHits * yHits) * invTotal;
+        if (rowFirstX < 0) rowFirstX = x;
+        rowLastX = x;
+      }
+    }
 
-      data[row + x] = inside / samples.length;
+    if (fullX1 >= fullX0) {
+      data.fill(midValue, row + fullX0, row + fullX1 + 1);
+      if (rowFirstX < 0) rowFirstX = fullX0;
+      rowLastX = fullX1;
+      if (midValue >= 0.5) {
+        if (y < contourFullY0) contourFullY0 = y;
+        if (y > contourFullY1) contourFullY1 = y;
+      }
+
+      for (let x = fullX1 + 1; x <= rx1; x += 1) {
+        let xHits = 0;
+        for (let i = 0; i < axisCount; i += 1) {
+          const sx = x + axisOffsets[i]!;
+          if (sx >= x0 && sx < x1) {
+            xHits += 1;
+          }
+        }
+        if (xHits > 0) {
+          data[row + x] = (xHits * yHits) * invTotal;
+          rowLastX = x;
+        }
+      }
+    }
+
+    if (rowFirstX >= 0) {
+      if (rowFirstX < minX) minX = rowFirstX;
+      if (rowLastX > maxX) maxX = rowLastX;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
   }
 
-  return createSelectionFromMask(width, height, data);
+  const bounds = maxX < minX || maxY < minY
+    ? null
+    : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+  const selection = createSelectionFromNormalizedMask(width, height, data, 0, bounds);
+  attachInteriorSpanBlockSummary(selection, fullX0, fullX1, contourFullY0, contourFullY1);
+  return selection;
 }
 
 export function rasterizeEllipse(
@@ -442,28 +696,111 @@ export function rasterizeEllipse(
   const ry = Math.max(0.0001, (y1 - y0) * 0.5);
   const cx = x0 + rx;
   const cy = y0 + ry;
-  const samples = antialias ? AA_SAMPLES : [{ x: 0.5, y: 0.5 }];
 
-  for (let y = 0; y < height; y += 1) {
+  if (width <= 0 || height <= 0 || Number.isNaN(cx) || Number.isNaN(cy)) {
+    const empty = createSelectionFromNormalizedMask(width, height, data, 0, null);
+    attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+    return empty;
+  }
+
+  const samples = antialias ? AA_SAMPLES : CENTER_SAMPLE;
+  const sampleLen = samples.length;
+  const invSampleLen = 1 / sampleLen;
+  const invRx = 1 / rx;
+  const invRy = 1 / ry;
+  const ry0 = Math.max(0, Math.floor(cy - ry - 1));
+  const ry1 = Math.min(height - 1, Math.ceil(cy + ry + 1));
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = ry0; y <= ry1; y += 1) {
+    let minDy2 = Number.POSITIVE_INFINITY;
+    let maxDy2 = 0;
+    for (let s = 0; s < sampleLen; s += 1) {
+      const dy = (y + samples[s]!.y - cy) * invRy;
+      const dy2 = dy * dy;
+      if (dy2 < minDy2) minDy2 = dy2;
+      if (dy2 > maxDy2) maxDy2 = dy2;
+    }
+    if (minDy2 > 1) {
+      continue;
+    }
+
+    const outerHalf = rx * Math.sqrt(Math.max(0, 1 - minDy2));
+    const rowX0 = Math.max(0, Math.floor(cx - outerHalf - 1));
+    const rowX1 = Math.min(width - 1, Math.ceil(cx + outerHalf + 1));
+    if (rowX1 < rowX0) {
+      continue;
+    }
+
     const row = y * width;
+    let rowFirstX = -1;
+    let rowLastX = -1;
 
-    for (let x = 0; x < width; x += 1) {
+    let innerX0 = 1;
+    let innerX1 = 0;
+    if (maxDy2 < 1 - 1e-6) {
+      const innerHalf = rx * Math.sqrt(Math.max(0, 1 - maxDy2 - 1e-6));
+      innerX0 = Math.max(rowX0, Math.ceil(cx - innerHalf - 0.25) + 1);
+      innerX1 = Math.min(rowX1, Math.floor(cx + innerHalf - 0.75) - 1);
+    }
+
+    const evalPixel = (x: number): void => {
       let inside = 0;
-
-      for (const sample of samples) {
-        const dx = (x + sample.x - cx) / rx;
-        const dy = (y + sample.y - cy) / ry;
-
+      for (let s = 0; s < sampleLen; s += 1) {
+        const sample = samples[s]!;
+        const dx = (x + sample.x - cx) * invRx;
+        const dy = (y + sample.y - cy) * invRy;
         if (dx * dx + dy * dy <= 1) {
           inside += 1;
         }
       }
+      if (inside > 0) {
+        data[row + x] = inside * invSampleLen;
+        if (rowFirstX < 0) rowFirstX = x;
+        rowLastX = x;
+      }
+    };
 
-      data[row + x] = inside / samples.length;
+    if (innerX1 >= innerX0) {
+      for (let x = rowX0; x < innerX0; x += 1) {
+        evalPixel(x);
+      }
+      data.fill(1, row + innerX0, row + innerX1 + 1);
+      if (rowFirstX < 0) rowFirstX = innerX0;
+      rowLastX = innerX1;
+      for (let x = innerX1 + 1; x <= rowX1; x += 1) {
+        evalPixel(x);
+      }
+    } else {
+      for (let x = rowX0; x <= rowX1; x += 1) {
+        evalPixel(x);
+      }
+    }
+
+    if (rowFirstX >= 0) {
+      if (rowFirstX < minX) minX = rowFirstX;
+      if (rowLastX > maxX) maxX = rowLastX;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
   }
 
-  return createSelectionFromMask(width, height, data);
+  const bounds = maxX < minX || maxY < minY
+    ? null
+    : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+  // Inscribe an axis-aligned inner rectangle (cos 45° = √0.5) so interior 8×8 blocks skip pixel scans.
+  const inscribedHalfX = rx * 0.707;
+  const inscribedHalfY = ry * 0.707;
+  const spanX0 = Math.max(0, Math.ceil(cx - inscribedHalfX) + 1);
+  const spanX1 = Math.min(width - 1, Math.floor(cx + inscribedHalfX) - 2);
+  const spanY0 = Math.max(0, Math.ceil(cy - inscribedHalfY) + 1);
+  const spanY1 = Math.min(height - 1, Math.floor(cy + inscribedHalfY) - 2);
+  const selection = createSelectionFromNormalizedMask(width, height, data, 0, bounds);
+  attachInteriorSpanBlockSummary(selection, spanX0, spanX1, spanY0, spanY1);
+  return selection;
 }
 
 /**
@@ -482,11 +819,36 @@ export function rasterizePolygon(
 ): Selection {
   const data = new Float32Array(width * height);
 
-  if (points.length < 3) {
-    return createEmptySelection(width, height);
+  if (points.length < 3 || width <= 0 || height <= 0) {
+    const empty = createSelectionFromNormalizedMask(width, height, data, 0, null);
+    attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+    return empty;
+  }
+
+  let polyMinY = Number.POSITIVE_INFINITY;
+  let polyMaxY = Number.NEGATIVE_INFINITY;
+  let allFinite = true;
+  for (let i = 0; i < points.length; i += 1) {
+    const py = points[i]?.y ?? Number.NaN;
+    if (!Number.isFinite(py)) {
+      allFinite = false;
+      break;
+    }
+    if (py < polyMinY) polyMinY = py;
+    if (py > polyMaxY) polyMaxY = py;
+  }
+
+  const ry0 = allFinite ? Math.max(0, Math.floor(polyMinY) - 1) : 0;
+  const ry1 = allFinite ? Math.min(height - 1, Math.ceil(polyMaxY) + 1) : height - 1;
+  if (ry1 < ry0) {
+    const empty = createSelectionFromNormalizedMask(width, height, data, 0, null);
+    attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+    return empty;
   }
 
   const samples = antialias ? AA_SAMPLES : CENTER_SAMPLE;
+  const sampleLen = samples.length;
+  const invSampleLen = 1 / sampleLen;
   const sampleRows = new Map<number, number[]>();
 
   for (const sample of samples) {
@@ -501,10 +863,15 @@ export function rasterizePolygon(
 
   const crossings = new Float64Array(points.length);
   const spans = new Int32Array(width + 1);
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
 
-  for (let y = 0; y < height; y += 1) {
-    spans.fill(0);
+  for (let y = ry0; y <= ry1; y += 1) {
     let covered = false;
+    let spanMinX = width;
+    let spanMaxX = 0;
 
     for (const [sampleY, sampleColumns] of sampleRows) {
       const scanY = y + sampleY;
@@ -549,6 +916,8 @@ export function rasterizePolygon(
           if (end > start) {
             spans[start] += 1;
             spans[end] -= 1;
+            if (start < spanMinX) spanMinX = start;
+            if (end > spanMaxX) spanMaxX = end;
             covered = true;
           }
         }
@@ -561,18 +930,38 @@ export function rasterizePolygon(
 
     const row = y * width;
     let running = 0;
+    let rowFirstX = -1;
+    let rowLastX = -1;
 
-    for (let x = 0; x < width; x += 1) {
-      running += spans[x] ?? 0;
+    for (let x = spanMinX; x < spanMaxX; x += 1) {
+      running += spans[x]!;
+      spans[x] = 0;
 
       if (running > 0) {
-        data[row + x] = running / samples.length;
+        data[row + x] = running * invSampleLen;
+        if (rowFirstX < 0) rowFirstX = x;
+        rowLastX = x;
       }
+    }
+    spans[spanMaxX] = 0;
+
+    if (rowFirstX >= 0) {
+      if (rowFirstX < minX) minX = rowFirstX;
+      if (rowLastX > maxX) maxX = rowLastX;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
   }
 
-  return createSelectionFromMask(width, height, data);
+  const bounds = maxX < minX || maxY < minY
+    ? null
+    : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+  const selection = createSelectionFromNormalizedMask(width, height, data, 0, bounds);
+  ensureSelectionBlockSummary(selection);
+  return selection;
 }
+
+// ── 4. Feather and Morphology ────────────────────────────────────────────────
 
 export function featherSelection(selection: Selection, radius: number, edgeLock = true): Selection {
   const sigma = Math.max(0, radius) / 3.5;
@@ -587,7 +976,9 @@ export function featherSelection(selection: Selection, radius: number, edgeLock 
     : null;
 
   if (!activeBounds || width <= 0 || height <= 0) {
-    return createSelectionFromNormalizedMask(width, height, new Float32Array(selection.data.length), radius, null);
+    const empty = createSelectionFromNormalizedMask(width, height, new Float32Array(selection.data.length), radius, null);
+    attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+    return empty;
   }
 
   const kernel = gaussianKernel(sigma);
@@ -598,7 +989,22 @@ export function featherSelection(selection: Selection, radius: number, edgeLock 
   const by1 = activeBounds.y + activeBounds.h - 1;
   const vy0 = Math.max(0, by0 - kernelRadius);
   const vy1 = Math.min(height - 1, by1 + kernelRadius);
-  const temp = convolveHorizontalWindow(
+
+  const uniformValues = new Float32Array(2);
+  let sumOneH = 0;
+  for (let k = -kernelRadius; k <= kernelRadius; k += 1) {
+    sumOneH += 1 * kernel[k + kernelRadius]!;
+  }
+  uniformValues[0] = clamp01(sumOneH);
+  const uniformOneH = uniformValues[0]!;
+  let sumOneV = 0;
+  for (let k = -kernelRadius; k <= kernelRadius; k += 1) {
+    sumOneV += uniformOneH * kernel[k + kernelRadius]!;
+  }
+  uniformValues[1] = clamp01(sumOneV);
+  const uniformOneV = uniformValues[1]!;
+
+  const { temp, tempChunks, chunkCols } = convolveHorizontalWindow(
     selection.data,
     width,
     hx0,
@@ -607,9 +1013,12 @@ export function featherSelection(selection: Selection, radius: number, edgeLock 
     by1,
     kernel,
     edgeLock,
+    uniformOneH,
   );
   const { data: blurred, bounds } = convolveVerticalWindow(
     temp,
+    tempChunks,
+    chunkCols,
     width,
     height,
     hx0,
@@ -620,8 +1029,11 @@ export function featherSelection(selection: Selection, radius: number, edgeLock 
     vy1,
     kernel,
     edgeLock,
+    uniformOneV,
   );
-  return createSelectionFromNormalizedMask(width, height, blurred, radius, bounds);
+  const out = createSelectionFromNormalizedMask(width, height, blurred, radius, bounds);
+  ensureSelectionBlockSummary(out);
+  return out;
 }
 
 export function applyFeatherRadius(selection: Selection, radius: number, edgeLock = true): Selection {
@@ -640,13 +1052,94 @@ export function borderSelection(selection: Selection, radius: number, feathered 
   const grow = growSelection(selection, radius);
   const shrink = shrinkSelection(selection, radius, true);
   const data = new Float32Array(selection.width * selection.height);
+  const growData = grow.data;
+  const shrinkData = shrink.data;
 
-  for (let index = 0; index < data.length; index += 1) {
-    data[index] = clamp01((grow.data[index] ?? 0) - (shrink.data[index] ?? 0));
+  const active = grow.bounds ? clampBoundsToCanvas(grow.bounds, selection.width, selection.height) : null;
+  if (active) {
+    const xEnd = active.x + active.w;
+    const yEnd = active.y + active.h;
+    for (let y = active.y; y < yEnd; y += 1) {
+      const row = y * selection.width;
+      for (let x = active.x; x < xEnd; x += 1) {
+        const index = row + x;
+        data[index] = clamp01(growData[index]! - shrinkData[index]!);
+      }
+    }
   }
 
-  const border = createSelectionFromMask(selection.width, selection.height, data);
-  return feathered ? featherSelection(border, radius, true) : border;
+  const bounds = active
+    ? boundsInWindow(selection.width, data, active.x, active.x + active.w, active.y, active.y + active.h)
+    : null;
+  const border = createSelectionFromNormalizedMask(selection.width, selection.height, data, 0, bounds);
+  if (feathered) {
+    return featherSelection(border, radius, true);
+  }
+  ensureSelectionBlockSummary(border);
+  return border;
+}
+
+/**
+ * 1D Van Herk / Gil-Werman morphological max/min over `pad[0..outLen + 2*radius - 1]`,
+ * writing `outLen` outputs in 3 comparisons per element regardless of `radius`.
+ */
+function vanHerk1D(
+  pad: Float32Array,
+  pref: Float32Array,
+  suff: Float32Array,
+  dest: Float32Array,
+  destOffset: number,
+  outLen: number,
+  radius: number,
+  isMax: boolean,
+): void {
+  const kSize = radius * 2 + 1;
+  const padLen = outLen + radius * 2;
+
+  for (let blockStart = 0; blockStart < padLen; blockStart += kSize) {
+    const blockEnd = Math.min(padLen - 1, blockStart + kSize - 1);
+    pref[blockStart] = pad[blockStart]!;
+    if (isMax) {
+      for (let i = blockStart + 1; i <= blockEnd; i += 1) {
+        const a = pref[i - 1]!;
+        const b = pad[i]!;
+        pref[i] = a >= b ? a : b;
+      }
+      suff[blockEnd] = pad[blockEnd]!;
+      for (let i = blockEnd - 1; i >= blockStart; i -= 1) {
+        const a = pad[i]!;
+        const b = suff[i + 1]!;
+        suff[i] = a >= b ? a : b;
+      }
+    } else {
+      for (let i = blockStart + 1; i <= blockEnd; i += 1) {
+        const a = pref[i - 1]!;
+        const b = pad[i]!;
+        pref[i] = a <= b ? a : b;
+      }
+      suff[blockEnd] = pad[blockEnd]!;
+      for (let i = blockEnd - 1; i >= blockStart; i -= 1) {
+        const a = pad[i]!;
+        const b = suff[i + 1]!;
+        suff[i] = a <= b ? a : b;
+      }
+    }
+  }
+
+  const rightOffset = kSize - 1;
+  if (isMax) {
+    for (let j = 0; j < outLen; j += 1) {
+      const a = suff[j]!;
+      const b = pref[j + rightOffset]!;
+      dest[destOffset + j] = a >= b ? a : b;
+    }
+  } else {
+    for (let j = 0; j < outLen; j += 1) {
+      const a = suff[j]!;
+      const b = pref[j + rightOffset]!;
+      dest[destOffset + j] = a <= b ? a : b;
+    }
+  }
 }
 
 function morphSelection(selection: Selection, radius: number, mode: 'max' | 'min', edgeLock: boolean): Selection {
@@ -654,69 +1147,217 @@ function morphSelection(selection: Selection, radius: number, mode: 'max' | 'min
     return cloneSelection(selection);
   }
 
-  const horizontal = morphHorizontal(selection.data, selection.width, selection.height, radius, mode, edgeLock);
-  const vertical = morphVertical(horizontal, selection.width, selection.height, radius, mode, edgeLock);
-  return createSelectionFromMask(selection.width, selection.height, vertical, selection.feather);
-}
+  const { width, height } = selection;
+  const activeBounds = selection.bounds
+    ? clampBoundsToCanvas(selection.bounds, width, height)
+    : null;
 
-function morphHorizontal(
-  source: Float32Array,
-  width: number,
-  height: number,
-  radius: number,
-  mode: 'max' | 'min',
-  edgeLock: boolean,
-): Float32Array {
-  const result = new Float32Array(source.length);
-  const outside = mode === 'min' && edgeLock ? 1 : 0;
+  if (!activeBounds || width <= 0 || height <= 0) {
+    const empty = createSelectionFromNormalizedMask(width, height, new Float32Array(selection.data.length), selection.feather, null);
+    attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+    return empty;
+  }
 
-  for (let y = 0; y < height; y += 1) {
-    const row = y * width;
+  const isMax = mode === 'max';
+  const outside = !isMax && edgeLock ? 1 : 0;
+  const hx0 = isMax ? Math.max(0, activeBounds.x - radius) : activeBounds.x;
+  const hx1 = isMax ? Math.min(width - 1, activeBounds.x + activeBounds.w - 1 + radius) : activeBounds.x + activeBounds.w - 1;
+  const by0 = activeBounds.y;
+  const by1 = activeBounds.y + activeBounds.h - 1;
+  const vy0 = isMax ? Math.max(0, by0 - radius) : by0;
+  const vy1 = isMax ? Math.min(height - 1, by1 + radius) : by1;
 
-    for (let x = 0; x < width; x += 1) {
-      let value = mode === 'max' ? 0 : 1;
+  const tempWidth = hx1 - hx0 + 1;
+  const tempHeight = by1 - by0 + 1;
+  const temp = new Float32Array(tempWidth * tempHeight);
+  const src = selection.data;
 
-      for (let dx = -radius; dx <= radius; dx += 1) {
-        const nx = x + dx;
-        const sample = nx < 0 || nx >= width ? outside : source[row + nx] ?? 0;
-        value = mode === 'max' ? Math.max(value, sample) : Math.min(value, sample);
+  const srcChunkCount = Math.ceil(width / FEATHER_CHUNK);
+  const srcChunks = new Uint8Array(srcChunkCount);
+  const chunkCols = Math.ceil(tempWidth / FEATHER_CHUNK);
+  const tempChunks = new Uint8Array(tempHeight * chunkCols);
+
+  const chunkPadCap = FEATHER_CHUNK + radius * 2;
+  const hPad = new Float32Array(chunkPadCap);
+  const hPref = new Float32Array(chunkPadCap);
+  const hSuff = new Float32Array(chunkPadCap);
+
+  for (let y = by0; y <= by1; y += 1) {
+    const srcRow = y * width;
+    const rowIdx = y - by0;
+    const dstRow = rowIdx * tempWidth;
+    const tempChunkRow = rowIdx * chunkCols;
+
+    for (let sc = 0; sc < srcChunkCount; sc += 1) {
+      const s0 = sc * FEATHER_CHUNK;
+      const s1 = Math.min(width, s0 + FEATHER_CHUNK);
+      const first = clamp01(src[srcRow + s0]!);
+      if (first !== 0 && first !== 1) {
+        srcChunks[sc] = CHUNK_MIXED;
+        continue;
+      }
+      let same = true;
+      for (let sx = s0 + 1; sx < s1; sx += 1) {
+        if (clamp01(src[srcRow + sx]!) !== first) {
+          same = false;
+          break;
+        }
+      }
+      srcChunks[sc] = same ? (first === 1 ? CHUNK_ONE : CHUNK_ZERO) : CHUNK_MIXED;
+    }
+
+    for (let tc = 0; tc < chunkCols; tc += 1) {
+      const tx0 = tc * FEATHER_CHUNK;
+      const tx1 = Math.min(tempWidth, tx0 + FEATHER_CHUNK);
+      const spanLen = tx1 - tx0;
+      const gx0 = hx0 + tx0;
+      const gx1 = hx0 + tx1 - 1;
+      const rawMinX = gx0 - radius;
+      const rawMaxX = gx1 + radius;
+      const hasOobX = rawMinX < 0 || rawMaxX >= width;
+      const c0 = Math.floor(Math.max(0, rawMinX) / FEATHER_CHUNK);
+      const c1 = Math.floor(Math.min(width - 1, rawMaxX) / FEATHER_CHUNK);
+
+      let allZero = !hasOobX || outside === 0;
+      let allOne = !hasOobX || outside === 1;
+      for (let c = c0; c <= c1; c += 1) {
+        const state = srcChunks[c]!;
+        if (state !== CHUNK_ZERO) allZero = false;
+        if (state !== CHUNK_ONE) allOne = false;
+        if (!allZero && !allOne) break;
       }
 
-      result[row + x] = value;
+      if (allZero) {
+        tempChunks[tempChunkRow + tc] = CHUNK_ZERO;
+        continue;
+      }
+      if (allOne) {
+        temp.fill(1, dstRow + tx0, dstRow + tx1);
+        tempChunks[tempChunkRow + tc] = CHUNK_ONE;
+        continue;
+      }
+
+      const padLen = spanLen + radius * 2;
+      for (let i = 0; i < padLen; i += 1) {
+        const nx = rawMinX + i;
+        hPad[i] = nx < 0 || nx >= width ? outside : clamp01(src[srcRow + nx]!);
+      }
+      vanHerk1D(hPad, hPref, hSuff, temp, dstRow + tx0, spanLen, radius, isMax);
+
+      let outZero = true;
+      let outOne = true;
+      for (let tx = tx0; tx < tx1; tx += 1) {
+        const v = temp[dstRow + tx]!;
+        if (v !== 0) outZero = false;
+        if (v !== 1) outOne = false;
+      }
+      tempChunks[tempChunkRow + tc] = outZero ? CHUNK_ZERO : outOne ? CHUNK_ONE : CHUNK_MIXED;
     }
   }
 
-  return result;
-}
+  const result = new Float32Array(width * height);
+  const rowAcc = new Float32Array(FEATHER_CHUNK);
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
 
-function morphVertical(
-  source: Float32Array,
-  width: number,
-  height: number,
-  radius: number,
-  mode: 'max' | 'min',
-  edgeLock: boolean,
-): Float32Array {
-  const result = new Float32Array(source.length);
-  const outside = mode === 'min' && edgeLock ? 1 : 0;
+  for (let y = vy0; y <= vy1; y += 1) {
+    const dstRow = y * width;
+    const rawMinY = y - radius;
+    const rawMaxY = y + radius;
+    const hasDocOobY = rawMinY < 0 || rawMaxY >= height;
+    const inBoundsMinY = Math.max(0, rawMinY);
+    const inBoundsMaxY = Math.min(height - 1, rawMaxY);
+    const hasOutsideActiveY = inBoundsMinY < by0 || inBoundsMaxY > by1;
+    const overlapMinY = Math.max(by0, inBoundsMinY);
+    const overlapMaxY = Math.min(by1, inBoundsMaxY);
 
-  for (let y = 0; y < height; y += 1) {
-    const row = y * width;
+    let rowFirstX = -1;
+    let rowLastX = -1;
 
-    for (let x = 0; x < width; x += 1) {
-      let value = mode === 'max' ? 0 : 1;
+    for (let tc = 0; tc < chunkCols; tc += 1) {
+      const tx0 = tc * FEATHER_CHUNK;
+      const tx1 = Math.min(tempWidth, tx0 + FEATHER_CHUNK);
+      const spanLen = tx1 - tx0;
+      const gx0 = hx0 + tx0;
 
-      for (let dy = -radius; dy <= radius; dy += 1) {
-        const ny = y + dy;
-        const sample = ny < 0 || ny >= height ? outside : source[ny * width + x] ?? 0;
-        value = mode === 'max' ? Math.max(value, sample) : Math.min(value, sample);
+      let allZero = !hasDocOobY || outside === 0;
+      let allOne = (!hasDocOobY || outside === 1) && !hasOutsideActiveY;
+      for (let sy = overlapMinY; sy <= overlapMaxY; sy += 1) {
+        const state = tempChunks[(sy - by0) * chunkCols + tc]!;
+        if (state !== CHUNK_ZERO) allZero = false;
+        if (state !== CHUNK_ONE) allOne = false;
+        if (!allZero && !allOne) break;
       }
 
-      result[row + x] = value;
+      if (allZero) {
+        continue;
+      }
+
+      if (allOne) {
+        result.fill(1, dstRow + gx0, dstRow + gx0 + spanLen);
+        if (rowFirstX < 0) rowFirstX = gx0;
+        rowLastX = gx0 + spanLen - 1;
+        continue;
+      }
+
+      const initVal = hasDocOobY && outside === 1
+        ? (isMax ? 1 : (hasOutsideActiveY ? 0 : 1))
+        : (isMax ? 0 : (hasOutsideActiveY || hasDocOobY ? 0 : 1));
+      rowAcc.fill(initVal, 0, spanLen);
+
+      if (isMax) {
+        for (let sy = overlapMinY; sy <= overlapMaxY; sy += 1) {
+          const tBase = (sy - by0) * tempWidth + tx0;
+          for (let j = 0; j < spanLen; j += 1) {
+            const sample = temp[tBase + j]!;
+            if (sample > rowAcc[j]!) {
+              rowAcc[j] = sample;
+            }
+          }
+        }
+      } else {
+        if (!hasOutsideActiveY && (!hasDocOobY || outside === 1)) {
+          for (let sy = overlapMinY; sy <= overlapMaxY; sy += 1) {
+            const tBase = (sy - by0) * tempWidth + tx0;
+            for (let j = 0; j < spanLen; j += 1) {
+              const sample = temp[tBase + j]!;
+              if (sample < rowAcc[j]!) {
+                rowAcc[j] = sample;
+              }
+            }
+          }
+        } else {
+          rowAcc.fill(0, 0, spanLen);
+        }
+      }
+
+      for (let j = 0; j < spanLen; j += 1) {
+        const v = rowAcc[j]!;
+        if (v > 0) {
+          const x = gx0 + j;
+          result[dstRow + x] = v;
+          if (rowFirstX < 0) rowFirstX = x;
+          rowLastX = x;
+        }
+      }
+    }
+
+    if (rowFirstX >= 0) {
+      if (rowFirstX < minX) minX = rowFirstX;
+      if (rowLastX > maxX) maxX = rowLastX;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
   }
 
-  return result;
+  const bounds = maxX < minX || maxY < minY
+    ? null
+    : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+  const morphed = createSelectionFromNormalizedMask(width, height, result, selection.feather, bounds);
+  ensureSelectionBlockSummary(morphed);
+  return morphed;
 }
 
 function gaussianKernel(sigma: number): Float32Array {
@@ -739,6 +1380,11 @@ function gaussianKernel(sigma: number): Float32Array {
   return kernel;
 }
 
+const FEATHER_CHUNK = 16;
+const CHUNK_ZERO = 0;
+const CHUNK_ONE = 1;
+const CHUNK_MIXED = 2;
+
 function convolveHorizontalWindow(
   source: Float32Array,
   width: number,
@@ -748,35 +1394,106 @@ function convolveHorizontalWindow(
   by1: number,
   kernel: Float32Array,
   edgeLock: boolean,
-): Float32Array {
+  uniformOneH: number,
+): { temp: Float32Array; tempChunks: Uint8Array; chunkCols: number } {
   const tempWidth = hx1 - hx0 + 1;
   const tempHeight = by1 - by0 + 1;
-  const result = new Float32Array(tempWidth * tempHeight);
+  const temp = new Float32Array(tempWidth * tempHeight);
   const radius = (kernel.length - 1) / 2;
+
+  const srcChunkCount = Math.ceil(width / FEATHER_CHUNK);
+  const srcChunks = new Uint8Array(srcChunkCount);
+  const chunkCols = Math.ceil(tempWidth / FEATHER_CHUNK);
+  const tempChunks = new Uint8Array(tempHeight * chunkCols);
 
   for (let y = by0; y <= by1; y += 1) {
     const srcRow = y * width;
-    const dstRow = (y - by0) * tempWidth;
+    const rowIdx = y - by0;
+    const dstRow = rowIdx * tempWidth;
+    const tempChunkRow = rowIdx * chunkCols;
 
-    for (let x = hx0; x <= hx1; x += 1) {
-      let value = 0;
+    for (let sc = 0; sc < srcChunkCount; sc += 1) {
+      const s0 = sc * FEATHER_CHUNK;
+      const s1 = Math.min(width, s0 + FEATHER_CHUNK);
+      const first = source[srcRow + s0]!;
+      if (first !== 0 && first !== 1) {
+        srcChunks[sc] = CHUNK_MIXED;
+        continue;
+      }
+      let same = true;
+      for (let sx = s0 + 1; sx < s1; sx += 1) {
+        if (source[srcRow + sx]! !== first) {
+          same = false;
+          break;
+        }
+      }
+      srcChunks[sc] = same ? (first === 1 ? CHUNK_ONE : CHUNK_ZERO) : CHUNK_MIXED;
+    }
 
-      for (let k = -radius; k <= radius; k += 1) {
-        const nx = x + k;
-        const sampleX = edgeLock ? Math.min(width - 1, Math.max(0, nx)) : nx;
-        const sample = sampleX < 0 || sampleX >= width ? 0 : source[srcRow + sampleX] ?? 0;
-        value += sample * (kernel[k + radius] ?? 0);
+    for (let tc = 0; tc < chunkCols; tc += 1) {
+      const tx0 = tc * FEATHER_CHUNK;
+      const tx1 = Math.min(tempWidth, tx0 + FEATHER_CHUNK);
+      const gx0 = hx0 + tx0;
+      const gx1 = hx0 + tx1 - 1;
+
+      const rawMinX = gx0 - radius;
+      const rawMaxX = gx1 + radius;
+      const clampedMinX = Math.max(0, rawMinX);
+      const clampedMaxX = Math.min(width - 1, rawMaxX);
+      const c0 = Math.floor(clampedMinX / FEATHER_CHUNK);
+      const c1 = Math.floor(clampedMaxX / FEATHER_CHUNK);
+
+      let allZero = true;
+      let allOne = edgeLock || (rawMinX >= 0 && rawMaxX < width);
+      for (let c = c0; c <= c1; c += 1) {
+        const state = srcChunks[c]!;
+        if (state !== CHUNK_ZERO) allZero = false;
+        if (state !== CHUNK_ONE) allOne = false;
+        if (!allZero && !allOne) break;
       }
 
-      result[dstRow + (x - hx0)] = clamp01(value);
+      if (allZero) {
+        tempChunks[tempChunkRow + tc] = CHUNK_ZERO;
+        continue;
+      }
+
+      if (allOne) {
+        temp.fill(uniformOneH, dstRow + tx0, dstRow + tx1);
+        tempChunks[tempChunkRow + tc] = CHUNK_ONE;
+        continue;
+      }
+
+      let outAllZero = true;
+      let outAllOne = true;
+      for (let tx = tx0; tx < tx1; tx += 1) {
+        const x = hx0 + tx;
+        let value = 0;
+
+        for (let k = -radius; k <= radius; k += 1) {
+          const nx = x + k;
+          const sampleX = edgeLock ? (nx < 0 ? 0 : nx >= width ? width - 1 : nx) : nx;
+          const sample = sampleX < 0 || sampleX >= width ? 0 : source[srcRow + sampleX]!;
+          value += sample * kernel[k + radius]!;
+        }
+
+        const clamped = clamp01(value);
+        temp[dstRow + tx] = clamped;
+        const stored = temp[dstRow + tx]!;
+        if (stored !== 0) outAllZero = false;
+        if (stored !== uniformOneH) outAllOne = false;
+      }
+
+      tempChunks[tempChunkRow + tc] = outAllZero ? CHUNK_ZERO : outAllOne ? CHUNK_ONE : CHUNK_MIXED;
     }
   }
 
-  return result;
+  return { temp, tempChunks, chunkCols };
 }
 
 function convolveVerticalWindow(
   temp: Float32Array,
+  tempChunks: Uint8Array,
+  chunkCols: number,
   width: number,
   height: number,
   hx0: number,
@@ -787,10 +1504,12 @@ function convolveVerticalWindow(
   vy1: number,
   kernel: Float32Array,
   edgeLock: boolean,
+  uniformOneV: number,
 ): { data: Float32Array; bounds: SelectionBounds | null } {
   const result = new Float32Array(width * height);
   const tempWidth = hx1 - hx0 + 1;
   const radius = (kernel.length - 1) / 2;
+  const acc = new Float64Array(FEATHER_CHUNK);
   let minX = width;
   let minY = height;
   let maxX = -1;
@@ -798,32 +1517,80 @@ function convolveVerticalWindow(
 
   for (let y = vy0; y <= vy1; y += 1) {
     const row = y * width;
+    const rawMinY = y - radius;
+    const rawMaxY = y + radius;
+    const minSampleY = edgeLock ? Math.min(height - 1, Math.max(0, rawMinY)) : rawMinY;
+    const maxSampleY = edgeLock ? Math.min(height - 1, Math.max(0, rawMaxY)) : rawMaxY;
+    const allInWindowY = (edgeLock || (rawMinY >= 0 && rawMaxY < height))
+      && minSampleY >= by0
+      && maxSampleY <= by1;
+    const overlapMinY = Math.max(by0, minSampleY);
+    const overlapMaxY = Math.min(by1, maxSampleY);
 
-    for (let x = hx0; x <= hx1; x += 1) {
-      const tx = x - hx0;
-      let value = 0;
+    let rowFirstX = -1;
+    let rowLastX = -1;
 
+    for (let tc = 0; tc < chunkCols; tc += 1) {
+      const tx0 = tc * FEATHER_CHUNK;
+      const tx1 = Math.min(tempWidth, tx0 + FEATHER_CHUNK);
+      const spanLen = tx1 - tx0;
+
+      let allZero = true;
+      let allOne = allInWindowY;
+      for (let sy = overlapMinY; sy <= overlapMaxY; sy += 1) {
+        const state = tempChunks[(sy - by0) * chunkCols + tc]!;
+        if (state !== CHUNK_ZERO) allZero = false;
+        if (state !== CHUNK_ONE) allOne = false;
+        if (!allZero && !allOne) break;
+      }
+
+      if (allZero) {
+        continue;
+      }
+
+      if (allOne) {
+        if (uniformOneV > 0) {
+          const gx0 = hx0 + tx0;
+          const gx1 = hx0 + tx1 - 1;
+          result.fill(uniformOneV, row + gx0, row + gx1 + 1);
+          if (rowFirstX < 0) rowFirstX = gx0;
+          rowLastX = gx1;
+        }
+        continue;
+      }
+
+      acc.fill(0, 0, spanLen);
       for (let k = -radius; k <= radius; k += 1) {
         const ny = y + k;
-        const sampleY = edgeLock ? Math.min(height - 1, Math.max(0, ny)) : ny;
-        const sample = sampleY < by0 || sampleY > by1
-          ? 0
-          : temp[(sampleY - by0) * tempWidth + tx] ?? 0;
-        value += sample * (kernel[k + radius] ?? 0);
-      }
-
-      const clamped = clamp01(value);
-
-      if (clamped > 0 || Number.isNaN(clamped)) {
-        result[row + x] = clamped;
-
-        if (clamped > 0) {
-          if (x < minX) minX = x;
-          if (y < minY) minY = y;
-          if (x > maxX) maxX = x;
-          if (y > maxY) maxY = y;
+        const sampleY = edgeLock ? (ny < 0 ? 0 : ny >= height ? height - 1 : ny) : ny;
+        if (sampleY < by0 || sampleY > by1) {
+          continue;
+        }
+        const weight = kernel[k + radius]!;
+        const tempBase = (sampleY - by0) * tempWidth + tx0;
+        for (let i = 0; i < spanLen; i += 1) {
+          acc[i] += temp[tempBase + i]! * weight;
         }
       }
+
+      for (let i = 0; i < spanLen; i += 1) {
+        const clamped = clamp01(acc[i]!);
+        if (clamped > 0 || Number.isNaN(clamped)) {
+          const x = hx0 + tx0 + i;
+          result[row + x] = clamped;
+          if (clamped > 0) {
+            if (rowFirstX < 0) rowFirstX = x;
+            rowLastX = x;
+          }
+        }
+      }
+    }
+
+    if (rowFirstX >= 0) {
+      if (rowFirstX < minX) minX = rowFirstX;
+      if (rowLastX > maxX) maxX = rowLastX;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
   }
 
@@ -832,6 +1599,8 @@ function convolveVerticalWindow(
     : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
   return { data: result, bounds };
 }
+
+// ── 5. Retained Buffer Accounting ────────────────────────────────────────────
 
 /**
  * Retained-byte accounting for selection masks.

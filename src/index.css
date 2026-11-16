@@ -306,6 +306,26 @@
 		  .cursor-crop-nwse {
 		    cursor: nwse-resize;
 		  }
+
+		  .cursor-select-add {
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M18 14v7M14.5 17.5h7'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M18 14v7M14.5 17.5h7'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
+		  }
+
+		  .cursor-select-subtract {
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M14.5 17.5h7'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M14.5 17.5h7'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
+		  }
+
+		  .cursor-select-intersect {
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M15 14.5l6 6M21 14.5l-6 6'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M15 14.5l6 6M21 14.5l-6 6'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
+		  }
+
+		  .cursor-select-constrain {
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Crect x='14.5' y='14.5' width='6.5' height='6.5'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Crect x='14.5' y='14.5' width='6.5' height='6.5'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
+		  }
+
+		  .cursor-select-center {
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Ccircle cx='18' cy='18' r='3.2'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Ccircle cx='18' cy='18' r='3.2'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
+		  }
 		}
 
 /* Ask gives the zoom bar, notifications and Jobs one row inside the canvas seat. */

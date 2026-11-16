@@ -1,18 +1,71 @@
-import { refinementMask, screenRefinementSource } from '@/lib/selection/refinementMask';
+import { refinementMask } from '@/lib/selection/refinementMask';
 import type { RefinementKind } from '@/lib/selection/refinementMask';
 import type { Selection } from '@/model/Selection';
+import { ensureSelectionBlockSummary, type SelectionBlockSummary } from '@/model/selectionBlockSummary';
 
-self.onmessage = (event: MessageEvent<{ source: Selection; kind: Exclude<RefinementKind, 'edge'>; radius: number; maxSide: number }>) => {
+export type RefinementWorkerRequest =
+  | {
+    readonly type?: 'refine';
+    readonly requestId: number;
+    readonly sourceId: string;
+    readonly source?: Selection;
+    readonly kind: Exclude<RefinementKind, 'edge'>;
+    readonly radius: number;
+  }
+  | {
+    readonly type: 'release';
+  };
+
+export interface RefinementWorkerResponse {
+  readonly requestId: number;
+  readonly result: Selection | null;
+  readonly summary?: SelectionBlockSummary;
+}
+
+let cachedSourceId: string | null = null;
+let cachedSource: Selection | null = null;
+
+self.onmessage = (event: MessageEvent<RefinementWorkerRequest>) => {
+  if (event.data.type === 'release') {
+    cachedSourceId = null;
+    cachedSource = null;
+    return;
+  }
+  const { requestId, sourceId, source, kind, radius } = event.data;
   try {
-    const { source, kind, radius, maxSide } = event.data;
-    const screen = screenRefinementSource(source, maxSide);
-    if (screen !== source) {
-      const draft = refinementMask(screen, kind, radius * screen.width / source.width);
-      self.postMessage({ result: draft, draft: true }, { transfer: [draft.data.buffer] });
+    if (source) {
+      cachedSourceId = sourceId;
+      cachedSource = source;
     }
-    const result = refinementMask(event.data.source, event.data.kind, event.data.radius);
-    self.postMessage({ result }, { transfer: [result.data.buffer] });
+    if (!cachedSource || cachedSourceId !== sourceId) {
+      self.postMessage({ requestId, result: null } satisfies RefinementWorkerResponse);
+      return;
+    }
+
+    const computed = refinementMask(cachedSource, kind, radius);
+    const summary = ensureSelectionBlockSummary(computed);
+    const safeData = computed.data.buffer === cachedSource.data.buffer
+      ? computed.data.slice()
+      : computed.data;
+    const result: Selection = safeData === computed.data
+      ? computed
+      : { ...computed, data: safeData };
+    const summaryPayload: SelectionBlockSummary = {
+      width: summary.width,
+      height: summary.height,
+      cols: summary.cols,
+      rows: summary.rows,
+      states: summary.states,
+    };
+    const transfer: Transferable[] = [result.data.buffer];
+    if (summaryPayload.states.buffer !== result.data.buffer) {
+      transfer.push(summaryPayload.states.buffer);
+    }
+    self.postMessage(
+      { requestId, result, summary: summaryPayload } satisfies RefinementWorkerResponse,
+      { transfer },
+    );
   } catch {
-    self.postMessage({ result: null });
+    self.postMessage({ requestId, result: null } satisfies RefinementWorkerResponse);
   }
 };

@@ -79,6 +79,16 @@ describe('canvas Space ownership', () => {
     expect(ports.setSpacePanning).toHaveBeenLastCalledWith(false);
     expect(ports.spacePressedRef.current).toBe(false);
   });
+
+  it('lets an active marquee drag claim Space even when a toolbar button still holds focus', () => {
+    const ports = mountKeyboard({ ownsActiveCanvasDrag: () => true });
+    const toolbarButton = document.createElement('button');
+    document.body.append(toolbarButton);
+
+    expect(pressSpace(toolbarButton).defaultPrevented).toBe(true);
+    expect(ports.spacePressedRef.current).toBe(true);
+    expect(ports.setSpacePanning).toHaveBeenLastCalledWith(true);
+  });
 });
 
 describe('canvas image paste ownership', () => {

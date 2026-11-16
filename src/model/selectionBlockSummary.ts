@@ -59,6 +59,85 @@ export function getSelectionBlockSummary(selection: Selection): SelectionBlockSu
   return summaryCache.get(selection) ?? null;
 }
 
+export function ensureSelectionBlockSummary(selection: Selection): SelectionBlockSummary {
+  const existing = summaryCache.get(selection);
+  if (existing) {
+    return existing;
+  }
+  const built = buildSelectionBlockSummary(selection.width, selection.height, selection.data, selection.bounds);
+  summaryCache.set(selection, built);
+  return built;
+}
+
+export function attachUniformSelectionBlockSummary(
+  selection: Selection,
+  blockState: typeof SELECTION_BLOCK_OUTSIDE | typeof SELECTION_BLOCK_INSIDE,
+): void {
+  const { width, height } = selection;
+  const cols = Math.ceil(width / SELECTION_BLOCK_SIZE);
+  const rows = Math.ceil(height / SELECTION_BLOCK_SIZE);
+  const states = new Uint8Array(cols * rows);
+  if (blockState === SELECTION_BLOCK_INSIDE && width > 0 && height > 0) {
+    states.fill(SELECTION_BLOCK_INSIDE);
+  }
+  summaryCache.set(selection, { width, height, cols, rows, states });
+}
+
+/**
+ * Attaches an 8×8 block summary when `[fullX0..fullX1] × [fullY0..fullY1]` is
+ * known to have coverage `>= 0.5`, classifying only the 1-block perimeter.
+ */
+export function attachInteriorSpanBlockSummary(
+  selection: Selection,
+  fullX0: number,
+  fullX1: number,
+  fullY0: number,
+  fullY1: number,
+): void {
+  const { width, height, data, bounds } = selection;
+  const cols = Math.ceil(width / SELECTION_BLOCK_SIZE);
+  const rows = Math.ceil(height / SELECTION_BLOCK_SIZE);
+  const states = new Uint8Array(cols * rows);
+
+  if (!bounds || width <= 0 || height <= 0 || bounds.w <= 0 || bounds.h <= 0) {
+    summaryCache.set(selection, { width, height, cols, rows, states });
+    return;
+  }
+
+  const bx0 = Math.max(0, Math.floor(bounds.x / SELECTION_BLOCK_SIZE));
+  const by0 = Math.max(0, Math.floor(bounds.y / SELECTION_BLOCK_SIZE));
+  const bx1 = Math.min(cols - 1, Math.floor((bounds.x + bounds.w - 1) / SELECTION_BLOCK_SIZE));
+  const by1 = Math.min(rows - 1, Math.floor((bounds.y + bounds.h - 1) / SELECTION_BLOCK_SIZE));
+
+  const innerBx0 = fullX1 >= fullX0 ? Math.ceil(fullX0 / SELECTION_BLOCK_SIZE) : 1;
+  const innerBx1 = fullX1 >= fullX0 ? Math.floor((fullX1 + 1) / SELECTION_BLOCK_SIZE) - 1 : 0;
+  const innerBy0 = fullY1 >= fullY0 ? Math.ceil(fullY0 / SELECTION_BLOCK_SIZE) : 1;
+  const innerBy1 = fullY1 >= fullY0 ? Math.floor((fullY1 + 1) / SELECTION_BLOCK_SIZE) - 1 : 0;
+
+  for (let by = by0; by <= by1; by += 1) {
+    const blockRow = by * cols;
+    if (by >= innerBy0 && by <= innerBy1 && innerBx1 >= innerBx0) {
+      for (let bx = bx0; bx < innerBx0 && bx <= bx1; bx += 1) {
+        states[blockRow + bx] = classifySingleBlock(data, width, height, bx, by);
+      }
+      const fillStart = Math.max(bx0, innerBx0);
+      const fillEnd = Math.min(bx1, innerBx1);
+      if (fillEnd >= fillStart) {
+        states.fill(SELECTION_BLOCK_INSIDE, blockRow + fillStart, blockRow + fillEnd + 1);
+      }
+      for (let bx = Math.max(bx0, innerBx1 + 1); bx <= bx1; bx += 1) {
+        states[blockRow + bx] = classifySingleBlock(data, width, height, bx, by);
+      }
+    } else {
+      for (let bx = bx0; bx <= bx1; bx += 1) {
+        states[blockRow + bx] = classifySingleBlock(data, width, height, bx, by);
+      }
+    }
+  }
+
+  summaryCache.set(selection, { width, height, cols, rows, states });
+}
+
 function createReducedPreviewId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
     return `selection-preview-${crypto.randomUUID()}`;
@@ -112,30 +191,21 @@ function classifySingleBlock(
   const yStart = by * SELECTION_BLOCK_SIZE;
   const xEnd = Math.min(width, xStart + SELECTION_BLOCK_SIZE);
   const yEnd = Math.min(height, yStart + SELECTION_BLOCK_SIZE);
-  let hasInside = false;
-  let hasOutside = false;
-
-  for (let y = yStart; y < yEnd; y += 1) {
-    const row = y * width;
-
-    for (let x = xStart; x < xEnd; x += 1) {
-      if ((data[row + x] ?? 0) >= 0.5) {
-        hasInside = true;
-      } else {
-        hasOutside = true;
-      }
-    }
-
-    if (hasInside && hasOutside) {
-      return SELECTION_BLOCK_MIXED;
-    }
-  }
-
-  if (!hasInside) {
+  if (xStart >= xEnd || yStart >= yEnd) {
     return SELECTION_BLOCK_OUTSIDE;
   }
 
-  return hasOutside ? SELECTION_BLOCK_MIXED : SELECTION_BLOCK_INSIDE;
+  const firstInside = data[yStart * width + xStart]! >= 0.5;
+  for (let y = yStart; y < yEnd; y += 1) {
+    const row = y * width;
+    for (let x = xStart; x < xEnd; x += 1) {
+      if ((data[row + x]! >= 0.5) !== firstInside) {
+        return SELECTION_BLOCK_MIXED;
+      }
+    }
+  }
+
+  return firstInside ? SELECTION_BLOCK_INSIDE : SELECTION_BLOCK_OUTSIDE;
 }
 
 /**
