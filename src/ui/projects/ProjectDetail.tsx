@@ -1760,7 +1760,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                 data-project-doc-flag={flag ?? 'none'}
                 key={ref.id}
               >
-                <div className="relative w-full overflow-hidden rounded-t bg-neutral-900" style={{ height: grid.scope.square ? undefined : grid.size.height, aspectRatio: grid.scope.square ? '1 / 1' : undefined }}>
+                <div className="relative w-full overflow-hidden rounded-t bg-inset" style={{ height: grid.scope.square ? undefined : grid.size.height, aspectRatio: grid.scope.square ? '1 / 1' : undefined }}>
                   <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selection.ids.has(ref.id)}
                     className="focus-ring absolute inset-0 h-full w-full" type="button" data-project-photo-target={ref.id}
                     tabIndex={grid.tabIndex(ref.id)} aria-disabled={working || undefined}

@@ -19,7 +19,7 @@ export function ProjectQuickLook({ photo, onClose }: { photo: LibraryDocumentRef
   const source = preview ?? (isBoundedLocalLibraryThumbnail(photo.thumbnail) ? photo.thumbnail : null);
   return <Dialog open title={COPY.quickLook} description={photo.title} surfaceWidthClass="w-[min(1120px,calc(100vw-48px))]"
     onOpenChange={open => { if (!open) onClose(); }}>
-    <div className="mt-2 flex h-[min(65vh,700px)] items-center justify-center bg-neutral-900" onKeyDown={event => {
+    <div className="mt-2 flex h-[min(65vh,700px)] items-center justify-center bg-canvas" onKeyDown={event => {
       if (event.key === ' ' && !event.altKey && !event.ctrlKey && !event.metaKey) { event.preventDefault(); event.stopPropagation(); onClose(); }
     }}>
       {source ? <img alt={photo.title} className="h-full w-full object-contain" src={source} /> : null}
