@@ -155,6 +155,7 @@ import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './properties/useInspectorEffectSelection';
 import { GradientRampReviewLauncher } from './properties/GradientRampReviewLauncher';
+import { AdjustmentDisclosure } from './properties/AdjustmentDisclosure';
 import { LevelsReviewLauncher } from './properties/LevelsReviewLauncher';
 import { ChannelMixerReviewLauncher } from './properties/ChannelMixerReviewLauncher';
 import { EffectSettingsReuseLauncher } from './properties/EffectSettingsReuseLauncher';
@@ -1192,16 +1193,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
               sectionRef={effectSectionRef}
             /> : null}
-            {selectedNode.type === 'levels' ? <LevelsReviewLauncher
-              active={active}
-              dispatch={effectBrowser.applyReviewedLevels}
-              documentId={document?.id ?? null}
-              key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
-              layerId={activeLayer.id}
-              nodeId={selectedNode.id}
-              previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
-              sectionRef={effectSectionRef}
-            /> : null}
+            {selectedNode.type === 'levels' ? <LevelsReviewLauncher active={active} sectionRef={effectSectionRef} /> : null}
             {selectedNode.type === 'channel-mixer' ? <ChannelMixerReviewLauncher
               active={active}
               documentId={document?.id ?? null}
@@ -3862,7 +3854,30 @@ function NodeEditor({
     <div className="min-h-0 rounded border border-border bg-input"
       onCompositionStartCapture={() => { rangeComposingRef.current = true; }}
       onCompositionEndCapture={() => { rangeComposingRef.current = false; }}>
-      <div className="border-b border-border px-3 py-2">
+      <div className="space-y-3 p-3">
+        {definition.params.length === 0 ? (
+          <div className="rounded border border-border bg-canvas px-3 py-4 text-center text-[12px] text-muted">
+            This node has no editable parameters.
+          </div>
+        ) : rangeLayout ? (
+          <RangeAdjustmentEditor admit={admit} createGesture={gestures.parameter} histogram={histogram}
+            isComposing={() => rangeComposingRef.current} key={node.type} layout={rangeLayout} node={node} setParam={setParam} />
+        ) : (
+          definition.params.filter(spec => spec.name !== 'space').map((spec) => (
+            <ParamControl
+              createGesture={gestures.parameter}
+              histogram={histogram}
+              key={spec.name}
+              node={node}
+              openColorReview={openColorReview}
+              isComposing={() => rangeComposingRef.current}
+              setParam={setParam}
+              spec={spec}
+            />
+          ))
+        )}
+      </div>
+      <AdjustmentDisclosure id="secondary">
         <div className="flex items-center justify-between text-[11px] text-muted">
           <EffectParameterLabel createGesture={gestures.opacity} defaultValue={1} label="Adjustment/filter opacity" value={node.opacity ?? 1} />
           <span className="numeric text-secondary">{opacityPercent}%</span>
@@ -3881,30 +3896,10 @@ function NodeEditor({
             onSet={value => setEffectOpacity(layerId, node.id, clampFinite(value, 0, 100) / 100)}
             step={1} value={opacityPercent} />
         </div>
-      </div>
-      <div className="space-y-3 p-3">
-        {definition.params.length === 0 ? (
-          <div className="rounded border border-border bg-canvas px-3 py-4 text-center text-[12px] text-muted">
-            This node has no editable parameters.
-          </div>
-        ) : rangeLayout ? (
-          <RangeAdjustmentEditor admit={admit} createGesture={gestures.parameter} histogram={histogram}
-            isComposing={() => rangeComposingRef.current} key={node.type} layout={rangeLayout} node={node} setParam={setParam} />
-        ) : (
-          definition.params.map((spec) => (
-            <ParamControl
-              createGesture={gestures.parameter}
-              histogram={histogram}
-              key={spec.name}
-              node={node}
-              openColorReview={openColorReview}
-              isComposing={() => rangeComposingRef.current}
-              setParam={setParam}
-              spec={spec}
-            />
-          ))
-        )}
-      </div>
+        {definition.params.filter(spec => spec.name === 'space').map(spec => <ParamControl
+          createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
+          setParam={setParam} spec={spec} />)}
+      </AdjustmentDisclosure>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNod
 import type { HistogramData } from '@/model/Histogram';
 import { Select } from '@/ui/primitives';
 
+import { AdjustmentDisclosure, ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
 import { ArraySliderEntryControl, ParamControl } from './ParamControl';
 import { BALANCE_RANGE_LABELS, RANGE_ADJUSTMENT_COPY as COPY } from './rangeAdjustmentCopy';
 import type { EffectGestureFactory } from './useEffectDraftGesture';
@@ -121,10 +122,12 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
         index={rangeIndex} key={spec.name + ':' + rangeIndex} label={rangeLabel}
         onSet={next => setParam(spec.name, next)} scrubLabel={spec.label + ' ' + rangeLabel} spec={spec} value={value} />)}
     </div>
-    <div className="space-y-2 border-t border-border pt-3" role="group" aria-label={COPY.effectWide}>
+    <AdjustmentDisclosure id={node.type + '-shared'} title={ADJUSTMENT_DISCLOSURE_COPY.range}>
+    <div role="group" aria-label={COPY.effectWide}>
       <div className="text-[11px] font-medium text-secondary">{COPY.effectWide}</div>
       <ParamControl createGesture={createGesture} histogram={histogram} node={node} setParam={setParam} spec={shared} />
       <p className="text-[11px] leading-4 text-secondary">{configuration.scope}</p>
     </div>
+    </AdjustmentDisclosure>
   </div>;
 }

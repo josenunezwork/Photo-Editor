@@ -112,7 +112,6 @@ const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'history-return',
   'layer-alignment',
   'channel-mixer-review',
-  'levels-review',
   'library-version-review',
   'saved-selection-management',
 ] as const;
@@ -1051,7 +1050,6 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'history-return', match: 'prefix', path: 'src/ui/panels/history-return-lazy/' },
   { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
-  { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },

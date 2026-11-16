@@ -578,7 +578,6 @@ export const HISTORY_RETURN_ON_DEMAND_CHUNK_NAMES = Object.freeze(['history-retu
 export const PALETTE_EXTRACTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['palette-extraction'] as const);
 export const LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-alignment'] as const);
 export const CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['channel-mixer-review'] as const);
-export const LEVELS_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['levels-review'] as const);
 export const LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-version-review'] as const);
 export const SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['saved-selection-management'] as const);
 
@@ -1025,10 +1024,6 @@ function walk(
 
 export function layerGroupingOnDemandChunkRoot(name: string): string | null {
   return (LAYER_GROUPING_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
-}
-
-export function levelsReviewOnDemandChunkRoot(name: string): string | null {
-  return (LEVELS_REVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function vectorAnchorGeometryOnDemandChunkRoot(name: string): string | null {

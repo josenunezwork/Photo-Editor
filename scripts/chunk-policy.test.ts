@@ -633,7 +633,6 @@ const REVIEWED_WORKFLOW_FAMILIES = [
   ['history-return', chunkPolicy.HISTORY_RETURN_ON_DEMAND_CHUNK_NAMES, chunkPolicy.historyReturnOnDemandChunkRoot],
   ['layer-alignment', chunkPolicy.LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.layerAlignmentOnDemandChunkRoot],
   ['channel-mixer-review', chunkPolicy.CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.channelMixerReviewOnDemandChunkRoot],
-  ['levels-review', chunkPolicy.LEVELS_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.levelsReviewOnDemandChunkRoot],
   ['library-version-review', chunkPolicy.LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.libraryVersionReviewOnDemandChunkRoot],
   ['saved-selection-management', chunkPolicy.SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.savedSelectionManagementOnDemandChunkRoot],
 ] as const;

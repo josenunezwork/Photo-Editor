@@ -48,3 +48,11 @@ export function curvePointCount(count: number): string {
 export function curvePointLabel(index: number, input: string, output: string): string {
   return `Curve point ${index + 1}, input ${input}, output ${output}`;
 }
+
+export const LEVELS_INLINE_COPY = {
+  edit: 'Edit Levels…',
+  channel: 'Channel',
+  fields: { lowInput: 'Input black', gamma: 'Gamma', highInput: 'Input white', lowOutput: 'Output black', highOutput: 'Output white' },
+  clampInput: 'Clamp input',
+  clampOutput: 'Clamp output',
+} as const;
