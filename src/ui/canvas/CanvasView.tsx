@@ -41,6 +41,11 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
+import {
+  drawLassoDragOverlay,
+  drawMagneticLassoDragOverlay,
+  drawMarqueeDragOverlay,
+} from './overlay/selectionDragOverlay';
 import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
 import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
 // Type-only: a value import would pull the inspector's perceptual-analysis code into the boot chunk.
@@ -4521,84 +4526,31 @@ export function CanvasView() {
       }
 
       if (interaction?.type === 'marquee') {
-        drawRect(interaction.rect);
-        drawRectMeasurement(interaction.rect);
-      } else if (interaction?.type === 'lasso') {
-        context.setLineDash([]);
-        context.strokeStyle = '#5a98ff';
-        context.lineWidth = 1;
-        context.beginPath();
-        interaction.points.forEach((point, index) => {
-          const screen = toScreen(point);
-
-          if (index === 0) {
-            context.moveTo(screen.x, screen.y);
-          } else {
-            context.lineTo(screen.x, screen.y);
-          }
+        drawMarqueeDragOverlay(context, {
+          rect: interaction.rect,
+          currentDocPoint: interaction.current,
+          shape: toolOptions.marqueeShape,
+          documentBounds: document ? { width: document.width, height: document.height } : null,
+          toScreen,
+          dpr: canvasSize.dpr,
+          canvasSize,
+          cursorScreen: brushCursorRef.current,
+          lightInk: lightHandleInk,
         });
-        if (interaction.mode === 'polygon' && interaction.preview && interaction.points.length > 0) {
-          const preview = toScreen(interaction.preview);
-          context.lineTo(preview.x, preview.y);
-        }
-        context.stroke();
-
-        if (interaction.mode === 'polygon') {
-          context.fillStyle = '#1f1f22';
-          context.strokeStyle = '#5a98ff';
-          for (const point of interaction.points) {
-            const screen = toScreen(point);
-            context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
-            context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
-          }
-        }
+      } else if (interaction?.type === 'lasso') {
+        drawLassoDragOverlay(context, {
+          mode: interaction.mode,
+          points: interaction.points,
+          preview: interaction.preview,
+          toScreen,
+          canvasSize,
+          cursorScreen: brushCursorRef.current,
+        });
       } else if (interaction?.type === 'magneticLasso') {
-        const strokePolyline = (points: readonly { x: number; y: number }[]) => {
-          if (points.length < 2) {
-            return;
-          }
-
-          context.beginPath();
-          points.forEach((point, index) => {
-            const screen = toScreen(point);
-
-            if (index === 0) {
-              context.moveTo(screen.x, screen.y);
-            } else {
-              context.lineTo(screen.x, screen.y);
-            }
-          });
-          context.stroke();
-        };
-
-        context.lineWidth = 1;
-        context.setLineDash([]);
-        context.strokeStyle = '#5a98ff';
-
-        for (const segment of interaction.segments) {
-          strokePolyline(segment);
-        }
-
-        // The live path is provisional: dashed while it is the straight-line
-        // fallback for an over-budget region, solid once it is a real trace.
-        context.setLineDash(interaction.livePathFallback ? [4, 4] : []);
-        context.strokeStyle = interaction.livePathFallback ? '#a6a6b0' : '#7aa8ff';
-        strokePolyline(interaction.livePath);
-        context.setLineDash([]);
-
-        const firstAnchor = interaction.anchors[0];
-        const canClose = interaction.anchors.length >= 2
-          && interaction.cursor
-          && firstAnchor
-          && Math.hypot(interaction.cursor.x - firstAnchor.x, interaction.cursor.y - firstAnchor.y) <= 4;
-
-        interaction.anchors.forEach((point, index) => {
-          const screen = toScreen(point);
-          const isClosingTarget = index === 0 && canClose;
-          context.fillStyle = isClosingTarget ? '#3b82f6' : '#1f1f22';
-          context.strokeStyle = '#5a98ff';
-          context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
-          context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+        drawMagneticLassoDragOverlay(context, interaction, {
+          toScreen,
+          canvasSize,
+          cursorScreen: brushCursorRef.current,
         });
       } else if (interaction?.type === 'shape') {
         // Preview the primitive the tool will actually commit, not a generic
@@ -10105,7 +10057,17 @@ export function CanvasView() {
       })()
     : null;
   const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
-  useEffect(() => { dirtyRef.current = true; }, [interaction]);
+  const previousInteractionRef = useRef(interaction);
+  useEffect(() => {
+    const prev = previousInteractionRef.current;
+    previousInteractionRef.current = interaction;
+    const overlayOnly = (item: typeof interaction) => (
+      item === null || item.type === 'marquee' || item.type === 'lasso' || item.type === 'magneticLasso'
+    );
+    if (!overlayOnly(prev) || !overlayOnly(interaction)) {
+      dirtyRef.current = true;
+    }
+  }, [interaction]);
   const cropPreview = interaction?.type === 'crop' && document
     ? (() => {
         const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
