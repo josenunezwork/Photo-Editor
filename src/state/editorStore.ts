@@ -5881,7 +5881,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const color = normalizeHexColor(options.color ?? '') ?? baseText.color;
       const align = options.align ?? baseText.align;
       const bold = typeof options.bold === 'boolean' ? options.bold : baseText.bold;
-      const fontWeight = clampFiniteNumber(options.fontWeight, baseText.fontWeight ?? (bold ? 700 : 400), 1, 1000);
+      const fontWeight = clampFiniteNumber(options.fontWeight, bold ? 700 : 400, 1, 1000);
       const fontStretch = clampFiniteNumber(options.fontStretch, baseText.fontStretch ?? 100, 50, 200);
       const italic = typeof options.italic === 'boolean' ? options.italic : baseText.italic;
       const boxWidth = options.boxWidth === undefined ? undefined : clampFiniteNumber(options.boxWidth, before.width, 1, before.width);

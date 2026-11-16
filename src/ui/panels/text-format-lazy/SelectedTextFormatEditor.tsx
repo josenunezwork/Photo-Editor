@@ -84,6 +84,20 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
           {draft.fontFamily !== null ? <FontBrowser disabled={disabled || draft.defaults} value={draft.fontFamily}
             onChange={fontFamily => setDraft(previous => ({ ...previous, fontFamily }))} /> : null}
         </div>
+        <div className="space-y-1">
+          <label className="text-[12px] text-primary" htmlFor={`${id}-color`}>{COPY.color}</label>
+          <p className="text-[11px] text-secondary">{current(summary.color)}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <select aria-label={COPY.action(COPY.color)} className={controlClass} value={draft.color === null ? 'unchanged' : 'set'}
+              onChange={event => setDraft(previous => ({ ...previous, color: event.target.value === 'unchanged' ? null : /^#[0-9a-f]{6}$/i.test(summary.color ?? '') ? summary.color : '#000000' }))}>
+              <option value="unchanged">{COPY.unchanged}</option><option value="set">{COPY.set}</option>
+            </select>
+            <input aria-describedby={`${id}-color-help`} className={controlClass} disabled={draft.color === null}
+              id={`${id}-color`} onChange={event => setDraft(previous => ({ ...previous, color: event.target.value }))}
+              type="text" value={draft.color ?? ''} />
+          </div>
+          <p className="text-[11px] text-secondary" id={`${id}-color-help`}>{COPY.colorHelp}</p>
+        </div>
         {numericRow('fontSize')}
         {numericRow('fontWeight')}
         <div className="space-y-1">

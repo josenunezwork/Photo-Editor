@@ -1134,7 +1134,7 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
 }
 
 /** Shares the exact paint calls with measurement, including tracking and run decorations. */
-function paintText(ctx: CanvasRenderingContext2D, text: TextContent): void {
+export function paintText(ctx: CanvasRenderingContext2D, text: TextContent): void {
   ctx.fillStyle = text.color;
   // Layout measures first and paints second. Ascent metrics are baseline-relative,
   // so the measuring pass must sit on the alphabetic baseline; the uniform paint

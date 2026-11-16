@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardE
 
 import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text/textEditing';
+import { applyTextCanvasFont, paintText } from '@/lib/text/text';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { useTextInputSplices, type TextInputCompositionChange, type TextInputMutationOutcome, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 
@@ -37,24 +38,14 @@ function canvasLayout(text: TextContent): TextEditingLayout {
   if (!context) return resolveTextEditingLayout(text, fallback, estimate);
   const applyStyle = (style: ResolvedRunStyle) => {
     current = style;
-    context.font = (style.italic ? 'italic ' : '') + Math.round(style.fontWeight).toString() + ' ' + style.fontSize.toString() + 'px ' + style.fontFamily;
+    applyTextCanvasFont(context, style);
   };
   return resolveTextEditingLayout(text, context, applyStyle);
 }
 
-/**
- * Box-relative left edge of one line.
- *
- * Read off the LINE, not the layer: a paragraph may state its own alignment,
- * and a first-line indent moves only the line that carries it. For every
- * document written before DT6a `line.align` is `text.align` and `line.indent`
- * is 0, so this is the shipped expression unchanged.
- */
-function lineOffsetX(layout: TextEditingLayout, line: TextEditingLayout['editingLines'][number], text: TextContent): number {
-  const last = line.caretStops[line.caretStops.length - 1]?.x ?? 0;
-  const box = text.boxWidth;
-  if (!box) return line.indent;
-  return line.align === 'center' ? (box - last) / 2 : line.align === 'right' ? box - last : line.indent;
+/** Canonical line placement includes point alignment, paragraph indents and justification. */
+function lineOffsetX(line: TextEditingLayout['editingLines'][number], text: TextContent): number {
+  return line.left - text.x;
 }
 
 type Affinity = 'upstream' | 'downstream';
@@ -63,17 +54,18 @@ function positionForOffset(layout: TextEditingLayout, text: TextContent, offset:
   const lineIndex = layout.editingLines.findIndex((line, index) => (affinity === 'downstream' && line.start === offset) || (affinity === 'upstream' && line.end === offset) || (line.start < offset && offset < line.end) || index === layout.editingLines.length - 1);
   const line = layout.editingLines[Math.max(0, lineIndex)]!;
   let chosen = line.caretStops[0]!;
-  for (const stop of line.caretStops) { if (stop.offset < offset || (stop.offset === offset && stop.affinity === affinity)) chosen = stop; else if (stop.offset > offset) break; }
+  for (const stop of line.caretStops) { if (stop.offset <= offset) chosen = stop; else if (stop.offset > offset) break; }
   // `line.top` / `line.height`, never `index * lineHeight`: paragraph spacing
   // breaks that arithmetic outright, and it was already wrong for a stack whose
   // lines carry different sizes.
-  return { line: Math.max(0, lineIndex), x: lineOffsetX(layout, line, text) + chosen.x, top: line.top, height: line.height };
+  return { line: Math.max(0, lineIndex), x: lineOffsetX(line, text) + chosen.x, top: line.top, height: line.height };
 }
 
 export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight, inputRef, onChange, onCancel, onCommit, onCompositionChange, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, pointerToSource }: Props) {
   const liveText = useMemo(() => ({ ...text, content: value }), [text, value]);
   const layout = useMemo(() => canvasLayout(liveText), [liveText]);
   const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: 0 });
+  const previewRef = useRef<HTMLCanvasElement>(null);
   const composing = useRef(false);
   const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity } | null>(null);
   const inputSplices = useTextInputSplices({
@@ -94,7 +86,24 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   const visibleLines = layout.editingLines.slice(0, layout.maxLines);
   const intrinsicWidth = Math.max(1, ...visibleLines.map((line) => line.caretStops[line.caretStops.length - 1]?.x ?? 0));
   const width = text.boxWidth ?? intrinsicWidth;
-  const height = text.boxHeight ?? fallbackHeight;
+  const height = text.boxHeight ?? Math.max(fallbackHeight, ...visibleLines.map(line => line.top + line.height));
+  const previewPadding = Math.ceil(Math.max(1, ...visibleLines.flatMap(line => line.fragments.map(fragment => fragment.style.fontSize))));
+  const previewLeft = Math.floor(Math.min(0, ...visibleLines.map(line => lineOffsetX(line, text)))) - previewPadding;
+  const previewTop = -previewPadding;
+  const previewWidth = Math.ceil(Math.max(width, ...visibleLines.map(line => lineOffsetX(line, text) + line.width)) - previewLeft + previewPadding);
+  const previewHeight = Math.ceil(Math.max(height, ...visibleLines.map(line => line.top + line.height)) + previewPadding * 2);
+  useLayoutEffect(() => {
+    const canvas = previewRef.current;
+    if (!canvas) return;
+    canvas.width = previewWidth;
+    canvas.height = previewHeight;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    // The preview produces text pixels with the committed painter; CSS text
+    // cannot share its mixed-run baselines, tracking or decoration geometry.
+    context.translate(-liveText.x - previewLeft, -liveText.y - previewTop);
+    paintText(context, liveText);
+  }, [liveText, previewHeight, previewLeft, previewTop, previewWidth]);
   // Stable across renders: the body reads only the caller's textarea ref and
   // the state updater, so listing it in the two layout effects below cannot
   // refocus or reschedule selection on an unrelated render.
@@ -128,7 +137,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     const lineIndex = Math.max(0, hit === -1 ? visibleLines.length - 1 : hit);
     const line = visibleLines[lineIndex];
     if (!line) return null;
-    const target = x - lineOffsetX(layout, line, text);
+    const target = x - lineOffsetX(line, text);
     // Negative tracking can make advances non-monotonic; choosing the nearest
     // shaped prefix is stable in either direction (rather than assuming x
     // increases as source offsets do).
@@ -187,10 +196,19 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
+      if (!event.shiftKey && selection.anchor !== selection.focus && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        const offset = event.key === 'ArrowLeft' ? Math.min(selection.anchor, selection.focus) : Math.max(selection.anchor, selection.focus);
+        const affinity: Affinity = event.key === 'ArrowLeft' ? 'downstream' : 'upstream';
+        const position = positionForOffset(layout, text, offset, affinity);
+        inputRef.current?.setSelectionRange(offset, offset);
+        setSelection({ anchor: offset, focus: offset, anchorAffinity: affinity, focusAffinity: affinity, preferredX: position.x });
+        return;
+      }
       const current = positionForOffset(layout, text, selection.focus, selection.focusAffinity);
       const line = layout.editingLines[current.line]!;
       const stops = line.caretStops;
-      const stopIndex = Math.max(0, stops.findIndex((stop) => stop.offset === selection.focus && stop.affinity === selection.focusAffinity));
+      const preferredStop = stops.findIndex((stop) => stop.offset === selection.focus && stop.affinity === selection.focusAffinity);
+      const stopIndex = Math.max(0, preferredStop < 0 ? stops.findIndex(stop => stop.offset === selection.focus) : preferredStop);
       let targetLine = current.line; let targetStop = stops[stopIndex]!;
       if (event.key === 'ArrowLeft') {
         if (selection.focus === line.start && selection.focusAffinity === 'downstream' && current.line > 0) {
@@ -205,10 +223,10 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
         else if (current.line < layout.editingLines.length - 1) { targetLine = current.line + 1; targetStop = layout.editingLines[targetLine]!.caretStops[0]!; }
       } else {
         targetLine = Math.max(0, Math.min(layout.editingLines.length - 1, current.line + (event.key === 'ArrowUp' ? -1 : 1)));
-        const desired = selection.preferredX || (current.x - lineOffsetX(layout, line, text));
+        const desired = selection.preferredX || (current.x - lineOffsetX(line, text));
         targetStop = layout.editingLines[targetLine]!.caretStops.reduce((best, candidate) => Math.abs(candidate.x - desired) < Math.abs(best.x - desired) ? candidate : best);
       }
-      const next = { anchor: event.shiftKey ? selection.anchor : targetStop.offset, focus: targetStop.offset, anchorAffinity: event.shiftKey ? selection.anchorAffinity : targetStop.affinity, focusAffinity: targetStop.affinity, preferredX: event.key === 'ArrowUp' || event.key === 'ArrowDown' ? selection.preferredX || (current.x - lineOffsetX(layout, line, text)) : targetStop.x };
+      const next = { anchor: event.shiftKey ? selection.anchor : targetStop.offset, focus: targetStop.offset, anchorAffinity: event.shiftKey ? selection.anchorAffinity : targetStop.affinity, focusAffinity: targetStop.affinity, preferredX: event.key === 'ArrowUp' || event.key === 'ArrowDown' ? selection.preferredX || (current.x - lineOffsetX(line, text)) : targetStop.x };
       inputRef.current?.setSelectionRange(Math.min(next.anchor, next.focus), Math.max(next.anchor, next.focus), next.focus < next.anchor ? 'backward' : 'forward');
       setSelection(next);
       return;
@@ -229,8 +247,8 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     style={{ width: width * zoom, height: height * zoom }}
   >
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible" data-inline-text-layout-preview="true" style={{ color: text.color, fontFamily: text.fontFamily, fontSize: layout.effectiveFontSize, fontStyle: text.italic ? 'italic' : 'normal', fontWeight: text.fontWeight ?? (text.bold ? 700 : 400), fontStretch: (text.fontStretch ?? 100).toString() + '%', letterSpacing: text.letterSpacing, lineHeight: layout.lineHeight.toString() + 'px', textTransform: text.caps === 'all' ? 'uppercase' : 'none', fontVariantCaps: text.caps === 'small' ? 'small-caps' : 'normal', textDecorationLine: [text.underline ? 'underline' : '', text.strikethrough ? 'line-through' : ''].filter(Boolean).join(' ') || 'none' }}>
-      {visibleLines.map((line) => <span key={line.start.toString() + ':' + line.end.toString()} className="absolute whitespace-pre" style={{ left: lineOffsetX(layout, line, text), top: line.top, lineHeight: line.height.toString() + 'px' }}>{line.text}</span>)}
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible" data-inline-text-layout-preview="true">
+      <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
       {selectionRects.map((rect, index) => <span className="absolute bg-accent-veil" key={'selection-' + index.toString()} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
       {selection.anchor === selection.focus ? <span className="absolute w-px bg-primary" data-inline-text-caret="true" style={{ left: caret.x, top: caret.top, height: caret.height }} /> : null}
     </div>
