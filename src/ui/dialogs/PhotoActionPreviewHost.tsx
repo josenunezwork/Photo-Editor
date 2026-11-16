@@ -252,7 +252,7 @@ export function PhotoActionPreviewHost({
 
   return (
     <div
-      className="overflow-hidden rounded border border-border bg-canvas/80"
+      className="overflow-hidden rounded border border-border bg-[color-mix(in_srgb,var(--bg-canvas)_80%,transparent)]"
       data-photo-action-preview-container="true"
     >
       <canvas
