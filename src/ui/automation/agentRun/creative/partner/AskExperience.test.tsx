@@ -518,14 +518,17 @@ describe('Ask controlled continuity and admission', () => {
     expect(document.activeElement).toBe(field);
   });
 
-  it('retains unmet requirements after a partial Keep and exposes source reconciliation explicitly', async () => {
+  it('clears unmet requirements on Keep and exposes source reconciliation explicitly', async () => {
     const ready = await creativeAssignmentCheckedViewFixtureV1();
     const unmet = { ...ready.brief!.clauses[0], wording: 'Remove the car', clauseId: 'unsupported-1', support: 'unsupported' as const, assessment: 'unserved' as const, operation: null };
-    const view = { ...ready, publication: 'committed' as const, brief: { ...ready.brief!, clauses: [...ready.brief!.clauses, unmet] } };
+    const unkept = { ...ready, brief: { ...ready.brief!, clauses: [...ready.brief!.clauses, unmet] } };
+    const view = { ...unkept, publication: 'committed' as const };
     const onReconcileSource = vi.fn();
-    const input = props({ view, draft: { text: 'keep the framing', context: ready.inputContext }, onReconcileSource });
+    const input = props({ view: unkept, draft: { text: 'keep the framing', context: ready.inputContext }, onReconcileSource });
     const rendered = render(<AskExperience {...input} />);
     expect(within(screen.getByRole('region', { name: ASK_COPY.remaining })).getByText(unmet.wording)).not.toBeNull();
+    rendered.rerender(<AskExperience {...input} view={view} />);
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
     rendered.rerender(<AskExperience {...input} view={{ ...view, sourceStatus: 'changed', actions: { ...view.actions, 'reconcile-source': { enabled: true } } }} />);
     expect((screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.reconcile }));

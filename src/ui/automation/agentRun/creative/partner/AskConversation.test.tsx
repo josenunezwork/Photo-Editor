@@ -40,17 +40,41 @@ describe('Ask conversation unmet-clause card', () => {
     expect(within(card).queryByRole('heading', { name: ASK_COPY.remaining })).toBeNull();
   });
 
-  it('keeps the partial word after a partial Keep and drops it after an ordinary one', async () => {
-    // Keep clears the decision, so the card reads the runtime's own settled disposition.
-    const partial = await withUnmetClause({ publication: 'committed', publicationReview: null, displayedFrame: null,
-      presentation: 'live-document', announcement: { id: 'announcement-partial', code: 'partial' } });
-    const rendered = render(<AskConversation view={partial} />);
-    expect(within(screen.getByRole('region', { name: ASK_COPY.remaining })).getByRole('heading', { name: ASK_COPY.partial })).not.toBeNull();
-    rendered.rerender(<AskConversation view={{ ...partial, announcement: { id: 'announcement-kept', code: 'committed' } }} />);
-    const card = screen.getByRole('region', { name: ASK_COPY.remaining });
-    expect(within(card).getByRole('heading', { name: ASK_COPY.remaining })).not.toBeNull();
-    expect(within(card).queryByRole('heading', { name: ASK_COPY.partial })).toBeNull();
-    expect(within(card).getByText('Give it a vintage film look')).not.toBeNull();
+  it('clears the unmet-clause card on Keep and Discard', async () => {
+    const draftWithUnmet = await withUnmetClause();
+    const rendered = render(<AskConversation view={draftWithUnmet} />);
+    expect(screen.getByRole('region', { name: ASK_COPY.remaining })).not.toBeNull();
+
+    const kept = await withUnmetClause({ publication: 'committed', publicationReview: null, displayedFrame: null,
+      presentation: 'live-document', announcement: { id: 'announcement-kept', code: 'committed' } });
+    rendered.rerender(<AskConversation view={kept} />);
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+
+    const discarded = await withUnmetClause({ currentDraft: null, publication: 'none', publicationReview: null, displayedFrame: null,
+      presentation: 'live-document' });
+    rendered.rerender(<AskConversation view={discarded} />);
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+  });
+
+  it('never lists steering words or served requests in Still to Address', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const steeringMore = { ...checked.brief!.clauses[0]!, clauseId: 'clause-more', wording: 'more',
+      support: 'needs-clarification' as const, assessment: 'unserved' as const, operation: null };
+    const steeringLess = { ...checked.brief!.clauses[0]!, clauseId: 'clause-less', wording: 'not that much',
+      support: 'needs-clarification' as const, assessment: 'unserved' as const, operation: null };
+    const served = { ...checked.brief!.clauses[0]!, clauseId: 'clause-served', wording: 'sharpen the eyes',
+      support: 'needs-target' as const, assessment: 'unserved' as const, operation: null };
+    const view: CreativeAssignmentViewV1 = {
+      ...checked,
+      brief: { ...checked.brief!, clauses: [...checked.brief!.clauses, steeringMore, steeringLess, served] },
+    };
+    render(<AskConversation view={view} messages={[
+      { id: 'm1', role: 'user', text: 'make it brighter and warmer', replyDrafted: true },
+      { id: 'm2', role: 'user', text: 'more', replyDrafted: true },
+      { id: 'm3', role: 'user', text: 'not that much', replyDrafted: true },
+      { id: 'm4', role: 'user', text: 'sharpen the eyes', replyDrafted: true },
+    ]} />);
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
   });
 });
 

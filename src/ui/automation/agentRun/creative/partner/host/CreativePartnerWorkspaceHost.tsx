@@ -598,25 +598,47 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     ? instantUnserved
     : null;
   const latestUserMessage = useMemo(() => [...messages].reverse().find(message => message.role === 'user') ?? null, [messages]);
+  const [clearedUnmetIds, setClearedUnmetIds] = useState<ReadonlySet<string>>(() => new Set());
+  const retireUnmetClauses = (sourceView: CreativeAssignmentViewV1 | null | undefined) => {
+    const ids = sourceView?.brief?.clauses
+      .filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied')
+      .map(clause => clause.clauseId) ?? [];
+    if (!ids.length) return;
+    setClearedUnmetIds(previous => {
+      const next = new Set(previous);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+  };
   const displayView = useMemo<CreativeAssignmentViewV1 | null>(() => {
     if (!view) return null;
-    if (activeInstantUnserved) {
+    const withoutClearedUnmet = (candidate: CreativeAssignmentViewV1): CreativeAssignmentViewV1 => {
+      if (clearedUnmetIds.size === 0 || !candidate.brief) return candidate;
+      const filtered = candidate.brief.clauses.filter(clause => !clearedUnmetIds.has(clause.clauseId));
+      if (filtered.length === candidate.brief.clauses.length) return candidate;
       return {
+        ...candidate,
+        viewRevision: candidate.viewRevision + 1,
+        brief: { ...candidate.brief, clauses: filtered },
+      };
+    };
+    if (activeInstantUnserved) {
+      return withoutClearedUnmet({
         ...view,
         viewRevision: view.viewRevision + 1,
         brief: activeInstantUnserved.brief,
         refusal: activeInstantUnserved.refusal,
         reply: activeInstantUnserved.reply,
         announcement: { id: `${view.sessionId}:instant-${messages.length}`, code: 'idle' },
-      };
+      });
     }
     if (restoring) {
-      return {
+      return withoutClearedUnmet({
         ...view,
         viewRevision: view.viewRevision + 1,
         execution: view.execution === 'idle' ? 'interpreting' : view.execution,
         reply: null,
-      };
+      });
     }
     if (
       latestUserMessage !== null
@@ -628,15 +650,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     ) {
       const summary = describeCreativeAssignmentGraphSummaryV1(view.currentDraft.graph, { sentence: true });
       if (summary) {
-        return {
+        return withoutClearedUnmet({
           ...view,
           viewRevision: view.viewRevision + 1,
           reply: { kind: 'draft', text: summary, parts: [] },
-        };
+        });
       }
     }
-    return view;
-  }, [activeInstantUnserved, failure, latestUserMessage, messages.length, restoring, view]);
+    return withoutClearedUnmet(view);
+  }, [activeInstantUnserved, clearedUnmetIds, failure, latestUserMessage, messages.length, restoring, view]);
   const photoNow = (): AskOnDevicePhotoV1 | null => {
     const source = sessionRef.current?.client.getView().source ?? null;
     if (source) return { source };
@@ -899,11 +921,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return;
     }
     const generation = initialRequest.captureDraftGeneration();
+    const dismissingView = input.type === 'dismiss-preview' ? live.client.getView() : null;
     if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
     const result = live.client.dispatch(input);
     if (result.code === 'accepted' && input.type !== 'submit' && input.type !== 'steer') conversation.generation++;
     if (result.code === 'accepted' && input.type === 'set-strength') conversation.strength = input.percent;
     if (input.type === 'dismiss-preview' && result.code === 'accepted') {
+      retireUnmetClauses(dismissingView);
       conversation.pending = [];
       setMessages(current => settleAskMessages(current, 'discard'));
     }
@@ -1187,6 +1211,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const outcome = await live.keep(review);
     if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
     else if (outcome.code === 'committed' && mounted.current) {
+      retireUnmetClauses(keepingView);
       clearAskMarkedArea();
       conversation.pending = [];
       conversation.strength = null;

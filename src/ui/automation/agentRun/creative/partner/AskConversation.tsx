@@ -1,18 +1,38 @@
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskMessage } from './askPresentationTypes';
 import { useId, useState, type ReactNode, type Ref } from 'react';
-import { ASK_CONTROL_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askKeptPartial, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
+
+function normalizeUnmetWording(text: string): string {
+  return text.trim().toLowerCase().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
+}
 
 /**
- * The clauses this assignment has not served. They are listed, never counted into a disposition:
- * only the runtime decides whether a result is Partial (CP1 §8), so this stays module-local.
+ * The clauses this assignment has not served. Steering words and served requests are never unmet items,
+ * and only the runtime decides whether a result is Partial.
  */
-function askUnmetClauses(view: CreativeAssignmentViewV1): readonly CreativeAssignmentClauseV1[] {
-  return view.brief?.clauses.filter(clause => clause.support === 'unsupported' || clause.support === 'guided'
-    || clause.support === 'needs-target' || clause.support === 'needs-clarification'
-    || clause.assessment === 'contradicted' || clause.assessment === 'unserved') ?? [];
+function askUnmetClauses(view: CreativeAssignmentViewV1, messages: readonly AskMessage[] = []): readonly CreativeAssignmentClauseV1[] {
+  const servedWordings = new Set(
+    messages
+      .filter(message => message.role === 'user' && message.replyDrafted === true && !message.discarded)
+      .map(message => normalizeUnmetWording(message.text)),
+  );
+  return view.brief?.clauses.filter(clause => {
+    const unmetState = clause.support === 'unsupported' || clause.support === 'guided'
+      || clause.support === 'needs-target' || clause.support === 'needs-clarification'
+      || clause.assessment === 'contradicted' || clause.assessment === 'unserved';
+    if (!unmetState) return false;
+    if (readSteeringFollowUpPhraseV1(clause.wording) !== null || creativeAssignmentFollowUpV1(clause.wording) !== null) {
+      return false;
+    }
+    const normalized = normalizeUnmetWording(clause.wording);
+    if (normalized.length > 0 && servedWordings.has(normalized)) return false;
+    return true;
+  }) ?? [];
 }
 
 /**
@@ -70,9 +90,9 @@ export interface AskConversationProps {
 }
 
 export function AskConversation({ view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null }: AskConversationProps) {
-  // Only work that produced a draft needs a reminder of its unmet parts after Keep.
+  // Unmet clauses belong to the live unkept draft only and clear on Keep, Discard, and photo switch.
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
-  const unmet = latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && (view.currentDraft || view.publication === 'committed') ? askUnmetClauses(view) : [];
+  const unmet = latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   let latestRequestId: string | null = null;
@@ -102,7 +122,7 @@ export function AskConversation({ view, messages = [], onWithdrawClause, latestR
           clauses listed below. A clause carried in from an earlier submission that the current
           request never claimed leaves the result complete, so the card goes back to naming what
           is still to address — which is also what its own accessible name says. */}
-      <h3 className="font-medium">{view.decision?.kind === 'partial' || askKeptPartial(view) ? ASK_COPY.partial : ASK_COPY.remaining}</h3>
+      <h3 className="font-medium">{view.decision?.kind === 'partial' ? ASK_COPY.partial : ASK_COPY.remaining}</h3>
       <ul className="mt-2 grid gap-2">{unmet.map(clause => <li key={clause.clauseId} className="grid gap-1">
         <p className="break-words">{clause.wording}</p>
         <p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]}</p>
