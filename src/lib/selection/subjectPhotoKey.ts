@@ -2,7 +2,7 @@ import type { Document } from '@/model/Document';
 
 export interface SubjectPhotoRenderer {
   getSourceRevision(layerId: string): number;
-  readonly resources: { getTexture(layerId: string): unknown; getMaskGeneration(layerId: string): number };
+  readonly resources: { getTexture(layerId: string): unknown; getMaskGeneration(layerId: string): number; isLayerResourcePaged?(layerId: string): boolean };
 }
 
 const modelKeyCache = new WeakMap<Document, { selectionIdentity: string | null; key: string }>();
@@ -56,6 +56,7 @@ export function subjectPhotoModelKey(document: Document, selectionIdentity: stri
       hasMask: layer.hasMask,
       maskEnabled: layer.maskEnabled,
       maskLinked: layer.maskLinked,
+      maskProperties: layer.maskProperties ?? null,
       adjustmentScope: layer.adjustmentScope,
       adjustmentSelection: layer.adjustmentSelection ?? null,
       // A locked single-layer S2 document refuses effect attachment on click; keep the tile honest.
@@ -77,7 +78,7 @@ export function subjectPhotoContentKey(
   selectionIdentity: string | null = null,
 ): string {
   const layerRevisions = document.layers
-    .map(layer => `${layer.id}:${renderer.resources.getTexture(layer.id) ? 1 : 0}:${renderer.getSourceRevision(layer.id)}:${renderer.resources.getMaskGeneration(layer.id)}`)
+    .map(layer => `${layer.id}:${renderer.resources.isLayerResourcePaged?.(layer.id) ? 'paged' : renderer.resources.getTexture(layer.id) ? 1 : 0}:${renderer.getSourceRevision(layer.id)}:${renderer.resources.getMaskGeneration(layer.id)}`)
     .join('|');
   return `${subjectPhotoModelKey(document, selectionIdentity)}#${layerRevisions}`;
 }

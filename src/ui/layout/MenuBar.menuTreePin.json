@@ -893,9 +893,16 @@
             "label": "-"
           },
           {
-            "label": "Duplicate Layer…",
+            "label": "Duplicate Layer",
             "disabled": true,
             "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer"
+          },
+          {
+            "label": "Duplicate Layer With Options…",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer-with-options",
             "opensDialog": true
           },
           {
@@ -1588,19 +1595,32 @@
             "label": "Masks",
             "children": [
               {
-                "label": "Add White Layer Mask",
+                "label": "Reveal All",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-white-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
-                "label": "Add Black Layer Mask",
+                "label": "Hide All",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-black-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
-                "label": "Add Mask from Selection",
+                "label": "Reveal Selection",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-mask-from-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Hide Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-mask-hide-selection",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "-"
@@ -1618,6 +1638,33 @@
                 "disabled": true,
                 "disabledReason": "Select a layer first",
                 "commandId": "editor.layer.toggle-layer-mask"
+              },
+              {
+                "label": "Invert Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.invert-mask"
+              },
+              {
+                "label": "Unlink Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-mask-link"
+              },
+              {
+                "label": "Show Mask Alone",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.show-mask-alone",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Show Mask Overlay",
+                "shortcut": "\\",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.show-mask-overlay",
+                "sideEffect": "view"
               },
               {
                 "label": "Apply Layer Mask",
@@ -3260,9 +3307,16 @@
             "label": "-"
           },
           {
-            "label": "Duplicate Layer…",
+            "label": "Duplicate Layer",
             "disabled": true,
             "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer"
+          },
+          {
+            "label": "Duplicate Layer With Options…",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer-with-options",
             "opensDialog": true
           },
           {
@@ -3955,19 +4009,32 @@
             "label": "Masks",
             "children": [
               {
-                "label": "Add White Layer Mask",
+                "label": "Reveal All",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-white-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
-                "label": "Add Black Layer Mask",
+                "label": "Hide All",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-black-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
-                "label": "Add Mask from Selection",
+                "label": "Reveal Selection",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-mask-from-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Hide Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-mask-hide-selection",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "-"
@@ -3985,6 +4052,33 @@
                 "disabled": true,
                 "disabledReason": "Select a layer first",
                 "commandId": "editor.layer.toggle-layer-mask"
+              },
+              {
+                "label": "Invert Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.invert-mask"
+              },
+              {
+                "label": "Unlink Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-mask-link"
+              },
+              {
+                "label": "Show Mask Alone",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.show-mask-alone",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Show Mask Overlay",
+                "shortcut": "\\",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.show-mask-overlay",
+                "sideEffect": "view"
               },
               {
                 "label": "Apply Layer Mask",
@@ -5590,9 +5684,16 @@
             "label": "-"
           },
           {
-            "label": "Duplicate Layer…",
+            "label": "Duplicate Layer",
             "disabled": true,
             "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer"
+          },
+          {
+            "label": "Duplicate Layer With Options…",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer-with-options",
             "opensDialog": true
           },
           {
@@ -6284,19 +6385,32 @@
             "label": "Masks",
             "children": [
               {
-                "label": "Add White Layer Mask",
+                "label": "Reveal All",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-white-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
-                "label": "Add Black Layer Mask",
+                "label": "Hide All",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-black-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
-                "label": "Add Mask from Selection",
+                "label": "Reveal Selection",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-mask-from-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Hide Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-mask-hide-selection",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "-"
@@ -6314,6 +6428,33 @@
                 "disabled": true,
                 "disabledReason": "Select a layer first",
                 "commandId": "editor.layer.toggle-layer-mask"
+              },
+              {
+                "label": "Invert Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.invert-mask"
+              },
+              {
+                "label": "Unlink Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-mask-link"
+              },
+              {
+                "label": "Show Mask Alone",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.show-mask-alone",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Show Mask Overlay",
+                "shortcut": "\\",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.show-mask-overlay",
+                "sideEffect": "view"
               },
               {
                 "label": "Apply Layer Mask",

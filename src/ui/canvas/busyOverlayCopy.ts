@@ -1,9 +1,17 @@
+export const featureLoadDocumentChanged = 'The active document changed while the tool was loading.';
+
 /**
  * The canvas busy overlay's own words. The visible pill and the assistive
  * status region say the same sentence because they call the same function,
  * and every cancellable job — not only Content-Aware Scale — gets a Cancel
  * control that names the work it stops.
  */
+
+export const selectionLoadFailure = 'Selection could not load.';
+export const selectionOutlineLoadFailure = 'The selection outline could not load.';
+export const selectionRetryLabel = 'Retry';
+
+export const selectionOutlineBusyLabel = 'Drawing selection';
 
 export const wandSelectionBusyLabel = 'Selecting region';
 
@@ -16,3 +24,5 @@ export function busyWorkAnnouncement(label: string): string {
 export function cancelBusyWorkLabel(label: string): string {
   return 'Cancel ' + label;
 }
+
+export const isolatedImageWorkMessage = 'Working on your image. Editing is temporarily unavailable.';

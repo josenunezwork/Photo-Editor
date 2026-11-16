@@ -1,3 +1,4 @@
+import type { MaskProperties } from '@/lib/layer/maskProperties';
 import { isEmbeddedSourceId } from './EmbeddedSource';
 import { isRecord } from '@/lib/guards';
 import type { AdjustmentNode } from './AdjustmentNode';
@@ -965,6 +966,7 @@ export interface Layer {
   hasMask: boolean;
   maskEnabled: boolean;
   maskLinked: boolean;
+  maskProperties?: MaskProperties;
   effects: AdjustmentNode[];
   styles: LayerStyle[];
   /**

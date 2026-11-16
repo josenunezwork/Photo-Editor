@@ -4,13 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   computeWandSelection,
-  createWandPreviewScheduler,
   fuzzySelect,
   selectByColor,
-  wandSamplePoint,
   type FuzzySelectOptions,
   type PixelBuffer,
 } from './fuzzy';
+import { createWandPreviewScheduler, wandSamplePoint } from './wandPreviewScheduler';
 
 // --- helpers -----------------------------------------------------------------
 

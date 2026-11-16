@@ -25,7 +25,7 @@ import {
   parseAgentImageInspectionRequestV1,
   parseAgentRectInspectionRequestV2,
   type AgentImageInspectionV1,
-} from '@/lib/automation/agent/agentImageInspection';
+} from '@/lib/automation/agent/agentImageInspectionProtocol';
 import type { AgentObservationV1, AgentToolNameV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { aiTreatmentPortableLookSnapshot } from '@/lib/automation/project/aiTreatmentPlan';
 import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';

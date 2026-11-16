@@ -15,7 +15,7 @@ const CANVAS_VIEW = readFileSync(new URL('./CanvasView.tsx', import.meta.url), '
 function overlayEffectSource(): string {
   const start = CANVAS_VIEW.indexOf('let frame = 0;\n    const overlay = overlayRef.current;');
   expect(start, 'the overlay effect landmark moved — re-anchor this scan').toBeGreaterThan(-1);
-  const end = CANVAS_VIEW.indexOf('return () => window.cancelAnimationFrame(frame);', start);
+  const end = CANVAS_VIEW.indexOf('return () => {\n      window.cancelAnimationFrame(frame);', start);
   expect(end, 'the overlay effect teardown landmark moved — re-anchor this scan').toBeGreaterThan(start);
   return CANVAS_VIEW.slice(start, end);
 }

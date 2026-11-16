@@ -26,7 +26,7 @@ describe('NotificationCenter top-of-canvas band', () => {
     // toast column at `top-14` covered the HUD's Fit / Deselect / Invert / Copy
     // buttons at 1280x720 — and it takes the press as well as the pixels,
     // because each card is `pointer-events-auto`, for the 4.2-5.2s the toast is
-    // up. Error toasts never auto-dismiss at all.
+    // up. Operation errors now use their declared timed ending.
     //
     // Round 3 moved the column down to `top-24` to clear them. That traded one
     // collision for another: a fixed-width column with no `items-*` stretched a
@@ -51,7 +51,7 @@ describe('NotificationCenter toast card', () => {
     // in `index.css` flattens every animation, so no per-component guard is
     // needed and none should be added here.
     expect(source).toContain("const TOAST_CARD_CLASS = 'pointer-events-auto flex animate-slide-up-fade items-start");
-    expect(source).toContain("const TOAST_OVERFLOW_CLASS = 'flex animate-slide-up-fade items-center");
+    expect(source).not.toContain('TOAST_OVERFLOW_CLASS');
   });
 });
 

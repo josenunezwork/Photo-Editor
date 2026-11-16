@@ -9,6 +9,7 @@ import {
 import { Compositor } from './Compositor';
 import type { GLTextureFormats } from './gl/context';
 import { Texture } from './gl/texture';
+import { planRegionTileHistoryFromRects } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { transformAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
@@ -237,6 +238,35 @@ describe('ResourceManager raw recovery snapshots', () => {
       0xfc00,
       0x7e00,
     ]);
+  });
+
+  it('keeps mask backups in RGBA8 so small strokes retain replayable tile history', () => {
+    const { gl } = fakeGlHarness();
+    const manager = new ResourceManager(gl, floatFormats(gl));
+    manager.createLayerTexture('photo', 8, 8);
+    manager.uploadMaskData('photo', 8, 8, new Float32Array(64).fill(0.25));
+    const rects = [{ x: 0, y: 0, width: 2, height: 2 }];
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      resources: manager,
+      copyTexture: (source: Texture, destination: Texture) => {
+        const [tile] = manager.captureDrawableTiles('photo', 'mask', 'photo', [{ x: 0, y: 0, width: 8, height: 8 }]);
+        expect(destination.internalFormat).toBe(source.internalFormat);
+        destination.uploadPixels(tile!.data, gl.RGBA, gl.UNSIGNED_BYTE);
+      },
+      bumpLayerSourceRevision: vi.fn(),
+    }) as unknown as Compositor;
+    compositor.copyMaskTexture('photo', 'before');
+    manager.uploadMaskData('photo', 8, 8, new Float32Array(64).fill(0.75));
+    const plan = planRegionTileHistoryFromRects({
+      captureTiles: (id, captureRects) => manager.captureDrawableTiles('photo', 'mask', id, captureRects),
+    }, 'before', 'photo', rects, 8, 8);
+    expect(plan.status).toBe('tiles');
+    if (plan.status !== 'tiles') throw new Error('Mask history did not retain tiles.');
+    expect(plan.diff.before[0]!.storage).toBe('rgba8');
+    manager.restoreDrawableTilesChecked('photo', 'mask', plan.diff.before, plan.diff.after);
+    expect(manager.captureDrawableTiles('photo', 'mask', 'photo', rects)).toEqual(plan.diff.before);
+    manager.restoreDrawableTilesChecked('photo', 'mask', plan.diff.after, plan.diff.before);
+    expect(manager.captureDrawableTiles('photo', 'mask', 'photo', rects)).toEqual(plan.diff.after);
   });
 
   it('uses and restores one-byte unpack alignment for odd-width R16F selection uploads', () => {
@@ -806,6 +836,46 @@ describe('lossless local photo paging', () => {
     vi.unstubAllGlobals();
   });
 
+  it('reuses an unchanged local page and rewrites it after source pixels change', async () => {
+    await localStorage();
+    const pages = await import('./documentResourcePage');
+    const write = vi.spyOn(pages, 'writeDocumentResourcePage');
+    const { gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    resources.createLayerTexture('photo', 3, 2);
+    await resources.pageLayerResource('photo');
+    await resources.hydrateLayerResource('photo');
+    await resources.pageLayerResource('photo');
+    expect(write).toHaveBeenCalledTimes(1);
+    await resources.hydrateLayerResource('photo');
+    resources.getTexture('photo')!.uploadPixels(new Float32Array(24).fill(0.5), gl.FLOAT);
+    await resources.pageLayerResource('photo');
+    expect(write).toHaveBeenCalledTimes(2);
+    await resources.hydrateLayerResource('photo');
+    const restored = resources.captureLayerResourceSnapshot('photo', 1024);
+    expect(restored?.source.data).toEqual(new Float32Array(24).fill(0.5));
+    resources.disposeAll();
+    write.mockRestore(); vi.unstubAllGlobals();
+  });
+
+  it('invalidates a cached page after a GPU-only semantic revision and preserves other tab ownership', async () => {
+    await localStorage();
+    const pages = await import('./documentResourcePage');
+    const write = vi.spyOn(pages, 'writeDocumentResourcePage');
+    const { gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    resources.createLayerTexture('source', 3, 2);
+    resources.createLayerTexture('background', 3, 2);
+    resources.rememberDocumentResourceIds('background-document', ['background']);
+    expect(resources.residentLayerResourceIds('source-document')).toEqual(['source']);
+    await resources.pageLayerResource('source', () => true, 1);
+    await resources.hydrateLayerResource('source');
+    await resources.pageLayerResource('source', () => true, 2);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(resources.getTexture('background')).not.toBeNull();
+    resources.disposeAll(); write.mockRestore(); vi.unstubAllGlobals();
+  });
+
   it('retains the source when its owner becomes visible during a page write', async () => {
     await localStorage();
     const { gl } = fakeGlHarness();
@@ -825,6 +895,7 @@ describe('lossless local photo paging', () => {
     original.createLayerTexture('visible', 2, 2);
     original.createLayerTexture('cold', 3, 2).uploadPixels(Float32Array.from({ length: 24 }, (_, index) => index / 32), first.gl.FLOAT);
     const pixels = original.captureLayerResourceSnapshot('cold', 1024);
+    original.rememberDocumentResourceIds('cold-document', ['cold']);
     await original.pageLayerResource('cold');
     const signature = original.pagedResourceSignature();
     const snapshot = original.captureSnapshot(1024, { residentOnly: true });
@@ -841,6 +912,7 @@ describe('lossless local photo paging', () => {
     original.transferPagedResourcesTo(restored);
     original.disposeAll();
     expect(restored.pagedResourceSignature()).toBe(signature);
+    expect(restored.documentResourceIds('cold-document')).toEqual(['cold']);
     await restored.hydrateLayerResource('cold');
     expect(restored.captureLayerResourceSnapshot('cold', 1024)).toEqual(pixels);
     restored.disposeAll();

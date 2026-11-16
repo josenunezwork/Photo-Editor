@@ -12,10 +12,11 @@ import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
 import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY } from './adjustmentControlCopy';
-import { curvePointCount, CURVE_EDIT_COPY, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
+import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
 
 beforeEach(() => {
   Object.defineProperties(HTMLElement.prototype, {
+    scrollIntoView: { configurable: true, value: vi.fn() },
     setPointerCapture: { configurable: true, value: vi.fn() },
     hasPointerCapture: { configurable: true, value: vi.fn(() => false) },
     releasePointerCapture: { configurable: true, value: vi.fn() },
@@ -332,7 +333,7 @@ describe('CurvesWidget point interaction', () => {
     // edit still targets “selected” after normalization reorders the array.
     fireEvent.keyDown(selected, { key: 'ArrowRight', shiftKey: true });
     const keyboardResult = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0];
-    expect(keyboardResult.value.find((point: { id?: string }) => point.id === 'selected')?.x).toBeCloseTo(0.5);
+    expect(keyboardResult.value.find((point: { id?: string }) => point.id === 'selected')?.x).toBeCloseTo(0.45 + 10 / 255);
     // A 2D point intentionally exposes a button, not a misleading scalar slider.
     expect(selected.getAttribute('role')).toBe('button');
     expect(selected.hasAttribute('aria-valuenow')).toBe(false);
@@ -342,7 +343,7 @@ describe('CurvesWidget point interaction', () => {
     const curves = defaultCurveMap();
     curves.value = [
       { id: 'low', x: 0, y: 0 },
-      { id: 'selected', x: 0.45, y: 0.5 },
+      { id: 'selected', x: 0.5 - 10 / 255, y: 0.5 },
       { id: 'neighbour', x: 0.5, y: 0.5 },
       { id: 'high', x: 1, y: 1 },
     ];
@@ -473,5 +474,78 @@ describe('Levels endpoint numeric controls', () => {
     expect(historySize()).toBe(2);
     act(() => useEditorStore.getState().undo());
     expect(editor.levels().value.lowInput).toBe(0.2);
+  });
+});
+
+describe('Levels inline number fields', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+  });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it.each([
+    ['Input black', 'lowInput', 0.15], ['Gamma', 'gamma', 1.45], ['Input white', 'highInput', 0.85],
+    ['Output black', 'lowOutput', 0.1], ['Output white', 'highOutput', 0.9],
+  ] as const)('edits %s through one reversible native gesture', (label, field, value) => {
+    const editor = levelsFixture();
+    const original = editor.levels();
+    const fieldLabel = LEVELS_INLINE_COPY.fields[field];
+    const input = screen.getByRole('spinbutton', { name: fieldLabel + ' value' });
+    fireEvent.change(input, { target: { value: String(value) } });
+    expect(editor.levels()).toEqual(original);
+    expect(historySize()).toBe(0);
+    fireEvent.blur(input);
+    expect(editor.levels().value[field]).toBe(value);
+    expect(editor.begin).toHaveBeenCalledOnce();
+    expect(editor.commit).toHaveBeenCalledOnce();
+    expect(historySize()).toBe(1);
+    expect(screen.getByRole('slider', { name: fieldLabel }).getAttribute('aria-valuenow')).toBe(String(value));
+    act(() => useEditorStore.getState().undo());
+    expect(editor.levels()).toEqual(original);
+  });
+
+  it('edits Alpha inline without changing Value or the other channels', async () => {
+    const editor = levelsFixture();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: 'Levels channel' }));
+    await user.click(screen.getByRole('option', { name: 'Alpha' }));
+    const original = editor.levels();
+    const input = screen.getByRole('spinbutton', { name: LEVELS_INLINE_COPY.fields.lowInput + ' value' });
+    fireEvent.change(input, { target: { value: '0.25' } });
+    fireEvent.blur(input);
+    expect(editor.levels().alpha.lowInput).toBe(0.25);
+    expect(editor.levels().value).toEqual(original.value);
+    expect(editor.levels().red).toEqual(original.red);
+    expect(editor.levels().green).toEqual(original.green);
+    expect(editor.levels().blue).toEqual(original.blue);
+    expect(historySize()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(editor.levels()).toEqual(original);
+  });
+
+  it('shows the complete stored number rather than rounding an exact field', () => {
+    const editor = levelsFixture();
+    act(() => useEditorStore.getState().setEffectParam(editor.layerId, editor.nodeId, 'levels', {
+      ...editor.levels(), value: { ...editor.levels().value, lowInput: 0.123456789 },
+    }));
+    const input = screen.getByRole('spinbutton', { name: LEVELS_INLINE_COPY.fields.lowInput + ' value' }) as HTMLInputElement;
+    expect(input.value).toBe('0.123456789');
+    useEditorStore.getState().clearHistory();
+    fireEvent.blur(input);
+    expect(historySize()).toBe(0);
+    expect(editor.levels().value.lowInput).toBe(0.123456789);
+  });
+
+  it('clamps typed endpoints to the other endpoint and Escape keeps the original', async () => {
+    const editor = levelsFixture();
+    const input = screen.getByRole('spinbutton', { name: 'Input black value' });
+    fireEvent.change(input, { target: { value: '2' } });
+    fireEvent.blur(input);
+    expect(editor.levels().value.lowInput).toBe(1);
+    input.focus();
+    fireEvent.change(input, { target: { value: '0.2' } });
+    await userEvent.setup().keyboard('{Escape}');
+    expect(editor.levels().value.lowInput).toBe(1);
+    expect(historySize()).toBe(1);
   });
 });

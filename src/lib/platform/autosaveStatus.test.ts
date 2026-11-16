@@ -5,6 +5,7 @@ import {
   autosaveProtectionMeta,
   autosaveProtectionSnapshot,
   autosaveUnprotectedTabsSnapshot,
+  autosaveProtectionForTab,
   forgetAutosaveTab,
   protectionCodeForSaveStatus,
   reportAutosaveOutcome,
@@ -198,4 +199,21 @@ describe('autosaveProtectionMeta', () => {
     forgetAutosaveTab('tab-b');
     expect(autosaveUnprotectedTabsSnapshot()).toEqual([]);
   });
+});
+
+it('exposes stable per-tab status and observes changes hidden by a worse tab', () => {
+  reportAutosaveOutcome('inactive', 'unavailable');
+  const healthy = autosaveProtectionForTab('active');
+  expect(healthy.code).toBe('protected');
+  const observed: string[] = [];
+  const stop = subscribeAutosaveProtection(() => observed.push(autosaveProtectionForTab('active').code));
+  reportAutosaveOutcome('active', 'limit');
+  const failed = autosaveProtectionForTab('active');
+  expect(failed).toBe(autosaveProtectionForTab('active'));
+  expect(failed).toEqual({ code: 'limit', tabCount: 1 });
+  expect(autosaveProtectionForTab('inactive').code).toBe('unavailable');
+  reportAutosaveOutcome('active', 'saved');
+  expect(autosaveProtectionForTab('active')).toBe(healthy);
+  expect(observed).toEqual(['limit', 'protected']);
+  stop();
 });

@@ -43,7 +43,7 @@ import {
   ownValue,
   type AgentImageInspectionMetric,
   type AgentImageInspectionV1,
-} from './agentImageInspection';
+} from './agentImageInspectionProtocol';
 import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
 import { freezeDto, readDenseDataArray, readExactDataRecord } from './trust/agentAuthorityProfile';
 import { canonicalStableJson, sha256Text, type CanonicalJsonBudget, type Sha256Hex } from '@/lib/automation/core/index';

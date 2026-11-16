@@ -663,14 +663,14 @@ describe('evaluateBundleBudget', () => {
     expect(errors.join('\n')).toContain('No JavaScript chunks');
   });
 
-  it('pins the measured aggregate limits and the unchanged entry and boot policy', () => {
-    expect(ENTRY_GZIP_BUDGET_BYTES).toBe(340 * KB);
-    expect(BOOT_GZIP_BUDGET_BYTES).toBe(700 * KB);
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1510 * KB);
+  it('pins the measured aggregate limits and the tightened entry and boot policy', () => {
+    expect(ENTRY_GZIP_BUDGET_BYTES).toBe(320 * KB);
+    expect(BOOT_GZIP_BUDGET_BYTES).toBe(680 * KB);
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1460 * KB);
     expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(450 * KB);
     expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(730 * KB);
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(640 * KB);
-    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(645 * KB);
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(780 * KB);
+    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(785 * KB);
     expect(ENTRY_FORBIDDEN_SOURCE_PREFIXES.length).toBeGreaterThan(0);
   });
 
@@ -679,6 +679,23 @@ describe('evaluateBundleBudget', () => {
     // A-8a), the two on-demand export codecs, the CS3a-1 whole-layer filter
     // registry, and the lazy-chunk preload ban.
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).toEqual([
+      'src/lib/medianCut.',
+      'src/lib/matchColor.',
+      'src/tools/paint/redEye.',
+      'src/ui/layout/DocumentNavigatorBody.',
+      'src/ui/hub/ProjectsSection.',
+      'src/ui/canvas/overlay/selectionOutline.',
+      'src/engine/layerThumbnailRetention.',
+      'src/engine/asyncTextureReadback.',
+      'src/engine/TextureUploadVerifier.',
+      'src/ui/canvas/pixelOps/regionTileSpillStorage.',
+      'src/ui/canvas/pixelOps/regionTileSpillSerialization.',
+      'src/tools/select/fuzzy.',
+      'src/tools/select/wandReducedPreview.',
+      'src/ui/dialogs/colorRangeSelection.',
+      'src/ui/canvas/overlay/RecoveryReviewDialog.',
+      'src/lib/automation/agent/agentImageInspection.',
+      'src/lib/automation/agent/execution/agentExactResourceCommand.',
       'src/lib/image/open.',
       'src/lib/image/colorProfile.',
       'src/lib/image/fastHeaderProbe.',
@@ -723,7 +740,6 @@ describe('evaluateBundleBudget', () => {
       'src/ui/panels/layer-alignment-lazy/',
       'src/ui/panels/channel-mixer-review-lazy/',
       'src/ui/automation/jobs/start-review/',
-      'src/ui/panels/levels-review-lazy/',
       'src/ui/projects/version-review-lazy/',
       'src/ui/dialogs/saved-selection-management-lazy/',
       // `f2882f3d` gave Library maintenance its own `library-maintenance` chunk
@@ -810,7 +826,6 @@ describe('evaluateBundleBudget', () => {
       'history-return-',
       'layer-alignment-',
       'channel-mixer-review-',
-      'levels-review-',
       'library-version-review-',
       'saved-selection-management-',
       // The whole-layer CPU filters, moved out of install precache 2026-09-03.
@@ -829,6 +844,8 @@ describe('evaluateBundleBudget', () => {
       'image-codecs-',
       'export-dialog-',
       'wand-select-host-',
+      'photoshop-',
+      'photoshop-vendor-',
     ]);
   });
 });
@@ -837,7 +854,7 @@ describe('optionalAggregateBudgetForMode', () => {
   it('keeps standalone and hosted at the common optional aggregates', () => {
     const expected = {
       onDemandGzipBytes: 450 * KB,
-      nonAgentOnDemandGzipBytes: 640 * KB,
+      nonAgentOnDemandGzipBytes: 780 * KB,
     };
     expect(optionalAggregateBudgetForMode('standalone')).toEqual(expected);
     expect(optionalAggregateBudgetForMode('hosted')).toEqual(expected);
@@ -849,11 +866,11 @@ describe('optionalAggregateBudgetForMode', () => {
     try {
       expect(optionalAggregateBudgetForMode('standalone')).toEqual({
         onDemandGzipBytes: 450 * KB,
-        nonAgentOnDemandGzipBytes: 640 * KB,
+        nonAgentOnDemandGzipBytes: 780 * KB,
       });
       expect(optionalAggregateBudgetForMode('agentic')).toEqual({
         onDemandGzipBytes: 730 * KB,
-        nonAgentOnDemandGzipBytes: 645 * KB,
+        nonAgentOnDemandGzipBytes: 785 * KB,
       });
     } finally {
       if (previous === undefined) delete process.env.VITE_AGENTIC_BUILD;
@@ -911,14 +928,14 @@ describe('optionalAggregateBudgetForMode', () => {
       bootChunks: ['index-abc.js'],
     });
     expect(evaluateBundleBudget(report, selected, 'hosted')).toEqual([]);
-    expect(formatBundleBudgetLimits(selected)).toContain('install-precached <= 1510.00 kB');
+    expect(formatBundleBudgetLimits(selected)).toContain('install-precached <= 1460.00 kB');
   });
 
   it('uses the selected values in the evaluator and CLI diagnostics', () => {
     const agenticBudget = { ...budget, ...optionalAggregateBudgetForMode('agentic') };
     const atThreshold = cleanReport({
       onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 730 * KB } },
-      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 645 * KB } },
+      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 785 * KB } },
     });
     expect(evaluateBundleBudget(atThreshold, agenticBudget, 'agentic')).toEqual([]);
     expect(evaluateBundleBudget(atThreshold, { ...budget, ...optionalAggregateBudgetForMode('standalone') }, 'standalone'))
@@ -928,13 +945,13 @@ describe('optionalAggregateBudgetForMode', () => {
       ]);
     expect(evaluateBundleBudget(cleanReport({
       onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 730 * KB + 1 } },
-      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 645 * KB + 1 } },
+      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 785 * KB + 1 } },
     }), agenticBudget, 'agentic')).toEqual([
       expect.stringContaining('On-demand Agent Run JavaScript'),
       expect.stringContaining('Non-Agent on-demand JavaScript'),
     ]);
     expect(formatBundleBudgetLimits(agenticBudget)).toContain('on-demand Agent Run <= 730.00 kB');
-    expect(formatBundleBudgetLimits(agenticBudget)).toContain('non-Agent on-demand <= 645.00 kB');
+    expect(formatBundleBudgetLimits(agenticBudget)).toContain('non-Agent on-demand <= 785.00 kB');
   });
 });
 
@@ -1209,8 +1226,8 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/', 'content-aware-scale-lazy/', 'export-dialog-lazy/', 'wand-select-host-lazy/', 'text-format-lazy/', 'color-comparison-lazy/', 'library-organization-lazy/', 'selection-refinement-lazy/', 'mask-reuse-lazy/', 'gradient-ramp-lazy/', 'library-source-recovery-lazy/', 'export-comparison-lazy/', 'target-review-lazy/', 'guide-workflow-lazy/', 'layer-clipping-lazy/', 'blend-if-review-lazy/', 'library-snapshot-open-lazy/', 'export-size-set-lazy/', 'job-history-lazy/', 'saved-selection-reuse-lazy/', 'layer-grouping-lazy/', 'layer-naming-lazy/', 'effect-color-review-lazy/', 'vector-anchor-geometry-lazy/', 'shape-selection-lazy/', 'layer-style-selection-lazy/', 'palette-extraction-lazy/', 'cull-preview-lazy/', 'image-size-pack-lazy/', 'marketplace-batch-lazy/', 'document-close-review-lazy/', 'layer-photographic-merge-lazy/', 'effect-settings-reuse-lazy/', 'export-delivery-review-lazy/', 'history-return-lazy/', 'layer-alignment-lazy/', 'channel-mixer-review-lazy/', 'levels-review-lazy/', 'library-version-review-lazy/', 'saved-selection-management-lazy/', 'whole-layer-filters-lazy/', 'project-automation-lazy/', 'agent-provider-lazy/', 'worker-lazy/']);
-    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy', 'content-aware-scale-lazy', 'export-dialog-lazy', 'wand-select-host-lazy', 'text-format-lazy', 'color-comparison-lazy', 'library-organization-lazy', 'selection-refinement-lazy', 'mask-reuse-lazy', 'gradient-ramp-lazy', 'library-source-recovery-lazy', 'export-comparison-lazy', 'target-review-lazy', 'guide-workflow-lazy', 'layer-clipping-lazy', 'blend-if-review-lazy', 'library-snapshot-open-lazy', 'export-size-set-lazy', 'job-history-lazy', 'saved-selection-reuse-lazy', 'layer-grouping-lazy', 'layer-naming-lazy', 'effect-color-review-lazy', 'vector-anchor-geometry-lazy', 'shape-selection-lazy', 'layer-style-selection-lazy', 'palette-extraction-lazy', 'cull-preview-lazy', 'image-size-pack-lazy', 'marketplace-batch-lazy', 'document-close-review-lazy', 'layer-photographic-merge-lazy', 'effect-settings-reuse-lazy', 'export-delivery-review-lazy', 'history-return-lazy', 'layer-alignment-lazy', 'channel-mixer-review-lazy', 'levels-review-lazy', 'library-version-review-lazy', 'saved-selection-management-lazy', 'whole-layer-filters-lazy', 'project-automation-lazy', 'agent-provider-lazy', 'worker-lazy']);
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/', 'content-aware-scale-lazy/', 'export-dialog-lazy/', 'wand-select-host-lazy/', 'photoshop-lazy/', 'photoshop-vendor-lazy/', 'text-format-lazy/', 'color-comparison-lazy/', 'library-organization-lazy/', 'selection-refinement-lazy/', 'mask-reuse-lazy/', 'gradient-ramp-lazy/', 'library-source-recovery-lazy/', 'export-comparison-lazy/', 'target-review-lazy/', 'guide-workflow-lazy/', 'layer-clipping-lazy/', 'blend-if-review-lazy/', 'library-snapshot-open-lazy/', 'export-size-set-lazy/', 'job-history-lazy/', 'saved-selection-reuse-lazy/', 'layer-grouping-lazy/', 'layer-naming-lazy/', 'effect-color-review-lazy/', 'vector-anchor-geometry-lazy/', 'shape-selection-lazy/', 'layer-style-selection-lazy/', 'palette-extraction-lazy/', 'cull-preview-lazy/', 'image-size-pack-lazy/', 'marketplace-batch-lazy/', 'document-close-review-lazy/', 'layer-photographic-merge-lazy/', 'effect-settings-reuse-lazy/', 'export-delivery-review-lazy/', 'history-return-lazy/', 'layer-alignment-lazy/', 'channel-mixer-review-lazy/', 'library-version-review-lazy/', 'saved-selection-management-lazy/', 'whole-layer-filters-lazy/', 'project-automation-lazy/', 'agent-provider-lazy/', 'worker-lazy/']);
+    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy', 'content-aware-scale-lazy', 'export-dialog-lazy', 'wand-select-host-lazy', 'photoshop-lazy', 'photoshop-vendor-lazy', 'text-format-lazy', 'color-comparison-lazy', 'library-organization-lazy', 'selection-refinement-lazy', 'mask-reuse-lazy', 'gradient-ramp-lazy', 'library-source-recovery-lazy', 'export-comparison-lazy', 'target-review-lazy', 'guide-workflow-lazy', 'layer-clipping-lazy', 'blend-if-review-lazy', 'library-snapshot-open-lazy', 'export-size-set-lazy', 'job-history-lazy', 'saved-selection-reuse-lazy', 'layer-grouping-lazy', 'layer-naming-lazy', 'effect-color-review-lazy', 'vector-anchor-geometry-lazy', 'shape-selection-lazy', 'layer-style-selection-lazy', 'palette-extraction-lazy', 'cull-preview-lazy', 'image-size-pack-lazy', 'marketplace-batch-lazy', 'document-close-review-lazy', 'layer-photographic-merge-lazy', 'effect-settings-reuse-lazy', 'export-delivery-review-lazy', 'history-return-lazy', 'layer-alignment-lazy', 'channel-mixer-review-lazy', 'library-version-review-lazy', 'saved-selection-management-lazy', 'whole-layer-filters-lazy', 'project-automation-lazy', 'agent-provider-lazy', 'worker-lazy']);
     // AX3: the Agent family. agent-lazy plus the four reserved AX roots are
     // ONE family against the ONE 430 kB Agent fence; a root here must never
     // also appear in the non-Agent aggregate above.
@@ -1250,8 +1267,8 @@ describe('evaluatePrecacheManifest', () => {
     // alternatives, is written on the constant itself.
     // The current non-Agent allowances cover the lazy size-pack UI and decoder worker.
     // See docs/plan/18-bundle-fence-history.md for the measured allocation.
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(640 * KB);
-    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(645 * KB);
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(780 * KB);
+    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(785 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });

@@ -56,7 +56,6 @@ import {
   historyReturnOnDemandChunkRoot,
   layerAlignmentOnDemandChunkRoot,
   channelMixerReviewOnDemandChunkRoot,
-  levelsReviewOnDemandChunkRoot,
   libraryVersionReviewOnDemandChunkRoot,
   savedSelectionManagementOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
@@ -244,6 +243,8 @@ function hostedArtifactPostBuild() {
         contentAwareScale: emittedFiles(resolve(dist, 'content-aware-scale-lazy')),
         exportDialog: emittedFiles(resolve(dist, 'export-dialog-lazy')),
         wandSelectHost: emittedFiles(resolve(dist, 'wand-select-host-lazy')),
+        photoshop: emittedFiles(resolve(dist, 'photoshop-lazy')),
+        photoshopVendor: emittedFiles(resolve(dist, 'photoshop-vendor-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
@@ -277,7 +278,6 @@ function hostedArtifactPostBuild() {
         historyReturn: emittedFiles(resolve(dist, 'history-return-lazy')),
         layerAlignment: emittedFiles(resolve(dist, 'layer-alignment-lazy')),
         channelMixerReview: emittedFiles(resolve(dist, 'channel-mixer-review-lazy')),
-        levelsReview: emittedFiles(resolve(dist, 'levels-review-lazy')),
         libraryVersionReview: emittedFiles(resolve(dist, 'library-version-review-lazy')),
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
@@ -385,6 +385,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/CapturedColorComparison.tsx' },
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonModel.ts' },
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonCopy.ts' },
+  // Only PSD read/write gestures reach this codec and its exclusive helpers.
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshop.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSourceEnvelope.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
@@ -606,7 +613,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'history-return', match: 'prefix', path: 'src/ui/panels/history-return-lazy/' },
   { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
-  { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
   // IMP55 split `recipes.ts` by responsibility, but the catalog remains one
@@ -677,6 +683,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // `assets/`, install-precached, so Merge works after a cold offline open.
   // It has no on-demand route; its prefix follows the exact filter pins above.
   { chunk: 'whole-layer-pixel-ops', match: 'prefix', path: 'src/lib/pixelOps/' },
+  // These native pixel calculations share the installed first-use pixel-operation chunk.
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/medianCut.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/matchColor.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/tools/paint/redEye.ts' },
+
   { chunk: 'cull-mode', match: 'exact', path: 'src/ui/projects/CullMode.tsx' },
   // Designer delivery is explicit first-use work. Exact paths ensure a future
   // import lands in its reviewed root instead of minting an `assets/` chunk.
@@ -851,6 +862,22 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // so an offline manual edit never requires optional Agent-family chunks.
   // `agentResourceSnapshot.ts` remains eager because ordinary ResourceManager
   // layer-snapshot operations still require its non-geometry helpers.
+  // A first Wand selection needs both its calculation and outline; keep that handoff in one installed chunk.
+  { chunk: 'native-selection', match: 'exact', path: 'src/ui/canvas/overlay/selectionOutline.ts' },
+  { chunk: 'native-selection', match: 'exact', path: 'src/tools/select/wandSelectionMath.ts' },
+  { chunk: 'native-selection', match: 'exact', path: 'src/tools/select/wandReducedPreview.ts' },
+  { chunk: 'native-selection', match: 'exact', path: 'src/tools/select/fuzzy.ts' },
+  // A spill always serializes its tiles and opens storage, so neither operation waits on a second fetch.
+  { chunk: 'undo-tile-spill', match: 'exact', path: 'src/ui/canvas/pixelOps/regionTileSpillSerialization.ts' },
+  { chunk: 'undo-tile-spill', match: 'exact', path: 'src/ui/canvas/pixelOps/regionTileSpillStorage.ts' },
+  // Color Range's dialog and shared calculation are one installed first-use feature.
+  { chunk: 'color-range-dialog', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
+  { chunk: 'color-range-dialog', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
+  { chunk: 'color-range-dialog', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
+  // The first layer thumbnail uses both retention and PBO readback; checked uploads share that GL boundary.
+  { chunk: 'compositor-readback-async', match: 'exact', path: 'src/engine/asyncTextureReadback.ts' },
+  { chunk: 'compositor-readback-async', match: 'exact', path: 'src/engine/TextureUploadVerifier.ts' },
+  { chunk: 'compositor-readback-async', match: 'exact', path: 'src/engine/layerThumbnailRetention.ts' },
   { chunk: 'document-geometry-resources', match: 'exact', path: 'src/engine/agentDocumentGeometryResourceCodec.ts' },
   { chunk: 'document-geometry-resources', match: 'exact', path: 'src/engine/agentDocumentGeometryResources.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/engine/gl/creativePartnerTileReadback.ts' },
@@ -903,6 +930,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'marketplace-color-difference', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentImageInspectionSample' },
+  // Only inspection requests and exact agent resource commands fetch these implementations.
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentImageInspection.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentExactResourceCommand.ts' },
   // CR7c — the inverted inspection twin. cr7's first lane landed the module with
   // no consumer and no pin, because the two cannot be separated: the budget gate
   // fails a dead pin, and an unpinned member of this directory forms its own
@@ -1112,8 +1142,6 @@ export function emittedChunkFileName(chunkName: string): string {
   if (channelMixerReviewRoot) return `${channelMixerReviewRoot}/[name]-[hash].js`;
   const effectColorReviewRoot = effectColorReviewOnDemandChunkRoot(chunkName);
   if (effectColorReviewRoot) return `${effectColorReviewRoot}/[name]-[hash].js`;
-  const levelsReviewRoot = levelsReviewOnDemandChunkRoot(chunkName);
-  if (levelsReviewRoot) return `${levelsReviewRoot}/[name]-[hash].js`;
   const libraryVersionReviewRoot = libraryVersionReviewOnDemandChunkRoot(chunkName);
   if (libraryVersionReviewRoot) return `${libraryVersionReviewRoot}/[name]-[hash].js`;
   const savedSelectionManagementRoot = savedSelectionManagementOnDemandChunkRoot(chunkName);

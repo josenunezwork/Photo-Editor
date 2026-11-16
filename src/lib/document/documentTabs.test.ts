@@ -135,16 +135,17 @@ describe('document tabs', () => {
     expect(estimateDocumentRetainedBytes(document)).toBe(Number.MAX_SAFE_INTEGER);
   });
 
-  it('enforces per-tab and aggregate live-session safety limits', () => {
+  it('allows local paging rather than refusing a valid document at a fixed RAM estimate', () => {
     const first = { ...createEmptyDocumentTab('first'), memoryBytes: MAX_DOCUMENT_TABS_SESSION_BYTES - 10 };
-    expect(documentTabSessionCapacityError([first], MAX_DOCUMENT_TAB_SESSION_BYTES + 1, 'next')).toContain('per-tab safety limit');
-    expect(documentTabSessionCapacityError([first], 11, 'next')).toContain('live-session safety limit');
+    expect(documentTabSessionCapacityError([first], MAX_DOCUMENT_TAB_SESSION_BYTES + 1, 'next')).toBeNull();
+    expect(documentTabSessionCapacityError([first], 11, 'next')).toBeNull();
     expect(documentTabSessionCapacityError([first], 10, 'next')).toBeNull();
+    expect(documentTabSessionCapacityError([first], Number.NaN, 'next')).toContain('invalid memory estimate');
     expect(documentTabsMemoryBytes([first])).toBe(MAX_DOCUMENT_TABS_SESSION_BYTES - 10);
 
-    // Recovery and saved-project restores admit documents up to the 1 GiB editor
-    // ceiling (such as a 48 MP raster + mask at ~549 MiB) while still enforcing
-    // the aggregate live-session safety limit across open tabs.
+    // Recovery and saved-project restores pass the 1 GiB editor ceiling for a
+    // document such as a 48 MP raster + mask at ~549 MiB. With local paging no
+    // byte limit is enforced here, so the restore is admitted beside other tabs.
     const empty = createEmptyDocumentTab('restoring');
     const masked48MpBytes = 8000 * 6000 * 12;
     expect(masked48MpBytes).toBeGreaterThan(MAX_DOCUMENT_TAB_SESSION_BYTES);
@@ -157,7 +158,7 @@ describe('document tabs', () => {
       documentTabSessionCapacityError([first], masked48MpBytes, 'restoring', {
         maxTabBytes: MAX_DOCUMENT_TABS_SESSION_BYTES,
       }),
-    ).toContain('live-session safety limit');
+    ).toBeNull();
   });
 
   it('caps the tab count and chooses the adjacent tab after close', () => {

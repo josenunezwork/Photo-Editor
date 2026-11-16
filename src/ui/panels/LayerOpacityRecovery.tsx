@@ -116,7 +116,7 @@ export function LayerOpacityRecovery() {
   const conflict = draft?.phase === 'conflict';
   const buttonClass = 'focus-ring min-h-8 rounded border border-control bg-input px-2 py-1 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-[44px]';
   return <section data-layer-opacity-recovery="true" ref={sectionRef} tabIndex={-1}
-    className={draft ? conflict ? 'space-y-2 rounded border border-warn-border bg-warn-surface p-2' : 'space-y-2 rounded border border-border bg-panel p-2' : announcement.text ? 'focus-ring rounded text-[11px] text-secondary' : 'sr-only'}
+    className={draft ? conflict ? 'absolute inset-x-0 top-full z-30 space-y-2 rounded border border-warn-border bg-warn-surface p-2' : 'absolute inset-x-0 top-full z-30 space-y-2 rounded border border-border bg-panel p-2' : announcement.text ? 'focus-ring absolute inset-x-0 top-full z-30 rounded border border-border bg-panel p-2 text-[11px] text-secondary' : 'sr-only'}
     aria-label={conflict ? LAYER_OPACITY_DRAFT_COPY.conflictTitle : LAYER_OPACITY_DRAFT_COPY.recoveryTitle}>
     {draft ? <>
       <h3 className={conflict ? 'text-[12px] font-medium text-primary' : 'sr-only'}>{conflict ? LAYER_OPACITY_DRAFT_COPY.conflictTitle : LAYER_OPACITY_DRAFT_COPY.activeTitle}</h3>

@@ -198,6 +198,9 @@ describe('Compositor.drawTextureLayer with a quad', () => {
       'base-bind-0',
       'layer-bind-1',
       'mask-bind-2',
+      // After the draw both textures return to NEAREST so later paint passes read exact texels.
+      'layer-filter',
+      'mask-filter',
     ]);
   });
 

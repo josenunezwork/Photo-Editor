@@ -546,3 +546,17 @@ describe('marketplace first-use assets', () => {
     expect(JSON.parse(standalonePrecachePaths(['index-a.js'], [], [], { marketplaceBatch: ['marketplace-batch-a.js', 'marketplace-color-difference-b.js'] }))).toEqual(manifest);
   });
 });
+
+
+describe('Photoshop first-use cache policy', () => {
+  it('excludes codec and vendor roots while keeping the shell installable', () => {
+    const manifest = standalonePrecachePaths(['index-123.js'], [], [], {
+      photoshop: ['photoshop-123.js'], photoshopVendor: ['photoshop-vendor-123.js'],
+    });
+    expect(JSON.parse(manifest)).toEqual(['./', './index.html', './assets/index-123.js']);
+    expect(JSON.parse(buildPrecacheManifest([
+      'assets/index-123.js', 'photoshop-lazy/photoshop-123.js',
+      './photoshop-vendor-lazy/photoshop-vendor-123.js',
+    ]))).toEqual(['./', './index.html', './assets/index-123.js']);
+  });
+});

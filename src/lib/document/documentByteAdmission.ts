@@ -7,50 +7,10 @@ import {
 } from './documentTabs';
 
 /**
- * Byte admission for the human geometry/creation gestures that grow a
- * document's durable GPU footprint (IMP19 lane C).
- *
- * This module holds the session byte policy in `documentTabs.ts` forward to the
- * admission seam. Enforced only at the tab-capture gate, that policy refuses
- * *after* the bytes already exist in VRAM, at a gesture unrelated to the one
- * that grew the document. Here each guarded entry point (Scale Image,
- * Content-Aware Scale, Canvas Size, New
- * Document, Add Layer, Duplicate Layer, Add Layer Mask, and placing an image
- * into an open document) builds its pure after-model, asks
- * {@link admitDocumentByteGrowth} whether the growth fits, and refuses —
- * coded and user-visible — before its first GPU allocation.
- *
- * **Ceiling.** The admission ceiling is the existing
- * `MAX_DOCUMENT_TABS_SESSION_BYTES` session constant by alias — never a new
- * policy number. The per-tab constant (512 MiB) is exactly one 8,192×8,192
- * RGBA16F layer with zero history; making it the edit-time ceiling would
- * refuse single-layer 10k-photo work that functions today. The session
- * constant is the outer envelope the whole live session has sworn to: a
- * document that cannot fit inside it can never legally coexist with another
- * tab and already breaks the sworn bound at its next capture. One 11,585²
- * single-layer document (≈1 GiB) is the largest admissible square; a 16,384²
- * one (2 GiB in a single layer texture) refuses. The per-tab gate keeps its
- * existing job at the tab boundary, unchanged. This calibration is flagged to
- * the owner; the mechanism is invariant to the chosen constant.
- *
- * **Growth-only monotonicity.** `after <= before` is always admitted, so an
- * over-ceiling document (imported, or created before this gate existed) can
- * always shrink, flatten, delete, and close. History traversal, session
- * recovery, and close/dispose paths are never routed through this module.
- *
- * **Unguarded by design.** Add Group allocates no source texture (masked
- * non-raster owners acquire their backing entry through Add Layer Mask, which
- * is guarded). Gesture-transient GPU backups (liquify/gradient full-layer
- * copies) are freed at gesture end and stay out of scope. Opening existing
- * content (image `'open'` mode and project/PSD/ORA open) stays admitted and
- * trapped at the tab-switch gate — refusing a user's own files is an owner
- * decision this round does not take. Text/vector rasterize is bounded by the
- * layer's existing source footprint; merge/flatten/crop have non-positive
- * durable deltas.
- *
- * This module refuses; it never degrades. It ships no reduced-working-
- * resolution disclosure in either direction (that IMP17-D owner call stays
- * open).
+ * Byte admission for geometry and layer-growth gestures before durable GPU allocation.
+ * `after <= before` always fits, so shrinking or removing content remains possible under pressure.
+ * Ordinary Open and New Document use local tab paging and hardware texture dimensions instead;
+ * this legacy edit-growth calibration is not a tab-switch or tab-capture limit.
  */
 export const DOCUMENT_BYTE_ADMISSION_CEILING_BYTES = MAX_DOCUMENT_TABS_SESSION_BYTES;
 
@@ -114,7 +74,7 @@ function refuse(code: DocumentByteAdmissionRefusalCode, predictedBytes: number):
 
 /**
  * Pure verdict on whether a gesture's after-state fits the session byte
- * policy. Shares `estimateDocumentRetainedBytes` with the tab-capture gate —
+ * policy. Shares `estimateDocumentRetainedBytes` with the tab memory label —
  * never a parallel formula. Fail-closed: anything that cannot be estimated as
  * a safe non-negative integer refuses rather than admitting unbounded growth.
  */

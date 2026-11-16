@@ -56,7 +56,7 @@ describe('subscribeAppliedEffects', () => {
     expect(offer!.label).toBe('Gaussian Blur');
     expect(offer!.layerId).toBe(store().document!.activeLayerId);
     expect(node(offer!)?.type).toBe('gaussian-blur');
-    expect(appliedEffectStatus(offer!, store())).toEqual({ strengthPercent: 100, canLess: true, canMore: false });
+    expect(appliedEffectStatus(offer!, store())).toMatchObject({ valueText: 'Radius 1.5 px', canLess: true, canMore: true });
   });
 
   it('offers Image > Auto Contrast, derived from History alone', async () => {
@@ -115,25 +115,47 @@ describe('appliedEffectStatus', () => {
 });
 
 describe('stepAppliedEffect', () => {
-  it('Less and More each publish one History command and move the effect opacity on a 20 % grid', async () => {
-    const first = (await offerFrom(() => store().addEffectToActiveLayer('gaussian-blur')))!;
-    expect(stepAppliedEffect(first, 'more')).toBeNull();
-    expect(store().history.undoStack).toHaveLength(1);
+  it('More works at the default, both blur axes move, and each press is one History command', async () => {
+    let offer = (await offerFrom(() => store().addEffectToActiveLayer('gaussian-blur')))!;
+    offer = stepAppliedEffect(offer, 'more')!;
+    expect(node(offer)?.params).toMatchObject({ stdDevX: 2, stdDevY: 2 });
+    expect(node(offer)?.opacity ?? 1).toBe(1);
+    expect(store().history.undoStack).toHaveLength(2);
+    store().undo();
+    expect(node(offer)?.params).toMatchObject({ stdDevX: 1.5, stdDevY: 1.5 });
+  });
 
-    let offer = first;
-    for (const expected of [0.8, 0.6, 0.4]) {
+  it('Less reaches the parameter floor, More grows again, and the owned chain stays undoable', async () => {
+    let offer = (await offerFrom(() => store().addEffectToActiveLayer('gaussian-blur')))!;
+    for (const expected of [1, 0.5, 0]) {
       offer = stepAppliedEffect(offer, 'less')!;
-      expect(node(offer)?.opacity).toBeCloseTo(expected);
+      expect(node(offer)?.params).toMatchObject({ stdDevX: expected, stdDevY: expected });
     }
     expect(store().history.undoStack.map((command) => command.label)).toEqual([
-      'Add Gaussian Blur', 'Change effect opacity', 'Change effect opacity', 'Change effect opacity',
+      'Add Gaussian Blur', 'Gaussian Blur: Size X, Size Y', 'Gaussian Blur: Size X, Size Y', 'Gaussian Blur: Size X, Size Y',
     ]);
-    expect(appliedEffectStatus(offer, store())).toEqual({ strengthPercent: 40, canLess: true, canMore: true });
-    offer = stepAppliedEffect(offer, 'more')!;
-    expect(node(offer)?.opacity).toBeCloseTo(0.6);
-    offer = stepAppliedEffect(stepAppliedEffect(offer, 'less')!, 'less')!;
-    expect(appliedEffectStatus(offer, store())?.canLess).toBe(false);
+    expect(appliedEffectStatus(offer, store())).toMatchObject({ valueText: 'Radius 0 px', canLess: false, canMore: true });
     expect(stepAppliedEffect(offer, 'less')).toBeNull();
+    offer = stepAppliedEffect(offer, 'more')!;
+    expect(node(offer)?.params).toMatchObject({ stdDevX: 0.5, stdDevY: 0.5 });
+    expect(undoAppliedEffect(offer)).toBe(true);
+    expect(store().history.undoStack).toHaveLength(0);
+  });
+
+  it('uses opacity explicitly when an op has no meaningful strength', async () => {
+    let offer = (await offerFrom(() => store().addEffectToActiveLayer('invert-perceptual')))!;
+    expect(appliedEffectStatus(offer, store())).toMatchObject({ valueText: 'Opacity 100%', canMore: false });
+    offer = stepAppliedEffect(offer, 'less')!;
+    expect(node(offer)?.opacity).toBeCloseTo(0.8);
+    expect(appliedEffectStatus(offer, store())?.valueText).toBe('Opacity 80%');
+  });
+
+  it('keeps a negative effect direction through zero and then More', async () => {
+    let offer = (await offerFrom(() => store().addEffectToActiveLayer('vignette')))!;
+    for (let step = 0; step < 5; step += 1) offer = stepAppliedEffect(offer, 'less')!;
+    expect(Math.abs(node(offer)!.params.amount as number)).toBe(0);
+    offer = stepAppliedEffect(offer, 'more')!;
+    expect(node(offer)?.params.amount).toBe(-0.1);
   });
 
   it('snaps an off-grid strength onto the grid', async () => {
@@ -227,7 +249,7 @@ describe('live grouped strength admission', () => {
   });
 
   it.each([NaN, -0.1, 1.1])('refuses invalid live strength %s', async (opacity) => {
-    const offer = (await offerFrom(() => store().addEffectToActiveLayer('exposure')))!;
+    const offer = (await offerFrom(() => store().addEffectToActiveLayer('invert-perceptual')))!;
     node(offer)!.opacity = opacity;
     expect(appliedEffectStatus(offer, store())).toBeNull();
   });

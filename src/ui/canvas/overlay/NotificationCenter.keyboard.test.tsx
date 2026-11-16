@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -31,7 +32,7 @@ afterEach(() => {
 function notification(run = vi.fn()): EditorNotification {
   return {
     id: 1,
-    createdAt: Date.now(),
+    ...operationNotificationPolicy(null, 'info'), createdAt: Date.now(),
     message: 'Could not open private-portrait-SENTINEL.png.',
     tone: 'error',
     action: { label: 'Retry fixture', run },
@@ -54,7 +55,7 @@ describe('Notification Center keyboard access and export', () => {
       message: `Private detail ${index.toString()}`,
     }));
     const notice: EditorNotification = {
-      id: 1, createdAt: Date.now(), message: 'Opened design.psd · warning · +29 more', tone: 'info', details,
+      id: 1, ...operationNotificationPolicy(null, 'info'), createdAt: Date.now(), message: 'Opened design.psd · warning · +29 more', tone: 'info', details,
     };
     function Fixture() {
       const [active, setActive] = useState<readonly EditorNotification[]>([notice]);
@@ -170,7 +171,7 @@ describe('Notification Center keyboard access and export', () => {
     const retry = screen.getByRole('button', { name: 'Retry fixture' });
     expect(document.activeElement).toBe(retry);
 
-    view.rerender(center([notice, { id: 2, createdAt: Date.now(), message: 'Fixture update.', tone: 'info' }]));
+    view.rerender(center([notice, { id: 2, ...operationNotificationPolicy(null, 'info'), createdAt: Date.now(), message: 'Fixture update.', tone: 'info' }]));
     expect(document.activeElement).toBe(retry);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.activeElement).toBe(bell));

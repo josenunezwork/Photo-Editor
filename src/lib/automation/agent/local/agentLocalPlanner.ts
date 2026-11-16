@@ -88,7 +88,7 @@ import {
   resolveAgentLocalPlannerPresetRouteV1,
   type AgentLocalPlannerPresetRouteOutcomeV1,
 } from './agentLocalPlannerPresetRouting';
-import { ownValue, type AgentImageInspectionMetric } from '@/lib/automation/agent/agentImageInspection';
+import { ownValue, type AgentImageInspectionMetric } from '@/lib/automation/agent/agentImageInspectionProtocol';
 import { parseAgentAddAdjustmentV1, type AgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
 import {
   buildSelectionScopedAdjustmentPlanV1,

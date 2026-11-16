@@ -7,6 +7,8 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   await page.setViewportSize({ width: 1280, height: 720 });
   await openFreshEditor(page);
   await openLayeredSample(page);
+  // Five visible rows need a longer stack to keep the hit target genuinely offscreen.
+  for (let index = 0; index < 5; index += 1) await page.getByRole('button', { name: 'Add raster layer', exact: true }).click();
   await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
   await settleRender(page);
@@ -96,9 +98,12 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   browserErrors.assertClean();
 });
 
-for (const { width, height, minimumRows } of [
-  { width: 1280, height: 720, minimumRows: 4 },
-  { width: 1440, height: 900, minimumRows: 6 },
+// Find stays in the header at every stack size. The sample has seven layers; a larger
+// document can use eight rows at 900 px. Selected adjustments keep two or four rows.
+const ADJUSTMENT_LAYERS = new Set(['Cinematic grade', 'Live design stack', 'Screen light blooms', 'Base gradient plate']);
+for (const { width, height, minimumRows, adjustmentRows } of [
+  { width: 1280, height: 720, minimumRows: 5, adjustmentRows: 2 },
+  { width: 1440, height: 900, minimumRows: 7, adjustmentRows: 4 },
 ]) {
   test(`Pro shows ${minimumRows} whole layer rows at ${width} × ${height} with guidance and Inspector`, async ({ page }) => {
     const browserErrors = collectBrowserErrors(page);
@@ -120,16 +125,57 @@ for (const { width, height, minimumRows } of [
         return rect.top >= top - 0.1 && rect.bottom <= bottom + 0.1;
       }).length;
     });
+    const inspectorGroup = page.locator('[data-pro-dock-group="inspector"]');
+    const groupHeight = (name: 'stack' | 'inspector') => page.locator(`[data-pro-dock-group="${name}"]`)
+      .evaluate((group) => Math.round(group.getBoundingClientRect().height));
+    const adjustmentsSeen: string[] = [];
+    let plainInspectorHeight = Number.POSITIVE_INFINITY;
     for (let index = 0; index < await rows.count(); index += 1) {
       await rows.nth(index).click();
       await expect(rows.nth(index)).toHaveAttribute('aria-selected', 'true');
-      await expect.poll(visibleRows).toBeGreaterThanOrEqual(minimumRows);
+      const layerName = await rows.nth(index).getAttribute('aria-label');
+      const adjustment = ADJUSTMENT_LAYERS.has(layerName ?? '');
+      if (adjustment) {
+        adjustmentsSeen.push(layerName!);
+        await expect(inspectorGroup).toHaveAttribute('data-adjustment-priority', 'true');
+        // Exactly the kept rows: the rest of the dock is the Inspector's.
+        await expect.poll(visibleRows).toBe(adjustmentRows);
+        const editor = page.locator('[data-pro-dock-scroll="inspector"] [data-inspector-primary="effects"] [data-effect-editor]');
+        await expect(editor).toBeInViewport();
+        // The editor is whole in the region, or it starts at the region's top and runs past it.
+        await expect.poll(() => editor.evaluate((element) => {
+          const region = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          return box.top >= region.top - 0.5 && (box.bottom <= region.bottom + 0.5 || box.top - region.top < 1);
+        })).toBe(true);
+        expect(await groupHeight('inspector')).toBeGreaterThan(plainInspectorHeight === Number.POSITIVE_INFINITY ? 0 : plainInspectorHeight);
+      } else {
+        await expect(inspectorGroup).not.toHaveAttribute('data-adjustment-priority');
+        await expect.poll(visibleRows).toBeGreaterThanOrEqual(minimumRows);
+        plainInspectorHeight = Math.min(plainInspectorHeight, await groupHeight('inspector'));
+      }
       await expect(page.locator('[data-layer-find-tools="reveal"]')).toBeInViewport({ ratio: 1 });
       await expect(page.locator('[data-layer-search-query] .sticky.bottom-0')).toBeInViewport({ ratio: 1 });
-      const inspector = page.locator('[data-pro-dock-scroll="inspector"]');
+      // The selected layer's blend and opacity strip stays whole above the list.
+      const strip = page.locator('[data-selected-layer-strip]');
+      await expect(strip).toBeInViewport({ ratio: 1 });
+      expect((await strip.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+      expect(await layers.evaluate((tree) => tree.closest<HTMLElement>('[data-pro-dock-scroll]')?.scrollTop)).toBe(0);
+      // Panel headers sit outside their own scroll regions, so look in the group.
+      const inspector = page.locator('[data-pro-dock-group="inspector"]');
       await expect(inspector.getByRole('button', { name: /^Collapse Inspector panel/ })).toBeInViewport({ ratio: 1 });
-      await expect(inspector.locator('[data-inspector-primary]').first()).toBeInViewport();
+      await expect(inspector.locator('[data-pro-dock-scroll][aria-label="Inspector"] [data-inspector-primary]').first()).toBeInViewport();
     }
+    expect(adjustmentsSeen.sort()).toEqual([...ADJUSTMENT_LAYERS].sort());
+    // Moving between two adjustments leaves the divider where it is.
+    await layers.getByRole('row', { name: 'Cinematic grade', exact: true }).click();
+    await expect(inspectorGroup).toHaveAttribute('data-adjustment-priority', 'true');
+    await expect.poll(visibleRows).toBe(adjustmentRows);
+    const adjustmentStack = await groupHeight('stack');
+    await layers.getByRole('row', { name: 'Base gradient plate', exact: true }).click();
+    await expect(layers.getByRole('row', { name: 'Base gradient plate', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(inspectorGroup).toHaveAttribute('data-adjustment-priority', 'true');
+    expect(await groupHeight('stack')).toBe(adjustmentStack);
     await layers.getByRole('row', { name: 'Annotation dots', exact: true }).click();
     const guidance = page.getByRole('note').getByRole('button');
     await guidance.focus();
@@ -156,6 +202,15 @@ for (const { width, height, minimumRows } of [
     const savedSplit = await divider.getAttribute('aria-valuenow');
     await layers.getByRole('row', { name: 'Editable headline text', exact: true }).click();
     await expect(divider).toHaveAttribute('aria-valuenow', savedSplit!);
+    // A divider the person placed outranks an adjustment too.
+    const placedStack = await groupHeight('stack');
+    await layers.getByRole('row', { name: 'Hero glass card', exact: true }).click();
+    await expect(layers.getByRole('row', { name: 'Hero glass card', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await layers.getByRole('row', { name: 'Screen light blooms', exact: true }).click();
+    await expect(layers.getByRole('row', { name: 'Screen light blooms', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(inspectorGroup).not.toHaveAttribute('data-adjustment-priority');
+    await expect(divider).toHaveAttribute('aria-valuenow', savedSplit!);
+    expect(await groupHeight('stack')).toBe(placedStack);
     expect(await page.evaluate(() => localStorage.getItem('gimpshop:proPanelDockSplit'))).toBe(savedSplit);
     browserErrors.assertClean();
   });

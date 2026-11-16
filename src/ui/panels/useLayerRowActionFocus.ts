@@ -1,3 +1,4 @@
+import { layerPanelOwnsControl } from './layerPanelControl';
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 
 import type { Document } from '@/model/Document';
@@ -88,7 +89,7 @@ function captureRowActionFocus(
     || !panel.isConnected || !list.isConnected || !filters.isConnected || !row.isConnected
     || panel.ownerDocument !== domDocument || list.ownerDocument !== domDocument
     || filters.ownerDocument !== domDocument || row.ownerDocument !== domDocument
-    || !panel.contains(list) || !panel.contains(filters) || !list.contains(row)
+    || !panel.contains(list) || !layerPanelOwnsControl(panel, filters) || !list.contains(row)
     || row.dataset.layerId !== layerId || !displayedLayerIds.includes(layerId)
     || panel.dataset.layerFilterKey !== filterKey
     || domDocument.visibilityState !== 'visible' || !domDocument.hasFocus()
@@ -154,7 +155,7 @@ function focusAfterRowAction(
     || domDocument !== globalThis.document || claim.button.ownerDocument !== domDocument
     || claim.row.ownerDocument !== domDocument || claim.panel.ownerDocument !== domDocument
     || claim.list.ownerDocument !== domDocument || claim.filters.ownerDocument !== domDocument
-    || !claim.panel.contains(claim.filters)
+    || !layerPanelOwnsControl(claim.panel, claim.filters)
     || domDocument.visibilityState !== 'visible' || !domDocument.hasFocus()
     || !focusVisible(claim.panel) || domDocument.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)) return;
   const focused = domDocument.activeElement;

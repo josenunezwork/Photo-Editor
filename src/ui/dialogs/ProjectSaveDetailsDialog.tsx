@@ -96,43 +96,51 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
     .some((text) => wasShortened(text, 1024))
     || wasShortened(attempt?.refusal ?? attempt?.outcome?.reason, 2048)
     || (savedProjectName !== null && savedProjectName.length > 1024);
-  // Three labelled rows rather than three bordered cards, and no description
-  // that only listed the three headings.
   return <Dialog open={true} onOpenChange={(open) => { if (!open) close(); }} title={COPY.title}
     initialFocusRef={closeButtonRef} surfaceWidthClass="w-[min(560px,calc(100vw-32px))]">
     <div className="space-y-4 text-[12px] leading-5 text-primary" aria-busy={pending}>
-      <section aria-labelledby="project-save-next" className="space-y-1">
-        <h3 className="text-[11px] text-muted" id="project-save-next">{COPY.nextSave}</h3>
-        {destination ? <>
-          <p>{COPY.destination(destination)}</p>
-          {destination.fileName ? <p className="break-words">{COPY.fileName}: {destination.fileName}</p> : null}
-          {destination.openedFileName ? <p className="break-words">{COPY.openedFile}: {destination.openedFileName}</p> : null}
-          {destination.kind === 'opened-file' ? <p className="text-secondary">{COPY.permission}</p> : null}
-        </> : null}
-      </section>
-      <section aria-labelledby="project-save-savepoint" className="space-y-1 border-t border-border pt-3">
-        <h3 className="text-[11px] text-muted" id="project-save-savepoint">{COPY.lastSavepoint}</h3>
-        <p className="break-words">{savepointLabel}</p>
-        {savedProjectName ? <p className="break-words">{projectSavePresentationText(savedProjectName)}</p> : null}
-      </section>
-      <section aria-labelledby="project-save-attempt" className="space-y-1 border-t border-border pt-3">
+      <section aria-labelledby="project-save-attempt" className="space-y-1">
         <h3 className="text-[11px] text-muted" id="project-save-attempt">{COPY.latestAttempt}</h3>
         <div role="status" aria-live="polite" aria-atomic="true" className="space-y-1">
           {!attempt ? <p>{COPY.noAttempt}</p> : <>
+            <p className="break-words font-medium">{attempt.destination.fileName}</p>
             <p>{attempt.pending ? COPY.pending : COPY.result(attempt)}</p>
-            <p className="break-words">{COPY.fileName}: {attempt.destination.fileName}</p>
-            <p className="text-secondary">{COPY.revision(attempt.documentRevision)}</p>
             <p>{COPY.destination(attempt.destination)}</p>
             {attempt.outcome ? <>
               <p className="break-words">{COPY.delivery(attempt.outcome)}</p>
-              {attempt.outcome.delivery !== 'on-disk' ? <p>{COPY.browserCaveat}</p> : null}
               {attempt.outcome.editorCompletion === 'needs-review' ? <p>{COPY.needsReview}</p> : null}
             </> : !attempt.pending ? <p>{attempt.nativeResult === true ? COPY.completeWithoutReceipt : COPY.missingReceipt}</p> : null}
-            {attempt.refusal || attempt.outcome?.reason ? <p className="break-words">{attempt.refusal ?? attempt.outcome?.reason}</p> : null}
-            {!attempt.pending ? <p className="text-secondary">{COPY.historical}</p> : null}
+            {!attempt.pending ? <p>{attempt.outcome?.delivery === 'on-disk' && attempt.outcome.editorCompletion === 'complete'
+              ? COPY.continueEditing : attempt.outcome?.delivery === 'download-requested' ? COPY.browserCaveat : COPY.nextStep}</p> : null}
           </>}
         </div>
       </section>
+      {!attempt && destination?.fileName ? <p className="break-words">{COPY.fileName}: {destination.fileName}</p> : null}
+      <details className="rounded border border-border bg-input p-3">
+        <summary className="focus-ring cursor-pointer rounded">{COPY.diagnostics}</summary>
+        <div className="mt-3 space-y-3 text-secondary">
+          <section aria-labelledby="project-save-next" className="space-y-1">
+            <h3 className="text-[11px] text-muted" id="project-save-next">{COPY.nextSave}</h3>
+            {destination ? <>
+              <p>{COPY.destination(destination)}</p>
+              {destination.fileName ? <p className="break-words">{COPY.fileName}: {destination.fileName}</p> : null}
+              {destination.openedFileName ? <p className="break-words">{COPY.openedFile}: {destination.openedFileName}</p> : null}
+              {destination.kind === 'opened-file' ? <p className="text-secondary">{COPY.permission}</p> : null}
+            </> : null}
+          </section>
+          <section aria-labelledby="project-save-savepoint" className="space-y-1 border-t border-border pt-3">
+            <h3 className="text-[11px] text-muted" id="project-save-savepoint">{COPY.lastSavepoint}</h3>
+            <p className="break-words">{savepointLabel}</p>
+            {savedProjectName ? <p className="break-words">{projectSavePresentationText(savedProjectName)}</p> : null}
+          </section>
+          {attempt ? <>
+            <p>{COPY.revision(attempt.documentRevision)}</p>
+            {attempt.refusal || attempt.outcome?.reason ? <p className="break-words">{attempt.refusal ?? attempt.outcome?.reason}</p> : null}
+            {!attempt.pending ? <p>{COPY.historical}</p> : null}
+          </> : null}
+          {shortened ? <p>{COPY.abbreviated}</p> : null}
+        </div>
+      </details>
       {repeatNeedsReview && attempt ? <div className="space-y-2 rounded border border-warn-border bg-warn-surface p-3">
         <p>{attempt.outcome?.delivery === 'on-disk' ? COPY.repeatDisk
           : attempt.outcome ? COPY.repeatDownload : COPY.missingReceipt}</p>
@@ -145,7 +153,6 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
       {/* A consequence only where it is one: Save Project As switches Save away
           from an opened file. With a download destination nothing switches. */}
       {destination?.kind === 'opened-file' ? <p className="text-secondary">{COPY.copyRecovery}</p> : null}
-      {shortened ? <p className="text-[11px] text-secondary">{COPY.abbreviated}</p> : null}
       {requestError ? <p role="alert" className="break-words rounded border border-danger bg-danger-surface p-3">{requestError}</p> : null}
       <div className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
         <button type="button" ref={closeButtonRef} className={buttonClass} onClick={close}>{COPY.close}</button>

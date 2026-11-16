@@ -5,9 +5,9 @@ import { createRasterLayer, type LayerQuad } from '@/model/Layer';
 
 import {
   cornersRotated,
+  cornersScaledFromHandle,
   cornersTranslated,
   cornersWithMovedCorner,
-  cornersWithSkewedEdge,
   cursorClassForTransformHandle,
   hitTransformHandle,
   pointInQuad,
@@ -99,30 +99,6 @@ describe('quad edits', () => {
     expect(isRenderableQuad(moved)).toBe(true);
   });
 
-  it('skews by sliding the dragged edge along its own direction', () => {
-    // Edge 0 is the top edge, running +x. A drag with a vertical component
-    // contributes nothing: only the projection onto the edge moves the corners.
-    const skewed = cornersWithSkewedEdge(BOX, 0, 40, 25);
-    expect(skewed[0]).toEqual({ x: 140, y: 50 });
-    expect(skewed[1]).toEqual({ x: 340, y: 50 });
-    expect(skewed[2]).toEqual(BOX[2]);
-    expect(skewed[3]).toEqual(BOX[3]);
-    expect(isRenderableQuad(skewed)).toBe(true);
-  });
-
-  it('skews the left edge vertically, because that edge runs in y', () => {
-    // Edge 3 runs from BL back to TL, i.e. -y. A +30 y drag slides it down.
-    const skewed = cornersWithSkewedEdge(BOX, 3, 12, 30);
-    expect(skewed[3]).toEqual({ x: 100, y: 180 });
-    expect(skewed[0]).toEqual({ x: 100, y: 80 });
-    expect(skewed[1]).toEqual(BOX[1]);
-  });
-
-  it('leaves a zero-length edge alone rather than dividing by it', () => {
-    const collapsed: TransformCorners = [{ x: 10, y: 10 }, { x: 10, y: 10 }, { x: 50, y: 50 }, { x: 10, y: 50 }];
-    expect(cornersWithSkewedEdge(collapsed, 0, 5, 5)).toBe(collapsed);
-  });
-
   it('translates and rotates every corner together', () => {
     expect(cornersTranslated(BOX, 10, -5)).toEqual([
       { x: 110, y: 45 }, { x: 310, y: 45 }, { x: 310, y: 145 }, { x: 110, y: 145 },
@@ -151,5 +127,33 @@ describe('cursorClassForTransformHandle', () => {
     expect(cursorClassForTransformHandle({ kind: 'body', index: 0 })).toBe('cursor-crop-move');
     expect(cursorClassForTransformHandle({ kind: 'rotate', index: 0 })).toBeNull();
     expect(cursorClassForTransformHandle(null)).toBeNull();
+  });
+});
+
+describe('scale and stretch gestures', () => {
+  it('scales a corner proportionally about the opposite corner by default', () => {
+    const next = cornersScaledFromHandle(BOX, 'corner', 0, -100, 0, true, false);
+    expect(next).toEqual([{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 150 }, { x: 0, y: 150 }]);
+  });
+  it('frees proportions and scales about the centre when requested', () => {
+    const next = cornersScaledFromHandle(BOX, 'corner', 2, 50, 0, false, true);
+    expect(next).toEqual([{ x: 50, y: 50 }, { x: 350, y: 50 }, { x: 350, y: 150 }, { x: 50, y: 150 }]);
+    expect(quadCentroid(next)).toEqual(quadCentroid(BOX));
+  });
+  it('stretches each edge along one axis and ignores tangential pointer motion', () => {
+    for (let index = 0; index < 4; index += 1) {
+      const next = cornersScaledFromHandle(BOX, 'edge', index, 20, 10, true, false);
+      const opposite = (index + 2) % 4;
+      expect(next[opposite]).toEqual(BOX[opposite]);
+      if (index % 2 === 0) expect(next.map((p) => p.x)).toEqual(BOX.map((p) => p.x));
+      else expect(next.map((p) => p.y)).toEqual(BOX.map((p) => p.y));
+    }
+  });
+  it('uses the rotated photo axes and retains a distorted shape', () => {
+    const rotated = cornersRotated(BOX, quadCentroid(BOX), Math.PI / 2);
+    const next = cornersScaledFromHandle(rotated, 'corner', 2, 0, 100, true, false);
+    expect(Math.hypot(next[1].x - next[0].x, next[1].y - next[0].y)).toBeCloseTo(300);
+    const warped = cornersWithMovedCorner(BOX, 0, { x: 120, y: 60 });
+    expect(isRenderableQuad(cornersScaledFromHandle(warped, 'corner', 2, 40, 20, true, false))).toBe(true);
   });
 });

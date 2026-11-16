@@ -70,32 +70,35 @@ describe('guide announcement channel', () => {
 });
 
 describe('lost crash protection reaches the user', () => {
-  it('raises one non-dismissing per-document notification per transition and none when protection returns', () => {
+  it('raises one condition notification per unprotected document and withdraws it when protection returns', () => {
     const effect = sourceSlice(
       CANVAS_VIEW,
       'autosave protection toast effect',
-      'const autosaveProtectionToastedRef = useRef(new Map<string, UnprotectedAutosaveCode>());',
-      '}, [autosaveUnprotectedTabs, showToast]);',
+      'const autosaveProtectionToastedRef = useRef(new Map<string, { readonly code: UnprotectedAutosaveCode; readonly documentId: string }>());',
+      '}, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);',
     );
 
     expect(effect).toContain('autosaveProtectionToastedRef.current');
-    // `'error'` is load-bearing: an error toast does not auto-dismiss and it
-    // stays in Recent notifications, so the condition can be reviewed later.
-    expect(effect).toContain("'error'");
+    // The explicit ending keeps the warning until its own document is protected,
+    // and files it under that document so another tab's photo is not warned over.
+    expect(effect).toContain("conditionNotificationPolicy(documentId, 'autosave-protection')");
     expect(effect).toContain('showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName), \'error\', {');
     expect(effect).toContain('label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL');
     expect(effect).toContain('autosaveSaveProjectActionRef.current(entry.tabId)');
 
-    // The 'protected' branch clears the ref and returns before any toast: the
-    // chip disappearing is the signal, and the store records the diagnostic.
+    // The 'protected' branch forgets the tab and withdraws its card before any
+    // toast: the chip disappearing is the signal, and the store records the
+    // diagnostic.
     const protectedBranch = sourceSlice(
       effect,
       "autosave protection 'protected' branch",
-      'if (autosaveUnprotectedTabs.length === 0) {',
-      '}',
+      'if (!unprotectedTabIds.has(tabId)) {',
+      '      }',
     );
-    expect(protectedBranch).toContain('autosaveProtectionToastedRef.current.clear();');
+    expect(protectedBranch).toContain('toasted.delete(tabId);');
+    expect(protectedBranch).toContain('retire(shown.documentId);');
     expect(protectedBranch).not.toContain('showToast');
+    expect(effect).toContain("retireNotificationCondition(current, 'autosave-protection', { kind: 'document', documentId })");
   });
 });
 
@@ -117,4 +120,10 @@ describe('retained pixel-buffer accounting', () => {
       expect(body, startAnchor).not.toMatch(/\.invalidate\(\),\s*\n\s*\);/u);
     }
   });
+});
+
+it('clears the live queue with notification history so hidden cards cannot resurface', () => {
+  const clear = sourceSlice(CANVAS_VIEW, 'notification history clearing', 'const clearNotificationHistory = useCallback', 'const openNewDocumentSetup');
+  expect(clear).toContain('setNotificationHistory([])');
+  expect(clear).toContain('setToasts([])');
 });

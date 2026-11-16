@@ -15,14 +15,10 @@ import {
 } from '@/model/VectorContent';
 
 import {
-  advanceSelectionBoundary,
-  buildBlockAcceleratedScreenCoverage,
   CANVAS_GUIDE_DRAFT_ID,
-  drawMarchingAnts,
   drawPenAnchors,
   drawVectorEditAnchors,
   eraseCoverageForTarget,
-  extractScreenCoverageBoundaryEdges,
   guideAccessibleLabel,
   guidePositionAnnouncement,
   guideStrokeStyle,
@@ -30,11 +26,9 @@ import {
   pickerSampleSizeShortLabel,
   pickerSourceShortLabel,
   pickerTargetShortLabel,
-  selectionBoundary,
   strokeDocumentPolylines,
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
-  type SelectionBoundary,
   type VectorEditAnchor,
 } from './overlayPainters';
 
@@ -813,3 +807,5 @@ describe('block-accelerated and incremental marching-ants boundaries', () => {
     }
   });
 });
+
+import { advanceSelectionBoundary, buildBlockAcceleratedScreenCoverage, drawMarchingAnts, extractScreenCoverageBoundaryEdges, selectionBoundary, type SelectionBoundary } from './selectionOutline';

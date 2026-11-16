@@ -27,6 +27,7 @@ export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | n
 
 /**
  * Exact domain modules already fetched together by the editor boot graph.
+ * Only protocol and scheduling seams belong here when their feature calculations load on demand.
  * Co-location removes repeated chunk interfaces without moving the entry,
  * optional surfaces or independently cached third-party packages.
  */
@@ -71,13 +72,13 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/engine/shaders/ops/tone.ts',
   'src/lib/autoEnhance.ts',
   'src/lib/automation/agent/agentDocumentGraph.ts',
-  'src/lib/automation/agent/agentImageInspection.ts',
+  'src/lib/automation/agent/agentImageInspectionProtocol.ts',
   'src/lib/automation/agent/agentObservationContractV2.ts',
   'src/lib/automation/agent/agentRasterTransform.ts',
   'src/lib/automation/agent/execution/agentCanvasCapability.ts',
   'src/lib/automation/agent/execution/agentCommitWitness.ts',
   'src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts',
-  'src/lib/automation/agent/selection/agentColorRangeSelection.ts',
+  'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
   'src/lib/automation/agent/trust/agentAuthorityProfile.ts',
   'src/lib/automation/core/canonicalJson.ts',
   'src/lib/automation/core/digest.ts',
@@ -230,7 +231,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/tools/paint/brushTip.ts',
   'src/tools/paint/gradient.ts',
   'src/tools/paint/quickMaskStroke.ts',
-  'src/tools/select/fuzzy.ts',
+  'src/tools/select/wandPreviewScheduler.ts',
   'src/ui/canvas/CanvasActionsContext.tsx',
   'src/ui/canvas/agent/agentCanvasEdgeOverlayGeometry.ts',
   'src/ui/canvas/overlay/canvasCornerSeats.ts',
@@ -539,7 +540,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 ] as const);
 
 /** Independent first-use chunks share accounting, never a static implementation bundle. */
-export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'export-dialog', 'wand-select-host'] as const);
+export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor'] as const);
 
 /**
  * The main-thread host of the Magic Wand worker. The worker it starts already ships in
@@ -588,7 +589,6 @@ export const HISTORY_RETURN_ON_DEMAND_CHUNK_NAMES = Object.freeze(['history-retu
 export const PALETTE_EXTRACTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['palette-extraction'] as const);
 export const LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-alignment'] as const);
 export const CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['channel-mixer-review'] as const);
-export const LEVELS_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['levels-review'] as const);
 export const LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-version-review'] as const);
 export const SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['saved-selection-management'] as const);
 
@@ -1035,10 +1035,6 @@ function walk(
 
 export function layerGroupingOnDemandChunkRoot(name: string): string | null {
   return (LAYER_GROUPING_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
-}
-
-export function levelsReviewOnDemandChunkRoot(name: string): string | null {
-  return (LEVELS_REVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function vectorAnchorGeometryOnDemandChunkRoot(name: string): string | null {

@@ -1,6 +1,6 @@
 /** Closed, local-only reviewed procedure kernel. No provider or local identity enters its IR. */
 import { canonicalStableJson } from '@/lib/automation/agent/agentProtocolJson';
-import { parseAgentImageInspectionRequestV1 } from '@/lib/automation/agent/agentImageInspection';
+import { parseAgentImageInspectionRequestV1 } from '@/lib/automation/agent/agentImageInspectionProtocol';
 import { parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { parseAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
 import { parseAgentLayerTransformV1 } from '@/lib/automation/agent/layer/agentLayerTransform';

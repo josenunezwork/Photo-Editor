@@ -1,3 +1,4 @@
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import {
   type ProjectManifest,
   PNG_SIGNATURE,
@@ -50,8 +51,26 @@ test('wand hover preview stays presentation-only and real click keeps the select
   const hidePreview = page.getByRole('radio', { name: 'Hide magic wand tolerance preview' });
   const hardEdges = page.getByRole('radio', { name: 'Use hard magic wand selection edge' });
   const threshold = page.getByRole('slider', { name: 'Magic wand threshold value' });
-  await expect(showPreview).toBeChecked();
-  await hardEdges.click();
+  // Select Subject and Select Background joined the wand's bar, so at this width
+  // its Edge and Preview groups live in More. Reach them the way a person does:
+  // open More, press the option, close More on its own trigger. All real pointer
+  // input, and no Escape, which belongs to the preview this case measures.
+  const more = page.locator('[data-options-more]');
+  const moreContent = page.locator('[data-options-more-content]');
+  const inMore = async (act: () => Promise<void>) => {
+    await more.click();
+    await expect(moreContent).toBeVisible();
+    await act();
+    await more.click();
+    await expect(moreContent).toBeHidden();
+  };
+  await expect(more).toBeVisible();
+  await inMore(async () => {
+    await expect(moreContent.getByRole('group', { name: 'Preview', exact: true })).toBeVisible();
+    await expect(showPreview).toBeChecked();
+    await hardEdges.click();
+    await expect(hardEdges).toBeChecked();
+  });
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
 
   let seed = await documentPointOnScreen(page, 3, 16);
@@ -68,14 +87,20 @@ test('wand hover preview stays presentation-only and real click keeps the select
   expect((await getStatus(page)).selection).toBeNull();
   expect((await getStatus(page)).history.undoCount).toBe(0);
 
-  await hidePreview.click();
+  await inMore(async () => {
+    await hidePreview.click();
+    await expect(hidePreview).toBeChecked();
+  });
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
   await page.mouse.move(seed.x + 4, seed.y);
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
   expect((await getStatus(page)).selection).toBeNull();
   expect((await getStatus(page)).history.undoCount).toBe(0);
 
-  await showPreview.click();
+  await inMore(async () => {
+    await showPreview.click();
+    await expect(showPreview).toBeChecked();
+  });
   await page.mouse.move(seed.x + 8, seed.y);
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
   await page.keyboard.press('Escape');
@@ -356,6 +381,131 @@ test('tonal and effect brushes dispatch from real shortcuts, change pixels, and 
   browserErrors.assertClean();
 });
 
+test('overlapping smudge and pencil strokes undo and redo bit-exact through tile history', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  // 768x768 keeps a four-tile (256px) footprint under the half-drawable tile-history
+  // budget while tonalBrushPsdPixels exercises zero-alpha, semi-transparent, and opaque texels.
+  const pixels = tonalBrushPsdPixels(768, 768);
+  const psd: Psd = {
+    children: [{ imageData: pixels, name: 'Smudge pencil overlap' }],
+    height: pixels.height,
+    imageData: pixels,
+    width: pixels.width,
+  };
+  const psdPath = testInfo.outputPath('smudge-pencil-overlap.psd');
+  await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
+  await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('smudge-pencil-overlap');
+  await expect.poll(async () => {
+    const box = await page.locator('#canvas-workspace').boundingBox();
+    return Boolean(box && box.width > 200 && box.height > 200);
+  }).toBe(true);
+  await settleRender(page);
+
+  const captureHalfFloatDigest = () => page.evaluate(async () => {
+    const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const state = useEditorStore.getState();
+    const doc = state.document;
+    const layerId = doc?.activeLayerId;
+    const tile = doc && layerId
+      ? state.resourceBridge?.captureDrawableTiles?.(
+          layerId,
+          'layer',
+          layerId,
+          [{ x: 0, y: 0, width: doc.width, height: doc.height }],
+          { preferHalfFloat: true },
+        )[0]
+      : undefined;
+    if (!tile) throw new Error('Active layer tile snapshot is unavailable.');
+    const bytes = new Uint8Array(tile.data.buffer, tile.data.byteOffset, tile.data.byteLength);
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < bytes.length; i += 1) {
+      h1 = Math.imul(h1 ^ bytes[i]!, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ ((bytes[i]! + (i & 0xff)) & 0xff), 0x85ebca6b) >>> 0;
+    }
+    return `${tile.storage}:${bytes.byteLength}:${h1.toString(16).padStart(8, '0')}:${h2.toString(16).padStart(8, '0')}`;
+  });
+
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const before = await canvasArtifact(page, testInfo, 'smudge-pencil-before');
+  const digestBefore = await captureHalfFloatDigest();
+  const undoBefore = (await getStatus(page)).history.undoCount;
+
+  await page.keyboard.press('u');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('smudge');
+  const smudgeStart = await documentPointOnScreen(page, 18, 240);
+  const smudgeEnd = await documentPointOnScreen(page, 286, 276);
+  await page.mouse.move(smudgeStart.x, smudgeStart.y);
+  await page.mouse.down();
+  await page.mouse.move(smudgeEnd.x, smudgeEnd.y, { steps: 14 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const afterSmudge = await canvasArtifact(page, testInfo, 'smudge-pencil-after-smudge');
+  const digestAfterSmudge = await captureHalfFloatDigest();
+  expect(digestAfterSmudge).not.toBe(digestBefore);
+  expect(afterSmudge.hash).not.toBe(before.hash);
+
+  await page.keyboard.press('n');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('pencil');
+  const pencilStart = await documentPointOnScreen(page, 14, 276);
+  const pencilEnd = await documentPointOnScreen(page, 284, 236);
+  await page.mouse.move(pencilStart.x, pencilStart.y);
+  await page.mouse.down();
+  await page.mouse.move(pencilEnd.x, pencilEnd.y, { steps: 14 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const afterPencil = await canvasArtifact(page, testInfo, 'smudge-pencil-after-pencil');
+  const digestAfterPencil = await captureHalfFloatDigest();
+  expect(digestAfterPencil).not.toBe(digestAfterSmudge);
+  expect(afterPencil.hash).not.toBe(afterSmudge.hash);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 1,
+    undoCount: undoBefore + 1,
+  });
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestAfterSmudge);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-undo-1'), afterSmudge);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 2,
+    undoCount: undoBefore,
+  });
+  await expect(page.getByText(/Raster history restore refused/)).toHaveCount(0);
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestBefore);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-undo-2'), before);
+
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 1,
+    undoCount: undoBefore + 1,
+  });
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestAfterSmudge);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-redo-1'), afterSmudge);
+
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 0,
+    undoCount: undoBefore + 2,
+  });
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestAfterPencil);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-redo-2'), afterPencil);
+
+  browserErrors.assertClean();
+});
+
 test('transform corner and edge drags warp a layer non-destructively and undo exactly', async ({ page }, testInfo) => {
   // Regression spec for an IMP47-found data-loss defect (real-input only —
   // unit suites cannot see it): a quad drag published per-frame previews
@@ -412,7 +562,7 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   const positionSection = page.getByRole('button', { name: /^Position & transform/ });
   if ((await positionSection.getAttribute('aria-expanded')) !== 'true')
     await positionSection.click();
-  const perspectiveRow = page.getByText('Perspective active — drag the corners on canvas to adjust');
+  const perspectiveRow = page.getByText(transformGeometryCopy.perspectiveActive);
   await expect(perspectiveRow).toHaveCount(0);
 
   await page.mouse.move(2, 2);
@@ -420,15 +570,17 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   const before = await canvasArtifact(page, testInfo, 'perspective-before');
   const undoBefore = (await getStatus(page)).history.undoCount;
 
-  // Real CDP drag of the top-left corner handle inward: perspective, not scale.
+  // Ctrl/Cmd-drag explicitly moves the top-left corner independently.
   const topLeft = await documentCornerOnScreen(page, 0, 0);
   const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
   expect(workspaceBox && topLeft.x >= workspaceBox.x && topLeft.y >= workspaceBox.y).toBeTruthy();
   const warpTarget = await documentCornerOnScreen(page, 26, 10);
+  await page.keyboard.down('ControlOrMeta');
   await page.mouse.move(topLeft.x, topLeft.y);
   await page.mouse.down();
   await page.mouse.move(warpTarget.x, warpTarget.y, { steps: 12 });
   await page.mouse.up();
+  await page.keyboard.up('ControlOrMeta');
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
 
   await page.mouse.move(2, 2);
@@ -437,9 +589,9 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   expect(warped.hash, 'a corner drag should change rendered pixels').not.toBe(before.hash);
   await expect(perspectiveRow).toHaveCount(1);
 
-  // Skew: the top edge midpoint slides along its own direction.
+  // The top edge midpoint stretches along its normal.
   const edgeStart = await documentCornerOnScreen(page, 61, 5);
-  const edgeEnd = await documentCornerOnScreen(page, 81, 5);
+  const edgeEnd = await documentCornerOnScreen(page, 61, 20);
   await page.mouse.move(edgeStart.x, edgeStart.y);
   await page.mouse.down();
   await page.mouse.move(edgeEnd.x, edgeEnd.y, { steps: 10 });
@@ -447,8 +599,8 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
   await page.mouse.move(2, 2);
   await settleRender(page);
-  const skewed = await canvasArtifact(page, testInfo, 'perspective-skewed');
-  expect(skewed.hash, 'an edge drag should change rendered pixels again').not.toBe(warped.hash);
+  const stretched = await canvasArtifact(page, testInfo, 'perspective-stretched');
+  expect(stretched.hash, 'an edge drag should change rendered pixels again').not.toBe(warped.hash);
 
   // Both edits are non-destructive: two Undos restore the original frame exactly.
   await page.keyboard.press('Control+z');
@@ -520,16 +672,18 @@ test('a masked Screen warp preserves the isolated backdrop across Reset and Undo
     name + ' transform handle must be pointable inside the workspace',
   ).toBeTruthy();
 
+  await page.keyboard.down('ControlOrMeta');
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   // This topology case asserts the committed warp; the corner/edge case above
   // retains interpolated gestures. One captured move avoids unused preview renders.
   await page.mouse.move(to.x, to.y);
   await page.mouse.up();
+  await page.keyboard.up('ControlOrMeta');
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
   await page.mouse.move(2, 2);
   await settleRender(page);
-  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(1);
+  await expect(page.getByText(transformGeometryCopy.perspectiveActive)).toHaveCount(1);
   expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-warped'), before);
 
   await page.getByRole('button', { name: 'Reset layer transform' }).first().click();
@@ -540,13 +694,13 @@ test('a masked Screen warp preserves the isolated backdrop across Reset and Undo
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
   await settleRender(page);
-  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(1);
+  await expect(page.getByText(transformGeometryCopy.perspectiveActive)).toHaveCount(1);
   expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-reset-undone'), before);
 
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
   await settleRender(page);
-  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(0);
+  await expect(page.getByText(transformGeometryCopy.perspectiveActive)).toHaveCount(0);
   expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-warp-undone'), before);
 
   browserErrors.assertClean();

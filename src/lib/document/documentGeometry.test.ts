@@ -268,3 +268,15 @@ describe('document geometry planning', () => {
     expect(turned.after.annotations[0]).toEqual({ id: 'inside', x: 40, y: 20, text: 'Keep', createdAt: 1 });
   });
 });
+
+it('plans a half turn with unchanged source sizes and reflected document metadata', () => {
+  const document = documentWithLayer();
+  const plan = planDocumentGeometry(document, { kind: 'rotate-180' });
+  if (plan.kind !== 'planned') throw new Error('Expected plan.');
+  expect(plan.outputSize).toEqual({ w: 100, h: 50 });
+  expect(plan.after.layers[0]?.sourceSize).toEqual({ w: 10, h: 20 });
+  expect(plan.after.layers[0]?.size).toEqual({ w: 100, h: 50 });
+  expect(plan.after.guides).toEqual([{ id: 'vertical', orientation: 'vertical', position: 75 }]);
+  expect(plan.after.annotations[0]).toMatchObject({ x: 80, y: 40 });
+  expect(plan.resourceEntries[0]).toMatchObject({ operation: 'rotate-180', source: { from: { w: 10, h: 20 }, to: { w: 10, h: 20 } } });
+});

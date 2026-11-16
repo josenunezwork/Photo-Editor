@@ -4,6 +4,7 @@ import { Dialog } from '@/ui/primitives';
 import { CONFIRM_DIALOG_ACCESSIBILITY } from '@/ui/primitives/ConfirmDialog';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
+import { DOCUMENT_PAGING_COPY } from '@/ui/canvas/hooks/documentPagingCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from './CloseDocumentDialog.copy';
 
 export interface CloseDocumentRequest {
@@ -11,6 +12,7 @@ export interface CloseDocumentRequest {
   canSwitchToSave?: boolean;
   canSaveCopy?: boolean;
   feedback?: string;
+  storagePressure?: boolean;
   resolve: (action: 'cancel' | 'discard' | 'save' | 'switch-to-save' | 'save-copy') => void;
   title: string;
 }
@@ -32,7 +34,7 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
     : [];
   const description = (
     <>
-      <span className="block">{CLOSE_DOCUMENT_DIALOG_COPY.description(title)}</span>
+      <span className="block">{request?.storagePressure ? DOCUMENT_PAGING_COPY.unavailable : CLOSE_DOCUMENT_DIALOG_COPY.description(title)}</span>
       {request?.feedback ? <span className="mt-2 block" role="status">{request.feedback}</span> : null}
       {lines.map((line) => <span className="mt-1 block" key={line}>{line}</span>)}
     </>
@@ -48,14 +50,14 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
   const primaryClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover`;
   const discardButton = (
     <button
-      aria-label={CLOSE_WITHOUT_SAVING_LABEL}
+      aria-label={request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : CLOSE_WITHOUT_SAVING_LABEL}
       className={savePrimary
         ? `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-danger bg-input px-3 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-danger-surface`
         : `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`}
       onClick={() => request?.resolve('discard')}
       type="button"
     >
-      Close Without Saving
+      {request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : 'Close Without Saving'}
     </button>
   );
 
@@ -74,18 +76,18 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
       title="Close Document"
     >
       <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap'}>
-        {savePrimary ? discardButton : null}
+        {savePrimary && (!request?.storagePressure || request.feedback === CLOSE_DOCUMENT_DIALOG_COPY.copyRequested) ? discardButton : null}
         <button
           className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
           onClick={() => request?.resolve('cancel')}
           ref={cancelButtonRef}
           type="button"
         >
-          Cancel
+          {request?.storagePressure ? DOCUMENT_PAGING_COPY.keepWorking : 'Cancel'}
         </button>
         {request?.canSave ? (
           <button className={primaryClass} onClick={() => request.resolve('save')} type="button">
-            Save and Close
+            {request?.storagePressure ? DOCUMENT_PAGING_COPY.saveAndClose : 'Save and Close'}
           </button>
         ) : null}
         {request?.canSave === false && request.canSwitchToSave ? (
