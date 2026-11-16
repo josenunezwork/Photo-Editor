@@ -52,20 +52,20 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
     const gesture = mapEffectGesture(createGesture, (next: number) => ({ ...levels, [channel]: { ...current, [name]: clampFinite(next, min, max) } }));
     return <div className="min-w-0 space-y-1" key={name}>
       <span className="block text-[10px] text-muted">{label}</span>
-      <EffectNumberInput createGesture={gesture} label={label + ' value'} min={min} max={max} step={step} value={current[name]}
+      <EffectNumberInput exact createGesture={gesture} label={label + ' value'} min={min} max={max} step={step} value={current[name]}
         onSet={next => { const handle = gesture(); if (handle?.preview(next)) handle.commit(); }} />
       <EffectDraftSlider createGesture={gesture} constrain={next => clampFinite(next, min, max)}
         label={label} min={name === 'gamma' ? 0.1 : 0} max={name === 'gamma' ? 10 : 1} step={step} value={current[name]} />
     </div>;
   };
 
-  return <div className="space-y-2 rounded border border-border bg-canvas p-2">
+  return <div className="space-y-2 rounded border border-border bg-panel-raised p-2">
     <div className="grid grid-cols-[72px_1fr] items-center gap-2">
       <span className="text-[11px] text-muted">{LEVELS_INLINE_COPY.channel}</span>
       <Select label="Levels channel" onChange={next => setChannel(next as LevelsChannel)}
         options={TONE_CHANNELS.map(entry => ({ value: entry, label: CHANNEL_LABELS[entry] }))} value={channel} />
     </div>
-    <HistogramGraph channel={channel} histogram={histogram} />
+    <HistogramGraph channel={channel} histogram={channel === 'alpha' ? null : histogram} />
     <div className="space-y-2" data-levels-fields="true" key={channel}>
       <div className="grid grid-cols-3 gap-2">{field('lowInput')}{field('gamma')}{field('highInput')}</div>
       <div className="grid grid-cols-2 gap-2">{field('lowOutput')}{field('highOutput')}</div>
@@ -133,7 +133,7 @@ export function CurvesWidget({ createGesture, curves, histogram }: CurvesWidgetP
   };
 
   return (
-    <div className="space-y-2 rounded border border-border bg-canvas p-2" onKeyDownCapture={editing.editorKeyDown}>
+    <div className="space-y-2 rounded border border-border bg-panel-raised p-2" onKeyDownCapture={editing.editorKeyDown}>
       <div className="grid grid-cols-[72px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Channel</span>
         <Select
@@ -158,7 +158,7 @@ export function CurvesWidget({ createGesture, curves, histogram }: CurvesWidgetP
         role="group"
         viewBox="0 0 256 178"
       >
-        <HistogramSvg channel={channel} histogram={histogram} height={178} />
+        <HistogramSvg channel={channel} histogram={channel === 'alpha' ? null : histogram} height={178} />
         <path d="M0 178 L256 0" stroke="var(--graph-guide)" strokeDasharray="4 4" />
         <path d={path} fill="none" stroke={graphStroke} strokeLinecap="round" strokeWidth="2.2" />
         {points.map((point, index) => {

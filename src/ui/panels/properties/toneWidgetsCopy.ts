@@ -51,6 +51,7 @@ export function curvePointLabel(index: number, input: string, output: string): s
 
 export const LEVELS_INLINE_COPY = {
   edit: 'Edit Levels…',
+  compositeSource: 'Composite after effects',
   channel: 'Channel',
   fields: { lowInput: 'Input black', gamma: 'Gamma', highInput: 'Input white', lowOutput: 'Output black', highOutput: 'Output white' },
   clampInput: 'Clamp input',

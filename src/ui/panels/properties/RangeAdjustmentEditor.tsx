@@ -114,7 +114,7 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
           selectorRef.current?.focus({ preventScroll: true });
         }} />
     </div>
-    <div className="space-y-3 rounded border border-border bg-canvas p-2" role="group" aria-label={rangeLabel}>
+    <div className="space-y-3 rounded border border-border bg-panel-raised p-2" role="group" aria-label={rangeLabel}>
       {parameters.map(({ spec, value }) => <ArraySliderEntryControl
         createGesture={createGesture(spec.name)}
         displayLabel={node.type === 'hue-saturation' && (spec.name === 'hue' || spec.name === 'saturation' || spec.name === 'lightness')
@@ -123,11 +123,11 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
         onSet={next => setParam(spec.name, next)} scrubLabel={spec.label + ' ' + rangeLabel} spec={spec} value={value} />)}
     </div>
     <AdjustmentDisclosure id={node.type + '-shared'} title={ADJUSTMENT_DISCLOSURE_COPY.range}>
-    <div role="group" aria-label={COPY.effectWide}>
-      <div className="text-[11px] font-medium text-secondary">{COPY.effectWide}</div>
-      <ParamControl createGesture={createGesture} histogram={histogram} node={node} setParam={setParam} spec={shared} />
-      <p className="text-[11px] leading-4 text-secondary">{configuration.scope}</p>
-    </div>
+      <div role="group" aria-label={COPY.effectWide}>
+        <div className="text-[11px] font-medium text-secondary">{COPY.effectWide}</div>
+        <ParamControl createGesture={createGesture} histogram={histogram} node={node} setParam={setParam} spec={shared} />
+        <p className="text-[11px] leading-4 text-secondary">{configuration.scope}</p>
+      </div>
     </AdjustmentDisclosure>
   </div>;
 }

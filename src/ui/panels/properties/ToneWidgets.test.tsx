@@ -16,6 +16,7 @@ import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, HISTOGRAM_SOURCE_
 
 beforeEach(() => {
   Object.defineProperties(HTMLElement.prototype, {
+    scrollIntoView: { configurable: true, value: vi.fn() },
     setPointerCapture: { configurable: true, value: vi.fn() },
     hasPointerCapture: { configurable: true, value: vi.fn(() => false) },
     releasePointerCapture: { configurable: true, value: vi.fn() },
@@ -501,6 +502,38 @@ describe('Levels inline number fields', () => {
     expect(screen.getByRole('slider', { name: fieldLabel }).getAttribute('aria-valuenow')).toBe(String(value));
     act(() => useEditorStore.getState().undo());
     expect(editor.levels()).toEqual(original);
+  });
+
+  it('edits Alpha inline without changing Value or the other channels', async () => {
+    const editor = levelsFixture();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: 'Levels channel' }));
+    await user.click(screen.getByRole('option', { name: 'Alpha', exact: true }));
+    const original = editor.levels();
+    const input = screen.getByRole('spinbutton', { name: LEVELS_INLINE_COPY.fields.lowInput + ' value' });
+    fireEvent.change(input, { target: { value: '0.25' } });
+    fireEvent.blur(input);
+    expect(editor.levels().alpha.lowInput).toBe(0.25);
+    expect(editor.levels().value).toEqual(original.value);
+    expect(editor.levels().red).toEqual(original.red);
+    expect(editor.levels().green).toEqual(original.green);
+    expect(editor.levels().blue).toEqual(original.blue);
+    expect(historySize()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(editor.levels()).toEqual(original);
+  });
+
+  it('shows the complete stored number rather than rounding an exact field', () => {
+    const editor = levelsFixture();
+    act(() => useEditorStore.getState().setEffectParam(editor.layerId, editor.nodeId, 'levels', {
+      ...editor.levels(), value: { ...editor.levels().value, lowInput: 0.123456789 },
+    }));
+    const input = screen.getByRole('spinbutton', { name: LEVELS_INLINE_COPY.fields.lowInput + ' value' }) as HTMLInputElement;
+    expect(input.value).toBe('0.123456789');
+    useEditorStore.getState().clearHistory();
+    fireEvent.blur(input);
+    expect(historySize()).toBe(0);
+    expect(editor.levels().value.lowInput).toBe(0.123456789);
   });
 
   it('clamps typed endpoints to the other endpoint and Escape keeps the original', async () => {

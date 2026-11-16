@@ -155,6 +155,8 @@ import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './properties/useInspectorEffectSelection';
 import { GradientRampReviewLauncher } from './properties/GradientRampReviewLauncher';
+import { useAdjustmentHistogram } from './properties/useAdjustmentHistogram';
+import { LEVELS_INLINE_COPY } from './properties/toneWidgetsCopy';
 import { AdjustmentDisclosure } from './properties/AdjustmentDisclosure';
 import { LevelsReviewLauncher } from './properties/LevelsReviewLauncher';
 import { ChannelMixerReviewLauncher } from './properties/ChannelMixerReviewLauncher';
@@ -1238,6 +1240,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
                 sectionRef={effectSectionRef}>
                 {(openColorReview) => <NodeEditor
+                  active={active}
                   admit={effectBrowser.admit}
                   histogram={histogram}
                   key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
@@ -3824,6 +3827,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, label, me
 }
 
 interface NodeEditorProps {
+  active: boolean;
   openColorReview: OpenEffectColorReview;
   admit: () => boolean;
   histogram: HistogramData | null;
@@ -3834,6 +3838,7 @@ interface NodeEditorProps {
 }
 
 function NodeEditor({
+  active,
   openColorReview,
   admit,
   histogram,
@@ -3844,6 +3849,7 @@ function NodeEditor({
 }: NodeEditorProps) {
   const gestures = useEffectDraftGesture(layerId, node.id);
   const rangeComposingRef = useRef(false);
+  const tone = useAdjustmentHistogram(active, layerId, node.type, histogram);
   if (!hasOp(node.type)) return null;
   const definition = getOpDefinition(node.type);
   const setParam = (paramName: string, value: AdjustmentParamValue) => setEffectParam(layerId, node.id, paramName, value);
@@ -3854,7 +3860,8 @@ function NodeEditor({
     <div className="min-h-0 rounded border border-border bg-input"
       onCompositionStartCapture={() => { rangeComposingRef.current = true; }}
       onCompositionEndCapture={() => { rangeComposingRef.current = false; }}>
-      <div className="space-y-3 p-3">
+      <div className="space-y-3 p-2">
+        {tone.composite ? <div className="text-[10px] text-secondary">{LEVELS_INLINE_COPY.compositeSource}</div> : null}
         {definition.params.length === 0 ? (
           <div className="rounded border border-border bg-canvas px-3 py-4 text-center text-[12px] text-muted">
             This node has no editable parameters.
@@ -3866,7 +3873,7 @@ function NodeEditor({
           definition.params.filter(spec => spec.name !== 'space').map((spec) => (
             <ParamControl
               createGesture={gestures.parameter}
-              histogram={histogram}
+              histogram={tone.histogram}
               key={spec.name}
               node={node}
               openColorReview={openColorReview}
