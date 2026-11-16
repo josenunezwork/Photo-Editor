@@ -48,8 +48,9 @@ import {
   PRO_PANEL_DOCK_KEYBOARD_STEP,
   PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_PANEL_HEADER_PX,
   clampProPanelDockSplitPercent,
-  defaultProPanelDockStackHeight,
+  proPanelDockStackHeight,
   hasSavedProPanelDockSplit,
   essentialPanelDockPanelLabel,
   isAutomationPanelCommandEventDetail,
@@ -217,9 +218,10 @@ export function PanelDock({
   const [customProSplit, setCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [defaultStackHeight, setDefaultStackHeight] = useState<number | null>(null);
   const [defaultSplitPercent, setDefaultSplitPercent] = useState(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
-  // An unsaved split gives the primary controls a continuous viewport beside a compact Layers area.
+  // An unsaved split gives the selected adjustment's primary control a continuous viewport;
+  // `proPanelDockStackHeight` decides how many layer rows stay beside it.
   const prioritizeAdjustment = !customProSplit && !collapsedPanels.properties && activeLayerKind !== 'text' && activeLayerEffectCount > 0;
-  const stackMinimum = (collapsedPanels.layers ? 37 : prioritizeAdjustment ? 180 : 216) + (collapsedPanels.history ? 37 : 84) + (collapsedPanels.color ? 37 : 84);
+  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history ? 37 : 84) + (collapsedPanels.color ? 37 : 84);
   const effectiveSplitPercent = customProSplit ? proSplitPercent : defaultSplitPercent;
   const proDockRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -233,14 +235,22 @@ export function PanelDock({
       const viewport = list?.closest<HTMLElement>('[data-pro-dock-scroll]');
       if (!list || !row || !panel || !footer || !viewport) return;
       const listBox = list.closest('[data-layer-list-scroll]')?.parentElement ?? list.parentElement!;
+      const panelStyle = getComputedStyle(panel);
+      // Everything in the stack group that is not a layer row: the Layers header and controls
+      // above the list, its footer, padding and rule, and the History and Color headers below.
+      // An open History or Color shares the stack with Layers instead of moving the divider.
       const chrome = listBox.getBoundingClientRect().top + 1 - dock.getBoundingClientRect().top
         + viewport.scrollTop + footer.getBoundingClientRect().height
-        + parseFloat(getComputedStyle(panel).rowGap) + 1;
+        + parseFloat(panelStyle.rowGap) + 1
+        + parseFloat(panelStyle.paddingBottom) + 1
+        + 2 * PRO_PANEL_DOCK_PANEL_HEADER_PX;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
       const rowHeight = row.getBoundingClientRect().height;
-      const desiredHeight = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, rowHeight, layerCount);
-      // Six Inspector headers and a usable control row must survive a short desktop.
-      const height = prioritizeAdjustment ? stackMinimum : Math.max(stackMinimum, Math.min(desiredHeight, dock.clientHeight - handle - 6 * 37 - 64));
+      const height = proPanelDockStackHeight({
+        height: dock.clientHeight, handle, chrome, row: rowHeight, layerCount,
+        floor: stackMinimum, adjustmentSelected: prioritizeAdjustment, userSplit: customProSplit,
+      });
+      if (height === null) return;
       setDefaultStackHeight(height);
       setDefaultSplitPercent(clampProPanelDockSplitPercent(height / (dock.clientHeight - handle) * 100));
     };
@@ -248,8 +258,15 @@ export function PanelDock({
     const observer = new ResizeObserver(measure);
     observer.observe(dock);
     const panel = dock.querySelector<HTMLElement>('[data-layer-search-query]');
-    if (panel) observer.observe(panel);
-    return () => observer.disconnect();
+    if (!panel) return () => observer.disconnect();
+    observer.observe(panel);
+    // The panel fills its viewport, so its own size says nothing about the rows above the list.
+    // Blend guidance, find tools and the selection review come and go as its children.
+    const observeChrome = () => { for (const child of panel.children) observer.observe(child); };
+    observeChrome();
+    const children = new MutationObserver(() => { observeChrome(); measure(); });
+    children.observe(panel, { childList: true });
+    return () => { observer.disconnect(); children.disconnect(); };
   }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum, prioritizeAdjustment]);
   useLayoutEffect(() => {
     if (customProSplit) return;
@@ -584,8 +601,6 @@ export function PanelDock({
           : collapsedPanels.properties && automationCollapsed && collapsedPanels.scopes
             && collapsedPanels.navigator && collapsedPanels.channels && collapsedPanels.project
             ? 'minmax(0, 1fr) var(--pro-dock-split-handle-size) auto'
-            : prioritizeAdjustment
-              ? `${stackMinimum}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
             : !customProSplit && defaultStackHeight !== null && !collapsedPanels.layers
               ? `${Math.max(defaultStackHeight, stackMinimum)}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
             : `minmax(${
@@ -821,7 +836,7 @@ function ProDockGroup({
       aria-describedby={detailId}
       aria-label={label}
       className={clsx('flex min-h-0 min-w-0 w-full flex-col', name === 'inspector' ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden',
-        prioritizeAdjustment && (name === 'inspector' ? '[&>section:first-of-type]:min-h-full [&>section:first-of-type]:shrink-0' : '[&>section:first-of-type]:min-h-[180px]'))}
+        prioritizeAdjustment && name === 'inspector' && '[&>section:first-of-type]:min-h-full [&>section:first-of-type]:shrink-0')}
       data-adjustment-priority={prioritizeAdjustment || undefined}
       data-pro-dock-group={name}
       role="group"

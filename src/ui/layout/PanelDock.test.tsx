@@ -79,7 +79,9 @@ describe('Pro dock content reveal', () => {
     } });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
     const dock = document.querySelector<HTMLElement>('[data-pro-panel-dock]')!;
-    expect(dock.style.gridTemplateRows).toBe('254px var(--pro-dock-split-handle-size) minmax(0, 1fr)');
+    // `proPanelDockStackHeight` owns the height once the layer list is measured. Until then an
+    // adjustment takes the same unmeasured default as any layer, never a fixed compact stack.
+    expect(dock.style.gridTemplateRows).toBe('minmax(290px, 45fr) var(--pro-dock-split-handle-size) minmax(0, 55fr)');
     expect(screen.getByRole('group', { name: 'Inspector & precision' }).dataset.adjustmentPriority).toBe('true');
     cleanup();
     localStorage.setItem('gimpshop:proPanelDockSplit', '63');

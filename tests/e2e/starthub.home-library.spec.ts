@@ -21,7 +21,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const open = hub.getByRole('button', { name: 'Open File', exact: true });
     await expect(open).toBeVisible();
     expect(await open.evaluate(element => getComputedStyle(element).height)).toBe('28px');
-    expect(await open.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(0, 113, 227)');
+    // The editor follows the system appearance, and this project runs light:
+    // the light theme's `--action` (#316ccc), not the dark one (#0071e3).
+    expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: light)').matches)).toBe(true);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    expect(await open.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(49, 108, 204)');
     await assertNoViewportOverflow(page);
     const sample = hub.getByRole('button', { name: START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleCitrus), exact: true });
     await sample.focus();

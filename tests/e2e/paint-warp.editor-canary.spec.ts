@@ -51,8 +51,26 @@ test('wand hover preview stays presentation-only and real click keeps the select
   const hidePreview = page.getByRole('radio', { name: 'Hide magic wand tolerance preview' });
   const hardEdges = page.getByRole('radio', { name: 'Use hard magic wand selection edge' });
   const threshold = page.getByRole('slider', { name: 'Magic wand threshold value' });
-  await expect(showPreview).toBeChecked();
-  await hardEdges.click();
+  // Select Subject and Select Background joined the wand's bar, so at this width
+  // its Edge and Preview groups live in More. Reach them the way a person does:
+  // open More, press the option, close More on its own trigger. All real pointer
+  // input, and no Escape, which belongs to the preview this case measures.
+  const more = page.locator('[data-options-more]');
+  const moreContent = page.locator('[data-options-more-content]');
+  const inMore = async (act: () => Promise<void>) => {
+    await more.click();
+    await expect(moreContent).toBeVisible();
+    await act();
+    await more.click();
+    await expect(moreContent).toBeHidden();
+  };
+  await expect(more).toBeVisible();
+  await inMore(async () => {
+    await expect(moreContent.getByRole('group', { name: 'Preview', exact: true })).toBeVisible();
+    await expect(showPreview).toBeChecked();
+    await hardEdges.click();
+    await expect(hardEdges).toBeChecked();
+  });
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
 
   let seed = await documentPointOnScreen(page, 3, 16);
@@ -69,14 +87,20 @@ test('wand hover preview stays presentation-only and real click keeps the select
   expect((await getStatus(page)).selection).toBeNull();
   expect((await getStatus(page)).history.undoCount).toBe(0);
 
-  await hidePreview.click();
+  await inMore(async () => {
+    await hidePreview.click();
+    await expect(hidePreview).toBeChecked();
+  });
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
   await page.mouse.move(seed.x + 4, seed.y);
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
   expect((await getStatus(page)).selection).toBeNull();
   expect((await getStatus(page)).history.undoCount).toBe(0);
 
-  await showPreview.click();
+  await inMore(async () => {
+    await showPreview.click();
+    await expect(showPreview).toBeChecked();
+  });
   await page.mouse.move(seed.x + 8, seed.y);
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
   await page.keyboard.press('Escape');

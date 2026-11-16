@@ -91,14 +91,27 @@ test('Export previews actual pixels, applies delivery presets and matches downlo
   await dialog.getByRole('combobox', { name: 'Export format', exact: true }).click();
   await page.getByRole('option', { name: 'JPEG', exact: true }).click();
   const quality = dialog.getByRole('slider', { name: 'Export quality', exact: true });
-  const previousBytes = await dialog.locator('[data-export-encoded-bytes]').getAttribute('data-export-encoded-bytes');
-  await quality.press('Home');
   const encoded = dialog.locator('[data-export-encoded-bytes]');
+  // One read answers both questions, so a measurement that starts between two
+  // reads cannot pass the wait and then hand back `unavailable`. A size counts
+  // only while the preview that measured it is the settled one.
+  const settledBytes = () => dialog.evaluate((element) => {
+    const status = element.querySelector('[data-export-preview]')?.getAttribute('data-export-preview');
+    const value = element.querySelector('[data-export-encoded-bytes]')?.getAttribute('data-export-encoded-bytes');
+    return status === 'ready' && value && value !== 'unavailable' ? Number(value) : null;
+  });
+  // On quiet ground, before the key: the JPEG measurement at the default
+  // quality has to land first, or it is that size the wait below would accept.
+  let previousBytes: number | null = null;
+  await expect.poll(async () => (previousBytes = await settledBytes())).not.toBeNull();
+  await quality.press('Home');
+  await expect(quality).toHaveAttribute('aria-valuenow', await quality.getAttribute('aria-valuemin') ?? '');
+  let bytes: number | null = null;
   await expect.poll(async () => {
-    const value = await encoded.getAttribute('data-export-encoded-bytes');
-    return value !== null && value !== 'unavailable' && value !== previousBytes;
+    bytes = await settledBytes();
+    return bytes !== null && bytes !== previousBytes;
   }).toBe(true);
-  const bytes = Number(await encoded.getAttribute('data-export-encoded-bytes'));
+  await expect(encoded).toHaveAttribute('data-export-encoded-bytes', String(bytes));
   const event = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Export', exact: true }).click();
   const download = await event;

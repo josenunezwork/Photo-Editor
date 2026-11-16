@@ -1036,8 +1036,10 @@ export function LayersPanel() {
     const measure = () => {
       const row = list.querySelector<HTMLElement>('[data-layer-id]');
       if (!row || viewport.clientHeight === 0) return;
+      // The Pro panel body scrolls on its own, so the panel's bottom padding is part of the tail.
+      const panelStyle = getComputedStyle(panel);
       const tail = viewport.hasAttribute('data-pro-dock-scroll')
-        ? footer.getBoundingClientRect().height + (parseFloat(getComputedStyle(panel).rowGap) || 0)
+        ? footer.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0) + (parseFloat(panelStyle.paddingBottom) || 0)
         : panel.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
       const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop)
         - tail - 2;
@@ -2000,7 +2002,8 @@ export function LayersPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
-      <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
+      {/* `shrink-0`: a short panel body scrolls to this strip; the column must not crush it to a rule. */}
+      <div className="shrink-0 overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
         <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 px-2 py-1.5">
           <LayerBlendModeControl document={document} activeLayer={activeLayer}
             selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
