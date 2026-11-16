@@ -3161,6 +3161,7 @@ export function CanvasView() {
   // history command that would free it, so it would leak VRAM until tab close.
   const disposeCloneBackup = () => {
     healStrokeRef.current?.cancel();
+    cloneRef.current?.sourceSnapshot?.dispose();
     const backupId = cloneRef.current?.backupId;
 
     if (backupId) {
@@ -3275,6 +3276,7 @@ export function CanvasView() {
       dirtyRef.current = false;
       strokeRef.current = null;
       healStrokeRef.current = null;
+      cloneRef.current?.sourceSnapshot?.dispose();
       cloneRef.current = null;
       liquifyRef.current = null;
       moveRef.current = null;
