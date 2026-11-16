@@ -210,14 +210,12 @@ async function readMaskHistoryObserver(page: Page): Promise<MaskHistoryObserver>
 }
 
 for (const { label, size, start, end, y } of [
-  // This is deliberately retained: one 64px tile costs more than the full
-  // snapshot estimate, exercising the full-resource fallback independently of
-  // format compatibility.
-  { label: 'full-resource fallback', size: 64, start: 18, end: 46, y: 32 },
+  // Even a full-mask stroke on a 64px document stays on compressed 8-bit mask
+  // tiles instead of retaining full-document float textures.
+  { label: 'full-mask tile branch', size: 64, start: 18, end: 46, y: 32 },
   // With the default 48px brush radius, this stays inside the top-left 256px
-  // history cell. The paired native renderer spec observes the planner's
-  // RGBA8-tile versus float/RGBA8-format-fallback decision for this geometry.
-  { label: 'inexpensive tile format branch', size: 512, start: 80, end: 160, y: 128 },
+  // history cell on both float and RGBA8 renderers.
+  { label: 'single-cell tile branch', size: 512, start: 80, end: 160, y: 128 },
 ] as const) for (const forceRgba8 of [false, true]) {
   test(`selected-mask Brush ${label} and History undo/redo round-trip on ${forceRgba8 ? 'RGBA8' : 'float'} renderer`, async ({ page }) => {
     // The context capability is changed before CanvasView constructs its
@@ -281,22 +279,14 @@ for (const { label, size, start, end, y } of [
       type: 'pointerup',
       viewport: geometry.viewport,
     }));
-    if (size === 512) {
-      // The live path must inspect its one cheap tile before it can choose
-      // RGBA8 retention or reject the float/RGBA8 storage pair.
-      expect(observer.captureRects).toEqual([
-        [{ x: 0, y: 0, width: 256, height: 256 }],
-        [{ x: 0, y: 0, width: 256, height: 256 }],
-      ]);
-      // The initial backup is common. Only the incompatible float pair needs
-      // a second copy for its retained full-resource final state.
-      expect(observer.copyMaskCount).toBe(forceRgba8 ? 1 : 2);
-    } else {
-      // The 64px case is deliberately too small for CPU tiles and therefore
-      // skips capture before taking its complete-resource fallback.
-      expect(observer.captureRects).toEqual([]);
-      expect(observer.copyMaskCount).toBe(2);
-    }
+    const expectedTileSize = Math.min(256, size);
+    // Both float and RGBA8 renderers normalize mask backups to 8-bit tiles, so
+    // neither needs a second full-mask GPU copy for history retention.
+    expect(observer.captureRects).toEqual([
+      [{ x: 0, y: 0, width: expectedTileSize, height: expectedTileSize }],
+      [{ x: 0, y: 0, width: expectedTileSize, height: expectedTileSize }],
+    ]);
+    expect(observer.copyMaskCount).toBe(1);
 
     await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore + 1);
 

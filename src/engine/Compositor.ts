@@ -1,3 +1,4 @@
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
 import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV1 } from './gl/creativePartnerGpuProof';
 import type { SubjectCutoutGpuRefiner } from './gl/subjectCutoutGpuRefine';
@@ -787,6 +788,8 @@ export class Compositor {
   /** True only while compositeRegion() replays under the document-space scissor. */
   private regionReplayActive = false;
   private readonly sourceRevisions = new Map<string, number>();
+  private readonly textureIdentityIds = new WeakMap<object, number>();
+  private nextTextureIdentityId = 1;
   private readonly layerResourceWitnesses = new WeakMap<object, Readonly<{
     layerId: string;
     texture: Texture;
@@ -916,17 +919,7 @@ export class Compositor {
   private materializeLayerPreviewTexture(layerId: string): void {
     const target = this.previewTargetSizes?.get(layerId);
     if (!target) return;
-    this.previewTargetSizes.delete(layerId);
-    const texture = this.resources.getTexture(layerId);
-    if (texture && (texture.width !== target.width || texture.height !== target.height)) {
-      this.resampleDrawableToLayer(
-        layerId,
-        'layer',
-        { x: 0, y: 0, w: texture.width, h: texture.height },
-        target.width,
-        target.height,
-      );
-    }
+    throw new Error(FULL_RESOLUTION_COPY.pending);
   }
 
   uploadPixelsToLayer(layerId: string, width: number, height: number, pixels: Uint8Array): void {
@@ -1340,6 +1333,49 @@ export class Compositor {
 
   getSourceRevision(layerId: string): number {
     return this.sourceRevisions.get(layerId) ?? 0;
+  }
+
+  private getTextureIdentityId(texture: object): number {
+    const existing = this.textureIdentityIds.get(texture);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const created = this.nextTextureIdentityId;
+    this.nextTextureIdentityId += 1;
+    this.textureIdentityIds.set(texture, created);
+    return created;
+  }
+
+  /**
+   * Monotonic token for a layer's pixel backing store so crash recovery can
+   * retain already-persisted tile manifests when only metadata or other layers changed.
+   */
+  getLayerPixelRevisionToken(layerId: string): string | null {
+    if (this.disposed || this.isContextLost()) {
+      return null;
+    }
+    const texture = this.resources.getTexture(layerId);
+    if (!texture) {
+      return null;
+    }
+    const id = this.getTextureIdentityId(texture);
+    return `${id}:${texture.width}x${texture.height}:${texture.storageMutationGeneration}:${this.getSourceRevision(layerId)}`;
+  }
+
+  /**
+   * Monotonic token for a layer mask's pixel backing store so crash recovery
+   * can retain already-persisted mask tiles when the mask itself did not change.
+   */
+  getMaskPixelRevisionToken(layerId: string): string | null {
+    if (this.disposed || this.isContextLost()) {
+      return null;
+    }
+    const mask = this.resources.getMask(layerId);
+    if (!mask) {
+      return null;
+    }
+    const id = this.getTextureIdentityId(mask);
+    return `${id}:${mask.width}x${mask.height}:${mask.storageMutationGeneration}:${this.getSourceRevision(layerId)}:${this.resources.getMaskGeneration(layerId)}`;
   }
 
   getContentGeneration(): number {
@@ -4041,17 +4077,28 @@ export class Compositor {
     document: Document,
     rect: { x: number; y: number; w: number; h: number },
     signal?: AbortSignal,
+    regions?: readonly { x: number; y: number; w: number; h: number }[],
   ): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost()) return null;
-    const composite = this.composite(document);
-    return this.readback.readTextureRegionSrgbAsync(
-      composite.texture,
+    const direct = this.directSingleLayerSampleTexture(document);
+    const texture = direct?.width === document.width && direct.height === document.height
+      ? direct : this.composite(document).texture;
+    const pixels = await this.readback.readTextureRegionSrgbAsync(
+      texture,
       document.width,
       document.height,
       rect,
       false,
       signal,
+      regions,
     );
+    if (pixels && texture === direct) {
+      // Normal compositing over clear removes hidden RGB at zero alpha; direct reads must match it.
+      for (let index = 0; index < pixels.data.length; index += 4) {
+        if (pixels.data[index + 3] === 0) pixels.data.fill(0, index, index + 3);
+      }
+    }
+    return pixels;
   }
 
   /**
@@ -4253,6 +4300,17 @@ export class Compositor {
     return texture ? this.readback.captureThumbnail(texture, maskOnly, width, height) : null;
   }
 
+  captureLayerThumbnailAsync(
+    layer: Layer,
+    maskOnly = false,
+    width = 40,
+    height = 32,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    const texture = maskOnly ? this.resources.getMask(layer.id) : this.resources.getTexture(layer.id);
+    return texture ? this.readback.captureThumbnailAsync(texture, maskOnly, width, height, signal) : Promise.resolve(null);
+  }
+
   /**
    * Captures one raster source after its own effect stack. Adjustment layers
    * intentionally return null: their pixels depend on a document/group/
@@ -4350,6 +4408,76 @@ export class Compositor {
       data.set(pixels.subarray(row * rowBytes, (row + 1) * rowBytes), (height - row - 1) * rowBytes);
     }
     return { width, height, data };
+  }
+
+  async captureLayerHistogramAsync(
+    layer: Layer,
+    bins = 256,
+    maxSampleEdge = 192,
+    signal?: AbortSignal,
+  ): Promise<HistogramData | null> {
+    if (signal?.aborted || layer.type !== 'raster') {
+      return null;
+    }
+
+    const source = this.resources.getTexture(layer.id);
+    if (!source) {
+      return null;
+    }
+
+    const revision = this.sourceRevisions.get(layer.id) ?? 0;
+    const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
+    const width = Math.max(1, Math.round(source.width * scale));
+    const height = Math.max(1, Math.round(source.height * scale));
+    const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
+    const target = Framebuffer.create(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.LINEAR,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    let smallSource: Framebuffer | null = null;
+    let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
+    let pending: ReturnType<CompositorReadback['submitBoundFramebufferPboRead']> = null;
+
+    try {
+      let sampleTexture: Texture;
+      if (cached !== null) {
+        sampleTexture = cached;
+      } else if (scale >= 0.999) {
+        sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
+      } else {
+        smallSource = this.pool.acquire(width, height);
+        this.withScissorDisabled(() => {
+          this.copyDraftTexture(source, smallSource!.texture);
+          const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
+          smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
+        });
+        sampleTexture = smallResult!.texture;
+      }
+
+      target.bind();
+      this.histogramProgram.use();
+      sampleTexture.bind(0);
+      this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.quad.drawFullscreen(this.histogramProgram);
+
+      pending = this.readback.submitBoundFramebufferPboRead(width, height);
+    } finally {
+      if (smallResult) this.ops.release(smallResult);
+      if (smallSource) this.pool.release(smallSource);
+      target.destroy();
+    }
+
+    if (!pending) {
+      return this.captureLayerHistogram(layer, bins, maxSampleEdge);
+    }
+
+    const pixels = await this.readback.finishPboReadRgba8Async(pending, signal);
+    return pixels ? histogramFromPixels(pixels, bins) : null;
   }
 
   private buildParentById(document: Document): Map<string, string | null> {
@@ -4577,6 +4705,13 @@ export class Compositor {
     const children = document.layers.filter((layer) => layer.parentId === group.id);
 
     if (children.length === 0) {
+      return false;
+    }
+
+    const hasDrawableChild = children.some(
+      (child) => child.visible && (child.type !== 'raster' || Boolean(this.resources.getTexture(child.id))),
+    );
+    if (!hasDrawableChild) {
       return false;
     }
 

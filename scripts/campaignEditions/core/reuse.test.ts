@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openArtifactCapsule } from './artifacts';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encode } from '../../catalogCards/compose';
@@ -22,7 +22,26 @@ vi.mock('../../catalogCards/workflow', () => ({ verify: vi.fn() }));
 vi.mock('./producers', () => ({ producers: vi.fn() }));
 vi.mock('./producerRuntime', () => ({ producerIdentity: vi.fn(), stopped: () => {} }));
 const roots: string[] = [];
-afterEach(async () => { vi.restoreAllMocks(); for (const p of roots.splice(0)) await rm(p, { recursive: true, force: true }); });
+let seedRoot = '';
+let seedCatalog = '';
+let seed: { plan: string; release: string } | null = null;
+async function resetCatalog() {
+  await rm(seedCatalog, { recursive: true, force: true });
+  await mkdir(join(seedCatalog, 'evidence/photos'), { recursive: true });
+  await mkdir(join(seedCatalog, 'evidence/batch'));
+  await writeFile(join(seedCatalog, 'evidence/photos/SKU.png'), encode(16, 16, Buffer.alloc(16 * 16 * 4, 255)));
+  await writeFile(join(seedCatalog, 'evidence/batch/font.ttf'), Buffer.from('test-font'));
+}
+beforeAll(async () => {
+  seedRoot = await mkdtemp(join(await realpath(tmpdir()), 'campaign-reuse-seed-'));
+  seedCatalog = join(seedRoot, 'catalog');
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const p of roots.splice(0)) await rm(p, { recursive: true, force: true });
+  if (seedCatalog) await resetCatalog();
+});
+afterAll(async () => { if (seedRoot) await rm(seedRoot, { recursive: true, force: true }); });
 const installation = (() => {
   const value = { version: 1 as const, source: '1'.repeat(64), dependencies: '2'.repeat(64), native: '3'.repeat(64), node: '4'.repeat(64),
     versions: { node: '24', v8: '13', icu: '78', unicode: '17', zlib: '1' }, platform: 'test', arch: 'test', os: { release: 'test', version: 'test', system: '5'.repeat(64), cpu: 'test' }, loader: 'test' };
@@ -43,11 +62,10 @@ function pdf(): Buffer {
   return Buffer.from(body + `xref\n0 5\n0000000000 65535 f \n${offsets.map(n => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
 }
 class LayoutHold extends Error {}
-async function fixture() {
+async function fixture(publishable = false) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'campaign-reuse-')); roots.push(root);
-  const catalog = join(root, 'catalog'); await mkdir(join(catalog, 'evidence/photos'), { recursive: true }); await mkdir(join(catalog, 'evidence/batch'));
+  const catalog = seedCatalog; await resetCatalog();
   const photo = encode(16, 16, Buffer.alloc(16 * 16 * 4, 255)), font = Buffer.from('test-font');
-  await writeFile(join(catalog, 'evidence/photos/SKU.png'), photo); await writeFile(join(catalog, 'evidence/batch/font.ttf'), font);
   const source: CatalogPlan = { version: 1, engine: 'a'.repeat(64), width: 1, height: 1,
     config: { batch: '/offline', photos: '/offline', box: { x: 0, y: 0, width: 1, height: 1 }, skuField: 'sku', approvedSrgbWhite: true, allowHeld: true },
     originals: { batch: { root: '1:1', files: [] }, photos: { root: '1:2', files: [] } },
@@ -76,8 +94,23 @@ async function fixture() {
     },
   }) }, sheets: { SheetHold: class extends Error { rowIds: string[] = []; }, buildLineSheet: sheet } });
   const request: Request = { catalog, brand: { name: 'Studio Goods', accent: '#28544c', priceLabel: 'Price' }, productField: 'product', priceField: 'price', allowHeld: true };
-  const plan = join(root, 'baseline-plan'), checked = await prepare(request, plan), release = join(root, 'release');
-  await publish(plan, checked.approval, release);
+  const plan = join(root, 'baseline-plan'), release = join(root, 'release');
+  let checked: Awaited<ReturnType<typeof prepare>>;
+  // A prior release is immutable and copied per case; republishing also needs the current catalog's tree identity.
+  if (seed && !publishable) {
+    await cp(seed.plan, plan, { recursive: true });
+    await cp(seed.release, release, { recursive: true });
+    checked = await reviewPlan(plan);
+  } else {
+    checked = await prepare(request, plan);
+    await publish(plan, checked.approval, release);
+    if (!seed) {
+      const templatePlan = join(seedRoot, 'plan'), templateRelease = join(seedRoot, 'release');
+      await cp(plan, templatePlan, { recursive: true });
+      await cp(release, templateRelease, { recursive: true });
+      seed = { plan: templatePlan, release: templateRelease };
+    }
+  }
   rendered.mockClear(); reused.mockClear(); preflight.mockClear(); sheet.mockClear(); vi.mocked(catalogVerify).mockClear();
   return { root, catalog, source, plan, checked, release, request, producer, rendered, reused, preflight, sheet, fence,
     options: { release, approval: checked.approval } };
@@ -187,7 +220,7 @@ describe('one pinned previous campaign edition', () => {
     }
   });
   it('treats an earlier held target as a miss, and refuses hidden outputs', async () => {
-    const f = await fixture();
+    const f = await fixture(true);
     // Publish an explicitly held schema-2 cell, then recover it through current preflight.
     const p = structuredClone(f.checked.plan); p.rows[0]!.cells[0] = { target: 'square', status: 'held', reason: 'prior-fit-hold' };
     p.rows[0]!.status = 'partial'; p.rows[0]!.reasons = ['square: prior-fit-hold']; p.files = p.files.filter(x => x.path !== 'square/R1.png');
@@ -223,7 +256,7 @@ describe('one pinned previous campaign edition', () => {
   });
   it('accepts legacy proof templates unchanged but supplies zero reusable cells', async () => {
     for (const version of [1, 2] as const) {
-      const f = await fixture(); const p: Plan = { version: 1, request: f.checked.plan.request, sourceSha256: f.checked.plan.sourceSha256, rows: f.checked.plan.rows, files: f.checked.plan.files, pages: f.checked.plan.pages };
+      const f = await fixture(true); const p: Plan = { version: 1, request: f.checked.plan.request, sourceSha256: f.checked.plan.sourceSha256, rows: f.checked.plan.rows, files: f.checked.plan.files, pages: f.checked.plan.pages };
       const approval = seal(p, f.checked.source, version);
       await writeFile(join(f.plan, 'private/plan.json'), json(p)); await writeFile(join(f.plan, 'proof.html'), proof(p, f.checked.source, version));
       await writeFile(join(f.plan, 'private/approval.json'), json(approval)); await writeFile(join(f.plan, 'COMPLETE.json'), json({ version: 1, kind: 'campaign-plan', approval: approval.approval }));

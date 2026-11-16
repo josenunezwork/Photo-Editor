@@ -546,7 +546,7 @@
     transition: opacity 150ms ease;
   }
 
-  .app-chrome:has(:is([data-ask-draft-bar], #canvas-workspace[data-effect-comparison-mode='peek'])) :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]):not(:hover):not(:focus-within) {
+  :root:not([data-theme='light']) .app-chrome:has(:is([data-ask-draft-bar], #canvas-workspace[data-effect-comparison-mode='peek'])) :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]):not(:hover):not(:focus-within) {
     opacity: 0.6;
   }
 
@@ -604,5 +604,27 @@
   .engine-result-reveal {
     animation: none !important;
     will-change: auto;
+  }
+}
+
+@layer utilities {
+  /* Fixed black shadows keep their dark appearance; light chrome needs a softer elevation ramp. */
+  :root[data-theme='light'] [class*='shadow-black/'] {
+    --tw-shadow-color: var(--shadow-floating);
+  }
+
+  :root[data-theme='light'] :is(.shadow-sm, .shadow-md)[class*='shadow-black/'] {
+    --tw-shadow-color: var(--shadow-raised);
+  }
+
+  :root[data-theme='light'] .shadow-2xl[class*='shadow-black/'] {
+    --tw-shadow-color: var(--shadow-modal);
+  }
+
+  /* A blue inset disappears into a blue action. White separates focus from the fill. */
+  :root[data-theme='light'] .focus-ring.bg-action:focus-visible {
+    box-shadow:
+      inset 0 0 0 2px var(--bg-input),
+      0 0 0 3px var(--action-border);
   }
 }

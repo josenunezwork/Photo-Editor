@@ -58,7 +58,7 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
   };
 
   return (
-    <div className="space-y-3 rounded border border-border bg-canvas p-2">
+    <div className="space-y-3 rounded border border-border bg-inset p-2">
       <div className="grid grid-cols-[72px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Channel</span>
         <Select
@@ -135,7 +135,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   };
 
   return (
-    <div className="space-y-3 rounded border border-border bg-panel p-2" data-automation-workspace-host="true" onKeyDownCapture={event => {
+    <div className="space-y-3 rounded border border-border bg-inset p-2" data-automation-workspace-host="true" onKeyDownCapture={event => {
       if (!(event.target instanceof Element && event.target.closest('[data-curve-photo-picker]'))) editing.editorKeyDown(event);
     }}>
       <div className="grid grid-cols-[72px_1fr] items-center gap-2">

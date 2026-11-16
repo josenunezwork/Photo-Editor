@@ -225,8 +225,8 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   const operations = localNative ? scope.kind === 'whole-photo' ? CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 : profile.localOperations : tierQualified ? streamed!.operations
     : scope.kind === 'whole-photo' ? profile.wholePhotoOperations : profile.localOperations;
   const privateRegion = scope.kind === 'region' && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, graph.regions.find(region => region.regionId === scope.regionId));
-  const privateOperation = privateRegion && ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'gaussian-blur'].includes(operation.kind);
-  if ((!operations.includes(operation.kind) && !privateOperation) || operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1')) return 'guided';
+  const privateOperation = privateRegion && operation.kind !== 'vignette' && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind);
+  if ((!operations.includes(operation.kind) && !privateOperation) || (!privateRegion && operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1'))) return 'guided';
   if (scope.kind === 'region' && !graph.regions.some(region => region.regionId === scope.regionId && region.polarity === 'edit-inside')) return 'needs-target';
   return 'executable';
 }

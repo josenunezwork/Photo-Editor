@@ -62,6 +62,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     resolve,
     peekWorking: () => (!disposed && ports.isLocal() ? cache.peekWorking() : null),
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
+    getStatus: () => cache.getStatus(),
     isBackgroundFeatureless: () => cache.isBackgroundFeatureless(),
     forKeep: (target: 'subject' | 'background', signal: AbortSignal) => cache.forKeep(target, 'local', signal),
     clearFailure: () => { failure = null; },

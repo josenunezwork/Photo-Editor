@@ -41,6 +41,7 @@ export interface LocalSegmentationRuntimeOptions {
   readonly fetchModel?: (url: string, signal?: AbortSignal) => Promise<Uint8Array>;
   readonly loadModule?: () => Promise<LiteRtModule>;
   readonly modelUrl?: string;
+  readonly wasmUrl?: string;
 }
 
 export class LocalSegmentationCorruptModelError extends Error {
@@ -68,7 +69,7 @@ function browserUrl(relative: string): string {
   return new URL(relative, document.baseURI).toString();
 }
 async function defaultFetchModel(url: string, signal?: AbortSignal): Promise<Uint8Array> {
-  const request = new URL(url, typeof location === 'undefined' ? 'http://localhost/' : location.href);
+  const request = new URL(url, typeof location === 'undefined' ? 'http://localhost/' : location.protocol === 'blob:' ? location.origin : location.href);
   if (typeof location !== 'undefined' && request.origin !== location.origin) throw new LocalSegmentationCorruptModelError('The local segmentation model must use a same-origin URL.');
   const response = await fetch(request, { signal, credentials: 'same-origin', cache: 'force-cache' });
   if (!response.ok) throw new LocalSegmentationCorruptModelError(`Unable to load the bundled local segmentation model (${response.status}).`);
@@ -92,10 +93,11 @@ export class LocalSegmentationRuntime {
   private disposed = false;
   private readonly fetchModel: (url: string, signal?: AbortSignal) => Promise<Uint8Array>;
   private readonly loadModule: () => Promise<LiteRtModule>;
-  private readonly wasmUrl = browserUrl('litert-wasm/');
+  private readonly wasmUrl: string;
   private readonly modelUrl: string;
 
   constructor(options: LocalSegmentationRuntimeOptions = {}) {
+    this.wasmUrl = options.wasmUrl ?? browserUrl('litert-wasm/');
     this.fetchModel = options.fetchModel ?? defaultFetchModel;
     this.loadModule = options.loadModule ?? defaultModule;
     this.modelUrl = options.modelUrl ?? modelAssetUrl;

@@ -1,3 +1,4 @@
+import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
@@ -192,10 +193,13 @@ import {
   detachHistory,
   disposeHistoryCommands,
   estimateRetainedMemory,
+  initiateHistorySpills,
   planPushCommand,
   redoCommand,
   undoCommand,
+  warmHistoryNearCursor,
   type Command,
+  type CommandSpillController,
   type HistoryPushPlan,
   type HistoryState,
   type HistoryTrimSignal,
@@ -462,6 +466,7 @@ export interface LayerResourceBridge {
   invalidateEffectCaches: (nodeIds: Iterable<string>) => void;
   captureHistogram: (layer: Layer) => HistogramData | null;
   captureCurveInput?: (layerId: string, nodeId: string) => ScopeSourceData | null;
+  captureHistogramAsync?: (layer: Layer, signal?: AbortSignal) => Promise<HistogramData | null>;
   captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
   getPerfStats: () => PerfStats | null;
   runBenchmark: (iterations?: number) => BenchmarkResult | null;
@@ -700,6 +705,7 @@ export interface CompletedDocumentResourceReplayRecovery {
 export interface CompletedResourceCommandOptions extends DocumentMutationOptions {
   readonly disposeRetainedSnapshots?: () => void;
   readonly onRetire?: () => void;
+  readonly spillController?: CommandSpillController;
 }
 
 /**
@@ -1712,6 +1718,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     transitionToken?: DocumentTransitionToken,
   ): void => {
     assertDocumentTransitionAllowed(transitionToken);
+    if (!transitionToken) assertFullResolutionReady(get().document?.id);
     if (activeDocumentIsolation && (activeDocumentIsolation.phase !== 'running' || !get().automationDocumentIsolationActive)) {
       throw new Error('Automation recovery is required before editing can continue.');
     }
@@ -2369,11 +2376,46 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
   const disposeRetiredHistoryAfterPublish = (plan: HistoryPushPlan): void => {
     assertDocumentTransitionAllowed();
+    initiateHistorySpills(plan.spilledCommands);
     try {
       disposeCommandsThatRemainDetached(plan.retiredCommands);
     } catch {
       publishHistoryCleanupWarning();
     }
+  };
+
+  let pendingHistoryHydrationEpoch = 0;
+  const scheduleSpilledReplayContinuation = (
+    commands: readonly Command[],
+    resume: () => void,
+  ): void => {
+    const expectedDocument = get().document;
+    const expectedHistory = get().history;
+    const expectedReplacementEpoch = documentReplacementEpoch;
+    const requestEpoch = ++pendingHistoryHydrationEpoch;
+
+    void Promise.all(
+      commands.map((command) => (command.spill?.needsHydration() ? command.spill.hydrate() : Promise.resolve(true))),
+    ).then((outcomes) => {
+      if (requestEpoch !== pendingHistoryHydrationEpoch) {
+        return;
+      }
+      if (!outcomes.every(Boolean)) {
+        return;
+      }
+      const current = get();
+      if (
+        activeHistoryTransaction !== null
+        || documentReplacementEpoch !== expectedReplacementEpoch
+        || current.document !== expectedDocument
+        || current.history !== expectedHistory
+        || current.effectDraft !== null
+        || current.opacityDraft !== null
+      ) {
+        return;
+      }
+      resume();
+    });
   };
 
   const historyContainsFollowUp = (
@@ -2982,6 +3024,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds, beforeEditTarget);
       },
       memoryBytes,
+      structuralSnapshot: (memoryBytes ?? 0) > 0
+        && (
+          retainReplayWitness
+          || before.width !== after.width
+          || before.height !== after.height
+          || before.layers.length !== after.layers.length
+        )
+        ? true
+        : undefined,
       dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
     };
     if (nativeReplayWitness) completedDocumentCommandWitnesses.set(command, nativeReplayWitness);
@@ -3802,6 +3853,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           throw new Error('The document-transition rollback session cannot be disposed.');
         }
       }
+      if (session.document) forgetFullResolutionUpgrade(session.document.id);
       const errors: unknown[] = [];
       try {
         clearHistoryState(session.history);
@@ -4133,6 +4185,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             replay('undo', undo, before, beforeSelectedLayerIds);
           },
           memoryBytes,
+          structuralSnapshot: (memoryBytes ?? 0) > 0 ? true : undefined,
           dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
           coalesceKey: options?.coalesceKey,
           ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
@@ -4181,6 +4234,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           });
         },
         memoryBytes,
+        spill: options?.spillController,
         dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
         coalesceKey: options?.coalesceKey,
       };
@@ -4462,6 +4516,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         sanitizeTombstonedHistory();
         return;
       }
+      if (result.command.spill?.needsHydration()) {
+        scheduleSpilledReplayContinuation([result.command], () => get().undo());
+        return;
+      }
 
       const witness = completedDocumentCommandWitnesses.get(result.command);
       const resourceWitness = completedResourceCommandWitnesses.get(result.command);
@@ -4596,9 +4654,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               }
             }
           }
-        } finally {
-          activeHistoryTransaction = null;
-        }
+          } finally {
+            activeHistoryTransaction = null;
+          }
+          try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
       }
     },
     redo: () => {
@@ -4615,6 +4674,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       if (tombstonedHistoryCommands.has(result.command)) {
         sanitizeTombstonedHistory();
+        return;
+      }
+      if (result.command.spill?.needsHydration()) {
+        scheduleSpilledReplayContinuation([result.command], () => get().redo());
         return;
       }
 
@@ -4743,6 +4806,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
                 publishHistoryCleanupWarning();
               }
             }
+            initiateHistorySpills(result.spilledCommands);
             // Redo can push the far end of the undo stack past the depth/memory
             // bound. Release those commands here, after publication, so the
             // helper's re-check sees the timeline they were detached from;
@@ -4762,6 +4826,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         } finally {
           activeHistoryTransaction = null;
         }
+        try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
       }
     },
     jumpToHistory: (entryIndex) => {
@@ -4774,6 +4839,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // closures notify subscribers can otherwise double-apply an inverse or
       // overwrite a subscriber's follow-up command at the final set().
       while (get().history.undoStack.length > targetUndoLength) {
+        const currentUndo = get().history.undoStack;
+        const nextToUndo = currentUndo[currentUndo.length - 1];
+        if (nextToUndo?.spill?.needsHydration()) {
+          const needed = currentUndo
+            .slice(targetUndoLength)
+            .filter((entry) => entry.spill?.needsHydration());
+          scheduleSpilledReplayContinuation(needed, () => get().jumpToHistory(entryIndex));
+          return;
+        }
         const before = get().history;
         get().undo();
         if (get().history === before) {
@@ -4782,6 +4856,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       while (get().history.undoStack.length < targetUndoLength) {
+        const currentRedo = get().history.redoStack;
+        const nextToRedo = currentRedo[currentRedo.length - 1];
+        if (nextToRedo?.spill?.needsHydration()) {
+          const stepsNeeded = targetUndoLength - get().history.undoStack.length;
+          const needed = currentRedo
+            .slice(Math.max(0, currentRedo.length - stepsNeeded))
+            .filter((entry) => entry.spill?.needsHydration());
+          scheduleSpilledReplayContinuation(needed, () => get().jumpToHistory(entryIndex));
+          return;
+        }
         const before = get().history;
         get().redo();
         if (get().history === before) {
@@ -5801,7 +5885,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const color = normalizeHexColor(options.color ?? '') ?? baseText.color;
       const align = options.align ?? baseText.align;
       const bold = typeof options.bold === 'boolean' ? options.bold : baseText.bold;
-      const fontWeight = clampFiniteNumber(options.fontWeight, baseText.fontWeight ?? (bold ? 700 : 400), 1, 1000);
+      const fontWeight = clampFiniteNumber(options.fontWeight, bold ? 700 : 400, 1, 1000);
       const fontStretch = clampFiniteNumber(options.fontStretch, baseText.fontStretch ?? 100, 50, 200);
       const italic = typeof options.italic === 'boolean' ? options.italic : baseText.italic;
       const boxWidth = options.boxWidth === undefined ? undefined : clampFiniteNumber(options.boxWidth, before.width, 1, before.width);
