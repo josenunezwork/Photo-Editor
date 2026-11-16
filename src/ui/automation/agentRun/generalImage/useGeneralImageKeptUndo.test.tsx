@@ -72,3 +72,20 @@ describe('useGeneralImageKeptUndo (MAGIC1 E4)', () => {
     expect(result.current.available).toBe(false);
   });
 });
+
+it('retains a photo’s own Undo across paging and a keyed Ask host remount', () => {
+  const memory: import('./useGeneralImageKeptUndo').GeneralImageKeptUndoMemory = { offer: null };
+  const first = renderHook(() => useGeneralImageKeptUndo(memory));
+  const before = first.result.current.before();
+  const layerId = keep();
+  act(() => { first.result.current.admit(before, layerId); });
+  const photo = useEditorStore.getState().captureDocumentSession();
+  act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Other photo') }));
+  expect(first.result.current.available).toBe(false);
+  first.unmount();
+  act(() => useEditorStore.getState().restoreDocumentSession(photo));
+  const returning = renderHook(() => useGeneralImageKeptUndo(memory));
+  expect(returning.result.current.available).toBe(true);
+  act(() => { expect(returning.result.current.undo()).toBe(true); });
+  expect(useEditorStore.getState().document!.layers.some(layer => layer.id === layerId)).toBe(false);
+});

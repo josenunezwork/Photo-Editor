@@ -324,8 +324,8 @@ describe('Ask controlled continuity and admission', () => {
     render(<AskExperience {...props({ view, sourceLabel: 'Portrait', onDraftChange, onInput, onShowEditorPanels, 
       photoPreviewUrl: 'data:image/png;base64,AAAA', slots: { legacySwitch: <section aria-label="Older workspace">Agent Run offer</section>,
         workspaceSwitch: <section aria-label="Engine entry"><button type="button">Set Up</button></section>, advanced: <p>Advanced Ask</p> } })} />);
-    // The photo name stays for assistive technology; the photo itself is on the canvas beside the column.
-    expect(screen.getByText('Portrait').className).toContain('sr-only');
+    // A supplied name identifies the current photo when multiple documents are open.
+    expect(screen.getByText('Portrait').className).not.toContain('sr-only');
     expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
     // Exactly one disclosure, below the box, holding the switcher, involvement and the older workspace.
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
@@ -1355,4 +1355,14 @@ it('keeps background starters reachable as plain buttons before thumbnails arriv
   expect(reason.className).not.toContain('sr-only');
   fireEvent.blur(disabledBlur);
   expect(reason.className).toContain('sr-only');
+});
+
+it('shows the same guarded Undo when returning to a kept photo before its next source admission', () => {
+  const onUndo = vi.fn();
+  render(<AskExperience {...props({ view: noSource(), canAdmitCurrentPhoto: true,
+    messages: [{ id: 'kept-request', role: 'user', text: 'make it warmer', unkept: false, replyDrafted: true }],
+    keptUndo: { available: true, undone: false, onUndo } })} />);
+  expect(screen.getByText(ASK_COPY.keptReceipt)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
+  expect(onUndo).toHaveBeenCalledOnce();
 });

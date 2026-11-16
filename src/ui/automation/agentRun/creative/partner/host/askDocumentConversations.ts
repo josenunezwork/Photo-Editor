@@ -1,0 +1,87 @@
+import type { GeneralImageKeptUndoMemory } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
+import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+
+export interface AskDocumentConversation {
+  generation: number;
+  readonly keptUndo: GeneralImageKeptUndoMemory;
+  text: string;
+  messages: readonly AskMessage[];
+  sequence: readonly string[];
+  candidate: readonly string[];
+  pending: readonly string[];
+}
+
+/** Only words survive paging. Native frames, reviews and provider grants belong to the active photo. */
+export class AskDocumentConversations {
+  private readonly documents = new Map<string, AskDocumentConversation>();
+  private active: string | null = null;
+  private previous: string | null = null;
+
+  visit(id: string): AskDocumentConversation {
+    if (this.active === '' && id && !this.documents.has(id)) {
+      const unbound = this.documents.get('');
+      if (unbound) this.documents.set(id, unbound);
+      this.documents.delete('');
+    }
+    if (id !== this.active) { this.previous = this.active; this.active = id; }
+    let conversation = this.documents.get(id);
+    if (!conversation) {
+      conversation = { generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [] };
+      this.documents.set(id, conversation);
+    }
+    return conversation;
+  }
+
+  previousSequence(): readonly string[] {
+    return this.previous ? [...(this.documents.get(this.previous)?.sequence ?? [])] : [];
+  }
+
+  closeExcept(ids: ReadonlySet<string>): void {
+    for (const id of this.documents.keys()) if (!ids.has(id)) this.documents.delete(id);
+    if (this.previous && !ids.has(this.previous)) this.previous = null;
+  }
+}
+
+export function askPhotoReuseRequest(text: string): 'previous' | 'all' | null {
+  const words = text.toLowerCase().trim().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
+  if (/^apply (?:this|that|the same(?: edit)?) to all (?:the )?open photos$/u.test(words)) return 'all';
+  return /^(?:same for (?:the other photo|this one)|do the same here|apply that to this one|same edit|same as before|copy the look from the last photo)$/u.test(words) ? 'previous' : null;
+}
+
+/** Every step enters the ordinary planner again; no graph or photo measurements transfer. */
+export async function replayAskPhotoRequests(
+  session: CreativePartnerCanvasSessionV1,
+  requests: readonly string[],
+  signal: AbortSignal,
+  isCurrent: () => boolean,
+  onRequest?: (text: string) => void,
+): Promise<boolean> {
+  const current = () => !signal.aborted && isCurrent();
+  for (const text of requests) {
+    if (!current()) return false;
+    const view = session.client.getView();
+    if (!view.inputContext || view.sourceStatus !== 'current') return false;
+    const result = session.client.dispatch({ type: view.brief ? 'steer' : 'submit', text, context: view.inputContext });
+    if (result.code === 'refused') return false;
+    onRequest?.(text);
+    const settled = await new Promise<boolean>(resolve => {
+      let unsubscribe = () => {};
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (success: boolean) => { unsubscribe(); clearTimeout(timer); signal.removeEventListener('abort', cancel); resolve(success); };
+      const cancel = () => finish(false);
+      const inspect = () => {
+        if (!current()) { finish(false); return; }
+        const next = session.client.getView();
+        if (next.sourceStatus !== 'current' || next.refusal || next.execution === 'stopped') finish(false);
+        else if (next.execution === 'idle' || next.execution === 'awaiting-choice') finish(next.currentDraft !== null);
+      };
+      unsubscribe = session.client.subscribe(inspect);
+      signal.addEventListener('abort', cancel, { once: true });
+      timer = setTimeout(cancel, 120_000);
+      inspect();
+    });
+    if (!settled) return false;
+  }
+  return current();
+}

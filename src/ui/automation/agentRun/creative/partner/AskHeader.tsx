@@ -29,7 +29,7 @@ const COMPACT_INVOLVEMENT_MEANING = ASK_SHORT_CHROME.hideMeaningLine;
 export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selectedArea' | 'onInput' | 'onShowEditorPanels' | 'onRequestPeek' | 'onClose' | 'sourceLabel' | 'canAdmitCurrentPhoto'> {
   readonly titleId: string;
   readonly engineStatus?: ReactNode;
-  /** Before a first request the scope and photo name are kept for assistive technology only. */
+  /** Before a first request the scope stays available to assistive technology only. */
   readonly simplifiedEmpty?: boolean;
   /** The task owns Ask's body and composer, so parent navigation cannot conceal it. */
   readonly taskWorkspaceActive?: boolean;
@@ -89,7 +89,7 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
     </header>;
   }
 
-  // Before a first request the scope and photo name stay in the accessibility tree only: the photo is on the canvas.
+  // The host supplies a photo name only when multiple documents are open; the scope stays quiet before a request.
   const identityLine = simplifiedEmpty ? 'sr-only' : 'text-[11px] text-secondary';
   return <header data-ask-header="true" className={`grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -98,7 +98,7 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
         <p className={identityLine}>{scopeLabel}</p>
         {/* `role="group"` is load-bearing: a roleless <p> is role=generic, where ARIA
             1.2 prohibits naming, so the browser dropped ASK_COPY.source entirely. */}
-        {sourceLabel ? <p className={simplifiedEmpty ? identityLine : `break-words ${identityLine} ${ASK_SHORT_CHROME.truncateSource}`} aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
+        {sourceLabel ? <p className={`break-words text-[11px] text-secondary ${ASK_SHORT_CHROME.truncateSource}`} aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {view.scope.kind === 'region' ? <button type="button" className={ASK_CONTROL_CLASS}

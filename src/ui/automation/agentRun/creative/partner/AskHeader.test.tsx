@@ -58,13 +58,13 @@ describe('AskHeader escapes', () => {
 });
 
 describe('AskHeader before a first request', () => {
-  it('is the title and an icon escape, with scope and photo kept for assistive technology', () => {
+  it('shows a supplied photo name even before the first request, with scope kept for assistive technology', () => {
     const onShowEditorPanels = vi.fn();
     render(<AskHeader {...props({ simplifiedEmpty: true, sourceLabel: 'Portrait.png', onShowEditorPanels })} />);
 
     expect(screen.getByRole('heading', { name: ASK_COPY.title }).className).not.toContain('sr-only');
     expect(screen.getByText(ASK_COPY.wholePhoto).className).toContain('sr-only');
-    expect(screen.getByLabelText(ASK_COPY.source).className).toContain('sr-only');
+    expect(screen.getByLabelText(ASK_COPY.source).className).not.toContain('sr-only');
     expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
     expect(document.querySelector('[data-ask-header-secondary="true"]')).toBeNull();
     expect(header().querySelectorAll('button')).toHaveLength(1);

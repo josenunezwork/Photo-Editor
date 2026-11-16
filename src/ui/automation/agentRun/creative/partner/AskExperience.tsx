@@ -440,8 +440,9 @@ export function AskExperience(props: AskExperienceProps) {
   const barName = view.reply?.kind === 'draft' ? view.reply.text
     : view.reply?.kind === 'hint' ? draftName.current ?? latestRequestWords : latestRequestWords;
   // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
-  const kept = !taskWorkspaceActive && view.publication === 'committed' && view.sourceStatus === 'current' && (view.decision === null || view.decision.kind === 'partial')
-    && !showProgressive;
+  const retainedKeep = keptUndo?.available === true && view.brief === null && !draftOnPhoto && photoQuiet;
+  const kept = !taskWorkspaceActive && (retainedKeep || view.publication === 'committed' && view.sourceStatus === 'current'
+    && (view.decision === null || view.decision.kind === 'partial')) && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
   const replySettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   const toolOnlyReply = !view.currentDraft && hasTools && !engineReply && !needsAreaHint;
