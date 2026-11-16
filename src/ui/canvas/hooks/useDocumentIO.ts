@@ -1152,8 +1152,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (!tabTransitionRef.current) {
         compositor.resources.disposeAll();
       }
-      compositor.resources.createLayerTexture(layer.id, safeWidth, safeHeight);
-      compositor.clearLayer(layer.id, fillColor);
+      // The allocation is the admission. No fixed byte estimate refuses a New
+      // Document; the texture either exists and takes its fill, or the request
+      // is refused here, before the editor publishes the document. A failed
+      // allocation leaves no half-made resource behind for the tab rollback.
+      try {
+        compositor.resources.createLayerTexture(layer.id, safeWidth, safeHeight);
+        compositor.clearLayer(layer.id, fillColor);
+      } catch {
+        try { compositor.resources.dispose(layer.id); } catch { /* The refusal below still stands. */ }
+        throw new Error(`This device could not make a ${safeWidth} × ${safeHeight} px canvas. Try a smaller size.`);
+      }
       setLoadedDocument(nextDocument, {
         dirty: true,
         savedProjectName: null,

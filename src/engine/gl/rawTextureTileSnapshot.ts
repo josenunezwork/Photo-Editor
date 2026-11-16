@@ -6,6 +6,15 @@ import type { Texture } from './texture';
 export const RASTER_HISTORY_TILE_SIZE = 256;
 export const STROKE_HISTORY_SUBTILE_SIZE = 64;
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Tile geometry                               — Tile rectangles for a dirty area and their GL row order.
+//   2. Storage formats and tile comparison          — Channel layouts, base-format matching and pruning identical before/after pairs.
+//   3. Half-float packing and unpacking             — Packed pair buffers used by synchronous and streamed commits.
+//   4. Fenced asynchronous capture                  — Pixel-buffer readbacks that wait on a fence instead of blocking the frame.
+// Search for "── N." to jump.
+
+// ── 1. Tile geometry ────────────────────────────────────────────────────
+
 export function rawTileGlY(textureHeight: number, y: number, height: number): number {
   return textureHeight - (y + height);
 }
@@ -206,6 +215,8 @@ export function mergeContiguousTileRects(
   return merged;
 }
 
+// ── 2. Storage formats and tile comparison ──────────────────────────────
+
 function channels(storage: RawTextureTileStorage): number {
   return storage === 'r16f-half' || storage === 'r8' ? 1 : 4;
 }
@@ -404,6 +415,8 @@ interface CachedTileAtlas {
   type: number;
   scratchBuffer: ArrayBuffer;
 }
+
+// ── 3. Half-float packing and unpacking ─────────────────────────────────
 
 interface CachedHalfPacker {
   program: WebGLProgram;
@@ -1268,6 +1281,8 @@ export function captureRawTextureTilePair(
   }
   return { before: [], after: [] };
 }
+
+// ── 4. Fenced asynchronous capture ──────────────────────────────────────
 
 export interface AsyncRawTextureTilePairCapture {
   pollReady: () => boolean;

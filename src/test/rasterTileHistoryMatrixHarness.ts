@@ -49,7 +49,7 @@ export const RASTER_MATRIX_TOOLS = [
 export type MatrixToolId = (typeof RASTER_MATRIX_TOOLS)[number];
 
 export interface MatrixPairFailure {
-  readonly pair: `${MatrixToolId} -> ${MatrixToolId}`;
+  readonly pair: `${MatrixToolId} → ${MatrixToolId}`;
   readonly stage: string;
   readonly detail: string;
 }
@@ -838,7 +838,7 @@ export function executeOrderedToolPairMatrix(
   try {
     for (const toolA of toolIds) {
       for (const toolB of toolIds) {
-        const pairLabel = `${toolA} -> ${toolB}` as const;
+        const pairLabel = `${toolA} → ${toolB}` as const;
         backend.resetLayerPixels(layer.id, basePixels);
         const needsSelection = selectionTools.has(toolA) || selectionTools.has(toolB);
         const selection = needsSelection

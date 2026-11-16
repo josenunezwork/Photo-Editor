@@ -348,7 +348,7 @@ describe('Creative Studio Canvas publication', () => {
     expect(useDocumentTabsStore.getState().tabs[0]?.session?.selectedLayerIds).toBe(value.sourceSession.selectedLayerIds);
   });
 
-  it('uses the refreshed source-tab memory in the aggregate admission gate', async () => {
+  it('publishes past the old aggregate byte ceiling, because other tabs page to local storage', async () => {
     const value = fixture();
     value.source.layers.push(createRasterLayer({ id: 'canonical-source-layer', name: 'Canonical source', width: 1, height: 1 }));
     const canonicalSourceMemory = estimateDocumentSessionBytes(value.sourceSession);
@@ -365,9 +365,26 @@ describe('Creative Studio Canvas publication', () => {
     host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
 
     await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+      code: 'published', intentRetained: false,
+    });
+    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id).slice(0, 2)).toEqual(['source-tab', 'large-other']);
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(3);
+  });
+
+  it('still refuses a candidate whose retained bytes cannot be estimated, before any GPU install', async () => {
+    const value = fixture();
+    // 2^27 px a side overflows the safe-integer byte estimate; the estimator
+    // clamps, and the clamp itself is the one memory refusal that remains.
+    Object.assign(value.document.layers[0]!, { sourceSize: { w: 2 ** 27, h: 2 ** 27 }, size: { w: 2 ** 27, h: 2 ** 27 } });
+    expect(estimateDocumentRetainedBytes(value.document)).toBe(Number.MAX_SAFE_INTEGER);
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+
+    await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
       code: 'memory-capacity-exceeded', intentRetained: false,
     });
     expect(value.compositor.installLayerPixelsChecked).not.toHaveBeenCalled();
+    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source-tab']);
   });
 
   it('rolls back a lease injected by a pending-tab subscriber before installing resources', async () => {

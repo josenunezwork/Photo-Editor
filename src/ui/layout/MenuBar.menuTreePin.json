@@ -692,7 +692,9 @@
           {
             "label": "Rotate 180°",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-180",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Crop to Selection",
@@ -1600,7 +1602,7 @@
             "label": "Masks",
             "children": [
               {
-                "label": "Reveal All",
+                "label": "Add Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
                 "commandId": "editor.layer.add-white-layer-mask",
@@ -1633,7 +1635,76 @@
               {
                 "label": "Mask to Selection",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-to-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Add Mask to Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-add",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Subtract Mask from Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-subtract",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Intersect Mask with Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-intersect",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy",
+                "sideEffect": "read"
+              },
+              {
+                "label": "Paste Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-paste",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask to Layer…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy-to-layer",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Feather Mask…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-feather",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Mask Density…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-density",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Select and Mask…",
+                "disabled": true,
+                "disabledReason": "Make a selection first",
+                "commandId": "editor.layer.mask-refine-selection",
+                "sideEffect": "view",
+                "opensDialog": true
               },
               {
                 "label": "-"
@@ -1642,19 +1713,22 @@
                 "label": "Disable Layer Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-layer-mask"
+                "commandId": "editor.layer.toggle-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Invert Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.invert-mask"
+                "commandId": "editor.layer.invert-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Unlink Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-mask-link"
+                "commandId": "editor.layer.toggle-mask-link",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Show Mask Alone",
@@ -3111,7 +3185,9 @@
           {
             "label": "Rotate 180°",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-180",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Crop to Selection",
@@ -4019,7 +4095,7 @@
             "label": "Masks",
             "children": [
               {
-                "label": "Reveal All",
+                "label": "Add Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
                 "commandId": "editor.layer.add-white-layer-mask",
@@ -4052,7 +4128,76 @@
               {
                 "label": "Mask to Selection",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-to-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Add Mask to Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-add",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Subtract Mask from Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-subtract",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Intersect Mask with Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-intersect",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy",
+                "sideEffect": "read"
+              },
+              {
+                "label": "Paste Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-paste",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask to Layer…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy-to-layer",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Feather Mask…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-feather",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Mask Density…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-density",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Select and Mask…",
+                "disabled": true,
+                "disabledReason": "Make a selection first",
+                "commandId": "editor.layer.mask-refine-selection",
+                "sideEffect": "view",
+                "opensDialog": true
               },
               {
                 "label": "-"
@@ -4061,19 +4206,22 @@
                 "label": "Disable Layer Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-layer-mask"
+                "commandId": "editor.layer.toggle-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Invert Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.invert-mask"
+                "commandId": "editor.layer.invert-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Unlink Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-mask-link"
+                "commandId": "editor.layer.toggle-mask-link",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Show Mask Alone",
@@ -5498,7 +5646,9 @@
           },
           {
             "label": "Rotate 180°",
-            "disabled": false
+            "disabled": false,
+            "commandId": "editor.image.rotate-180",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Crop to Selection",
@@ -6399,7 +6549,7 @@
             "label": "Masks",
             "children": [
               {
-                "label": "Reveal All",
+                "label": "Add Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
                 "commandId": "editor.layer.add-white-layer-mask",
@@ -6432,7 +6582,76 @@
               {
                 "label": "Mask to Selection",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-to-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Add Mask to Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-add",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Subtract Mask from Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-subtract",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Intersect Mask with Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-intersect",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy",
+                "sideEffect": "read"
+              },
+              {
+                "label": "Paste Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-paste",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask to Layer…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy-to-layer",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Feather Mask…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-feather",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Mask Density…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-density",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Select and Mask…",
+                "disabled": true,
+                "disabledReason": "Make a selection first",
+                "commandId": "editor.layer.mask-refine-selection",
+                "sideEffect": "view",
+                "opensDialog": true
               },
               {
                 "label": "-"
@@ -6441,19 +6660,22 @@
                 "label": "Disable Layer Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-layer-mask"
+                "commandId": "editor.layer.toggle-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Invert Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.invert-mask"
+                "commandId": "editor.layer.invert-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Unlink Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-mask-link"
+                "commandId": "editor.layer.toggle-mask-link",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Show Mask Alone",

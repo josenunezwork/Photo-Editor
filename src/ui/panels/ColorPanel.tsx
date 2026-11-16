@@ -593,7 +593,7 @@ function ColorPanelBody() {
   );
 
   return (
-    <div className={essentials ? "space-y-3 p-3" : "space-y-1 p-1"}>
+    <div className={essentials ? 'space-y-3 p-3' : 'space-y-1 p-1'}>
       <div className="grid grid-cols-[72px_1fr] gap-3">
         <div className="relative h-16 rounded border border-border bg-input">
           <Tooltip content={toolbarColorTooltip('background', backgroundColor)} side="bottom">

@@ -1,7 +1,6 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
-import { CURVE_EDIT_COPY } from '@/ui/panels/properties/toneWidgetsCopy';
 import { openFreshEditor, openLayeredSample, settleRender } from './helpers';
 
 async function openPhoto(page: Page) {
