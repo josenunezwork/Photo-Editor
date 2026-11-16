@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
-import { formatBytes, type DocumentTabSummary } from '@/lib/document/documentTabs';
+import type { DocumentTabSummary } from '@/lib/document/documentTabs';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { Dialog, SearchInput } from '@/ui/primitives';
 import { RECOVERY_REVIEW_LABEL } from '@/ui/canvas/recoverySessionCopy';
 
@@ -172,7 +173,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
                     <li className="border-b border-border last:border-b-0" key={tab.id} role="presentation">
                       <button aria-current={tab.id === activeTabId ? 'page' : undefined}
                         aria-disabled={busy || pending} aria-selected={tab.id === selectedId}
-                        aria-label={copy.rowName(ordinal, tab.title, tab.id === activeTabId, tab.dirty)}
+                        aria-label={copy.rowName(ordinal, tab.title, tab.id === activeTabId, tab.dirty, tab.width && tab.height ? dimensionText(tab.width, tab.height) : undefined)}
                         className={'focus-ring flex min-h-11 w-full items-start gap-2 border-l-2 px-3 py-2 text-left text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 '
                           + (tab.id === selectedId ? 'border-accent bg-accent-surface' : 'border-transparent')}
                         id={listId + '-' + tab.id} role="option" tabIndex={tab.id === selectedId || (!selectedId && index === 0) ? 0 : -1}
@@ -181,9 +182,12 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
                           void activate(tab.id);
                         }} type="button">
                         <span className="numeric w-5 shrink-0 text-[11px] text-secondary">{ordinal}</span>
+                        <span aria-hidden="true" className="grid h-10 w-12 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
+                          {tab.preview ? <img alt="" className="h-full w-full object-contain" src={tab.preview} /> : null}
+                        </span>
                         <span className="min-w-0 flex-1">
                           <span className="block break-words text-[12px]">{tab.title}</span>
-                          <span className="mt-1 block text-[10px] text-secondary">{tab.dirty ? copy.dirty : copy.saved} · {formatBytes(tab.memoryBytes)}</span>
+                          <span className="mt-1 block text-[10px] text-secondary">{tab.dirty ? copy.editedState : copy.savedState}{tab.width && tab.height ? ' · ' + dimensionText(tab.width, tab.height) : ''}</span>
                         </span>
                         {tab.id === activeTabId ? <span className="shrink-0 rounded border border-accent px-1 text-[10px]">{copy.current}</span> : null}
                       </button>

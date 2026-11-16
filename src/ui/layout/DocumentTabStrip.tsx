@@ -1,16 +1,22 @@
-import { ChevronLeft, ChevronRight, FilePlus2, Home, X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, FilePlus2, Files, Home, X } from 'lucide-react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { Tooltip } from '@/ui/primitives';
+import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
-import { DocumentNavigator } from './DocumentNavigator';
+import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
+import { DocumentNavigatorLoadBoundary, DocumentNavigatorLoadFailureNotice } from './DocumentNavigatorLoadBoundary';
+import { retryableSurface } from './LazySurfaceBoundary';
+import { useDocumentNavigatorLauncher } from './useDocumentNavigatorLauncher';
 import { DocumentTabRecovery } from './DocumentTabRecovery';
 import { useDocumentTabRecovery } from './useDocumentTabRecovery';
+
+const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('./DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator');
 
 // A missing Canvas host has one stable empty tab inventory; keeping the
 // fallback at module scope prevents needless keyboard callback churn.
@@ -26,6 +32,7 @@ function scrollBehavior(): ScrollBehavior {
 export function DocumentTabStrip() {
   const actions = useCanvasActions();
   const recovery = useDocumentTabRecovery();
+  const navigator = useDocumentNavigatorLauncher();
   const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;
   const activeTabId = actions?.activeDocumentTabId ?? '';
   const busy = actions?.documentTabsBusy ?? true;
@@ -253,6 +260,8 @@ export function DocumentTabStrip() {
           <div className="flex h-full min-w-max" role="presentation">
             {labeledDocumentTabs(tabs).map((tab) => {
           const active = tab.id === activeTabId;
+          const baseTitle = tabs.find(candidate => candidate.id === tab.id)?.title ?? tab.title;
+          const suffix = tab.title.slice(baseTitle.length);
           const label = tab.title + (tab.dirty ? ', unsaved changes' : '');
 
           return (
@@ -288,14 +297,18 @@ export function DocumentTabStrip() {
                 }}
                 role="tab"
                 tabIndex={active ? 0 : -1}
-                title={tab.memoryBytes > 0 ? `${label} · ${(tab.memoryBytes / (1024 * 1024)).toFixed(1)} MB live session` : label}
+                title={[label, DOCUMENT_TAB_STRIP_COPY.origin(tab.origin), tab.memoryBytes > 0 ? `${(tab.memoryBytes / (1024 * 1024)).toFixed(1)} MB live session` : ''].filter(Boolean).join(' · ')}
                 type="button"
               >
+                <span aria-hidden="true" className="grid h-5 w-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
+                  {tab.preview ? <img alt="" className="h-full w-full object-contain" src={tab.preview} /> : null}
+                </span>
                 <span
                   aria-hidden="true"
                   className={`h-1.5 w-1.5 shrink-0 rounded-full ${tab.dirty ? 'bg-accent' : active ? 'bg-muted' : 'bg-transparent'}`}
                 />
-                <span className="truncate">{tab.title}</span>
+                <span className="min-w-0 truncate">{baseTitle}</span>
+                {suffix ? <span className="shrink-0">{suffix}</span> : null}
               </button>
               <button
                 aria-label={`Close ${tab.title}${tab.dirty ? ', unsaved changes' : ''}`}
@@ -337,17 +350,12 @@ export function DocumentTabStrip() {
         ) : null}
       </div>
       <div className="flex shrink-0 items-center border-l border-strong px-1">
-        <DocumentNavigator activeTabId={activeTabId} busy={transitionBusy} tabs={tabs}
-          onActivate={async (tabId) => {
-            recovery.dismiss();
-            const nativeTabs = useDocumentTabsStore.getState();
-            if (!actions || nativeTabs.busy || !nativeTabs.tabs.some((tab) => tab.id === tabId)) return false;
-            await actions.switchDocumentTab(tabId);
-            const published = useDocumentTabsStore.getState();
-            return published.activeTabId === tabId && published.tabs.some((tab) => tab.id === tabId);
-          }}
-          onReviewRecovery={actions?.reviewRecoveryCheckpoints}
-          onReviewTabsToClose={actions?.reviewOpenDocumentClose} />
+        <Tooltip content={DOCUMENT_NAVIGATOR_COPY.open} side="bottom">
+          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className="focus-ring grid h-7 w-8 shrink-0 place-items-center rounded text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+            onClick={(event) => { rememberDialogOpener(event.currentTarget); recovery.dismiss(); navigator.openDocumentNavigator(); }} type="button">
+            <Files aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </Tooltip>
         <button
           aria-label="Create a new blank document tab"
           className="focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
@@ -368,6 +376,15 @@ export function DocumentTabStrip() {
           {status}
         </span>
       </div>
+      {navigator.visit ? (
+        <DocumentNavigatorLoadBoundary key={navigator.visit.id} visit={navigator.visit} onFailure={navigator.failDocumentNavigatorLoad}>
+          <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">{DOCUMENT_NAVIGATOR_COPY.loading}</p>}>
+            <DocumentNavigatorHost onLoadClose={() => navigator.closeDocumentNavigator(navigator.visit!)}
+              visit={navigator.visit} onClose={navigator.closeDocumentNavigator} />
+          </Suspense>
+        </DocumentNavigatorLoadBoundary>
+      ) : null}
+      {navigator.loadFailed ? <DocumentNavigatorLoadFailureNotice onDismiss={navigator.dismissDocumentNavigatorLoadFailure} /> : null}
       <DocumentTabRecovery view={recovery.view}
         onRetry={(view, origin) => {
           if (!actions || transitionBusy) return;

@@ -20,6 +20,8 @@ import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, con
 import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './pixelOps/contentAwareScalePublication';
 import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpointCleanup';
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
+import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
+import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
@@ -3279,9 +3281,9 @@ export function CanvasView() {
   }, [cloneAlignedOffsetRef, toolOptions.cloneSampleMerged]);
 
   useEffect(() => {
-    const titleName = document?.name ?? 'GIMPshop Web';
+    const titleName = labeledDocumentTabs(documentTabs).find(tab => tab.id === activeDocumentTabId)?.title ?? document?.name ?? 'GIMPshop Web';
     window.document.title = document ? `${titleName}${dirty ? '*' : ''} — GIMPshop Web` : 'GIMPshop Web';
-  }, [dirty, document]);
+  }, [activeDocumentTabId, dirty, document, documentTabs]);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -4932,6 +4934,7 @@ export function CanvasView() {
   const thumbnailDocumentRevision = document?.revision ?? null;
   type ThumbnailWitness = { resource: LayerResourceResidencyWitnessV1; layerId: string; maskKey: string };
   const [thumbnailRefreshNonce, setThumbnailRefreshNonce] = useState(0);
+  useDocumentTabPreview(compositorRef, document, activeDocumentTabId, documentTabsBusy, thumbnailRefreshNonce, sourceDocumentEditIsActive);
   const layerThumbnailRetentionRef = useRef<{
     documentId: string | null;
     entries: Map<string, RetainedLayerThumbnail<ThumbnailWitness>>;
@@ -5828,7 +5831,7 @@ export function CanvasView() {
             transitionToken,
           });
         }
-      }, { allowSessionByteCeiling: true });
+      }, { allowSessionByteCeiling: true, origin: { kind: 'recovered', name: session.name } });
 
       if (opened) {
         recoverySuccessObserverRef.current?.(session);
