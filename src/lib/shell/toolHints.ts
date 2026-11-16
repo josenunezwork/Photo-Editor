@@ -2,6 +2,7 @@ import { transformGeometryCopy } from './transformGeometryCopy';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
+import { HEAL_AUTOMATIC_MAX_DIAMETER } from './healReadout';
 import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
 
 type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
@@ -45,17 +46,8 @@ export interface ToolHintStatusMeta {
   tooltip: string;
 }
 
-/**
- * The Healing Brush has no drag stroke to describe.
- *
- * Its begin handler returns `{ kind: 'handled' }` after applying one bounded
- * spot, so no paint session is created and continue/finish never run: after the
- * press point, dragging does nothing. A hint promising a drag ("then drag to
- * blend texture into pixels") describes a gesture the tool does not have. This
- * is the sentence `docs/manual/painting.md` publishes as the tool hint, quoted
- * here verbatim so the two agree.
- */
-export const HEAL_TOOL_HINT = `Drag to repair with overlapping dabs; up to 32 px, Spot Heal finds surrounding texture automatically. ${CLONE_SOURCE_ROUTES_BRIEF} pins a source that follows the stroke.`;
+/** Healing keeps source texture and publishes one undoable stroke on release. */
+export const HEAL_TOOL_HINT = `Drag to repair with overlapping dabs; up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px, Spot Heal finds surrounding texture automatically. ${CLONE_SOURCE_ROUTES_BRIEF} pins a source that follows the stroke.`;
 
 /**
  * The tools quick mask pauses, read from the one place per-tool facts live.

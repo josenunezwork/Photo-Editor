@@ -54,12 +54,14 @@ describe('findSpotHealSource', () => {
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
-  it('shares caller/helper search geometry and requires an explicit source above a 32px brush', () => {
+  it('shares caller/helper search geometry and requires an explicit source above a 96px brush', () => {
     const plan = spotHealAutomaticSearchPlan(16);
-    expect(SPOT_HEAL_AUTOMATIC_MAX_RADIUS).toBe(16);
+    expect(SPOT_HEAL_AUTOMATIC_MAX_RADIUS).toBe(48);
     expect(plan).toMatchObject({ radius: 16, exclusion: 33, maxSearchRadius: 96, searchPad: 116 });
     expect((plan!.searchPad * 2 + 1) ** 2).toBeLessThanOrEqual(512 * 512);
-    expect(spotHealAutomaticSearchPlan(17)).toBeNull();
+    expect(spotHealAutomaticSearchPlan(30)).toMatchObject({ radius: 30, maxSearchRadius: 180 });
+    expect(spotHealAutomaticSearchPlan(48)).not.toBeNull();
+    expect(spotHealAutomaticSearchPlan(49)).toBeNull();
     expect(spotHealAutomaticSearchPlan(96)).toBeNull();
   });
 
