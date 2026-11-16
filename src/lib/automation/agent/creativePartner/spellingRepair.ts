@@ -24,8 +24,8 @@ const COMPILER_REPAIR_TARGETS_RAW = [
   'shadows', 'highlights', 'glare', 'glaring', 'dynamic', 'clouds',
   'golden', 'sunset', 'winter', 'autumn', 'pastel', 'night', 'airy',
   'analog', 'analogue', 'appetizing', 'appetising', 'mouthwatering', 'delicious',
-  'magenta', 'magentas', 'green', 'greens', 'greener', 'lusher', 'reds', 'redder', 'cyans', 'deeper',
-  'colour', 'color', 'colours', 'colors', 'muddy', 'washed', 'faded', 'matte', 'invert', 'negative',
+  'magenta', 'magentas', 'green', 'greens', 'greener', 'lusher', 'reds', 'redder', 'cyans', 'deeper', 'deepen',
+  'recover', 'recovered', 'colour', 'color', 'colours', 'colors', 'muddy', 'washed', 'faded', 'matte', 'invert', 'negative',
   'little', 'slightly', 'touch', 'subtle', 'subtly', 'subtler', 'gently',
   'increase', 'decrease', 'reduce', 'lower', 'raise', 'boost', 'higher', 'stronger', 'weaker', 'extra',
   'further', 'revert', 'reverse', 'scratch', 'original', 'double', 'halve', 'twice',
@@ -89,7 +89,9 @@ const VALID_NON_TARGET_VOCABULARY = [
   'noisy', 'median', 'gaussian', 'motion', 'radial', 'linear', 'mirror', 'flipped', 'cropped',
   'cropping', 'listing', 'listings', 'website', 'online', 'blurs', 'blurred', 'blurring', 'grains',
   'grained', 'glows', 'glowing', 'glowed', 'sharply', 'warmly', 'coolly', 'darkly', 'brightly',
-  'softly', 'harshly', 'deeply', 'richly', 'purely', 'vibrantly',
+  'softly', 'harshly', 'deeply', 'richly', 'purely', 'vibrantly', 'deepened', 'crush', 'crushed',
+  'tame', 'tamed', 'calm', 'calmed', 'blown', 'open', 'opened', 'brightened', 'lightened',
+  'darkened', 'softened', 'sharpened',
 ] as const;
 
 const VALID_VOCABULARY: ReadonlySet<string> = new Set([

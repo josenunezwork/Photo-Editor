@@ -71,6 +71,7 @@ describe('repairAskSpellingV1', () => {
     expect(repairAskSpellingV1('andes warmer').repairs).toEqual([]);
     expect(repairAskSpellingV1('justly warmer').repairs).toEqual([]);
     expect(repairAskSpellingV1('make it warmer').repairs).toEqual([]);
+    expect(repairAskSpellingV1('deepen the shadows').repairs).toEqual([]);
     // Glued prefixes/suffixes
     expect(repairAskSpellingV1('nowarmer').repairs).toEqual([]);
     expect(repairAskSpellingV1('andwarmer').repairs).toEqual([]);
