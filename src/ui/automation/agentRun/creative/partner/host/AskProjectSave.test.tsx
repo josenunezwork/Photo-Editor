@@ -76,6 +76,9 @@ it('saves a linked original as an editable sibling without replacing the file re
   expect(mocks.add).toHaveBeenCalledWith(project.id, expect.objectContaining({ title: COPY.copyTitle(document.name), source: { kind: 'snapshot', tileDocumentId: 'saved', fidelity: 'editable' } }));
   expect(useLibraryStore.getState().projects[0]!.documents[0]).toBe(linked);
   expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+  expect(mocks.save.mock.calls[0]![2].title).toBe(COPY.copyTitle(document.name));
 });
 
 it('refuses to attach after the project head changes during capture', async () => {

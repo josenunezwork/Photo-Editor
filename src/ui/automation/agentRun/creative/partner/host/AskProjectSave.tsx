@@ -60,7 +60,7 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
         return;
       }
       const result = await useLibraryStore.getState().pushDocumentVersionModeV1(project.id, ref.id, {
-        ...saved, title: document.name, width: document.width, height: document.height,
+        ...saved, title: ref.title, width: document.width, height: document.height,
         layerCount: document.layers.length, revision: document.revision,
       }, crypto.randomUUID(), { mode: 'archive-head', assertMaySave: current,
         expectedHeadTileDocumentId: headTileDocumentId, expectedHeadRevisionAtAdd: ref.revisionAtAdd ?? null,
