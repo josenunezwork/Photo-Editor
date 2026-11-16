@@ -144,6 +144,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
     <div className="space-y-2 rounded border border-border bg-inset p-2" data-automation-workspace-host="true" onKeyDownCapture={event => {
       if (!(event.target instanceof Element && event.target.closest('[data-curve-photo-picker]'))) editing.editorKeyDown(event);
     }}>
+      <div className="space-y-2" data-tone-primary="curves">
       <div className="grid grid-cols-[72px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Channel</span>
         <Select
@@ -154,7 +155,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         />
       </div>
       <svg
-        className="h-[178px] w-full touch-none rounded border border-border bg-input"
+        className="h-[clamp(180px,calc(22.22vh+20px),220px)] w-full touch-none rounded border border-border bg-input"
         preserveAspectRatio="none"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
@@ -225,6 +226,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           />;
         })}
       </svg>
+      </div>
       <Select label={CURVE_EDIT_COPY.presets} value="choose"
         options={[{ value: 'choose', label: CURVE_EDIT_COPY.presetPlaceholder, disabled: true }, ...CURVE_PRESETS.map(({ value, label }) => ({ value, label }))]}
         onChange={value => {

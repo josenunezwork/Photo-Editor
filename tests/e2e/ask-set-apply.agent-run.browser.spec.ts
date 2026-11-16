@@ -1,9 +1,21 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_SET_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { canvasArtifact, expectCanvasArtifactsEqual, openFreshEditor, revealAskOptions, settleRender } from './helpers';
 import { openCpFixtureAsDocument, openPublicAsk, submitPublicAsk, keepPublicAsk } from './cp-acceptance-fixtures';
 import { readCcDocument, ccSourceFixture } from './cc-fixtures';
+
+/**
+ * A tab change pages the outgoing photo out while it is still the published document, so reading its pixels in
+ * that window throws, and `expect.poll` does not retry a throw. The strip marks the tab selected and stops being
+ * busy only after the arriving photo's pixels are loaded and published.
+ */
+async function activatePhotoTab(page: Page, name: RegExp) {
+  const tab = page.getByRole('tab', { name });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('nav[data-document-tabs-busy]')).toHaveAttribute('data-document-tabs-busy', 'false');
+}
 
 test('a kept local look previews each selected photo and applies one undoable command without provider traffic', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -44,7 +56,7 @@ test('a kept local look previews each selected photo and applies one undoable co
   await dialog.getByRole('button', { name: COPY.apply, exact: true }).click();
   await expect(dialog.getByText(COPY.summary(2, 0))).toBeVisible();
   await dialog.getByRole('button', { name: COPY.close, exact: true }).click();
-  await page.getByRole('tab', { name: /Other catalogue photo/ }).click();
+  await activatePhotoTab(page, /Other catalogue photo/);
   await expect.poll(async () => (await readCcDocument(page))?.id).toBe(other.id);
   const after = await readCcDocument(page);
   expect(after?.undo).toBe(1);
@@ -53,8 +65,13 @@ test('a kept local look previews each selected photo and applies one undoable co
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(0);
   expect((await readCcDocument(page))?.layers).toEqual(other.layers);
+  // Each photo has its own conversation, and this one has no request of its own, so its More Options offers no
+  // look to reuse. The kept look is offered again on the photo it was kept on.
   await revealAskOptions(host);
-  await host.getByRole('button', { name: COPY.action, exact: true }).click();
+  await expect(host.getByRole('button', { name: COPY.action, exact: true })).toHaveCount(0);
+  await activatePhotoTab(page, /Reference catalogue photo/);
+  await revealAskOptions(host);
+  await host.locator('details[data-ask-header-options="true"]').getByRole('button', { name: COPY.action, exact: true }).click();
   await expect(dialog).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(dialog.getByRole('button', { name: COPY.apply, exact: true })).toBeVisible();
@@ -108,7 +125,7 @@ test('Stop during a paged photo activation leaves every not-yet-applied photo un
   await expect(dialog.getByText(COPY.summary(0, 1))).toBeVisible();
   await expect(dialog.getByRole('listitem')).toHaveText(`Stop target: ${COPY.stopped}`);
   await dialog.getByRole('button', { name: COPY.close, exact: true }).click();
-  await page.getByRole('tab', { name: /Stop target/ }).click();
+  await activatePhotoTab(page, /Stop target/);
   await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(0);
   expect((await readCcDocument(page))?.layers).toHaveLength(1);
 });
@@ -140,7 +157,7 @@ test('a failed cold photo load is named in the summary without changing either p
   expect((await readCcDocument(page))?.id).toBe(reference.id);
   expect((await readCcDocument(page))?.undo).toBe(1);
   await dialog.getByRole('button', { name: COPY.close, exact: true }).click();
-  await page.getByRole('tab', { name: /Unavailable target/ }).click();
+  await activatePhotoTab(page, /Unavailable target/);
   await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(0);
   expect((await readCcDocument(page))?.layers).toHaveLength(1);
 });
@@ -158,11 +175,11 @@ test('WebGL replacement preserves cold set photos and their independent Undo', a
   await dialog.getByRole('button', { name: COPY.apply, exact: true }).click();
   await expect(dialog.getByText(COPY.summary(1, 0))).toBeVisible();
   await dialog.getByRole('button', { name: COPY.close, exact: true }).click();
-  await page.getByRole('tab', { name: /Cold recovery target/ }).click();
+  await activatePhotoTab(page, /Cold recovery target/);
   await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(1);
   await settleRender(page);
   const coldBeforeLoss = await canvasArtifact(page, testInfo, 'cold-target-before');
-  await page.getByRole('tab', { name: /Visible recovery reference/ }).click();
+  await activatePhotoTab(page, /Visible recovery reference/);
   await expect.poll(async () => (await readCcDocument(page))?.id).toBe(reference.id);
   await settleRender(page);
   const beforeLoss = await canvasArtifact(page, testInfo, 'paged-context-before');
@@ -172,7 +189,7 @@ test('WebGL replacement preserves cold set photos and their independent Undo', a
     const { ResourceManager } = await import('/src/engine/ResourceManager.ts');
     const { acquireDocumentResourceVisit } = await import('/src/ui/canvas/hooks/documentTabPaging.ts');
     const { flushRecoveryCheckpoint } = await import('/src/lib/platform/recoveryCheckpointPort.ts');
-    const probe = window as typeof window & { checkpointCaptures?: number; checkpointDone?: boolean; releaseCheckpointVisit?: () => void; restoreCheckpointProbe?: () => void };
+    const probe = window as typeof window & { checkpointCaptures?: number; checkpointDone?: boolean; releaseCheckpointVisit?: () => void; restoreCheckpointProbe?: () => void; queueCheckpointVisit?: () => Promise<() => void> };
     const signature = ResourceManager.prototype.pagedResourceSignature;
     const capture = Compositor.prototype.captureResidentResourceSnapshot;
     const owner: { renderer?: InstanceType<typeof Compositor> } = {};
@@ -187,11 +204,22 @@ test('WebGL replacement preserves cold set photos and their independent Undo', a
     probe.releaseCheckpointVisit = await acquireDocumentResourceVisit(owner.renderer);
     probe.checkpointCaptures = 0; probe.checkpointDone = false;
     probe.restoreCheckpointProbe = () => { Compositor.prototype.captureResidentResourceSnapshot = capture; };
+    probe.queueCheckpointVisit = () => acquireDocumentResourceVisit(owner.renderer!);
     void flushRecoveryCheckpoint().then(() => { probe.checkpointDone = true; });
   });
-  await page.waitForTimeout(100);
-  expect(await page.evaluate(() => (window as typeof window & { checkpointCaptures?: number }).checkpointCaptures)).toBe(0);
-  await page.evaluate(() => (window as typeof window & { releaseCheckpointVisit?: () => void }).releaseCheckpointVisit?.());
+  // The visit queue is the signal. This runs in a later task than the flush started in, so the flush has already
+  // taken its place behind the held visit; a visit requested now is served after it. Had the flush not waited, it
+  // would have captured before this task; had it not queued, the later visit would be served before its capture.
+  expect(await page.evaluate(async () => {
+    const probe = window as typeof window & { checkpointCaptures?: number; releaseCheckpointVisit?: () => void; queueCheckpointVisit?: () => Promise<() => void> };
+    const whileHeld = probe.checkpointCaptures;
+    const later = probe.queueCheckpointVisit!();
+    probe.releaseCheckpointVisit!();
+    const release = await later;
+    const beforeLaterVisit = probe.checkpointCaptures;
+    release();
+    return { whileHeld, beforeLaterVisit };
+  })).toEqual({ whileHeld: 0, beforeLaterVisit: 1 });
   await expect.poll(() => page.evaluate(() => (window as typeof window & { checkpointDone?: boolean }).checkpointDone)).toBe(true);
   expect(await page.evaluate(() => (window as typeof window & { checkpointCaptures?: number }).checkpointCaptures)).toBe(1);
   await page.evaluate(() => (window as typeof window & { restoreCheckpointProbe?: () => void }).restoreCheckpointProbe?.());
@@ -214,7 +242,7 @@ test('WebGL replacement preserves cold set photos and their independent Undo', a
   await expect(page.getByRole('alert')).toHaveCount(0);
   await settleRender(page);
   expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'paged-context-after'), beforeLoss, { maxChangedPixelRatio: .001, maxChannelDelta: 2 });
-  await page.getByRole('tab', { name: /Cold recovery target/ }).click();
+  await activatePhotoTab(page, /Cold recovery target/);
   await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(1);
   await settleRender(page);
   expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'cold-target-after'), coldBeforeLoss, { maxChangedPixelRatio: .001, maxChannelDelta: 2 });

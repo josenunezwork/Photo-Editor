@@ -1,13 +1,301 @@
-import { describe, expect, it } from 'vitest';
-import { boundedGeometryPeakBytes, GEOMETRY_SCRATCH_BYTES } from './boundedDocumentGeometry';
-import type { DocumentGeometryResourceWork } from './documentGeometryResources';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  BoundedDocumentGeometry,
+  boundedGeometryPeakBytes,
+  disposeGeometryCheckpoint,
+  GEOMETRY_SCRATCH_BYTES,
+} from './boundedDocumentGeometry';
+import {
+  float32ToHalfBits,
+  inverseDocumentGeometryResourceWork,
+  planDocumentGeometryResources,
+  type DocumentGeometryResourceWork,
+} from './documentGeometryResources';
+import type { AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
+import type { ResourceManager } from './ResourceManager';
+import { Texture } from './gl/texture';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
+import { readRegionTileSpillRecord, writeRegionTileSpillRecord, deleteRegionTileSpillRecord } from '@/ui/canvas/pixelOps/regionTileSpillStore';
+
+vi.mock('@/ui/canvas/pixelOps/regionTileSpillStore', () => ({
+  createRegionTileSpillId: vi.fn(() => crypto.randomUUID()),
+  writeRegionTileSpillRecord: vi.fn(),
+  readRegionTileSpillRecord: vi.fn(),
+  deleteRegionTileSpillRecord: vi.fn(),
+}));
 
 function work(width: number, height: number, count: number, scale: number): DocumentGeometryResourceWork {
   const beforePlan = Array.from({ length: count }, (_, index) => ({ layerId: `photo-${index}`, source: true, mask: false, width, height }));
-  return { beforePlan, afterPlan: beforePlan.map(entry => ({ ...entry, width: Math.round(width * scale), height: Math.round(height * scale) })),
-    operation: { kind: 'scale-image', width: Math.round(width * scale), height: Math.round(height * scale) } };
+  return {
+    beforePlan,
+    afterPlan: beforePlan.map(entry => ({ ...entry, width: Math.round(width * scale), height: Math.round(height * scale) })),
+    operation: { kind: 'scale-image', width: Math.round(width * scale), height: Math.round(height * scale) },
+  };
 }
+
+function halfBitsToFloat32(bits: number): number {
+  const sign = (bits & 0x8000) === 0 ? 1 : -1;
+  const exponent = (bits >>> 10) & 0x1f;
+  const mantissa = bits & 0x3ff;
+  if (exponent === 0) return mantissa === 0 ? (sign < 0 ? -0 : 0) : sign * mantissa * 2 ** -24;
+  if (exponent === 0x1f) return mantissa === 0 ? sign * Infinity : Number.NaN;
+  return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
+}
+
+interface SoftwareTexStorage {
+  width: number;
+  height: number;
+  internalFormat: number;
+  half: Uint16Array | null;
+  bytes: Uint8Array | null;
+}
+
+function createSoftwareGlHarness() {
+  const RGBA8 = 0x8058;
+  const RGBA16F = 0x881a;
+  const RGBA = 0x1908;
+  const UNSIGNED_BYTE = 0x1401;
+  const HALF_FLOAT = 0x140b;
+  const FLOAT = 0x1406;
+  const TEXTURE_2D = 0x0de1;
+  const TEXTURE0 = 0x84c0;
+  const FRAMEBUFFER = 0x8d40;
+  const READ_FRAMEBUFFER = 0x8ca8;
+  const DRAW_FRAMEBUFFER = 0x8ca9;
+  const FRAMEBUFFER_COMPLETE = 0x8cd5;
+  const SCISSOR_TEST = 0x0c11;
+  const BLEND = 0x0be2;
+  const DITHER = 0x0bd0;
+  const NO_ERROR = 0;
+
+  const textures = new Map<object, SoftwareTexStorage>();
+  const fboAttachments = new Map<object, object>();
+  const programs = new Set<object>();
+  const fbos = new Set<object>();
+  let activeUnit = TEXTURE0;
+  const boundTextures = new Map<number, object | null>();
+  let readFbo: object | null = null;
+  let drawFbo: object | null = null;
+  let currentProgram: object | null = null;
+  let viewport = new Int32Array([0, 0, 1, 1]);
+  let scissor = new Int32Array([0, 0, 1, 1]);
+  const enabled = new Set<number>();
+  let packAlignment = 4;
+  let unpackAlignment = 4;
+  const uniforms = new Map<string, number | readonly number[]>();
+
+  const gl = {
+    RGBA8, RGBA16F, RGBA, UNSIGNED_BYTE, HALF_FLOAT, FLOAT, TEXTURE_2D, TEXTURE0,
+    FRAMEBUFFER, READ_FRAMEBUFFER, DRAW_FRAMEBUFFER, FRAMEBUFFER_COMPLETE,
+    COLOR_ATTACHMENT0: 0x8ce0,
+    NEAREST: 0x2600, CLAMP_TO_EDGE: 0x812f,
+    TEXTURE_MIN_FILTER: 0x2801, TEXTURE_MAG_FILTER: 0x2800, TEXTURE_WRAP_S: 0x2802, TEXTURE_WRAP_T: 0x2803,
+    VERTEX_SHADER: 0x8b31, FRAGMENT_SHADER: 0x8b30, LINK_STATUS: 0x8b82, COMPILE_STATUS: 0x8b81,
+    ARRAY_BUFFER: 0x8892, STATIC_DRAW: 0x88e4, TRIANGLES: 0x0004,
+    SCISSOR_TEST, BLEND, DITHER, NO_ERROR,
+    READ_FRAMEBUFFER_BINDING: 0x8caa, DRAW_FRAMEBUFFER_BINDING: 0x8ca6, FRAMEBUFFER_BINDING: 0x8ca6,
+    VIEWPORT: 0x0ba2, SCISSOR_BOX: 0x0c10, ACTIVE_TEXTURE: 0x84e0, TEXTURE_BINDING_2D: 0x8069,
+    CURRENT_PROGRAM: 0x8b8d, PACK_ALIGNMENT: 0x0d05, UNPACK_ALIGNMENT: 0x0cf5,
+    IMPLEMENTATION_COLOR_READ_FORMAT: 0x8b9b, IMPLEMENTATION_COLOR_READ_TYPE: 0x8b9a,
+    R16F: 0x822d, R8: 0x8229,
+
+    isContextLost: () => false,
+    getError: () => NO_ERROR,
+    getExtension: () => null,
+    createTexture: () => { const handle = {}; textures.set(handle, { width: 0, height: 0, internalFormat: RGBA8, half: null, bytes: null }); return handle; },
+    deleteTexture: (handle: object | null) => { if (handle) textures.delete(handle); },
+    activeTexture: (unit: number) => { activeUnit = unit; },
+    bindTexture: (_target: number, handle: object | null) => { boundTextures.set(activeUnit, handle); },
+    texParameteri: () => {},
+    pixelStorei: (pname: number, param: number) => {
+      if (pname === 0x0d05) packAlignment = param;
+      if (pname === 0x0cf5) unpackAlignment = param;
+    },
+    texImage2D: (_target: number, _level: number, internalFormat: number, width: number, height: number, _border: number, _format: number, type: number, data: ArrayBufferView | null) => {
+      const bound = boundTextures.get(activeUnit);
+      if (!bound) throw new Error('No texture bound.');
+      if (internalFormat === RGBA16F) {
+        const half = new Uint16Array(width * height * 4);
+        if (data instanceof Uint16Array) half.set(data);
+        else if (data instanceof Float32Array) for (let i = 0; i < data.length; i += 1) half[i] = float32ToHalfBits(data[i]!);
+        textures.set(bound, { width, height, internalFormat, half, bytes: null });
+      } else {
+        const bytes = new Uint8Array(width * height * 4);
+        if (data instanceof Uint8Array && type === UNSIGNED_BYTE) bytes.set(data);
+        textures.set(bound, { width, height, internalFormat, half: null, bytes });
+      }
+    },
+    texSubImage2D: (_target: number, _level: number, xOffset: number, yOffset: number, width: number, height: number, _format: number, type: number, data: ArrayBufferView) => {
+      const bound = boundTextures.get(activeUnit);
+      const storage = bound ? textures.get(bound) : undefined;
+      if (!storage) throw new Error('No texture storage.');
+      if (storage.half) {
+        const src = type === HALF_FLOAT && data instanceof Uint16Array
+          ? data
+          : (() => {
+            const f32 = data as Float32Array;
+            const out = new Uint16Array(f32.length);
+            for (let i = 0; i < f32.length; i += 1) out[i] = float32ToHalfBits(f32[i]!);
+            return out;
+          })();
+        for (let row = 0; row < height; row += 1) {
+          const dstStart = ((yOffset + row) * storage.width + xOffset) * 4;
+          const srcStart = row * width * 4;
+          storage.half.set(src.subarray(srcStart, srcStart + width * 4), dstStart);
+        }
+      } else if (storage.bytes && data instanceof Uint8Array) {
+        for (let row = 0; row < height; row += 1) {
+          const dstStart = ((yOffset + row) * storage.width + xOffset) * 4;
+          const srcStart = row * width * 4;
+          storage.bytes.set(data.subarray(srcStart, srcStart + width * 4), dstStart);
+        }
+      }
+    },
+    createFramebuffer: () => { const fbo = {}; fbos.add(fbo); return fbo; },
+    deleteFramebuffer: (fbo: object | null) => { if (fbo) { fbos.delete(fbo); fboAttachments.delete(fbo); } },
+    isFramebuffer: (fbo: object | null) => Boolean(fbo && fbos.has(fbo)),
+    bindFramebuffer: (target: number, fbo: object | null) => {
+      if (target === FRAMEBUFFER) { readFbo = fbo; drawFbo = fbo; }
+      else if (target === READ_FRAMEBUFFER) readFbo = fbo;
+      else if (target === DRAW_FRAMEBUFFER) drawFbo = fbo;
+    },
+    framebufferTexture2D: (target: number, _attachment: number, _texTarget: number, tex: object | null) => {
+      const fbo = target === READ_FRAMEBUFFER ? readFbo : drawFbo;
+      if (fbo && tex) fboAttachments.set(fbo, tex);
+    },
+    checkFramebufferStatus: () => FRAMEBUFFER_COMPLETE,
+    readPixels: (x: number, y: number, width: number, height: number, _format: number, type: number, dst: ArrayBufferView) => {
+      const tex = readFbo ? fboAttachments.get(readFbo) : undefined;
+      const storage = tex ? textures.get(tex) : undefined;
+      if (!storage) throw new Error('Missing readback attachment.');
+      if (storage.half && type === FLOAT && dst instanceof Float32Array) {
+        let outIdx = 0;
+        for (let row = 0; row < height; row += 1) {
+          for (let col = 0; col < width; col += 1) {
+            const srcIdx = ((y + row) * storage.width + (x + col)) * 4;
+            for (let c = 0; c < 4; c += 1) dst[outIdx++] = halfBitsToFloat32(storage.half[srcIdx + c]!);
+          }
+        }
+      } else if (storage.bytes && type === UNSIGNED_BYTE && dst instanceof Uint8Array) {
+        let outIdx = 0;
+        for (let row = 0; row < height; row += 1) {
+          for (let col = 0; col < width; col += 1) {
+            const srcIdx = ((y + row) * storage.width + (x + col)) * 4;
+            for (let c = 0; c < 4; c += 1) dst[outIdx++] = storage.bytes[srcIdx + c]!;
+          }
+        }
+      } else {
+        throw new Error('Unsupported software readPixels format.');
+      }
+    },
+    createShader: () => ({}),
+    shaderSource: () => {},
+    compileShader: () => {},
+    getShaderParameter: () => true,
+    deleteShader: () => {},
+    createProgram: () => { const p = {}; programs.add(p); return p; },
+    deleteProgram: (p: object | null) => { if (p) programs.delete(p); },
+    isProgram: (p: object | null) => Boolean(p && programs.has(p)),
+    attachShader: () => {},
+    linkProgram: () => {},
+    getProgramParameter: () => true,
+    useProgram: (p: object | null) => { currentProgram = p; },
+    getUniformLocation: (_p: object, name: string) => name as unknown as WebGLUniformLocation,
+    uniform1i: (loc: unknown, v: number) => { uniforms.set(String(loc), v); },
+    uniform1f: (loc: unknown, v: number) => { uniforms.set(String(loc), v); },
+    uniform2f: (loc: unknown, x: number, y: number) => { uniforms.set(String(loc), [x, y]); },
+    createVertexArray: () => ({}),
+    deleteVertexArray: () => {},
+    bindVertexArray: () => {},
+    createBuffer: () => ({}),
+    deleteBuffer: () => {},
+    bindBuffer: () => {},
+    bufferData: () => {},
+    enableVertexAttribArray: () => {},
+    vertexAttribPointer: () => {},
+    viewport: (x: number, y: number, w: number, h: number) => { viewport = new Int32Array([x, y, w, h]); },
+    scissor: (x: number, y: number, w: number, h: number) => { scissor = new Int32Array([x, y, w, h]); },
+    enable: (cap: number) => { enabled.add(cap); },
+    disable: (cap: number) => { enabled.delete(cap); },
+    isEnabled: (cap: number) => enabled.has(cap),
+    getParameter: (pname: number) => {
+      if (pname === 0x8caa) return readFbo;
+      if (pname === 0x8ca6) return drawFbo;
+      if (pname === 0x0ba2) return viewport.slice();
+      if (pname === 0x0c10) return scissor.slice();
+      if (pname === 0x84e0) return activeUnit;
+      if (pname === 0x8069) return boundTextures.get(activeUnit) ?? null;
+      if (pname === 0x8b8d) return currentProgram;
+      if (pname === 0x0d05) return packAlignment;
+      if (pname === 0x0cf5) return unpackAlignment;
+      if (pname === 0x8b9b) return RGBA;
+      if (pname === 0x8b9a) return FLOAT;
+      return null;
+    },
+    drawArrays: () => {
+      const dstHandle = drawFbo ? fboAttachments.get(drawFbo) : undefined;
+      const srcUnit = Number(uniforms.get('u_source') ?? 0);
+      const srcHandle = boundTextures.get(TEXTURE0 + srcUnit);
+      const src = srcHandle ? textures.get(srcHandle) : undefined;
+      const dst = dstHandle ? textures.get(dstHandle) : undefined;
+      if (!src || !dst) throw new Error('Missing draw textures.');
+      const before = uniforms.get('u_before') as readonly [number, number];
+      const after = uniforms.get('u_after') as readonly [number, number];
+      const offset = uniforms.get('u_offset') as readonly [number, number];
+      const kind = Number(uniforms.get('u_kind') ?? 0);
+      const xMin = enabled.has(SCISSOR_TEST) ? Math.max(0, scissor[0]!) : 0;
+      const yMin = enabled.has(SCISSOR_TEST) ? Math.max(0, scissor[1]!) : 0;
+      const xMax = enabled.has(SCISSOR_TEST) ? Math.min(dst.width, scissor[0]! + scissor[2]!) : dst.width;
+      const yMax = enabled.has(SCISSOR_TEST) ? Math.min(dst.height, scissor[1]! + scissor[3]!) : dst.height;
+
+      for (let py = yMin; py < yMax; py += 1) {
+        for (let px = xMin; px < xMax; px += 1) {
+          let sx = px;
+          let sy = py;
+          if (kind === 1) { sx = before[0] - 1 - px; sy = py; }
+          else if (kind === 2) { sx = px; sy = before[1] - 1 - py; }
+          else if (kind === 3) { sx = before[0] - 1 - py; sy = px; }
+          else if (kind === 4) { sx = py; sy = before[1] - 1 - px; }
+          else if (kind === 6) { sx = before[0] - 1 - px; sy = before[1] - 1 - py; }
+          else if (kind === 5) { sx = px - offset[0]; sy = (before[1] - after[1]) + py + offset[1]; }
+          const outOfBounds = sx < 0 || sy < 0 || sx >= before[0] || sy >= before[1];
+          const dstIdx = (py * dst.width + px) * 4;
+          const srcIdx = (Math.max(0, Math.min(before[1] - 1, sy)) * src.width + Math.max(0, Math.min(before[0] - 1, sx))) * 4;
+          if (dst.half && src.half) {
+            for (let c = 0; c < 4; c += 1) dst.half[dstIdx + c] = outOfBounds ? 0 : src.half[srcIdx + c]!;
+          } else if (dst.bytes && src.bytes) {
+            for (let c = 0; c < 4; c += 1) dst.bytes[dstIdx + c] = outOfBounds ? 0 : src.bytes[srcIdx + c]!;
+          }
+        }
+      }
+    },
+  } as unknown as WebGL2RenderingContext;
+
+  const live = new Map<string, { texture: Texture; mask?: Texture }>();
+  const resources = {
+    getTexture: (id: string) => live.get(id)?.texture ?? null,
+    getMask: (id: string) => live.get(id)?.mask ?? null,
+    replaceDocumentGeometryLayer: (entry: AgentDocumentGeometryResourcePlanEntry, source: Texture | null, mask: Texture | null) => {
+      const current = live.get(entry.layerId);
+      if (!current) throw new Error('Missing layer.');
+      live.set(entry.layerId, { texture: source ?? current.texture, ...(mask ? { mask } : current.mask ? { mask: current.mask } : {}) });
+      if (source) current.texture.destroy();
+      if (mask) current.mask?.destroy();
+    },
+  } as unknown as ResourceManager;
+
+  return { gl, textures, live, resources, formats: { internalFormat: RGBA16F, format: RGBA, type: HALF_FLOAT, precision: 'float16' as const } };
+}
+
+beforeEach(() => {
+  const disk = new Map<string, Uint8Array>();
+  vi.mocked(writeRegionTileSpillRecord).mockImplementation(async (id, payload) => { disk.set(id, payload.slice()); return 'opfs'; });
+  vi.mocked(readRegionTileSpillRecord).mockImplementation(async id => disk.get(id)?.slice() ?? null);
+  vi.mocked(deleteRegionTileSpillRecord).mockImplementation(async id => { disk.delete(id); });
+});
 
 describe('bounded geometry allocation admission', () => {
   it.each([[4000, 3000], [6000, 4000], [8688, 5792]])('admits three-layer %ix%i photos without full float snapshots', (width, height) => {
@@ -32,5 +320,104 @@ describe('bounded geometry allocation admission', () => {
     expect(() => boundedGeometryPeakBytes(work(Number.MAX_SAFE_INTEGER, 100, 3, 2), 'float16')).toThrow(/Unsafe/);
     const budget = resolveDeviceHistoryMemoryBudgetBytes({ deviceMemoryGb: .5, jsHeapSizeLimitBytes: null }) * 3;
     expect(boundedGeometryPeakBytes(work(8688, 5792, 3, 2), 'float16')).toBeGreaterThan(budget);
+  });
+});
+
+describe('BoundedDocumentGeometry GPU pass inverse exactness and strip checkpoints', () => {
+  it.each([
+    [3, 5],
+    [5, 3],
+    [7, 1],
+    [1, 9],
+    [15, 9],
+  ])('inverts every flip and rotation bit-for-bit on %ix%i half-float layers with hidden RGB and masks', async (width, height) => {
+    const { gl, textures, live, resources, formats } = createSoftwareGlHarness();
+    const adapter = new BoundedDocumentGeometry(gl, formats, resources);
+    const specialWords = [0x0000, 0x8000, 0x0001, 0x7bff, 0xb800, 0x4400, 0x3600, 0x3c00];
+    const halfWords = new Uint16Array(width * height * 4);
+    const maskBytes = new Uint8Array(width * height * 4);
+    for (let pixel = 0; pixel < width * height; pixel += 1) {
+      halfWords[pixel * 4] = specialWords[(pixel * 3) % specialWords.length]!;
+      halfWords[pixel * 4 + 1] = specialWords[(pixel * 3 + 1) % specialWords.length]!;
+      halfWords[pixel * 4 + 2] = specialWords[(pixel * 3 + 2) % specialWords.length]!;
+      halfWords[pixel * 4 + 3] = pixel % 2 === 0 ? 0x0000 : 0x3800;
+      maskBytes[pixel * 4] = (pixel * 53) & 0xff;
+      maskBytes[pixel * 4 + 1] = (pixel * 97) & 0xff;
+      maskBytes[pixel * 4 + 2] = (pixel * 149) & 0xff;
+      maskBytes[pixel * 4 + 3] = 255;
+    }
+
+    const sourceTex = new Texture(gl, { width, height, internalFormat: formats.internalFormat, format: formats.format, type: formats.type });
+    sourceTex.uploadPixels(halfWords, formats.format, formats.type);
+    const maskTex = new Texture(gl, { width, height, internalFormat: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE });
+    maskTex.uploadPixels(maskBytes, gl.RGBA, gl.UNSIGNED_BYTE);
+    live.set('odd-layer', { texture: sourceTex, mask: maskTex });
+
+    const layer = createRasterLayer({ id: 'odd-layer', name: 'Odd', width, height });
+    layer.offset = { x: 3, y: 2 };
+    layer.hasMask = true;
+    const doc = createDocument({ name: 'Doc', width: width + 6, height: height + 4, layers: [layer] });
+
+    for (const kind of ['flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw', 'rotate-180'] as const) {
+      const plan = planDocumentGeometry(doc, { kind });
+      if (plan.kind !== 'planned') throw new Error(`Expected plan for ${kind}.`);
+      const forward = planDocumentGeometryResources(plan);
+      const inverse = inverseDocumentGeometryResourceWork(forward)!;
+      await adapter.transform(forward, async () => {});
+      expect(adapter.matchesPlan(forward.afterPlan)).toBe(true);
+      adapter.transformSync(inverse);
+      expect(adapter.matchesPlan(forward.beforePlan)).toBe(true);
+
+      const restoredColor = textures.get(live.get('odd-layer')!.texture.handle as unknown as object)!;
+      const restoredMask = textures.get(live.get('odd-layer')!.mask!.handle as unknown as object)!;
+      expect(Array.from(restoredColor.half!)).toEqual(Array.from(halfWords));
+      expect(Array.from(restoredMask.bytes!)).toEqual(Array.from(maskBytes));
+    }
+  });
+
+  it('captures and restores multi-row native binary16 and mask strips with exact row orientation', async () => {
+    const { gl, textures, live, resources, formats } = createSoftwareGlHarness();
+    const adapter = new BoundedDocumentGeometry(gl, formats, resources);
+    const width = 17;
+    const height = 13;
+    const halfWords = new Uint16Array(width * height * 4);
+    const maskBytes = new Uint8Array(width * height * 4);
+    for (let row = 0; row < height; row += 1) {
+      for (let col = 0; col < width; col += 1) {
+        const idx = (row * width + col) * 4;
+        halfWords[idx] = float32ToHalfBits(row + col / 32);
+        halfWords[idx + 1] = row % 2 === 0 ? 0x8000 : 0x7bff;
+        halfWords[idx + 2] = 0x0001;
+        halfWords[idx + 3] = col % 3 === 0 ? 0x0000 : 0x3c00;
+        maskBytes[idx] = (row * 17 + col) & 0xff;
+        maskBytes[idx + 3] = 255;
+      }
+    }
+    const sourceTex = new Texture(gl, { width, height, internalFormat: formats.internalFormat, format: formats.format, type: formats.type });
+    sourceTex.uploadPixels(halfWords, formats.format, formats.type);
+    const maskTex = new Texture(gl, { width, height, internalFormat: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE });
+    maskTex.uploadPixels(maskBytes, gl.RGBA, gl.UNSIGNED_BYTE);
+    live.set('strip-layer', { texture: sourceTex, mask: maskTex });
+
+    const planEntry: AgentDocumentGeometryResourcePlanEntry = { layerId: 'strip-layer', source: true, mask: true, width, height };
+    const checkpoint = await adapter.capture([planEntry], async () => {});
+    expect(await adapter.matchesAsync(checkpoint)).toBe(true);
+
+    // Mutate the live texture via a flip, then restore from the hydrated strip checkpoint.
+    const flipWork: DocumentGeometryResourceWork = { beforePlan: [planEntry], afterPlan: [planEntry], operation: { kind: 'flip-vertical' } };
+    adapter.transformSync(flipWork);
+    expect(await adapter.matchesAsync(checkpoint)).toBe(false);
+
+    for (const layer of checkpoint) {
+      await layer.source?.hydrate();
+      await layer.mask?.hydrate();
+    }
+    adapter.restore(checkpoint);
+    expect(adapter.matches(checkpoint)).toBe(true);
+    const restoredColor = textures.get(live.get('strip-layer')!.texture.handle as unknown as object)!;
+    const restoredMask = textures.get(live.get('strip-layer')!.mask!.handle as unknown as object)!;
+    expect(Array.from(restoredColor.half!)).toEqual(Array.from(halfWords));
+    expect(Array.from(restoredMask.bytes!)).toEqual(Array.from(maskBytes));
+    disposeGeometryCheckpoint(checkpoint);
   });
 });

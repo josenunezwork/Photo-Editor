@@ -985,7 +985,7 @@ describe('paint controls', () => {
     expect(screen.getByRole('radio', { name: toolOptionsBarCopy.healSampledLabel }).getAttribute('data-state')).toBe('on');
     await user.click(screen.getByRole('radio', { name: toolOptionsBarCopy.healAutomaticLabel }));
     expect(useEditorStore.getState().toolOptions.healAutomatic).toBe(true);
-    expect(screen.getByRole('slider', { name: 'Brush size' }).getAttribute('aria-valuemax')).toBe('32');
+    expect(screen.getByRole('slider', { name: 'Brush size' }).getAttribute('aria-valuemax')).toBe('96');
   });
 
   it('shows and adjusts the actual healing diameter even after selecting a larger brush', () => {

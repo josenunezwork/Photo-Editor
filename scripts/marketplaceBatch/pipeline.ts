@@ -20,10 +20,10 @@ import { retainProductSource } from '@/lib/marketplace/productSeparation';
 import { UsageError, type BatchArgs } from './args';
 import { CELL_IMAGE_BOX, CELL_INSET_BOX, orderCells, renderContactSheets, thumbnail, type SheetCell, type SheetRaster, type SheetVerdict } from './contactSheet';
 import { buildCsv } from './csv';
-import { decodeSource } from './decode';
+import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from './decode';
 import { encodeOutput, redecode } from './exportImage';
 import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
-import { borderDifferenceMask, encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
+import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
 
 export const MARKETPLACE_BATCH_CLI_REVISION = 'marketplace-batch-cli-v1';
 const INPUT_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png']);
@@ -226,7 +226,9 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
   const sam31 = ownsSam && args.sam === 'sam31' && args.sam31 ? new Sam31Runner(args.sam31) : undefined;
   let samPorts: SegmenterPorts = deps.samPorts ?? {};
   const samLock = serialLock();
-  const toolRevisions: Record<string, string> = { cli: MARKETPLACE_BATCH_CLI_REVISION, decoder: 'jpeg-js 0.4.4 + pngjs 7', jpegEncoder: 'jpeg-js 0.4.4 (4:4:4)', pngEncoder: 'encodeRgba8Png' };
+  let colorDecoderPromise: Promise<BrowserColorDecoder> | null = null;
+  const getBrowserDecoder = () => (colorDecoderPromise ??= startBrowserColorDecoder());
+  const toolRevisions: Record<string, string> = { cli: MARKETPLACE_BATCH_CLI_REVISION, decoder: 'jpeg-js 0.4.4 + pngjs 7 + icc-srgb', jpegEncoder: 'jpeg-js 0.4.4 (4:4:4)', pngEncoder: 'encodeRgba8Png' };
   const works: (ImageWork | undefined)[] = new Array(files.length);
 
   try {
@@ -247,12 +249,13 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
     await pool(files, args.concurrency, async (file, index) => {
       const stem = stems.get(file)!;
       const started = performance.now();
-      works[index] = await processImage({ args, deps, file, stem, outDir, cacheDir, profiles, preset, presetHash, layoutMode, child, samPorts, samLock, promptMap });
+      works[index] = await processImage({ args, deps, file, stem, outDir, cacheDir, profiles, preset, presetHash, layoutMode, child, samPorts, samLock, promptMap, getBrowserDecoder });
       log('[' + (index + 1).toString() + '/' + files.length.toString() + '] ' + stem + ' ' + (works[index]!.image.error ? 'error: ' + works[index]!.image.error : works[index]!.outputs.map(entry => entry.output.profileId + '=' + entry.output.verdict.overall).join(' ')) + ' (' + Math.round(performance.now() - started).toString() + ' ms)');
     });
   } finally {
     await child.close();
     await sam31?.close();
+    if (colorDecoderPromise) await (await colorDecoderPromise.catch(() => null))?.close();
   }
 
   const images = works.map(work => work!.image);
@@ -308,6 +311,7 @@ interface ProcessInput {
   readonly child: CutoutChild; readonly samPorts: SegmenterPorts; readonly samLock: <T>(work: () => Promise<T>) => Promise<T>;
   /** Per-stem SAM 3.1 nouns from --prompt-map. */
   readonly promptMap: ReadonlyMap<string, readonly string[]>;
+  readonly getBrowserDecoder?: () => Promise<BrowserColorDecoder>;
 }
 
 const A_ROUTE: Record<CoarseMask['route'], BatchSegmentation['route']> = {
@@ -331,7 +335,7 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     return { image: { stem, source: { path, sha256: '', width: 0, height: 0, orientation: 1 }, segmentation: null, outputs: [], error: 'source-unreadable: source bytes could not be read; digest unavailable', timingsMs: timings }, outputs: [] };
   }
   const digest = sha256Hex(bytes);
-  const decoded = await time('decode', () => decodeSource(bytes));
+  const decoded = await time('decode', () => decodeSourceSrgb(bytes, input.getBrowserDecoder));
   const sourceRecord = (width: number, height: number, orientation: number) => ({ path, sha256: digest, width, height, orientation });
   if (!decoded.ok) return { image: { stem, source: sourceRecord(0, 0, 1), segmentation: null, outputs: [], error: decoded.reason, timingsMs: timings }, outputs: [] };
   const source = decoded.source;
@@ -353,28 +357,12 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
         for (let i = 0; i < pixels; i++) for (let c = 0; c < 3; c++) foreground[i * 3 + c] = mask.local.foreground[i * 4 + c]!;
         return { id: 'local', ok: true, alphaF32Base64: b64(Float32Array.from(mask.local.alpha, value => value / 255)), foregroundRgbBase64: b64(foreground), measurements: mask.local.evidence };
       }
-      return child.request({ width: source.width, height: source.height, rgbaBase64: b64(rgba), maskBase64: mask.mask ? b64(mask.mask) : null, options: { bgHint: mask.route === 'border-flood' ? 'white' : 'auto' } });
+      return child.request({ width: source.width, height: source.height, rgbaBase64: b64(rgba), maskBase64: mask.mask ? b64(mask.mask) : null, options: { bgHint: 'auto' } });
     };
-    if (args.holePolicy === 'preserve' && coarse.route === 'border-flood') {
-      const local = retainProductSource(raster, 'hole-policy-preserve: no qualified matte; source retained');
-      coarse = { route: 'source-retained', local, mask: local.alpha, status: 'uncertain', reason: local.evidence.reasons[0]!, notes: coarse.notes };
-    }
     // The polarity test on the final matte: a flood or a mask that kept the backdrop is not a product.
     const matteSanity = (response: Awaited<ReturnType<typeof cutoutRequest>>) => (response.ok ? judgeMatte(float32(response.alphaF32Base64, pixels, 'alphaF32Base64'), source) : null);
     let cut = await time('cutout', () => cutoutRequest(coarse));
-    let sanity = matteSanity(cut);
-    if (coarse.route === 'border-flood' && (!cut.ok || sanity?.sane === false)) {
-      // The border-colour flood found no clean background or kept the backdrop (cluttered scene,
-      // SAM off or empty): fall back to the border-difference saliency mask so the image is still
-      // produced and judged.
-      const mask = borderDifferenceMask(raster);
-      if (mask) {
-        const why = cut.ok ? 'border flood failed the polarity test (' + String(sanity?.reason) + ')' : 'border flood failed (' + String(cut.error) + ')';
-        coarse = { route: 'border-difference', mask, status: 'uncertain', reason: coarse.reason ?? 'nonuniform-background: heuristic candidate needs review', notes: [...coarse.notes, why + '; border-difference saliency mask'] };
-        cut = await time('cutout', () => cutoutRequest(coarse));
-        sanity = matteSanity(cut);
-      }
-    }
+    const sanity = matteSanity(cut);
     if (sanity && (sanity.coverage > 0.85 || sanity.borderContact > 0.2) && coarse.route !== 'alpha-input' && coarse.route !== 'mask-dir' && !coarse.local) {
       const local = retainProductSource(raster, 'frame-or-background-subject: source retained without cropping');
       coarse = { route: 'source-retained', local, mask: local.alpha, status: 'uncertain', reason: local.evidence.reasons[0]!, notes: [...coarse.notes, 'unsafe crop retained at full frame'] };

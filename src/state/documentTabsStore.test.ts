@@ -34,6 +34,17 @@ describe('documentTabsStore', () => {
     expect(useDocumentTabsStore.getState().savedDocumentByTabId.size).toBe(0);
   });
 
+  it('keeps display suffixes on publication and leaves document and save names exact', () => {
+    const first = { ...tab('first'), title: 'photo' };
+    const second = { ...tab('second'), title: 'photo' };
+    const third = { ...tab('third'), title: 'photo' };
+    useDocumentTabsStore.getState().publish([first, second, third], 'third');
+    expect(useDocumentTabsStore.getState().tabs[2].displayTitle).toBe('photo (3)');
+    useDocumentTabsStore.getState().publish([first, third], 'third');
+    expect(useDocumentTabsStore.getState().tabs[1]).toMatchObject({ title: 'photo', displayTitle: 'photo (3)' });
+    expect(useDocumentTabsStore.getState().tabs[1].session?.document?.name).toBe('third');
+  });
+
   it('clears only the exact inactive tab document saved by an async export', () => {
     const first = tab('first', 4); const second = tab('second', 8);
     useDocumentTabsStore.getState().publish([first, second], 'second');

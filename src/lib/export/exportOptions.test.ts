@@ -24,3 +24,23 @@ describe('export delivery options', () => {
     expect(resizeExportPixels(alpha, 2, 1)).toBe(alpha);
   });
 });
+
+describe('shop square and fine texture', () => {
+  it('fits all content and fills the remaining square with white', async () => {
+    const { squareExportPixels } = await import('./resize');
+    const source = { width: 4, height: 2, data: new Uint8Array(32).fill(0) };
+    for (let p = 3; p < source.data.length; p += 4) source.data[p] = 255;
+    const result = squareExportPixels(source, 4, [255, 255, 255]);
+    expect(result.width).toBe(4); expect(result.height).toBe(4);
+    expect(Array.from(result.data.slice(0, 16))).toEqual(Array(16).fill(255));
+    expect(Array.from(result.data.slice(16, 32))).toEqual(Array(4).fill([0, 0, 0, 255]).flat());
+    expect(Array.from(result.data.slice(48))).toEqual(Array(16).fill(255));
+  });
+  it('averages alternating fine texture instead of aliasing it to black or white', () => {
+    const data = new Uint8Array(64 * 4);
+    for (let x = 0; x < 64; x++) data.set([x % 2 * 255, x % 2 * 255, x % 2 * 255, 255], x * 4);
+    const result = resizeExportPixels({ width: 64, height: 1, data }, 8, 1);
+    for (let x = 1; x < 7; x++) expect(result.data[x * 4]).toBeGreaterThanOrEqual(187);
+    for (let x = 1; x < 7; x++) expect(result.data[x * 4]).toBeLessThanOrEqual(189);
+  });
+});

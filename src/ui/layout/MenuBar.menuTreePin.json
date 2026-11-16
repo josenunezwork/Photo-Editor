@@ -119,6 +119,14 @@
             ]
           },
           {
+            "label": "Quick Export",
+            "shortcut": "Alt+Shift+Ctrl+E",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.quick-export",
+            "sideEffect": "external"
+          },
+          {
             "label": "Quick Export PNG",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -523,11 +531,13 @@
               },
               {
                 "label": "Levels",
+                "shortcut": "Ctrl+L",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Curves",
+                "shortcut": "Ctrl+M",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -548,6 +558,7 @@
               },
               {
                 "label": "Invert",
+                "shortcut": "Ctrl+I",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -558,6 +569,7 @@
               },
               {
                 "label": "Desaturate",
+                "shortcut": "Shift+Ctrl+U",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -583,11 +595,13 @@
             "children": [
               {
                 "label": "Hue-Saturation",
+                "shortcut": "Ctrl+U",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Color Balance",
+                "shortcut": "Ctrl+B",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -653,6 +667,7 @@
           },
           {
             "label": "Image Size…",
+            "shortcut": "Ctrl+Alt+I",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "opensDialog": true
@@ -665,6 +680,7 @@
           },
           {
             "label": "Canvas Size…",
+            "shortcut": "Ctrl+Alt+C",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "opensDialog": true
@@ -692,7 +708,9 @@
           {
             "label": "Rotate 180°",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-180",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Crop to Selection",
@@ -899,6 +917,7 @@
           },
           {
             "label": "Duplicate Layer",
+            "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Select a layer first",
             "commandId": "editor.layer.duplicate-layer"
@@ -996,11 +1015,13 @@
           },
           {
             "label": "Move Layer Up",
+            "shortcut": "Ctrl+]",
             "disabled": true,
             "disabledReason": "Select a layer first"
           },
           {
             "label": "Move Layer Down",
+            "shortcut": "Ctrl+[",
             "disabled": true,
             "disabledReason": "Select a layer first"
           },
@@ -1009,11 +1030,13 @@
             "children": [
               {
                 "label": "Move Layer to Top",
+                "shortcut": "Shift+Ctrl+]",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Move Layer to Bottom",
+                "shortcut": "Shift+Ctrl+[",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               }
@@ -1039,6 +1062,7 @@
             "children": [
               {
                 "label": "Create Clipping Mask",
+                "shortcut": "Ctrl+Alt+G",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               }
@@ -1525,6 +1549,7 @@
               },
               {
                 "label": "Ungroup Layer",
+                "shortcut": "Shift+Ctrl+G",
                 "disabled": true,
                 "disabledReason": "Select a group layer first",
                 "opensDialog": true
@@ -1600,7 +1625,7 @@
             "label": "Masks",
             "children": [
               {
-                "label": "Reveal All",
+                "label": "Add Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
                 "commandId": "editor.layer.add-white-layer-mask",
@@ -1633,7 +1658,76 @@
               {
                 "label": "Mask to Selection",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-to-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Add Mask to Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-add",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Subtract Mask from Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-subtract",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Intersect Mask with Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-intersect",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy",
+                "sideEffect": "read"
+              },
+              {
+                "label": "Paste Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-paste",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask to Layer…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy-to-layer",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Feather Mask…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-feather",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Mask Density…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-density",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Select and Mask…",
+                "disabled": true,
+                "disabledReason": "Make a selection first",
+                "commandId": "editor.layer.mask-refine-selection",
+                "sideEffect": "view",
+                "opensDialog": true
               },
               {
                 "label": "-"
@@ -1642,19 +1736,22 @@
                 "label": "Disable Layer Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-layer-mask"
+                "commandId": "editor.layer.toggle-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Invert Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.invert-mask"
+                "commandId": "editor.layer.invert-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Unlink Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-mask-link"
+                "commandId": "editor.layer.toggle-mask-link",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Show Mask Alone",
@@ -2538,6 +2635,14 @@
             ]
           },
           {
+            "label": "Quick Export",
+            "shortcut": "Alt+Shift+Ctrl+E",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.quick-export",
+            "sideEffect": "external"
+          },
+          {
             "label": "Quick Export PNG",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -2942,11 +3047,13 @@
               },
               {
                 "label": "Levels",
+                "shortcut": "Ctrl+L",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Curves",
+                "shortcut": "Ctrl+M",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -2967,6 +3074,7 @@
               },
               {
                 "label": "Invert",
+                "shortcut": "Ctrl+I",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -2977,6 +3085,7 @@
               },
               {
                 "label": "Desaturate",
+                "shortcut": "Shift+Ctrl+U",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -3002,11 +3111,13 @@
             "children": [
               {
                 "label": "Hue-Saturation",
+                "shortcut": "Ctrl+U",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Color Balance",
+                "shortcut": "Ctrl+B",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -3072,6 +3183,7 @@
           },
           {
             "label": "Image Size…",
+            "shortcut": "Ctrl+Alt+I",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "opensDialog": true
@@ -3084,6 +3196,7 @@
           },
           {
             "label": "Canvas Size…",
+            "shortcut": "Ctrl+Alt+C",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "opensDialog": true
@@ -3111,7 +3224,9 @@
           {
             "label": "Rotate 180°",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-180",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Crop to Selection",
@@ -3318,6 +3433,7 @@
           },
           {
             "label": "Duplicate Layer",
+            "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Select a layer first",
             "commandId": "editor.layer.duplicate-layer"
@@ -3415,11 +3531,13 @@
           },
           {
             "label": "Move Layer Up",
+            "shortcut": "Ctrl+]",
             "disabled": true,
             "disabledReason": "Select a layer first"
           },
           {
             "label": "Move Layer Down",
+            "shortcut": "Ctrl+[",
             "disabled": true,
             "disabledReason": "Select a layer first"
           },
@@ -3428,11 +3546,13 @@
             "children": [
               {
                 "label": "Move Layer to Top",
+                "shortcut": "Shift+Ctrl+]",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Move Layer to Bottom",
+                "shortcut": "Shift+Ctrl+[",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               }
@@ -3458,6 +3578,7 @@
             "children": [
               {
                 "label": "Create Clipping Mask",
+                "shortcut": "Ctrl+Alt+G",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               }
@@ -3944,6 +4065,7 @@
               },
               {
                 "label": "Ungroup Layer",
+                "shortcut": "Shift+Ctrl+G",
                 "disabled": true,
                 "disabledReason": "Select a group layer first",
                 "opensDialog": true
@@ -4019,7 +4141,7 @@
             "label": "Masks",
             "children": [
               {
-                "label": "Reveal All",
+                "label": "Add Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
                 "commandId": "editor.layer.add-white-layer-mask",
@@ -4052,7 +4174,76 @@
               {
                 "label": "Mask to Selection",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-to-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Add Mask to Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-add",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Subtract Mask from Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-subtract",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Intersect Mask with Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-intersect",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy",
+                "sideEffect": "read"
+              },
+              {
+                "label": "Paste Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-paste",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask to Layer…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy-to-layer",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Feather Mask…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-feather",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Mask Density…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-density",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Select and Mask…",
+                "disabled": true,
+                "disabledReason": "Make a selection first",
+                "commandId": "editor.layer.mask-refine-selection",
+                "sideEffect": "view",
+                "opensDialog": true
               },
               {
                 "label": "-"
@@ -4061,19 +4252,22 @@
                 "label": "Disable Layer Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-layer-mask"
+                "commandId": "editor.layer.toggle-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Invert Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.invert-mask"
+                "commandId": "editor.layer.invert-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Unlink Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-mask-link"
+                "commandId": "editor.layer.toggle-mask-link",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Show Mask Alone",
@@ -4943,6 +5137,13 @@
             ]
           },
           {
+            "label": "Quick Export",
+            "shortcut": "Alt+Shift+Ctrl+E",
+            "disabled": false,
+            "commandId": "editor.file.quick-export",
+            "sideEffect": "external"
+          },
+          {
             "label": "Quick Export PNG",
             "disabled": false,
             "sideEffect": "external"
@@ -5337,11 +5538,13 @@
               },
               {
                 "label": "Levels",
+                "shortcut": "Ctrl+L",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Curves",
+                "shortcut": "Ctrl+M",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -5362,6 +5565,7 @@
               },
               {
                 "label": "Invert",
+                "shortcut": "Ctrl+I",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -5372,6 +5576,7 @@
               },
               {
                 "label": "Desaturate",
+                "shortcut": "Shift+Ctrl+U",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -5397,11 +5602,13 @@
             "children": [
               {
                 "label": "Hue-Saturation",
+                "shortcut": "Ctrl+U",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Color Balance",
+                "shortcut": "Ctrl+B",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
@@ -5467,6 +5674,7 @@
           },
           {
             "label": "Image Size…",
+            "shortcut": "Ctrl+Alt+I",
             "disabled": false,
             "opensDialog": true
           },
@@ -5477,6 +5685,7 @@
           },
           {
             "label": "Canvas Size…",
+            "shortcut": "Ctrl+Alt+C",
             "disabled": false,
             "opensDialog": true
           },
@@ -5498,7 +5707,9 @@
           },
           {
             "label": "Rotate 180°",
-            "disabled": false
+            "disabled": false,
+            "commandId": "editor.image.rotate-180",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Crop to Selection",
@@ -5699,6 +5910,7 @@
           },
           {
             "label": "Duplicate Layer",
+            "shortcut": "Ctrl+J",
             "disabled": true,
             "disabledReason": "Select a layer first",
             "commandId": "editor.layer.duplicate-layer"
@@ -5795,11 +6007,13 @@
           },
           {
             "label": "Move Layer Up",
+            "shortcut": "Ctrl+]",
             "disabled": true,
             "disabledReason": "Select a layer first"
           },
           {
             "label": "Move Layer Down",
+            "shortcut": "Ctrl+[",
             "disabled": true,
             "disabledReason": "Select a layer first"
           },
@@ -5808,11 +6022,13 @@
             "children": [
               {
                 "label": "Move Layer to Top",
+                "shortcut": "Shift+Ctrl+]",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Move Layer to Bottom",
+                "shortcut": "Shift+Ctrl+[",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               }
@@ -5838,6 +6054,7 @@
             "children": [
               {
                 "label": "Create Clipping Mask",
+                "shortcut": "Ctrl+Alt+G",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               }
@@ -6324,6 +6541,7 @@
               },
               {
                 "label": "Ungroup Layer",
+                "shortcut": "Shift+Ctrl+G",
                 "disabled": true,
                 "disabledReason": "Select a group layer first",
                 "opensDialog": true
@@ -6399,7 +6617,7 @@
             "label": "Masks",
             "children": [
               {
-                "label": "Reveal All",
+                "label": "Add Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
                 "commandId": "editor.layer.add-white-layer-mask",
@@ -6432,7 +6650,76 @@
               {
                 "label": "Mask to Selection",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-to-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Add Mask to Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-add",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Subtract Mask from Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-subtract",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Intersect Mask with Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-selection-intersect",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy",
+                "sideEffect": "read"
+              },
+              {
+                "label": "Paste Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-paste",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Copy Mask to Layer…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-copy-to-layer",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Feather Mask…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-feather",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Mask Density…",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-density",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Select and Mask…",
+                "disabled": true,
+                "disabledReason": "Make a selection first",
+                "commandId": "editor.layer.mask-refine-selection",
+                "sideEffect": "view",
+                "opensDialog": true
               },
               {
                 "label": "-"
@@ -6441,19 +6728,22 @@
                 "label": "Disable Layer Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-layer-mask"
+                "commandId": "editor.layer.toggle-layer-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Invert Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.invert-mask"
+                "commandId": "editor.layer.invert-mask",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Unlink Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-mask-link"
+                "commandId": "editor.layer.toggle-mask-link",
+                "sideEffect": "reversible-edit"
               },
               {
                 "label": "Show Mask Alone",

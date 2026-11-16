@@ -1,30 +1,107 @@
-import { mkdir, readFile, realpath, readdir, stat, writeFile } from 'node:fs/promises';
-import { extname, join, relative } from 'node:path';
+import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { basename, extname, join, relative } from 'node:path';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
+import { qualifyEncodedProductImage } from '@/lib/marketplace/qualification';
+import type { Rect } from '@/lib/marketplace/types';
+import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
+import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
+import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import type { Options } from './args';
+import { startCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, hash, parseListings, planImages, selectImages, shouldResume, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
-import { consistency, manifestCsv, summary, type ImageRow, type Manifest, type ExceptionRow } from './report';
+import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest } from './report';
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
-import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type StageContext } from './stages';
+import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, lock, message, outputPath } from './storage';
+import { planSetToneMatch, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 
 const REVISION = 'catalogue-prepare-v1';
+const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
+const MAX_SOURCE_BYTES = 128 * 1024 ** 2;
+
 async function readJson(path: string, maxBytes = 32 * 1024 ** 2): Promise<unknown> {
   if ((await stat(path)).size > maxBytes) throw new CatalogueUsageError('JSON input exceeds ' + maxBytes + ' bytes: ' + path);
-  return JSON.parse(await readFile(path, 'utf8')) as unknown;
+  try {
+    return JSON.parse(await readFile(path, 'utf8')) as unknown;
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new CatalogueUsageError('Invalid JSON in ' + path + ': ' + error.message + '. Fix this file and rerun the same command.');
+    }
+    throw error;
+  }
+}
+
+async function sourceFor(
+  assets: string,
+  item: PlannedImage,
+  spec: PresentationSpec,
+  specSha256: string,
+  toneAdjustment: ImageToneAdjustment | null = null,
+) {
+  let source: Buffer | null = null, sourceError: string | null = null;
+  try {
+    const path = await assetPath(assets, item.image.path);
+    if ((await stat(path)).size > MAX_SOURCE_BYTES) throw new Error('source-exceeds-128-MiB');
+    source = await readFile(path);
+  } catch (error) {
+    if (environmentError(error)) throw error;
+    sourceError = message(error);
+  }
+  const sourceSha256 = source ? hash(source) : null;
+  const separationRevision = spec.stages.separation === 'editor' ? EDITOR_SEPARATION_REVISION : SEGMENTATION_REVISION;
+  const fingerprintPayload: Record<string, unknown> = {
+    revision: REVISION,
+    separationRevision,
+    sourceSha256,
+    sourceError,
+    specSha256,
+    listing: item.listing,
+    image: item.image,
+    filenames: item.filenames,
+  };
+  if (spec.stages.tone === 'match' && toneAdjustment) {
+    fingerprintPayload.toneAdjustment = {
+      exposureEv: toneAdjustment.exposureEv,
+      wbGains: toneAdjustment.wbGains,
+    };
+  }
+  const fingerprint = hash(canonical(fingerprintPayload));
+  return { source, sourceError, sourceSha256, fingerprint };
 }
 
 async function previousRows(root: string): Promise<{ rows: ImageRow[]; listingSnapshots: Record<string, Listing> }> {
   let saved: unknown;
-  try { saved = await readJson(join(root, 'manifest.json'), 512 * 1024 ** 2); }
-  catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return { rows: [], listingSnapshots: {} }; throw error; }
-  if (!isRecord(saved) || saved.schema !== 'catalogue-manifest-v1' || !Array.isArray(saved.rows) || !isRecord(saved.listingSnapshots)) throw new CatalogueUsageError('Cannot resume: manifest schema mismatch');
+  try {
+    saved = await readJson(join(root, 'manifest.json'), 512 * 1024 ** 2);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return { rows: [], listingSnapshots: {} };
+    throw error;
+  }
+  if (!isRecord(saved) || saved.schema !== 'catalogue-manifest-v1' || !Array.isArray(saved.rows) || !isRecord(saved.listingSnapshots)) {
+    throw new CatalogueUsageError('Cannot resume: manifest schema mismatch');
+  }
   for (const row of saved.rows) {
-    if (!isRecord(row) || typeof row.imageId !== 'string' || typeof row.fingerprint !== 'string' || typeof row.complete !== 'boolean' || !Array.isArray(row.outputs)
-      || !Array.isArray(row.exceptions) || !isRecord(row.timingsMs) || !isRecord(row.presentationSpec)
-      || typeof row.listingSnapshotSha256 !== 'string' || !Object.hasOwn(saved.listingSnapshots, row.listingSnapshotSha256)) throw new CatalogueUsageError('Cannot resume: invalid row');
-    for (const output of row.outputs) if (!isRecord(output) || typeof output.path !== 'string' || typeof output.sha256 !== 'string' || !inside(root, join(root, output.path))) throw new CatalogueUsageError('Cannot resume: invalid output binding');
+    if (
+      !isRecord(row)
+      || typeof row.imageId !== 'string'
+      || typeof row.fingerprint !== 'string'
+      || typeof row.complete !== 'boolean'
+      || !Array.isArray(row.outputs)
+      || !Array.isArray(row.exceptions)
+      || !isRecord(row.timingsMs)
+      || !isRecord(row.presentationSpec)
+      || typeof row.listingSnapshotSha256 !== 'string'
+      || !Object.hasOwn(saved.listingSnapshots, row.listingSnapshotSha256)
+    ) {
+      throw new CatalogueUsageError('Cannot resume: invalid row');
+    }
+    for (const output of row.outputs) {
+      if (!isRecord(output) || typeof output.path !== 'string' || typeof output.sha256 !== 'string' || !inside(root, join(root, output.path))) {
+        throw new CatalogueUsageError('Cannot resume: invalid output binding');
+      }
+    }
   }
   return { rows: saved.rows as ImageRow[], listingSnapshots: saved.listingSnapshots as Record<string, Listing> };
 }
@@ -34,22 +111,76 @@ async function intact(root: string, row: ImageRow): Promise<boolean> {
     try {
       const path = await realpath(join(root, output.path));
       if (!inside(root, path) || hash(await readFile(path)) !== output.sha256) return false;
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   }
   return true;
 }
 
 function rowFor(item: PlannedImage, fingerprint: string, sourceSha256: string | null, spec: PresentationSpec): ImageRow {
-  return { imageId: item.id, listingId: item.listing.id, sourceImage: item.image.path, originalFilename: item.originalFilename, imageOrder: item.index + 1,
-    url: item.listing.pageUrl ?? item.listing.url ?? null, listingSnapshotSha256: hash(canonical(item.listing)), image: item.image, fingerprint, sourceSha256,
-    presentationSpec: spec, status: 'error', complete: false, outputs: [], exceptions: [], marketplace: null, evidenceDirectory: '', timingsMs: {}, approvedForRelease: false };
+  return {
+    imageId: item.id,
+    listingId: item.listing.id,
+    sourceImage: item.image.path,
+    originalFilename: item.originalFilename,
+    imageOrder: item.index + 1,
+    url: item.listing.pageUrl ?? item.listing.url ?? null,
+    listingSnapshotSha256: hash(canonical(item.listing)),
+    image: item.image,
+    fingerprint,
+    sourceSha256,
+    presentationSpec: spec,
+    status: 'error',
+    complete: false,
+    outputs: [],
+    exceptions: [],
+    marketplace: null,
+    evidenceDirectory: '',
+    timingsMs: {},
+    approvedForRelease: false,
+  };
 }
+
 function exception(row: ImageRow, stage: string, reason: string, evidence: unknown, blocking = true): void {
   row.exceptions.push({ imageId: row.imageId, listingId: row.listingId, sourceImage: row.sourceImage, stage, reason, blocking, evidence });
 }
 
-async function processRow(item: PlannedImage, row: ImageRow, source: Buffer | null, sourceError: string | null, root: string, markBytes: Buffer | null): Promise<void> {
-  if (!source || sourceError) { exception(row, 'source', sourceError ?? 'source-unavailable', null); row.complete = true; return; }
+function computeMarkBox(
+  spec: PresentationSpec,
+  markSize: { width: number; height: number } | null,
+  canvasWidth: number,
+  canvasHeight: number,
+): Rect | null {
+  if (!spec.mark || !markSize) return null;
+  const pad = 4;
+  const inset = spec.mark.inset;
+  const x = spec.mark.anchor.endsWith('right') ? canvasWidth - inset - markSize.width : inset;
+  const y = spec.mark.anchor.startsWith('bottom') ? canvasHeight - inset - markSize.height : inset;
+  return {
+    x: Math.max(0, x - pad),
+    y: Math.max(0, y - pad),
+    width: Math.min(canvasWidth, markSize.width + pad * 2),
+    height: Math.min(canvasHeight, markSize.height + pad * 2),
+  };
+}
+
+async function processRow(
+  item: PlannedImage,
+  row: ImageRow,
+  source: Buffer | null,
+  sourceError: string | null,
+  root: string,
+  markBytes: Buffer | null,
+  markSize: { width: number; height: number } | null,
+  editorSession: CatalogueEditorSession | null,
+  toneAdjustment: ImageToneAdjustment | null,
+): Promise<void> {
+  if (!source || sourceError) {
+    exception(row, 'source', sourceError ?? 'source-unavailable', null);
+    row.complete = true;
+    return;
+  }
   const rowRoot = join(root, 'stages', row.imageId);
   await directory(rowRoot);
   const attempts = (await readdir(rowRoot)).filter(name => /^attempt-\d{6}$/u.test(name)).map(name => Number(name.slice(8)));
@@ -64,46 +195,206 @@ async function processRow(item: PlannedImage, row: ImageRow, source: Buffer | nu
   const sourceFile = join(work, 'source' + extname(item.image.path).toLowerCase());
   await writeFile(sourceFile, source, { flag: 'wx' });
   let markFile: string | null = null;
-  if (markBytes) { markFile = join(work, 'supplied-mark.png'); await writeFile(markFile, markBytes, { flag: 'wx' }); }
-  const context: StageContext = { directory: work, source: sourceFile, spec: row.presentationSpec, markFile };
+  if (markBytes) {
+    markFile = join(work, 'supplied-mark.png');
+    await writeFile(markFile, markBytes, { flag: 'wx' });
+  }
+  const context: StageContext = {
+    directory: work,
+    source: sourceFile,
+    spec: row.presentationSpec,
+    markFile,
+    sourceSha256: row.sourceSha256,
+    editorSession,
+    toneAdjustment,
+    skipIntermediateMasterPng: row.presentationSpec.stages.separation === 'editor',
+    editorRendered: null,
+  };
   let stage = 'tone';
   const timed = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
-    const start = performance.now(); stage = name;
-    try { return await fn(); } finally { row.timingsMs[name] = (row.timingsMs[name] ?? 0) + performance.now() - start; }
+    const start = performance.now();
+    stage = name;
+    try {
+      return await fn();
+    } finally {
+      row.timingsMs[name] = (row.timingsMs[name] ?? 0) + performance.now() - start;
+    }
   };
+
   try {
-    if (!['.png', '.jpg', '.jpeg'].includes(extname(item.image.path).toLowerCase())) throw new StageFailure('source', 'unsupported-extension', { supported: ['png', 'jpg', 'jpeg'] });
+    if (!['.png', '.jpg', '.jpeg'].includes(extname(item.image.path).toLowerCase())) {
+      throw new StageFailure('source', 'unsupported-extension', { supported: ['png', 'jpg', 'jpeg'] });
+    }
     const tone = builtinStages.tone.get(row.presentationSpec.stages.tone)!;
     const separation = builtinStages.separation.get(row.presentationSpec.stages.separation)!;
     const toned = await timed('tone', () => tone.run(sourceFile, context));
     const separated = await timed('marketplace', () => separation.run(toned, context));
     row.marketplace = separated.output;
-    for (const rule of separated.output.verdict.rules) if (rule.verdict !== 'pass') exception(row, 'qc', rule.rule + ':' + rule.verdict,
-      { rule, report: row.evidenceDirectory + '/marketplace/report.json', segmentation: separated.evidence.segmentation }, row.presentationSpec.blockingQc.includes(rule.rule));
-    const sized = await timed('graphics', () => sizeOutputs(separated.source, context));
-    for (let index = 0; index < sized.length; index++) {
-      const itemOutput = sized[index]!;
-      if (!itemOutput.source) { exception(row, 'graphics', 'size-withheld:' + itemOutput.size, itemOutput.evidence); continue; }
-      try {
-        const marked = await timed('mark', () => markOutput(itemOutput, context));
-        const final = await timed('format', () => encodeFinal(marked.source, row.presentationSpec));
-        const path = join(candidateAttempt, item.filenames[index]!);
-        await candidate(root, path, final.bytes);
-        row.outputs.push({ size: itemOutput.size, path: relative(root, path), sha256: final.sha256, encoder: final.encoder, evidence: marked.evidence });
-      } catch (error) {
-        if (environmentError(error)) throw error;
-        exception(row, error instanceof StageFailure ? error.stage : stage, error instanceof StageFailure ? error.reason : message(error),
-          error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: itemOutput.size });
+
+    for (const rule of separated.output.verdict.rules) {
+      if (rule.verdict !== 'pass') {
+        exception(
+          row,
+          'qc',
+          rule.rule + ':' + rule.verdict,
+          { rule, report: row.evidenceDirectory + '/editor-separation.json', segmentation: separated.evidence.segmentation },
+          row.presentationSpec.blockingQc.includes(rule.rule),
+        );
       }
     }
-    row.status = row.outputs.length === 0 ? 'error' : row.outputs.length < sized.length || row.exceptions.some(e => e.blocking) ? 'held' : 'prepared';
+
+    if (context.editorRendered) {
+      const rendered = context.editorRendered;
+      row.timingsMs.decode = (row.timingsMs.decode ?? 0) + rendered.timingsMs.decodeMs;
+      row.timingsMs.cutout = (row.timingsMs.cutout ?? 0) + rendered.timingsMs.cutoutMs;
+      row.timingsMs.gpuRefine = (row.timingsMs.gpuRefine ?? 0) + rendered.timingsMs.gpuRefineMs;
+      row.timingsMs.composite = (row.timingsMs.composite ?? 0) + rendered.timingsMs.compositeMs;
+
+      const backgroundRgb = parseHexBackgroundColor(row.presentationSpec.background);
+      const targetFill = 1 - 2 * row.presentationSpec.framing.margin;
+
+      for (let index = 0; index < rendered.sizes.length; index += 1) {
+        const renderedSize = rendered.sizes[index]!;
+        try {
+          let finalBytes: Buffer;
+          let finalSha256: string;
+          let encoderInfo: unknown;
+          let markEvidence: unknown = null;
+
+          if (row.presentationSpec.mark && markFile) {
+            const sizePngPath = join(work, `editor-size-${renderedSize.name}.png`);
+            await writeFile(sizePngPath, encodeRgba8Png({
+              width: renderedSize.width,
+              height: renderedSize.height,
+              data: renderedSize.rgba,
+            }), { flag: 'wx' });
+            const sizedItem: SizedOutput = {
+              size: renderedSize.name,
+              source: sizePngPath,
+              evidence: { method: 'editor-direct-frame', width: renderedSize.width, height: renderedSize.height },
+            };
+            const marked = await timed('mark', () => markOutput(sizedItem, context));
+            markEvidence = marked.evidence;
+            const finalEncoded = await timed('format', () => encodeFinal(marked.source, row.presentationSpec));
+            finalBytes = finalEncoded.bytes;
+            finalSha256 = finalEncoded.sha256;
+            encoderInfo = finalEncoded.encoder;
+          } else {
+            const encoded = await timed('format', async () => {
+              const exported = encodeOutput(
+                renderedSize.rgba,
+                renderedSize.width,
+                renderedSize.height,
+                row.presentationSpec.format,
+                row.presentationSpec.quality,
+              );
+              return {
+                bytes: Buffer.from(exported.bytes.buffer, exported.bytes.byteOffset, exported.bytes.byteLength),
+                sha256: hash(exported.bytes),
+                encoder: exported.encoder,
+              };
+            });
+            finalBytes = encoded.bytes;
+            finalSha256 = encoded.sha256;
+            encoderInfo = encoded.encoder;
+          }
+
+          const path = join(candidateAttempt, item.filenames[index]!);
+          await candidate(root, path, finalBytes);
+
+          const qualification = await timed('qualification', async () => {
+            const diskBytes = new Uint8Array(await readFile(path));
+            const decodedOut = redecode({ format: row.presentationSpec.format, bytes: diskBytes, encoder: { name: 'disk-reopen' } });
+            return qualifyEncodedProductImage({
+              encodedBytes: diskBytes,
+              expectedFormat: row.presentationSpec.format,
+              decoded: decodedOut,
+              expectedSize: { width: renderedSize.width, height: renderedSize.height },
+              backgroundRgb,
+              targetFill,
+              canvasAlpha: renderedSize.canvasAlpha,
+              shadowFootprint: renderedSize.shadowFootprint,
+              markBox: computeMarkBox(row.presentationSpec, markSize, renderedSize.width, renderedSize.height),
+              segmentationStatus: rendered.segmentationStatus,
+              segmentationReason: rendered.segmentationReason,
+              sourceBorderContact: rendered.sourceBorderContact,
+              sourceCutoutCoverage: rendered.sourceCutoutCoverage,
+              sourceCutoutNormBbox: rendered.sourceCutoutNormBbox,
+              sourceEnvelope: rendered.sourceEnvelope,
+            });
+          });
+
+          if (qualification.verdict !== 'pass') {
+            for (const reasonText of qualification.reasons) {
+              exception(row, 'qc', 'qualification:' + reasonText, {
+                size: renderedSize.name,
+                qualification,
+              }, true);
+            }
+          }
+
+          row.outputs.push({
+            size: renderedSize.name,
+            path: relative(root, path),
+            sha256: finalSha256,
+            encoder: encoderInfo,
+            evidence: {
+              ...(markEvidence ? { mark: markEvidence } : {}),
+              qualification,
+            },
+          });
+        } catch (error) {
+          if (environmentError(error)) throw error;
+          exception(
+            row,
+            error instanceof StageFailure ? error.stage : stage,
+            error instanceof StageFailure ? error.reason : message(error),
+            error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: renderedSize.name },
+          );
+        }
+      }
+
+      const completeOutputs = row.outputs.length === rendered.sizes.length && row.outputs.length > 0;
+      const hasBlocking = row.exceptions.some(e => e.blocking);
+      row.status = row.outputs.length === 0 ? 'error' : !completeOutputs || hasBlocking ? 'held' : 'prepared';
+      row.approvedForRelease = row.status === 'prepared';
+    } else {
+      const sized = await timed('graphics', () => sizeOutputs(separated.source, context));
+      for (let index = 0; index < sized.length; index++) {
+        const itemOutput = sized[index]!;
+        if (!itemOutput.source) {
+          exception(row, 'graphics', 'size-withheld:' + itemOutput.size, itemOutput.evidence);
+          continue;
+        }
+        try {
+          const marked = await timed('mark', () => markOutput(itemOutput, context));
+          const final = await timed('format', () => encodeFinal(marked.source, row.presentationSpec));
+          const path = join(candidateAttempt, item.filenames[index]!);
+          await candidate(root, path, final.bytes);
+          row.outputs.push({ size: itemOutput.size, path: relative(root, path), sha256: final.sha256, encoder: final.encoder, evidence: marked.evidence });
+        } catch (error) {
+          if (environmentError(error)) throw error;
+          exception(
+            row,
+            error instanceof StageFailure ? error.stage : stage,
+            error instanceof StageFailure ? error.reason : message(error),
+            error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory, size: itemOutput.size },
+          );
+        }
+      }
+      row.status = row.outputs.length === 0 ? 'error' : row.outputs.length < sized.length || row.exceptions.some(e => e.blocking) ? 'held' : 'prepared';
+      row.approvedForRelease = false;
+    }
   } catch (error) {
     if (environmentError(error)) throw error;
-    exception(row, error instanceof StageFailure ? error.stage : stage, error instanceof StageFailure ? error.reason : message(error),
-      error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory });
+    exception(
+      row,
+      error instanceof StageFailure ? error.stage : stage,
+      error instanceof StageFailure ? error.reason : message(error),
+      error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory },
+    );
   }
   row.complete = true;
-  await writeFile(join(work, 'row.json'), json(row), { flag: 'wx' });
 }
 
 export async function runCatalogue(options: Options, log: (line: string) => void = console.log): Promise<Manifest | null> {
@@ -111,64 +402,180 @@ export async function runCatalogue(options: Options, log: (line: string) => void
   const listings = parseListings(input), planned = planImages(listings, spec), selected = selectImages(planned, options);
   const assets = await realpath(options.assets), root = await outputPath(options.out);
   const specFile = await realpath(options.spec), listingsFile = await realpath(options.listings);
-  if (inside(assets, root) || inside(root, assets) || inside(root, specFile) || inside(root, listingsFile)) throw new CatalogueUsageError('--out must be separate from assets, listings and spec');
+  if (inside(assets, root) || inside(root, assets) || inside(root, specFile) || inside(root, listingsFile)) {
+    throw new CatalogueUsageError('--out must be separate from assets, listings and spec');
+  }
   const ready = await preflight(spec, specFile, log);
   if (ready.markFile && inside(root, ready.markFile)) throw new CatalogueUsageError('--out must be separate from the supplied mark');
   const markBytes = ready.markFile ? await readFile(ready.markFile) : null;
   const specSha256 = hash(canonical({ spec, markSha256: markBytes ? hash(markBytes) : null }));
   log(`${listings.length} listings; ${planned.length} images; ${selected.length} selected; ${spec.sizes.length} sizes. Provider requests/spend: 0/0.`);
-  if (options.dryRun) { log('Dry run: no outputs written. Each image is isolated below the graphics and studio entry limits.'); return null; }
+
   let existing = false;
-  try { await stat(root); existing = true; } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error; }
-  if (existing && !options.resume && !options.only.length) throw new CatalogueUsageError('--out exists; use --resume, --only, or a fresh directory');
-  if (!existing) { await mkdir(root, { recursive: true }); await writeFile(join(root, 'catalogue.json'), json({ schema: REVISION, assets }), { flag: 'wx' }); }
-  else {
-    const marker = await readJson(join(root, 'catalogue.json'));
-    if (!isRecord(marker) || marker.schema !== REVISION || marker.assets !== assets) throw new CatalogueUsageError('Output is not a catalogue for this assets root; use a fresh --out');
-  }
-  const release = await lock(root);
   try {
-    await directory(join(root, 'stages')); await directory(join(root, 'candidates'));
+    await stat(root);
+    existing = true;
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+  }
+  if (existing && !options.resume && !options.only.length) {
+    throw new CatalogueUsageError('--out exists; use --resume, --only, or a fresh directory');
+  }
+  if (existing) {
+    const marker = await readJson(join(root, 'catalogue.json'));
+    if (!isRecord(marker) || marker.schema !== REVISION || marker.assets !== assets) {
+      throw new CatalogueUsageError('Output is not a catalogue for this assets root; use a fresh --out');
+    }
+  }
+
+  if (options.dryRun) {
+    const saved = existing ? (await previousRows(root)).rows : [];
+    log('Dry run: no outputs written. Sources are hashed, not decoded; image quality and codec admission are unchecked.');
+    log('Presentation: ' + json({
+      background: spec.background,
+      ...(spec.shadow ? { shadow: spec.shadow } : {}),
+      framing: spec.framing,
+      sizes: spec.sizes,
+      format: spec.format,
+      quality: spec.quality,
+      stages: spec.stages,
+    }).trim());
+    for (const item of selected) {
+      const source = await sourceFor(assets, item, spec, specSha256), previous = saved.find(row => row.imageId === item.id);
+      const reuse = shouldResume(options.resume, options.only, item.listing.id, source.fingerprint, previous) && previous && await intact(root, previous);
+      log(JSON.stringify({
+        listingId: item.listing.id,
+        imageId: item.id,
+        source: item.image.path,
+        action: reuse ? 'reuse' : source.sourceError ? 'source-error' : previous ? 'retry' : 'prepare',
+        reason: source.sourceError ?? (reuse ? 'unchanged candidate and verified output hashes' : previous?.status === 'error' ? 'previous attempt failed' : 'new, changed, forced or damaged output'),
+        filenames: item.filenames,
+        outputs: reuse ? previous.outputs.map(output => output.path) : [],
+      }));
+    }
+    return null;
+  }
+
+  if (!existing) {
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, 'catalogue.json'), json({ schema: REVISION, assets }), { flag: 'wx' });
+  }
+
+  const release = await lock(root);
+  let editorSession: CatalogueEditorSession | null = null;
+  try {
+    await directory(join(root, 'stages'));
+    await directory(join(root, 'candidates'));
     const saved = existing ? await previousRows(root) : { rows: [], listingSnapshots: {} };
     const snapshots: Record<string, Listing> = { ...saved.listingSnapshots };
     for (const listing of listings) snapshots[hash(canonical(listing))] = listing;
     const rows = new Map(saved.rows.filter(row => planned.some(item => item.id === row.imageId)).map(row => [row.imageId, row]));
     let skipped = 0;
+
+    const needsEditor = spec.stages.separation === 'editor' || spec.stages.tone === 'match';
+    if (needsEditor) {
+      editorSession = await startCatalogueEditorSession();
+    }
+
+    const toneAdjustments = new Map<string, ImageToneAdjustment>();
+    const tonePassMs = new Map<string, number>();
+
+    if (spec.stages.tone === 'match' && editorSession) {
+      const samples: ProductToneSample[] = [];
+      for (const item of planned) {
+        const ext = extname(item.image.path).toLowerCase();
+        if (!['.png', '.jpg', '.jpeg'].includes(ext)) continue;
+        const loaded = await sourceFor(assets, item, spec, specSha256);
+        if (!loaded.source || loaded.sourceError || !loaded.sourceSha256) continue;
+        const tAnalyze0 = performance.now();
+        try {
+          const analyzed = await editorSession.analyzeSource({
+            bytes: loaded.source,
+            fileName: basename(item.image.path),
+            cacheKey: loaded.sourceSha256,
+          });
+          samples.push({ ...analyzed.toneSample, id: item.id });
+          tonePassMs.set(item.id, performance.now() - tAnalyze0);
+        } catch {
+          // Corrupt or unreadable sources fail cleanly in processRow with row-scoped exceptions.
+        }
+      }
+      const plan = planSetToneMatch(samples);
+      for (const [id, adj] of plan.adjustments) toneAdjustments.set(id, adj);
+      await atomic(root, 'tone-plan.json', {
+        schema: 'catalogue-tone-plan-v1',
+        targetLuminance: plan.targetLuminance,
+        targetNeutralPoint: plan.targetNeutralPoint,
+        referenceCount: plan.referenceCount,
+        adjustments: Object.fromEntries([...plan.adjustments.entries()]),
+      });
+    }
+
     const currentRows = (): ImageRow[] => planned.flatMap(item => rows.get(item.id) ?? []);
     const manifest = (): Manifest => {
       const selectedRows = currentRows();
       const listingSnapshots = Object.fromEntries([...new Set(selectedRows.map(row => row.listingSnapshotSha256))].map(key => [key, snapshots[key]!]));
-      return { schema: 'catalogue-manifest-v1', localOnly: true, providerRequests: 0, providerSpend: 0, spec, specSha256, input, rows: selectedRows, listingSnapshots };
+      return {
+        schema: 'catalogue-manifest-v1',
+        localOnly: true,
+        providerRequests: 0,
+        providerSpend: 0,
+        spec,
+        specSha256,
+        input,
+        rows: selectedRows,
+        listingSnapshots,
+      };
     };
     const checkpoint = async (): Promise<void> => {
       const text = json(manifest());
-      if (Buffer.byteLength(text) > 512 * 1024 ** 2) throw new CatalogueUsageError('Persisted manifest exceeds 512 MiB; split listings into separate output shards');
+      if (Buffer.byteLength(text) > 512 * 1024 ** 2) {
+        throw new CatalogueUsageError('Persisted manifest exceeds 512 MiB; split listings into separate output shards');
+      }
       await atomic(root, 'manifest.json', text);
+      await atomic(root, 'summary.json', imageSummary(currentRows(), selected.length, skipped));
     };
     await checkpoint();
+
     for (const item of selected) {
-      let source: Buffer | null = null, sourceError: string | null = null;
-      try {
-        const path = await assetPath(assets, item.image.path);
-        if ((await stat(path)).size > 32 * 1024 ** 2) throw new Error('source-exceeds-32-MiB');
-        source = await readFile(path);
-      } catch (error) { if (environmentError(error)) throw error; sourceError = message(error); }
-      const sourceSha256 = source ? hash(source) : null;
-      const fingerprint = hash(canonical({ revision: REVISION, sourceSha256, sourceError, specSha256, listing: item.listing, image: item.image, filenames: item.filenames }));
+      const start = performance.now();
+      const itemToneAdj = toneAdjustments.get(item.id) ?? null;
+      const { source, sourceError, sourceSha256, fingerprint } = await sourceFor(assets, item, spec, specSha256, itemToneAdj);
       const previous = rows.get(item.id);
-      if (shouldResume(options.resume, options.only, item.listing.id, fingerprint, previous) && previous && await intact(root, previous)) { skipped++; continue; }
+      if (shouldResume(options.resume, options.only, item.listing.id, fingerprint, previous) && previous && await intact(root, previous)) {
+        skipped++;
+        continue;
+      }
       const row = rowFor(item, fingerprint, sourceSha256, spec);
-      await processRow(item, row, source, sourceError, root, markBytes);
-      rows.set(item.id, row); await checkpoint();
-      log(`${item.listing.id} image ${item.index + 1}: ${row.status}; ${row.outputs.length} outputs; ${row.exceptions.length} exceptions`);
+      const preToneMs = tonePassMs.get(item.id) ?? 0;
+      if (preToneMs > 0) row.timingsMs.tone = preToneMs;
+      await processRow(item, row, source, sourceError, root, markBytes, ready.markSize, editorSession, itemToneAdj);
+      row.timingsMs.total = performance.now() - start + preToneMs;
+      if (row.evidenceDirectory) await writeFile(join(root, row.evidenceDirectory, 'row.json'), json(row), { flag: 'wx' });
+      rows.set(item.id, row);
+      await checkpoint();
+      const verdictTag = row.approvedForRelease ? ' (PASS)' : row.status === 'held' ? ' (HELD)' : '';
+      log(`${item.listing.id} image ${item.index + 1}: ${row.status}${verdictTag}; ${row.outputs.length} outputs; ${row.exceptions.length} exceptions`);
     }
+
     const result = manifest(), exceptions: ExceptionRow[] = result.rows.flatMap(row => row.exceptions);
-    await atomic(root, 'exceptions.json', { schema: 'catalogue-exceptions-v1', convention: 'exit 0 with image exceptions; exit 2 for usage/environment errors', rows: exceptions });
+    await atomic(root, 'summary.json', imageSummary(result.rows, selected.length, skipped));
+    await atomic(root, 'exceptions.json', {
+      schema: 'catalogue-exceptions-v1',
+      convention: 'exit 0 with image exceptions; exit 2 for usage/environment errors',
+      rows: exceptions,
+    });
     await atomic(root, 'manifest.csv', manifestCsv(result.rows));
     await atomic(root, 'consistency.json', { scope: 'marketplace outputs before mark/JPEG; no semantic checks', result: consistency(result.rows) });
     await atomic(root, 'summary.md', summary(result.rows, selected.length, skipped));
     await atomic(root, 'preflight.json', ready.rows);
     log(`Manifest: ${join(root, 'manifest.json')}\nSummary: ${join(root, 'summary.md')}\n${exceptions.length} exceptions; exit 0 under report-and-continue.`);
     return result;
-  } finally { await release(); }
+  } finally {
+    try {
+      await editorSession?.close();
+    } finally {
+      await release();
+    }
+  }
 }

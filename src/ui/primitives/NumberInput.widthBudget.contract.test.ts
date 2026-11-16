@@ -27,6 +27,7 @@ const HERE = import.meta.dirname ?? __dirname;
 const CSS = readFileSync(join(HERE, '..', '..', 'index.css'), 'utf8');
 const NUMBER_INPUT = readFileSync(join(HERE, 'NumberInput.tsx'), 'utf8');
 const COLOR_PANEL = readFileSync(join(HERE, '..', 'panels', 'ColorPanel.tsx'), 'utf8');
+const COLOR_CHANNEL_FIELD = readFileSync(join(HERE, '..', 'panels', 'color', 'ColorChannelField.tsx'), 'utf8');
 
 /** Tailwind's spacing scale: one step is 4px. `gap-2` is 8px, `p-3` is 12px a side. */
 const SPACING_STEP = 4;
@@ -77,10 +78,34 @@ function innerWidth(cellWidth: number, labelWidth: number, gap: number, spinner:
   return cellWidth - labelWidth - gap - FIELD_BORDER - FIELD_PADDING - spinner;
 }
 
+/**
+ * The Color panel's root padding per experience mode. Essentials keeps the `p-3` the round-7 tour
+ * measured; Pro was compacted to `p-1`, which makes each channel cell wider, never narrower.
+ */
+type ColorPanelMode = 'essentials' | 'pro';
+function colorPanelPaddingPx(mode: ColorPanelMode): number {
+  const match = /<div className=\{essentials \? 'space-y-\d p-(\d)' : 'space-y-\d p-(\d)'\}>/.exec(COLOR_PANEL);
+  expect(match, "the Color panel's root padding is still findable").not.toBeNull();
+  return Number.parseInt((match as RegExpExecArray)[mode === 'essentials' ? 1 : 2], 10) * SPACING_STEP;
+}
+
+/**
+ * The channel field is its own text field now (`ColorChannelField`), built to NumberInput's
+ * geometry: the same label floor, the same `gap-2`, the same 1px border and `px-2`. Read its
+ * numbers from that component, so this file describes the field the panel actually renders.
+ */
+function colorChannelLabelFloorPx(): number {
+  const match = /<span className="min-w-\[(\d+)px\] shrink-0 whitespace-nowrap text-secondary">/.exec(COLOR_CHANNEL_FIELD);
+  expect(match, "the Color channel field's label span is still findable").not.toBeNull();
+  return Number.parseInt((match as RegExpExecArray)[1], 10);
+}
+function colorChannelLabelGapPx(): number {
+  return spacingUtilityPx(COLOR_CHANNEL_FIELD, /<label className="flex min-w-0 items-center gap-(\d) /, "the Color channel field's label gap");
+}
+
 /** One Color channel cell on a default-width dock. */
-function colorCellWidth(): number {
-  const panelPadding =
-    2 * spacingUtilityPx(COLOR_PANEL, /<div className="space-y-3 p-(\d)">/, "the Color panel's root padding");
+function colorCellWidth(mode: ColorPanelMode): number {
+  const panelPadding = 2 * colorPanelPaddingPx(mode);
   const columns = channelColumnCount();
   const gap = spacingUtilityPx(COLOR_PANEL, /grid grid-cols-\d gap-(\d)/, "the channel row's gap");
 
@@ -116,17 +141,30 @@ describe('a Color channel field can show a three-digit value', () => {
     // the browser reported an integer `clientWidth` off a cell the grid divides three ways
     // (82.67px), inside a dock whose own 1px chrome the model does not carry. Both roundings push
     // the same way, so the model lands at 10.67 where the browser read 10.
-    const modelled = innerWidth(colorCellWidth(), LEGACY_LABEL_WIDTH, 8, SPINNER_RESERVATION);
+    // The measured layout is the one Essentials still has: `p-3` around three columns.
+    const modelled = innerWidth(colorCellWidth('essentials'), LEGACY_LABEL_WIDTH, 8, SPINNER_RESERVATION);
 
     expect(Math.abs(modelled - MEASURED_LEGACY_INNER_WIDTH)).toBeLessThanOrEqual(1);
     expect(modelled).toBeLessThan(THREE_DIGIT_TEXT_WIDTH);
   });
 
   it('leaves more inner width than "244" needs once the spinner and the 32px label are gone', () => {
-    const inner = innerWidth(colorCellWidth(), labelFloorPx(), 8, 0);
+    // The field is `type="text"` on a `px-2` bordered box: no spinner, the same border and padding.
+    expect(COLOR_CHANNEL_FIELD).toContain('type="text"');
+    expect(COLOR_CHANNEL_FIELD).toMatch(/numeric h-7 min-w-0 w-full rounded border bg-input px-2 /);
+    expect(colorChannelLabelFloorPx()).toBe(labelFloorPx());
+    const essentials = innerWidth(colorCellWidth('essentials'), colorChannelLabelFloorPx(), colorChannelLabelGapPx(), 0);
+    const pro = innerWidth(colorCellWidth('pro'), colorChannelLabelFloorPx(), colorChannelLabelGapPx(), 0);
 
-    // 32.67px against 23px of text: the value fits, with room for the caret.
-    expect(inner).toBeGreaterThan(THREE_DIGIT_TEXT_WIDTH);
+    // Essentials: 32.67px against 23px of text. Pro: 38px. The value fits, with room for the caret.
+    // Measured in Chromium on 2026-11-16 (Pro, 288px dock, 1440x900): 34px of content box against
+    // 22.5px for "244", scrollWidth equal to clientWidth. The 4px the model does not carry is the
+    // dock's own chrome, the same direction as the calibration note above.
+    expect(essentials).toBeCloseTo(32.67, 1);
+    expect(pro).toBe(38);
+    expect(Math.min(essentials, pro)).toBeGreaterThan(THREE_DIGIT_TEXT_WIDTH);
+    // Compacting Pro may only ever widen the cell.
+    expect(pro).toBeGreaterThanOrEqual(essentials);
   });
 });
 

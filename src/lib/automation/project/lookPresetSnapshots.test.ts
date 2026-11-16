@@ -165,3 +165,14 @@ describe('versioned look preset snapshots', () => {
     expect(() => assertLookPresetSnapshotCoverage(recipe([]), [one])).toThrow(/exactly once/i);
   });
 });
+
+it('migrates a frame-centred vignette snapshot without changing its rendered placement', () => {
+  const old = { schemaVersion: 2, opEngineVersion: 'op-registry-v2', id: 'old-vignette', label: 'Old vignette',
+    nodes: [{ type: 'vignette', params: { amount: -.3, midpoint: .5, roundness: .5, feather: .4 }, opacity: 1, enabled: true }] };
+  const result = validateLookPresetSnapshotV1(old);
+  expect(result.errors).toEqual([]);
+  expect(result.snapshot?.nodes[0]?.params).toEqual({ ...old.nodes[0]!.params, centerX: .5, centerY: .5, radiusX: 1, radiusY: 1 });
+  expect(result.snapshot?.opEngineVersion).toBe(LOOK_PRESET_OP_ENGINE_VERSION);
+  expect(old.nodes[0]!.params).not.toHaveProperty('centerX');
+  expect(validateLookPresetSnapshotV1({ ...old, opEngineVersion: LOOK_PRESET_OP_ENGINE_VERSION }).snapshot).toBeNull();
+});

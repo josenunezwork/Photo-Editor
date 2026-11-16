@@ -1,19 +1,43 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { MARKETPLACE_PROFILES, type MarketplaceReportOutput, type MarketplaceReportImage } from '@/lib/marketplace';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { MARKETPLACE_PROFILES, type MarketplaceReportImage, type MarketplaceReportOutput } from '@/lib/marketplace';
 import { prepare } from '../graphicsIntake/prepare';
-import { runPack } from '../graphicsPack/pipeline';
 import { decodeSource } from '../graphicsPack/decode';
-import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
+import { runPack } from '../graphicsPack/pipeline';
 import { parseBatchArgs } from '../marketplaceBatch/args';
+import { decodeSourceSrgb, startBrowserColorDecoder } from '../marketplaceBatch/decode';
+import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { runMarketplaceBatch } from '../marketplaceBatch/pipeline';
 import { runAssets } from '../studioAssets/main';
+import {
+  startCatalogueEditorSession,
+  verifyHeadlessEditorAvailable,
+  type CatalogueEditorSession,
+  type RenderedCandidatePayload,
+} from './editorSession';
 import { hash } from './identity';
 import type { PresentationSpec } from './spec';
-import { environmentError, message } from './storage';
+import { environmentError, json, message } from './storage';
+import { applyToneChannelLutsInPlace, buildToneChannelLuts, type ImageToneAdjustment } from './toneMatch';
 
-export interface StageContext { source: string; directory: string; spec: PresentationSpec; markFile: string | null }
-export interface SeparationResult { source: string; evidence: MarketplaceReportImage; output: MarketplaceReportOutput }
+export interface StageContext {
+  source: string;
+  directory: string;
+  spec: PresentationSpec;
+  markFile: string | null;
+  sourceSha256?: string | null;
+  editorSession?: CatalogueEditorSession | null;
+  toneAdjustment?: ImageToneAdjustment | null;
+  skipIntermediateMasterPng?: boolean;
+  editorRendered?: RenderedCandidatePayload | null;
+}
+
+export interface SeparationResult {
+  source: string;
+  evidence: MarketplaceReportImage;
+  output: MarketplaceReportOutput;
+}
 
 // Registrations are trusted repository code. A spec selects a name, never an import, program or provider.
 export interface CatalogueStage<Input, Output> {
@@ -22,41 +46,183 @@ export interface CatalogueStage<Input, Output> {
   preflight(): Promise<void>;
   run(input: Input, context: StageContext): Promise<Output>;
 }
+
 export interface StageRegistry {
   separation: ReadonlyMap<string, CatalogueStage<string, SeparationResult>>;
   tone: ReadonlyMap<string, CatalogueStage<string, string>>;
 }
 
 export const builtinStages: StageRegistry = {
-  separation: new Map([['marketplace-cpu', {
-    name: 'marketplace-cpu', localOnly: true, preflight: async () => undefined,
-    run: async (source: string, context: StageContext): Promise<SeparationResult> => {
-      const { spec, directory } = context;
-      await mkdir(join(directory, 'input'));
-      await writeFile(join(directory, 'input', 'source' + (source.toLowerCase().endsWith('.jpg') || source.toLowerCase().endsWith('.jpeg') ? '.jpg' : '.png')), await readFile(source), { flag: 'wx' });
-      const fill = 1 - 2 * spec.framing.margin;
-      const side = Math.max(...spec.sizes.flatMap(size => [size.width, size.height]));
-      const profile = { ...MARKETPLACE_PROFILES.shopify, id: 'catalogue', label: 'Shop presentation', sourceStatus: 'owner-supplied',
-        exportCanvas: { width: side, height: side }, adaptiveCanvas: false,
-        size: { minLongest: null, recommendedLongest: null, exact: { width: side, height: side } },
-        fill: { min: null, targetMin: Math.max(0, fill - 0.02), targetMax: Math.min(1, fill + 0.02), layoutTarget: fill } };
-      const profileFile = join(directory, 'profile.json');
-      await writeFile(profileFile, JSON.stringify(profile, null, 2) + '\n', { flag: 'wx' });
-      const result = await runMarketplaceBatch(parseBatchArgs(['--in', join(directory, 'input'), '--out', join(directory, 'marketplace'),
-        '--profile', profileFile, '--sam', 'none', '--format', 'png', '--concurrency', '1']));
-      const evidence = result.report.images[0];
-      if (!evidence || evidence.error || !evidence.outputs[0]) throw new StageFailure('marketplace', evidence?.error ?? 'no-output', { report: 'marketplace/report.json', image: evidence ?? null });
-      return { source: join(directory, 'marketplace', evidence.outputs[0].path), evidence, output: evidence.outputs[0] };
-    },
-  }]]),
-  tone: new Map([['none', { name: 'none', localOnly: true, preflight: async () => undefined, run: async (source: string) => source }]]),
+  separation: new Map([
+    ['marketplace-cpu', {
+      name: 'marketplace-cpu',
+      localOnly: true,
+      preflight: async () => undefined,
+      run: async (source: string, context: StageContext): Promise<SeparationResult> => {
+        const { spec, directory } = context;
+        await mkdir(join(directory, 'input'));
+        const ext = source.toLowerCase().endsWith('.jpg') || source.toLowerCase().endsWith('.jpeg') ? '.jpg' : '.png';
+        await writeFile(join(directory, 'input', 'source' + ext), await readFile(source), { flag: 'wx' });
+        const fill = 1 - 2 * spec.framing.margin;
+        const side = Math.max(...spec.sizes.flatMap(size => [size.width, size.height]));
+        const profile = {
+          ...MARKETPLACE_PROFILES.shopify,
+          id: 'catalogue',
+          label: 'Shop presentation',
+          sourceStatus: 'owner-supplied',
+          exportCanvas: { width: side, height: side },
+          adaptiveCanvas: false,
+          size: { minLongest: null, recommendedLongest: null, exact: { width: side, height: side } },
+          fill: { min: null, targetMin: Math.max(0, fill - 0.02), targetMax: Math.min(1, fill + 0.02), layoutTarget: fill },
+        };
+        const profileFile = join(directory, 'profile.json');
+        await writeFile(profileFile, JSON.stringify(profile, null, 2) + '\n', { flag: 'wx' });
+        const result = await runMarketplaceBatch(parseBatchArgs([
+          '--in', join(directory, 'input'),
+          '--out', join(directory, 'marketplace'),
+          '--profile', profileFile,
+          '--sam', 'none',
+          '--format', 'png',
+          '--concurrency', '1',
+        ]));
+        const evidence = result.report.images[0];
+        if (!evidence || evidence.error || !evidence.outputs[0]) {
+          throw new StageFailure('marketplace', evidence?.error ?? 'no-output', { report: 'marketplace/report.json', image: evidence ?? null });
+        }
+        return { source: join(directory, 'marketplace', evidence.outputs[0].path), evidence, output: evidence.outputs[0] };
+      },
+    }],
+    ['editor', {
+      name: 'editor',
+      localOnly: true,
+      preflight: async () => {
+        await verifyHeadlessEditorAvailable();
+      },
+      run: async (source: string, context: StageContext): Promise<SeparationResult> => {
+        const { spec, directory } = context;
+        const bytes = await readFile(source);
+        const cacheKey = context.sourceSha256 ?? hash(bytes);
+        const ownedSession = context.editorSession ? null : await startCatalogueEditorSession();
+        const session = context.editorSession ?? ownedSession!;
+        try {
+          let rendered: RenderedCandidatePayload;
+          try {
+            rendered = await session.renderCandidate({
+              bytes,
+              fileName: basename(source),
+              cacheKey,
+              backgroundHex: spec.background,
+              shadow: spec.shadow ?? 'keep',
+              margin: spec.framing.margin,
+              sizes: spec.sizes,
+              toneAdjustment: context.toneAdjustment ?? null,
+            });
+          } catch (error) {
+            throw new StageFailure('marketplace', message(error), { source: basename(source) });
+          }
+
+          context.editorRendered = rendered;
+          const first = rendered.sizes[0];
+          if (!first) throw new StageFailure('marketplace', 'no-output', null);
+
+          const segmentationRoute = rendered.cutoutMethod === 'alpha-input' ? 'alpha-input' : 'plain-background';
+          const evidence: MarketplaceReportImage = {
+            stem: basename(source).replace(/\.[^.]+$/u, ''),
+            source: {
+              path: basename(source),
+              sha256: cacheKey,
+              width: rendered.width,
+              height: rendered.height,
+              orientation: 1,
+            },
+            segmentation: {
+              route: segmentationRoute,
+              status: rendered.segmentationStatus,
+              reason: rendered.segmentationReason,
+            },
+            outputs: rendered.sizes.map(s => s.marketplaceOutput),
+            error: null,
+            timingsMs: { ...rendered.timingsMs },
+          };
+
+          await writeFile(join(directory, 'editor-separation.json'), json({
+            colorProfile: rendered.colorProfile,
+            cutoutMethod: rendered.cutoutMethod,
+            segmentationStatus: rendered.segmentationStatus,
+            segmentationReason: rendered.segmentationReason,
+            sourceBorderContact: rendered.sourceBorderContact,
+            sourceCutoutCoverage: rendered.sourceCutoutCoverage,
+            sourceCutoutNormBbox: rendered.sourceCutoutNormBbox,
+            sourceEnvelope: rendered.sourceEnvelope,
+            timingsMs: rendered.timingsMs,
+          }), { flag: 'wx' });
+
+          let masterPath = source;
+          if (!context.skipIntermediateMasterPng) {
+            masterPath = join(directory, 'editor-master.png');
+            await writeFile(masterPath, encodeRgba8Png({ width: first.width, height: first.height, data: first.rgba }), { flag: 'wx' });
+          }
+          return { source: masterPath, evidence, output: first.marketplaceOutput };
+        } finally {
+          await ownedSession?.close();
+        }
+      },
+    }],
+  ]),
+  tone: new Map([
+    ['none', {
+      name: 'none',
+      localOnly: true,
+      preflight: async () => undefined,
+      run: async (source: string) => source,
+    }],
+    ['match', {
+      name: 'match',
+      localOnly: true,
+      preflight: async () => {
+        await verifyHeadlessEditorAvailable();
+      },
+      run: async (source: string, context: StageContext): Promise<string> => {
+        const adj = context.toneAdjustment ?? null;
+        await writeFile(join(context.directory, 'tone-match.json'), json({
+          stage: 'match',
+          adjustment: adj ?? { id: basename(source), exposureEv: 0, wbGains: [1, 1, 1], identity: true },
+          delegatedToEditorForeground: context.spec.stages.separation === 'editor',
+        }), { flag: 'wx' });
+
+        if (!adj || adj.identity || context.spec.stages.separation === 'editor') {
+          return source;
+        }
+
+        const rawBytes = await readFile(source);
+        let browserDecoder: Awaited<ReturnType<typeof startBrowserColorDecoder>> | null = null;
+        try {
+          const decoded = await decodeSourceSrgb(rawBytes, basename(source), async () => {
+            browserDecoder ??= await startBrowserColorDecoder();
+            return browserDecoder;
+          });
+          if ('error' in decoded) throw new StageFailure('tone', decoded.error, null);
+          const pixels = decoded.rgba.slice();
+          applyToneChannelLutsInPlace(pixels, buildToneChannelLuts(adj));
+          const tonedPath = join(context.directory, 'toned-source.png');
+          await writeFile(tonedPath, encodeRgba8Png({ width: decoded.width, height: decoded.height, data: pixels }), { flag: 'wx' });
+          return tonedPath;
+        } finally {
+          await browserDecoder?.close();
+        }
+      },
+    }],
+  ]),
 };
 
 export class StageFailure extends Error {
-  constructor(readonly stage: string, readonly reason: string, readonly evidence: unknown) { super(reason); }
+  constructor(readonly stage: string, readonly reason: string, readonly evidence: unknown) {
+    super(reason);
+  }
 }
 
 export interface SizedOutput { size: string; source: string; evidence: unknown }
+
 export async function sizeOutputs(source: string, context: StageContext): Promise<SizedOutput[]> {
   const input = join(context.directory, 'graphics-input');
   await mkdir(input);
@@ -81,8 +247,13 @@ export async function markOutput(item: SizedOutput, context: StageContext): Prom
   const input = join(context.directory, 'mark-input-' + item.size), out = join(context.directory, 'mark-' + item.size);
   await mkdir(input);
   await writeFile(join(input, basename(item.source)), await readFile(item.source), { flag: 'wx' });
-  const report = await runAssets({ input, out, assumeSrgb: true, allowHeld: true,
-    job: { mode: 'mark', logo: context.markFile, anchor: context.spec.mark.anchor, inset: context.spec.mark.inset, opacity: context.spec.mark.opacity } });
+  const report = await runAssets({
+    input,
+    out,
+    assumeSrgb: true,
+    allowHeld: true,
+    job: { mode: 'mark', logo: context.markFile, anchor: context.spec.mark.anchor, inset: context.spec.mark.inset, opacity: context.spec.mark.opacity },
+  });
   const row = report.rows[0];
   if (!row?.output || row.status !== 'delivered') throw new StageFailure('mark', row?.reason ?? 'no-output', { report });
   return { ...item, source: join(out, row.output), evidence: { sizing: item.evidence, mark: row } };

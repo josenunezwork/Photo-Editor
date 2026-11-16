@@ -689,7 +689,7 @@ describe('marketplace shared numerical leaf', () => {
 describe('editor first-use codec routing', () => {
   it('registers the PSD codec and vendor as independent first-use chunks', () => {
     expect([...chunkPolicy.EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES]).toEqual([
-      'content-aware-scale', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor',
+      'content-aware-scale', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint',
     ]);
   });
 });

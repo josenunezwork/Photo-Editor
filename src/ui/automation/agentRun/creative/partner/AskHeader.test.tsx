@@ -58,13 +58,13 @@ describe('AskHeader escapes', () => {
 });
 
 describe('AskHeader before a first request', () => {
-  it('is the title and an icon escape, with scope and photo kept for assistive technology', () => {
+  it('shows a supplied photo name even before the first request, with scope kept for assistive technology', () => {
     const onShowEditorPanels = vi.fn();
     render(<AskHeader {...props({ simplifiedEmpty: true, sourceLabel: 'Portrait.png', onShowEditorPanels })} />);
 
     expect(screen.getByRole('heading', { name: ASK_COPY.title }).className).not.toContain('sr-only');
     expect(screen.getByText(ASK_COPY.wholePhoto).className).toContain('sr-only');
-    expect(screen.getByLabelText(ASK_COPY.source).className).toContain('sr-only');
+    expect(screen.getByLabelText(ASK_COPY.source).className).not.toContain('sr-only');
     expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
     expect(document.querySelector('[data-ask-header-secondary="true"]')).toBeNull();
     expect(header().querySelectorAll('button')).toHaveLength(1);
@@ -168,4 +168,15 @@ describe('Ask shared-row dock control', () => {
     act(() => useAgentWorkspaceStore.setState({ sharedRowAvailable: false }));
     expect(screen.getByRole('button', { name: ASK_COPY.showEditorPanels }).hasAttribute('aria-pressed')).toBe(false);
   });
+});
+
+it('reserves the same identity band before and after the first request', () => {
+  const input = props({ simplifiedEmpty: true, sourceLabel: 'Portrait.png' });
+  const mounted = render(<AskHeader {...input} />);
+  const identity = screen.getByRole('heading', { name: ASK_COPY.title }).parentElement!;
+  expect(identity.className).toContain('min-h-[52px]');
+  mounted.rerender(<AskHeader {...input} simplifiedEmpty={false} />);
+  expect(screen.getByRole('heading', { name: ASK_COPY.title }).parentElement).toBe(identity);
+  expect(screen.getByLabelText(ASK_COPY.source).className).toContain('truncate');
+  expect(screen.getByText(ASK_COPY.wholePhoto).className).toContain('leading-4');
 });

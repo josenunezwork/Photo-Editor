@@ -16,6 +16,17 @@ describe('closed shop presentation', () => {
     expect(() => parseSpec({ ...exampleSpec, backgroud: '#ffffff' })).toThrow('spec.backgroud');
     expect(() => parseSpec({ ...exampleSpec, framing: { rule: 'groundline', margin: 0.1 } })).toThrow('framing.rule');
     expect(() => parseSpec({ ...exampleSpec, background: '#000000' })).toThrow('background');
+    expect(parseSpec({
+      ...exampleSpec,
+      background: '#F4F6F8',
+      shadow: 'rebuild',
+      stages: { separation: 'editor', tone: 'match' },
+    })).toMatchObject({
+      background: '#f4f6f8',
+      shadow: 'rebuild',
+      stages: { separation: 'editor', tone: 'match' },
+    });
+    expect(() => parseSpec({ ...exampleSpec, shadow: 'floating' })).toThrow('spec.shadow');
     expect(() => parseSpec({ ...exampleSpec, quality: 101 })).toThrow('quality');
     expect(() => parseSpec({ ...exampleSpec, blockingQc: ['made-up'] })).toThrow('blockingQc');
     expect(QC_RULES).toContain('debris');
@@ -54,11 +65,13 @@ describe('listing continuity and selection', () => {
     expect(selectImages(planned, { only: ['sku-1'], shard: null }).map(row => row.index)).toEqual([0, 1]);
     expect(() => selectImages(planned, { only: ['missing'], shard: null })).toThrow('unknown listing');
   });
-  it('resumes only unchanged terminal rows; --only always forces a fresh attempt', () => {
-    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: true })).toBe(true);
-    expect(shouldResume(true, ['a'], 'a', 'same', { fingerprint: 'same', complete: true })).toBe(false);
-    expect(shouldResume(true, [], 'a', 'changed', { fingerprint: 'same', complete: true })).toBe(false);
-    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: false })).toBe(false);
+  it('reuses unchanged candidates, retries errors and lets --only force a fresh attempt', () => {
+    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: true, status: 'prepared' })).toBe(true);
+    expect(shouldResume(true, ['a'], 'a', 'same', { fingerprint: 'same', complete: true, status: 'prepared' })).toBe(false);
+    expect(shouldResume(true, [], 'a', 'changed', { fingerprint: 'same', complete: true, status: 'prepared' })).toBe(false);
+    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: false, status: 'prepared' })).toBe(false);
+    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: true, status: 'held' })).toBe(true);
+    expect(shouldResume(true, [], 'a', 'same', { fingerprint: 'same', complete: true, status: 'error' })).toBe(false);
     expect(() => parseListings({ listings: [{ id: 'a', title: 'a', images: [{ path: '../secret' }] }] })).toThrow('relative asset');
     expect(() => parseListings({ listings: [{ id: 'a', title: 'a', images: [{ path: 'a.png' }, { path: 'a.png' }] }] })).toThrow('duplicate image');
     expect(() => parseListings({ listings: [{ id: 'a', title: 'a', images: [{ path: 'folder/a.png' }, { path: 'folder\\a.png' }] }] })).toThrow('forward slashes');

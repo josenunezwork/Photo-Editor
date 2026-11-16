@@ -8,6 +8,7 @@ import {
   copyImageBlobToClipboard,
   encodePixelsToBlob,
   exportExtension,
+  exportFileNameDraft,
   exportMimeType,
   imageDataToMask,
   isAvifExportSupported,
@@ -386,7 +387,9 @@ describe('encodePixelsToBlob density integration', () => {
   });
 
   it('leaves formats that cannot carry a density byte-identical', async () => {
-    installCanvasMocks(new Uint8ClampedArray(4), TEST_PNG);
+    const webp = new Uint8Array(30);
+    webp.set(new TextEncoder().encode('RIFF')); webp[4] = 22; webp.set(new TextEncoder().encode('WEBPVP8X'), 8); webp[16] = 10;
+    installCanvasMocks(new Uint8ClampedArray(4), webp);
     const baseline = await encodePixelsToBlob(pixels, { format: 'webp' });
     const withDensity = await encodePixelsToBlob(pixels, { format: 'webp', resolution: 300 });
     expect(Array.from(new Uint8Array(await withDensity.arrayBuffer())))
@@ -553,5 +556,14 @@ describe('uint8ArrayToArrayBuffer', () => {
 
     expect(buffer.byteLength).toBe(3);
     expect(Array.from(new Uint8Array(buffer))).toEqual([7, 8, 9]);
+  });
+});
+
+
+describe('document export name', () => {
+  it('retains imported photo names and replaces the extension', () => {
+    expect(exportFileNameDraft('Morning foliage.jpeg', 'webp')).toBe('Morning foliage.webp');
+    expect(exportFileNameDraft('Studio.product.jpg', 'jpeg')).toBe('Studio.product.jpg');
+    expect(exportFileNameDraft('  ', 'png')).toBe('Untitled.png');
   });
 });

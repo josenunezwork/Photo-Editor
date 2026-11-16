@@ -1,0 +1,601 @@
+import { deltaE2000Srgb8, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
+import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
+import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+import { encodeLinear, percentileSorted, SRGB8_TO_LINEAR } from './color';
+import { dilate, erode, labelComponents, nearestSiteIndex, squaredDistanceTransform } from './morphology';
+import { estimateStudioSweepField, sampleStudioSweepAt, studioSweepCutout } from './plainBackgroundCutout';
+import { maskSanity } from './subject';
+import type { Rect, Size } from './types';
+
+export interface SourceObjectEnvelope {
+  readonly coverage: number;
+  readonly bbox: Rect;
+  readonly borderContact: number;
+}
+
+export type QualificationCheckId = 'srgb' | 'size' | 'background' | 'coverage' | 'halo' | 'framing';
+
+export interface QualificationCheckResult {
+  readonly check: QualificationCheckId;
+  readonly passed: boolean;
+  readonly value: number | null;
+  readonly limit: string;
+  readonly detail: string;
+}
+
+export interface ProductQualificationResult {
+  readonly verdict: 'pass' | 'held';
+  readonly checks: readonly QualificationCheckResult[];
+  readonly reasons: readonly string[];
+  readonly metrics: {
+    readonly borderWithin1Fraction: number;
+    readonly borderExactFraction: number;
+    readonly borderP99ChannelError: number;
+    readonly encodedToCutoutRatio: number;
+    readonly cutoutToSourceRatio: number | null;
+    readonly cutoutSpanRatio: number | null;
+    readonly outerHaloP95Luma: number;
+    readonly outerHaloP95Chroma: number;
+    readonly edgeResidualP95: number;
+    readonly fillLongest: number;
+    readonly centreOffsetMax: number;
+    readonly sourceBorderContact: number;
+    readonly outputBorderClippedPixels: number;
+  };
+}
+
+export interface QualifyEncodedProductInput {
+  /** Raw bytes read back from the written JPEG or PNG file on disk. */
+  readonly encodedBytes: Uint8Array;
+  readonly expectedFormat: 'jpeg' | 'png';
+  /** RGBA8 pixels re-decoded from `encodedBytes`. */
+  readonly decoded: { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
+  readonly expectedSize: Size;
+  readonly backgroundRgb: readonly [number, number, number];
+  readonly targetFill: number;
+  /** Resampled product matte (`0..1`) on the output canvas grid. */
+  readonly canvasAlpha: Float32Array;
+  /** `1` where a kept or rebuilt contact shadow intentionally darkens the background. */
+  readonly shadowFootprint?: Uint8Array | null;
+  /** Optional corner watermark box on the output canvas excluded from background/ink checks. */
+  readonly markBox?: Rect | null;
+  readonly segmentationStatus: 'ok' | 'uncertain';
+  readonly segmentationReason?: string | null;
+  readonly sourceBorderContact: number;
+  /** Cutout area fraction (`alpha >= 128`) on the source grid. */
+  readonly sourceCutoutCoverage?: number | null;
+  /** Normalized `[0..1]` cutout bounding box on the source grid. */
+  readonly sourceCutoutNormBbox?: Rect | null;
+  /** Independent source silhouette envelope when the source has a clean studio border. */
+  readonly sourceEnvelope?: SourceObjectEnvelope | null;
+}
+
+function readU32BE(bytes: Uint8Array, offset: number): number {
+  return ((bytes[offset]! << 24) | (bytes[offset + 1]! << 16) | (bytes[offset + 2]! << 8) | bytes[offset + 3]!) >>> 0;
+}
+
+/**
+ * Verifies from raw file headers and ICC metadata that an encoded output is an 8-bit 3-channel
+ * sRGB JPEG or 8-bit RGB/RGBA sRGB PNG (never CMYK, 16-bit, or non-sRGB wide gamut).
+ */
+export function inspectEncodedContainerSrgb(
+  bytes: Uint8Array,
+  expectedFormat: 'jpeg' | 'png',
+): { ok: boolean; reason: string; components: number | null; bitDepth: number | null } {
+  const extracted = extractColorProfileFromBytes(bytes);
+  if (extracted.container !== expectedFormat) {
+    return {
+      ok: false,
+      reason: `container=${extracted.container} (expected ${expectedFormat})`,
+      components: null,
+      bitDepth: null,
+    };
+  }
+
+  let components: number | null = null;
+  let bitDepth: number | null = null;
+
+  if (expectedFormat === 'jpeg') {
+    for (let offset = 2; offset + 9 < bytes.length;) {
+      if (bytes[offset] !== 0xff) break;
+      while (offset < bytes.length && bytes[offset] === 0xff) offset += 1;
+      if (offset >= bytes.length) break;
+      const marker = bytes[offset]!;
+      offset += 1;
+      if (marker === 0xd9 || marker === 0xda) break;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      if (offset + 2 > bytes.length) break;
+      const segLen = (bytes[offset]! << 8) | bytes[offset + 1]!;
+      if (segLen < 2 || offset + segLen > bytes.length) break;
+      if (marker >= 0xc0 && marker <= 0xc3 && offset + 8 <= bytes.length) {
+        bitDepth = bytes[offset + 2]!;
+        components = bytes[offset + 7]!;
+        break;
+      }
+      offset += segLen;
+    }
+    if (bitDepth !== 8 || components !== 3) {
+      return {
+        ok: false,
+        reason: `jpeg-sof=${String(bitDepth)}-bit/${String(components)}-ch (expected 8-bit/3-ch sRGB)`,
+        components,
+        bitDepth,
+      };
+    }
+  } else {
+    if (bytes.length < 29) {
+      return { ok: false, reason: 'png-truncated-ihdr', components: null, bitDepth: null };
+    }
+    const ihdrLen = readU32BE(bytes, 8);
+    if (ihdrLen < 13) {
+      return { ok: false, reason: 'png-invalid-ihdr', components: null, bitDepth: null };
+    }
+    bitDepth = bytes[24]!;
+    const colorType = bytes[25]!;
+    components = colorType === 2 ? 3 : colorType === 6 ? 4 : colorType;
+    if (bitDepth !== 8 || (colorType !== 2 && colorType !== 6)) {
+      return {
+        ok: false,
+        reason: `png-ihdr=${String(bitDepth)}-bit/type-${String(colorType)} (expected 8-bit RGB/RGBA)`,
+        components,
+        bitDepth,
+      };
+    }
+  }
+
+  const summary = extracted.summary;
+  if (summary.source === 'embedded') {
+    const isSrgb = summary.colorSpace === 'RGB' && /srgb/iu.test(summary.name);
+    if (!isSrgb) {
+      return {
+        ok: false,
+        reason: `embedded-icc=${summary.name} (${summary.colorSpace ?? 'unknown'})`,
+        components,
+        bitDepth,
+      };
+    }
+  }
+
+  return { ok: true, reason: 'srgb-8bit', components, bitDepth };
+}
+
+/**
+ * Independently estimates the whole non-backdrop object silhouette on a studio-sweep source sample
+ * so qualification catches any cutout that shrank a pale or clear container down to its label.
+ */
+export function measureSourceObjectEnvelope(source: {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array;
+}): SourceObjectEnvelope | null {
+  const { width, height, data } = source;
+  if (width < 160 || height < 160 || data.length !== width * height * 4) return null;
+
+  const sweepCutout = studioSweepCutout(source);
+  if (sweepCutout) {
+    const sanity = maskSanity(sweepCutout.alpha, { width, height });
+    if (!sanity.sane || sanity.borderContact > 0.12) return null;
+    const bounds = wholeProductBounds(sweepCutout.alpha, { width, height });
+    if (!bounds) return null;
+    let count = 0;
+    for (let i = 0; i < sweepCutout.alpha.length; i += 1) {
+      if (sweepCutout.alpha[i]! >= 128) count += 1;
+    }
+    return {
+      coverage: count / sweepCutout.alpha.length,
+      bbox: {
+        x: bounds.x / width,
+        y: bounds.y / height,
+        width: bounds.width / width,
+        height: bounds.height / height,
+      },
+      borderContact: sanity.borderContact,
+    };
+  }
+
+  // Fallback for high-key sweeps with sharp borders where studioSweepCutout rejected multi-part scatter.
+  const sweep = estimateStudioSweepField(source);
+  if (!sweep) return null;
+  const n = width * height;
+  const bPix = new Float64Array(3);
+  const fg = new Uint8Array(n);
+  const span = Math.max(1, Math.min(4, Math.round(Math.min(width, height) / 320)));
+  for (let y = 0; y < height; y += 1) {
+    const yu = Math.max(0, y - span), yd = Math.min(height - 1, y + span);
+    for (let x = 0; x < width; x += 1) {
+      sampleStudioSweepAt(sweep, x, y, bPix);
+      const i = y * width + x, p = i * 4;
+      const xl = Math.max(0, x - span), xr = Math.min(width - 1, x + span);
+      let diff = 0, grad = 0;
+      for (let c = 0; c < 3; c += 1) {
+        diff = Math.max(diff, Math.abs(data[p + c]! - bPix[c]!));
+        const gx = Math.abs(data[(y * width + xr) * 4 + c]! - data[(y * width + xl) * 4 + c]!);
+        const gy = Math.abs(data[(yd * width + x) * 4 + c]! - data[(yu * width + x) * 4 + c]!);
+        grad = Math.max(grad, Math.hypot(gx, gy));
+      }
+      if (grad >= 7 && diff >= 5) fg[i] = 1;
+    }
+  }
+  const closed = erode(dilate(fg, width, height, 3), width, height, 3);
+  const exterior = new Uint8Array(n), queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  const seed = (idx: number): void => { if (!closed[idx] && !exterior[idx]) { exterior[idx] = 1; queue[tail++] = idx; } };
+  for (let x = 0; x < width; x += 1) { seed(x); seed((height - 1) * width + x); }
+  for (let y = 1; y < height - 1; y += 1) { seed(y * width); seed(y * width + width - 1); }
+  while (head < tail) {
+    const idx = queue[head++]!, x = idx % width;
+    if (x > 0) seed(idx - 1); if (x < width - 1) seed(idx + 1);
+    if (idx >= width) seed(idx - width); if (idx < n - width) seed(idx + width);
+  }
+  const enclosedCount = n - tail;
+  const coverage = enclosedCount / n;
+  if (coverage < 0.01 || coverage > 0.85) return null;
+  let minX = width, minY = height, maxX = -1, maxY = -1, borderHits = 0;
+  const borderTotal = 2 * width + 2 * (height - 2);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (exterior[y * width + x]) continue;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (x === 0 || x === width - 1 || y === 0 || y === height - 1) borderHits += 1;
+    }
+  }
+  const borderContact = borderHits / Math.max(1, borderTotal);
+  if (borderContact > 0.12 || maxX < minX) return null;
+  return {
+    coverage,
+    bbox: { x: minX / width, y: minY / height, width: (maxX - minX + 1) / width, height: (maxY - minY + 1) / height },
+    borderContact,
+  };
+}
+
+function enclosedAreaFromExterior(mask: Uint8Array, width: number, height: number): number {
+  const n = width * height;
+  const exterior = new Uint8Array(n), queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  const seed = (i: number): void => {
+    if (!mask[i] && !exterior[i]) {
+      exterior[i] = 1;
+      queue[tail++] = i;
+    }
+  };
+  for (let x = 0; x < width; x += 1) { seed(x); seed((height - 1) * width + x); }
+  for (let y = 1; y < height - 1; y += 1) { seed(y * width); seed(y * width + width - 1); }
+  while (head < tail) {
+    const i = queue[head++]!, x = i % width;
+    if (x > 0) seed(i - 1);
+    if (x < width - 1) seed(i + 1);
+    if (i >= width) seed(i - width);
+    if (i < n - width) seed(i + width);
+  }
+  return n - tail;
+}
+
+export function measureMaxSourceEdgeContact(alpha: ArrayLike<number>, size: Size, threshold = 128): number {
+  const { width: W, height: H } = size;
+  if (W < 1 || H < 1) return 0;
+  let top = 0, bottom = 0, left = 0, right = 0;
+  for (let x = 0; x < W; x += 1) {
+    if (alpha[x]! >= threshold) top += 1;
+    if (alpha[(H - 1) * W + x]! >= threshold) bottom += 1;
+  }
+  for (let y = 0; y < H; y += 1) {
+    if (alpha[y * W]! >= threshold) left += 1;
+    if (alpha[y * W + W - 1]! >= threshold) right += 1;
+  }
+  return Math.max(top / W, bottom / W, left / H, right / H);
+}
+
+function isInsideRect(x: number, y: number, rect: Rect | null | undefined): boolean {
+  if (!rect) return false;
+  return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
+}
+
+/**
+ * Post-encoding qualification over the written JPEG/PNG bytes and re-decoded canvas pixels.
+ * Only candidates passing every check are eligible for unattended release; failures hold with
+ * the check name and measured number.
+ */
+export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): ProductQualificationResult {
+  const {
+    encodedBytes,
+    expectedFormat,
+    decoded,
+    expectedSize,
+    backgroundRgb,
+    targetFill,
+    canvasAlpha,
+    segmentationStatus,
+    segmentationReason = null,
+    sourceBorderContact,
+    sourceCutoutCoverage = null,
+    sourceCutoutNormBbox = null,
+    sourceEnvelope = null,
+    markBox = null,
+  } = input;
+
+  const { width: W, height: H, rgba } = decoded;
+  const N = W * H;
+  const footprint = input.shadowFootprint ?? new Uint8Array(N);
+  const checks: QualificationCheckResult[] = [];
+
+  // 1. Container & sRGB verification.
+  const containerCheck = inspectEncodedContainerSrgb(encodedBytes, expectedFormat);
+  checks.push({
+    check: 'srgb',
+    passed: containerCheck.ok,
+    value: containerCheck.components,
+    limit: '8-bit sRGB container',
+    detail: containerCheck.reason,
+  });
+
+  // 2. Exact pixel dimensions.
+  const sizeOk = W === expectedSize.width && H === expectedSize.height && canvasAlpha.length === N && rgba.length === N * 4;
+  checks.push({
+    check: 'size',
+    passed: sizeOk,
+    value: Math.max(W, H),
+    limit: `${expectedSize.width}x${expectedSize.height}`,
+    detail: `${W}x${H}`,
+  });
+
+  if (!sizeOk) {
+    const reasons = checks.filter(c => !c.passed).map(c => `${c.check}:${c.detail}`);
+    return {
+      verdict: 'held',
+      checks,
+      reasons,
+      metrics: {
+        borderWithin1Fraction: 0,
+        borderExactFraction: 0,
+        borderP99ChannelError: 255,
+        encodedToCutoutRatio: 0,
+        cutoutToSourceRatio: null,
+        cutoutSpanRatio: null,
+        outerHaloP95Luma: 100,
+        outerHaloP95Chroma: 100,
+        edgeResidualP95: 100,
+        fillLongest: 0,
+        centreOffsetMax: 1,
+        sourceBorderContact,
+        outputBorderClippedPixels: 0,
+      },
+    };
+  }
+
+  // 3. Border-band background purity in the re-decoded output.
+  const borderBand = Math.max(6, Math.round(Math.min(W, H) * 0.03));
+  const anyAlpha = new Uint8Array(N);
+  const thinMask = new Uint8Array(N);
+  const halfMask = new Uint8Array(N);
+  const coreMask = new Uint8Array(N);
+  for (let i = 0; i < N; i += 1) {
+    const a = canvasAlpha[i]!;
+    if (a > 0.03) anyAlpha[i] = 1;
+    if (a >= 0.12) thinMask[i] = 1;
+    if (a >= 0.5) halfMask[i] = 1;
+    if (a >= 0.95) coreMask[i] = 1;
+  }
+  const nearProduct = dilate(anyAlpha, W, H, 2);
+
+  let borderChecked = 0, borderWithin1 = 0, borderExact = 0;
+  const borderErrors: number[] = [];
+  let borderDeltaESum = 0;
+  for (let y = 0; y < H; y += 1) {
+    const inBorderY = y < borderBand || y >= H - borderBand;
+    for (let x = 0; x < W; x += 1) {
+      if (!inBorderY && x >= borderBand && x < W - borderBand) continue;
+      if (isInsideRect(x, y, markBox)) continue;
+      const i = y * W + x;
+      if (nearProduct[i] || footprint[i]) continue;
+      const p = i * 4;
+      const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
+      const chErr = Math.max(Math.abs(r - backgroundRgb[0]), Math.abs(g - backgroundRgb[1]), Math.abs(b - backgroundRgb[2]));
+      borderChecked += 1;
+      if (chErr === 0) borderExact += 1;
+      if (chErr <= 1) borderWithin1 += 1;
+      borderErrors.push(chErr);
+      if (chErr > 0) {
+        borderDeltaESum += deltaE2000Srgb8(r, g, b, backgroundRgb[0], backgroundRgb[1], backgroundRgb[2]);
+      }
+    }
+  }
+  borderErrors.sort((a, b) => a - b);
+  const borderWithin1Fraction = borderChecked > 0 ? borderWithin1 / borderChecked : 0;
+  const borderExactFraction = borderChecked > 0 ? borderExact / borderChecked : 0;
+  const borderP99ChannelError = borderChecked > 0 ? percentileSorted(borderErrors, 0.99) : 255;
+  const borderMeanDeltaE = borderChecked > 0 ? borderDeltaESum / borderChecked : 100;
+  const bgPassed = borderChecked >= 64
+    && borderWithin1Fraction >= 0.995
+    && borderP99ChannelError <= 2
+    && borderMeanDeltaE <= 0.5;
+  checks.push({
+    check: 'background',
+    passed: bgPassed,
+    value: Number(borderWithin1Fraction.toFixed(4)),
+    limit: 'within-1 >= 0.995, p99 err <= 2, mean dE <= 0.5',
+    detail: `within1=${borderWithin1Fraction.toFixed(4)},p99Err=${borderP99ChannelError},meanDE=${borderMeanDeltaE.toFixed(3)}`,
+  });
+
+  // 4. Matte & post-JPEG silhouette coverage sanity (catches both cutout shrinkage and bleached container walls).
+  const expectedSilhouetteArea = Math.max(1, enclosedAreaFromExterior(thinMask, W, H));
+  const visibleInk = new Uint8Array(N);
+  for (let y = 0; y < H; y += 1) {
+    for (let x = 0; x < W; x += 1) {
+      if (isInsideRect(x, y, markBox)) continue;
+      const i = y * W + x;
+      if (footprint[i]) continue;
+      const p = i * 4;
+      const diff = Math.max(
+        Math.abs(rgba[p]! - backgroundRgb[0]),
+        Math.abs(rgba[p + 1]! - backgroundRgb[1]),
+        Math.abs(rgba[p + 2]! - backgroundRgb[2]),
+      );
+      if (diff >= 2) visibleInk[i] = 1;
+    }
+  }
+  const closeRadius = Math.max(2, Math.min(10, Math.round(Math.min(W, H) * 0.005)));
+  const closedInk = erode(dilate(visibleInk, W, H, closeRadius), W, H, closeRadius);
+  for (let x = 0; x < W; x += 1) {
+    if (!visibleInk[x]) closedInk[x] = 0;
+    const bot = (H - 1) * W + x;
+    if (!visibleInk[bot]) closedInk[bot] = 0;
+  }
+  for (let y = 1; y < H - 1; y += 1) {
+    const left = y * W, right = left + W - 1;
+    if (!visibleInk[left]) closedInk[left] = 0;
+    if (!visibleInk[right]) closedInk[right] = 0;
+  }
+  const decodedSilhouetteArea = enclosedAreaFromExterior(closedInk, W, H);
+  const encodedToCutoutRatio = decodedSilhouetteArea / expectedSilhouetteArea;
+
+  let cutoutToSourceRatio: number | null = null;
+  let cutoutSpanRatio: number | null = null;
+  if (sourceEnvelope && sourceEnvelope.coverage >= 0.01 && sourceCutoutCoverage !== null) {
+    cutoutToSourceRatio = sourceCutoutCoverage / sourceEnvelope.coverage;
+    if (sourceCutoutNormBbox) {
+      const wRatio = sourceCutoutNormBbox.width / Math.max(1e-4, sourceEnvelope.bbox.width);
+      const hRatio = sourceCutoutNormBbox.height / Math.max(1e-4, sourceEnvelope.bbox.height);
+      cutoutSpanRatio = Math.min(wRatio, hRatio);
+    }
+  }
+
+  const coveragePassed = encodedToCutoutRatio >= 0.9
+    && (cutoutToSourceRatio === null || cutoutToSourceRatio >= 0.88)
+    && (cutoutSpanRatio === null || cutoutSpanRatio >= 0.86);
+  const worstCoverageRatio = Math.min(
+    encodedToCutoutRatio,
+    cutoutToSourceRatio ?? Infinity,
+    cutoutSpanRatio ?? Infinity,
+  );
+  checks.push({
+    check: 'coverage',
+    passed: coveragePassed,
+    value: Number(worstCoverageRatio.toFixed(4)),
+    limit: 'encoded/cutout >= 0.90, cutout/source >= 0.88, span >= 0.86',
+    detail: `encodedRatio=${encodedToCutoutRatio.toFixed(3)}`
+      + (cutoutToSourceRatio !== null ? `,sourceRatio=${cutoutToSourceRatio.toFixed(3)}` : '')
+      + (cutoutSpanRatio !== null ? `,spanRatio=${cutoutSpanRatio.toFixed(3)}` : ''),
+  });
+
+  // 5. Edge-band halo check (outer clear ring Lab luma/chroma + transition unmix residual).
+  const distFromAny = squaredDistanceTransform(anyAlpha, W, H);
+  const distFromHalf = squaredDistanceTransform(halfMask, W, H);
+  let hasCore = false;
+  for (let i = 0; i < N && !hasCore; i += 1) hasCore = coreMask[i] === 1;
+  const nearestCore = nearestSiteIndex(hasCore ? coreMask : halfMask, W, H, 16);
+  const bgLab = srgb8ToLab(backgroundRgb[0], backgroundRgb[1], backgroundRgb[2]);
+  const bgLin = [
+    SRGB8_TO_LINEAR[backgroundRgb[0]]!,
+    SRGB8_TO_LINEAR[backgroundRgb[1]]!,
+    SRGB8_TO_LINEAR[backgroundRgb[2]]!,
+  ] as const;
+
+  const outerLumaDiffs: number[] = [];
+  const outerChromaDiffs: number[] = [];
+  const edgeResiduals: number[] = [];
+
+  for (let y = 0; y < H; y += 1) {
+    for (let x = 0; x < W; x += 1) {
+      if (isInsideRect(x, y, markBox)) continue;
+      const i = y * W + x;
+      if (footprint[i]) continue;
+      const p = i * 4;
+      const dAny = distFromAny[i]!;
+      if (dAny >= 4 && dAny <= 36) {
+        const lab = srgb8ToLab(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!);
+        outerLumaDiffs.push(Math.abs(lab.l - bgLab.l));
+        outerChromaDiffs.push(Math.hypot(lab.a - bgLab.a, lab.b - bgLab.b));
+      }
+      const dHalf = distFromHalf[i]!;
+      if (dHalf >= 1 && dHalf <= 25) {
+        const cIdx = nearestCore[i]!;
+        if (cIdx >= 0) {
+          const a = canvasAlpha[i]!;
+          const q = cIdx * 4;
+          const predR = encodeLinear(a * SRGB8_TO_LINEAR[rgba[q]!]! + (1 - a) * bgLin[0]);
+          const predG = encodeLinear(a * SRGB8_TO_LINEAR[rgba[q + 1]!]! + (1 - a) * bgLin[1]);
+          const predB = encodeLinear(a * SRGB8_TO_LINEAR[rgba[q + 2]!]! + (1 - a) * bgLin[2]);
+          edgeResiduals.push(deltaE2000Srgb8(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!, predR, predG, predB));
+        }
+      }
+    }
+  }
+  outerLumaDiffs.sort((a, b) => a - b);
+  outerChromaDiffs.sort((a, b) => a - b);
+  edgeResiduals.sort((a, b) => a - b);
+  const outerHaloP95Luma = outerLumaDiffs.length > 0 ? percentileSorted(outerLumaDiffs, 0.95) : 0;
+  const outerHaloP95Chroma = outerChromaDiffs.length > 0 ? percentileSorted(outerChromaDiffs, 0.95) : 0;
+  const edgeResidualP95 = edgeResiduals.length > 0 ? percentileSorted(edgeResiduals, 0.95) : 0;
+  const haloPassed = outerHaloP95Luma <= 3.5 && outerHaloP95Chroma <= 3.5 && edgeResidualP95 <= 14;
+  checks.push({
+    check: 'halo',
+    passed: haloPassed,
+    value: Number(Math.max(outerHaloP95Luma, outerHaloP95Chroma, edgeResidualP95).toFixed(3)),
+    limit: 'outerLumaP95 <= 3.5, outerChromaP95 <= 3.5, edgeResidualP95 <= 14',
+    detail: `outerLumaP95=${outerHaloP95Luma.toFixed(2)},outerChromaP95=${outerHaloP95Chroma.toFixed(2)},residualP95=${edgeResidualP95.toFixed(2)}`,
+  });
+
+  // 6. Whole-product framing, centring, and non-cropping.
+  const u8Alpha = Uint8Array.from(canvasAlpha, v => Math.round(Math.max(0, Math.min(1, v)) * 255));
+  const bbox = wholeProductBounds(u8Alpha, { width: W, height: H });
+  const fillLongest = bbox ? Math.max(bbox.width / W, bbox.height / H) : 0;
+  const centreOffsetMax = bbox
+    ? Math.max(Math.abs((bbox.x + bbox.width / 2) / W - 0.5), Math.abs((bbox.y + bbox.height / 2) / H - 0.5))
+    : 1;
+  let outputBorderClippedPixels = 0;
+  for (let x = 0; x < W; x += 1) {
+    if (thinMask[x]) outputBorderClippedPixels += 1;
+    if (thinMask[(H - 1) * W + x]) outputBorderClippedPixels += 1;
+  }
+  for (let y = 1; y < H - 1; y += 1) {
+    if (thinMask[y * W]) outputBorderClippedPixels += 1;
+    if (thinMask[y * W + W - 1]) outputBorderClippedPixels += 1;
+  }
+
+  const framingPassed = segmentationStatus === 'ok'
+    && sourceBorderContact <= 0.025
+    && outputBorderClippedPixels === 0
+    && bbox !== null
+    && Math.abs(fillLongest - targetFill) <= 0.035
+    && centreOffsetMax <= 0.025;
+  const framingDetailParts: string[] = [];
+  if (segmentationStatus !== 'ok') {
+    framingDetailParts.push(`segmentation=${segmentationReason ?? 'uncertain'}`);
+  }
+  framingDetailParts.push(
+    `fill=${fillLongest.toFixed(3)}`,
+    `centreOffset=${centreOffsetMax.toFixed(3)}`,
+    `sourceBorder=${sourceBorderContact.toFixed(3)}`,
+    `outputClipped=${outputBorderClippedPixels}`,
+  );
+  checks.push({
+    check: 'framing',
+    passed: framingPassed,
+    value: Number(fillLongest.toFixed(4)),
+    limit: `segmentation=ok, fill=${targetFill.toFixed(3)}+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0`,
+    detail: framingDetailParts.join(','),
+  });
+
+  const reasons = checks.filter(c => !c.passed).map(c => `${c.check}(${c.detail})`);
+  return {
+    verdict: reasons.length === 0 ? 'pass' : 'held',
+    checks,
+    reasons,
+    metrics: {
+      borderWithin1Fraction,
+      borderExactFraction,
+      borderP99ChannelError,
+      encodedToCutoutRatio,
+      cutoutToSourceRatio,
+      cutoutSpanRatio,
+      outerHaloP95Luma,
+      outerHaloP95Chroma,
+      edgeResidualP95,
+      fillLongest,
+      centreOffsetMax,
+      sourceBorderContact,
+      outputBorderClippedPixels,
+    },
+  };
+}

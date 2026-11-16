@@ -94,4 +94,45 @@ describe('cutout admission and plain backgrounds', () => {
     input.data[0] = 85;
     expect(plainBackgroundCutout(input)).toBeNull();
   });
+  it('encloses a clear-glass bottle with cap and label on an uneven studio sweep without eating the glass walls', () => {
+    const width = 200, height = 280, data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        // Uneven grey-white studio lighting gradient (246 at top-left down to 214 at bottom-right).
+        const bgR = Math.round(244 - 24 * (y / height) - 6 * (x / width));
+        const bgG = Math.round(245 - 24 * (y / height) - 6 * (x / width));
+        const bgB = Math.round(250 - 22 * (y / height) - 6 * (x / width));
+        let r = bgR, g = bgG, b = bgB;
+        const inCap = y >= 24 && y < 56 && x >= 86 && x < 114;
+        const inNeck = y >= 56 && y < 100 && x >= 88 && x < 112;
+        const inBody = y >= 100 && y < 252 && x >= 60 && x < 140;
+        const inLabel = y >= 145 && y < 205 && x >= 62 && x < 138;
+        if (inCap || inLabel) {
+          r = 185; g = 28; b = 32;
+        } else if (inNeck) {
+          const rim = x <= 90 || x >= 109;
+          r = rim ? bgR - 18 : bgR - 3; g = rim ? bgG - 18 : bgG - 3; b = rim ? bgB - 16 : bgB - 2;
+        } else if (inBody) {
+          const rim = x <= 63 || x >= 136 || y >= 246;
+          r = rim ? bgR - 16 : bgR - 2; g = rim ? bgG - 16 : bgG - 2; b = rim ? bgB - 15 : bgB - 2;
+        }
+        data.set([r, g, b, 255], (y * width + x) * 4);
+      }
+    }
+    const alpha = plainBackgroundCutout({ width, height, data });
+    expect(alpha).not.toBeNull();
+    // Cap, clear neck, clear glass shoulder, label and glass base are all retained in one bottle matte.
+    expect(alpha![35 * width + 100]).toBe(255);
+    expect(alpha![120 * width + 100]).toBe(255);
+    expect(alpha![175 * width + 100]).toBe(255);
+    expect(alpha![235 * width + 100]).toBe(255);
+    expect(alpha![5 * width + 5]).toBe(0);
+
+    // A partial portrait mask that only selected a graphic inside the label falls back to the full container.
+    const labelOnly = new Uint8Array(width * height);
+    for (let y = 152; y < 198; y++) for (let x = 72; x < 128; x++) labelOnly[y * width + x] = 255;
+    const chosen = chooseMarketplaceCutout({ width, height, data }, labelOnly);
+    expect(chosen?.method).toBe('plain-background');
+    expect(chosen?.alpha[40 * width + 100]).toBe(255);
+  });
 });

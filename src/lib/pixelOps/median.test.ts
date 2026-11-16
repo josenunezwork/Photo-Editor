@@ -106,4 +106,45 @@ describe('medianFilter', () => {
     const b = medianFilter(build(), { radius: 2 });
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
   });
+
+  it('matches direct neighbourhood sorting bit-for-bit on mixed opaque and transparent pixels', () => {
+    const rnd = mulberry32(99);
+    const img = makeImage(31, 23, () => [
+      Math.floor(rnd() * 256),
+      Math.floor(rnd() * 256),
+      Math.floor(rnd() * 256),
+      rnd() < 0.25 ? 0 : Math.floor(rnd() * 255) + 1,
+    ]);
+    for (const radius of [1, 2, 4]) {
+      const actual = medianFilter(img, { radius });
+      const expected = new Uint8ClampedArray(img.data);
+      for (let y = 0; y < img.height; y += 1) {
+        for (let x = 0; x < img.width; x += 1) {
+          const o = (y * img.width + x) * 4;
+          if (img.data[o + 3] === 0) continue;
+          const rs: number[] = [];
+          const gs: number[] = [];
+          const bs: number[] = [];
+          for (let dy = -radius; dy <= radius; dy += 1) {
+            const sy = Math.max(0, Math.min(img.height - 1, y + dy));
+            for (let dx = -radius; dx <= radius; dx += 1) {
+              const sx = Math.max(0, Math.min(img.width - 1, x + dx));
+              const i = (sy * img.width + sx) * 4;
+              if (img.data[i + 3] === 0) continue;
+              rs.push(img.data[i]);
+              gs.push(img.data[i + 1]);
+              bs.push(img.data[i + 2]);
+            }
+          }
+          rs.sort((a, b) => a - b);
+          gs.sort((a, b) => a - b);
+          bs.sort((a, b) => a - b);
+          expected[o] = rs[rs.length >> 1];
+          expected[o + 1] = gs[gs.length >> 1];
+          expected[o + 2] = bs[bs.length >> 1];
+        }
+      }
+      expect(Array.from(actual.data)).toEqual(Array.from(expected));
+    }
+  });
 });

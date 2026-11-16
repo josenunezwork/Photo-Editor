@@ -1,0 +1,269 @@
+import { useEffect, useRef, useState } from 'react';
+
+import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
+
+import {
+  downsamplePreviewRgba,
+  scalePhotoActionPreviewParams,
+} from './photoActionPreviewParams';
+
+const REFINED_MAX_EDGE = 640;
+const DRAFT_MAX_EDGE = 256;
+const REFINE_DEBOUNCE_MS = 90;
+
+type PreviewTier = 'draft' | 'refined';
+
+interface SampleTierBuffers {
+  readonly sourceLongEdge: number;
+  readonly draft: { readonly width: number; readonly height: number; readonly data: Uint8Array };
+  readonly refined: { readonly width: number; readonly height: number; readonly data: Uint8Array };
+}
+
+interface QueuedPreviewJob {
+  readonly method: string;
+  readonly tier: PreviewTier;
+  readonly values: EditorCommandParameters;
+}
+
+function defaultCreateWorkerHost(): Promise<WholeLayerFilterWorkerHost> {
+  return import('@/ui/canvas/pixelOps/wholeLayerFilterWorkerFactory')
+    .then((mod) => mod.createWholeLayerFilterWorkerHost());
+}
+
+function paintPreviewPixels(
+  canvas: HTMLCanvasElement | null,
+  width: number,
+  height: number,
+  bytes: Uint8ClampedArray | Uint8Array,
+): void {
+  if (!canvas || typeof ImageData !== 'function') return;
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  let context: CanvasRenderingContext2D | null = null;
+  try {
+    context = canvas.getContext('2d');
+  } catch {
+    context = null;
+  }
+  if (!context) return;
+  const clamped = bytes instanceof Uint8ClampedArray && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+    ? bytes
+    : new Uint8ClampedArray(bytes);
+  context.putImageData(new ImageData(new Uint8ClampedArray(clamped.buffer as ArrayBuffer, clamped.byteOffset, clamped.byteLength), width, height), 0, 0);
+}
+
+/**
+ * Live draft + refined worker preview for parameterised whole-layer filters.
+ *
+ * Captures one bounded GPU-downsampled sRGB sample of the active raster layer
+ * on open, streams 256 px draft worker updates while controls move, and refines
+ * at 640 px once input pauses — mutating neither document state nor History.
+ */
+export function PhotoActionPreviewHost({
+  createWorkerHost = defaultCreateWorkerHost,
+  label,
+  method,
+  values,
+}: {
+  readonly createWorkerHost?: () => Promise<WholeLayerFilterWorkerHost>;
+  readonly label: string;
+  readonly method: string;
+  readonly values: EditorCommandParameters;
+}) {
+  const actions = useOptionalCanvasActions();
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const buffersRef = useRef<SampleTierBuffers | null>(null);
+  const hostRef = useRef<WholeLayerFilterWorkerHost | null>(null);
+  const hostPromiseRef = useRef<Promise<WholeLayerFilterWorkerHost | null> | null>(null);
+  const pumpingRef = useRef(false);
+  const disposedRef = useRef(false);
+  const readyRef = useRef(false);
+  const refineTimerRef = useRef<number | null>(null);
+  const queuedJobRef = useRef<QueuedPreviewJob | null>(null);
+
+  const [hasSample, setHasSample] = useState(false);
+  const [previewState, setPreviewState] = useState<{
+    ready: boolean;
+    seq: number;
+    tier: PreviewTier | 'pending';
+  }>({
+    ready: false,
+    seq: 0,
+    tier: 'pending',
+  });
+
+  const pumpQueueRef = useRef<() => void>(() => undefined);
+  pumpQueueRef.current = () => {
+    if (disposedRef.current || pumpingRef.current) return;
+    const buffers = buffersRef.current;
+    const nextJob = queuedJobRef.current;
+    if (!buffers || !nextJob) return;
+
+    pumpingRef.current = true;
+    queuedJobRef.current = null;
+
+    const ensureHost = (): Promise<WholeLayerFilterWorkerHost | null> => {
+      if (hostRef.current) return Promise.resolve(hostRef.current);
+      if (hostPromiseRef.current) return hostPromiseRef.current;
+      const pending = createWorkerHost()
+        .then((created) => {
+          if (disposedRef.current) {
+            created.dispose();
+            return null;
+          }
+          hostRef.current = created;
+          return created;
+        })
+        .catch(() => null)
+        .finally(() => {
+          hostPromiseRef.current = null;
+        });
+      hostPromiseRef.current = pending;
+      return pending;
+    };
+
+    void ensureHost().then(async (host) => {
+      if (!host || disposedRef.current) {
+        pumpingRef.current = false;
+        return;
+      }
+      const latestBuffers = buffersRef.current;
+      if (!latestBuffers) {
+        pumpingRef.current = false;
+        return;
+      }
+      const source = nextJob.tier === 'refined' ? latestBuffers.refined : latestBuffers.draft;
+      const previewEdge = Math.max(source.width, source.height);
+      const scaledParams = scalePhotoActionPreviewParams(
+        nextJob.method,
+        nextJob.values,
+        latestBuffers.sourceLongEdge,
+        previewEdge,
+      );
+      const identity = host.nextIdentity('photo-action-preview', nextJob.method, 0);
+      const copy = new Uint8ClampedArray(source.data.buffer.slice(
+        source.data.byteOffset,
+        source.data.byteOffset + source.data.byteLength,
+      ));
+      const outcome = await host.run({
+        identity,
+        method: nextJob.method,
+        params: scaledParams,
+        width: source.width,
+        height: source.height,
+        pixels: copy,
+      });
+      pumpingRef.current = false;
+      if (disposedRef.current) return;
+
+      if (outcome.kind === 'ok') {
+        readyRef.current = true;
+        paintPreviewPixels(canvasRef.current, outcome.width, outcome.height, outcome.data);
+        setPreviewState((prev) => ({
+          ready: true,
+          seq: prev.seq + 1,
+          tier: nextJob.tier,
+        }));
+      }
+
+      if (queuedJobRef.current) {
+        pumpQueueRef.current();
+      }
+    });
+  };
+
+  // Capture the active layer sample once per open / filter method. Reading
+  // `actionsRef` prevents unrelated CanvasView re-renders (viewport resize,
+  // toast updates) from re-sampling and overwriting a finished preview frame.
+  useEffect(() => {
+    disposedRef.current = false;
+    readyRef.current = false;
+    const sampled = actionsRef.current?.sampleActiveLayerPixels?.(REFINED_MAX_EDGE) ?? null;
+    if (!sampled || sampled.pixels.width <= 0 || sampled.pixels.height <= 0) {
+      buffersRef.current = null;
+      setHasSample(false);
+      return;
+    }
+    const refined = {
+      width: sampled.pixels.width,
+      height: sampled.pixels.height,
+      data: sampled.pixels.data,
+    };
+    const draft = downsamplePreviewRgba(refined, DRAFT_MAX_EDGE);
+    buffersRef.current = {
+      sourceLongEdge: Math.max(sampled.sourceWidth, sampled.sourceHeight),
+      draft,
+      refined,
+    };
+    setHasSample(true);
+    setPreviewState({ ready: false, seq: 0, tier: 'pending' });
+    if (!readyRef.current) {
+      paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
+    }
+  }, [method]);
+
+  // Schedule immediate draft update + debounced 640 px refine whenever values change.
+  useEffect(() => {
+    if (!hasSample || !buffersRef.current || !method) return;
+
+    if (refineTimerRef.current !== null) {
+      window.clearTimeout(refineTimerRef.current);
+      refineTimerRef.current = null;
+    }
+
+    queuedJobRef.current = { method, tier: 'draft', values };
+    pumpQueueRef.current();
+
+    const timer = window.setTimeout(() => {
+      refineTimerRef.current = null;
+      if (disposedRef.current || !buffersRef.current) return;
+      queuedJobRef.current = { method, tier: 'refined', values };
+      pumpQueueRef.current();
+    }, REFINE_DEBOUNCE_MS);
+    refineTimerRef.current = timer;
+
+    return () => {
+      if (refineTimerRef.current === timer) {
+        window.clearTimeout(timer);
+        refineTimerRef.current = null;
+      }
+    };
+  }, [hasSample, method, values]);
+
+  useEffect(() => {
+    disposedRef.current = false;
+    return () => {
+      disposedRef.current = true;
+      if (refineTimerRef.current !== null) {
+        window.clearTimeout(refineTimerRef.current);
+        refineTimerRef.current = null;
+      }
+      queuedJobRef.current = null;
+      hostRef.current?.dispose();
+      hostRef.current = null;
+    };
+  }, []);
+
+  if (!hasSample) return null;
+
+  return (
+    <div
+      className="overflow-hidden rounded border border-border bg-canvas/80"
+      data-photo-action-preview-container="true"
+    >
+      <canvas
+        aria-label={`${label} live preview`}
+        className="block h-32 w-full object-contain"
+        data-photo-action-preview="true"
+        data-photo-action-preview-ready={previewState.ready ? 'true' : 'false'}
+        data-photo-action-preview-seq={previewState.seq.toString()}
+        data-photo-action-preview-tier={previewState.tier}
+        ref={canvasRef}
+      />
+    </div>
+  );
+}

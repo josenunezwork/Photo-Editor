@@ -1,4 +1,4 @@
-import { useMemo, useRef, type RefObject } from 'react';
+import { useMemo, useRef, type ReactNode, type RefObject } from 'react';
 
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import {
@@ -139,6 +139,7 @@ export function PhotoActionDialog({
   onSubmit,
   onValuesChange,
   open,
+  preview,
   values,
 }: {
   /** The filter's plain label, e.g. "Non-local means denoise". */
@@ -149,6 +150,8 @@ export function PhotoActionDialog({
   readonly onSubmit: () => void;
   readonly onValuesChange: (values: EditorCommandParameters) => void;
   readonly open: boolean;
+  /** Optional live preview slot owned by the caller so this dialog stays pure presentation. */
+  readonly preview?: ReactNode;
   readonly values: EditorCommandParameters;
 }) {
   const paramsRef = useRef<HTMLDivElement>(null);
@@ -171,6 +174,7 @@ export function PhotoActionDialog({
           onSubmit();
         }}
       >
+        {preview}
         <div className="space-y-2" ref={paramsRef}>
           {table.params.map((spec) => (
             <ParamControl key={spec.name} onChange={setValue} spec={spec} value={values[spec.name]} />

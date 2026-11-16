@@ -130,20 +130,22 @@ async function finalizeBrowserExport(
   format: ExportFormat,
   metadata: NormalizedExportMetadata | null,
   resolution: number | undefined,
+  omitColorProfile = false,
 ): Promise<Blob> {
   const carriesDensity = format === 'png' || format === 'jpeg';
   const density = carriesDensity && normalizeImageDpi(resolution) !== null;
 
-  if (!metadata && !density) {
+  const profile = !omitColorProfile && (format === 'jpeg' || format === 'png' || format === 'webp');
+  if (!metadata && !density && !profile) {
     return blob;
   }
-  if (!carriesDensity) {
+  if (!carriesDensity && (metadata || density)) {
     throw new Error('The selected export format cannot embed copyright metadata.');
   }
 
   const metadataModule = await import('./metadata');
   const source = new Uint8Array(await blob.arrayBuffer());
-  const withDensity = format === 'png'
+  const withDensity = !carriesDensity ? source : format === 'png'
     ? metadataModule.embedPngPixelDensity(source, resolution)
     : metadataModule.embedJpegPixelDensity(source, resolution);
   const bytes = !metadata
@@ -151,7 +153,8 @@ async function finalizeBrowserExport(
     : format === 'png'
       ? metadataModule.embedPngExportMetadata(withDensity, metadata)
       : metadataModule.embedJpegExportMetadata(withDensity, metadata);
-  return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: exportMimeType(format) });
+  const tagged = profile ? await metadataModule.embedExportSrgbProfile(bytes, format as 'jpeg' | 'png' | 'webp') : bytes;
+  return new Blob([uint8ArrayToArrayBuffer(tagged)], { type: exportMimeType(format) });
 }
 
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
@@ -162,6 +165,10 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     const { resizeExportPixels } = await import('./resize');
     pixels = resizeExportPixels(pixels, dimensions.width, dimensions.height);
     options = { ...options, resize: undefined, scale: 1 };
+  }
+  if (options.squareSize !== undefined) {
+    const { squareExportPixels } = await import('./resize');
+    pixels = squareExportPixels(pixels, options.squareSize, options.matte ?? [255, 255, 255]);
   }
   const metadata = await resolveExportMetadata(options.format, options.metadata);
 
@@ -182,6 +189,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     const jpeg = await encodePixelsToBlob(pixels, {
       flattenAlpha: true,
       format: 'jpeg',
+      omitColorProfile: true,
       matte: options.matte,
       quality,
       scale,
@@ -242,7 +250,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       await encodeRgba8PngFast({ data: sourceData, height: pixels.height, width: pixels.width }),
       options.format,
       metadata,
-      options.resolution,
+      options.resolution, options.omitColorProfile,
     );
   }
 
@@ -259,7 +267,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     sourceContext.putImageData(imageData, 0, 0);
 
     return finalizeBrowserExport(
-      await source.convertToBlob({ type: mimeType, quality }), options.format, metadata, options.resolution,
+      await source.convertToBlob({ type: mimeType, quality }), options.format, metadata, options.resolution, options.omitColorProfile,
     );
   }
 
@@ -287,7 +295,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       quality,
     );
   });
-  return finalizeBrowserExport(encoded, options.format, metadata, options.resolution);
+  return finalizeBrowserExport(encoded, options.format, metadata, options.resolution, options.omitColorProfile);
 }
 
 export async function encodeDeepPixelsToBlob(
@@ -346,6 +354,11 @@ function flattenAlphaForOpaqueFormat(
   const flattened = new Uint8Array(source.length);
 
   for (let index = 0; index < source.length; index += 4) {
+    if (source[index + 3] === 255) {
+      flattened[index] = source[index]!; flattened[index + 1] = source[index + 1]!;
+      flattened[index + 2] = source[index + 2]!; flattened[index + 3] = 255;
+      continue;
+    }
     const alpha = (source[index + 3] ?? 255) / 255;
     flattened[index] = Math.round((source[index] ?? 0) * alpha + matte[0] * (1 - alpha));
     flattened[index + 1] = Math.round((source[index + 1] ?? 0) * alpha + matte[1] * (1 - alpha));

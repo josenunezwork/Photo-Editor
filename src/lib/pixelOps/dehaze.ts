@@ -34,71 +34,124 @@ export interface DehazeOptions {
 
 /**
  * Separable min-filter (grayscale erosion) over a (2r+1)² window, replicate
- * borders. Two O(W·H·(2r+1)) passes.
+ * borders. Two O(W·H) monotonic-deque passes independent of `radius`.
  */
 export function minFilterSeparable(src: Float32Array, width: number, height: number, radius: number): Float32Array {
+  const r = Math.max(0, Math.floor(radius));
+  if (r === 0 || width < 1 || height < 1) return src.slice();
+
   const tmp = new Float32Array(width * height);
-  // Horizontal.
+  const qIdx = new Int32Array(Math.max(width, height));
+
+  // Horizontal pass via monotonic increasing deque.
   for (let y = 0; y < height; y += 1) {
     const row = y * width;
+    let head = 0;
+    let tail = 0;
+    const seedEnd = r - 1 < width - 1 ? r - 1 : width - 1;
+    for (let k = 0; k <= seedEnd; k += 1) {
+      const v = src[row + k];
+      while (tail > head && src[row + qIdx[tail - 1]] >= v) tail -= 1;
+      qIdx[tail++] = k;
+    }
     for (let x = 0; x < width; x += 1) {
-      let m = Infinity;
-      const x0 = x - radius < 0 ? 0 : x - radius;
-      const x1 = x + radius > width - 1 ? width - 1 : x + radius;
-      for (let xi = x0; xi <= x1; xi += 1) {
-        const v = src[row + xi];
-        if (v < m) m = v;
+      const addIdx = x + r;
+      if (addIdx < width) {
+        const v = src[row + addIdx];
+        while (tail > head && src[row + qIdx[tail - 1]] >= v) tail -= 1;
+        qIdx[tail++] = addIdx;
       }
-      tmp[row + x] = m;
+      const minIdx = x - r;
+      while (head < tail && qIdx[head] < minIdx) head += 1;
+      tmp[row + x] = src[row + qIdx[head]];
     }
   }
-  // Vertical.
+
+  // Vertical pass tiled in 64-column strips so row-strided reads stay in L1/L2 cache.
   const out = new Float32Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    const y0 = y - radius < 0 ? 0 : y - radius;
-    const y1 = y + radius > height - 1 ? height - 1 : y + radius;
-    for (let x = 0; x < width; x += 1) {
-      let m = Infinity;
-      for (let yi = y0; yi <= y1; yi += 1) {
-        const v = tmp[yi * width + x];
-        if (v < m) m = v;
+  const colBuf = new Float32Array(height);
+  const TILE = 64;
+  for (let xBase = 0; xBase < width; xBase += TILE) {
+    const xEnd = xBase + TILE < width ? xBase + TILE : width;
+    for (let x = xBase; x < xEnd; x += 1) {
+      for (let y = 0; y < height; y += 1) colBuf[y] = tmp[y * width + x];
+      let head = 0;
+      let tail = 0;
+      const seedEnd = r - 1 < height - 1 ? r - 1 : height - 1;
+      for (let k = 0; k <= seedEnd; k += 1) {
+        const v = colBuf[k];
+        while (tail > head && colBuf[qIdx[tail - 1]] >= v) tail -= 1;
+        qIdx[tail++] = k;
       }
-      out[y * width + x] = m;
+      for (let y = 0; y < height; y += 1) {
+        const addIdx = y + r;
+        if (addIdx < height) {
+          const v = colBuf[addIdx];
+          while (tail > head && colBuf[qIdx[tail - 1]] >= v) tail -= 1;
+          qIdx[tail++] = addIdx;
+        }
+        const minIdx = y - r;
+        while (head < tail && qIdx[head] < minIdx) head += 1;
+        out[y * width + x] = colBuf[qIdx[head]];
+      }
     }
   }
   return out;
 }
 
-/** Separable box blur of a scalar field, replicate borders. */
+/** Separable O(W·H) box blur of a scalar field with truncated border windows. */
 export function boxBlurSeparable(src: Float32Array, width: number, height: number, radius: number): Float32Array {
-  if (radius <= 0) return src.slice();
+  const r = Math.floor(radius);
+  if (r <= 0 || width < 1 || height < 1) return src.slice();
+
   const tmp = new Float32Array(width * height);
+  const prefix = new Float64Array(Math.max(width, height) + 1);
+
   for (let y = 0; y < height; y += 1) {
     const row = y * width;
+    prefix[0] = 0;
     for (let x = 0; x < width; x += 1) {
-      let sum = 0;
-      let n = 0;
-      const x0 = x - radius < 0 ? 0 : x - radius;
-      const x1 = x + radius > width - 1 ? width - 1 : x + radius;
-      for (let xi = x0; xi <= x1; xi += 1) {
-        sum += src[row + xi];
-        n += 1;
-      }
-      tmp[row + x] = sum / n;
+      prefix[x + 1] = prefix[x] + src[row + x];
+    }
+    for (let x = 0; x < width; x += 1) {
+      const x0 = x - r < 0 ? 0 : x - r;
+      const x1 = x + r > width - 1 ? width - 1 : x + r;
+      tmp[row + x] = (prefix[x1 + 1] - prefix[x0]) / (x1 - x0 + 1);
     }
   }
+
   const out = new Float32Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    const y0 = y - radius < 0 ? 0 : y - radius;
-    const y1 = y + radius > height - 1 ? height - 1 : y + radius;
+  const colSums = new Float64Array(width);
+  // Seed initial vertical window y = 0 covering [0 .. min(height - 1, r)].
+  const initY1 = r > height - 1 ? height - 1 : r;
+  for (let y = 0; y <= initY1; y += 1) {
+    const row = y * width;
     for (let x = 0; x < width; x += 1) {
-      let sum = 0;
-      let n = 0;
-      for (let yi = y0; yi <= y1; yi += 1) {
-        sum += tmp[yi * width + x];
-        n += 1;
-      }
-      out[y * width + x] = sum / n;
+      colSums[x] += tmp[row + x];
+    }
+  }
+  const initInv = 1 / (initY1 + 1);
+  for (let x = 0; x < width; x += 1) {
+    out[x] = colSums[x] * initInv;
+  }
+
+  for (let y = 1; y < height; y += 1) {
+    const prevY0 = y - 1 - r < 0 ? 0 : y - 1 - r;
+    const prevY1 = y - 1 + r > height - 1 ? height - 1 : y - 1 + r;
+    const y0 = y - r < 0 ? 0 : y - r;
+    const y1 = y + r > height - 1 ? height - 1 : y + r;
+    if (y0 > prevY0) {
+      const subRow = prevY0 * width;
+      for (let x = 0; x < width; x += 1) colSums[x] -= tmp[subRow + x];
+    }
+    if (y1 > prevY1) {
+      const addRow = y1 * width;
+      for (let x = 0; x < width; x += 1) colSums[x] += tmp[addRow + x];
+    }
+    const inv = 1 / (y1 - y0 + 1);
+    const dstRow = y * width;
+    for (let x = 0; x < width; x += 1) {
+      out[dstRow + x] = colSums[x] * inv;
     }
   }
   return out;

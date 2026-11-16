@@ -26,6 +26,7 @@
  * Pure, deterministic (no RNG), no GPU.
  */
 import { solveLaplaceFill, type PoissonImage } from '@/lib/poisson';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 export interface HealRect {
   x: number;
@@ -35,6 +36,8 @@ export interface HealRect {
 }
 
 export interface HealOptions {
+  /** Solve signed tone corrections and feather in linear light without byte clipping. */
+  linearLight?: boolean;
   /**
    * Working-resolution cap (long edge, px) for the membrane solve. When the
    * patch exceeds it, the membrane is solved downscaled and bilinearly
@@ -193,6 +196,7 @@ export function healRegion(
   height: number,
   options: HealOptions = {},
 ): Uint8ClampedArray {
+  if (options.linearLight) return healRegionLinear(source, destination, holeMask, width, height);
   const total = width * height;
   const out = new Uint8ClampedArray(total * 4);
   for (let i = 0; i < total * 4; i += 1) {
@@ -240,4 +244,66 @@ export function healRegion(
   }
 
   return out;
+}
+
+const HEAL_LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+
+/** Feather only the RGB channels; the caller retains the destination alpha. */
+export function blendHealChannel(before: number, healed: number, weight: number): number {
+  if (weight <= 0) return before;
+  if (weight >= 1) return healed;
+  const a = HEAL_LINEAR[before] ?? 0;
+  const b = HEAL_LINEAR[healed] ?? 0;
+  return Math.round(linearToSrgbChannel(a + (b - a) * weight) * 255);
+}
+
+/**
+ * Signed float correction avoids the byte solver's ±127 tone ceiling. A bounded
+ * red-black SOR solve keeps source texture while the unpainted boundary fixes
+ * the destination tone. The regional caller supplies an unpainted border.
+ */
+function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<number>, mask: Uint8Array, width: number, height: number): Uint8ClampedArray {
+  const total = width * height;
+  const output = Uint8ClampedArray.from(source);
+  const membrane = new Float32Array(total * 3);
+  const mean = [0, 0, 0];
+  let boundaryCount = 0;
+  for (let i = 0; i < total; i++) {
+    if (mask[i]) continue;
+    boundaryCount++;
+    for (let c = 0; c < 3; c++) {
+      const correction = (HEAL_LINEAR[destination[i * 4 + c] ?? 0] ?? 0) - (HEAL_LINEAR[source[i * 4 + c] ?? 0] ?? 0);
+      membrane[i * 3 + c] = correction;
+      mean[c] = (mean[c] ?? 0) + correction;
+    }
+  }
+  if (!boundaryCount) return output;
+  for (let c = 0; c < 3; c++) mean[c] = (mean[c] ?? 0) / boundaryCount;
+  for (let i = 0; i < total; i++) if (mask[i]) for (let c = 0; c < 3; c++) membrane[i * 3 + c] = mean[c] ?? 0;
+  const row = width * 3;
+  // Relaxation approaches 2 for wider patches; the cap bounds pointer latency.
+  const omega = Math.min(1.94, 2 / (1 + Math.sin(Math.PI / Math.max(2, width, height))));
+  for (let iteration = 0; iteration < 240; iteration++) {
+    let change = 0;
+    for (let parity = 0; parity < 2; parity++) for (let y = 1; y < height - 1; y++) {
+      for (let x = 1 + ((y + parity) & 1); x < width - 1; x += 2) {
+        const pixel = y * width + x;
+        if (!mask[pixel]) continue;
+        const index = pixel * 3;
+        for (let c = 0; c < 3; c++) {
+          const k = index + c;
+          const previous = membrane[k]!;
+          const next = previous + omega * ((membrane[k - 3]! + membrane[k + 3]! + membrane[k - row]! + membrane[k + row]!) * 0.25 - previous);
+          membrane[k] = next;
+          change = Math.max(change, Math.abs(next - previous));
+        }
+      }
+    }
+    if (change < 0.000015) break;
+  }
+  for (let i = 0; i < total; i++) if (mask[i]) for (let c = 0; c < 3; c++) {
+    const value = Math.max(0, Math.min(1, (HEAL_LINEAR[source[i * 4 + c] ?? 0] ?? 0) + membrane[i * 3 + c]!));
+    output[i * 4 + c] = Math.round(linearToSrgbChannel(value) * 255);
+  }
+  return output;
 }

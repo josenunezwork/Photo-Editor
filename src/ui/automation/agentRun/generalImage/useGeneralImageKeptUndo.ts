@@ -10,6 +10,8 @@ export interface GeneralImageKeptUndoBefore { readonly undo: readonly Command[];
 
 interface KeptUndoOffer { readonly documentId: string; readonly layerId: string; readonly command: WeakRef<Command> }
 
+export interface GeneralImageKeptUndoMemory { offer: KeptUndoOffer | null }
+
 /** The offer stands only while the Keep's own command is the newest thing in History for the same open photo. */
 function offerAvailable(offer: KeptUndoOffer, state: EditorState): boolean {
   const command = offer.command.deref();
@@ -23,20 +25,28 @@ function offerAvailable(offer: KeptUndoOffer, state: EditorState): boolean {
 /**
  * MAGIC1 E4: Undo beside "Kept." is the editor's own Undo of that one History command, as the Inspector's effect
  * Undo is (`useInspectorEffectUndo`). It holds a weak reference to the command the Keep added and retires for good the
- * moment that command is no longer the newest in History (the person edited further, undid it, or switched photos), so
- * a Redo never brings it back and it can never undo anything else.
+ * moment that command is no longer the newest in History, so a Redo never brings it back. Optional photo-owned
+ * memory carries the offer across paging; without it, switching photos retires the offer.
  */
-export function useGeneralImageKeptUndo() {
-  const offerRef = useRef<KeptUndoOffer | null>(null);
-  const [offer, setOffer] = useState<KeptUndoOffer | null>(null);
-  const retire = useCallback(() => { offerRef.current = null; setOffer(null); }, []);
+export function useGeneralImageKeptUndo(memory?: GeneralImageKeptUndoMemory) {
+  const currentDocumentId = useEditorStore(state => state.document?.id);
+  const offerRef = useRef<KeptUndoOffer | null>(memory?.offer ?? null);
+  const [offer, setOffer] = useState<KeptUndoOffer | null>(memory?.offer ?? null);
+  const retire = useCallback(() => { offerRef.current = null; setOffer(null); if (memory) memory.offer = null; }, [memory]);
+  useEffect(() => {
+    if (memory) offerRef.current = memory.offer;
+    return () => { offerRef.current = null; };
+  }, [memory]);
   useEffect(() => {
     if (!offer) return undefined;
-    const validate = () => { const current = offerRef.current; if (current && !offerAvailable(current, useEditorStore.getState())) retire(); };
+    const validate = () => {
+      const current = offerRef.current, state = useEditorStore.getState();
+      if (memory && state.document?.id !== current?.documentId) return;
+      if (current && !offerAvailable(current, state)) retire();
+    };
     validate();
     return useEditorStore.subscribe(validate);
-  }, [offer, retire]);
-  useEffect(() => () => { offerRef.current = null; }, []);
+  }, [offer, retire, memory]);
 
   /** Read before Keep is asked for. */
   const before = useCallback((): GeneralImageKeptUndoBefore => {
@@ -58,9 +68,10 @@ export function useGeneralImageKeptUndo() {
     const next: KeptUndoOffer = { documentId: state.document.id, layerId, command: new WeakRef(command) };
     if (!offerAvailable(next, state)) return false;
     offerRef.current = next;
+    if (memory) memory.offer = next;
     setOffer(next);
     return true;
-  }, [retire]);
+  }, [retire, memory]);
 
   /** The editor's Undo, only while the offer still names the newest command; true when it ran. */
   const undo = useCallback((): boolean => {
@@ -72,6 +83,6 @@ export function useGeneralImageKeptUndo() {
     return true;
   }, [retire]);
 
-  const available = offer !== null && offerRef.current === offer && offerAvailable(offer, useEditorStore.getState());
+  const available = offer !== null && currentDocumentId === offer.documentId && offerRef.current === offer && offerAvailable(offer, useEditorStore.getState());
   return { available, before, admit, undo, retire };
 }

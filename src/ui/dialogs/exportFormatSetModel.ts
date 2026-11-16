@@ -1,3 +1,4 @@
+import type { ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
 import type { ExportFormat } from '@/lib/export/encode';
 import { exportMetadataHasValues, formatCarriesExportMetadata, type ExportMetadata } from '@/lib/export/metadata';
 import type { ExportBackground } from '@/lib/export/summary';
@@ -22,6 +23,8 @@ export interface ExportFileDescriptor extends ExportDownloadTarget {
   readonly maxBytes?: number;
   readonly metadata: Readonly<ExportMetadata> | undefined;
   readonly quality: number | undefined;
+  readonly squareSize?: number;
+  readonly metadataPolicy?: ExportMetadataPolicy;
 }
 
 export function supportsExportFormatSet(format: ExportFormat): format is ExportCompanionFormat {
@@ -47,6 +50,8 @@ export function buildExportFormatSetPlan(input: {
   maxBytes?: number;
   metadata: ExportMetadata;
   quality: number;
+  squareSize?: number;
+  metadataPolicy?: ExportMetadataPolicy;
   sizes: readonly (ExportSizeTarget & { included: boolean })[];
   width: number | null;
 }): {
@@ -71,7 +76,9 @@ export function buildExportFormatSetPlan(input: {
       const target: ExportFileDescriptor = {
         scale: size.scale, suffix: size.suffix,
         fileName: exportTargetFileName(input.fileName, format, size, input.sizes.length),
-        width: dimensions.width ?? 1, height: dimensions.height ?? 1,
+        width: input.squareSize ?? dimensions.width ?? 1, height: input.squareSize ?? dimensions.height ?? 1,
+        ...(input.squareSize !== undefined ? { squareSize: input.squareSize } : {}),
+        ...(input.metadataPolicy ? { metadataPolicy: input.metadataPolicy } : {}),
         background, bitDepth: input.bitDepth, format,
         ...(input.maxBytes !== undefined ? { maxBytes: input.maxBytes } : {}),
         metadata: formatCarriesExportMetadata(format) && exportMetadataHasValues(input.metadata) ? input.metadata : undefined,

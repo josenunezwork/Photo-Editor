@@ -1,5 +1,4 @@
 import { Tooltip, TooltipProvider } from '@/ui/primitives';
-import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
 import { ArrowUp, X } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -24,14 +23,13 @@ export interface AskComposerProps {
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   readonly primary?: boolean;
   readonly estimate?: ReactNode;
-  readonly hasPhoto?: boolean;
   readonly areaControls?: ReactNode;
   readonly areaTools?: ReactNode;
 }
 
 /** This component never becomes read-only merely because work is pending. */
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
-  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, hasPhoto = true, areaControls, areaTools }: AskComposerProps) {
+  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
@@ -122,7 +120,6 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </span></Tooltip></TooltipProvider>
     </div>
     {estimate}
-    {hasPhoto && typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__ ? <GeneralImageCandidateOptions disabled={compositionActive} /> : null}
     {disabledReason && !reasonId ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
     <div className="flex h-8 min-w-0 items-center gap-2">
       <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}

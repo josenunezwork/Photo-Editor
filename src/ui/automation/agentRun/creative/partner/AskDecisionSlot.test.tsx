@@ -165,14 +165,14 @@ describe('Ask single decision and exact review presentation', () => {
       brief: { ...checked.brief!, clauses: [{ ...checked.brief!.clauses[0]!, assessment: 'mechanically-verified' as const }, unmet] } };
     const input = props(kept);
     const rendered = render(<AskDecisionSlot {...input} />);
-    expect(screen.getByRole('heading', { name: ASK_COPY.partial })).not.toBeNull();
+    expect(screen.getByRole('heading', { name: ASK_COPY.keptPartial })).not.toBeNull();
     expect(screen.queryByRole('heading', { name: ASK_COPY.kept })).toBeNull();
     // CP1 §8 / R70: the same listed clause, carried in from an earlier submission, leaves the
     // kept result complete. The runtime says so by settling on `committed`, and the receipt
     // follows it rather than counting the clauses still on screen.
     rendered.rerender(<AskDecisionSlot {...input} view={{ ...kept, announcement: { id: 'announcement-kept', code: 'committed' } }} />);
     expect(screen.getByRole('heading', { name: ASK_COPY.kept })).not.toBeNull();
-    expect(screen.queryByRole('heading', { name: ASK_COPY.partial })).toBeNull();
+    expect(screen.queryByRole('heading', { name: ASK_COPY.keptPartial })).toBeNull();
   });
 
   it('a carried unmet clause never turns a complete checked draft into a partial one', async () => {

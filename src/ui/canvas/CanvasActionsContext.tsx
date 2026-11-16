@@ -140,6 +140,8 @@ export interface NewDocumentRequest {
 
 /** Human-authored export content; intentionally absent from AutomationCanvasActions. */
 export interface InteractiveExportRequest extends ExportRequest {
+  squareSize?: number;
+  signal?: AbortSignal;
   maxBytes?: number;
   metadata?: ExportMetadata;
   sourceExpectation?: ExportSourceExpectation;
@@ -617,6 +619,16 @@ export interface CanvasActions extends AutomationCanvasActions {
    * AutomationCanvasActions.
    */
   sampleMergedPixels: (maxEdge?: number) => PixelBuffer | null;
+  /**
+   * Bounded 8-bit sRGB sample of the active unlocked raster layer for
+   * interactive filter dialog previews. Human/UI only and deliberately absent
+   * from AutomationCanvasActions.
+   */
+  sampleActiveLayerPixels?: (maxEdge?: number) => {
+    pixels: PixelBuffer;
+    sourceWidth: number;
+    sourceHeight: number;
+  } | null;
   /**
    * Off-main-thread Select ▸ Color Range evaluation over the GPU-witnessed
    * composite readback cache. Human/UI only; absent from AutomationCanvasActions.

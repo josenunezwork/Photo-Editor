@@ -437,3 +437,42 @@ export function embedJpegExportMetadata(
   segment.set(payload, 4);
   return concatenate([source.subarray(0, insertionOffset), segment, source.subarray(insertionOffset)]);
 }
+
+/** Attach the fixed output profile, independently of the person's metadata policy. */
+export async function embedExportSrgbProfile(source: Uint8Array, format: 'jpeg' | 'png' | 'webp'): Promise<Uint8Array> {
+  const { srgbIccProfile } = await import('./srgbProfile');
+  const profile = srgbIccProfile();
+  if (format === 'jpeg') {
+    if (source[0] !== 255 || source[1] !== 216) throw new Error('Invalid JPEG export.');
+    const segment = new Uint8Array(profile.length + 18);
+    segment.set([255, 226], 0);
+    new DataView(segment.buffer).setUint16(2, segment.length - 2, false);
+    segment.set(textEncoder.encode('ICC_PROFILE\0'), 4);
+    segment[16] = 1; segment[17] = 1; segment.set(profile, 18);
+    return concatenate([source.subarray(0, 2), segment, source.subarray(2)]);
+  }
+  if (format === 'png') {
+    const { zlibSync } = await import('fflate');
+    const payload = concatenate([textEncoder.encode('sRGB\0\0'), zlibSync(profile)]);
+    return concatenate([source.subarray(0, 33), pngChunk('iCCP', payload), source.subarray(33)]);
+  }
+  // WebP requires the extended header's ICC bit and an ICCP chunk before the image payload.
+  const iccp = new Uint8Array(8 + profile.length + profile.length % 2);
+  iccp.set(textEncoder.encode('ICCP'));
+  new DataView(iccp.buffer).setUint32(4, profile.length, true); iccp.set(profile, 8);
+  if (String.fromCharCode(...source.subarray(12, 16)) !== 'VP8X') {
+    // Browser WebP encoders may use the simple VP8/VP8L container. Resolve its dimensions first.
+    const { probeAiExampleEncodedDimensions } = await import('@/lib/image/encodedDimensions');
+    const dimensions = await probeAiExampleEncodedDimensions(new Blob([new Uint8Array(source).buffer]), 'image/webp');
+    if (!dimensions) throw new Error('Invalid WebP export.');
+    const extended = new Uint8Array(18);
+    extended.set(textEncoder.encode('VP8X')); new DataView(extended.buffer).setUint32(4, 10, true);
+    extended[8] = 0x20 | (String.fromCharCode(...source.subarray(12, 16)) === 'VP8L' && (source[24]! & 16) ? 0x10 : 0);
+    for (let i = 0; i < 3; i++) { extended[12 + i] = ((dimensions.width - 1) >>> (8 * i)) & 255; extended[15 + i] = ((dimensions.height - 1) >>> (8 * i)) & 255; }
+    source = concatenate([source.subarray(0, 12), extended, source.subarray(12)]);
+  }
+  const result = concatenate([source.subarray(0, 30), iccp, source.subarray(30)]);
+  result[20] = result[20]! | 0x20;
+  new DataView(result.buffer).setUint32(4, result.length - 8, true);
+  return result;
+}

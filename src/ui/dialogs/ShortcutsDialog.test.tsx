@@ -24,6 +24,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { KEYBOARD_SHORTCUT_SECTIONS, SHORTCUTS, TOOL_SHORTCUTS } from '@/lib/shell/keymap';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ShortcutsDialog } from './ShortcutsDialog';
@@ -127,5 +128,19 @@ describe('ShortcutsDialog search row', () => {
 
     expect((search as HTMLInputElement).value).toBe('');
     expect(document.activeElement).toBe(search);
+  });
+});
+
+describe('ShortcutsDialog stays synced with the keymap table', () => {
+  it('renders every SHORTCUTS and TOOL_SHORTCUTS entry from KEYBOARD_SHORTCUT_SECTIONS without drift', () => {
+    const dialog = renderShortcuts();
+    const renderedKbds = [...dialog.querySelectorAll('kbd')].map((node) => node.textContent);
+    const sectionShortcuts = KEYBOARD_SHORTCUT_SECTIONS.flatMap((section) => section.rows.map((row) => row.shortcut));
+
+    expect(renderedKbds).toEqual(sectionShortcuts);
+
+    for (const shortcut of [...Object.values(SHORTCUTS), ...Object.values(TOOL_SHORTCUTS)]) {
+      expect(renderedKbds, shortcut).toContain(shortcut);
+    }
   });
 });

@@ -31,7 +31,7 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'clarity'; amountPermille: number; radiusPixels: number }>
   | Readonly<{ kind: 'gaussian-blur'; stdDevMilliPixels: number }>
   | Readonly<{ kind: 'sharpen'; stdDevMilliPixels: number; scalePermille: number; thresholdPermille: number }>
-  | Readonly<{ kind: 'vignette'; vignettePermille: number }>
+  | Readonly<{ kind: 'vignette'; vignettePermille: number; centerXPermille?: number; centerYPermille?: number; radiusXPermille?: number; radiusYPermille?: number }>
   | Readonly<{ kind: 'film-grain'; grainPermille: number }>
   | Readonly<{ kind: 'sepia'; sepiaPermille: number }>
   | Readonly<{ kind: 'glow'; glowPermille: number }>

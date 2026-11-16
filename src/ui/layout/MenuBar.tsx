@@ -1,5 +1,5 @@
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
-import { useMaskCommandStore, runMaskCommand } from '@/ui/dialogs/maskCommandStore';
+import { closeMaskCommand, useMaskCommandStore, runMaskCommand } from '@/ui/dialogs/maskCommandStore';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
@@ -22,7 +22,7 @@ import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/cl
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/shell/editorHandoff';
-import { exportExtension, saveTextFile, type ExportFormat } from '@/lib/export/encode';
+import { exportFileNameDraft, saveTextFile, type ExportFormat } from '@/lib/export/encode';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
@@ -229,6 +229,7 @@ const TextLayerDialog = retryableSurface(async () => ({ default: (await importMe
 const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
 const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
 const PhotoActionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).PhotoActionDialog }), 'Photo Action');
+const PhotoActionPreviewHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoActionPreviewHost')).PhotoActionPreviewHost }), 'Photo Action Preview', 'inline');
 const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files');
 const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range');
 const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }), 'Saved Selection');
@@ -238,7 +239,8 @@ const PreferencesDialog = retryableSurface(async () => ({ default: (await import
 const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts');
 const AboutDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).AboutDialog }), 'About');
 const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup');
-const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerMaskReviewDialogHost }), 'Layer Mask Review');
+// First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.
+const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review');
 
 // The recipe catalog (~105 kB source) is menu-action data, not menu chrome:
 // only the copy/download recipe-pack and LLM-prompt actions read it. Loading
@@ -359,12 +361,6 @@ const pickerPaletteOptions = [
 function projectFileNameDraft(documentName: string): string {
   const trimmed = documentName.trim() || 'Untitled';
   return /\.gimpshop$/i.test(trimmed) ? trimmed : trimmed + '.gimpshop';
-}
-
-function exportFileNameDraft(documentName: string, format: ExportFormat): string {
-  const trimmed = documentName.trim() || 'Untitled';
-  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp|pdf)$/i, '');
-  return withoutExtension + '.' + exportExtension(format);
 }
 
 function includeAutomationInWorkspaceReset(
@@ -1015,6 +1011,12 @@ export function MenuBar() {
       setExportDialogOpen(true);
     }
   }, [exportFormat]);
+
+  const quickExportLast = useCallback(async () => {
+    if (!actions) return;
+    const { runQuickExport } = await import('@/ui/dialogs/quickExport');
+    await runQuickExport(actions, openExportDialog);
+  }, [actions, openExportDialog]);
 
   const openLayeredExport = useCallback((mode: LayeredExportMode) => {
     const source = useEditorStore.getState().document;
@@ -1937,10 +1939,17 @@ export function MenuBar() {
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
+      quickExport: () => { void quickExportLast(); },
       openMergeDown: openMergeDownDialog,
+      openUngroupLayer: () => {
+        const layer = activeLayerOf(useEditorStore.getState().document);
+        if (layer?.type === 'group') requestLayerUngroupReview(layer.id);
+      },
+      openImageSize: () => setScaleDialogOpen(true),
+      openCanvasSize: () => setCanvasDialogOpen(true),
       copyEditorHandoffPack,
     }),
-    [copyEditorHandoffPack, openExportDialog, openMergeDownDialog, openNewDialog, openNewLayerDialog],
+    [copyEditorHandoffPack, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -2000,8 +2009,18 @@ export function MenuBar() {
   // If you add a menu item that reads new local state, add that state here too —
   // `editorCommandCatalogPin` gates the command surface's shape, not its freshness.
   const menusWithDisabledReasons = useMemo(() => {
+    const effectShortcuts: Partial<Record<AdjustmentOpType, string>> = {
+      levels: SHORTCUTS.levels,
+      curves: SHORTCUTS.curves,
+      'hue-saturation': SHORTCUTS.hueSaturation,
+      'color-balance': SHORTCUTS.colorBalance,
+      'invert-perceptual': SHORTCUTS.invertColors,
+      desaturate: SHORTCUTS.desaturate,
+    };
+
     const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
       label,
+      shortcut: effectShortcuts[type],
       disabled: !canAddEffect,
       ...menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type)),
     });
@@ -2336,6 +2355,7 @@ export function MenuBar() {
               { label: 'Export Photoshop (.psd)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
             ],
           },
+          { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
           { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
           {
             commandAliasTitle: 'Export As',
@@ -2548,14 +2568,14 @@ export function MenuBar() {
           { label: '-' },
           ...opItemsForCategories(['Tone', 'Color']),
           { label: '-' },
-          { label: 'Image Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
+          { label: 'Image Size…', opensDialog: true, shortcut: SHORTCUTS.imageSize, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
           { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
-          { label: 'Canvas Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
+          { label: 'Canvas Size…', opensDialog: true, shortcut: SHORTCUTS.canvasSize, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
           { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('horizontal'), actions) },
           { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('vertical'), actions) },
           { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
           { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
-          { label: geometryEditRotate180Label, disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
+          { label: geometryEditRotate180Label, commandId: 'editor.image.rotate-180', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
           { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
           { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
           { label: '-' },
@@ -2608,7 +2628,7 @@ export function MenuBar() {
             ],
           },
           { label: '-' },
-          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
+          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
           { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
           { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
@@ -2686,13 +2706,13 @@ export function MenuBar() {
               },
             ],
           },
-          { label: 'Move Layer Up', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
-          { label: 'Move Layer Down', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
+          { label: 'Move Layer Up', shortcut: SHORTCUTS.moveLayerUp, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
+          { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
           {
             label: 'Move to Boundary',
             children: [
-              { label: 'Move Layer to Top', disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(1) },
-              { label: 'Move Layer to Bottom', disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(-1) },
+              { label: 'Move Layer to Top', shortcut: SHORTCUTS.moveLayerToTop, disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(1) },
+              { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(-1) },
             ],
           },
           {
@@ -2753,6 +2773,7 @@ export function MenuBar() {
                         ? 'Place the layer above a raster layer or group first'
                         : undefined,
                     label: activeLayer?.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
+                    shortcut: SHORTCUTS.toggleClippingMask,
                     onSelect: () => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow),
                   },
                 ],
@@ -3030,7 +3051,7 @@ export function MenuBar() {
                 disabledReason: menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => groupActiveLayer(),
               },
-              { label: 'Ungroup Layer', opensDialog: true, disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
+              { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
               {
                 label: collapseAllGroupsMeta.label,
                 disabled: collapseAllGroupsMeta.disabled,
@@ -3535,7 +3556,7 @@ export function MenuBar() {
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
-    openExportDialog, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
+    openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
     openDocumentNavigator,
@@ -3778,10 +3799,7 @@ export function MenuBar() {
     let completed = 0;
 
     for (const [index, target] of targets.entries()) {
-      // Stopping is checked here and nowhere deeper. A single composite render
-      // plus its encode is not interruptible, and `exportCompositeWithMetadata`
-      // is deliberately NOT given the signal: a Stop that could orphan a
-      // half-written file would make the count this reports a lie.
+      // The worker can be terminated before delivery; already requested downloads remain counted.
       if (controls.signal.aborted) {
         break;
       }
@@ -3797,11 +3815,22 @@ export function MenuBar() {
         ...(target.metadata ? { metadata: target.metadata } : {}),
         quality: target.quality ?? submission.quality,
         scale: target.scale,
+        ...(target.squareSize !== undefined ? { squareSize: target.squareSize } : {}),
+        ...(target.metadataPolicy ? { metadataPolicy: target.metadataPolicy } : {}),
+        signal: controls.signal,
         scope,
         sourceExpectation,
       });
       controls.onDelivery(index, delivery);
       if (delivery.status !== 'download-requested') return;
+      const { saveLastExportPreset } = await import('@/lib/export/quickPresets');
+      saveLastExportPreset({ id: 'last-used', name: 'Last used', format: target.format,
+        quality: target.quality ?? submission.quality, background: target.background, metadataPolicy: target.metadataPolicy ?? 'strip-location',
+        fileName: target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
+        metadata: target.metadata, scope, bitDepth: target.bitDepth,
+        ...(scope !== 'document' ? { scopedScale: target.scale } : {}),
+        size: target.squareSize !== undefined ? { kind: 'square', pixels: target.squareSize }
+          : target.scale === 1 ? { kind: 'full' } : { kind: 'long-edge', pixels: Math.max(target.width, target.height) } });
       completed += 1;
       controls.onProgress(completed, targets.length, null);
     }
@@ -3862,7 +3891,7 @@ export function MenuBar() {
 
   return (
     <>
-      {maskCommandRequest ? <Suspense fallback={null}><MaskCommandDialog key={maskCommandRequest.kind + maskCommandRequest.layerId} request={maskCommandRequest} /></Suspense> : null}
+      {maskCommandRequest ? <Suspense fallback={null}><MaskCommandDialog key={maskCommandRequest.kind + maskCommandRequest.layerId} request={maskCommandRequest} onLoadClose={closeMaskCommand} /></Suspense> : null}
       {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
       {marketplaceBatchOpen ? <Suspense fallback={null}><MarketplaceBatchDialog onClose={() => setMarketplaceBatchOpen(false)} sourceDocument={document} canvasActions={actions} /></Suspense> : null}
       {documentNavigatorVisit ? (
@@ -4205,6 +4234,13 @@ export function MenuBar() {
             onSubmit={submitPhotoAction}
             onValuesChange={setPhotoActionValues}
             open={photoAction !== null}
+            preview={photoAction ? (
+              <PhotoActionPreviewHost
+                label={photoAction.label}
+                method={photoAction.method}
+                values={photoActionValues}
+              />
+            ) : null}
             values={photoActionValues}
           />
           <NewGuideDialog

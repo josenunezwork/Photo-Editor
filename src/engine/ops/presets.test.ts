@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  OP_PRESETS,
   instantiateOpPresetNodes,
   isSupportedOpPresetNode,
   loadCustomPresets,
@@ -364,4 +365,13 @@ describe('opPresetButtonMeta', () => {
     expect(single.ariaLabel).toContain('1 editable adjustment node');
     expect(single.ariaLabel).not.toContain('nodes');
   });
+});
+
+it('keeps Portra shadows above the source black point and moderates noisy film looks', () => {
+  const portra = OP_PRESETS.find(preset => preset.id === 'portra-soft')!;
+  expect(instantiateOpPresetNodes(portra, 'portra').find(node => node.type === 'exposure')?.params.blackLevel).toBe(0);
+  for (const id of ['vintage', 'bw-film']) {
+    const nodes = instantiateOpPresetNodes(OP_PRESETS.find(preset => preset.id === id)!, id);
+    expect(nodes.find(node => node.type === 'noise-rgb')).toMatchObject({ opacity: .25, params: { red: .012, green: .012, blue: .012 } });
+  }
 });
