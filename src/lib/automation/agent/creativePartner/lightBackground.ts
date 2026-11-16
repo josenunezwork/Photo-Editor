@@ -1,0 +1,118 @@
+import type { CreativeAssignmentGraphV1, CreativeAssignmentBriefV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1 } from './assignmentTypes';
+
+export interface LightBackgroundSample {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array | Uint8ClampedArray;
+}
+export interface LightBackgroundReference {
+  readonly rgb: readonly [number, number, number];
+  readonly borderFraction: number;
+}
+export interface LightBackgroundMask {
+  readonly width: number;
+  readonly height: number;
+  readonly alpha: Uint8Array;
+}
+
+/** Requires one dominant light neutral on three frame edges, rather than merely a bright scene. */
+export function analyseLightBackground(sample: LightBackgroundSample): LightBackgroundReference | null {
+  const { width: w, height: h, data } = sample;
+  if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w < 8 || h < 8 || data.length !== w * h * 4) return null;
+  const candidates: number[] = [];
+  const bins = new Map<number, number>();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (x >= w * 0.06 && x < w * 0.94 && y >= h * 0.06 && y < h * 0.94) continue;
+    const i = (y * w + x) * 4, r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
+    candidates.push(i);
+    if (data[i + 3] !== 255 || Math.min(r, g, b) < 205 || Math.max(r, g, b) - Math.min(r, g, b) > 20) continue;
+    const bin = Math.round((r + g + b) / 3 / 8);
+    bins.set(bin, (bins.get(bin) ?? 0) + 1);
+  }
+  let mode = -1, count = 0;
+  for (const [bin, n] of bins) if (n > count) { mode = bin; count = n; }
+  if (mode < 0) return null;
+  let rSum = 0, gSum = 0, bSum = 0, matches = 0;
+  const edges = [0, 0, 0, 0], totals = [0, 0, 0, 0];
+  for (const i of candidates) {
+    const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
+    const hit = data[i + 3] === 255 && Math.min(r, g, b) >= 205 && Math.max(r, g, b) - Math.min(r, g, b) <= 20
+      && Math.abs((r + g + b) / 3 - mode * 8) <= 10;
+    if (hit) { matches++; rSum += r; gSum += g; bSum += b; }
+    const p = i / 4, x = p % w, y = Math.floor(p / w);
+    const at = [x < w * 0.06, x >= w * 0.94, y < h * 0.06, y >= h * 0.94];
+    for (let e = 0; e < 4; e++) if (at[e]) { totals[e]!++; if (hit) edges[e]!++; }
+  }
+  const fraction = matches / candidates.length;
+  if (fraction < 0.7 || edges.filter((n, e) => n / totals[e]! >= 0.65).length < 3) return null;
+  return { rgb: [rSum / matches, gSum / matches, bSum / matches], borderFraction: fraction };
+}
+
+/** Flooding from the border leaves enclosed white labels and disconnected highlights on the subject. */
+export function lightBackgroundSubjectMask(sample: LightBackgroundSample, reference: LightBackgroundReference, cached?: LightBackgroundMask | null): LightBackgroundMask {
+  const { width: w, height: h, data } = sample;
+  const n = w * h, background = new Uint8Array(n), queue = new Uint32Array(n);
+  let head = 0, tail = 0;
+  const visit = (p: number) => {
+    if (background[p]) return;
+    const i = p * 4;
+    if (data[i + 3] !== 255 || Math.max(Math.abs(data[i]! - reference.rgb[0]), Math.abs(data[i + 1]! - reference.rgb[1]), Math.abs(data[i + 2]! - reference.rgb[2])) > 30) return;
+    background[p] = 1; queue[tail++] = p;
+  };
+  for (let x = 0; x < w; x++) { visit(x); visit((h - 1) * w + x); }
+  for (let y = 1; y < h - 1; y++) { visit(y * w); visit(y * w + w - 1); }
+  while (head < tail) {
+    const p = queue[head++]!, x = p % w;
+    if (x > 0) visit(p - 1);
+    if (x < w - 1) visit(p + 1);
+    if (p >= w) visit(p - w);
+    if (p < n - w) visit(p + w);
+  }
+  const alpha = new Uint8Array(n);
+  for (let p = 0; p < n; p++) {
+    const i = p * 4;
+    const distance = Math.max(Math.abs(data[i]! - reference.rgb[0]), Math.abs(data[i + 1]! - reference.rgb[1]), Math.abs(data[i + 2]! - reference.rgb[2]));
+    const t = Math.max(0, Math.min(1, (distance - 16) / 14));
+    alpha[p] = background[p] ? Math.round(255 * t * t * (3 - 2 * t)) : 255;
+    if (cached && cached.alpha.length === cached.width * cached.height) {
+      const x = Math.min(cached.width - 1, Math.floor((p % w + 0.5) * cached.width / w));
+      const y = Math.min(cached.height - 1, Math.floor((Math.floor(p / w) + 0.5) * cached.height / h));
+      alpha[p] = Math.max(alpha[p]!, cached.alpha[y * cached.width + x]!);
+    }
+  }
+  return { width: w, height: h, alpha };
+}
+
+/** A private mask is expanded once for native resource admission; no inference is started. */
+export function expandLightBackgroundMask(mask: LightBackgroundMask, width: number, height: number): Uint8Array {
+  if (mask.width === width && mask.height === height) return mask.alpha.slice();
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const sy = Math.max(0, Math.min(mask.height - 1, (y + 0.5) * mask.height / height - 0.5));
+    const y0 = Math.floor(sy), y1 = Math.min(mask.height - 1, y0 + 1), fy = sy - y0;
+    for (let x = 0; x < width; x++) {
+      const sx = Math.max(0, Math.min(mask.width - 1, (x + 0.5) * mask.width / width - 0.5));
+      const x0 = Math.floor(sx), x1 = Math.min(mask.width - 1, x0 + 1), fx = sx - x0;
+      const top = mask.alpha[y0 * mask.width + x0]! * (1 - fx) + mask.alpha[y0 * mask.width + x1]! * fx;
+      const bottom = mask.alpha[y1 * mask.width + x0]! * (1 - fx) + mask.alpha[y1 * mask.width + x1]! * fx;
+      out[y * width + x] = Math.round(top * (1 - fy) + bottom * fy);
+    }
+  }
+  return out;
+}
+
+export function readWholeFrameLook(text: string): Readonly<{ text: string; includingBackground: boolean }> {
+  const includingBackground = /\b(?:including (?:the )?background|(?:on|across) the (?:whole|entire) (?:photo|frame))\b/iu.test(text);
+  return { includingBackground, text: includingBackground ? text.replace(/[,;]?\s*\b(?:including (?:the )?background|(?:on|across) the (?:whole|entire) (?:photo|frame))\b/giu, '').trim() : text };
+}
+
+/** Scope changes retain operation identity and values so steering never compounds the look. */
+export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>(input: T, region: CreativeAssignmentRegionV1, protect: boolean): T {
+  const scope = (value: CreativeAssignmentScopeV1): CreativeAssignmentScopeV1 => protect
+    ? value.kind === 'whole-photo' ? { kind: 'region', regionId: region.regionId } : value
+    : value.kind === 'region' && value.regionId === region.regionId ? { kind: 'whole-photo' } : value;
+  const regions = input.graph.regions.filter(value => value.regionId !== region.regionId);
+  if (protect) regions.push(region);
+  return { ...input, graph: { ...input.graph, regions, operations: input.graph.operations.map(operation => ({ ...operation, scope: scope(operation.scope) })) },
+    brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: scope(clause.scope) })) } };
+}
