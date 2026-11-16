@@ -141,7 +141,10 @@ interface MaskHistoryObserver {
     rect: { h: number; w: number; x: number; y: number };
   }>;
   captureRects: Array<Array<{ x: number; y: number; width: number; height: number }>>;
+  /** Whole-mask GPU copies taken through `copyMask`; a stroke backs its mask up lazily instead. */
   copyMaskCount: number;
+  /** Demand-paged mask backups begun through `beginLazyMaskBackup`: one per stroke. */
+  lazyMaskBackupCount: number;
   pointerEvents: Array<{
     clientX: number;
     clientY: number;
@@ -165,10 +168,13 @@ async function observeMaskHistorySettlement(page: Page): Promise<void> {
       captureRects: [],
       copyMaskCount: 0,
       coverageCalls: [],
+      lazyMaskBackupCount: 0,
       gpuDabsAtPress: [],
       pointerEvents: [],
     };
     const copyMask = bridge.copyMask;
+    const beginLazyMaskBackup = bridge.beginLazyMaskBackup;
+    if (!beginLazyMaskBackup) throw new Error('The renderer bridge offers no demand-paged mask backup.');
     const applyCoverageRegion = bridge.applyCoverageRegion;
     const applyGpuBrushDabs = bridge.applyGpuBrushDabs;
     bridge.captureDrawableTiles = (...args) => {
@@ -178,6 +184,10 @@ async function observeMaskHistorySettlement(page: Page): Promise<void> {
     bridge.copyMask = (...args) => {
       observer.copyMaskCount += 1;
       return copyMask(...args);
+    };
+    bridge.beginLazyMaskBackup = (...args) => {
+      observer.lazyMaskBackupCount += 1;
+      return beginLazyMaskBackup(...args);
     };
     bridge.applyCoverageRegion = (...args) => {
       observer.coverageCalls.push({
@@ -292,7 +302,9 @@ for (const { label, size, start, end, y } of [
     await page.mouse.down();
     const afterPressObserver = await readMaskHistoryObserver(page);
     expect(afterPressObserver.gpuDabsAtPress).toEqual([evaluator === 'loaded']);
-    expect(afterPressObserver.copyMaskCount).toBe(1);
+    // One demand-paged backup per stroke, begun at the press; no whole-mask copy.
+    expect(afterPressObserver.lazyMaskBackupCount).toBe(1);
+    expect(afterPressObserver.copyMaskCount).toBe(0);
     if (evaluator === 'held') {
       // The CPU path rasterizes the press dab as one coverage region.
       expect(afterPressObserver.coverageCalls).toEqual([
@@ -344,7 +356,8 @@ for (const { label, size, start, end, y } of [
       [{ x: 0, y: 0, width: expectedTileSize, height: expectedTileSize }],
       [{ x: 0, y: 0, width: expectedTileSize, height: expectedTileSize }],
     ]);
-    expect(observer.copyMaskCount).toBe(1);
+    expect(observer.lazyMaskBackupCount).toBe(1);
+    expect(observer.copyMaskCount).toBe(0);
 
     await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore + 1);
 
