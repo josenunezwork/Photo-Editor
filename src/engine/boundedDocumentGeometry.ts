@@ -75,6 +75,10 @@ void main() {
   }
 }`;
 
+export class GeometryTextureAllocationError extends Error {
+  constructor(readonly width: number, readonly height: number) { super('The GPU cannot allocate this full-precision texture.'); }
+}
+
 export class BoundedDocumentGeometry {
   constructor(private readonly gl: WebGL2RenderingContext, private readonly formats: GLTextureFormats, private readonly resources: ResourceManager) {}
 
@@ -87,6 +91,22 @@ export class BoundedDocumentGeometry {
     return new Texture(this.gl, { width: entry.width, height: entry.height, internalFormat: mask ? this.gl.RGBA8 : this.formats.internalFormat,
       format: this.gl.RGBA, type: mask ? this.gl.UNSIGNED_BYTE : this.formats.type, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE });
   }
+  /** MAX_TEXTURE_SIZE does not expose ANGLE's separate per-allocation byte ceiling. */
+  validateTargets(plan: readonly AgentDocumentGeometryResourcePlanEntry[]): void {
+    const checked = new Set<string>();
+    for (const entry of plan) for (const mask of [false, true]) {
+      if (!(mask ? entry.mask : entry.source)) continue;
+      const key = `${entry.width}:${entry.height}:${mask}`;
+      if (checked.has(key)) continue;
+      checked.add(key);
+      let texture: Texture | null = null;
+      try {
+        texture = this.create(entry, mask);
+        if (this.gl.isContextLost() || this.gl.getError() !== this.gl.NO_ERROR) throw new GeometryTextureAllocationError(entry.width, entry.height);
+      } finally { texture?.destroy(); }
+    }
+  }
+
   private *rects(entry: AgentDocumentGeometryResourcePlanEntry) {
     for (let y = 0; y < entry.height; y += GEOMETRY_TILE_SIZE) for (let x = 0; x < entry.width; x += GEOMETRY_TILE_SIZE) {
       yield { x, y, width: Math.min(GEOMETRY_TILE_SIZE, entry.width - x), height: Math.min(GEOMETRY_TILE_SIZE, entry.height - y) };

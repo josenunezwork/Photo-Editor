@@ -1,5 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
-import { boundedGeometryPeakBytes, disposeGeometryCheckpoint, geometryCheckpointControllers, type GeometryCheckpoint } from '@/engine/boundedDocumentGeometry';
+import { GeometryTextureAllocationError, boundedGeometryPeakBytes, disposeGeometryCheckpoint, geometryCheckpointControllers, type GeometryCheckpoint } from '@/engine/boundedDocumentGeometry';
 import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
 import { materializeDocumentGeometryPlan, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { estimateDocumentRetainedBytes, formatBytes } from '@/lib/document/documentTabs';
@@ -7,7 +7,7 @@ import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import {
   geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditHistoryLabel, geometryEditProgressMessage,
-  geometryEditRecoveryRequiredMessage, geometryEditSuccessMessage, geometryEditMemoryMessage,
+  geometryEditRecoveryRequiredMessage, geometryEditSuccessMessage, geometryEditMemoryMessage, geometryEditAllocationMessage, geometryEditRestoringMessage,
 } from './geometryEditCopy';
 
 export interface BoundedGeometryHost {
@@ -42,6 +42,12 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   const adapter = await host.runtime.prepareBoundedDocumentGeometry();
   if (useEditorStore.getState().document !== before || useEditorStore.getState().history !== initial.history || host.isEditing()
     || host.currentRuntime() !== host.runtime) return;
+  try { adapter.validateTargets([...work.afterPlan, { layerId: 'geometry-composite-probe', source: true, mask: false, width: host.plan.outputSize.w, height: host.plan.outputSize.h }]); }
+  catch (error) {
+    host.toast(error instanceof GeometryTextureAllocationError ? geometryEditAllocationMessage(error.width, error.height)
+      : geometryEditFailedMessage(host.plan.operation), 'error');
+    return;
+  }
   const after = materializeDocumentGeometryPlan(host.plan, before);
   if (!after) return;
   const token = initial.acquireDocumentIsolation(before.id, { mode: 'strict' });
@@ -135,7 +141,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     }
     try {
       if (mutated && beforeCheckpoint) {
-        host.busy(geometryEditProgressMessage(host.plan.operation, 0), null);
+        host.busy(geometryEditRestoringMessage, null);
         await adapter.restoreAsync(beforeCheckpoint);
         if (!await adapter.matchesAsync(beforeCheckpoint)) throw new Error('Geometry rollback is inexact.');
         host.runtime.finishBoundedDocumentGeometry(work.beforePlan);

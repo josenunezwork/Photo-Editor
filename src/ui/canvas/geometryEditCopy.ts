@@ -1,3 +1,4 @@
+import { dimensionText } from '@/lib/shell/copyFormat';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 
 export const geometryEditNotReadyMessage = 'The document is not ready for a geometry change.';
@@ -59,3 +60,8 @@ export function geometryEditMemoryMessage(predicted: string, budget: string): st
 export const geometryEditRotate180Label = 'Rotate 180°';
 
 export const geometryEditProgressTitle = 'Changing Image';
+
+export const geometryEditRestoringMessage = 'Restoring the original image';
+export function geometryEditAllocationMessage(width: number, height: number): string {
+  return `This GPU cannot allocate a ${dimensionText(width, height)} layer at full precision. Choose a smaller size.`;
+}

@@ -4,6 +4,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { executeBoundedGeometry, type BoundedGeometryHost } from './boundedGeometryTransaction';
 import { useEditorStore } from '@/state/editorStore';
+import { GeometryTextureAllocationError } from '@/engine/boundedDocumentGeometry';
 import type { Compositor } from '@/engine/Compositor';
 import { geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditRecoveryRequiredMessage } from './geometryEditCopy';
 
@@ -14,7 +15,7 @@ function harness() {
   const plan = planDocumentGeometry(before, { kind: 'flip-horizontal' });
   if (plan.kind !== 'planned') throw new Error('Expected plan.');
   const checkpoint: import('@/engine/boundedDocumentGeometry').GeometryCheckpoint = [];
-  const adapter = { capture: vi.fn().mockResolvedValue(checkpoint), transform: vi.fn().mockResolvedValue(undefined), matchesAsync: vi.fn().mockResolvedValue(true),
+  const adapter = { validateTargets: vi.fn(), capture: vi.fn().mockResolvedValue(checkpoint), transform: vi.fn().mockResolvedValue(undefined), matchesAsync: vi.fn().mockResolvedValue(true),
     restoreAsync: vi.fn().mockResolvedValue(undefined), witness: vi.fn(() => () => true), matches: vi.fn(() => true), restore: vi.fn() };
   const runtime = { prepareBoundedDocumentGeometry: vi.fn().mockResolvedValue(adapter), isContextLost: () => false, finishBoundedDocumentGeometry: vi.fn() };
   const state = { document: before, resourceBridge: {}, history: { estimatedMemoryBytes: 0 },
@@ -73,4 +74,14 @@ describe('bounded geometry transaction publication and recovery', () => {
       expect(host.toast).toHaveBeenCalledWith(geometryEditCancelledMessage(host.plan.operation), 'info');
     } finally { clock.mockRestore(); }
   });
+});
+
+it('refuses a driver allocation limit before isolation, disk capture, mutation, or History', async () => {
+  const { host, adapter, state } = harness();
+  adapter.validateTargets.mockImplementation(() => { throw new GeometryTextureAllocationError(16320, 12288); });
+  await executeBoundedGeometry(host);
+  expect(state.acquireDocumentIsolation).not.toHaveBeenCalled();
+  expect(adapter.capture).not.toHaveBeenCalled();
+  expect(adapter.transform).not.toHaveBeenCalled();
+  expect(state.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
 });

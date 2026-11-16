@@ -8283,7 +8283,8 @@ export function CanvasView() {
         planned = planResult;
         work = resourceModule.planDocumentGeometryResources(planned);
         // Large photos stream exact native Undo tiles to local storage instead of retaining full float32 bundles.
-        if (Math.max(beforeDocument.width * beforeDocument.height, planned.outputSize.w * planned.outputSize.h) > 1_000_000) {
+        if (Math.max(beforeDocument.width * beforeDocument.height, planned.outputSize.w * planned.outputSize.h) > 1_000_000
+          || [...work.beforePlan, ...work.afterPlan].reduce((pixels, entry) => pixels + entry.width * entry.height * (Number(entry.source) + Number(entry.mask)), 0) > 1_000_000) {
           if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize
             || work.afterPlan.some(entry => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
             showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'error');
