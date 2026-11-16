@@ -1,3 +1,4 @@
+import type { PixelBuffer } from '@/lib/export/encode';
 import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 
 /**
@@ -56,6 +57,45 @@ export function firstFittingLibraryThumbnail(
   }
 
   return null;
+}
+
+/**
+ * Downscales straight-alpha preview pixels through the bounded edge policy.
+ * Degrades to `null` in DOM-less environments or when every candidate exceeds
+ * `MAX_LIBRARY_THUMBNAIL_BYTES`.
+ */
+export function pixelsToLibraryThumbnail(pixels: PixelBuffer | null): string | null {
+  if (!pixels || typeof document === 'undefined' || typeof ImageData === 'undefined') {
+    return null;
+  }
+
+  const source = document.createElement('canvas');
+  source.width = pixels.width;
+  source.height = pixels.height;
+  const sourceContext = source.getContext('2d');
+
+  if (!sourceContext) {
+    return null;
+  }
+
+  sourceContext.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
+
+  return firstFittingLibraryThumbnail((maxEdge) => {
+    const scale = Math.min(1, maxEdge / Math.max(pixels.width, pixels.height));
+    const width = Math.max(1, Math.round(pixels.width * scale));
+    const height = Math.max(1, Math.round(pixels.height * scale));
+    const scaled = document.createElement('canvas');
+    scaled.width = width;
+    scaled.height = height;
+    const scaledContext = scaled.getContext('2d');
+
+    if (!scaledContext) {
+      return null;
+    }
+
+    scaledContext.drawImage(source, 0, 0, width, height);
+    return scaled.toDataURL('image/png');
+  });
 }
 
 /**

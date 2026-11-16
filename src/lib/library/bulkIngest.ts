@@ -40,7 +40,7 @@ import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 import { readCaptureMetadata } from './captureMetadata';
 import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
-import { firstFittingLibraryThumbnail } from './thumbnailSizing';
+import { pixelsToLibraryThumbnail } from './thumbnailSizing';
 import type { LibraryCaptureMetadata, LibraryDocumentRef } from './types';
 
 /** One file to ingest, optionally paired with its re-grantable handle. */
@@ -48,6 +48,11 @@ export interface IngestSource {
   file: File;
   /** Present on Chromium drops/pickers; drives the handle-vs-snapshot strategy. */
   handle?: FileSystemFileHandle;
+  /** Optional collection metadata preserved when materializing an archive entry. */
+  title?: string;
+  addedAt?: number;
+  rating?: number;
+  flag?: 'pick' | 'reject';
 }
 
 /** Per-batch outcome: how many refs were added and which files were skipped. */
@@ -194,8 +199,8 @@ async function ingestOne(source: IngestSource, projectId: string, deps: IngestDe
   }
 
   return source.handle
-    ? ingestAsHandle(source.file, source.handle, kind, projectId, deps)
-    : ingestAsSnapshot(source.file, kind, projectId, deps);
+    ? ingestAsHandle(source, source.handle, kind, projectId, deps)
+    : ingestAsSnapshot(source, kind, projectId, deps);
 }
 
 /**
@@ -204,23 +209,26 @@ async function ingestOne(source: IngestSource, projectId: string, deps: IngestDe
  * of files without spending the device-wide tile budget.
  */
 async function ingestAsHandle(
-  file: File,
+  source: IngestSource,
   handle: FileSystemFileHandle,
   kind: IngestKind,
   projectId: string,
   deps: IngestDeps,
 ): Promise<IngestOutcome> {
+  const { file } = source;
   const meta = await readHandleMeta(file, kind);
   const capture = await readCaptureForKind(file, kind);
   const ref: LibraryDocumentRef = {
     id: createId('library-doc-ref'),
-    title: meta.title,
+    title: source.title ?? meta.title,
     width: meta.width,
     height: meta.height,
     layerCount: meta.layerCount,
-    thumbnail: pixelsToThumbnail(meta.thumbnailSource),
+    thumbnail: pixelsToLibraryThumbnail(meta.thumbnailSource),
     source: { kind: 'handle', handle },
-    addedAt: Date.now(),
+    addedAt: source.addedAt ?? Date.now(),
+    ...(source.rating !== undefined ? { rating: source.rating } : {}),
+    ...(source.flag !== undefined ? { flag: source.flag } : {}),
     ...(capture ? { capture } : {}),
   };
 
@@ -235,11 +243,12 @@ async function ingestAsHandle(
  * budget breach is surfaced as a clean skip, never swallowed.
  */
 async function ingestAsSnapshot(
-  file: File,
+  source: IngestSource,
   kind: IngestKind,
   projectId: string,
   deps: IngestDeps,
 ): Promise<IngestOutcome> {
+  const { file } = source;
   const snap = await readSnapshot(file, kind);
 
   if (!snap.composite) {
@@ -247,7 +256,7 @@ async function ingestAsSnapshot(
   }
 
   const capture = await readCaptureForKind(file, kind);
-  const { tileDocumentId, estimatedBytes } = await saveProjectDocumentSnapshotDetailed({
+  const saved = await saveProjectDocumentSnapshotDetailed({
     document: snap.document,
     composite: snap.composite,
     readLayerPixels: snap.readLayerPixels,
@@ -256,16 +265,22 @@ async function ingestAsSnapshot(
 
   const ref: LibraryDocumentRef = {
     id: createId('library-doc-ref'),
-    title: snap.title,
+    title: source.title ?? snap.title,
     width: snap.document.width,
     height: snap.document.height,
     layerCount: snap.document.layers.length,
-    thumbnail: pixelsToThumbnail(snap.composite),
-    source: { kind: 'snapshot', tileDocumentId },
-    addedAt: Date.now(),
+    thumbnail: pixelsToLibraryThumbnail(snap.composite),
+    source: {
+      kind: 'snapshot',
+      tileDocumentId: saved.tileDocumentId,
+      ...(saved.fidelity !== undefined ? { fidelity: saved.fidelity } : {}),
+    },
+    addedAt: source.addedAt ?? Date.now(),
     // v2 analytics inputs, exactly like `addCurrentDocument`.
     revisionAtAdd: snap.document.revision,
-    storageBytes: estimatedBytes,
+    storageBytes: saved.estimatedBytes,
+    ...(source.rating !== undefined ? { rating: source.rating } : {}),
+    ...(source.flag !== undefined ? { flag: source.flag } : {}),
     ...(capture ? { capture } : {}),
   };
 
@@ -553,44 +568,6 @@ function coverageToRgba(width: number, height: number, coverage: Float32Array): 
   }
 
   return { width, height, data };
-}
-
-/**
- * Downscales preview pixels through the shared bounded edge policy. A detailed
- * 192px PNG gets smaller retries before this fails closed to `null`.
- */
-function pixelsToThumbnail(pixels: PixelBuffer | null): string | null {
-  if (!pixels || typeof document === 'undefined') {
-    return null;
-  }
-
-  const source = document.createElement('canvas');
-  source.width = pixels.width;
-  source.height = pixels.height;
-  const sourceContext = source.getContext('2d');
-
-  if (!sourceContext) {
-    return null;
-  }
-
-  sourceContext.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
-
-  return firstFittingLibraryThumbnail((maxEdge) => {
-    const scale = Math.min(1, maxEdge / Math.max(pixels.width, pixels.height));
-    const width = Math.max(1, Math.round(pixels.width * scale));
-    const height = Math.max(1, Math.round(pixels.height * scale));
-    const scaled = document.createElement('canvas');
-    scaled.width = width;
-    scaled.height = height;
-    const scaledContext = scaled.getContext('2d');
-
-    if (!scaledContext) {
-      return null;
-    }
-
-    scaledContext.drawImage(source, 0, 0, width, height);
-    return scaled.toDataURL('image/png');
-  });
 }
 
 function classifyError(error: unknown): string {
