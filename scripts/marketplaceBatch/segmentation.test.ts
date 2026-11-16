@@ -73,6 +73,18 @@ describe('mask polarity test', () => {
 });
 
 describe('marketplace segmentation candidate choice', () => {
+  it('retains the entire source when a nonuniform pale backdrop has no qualified local matte', async () => {
+    const rgba = scene();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const pale = 200 + Math.round(55 * x / (W - 1));
+      rgba.set([pale, pale, pale, 255], (y * W + x) * 4);
+      if (x >= 26 && x < 38 && y >= 18 && y < 28) rgba.set([170, 30, 30, 255], (y * W + x) * 4);
+    }
+    const result = await segmentSource(input({}, { source: { width: W, height: H, rgba }, sam: 'none', skipWhite: false }));
+    expect(result).toMatchObject({ route: 'source-retained', status: 'uncertain', reason: expect.stringContaining('source retained without cropping') });
+    expect(result.mask?.every(value => value === 255)).toBe(true);
+    expect(result.local?.foreground).toEqual(rgba);
+  });
   it('preserves generated model interiors and binds the hole policy to cached masks', async () => {
     const ring = PRODUCT.slice();
     for (let y = 15; y < 25; y++) for (let x = 25; x < 35; x++) ring[y * W + x] = 0;
@@ -158,7 +170,7 @@ describe('marketplace segmentation candidate choice', () => {
     expect(other.notes.join(' ')).toMatch(/mask cache ignored/);
     expect(calls).toBe(2);
     // SAM off never reads the cache.
-    expect((await segmentSource(input({ sam31 }, { sam: 'none' }))).route).toBe('border-flood');
+    expect((await segmentSource(input({ sam31 }, { sam: 'none' }))).route).toBe('source-retained');
   });
 
   it('does not reuse a mask cached from the removed SAM 2.1 box route', async () => {

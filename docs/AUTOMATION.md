@@ -1784,7 +1784,9 @@ It removes small compact disconnected islands, preserves long thin pieces, and r
 against source colours using the shared size-relative feather helper and linear-light colour unmixing.
 Opaque interior colours remain unchanged. Large disconnected parts remain visible and fail the debris
 check. A gentle gradient may be admitted; texture or an unreliable border requires a qualified local
-model or an uncertain heuristic candidate. All such uncertainty fails segmentation QC and is retained
+model or a reviewed supplied matte for extraction. With neither available, the full photograph is
+retained without a subject crop, rather than guessing that a high-contrast label is the product.
+All such uncertainty fails segmentation QC and is retained
 in `exceptions.jsonl`, including the source binding, reason, matte path, measurements and output verdicts.
 
 `--subject-policy` accepts `auto` (default), `opaque`, `thin`, `transparent` and `reflective`. The last
