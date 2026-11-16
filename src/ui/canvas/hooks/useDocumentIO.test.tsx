@@ -592,6 +592,38 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useDocumentTabsStore.getState().tabs).toHaveLength(2);
   });
 
+  it('refuses a New Document the GPU cannot allocate before the editor changes, and keeps the exact source', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: true });
+    const session = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
+    const ports = lifecyclePorts(source);
+    const dispose = vi.fn();
+    const clearLayer = vi.fn(() => { throw new Error('Framebuffer is incomplete.'); });
+    ports.compositorRef.current = { caps: { maxTextureSize: 16384 }, resources: { createLayerTexture: vi.fn(), dispose }, clearLayer, invalidate: vi.fn() } as never;
+    const published: unknown[] = [];
+    const observe = useEditorStore.subscribe(state => { if (state.document !== source) published.push(state.document); });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await result.current.createNewDocumentInTab({ width: 15000, height: 10000, dpi: 72, fill: 'white' });
+    observe();
+
+    // The failed allocation never became a document, not even for one publish.
+    expect(published).toEqual([]);
+    expect(clearLayer).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledWith(clearLayer.mock.calls[0]![0]);
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), session)).toBe(true);
+    expect(useDocumentTabsStore.getState().tabs.map(tab => tab.id)).toEqual(['source']);
+    expect(ports.showToast).toHaveBeenCalledWith('This device could not make a 15000 × 10000 px canvas. Try a smaller size.', 'error');
+
+    // Past the hardware texture size the request is refused with no allocation at all.
+    clearLayer.mockClear();
+    await result.current.createNewDocumentInTab({ width: 20000, height: 10, dpi: 72, fill: 'white' });
+    expect(clearLayer).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useDocumentTabsStore.getState().tabs.map(tab => tab.id)).toEqual(['source']);
+  });
+
   it('retires the storage refusal after keeping the exact source and retrying successfully', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
