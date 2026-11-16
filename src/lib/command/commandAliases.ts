@@ -360,7 +360,9 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
 /** Exact requests share one preference order across Search Commands and Ask. */
 export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'gaussian blur': ['blur'],
-  'blur / sharpen brush': ['blur brush', 'blur and sharpen', 'blur sharpen brush'],
+  'blur / sharpen brush': ['blur brush', 'sharpen brush', 'blur and sharpen', 'blur sharpen brush', 'sharpen the eyes', 'sharpen eyes'],
+  'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise'],
+  'free transform': ['straighten it', 'level the horizon'],
   'crop: square (1:1)': ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram'],
   'crop: 4:3': ['crop 4:3'],
   'crop: 4:5': ['crop 4:5', 'instagram portrait'],
@@ -368,7 +370,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'crop: 16:9': ['crop 16:9', 'widescreen crop'],
   'crop: 9:16': ['crop 9:16', 'story', 'reel'],
   'crop: original ratio': ['crop to original ratio'],
-  crop: ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram', 'crop 4:3', 'crop 4:5', 'instagram portrait', 'crop 3:2', 'crop 16:9', 'widescreen crop', 'crop 9:16', 'story', 'reel', 'crop to original ratio'],
+  crop: ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram', 'crop 4:3', 'crop 4:5', 'instagram portrait', 'crop 3:2', 'crop 16:9', 'widescreen crop', 'crop 9:16', 'story', 'reel', 'crop to original ratio', 'straighten it', 'level the horizon'],
   'flip horizontal': ['flip it', 'flip', 'mirror it'],
   'flip vertical': ['flip it', 'flip', 'mirror it'],
   'prepare image sizes': ['resize for instagram', 'resize for facebook', 'resize for web', 'resize for email'],
@@ -385,10 +387,25 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'hide before/after effects': ['compare', 'before and after'],
 };
 
+function stripPhraseFiller(query: string): string {
+  return query
+    .replace(/^(?:please |can you |could you )+/u, '')
+    .replace(/ please$/u, '')
+    .replace(/\b(?:it|this|that|(?:my|this|the) (?:photo|image|picture)) /gu, '')
+    .replace(/ (?:it|this|that|(?:my|this|the) (?:photo|image|picture))$/u, '')
+    .replace(/\bthe noise\b/gu, 'noise');
+}
+
 /** Lower ranks name the photo before its individual layers, without changing command ids. */
 export function commandPhraseRank(title: string, query: string): number | null {
   const normalizedQuery = normalizeTitle(query);
-  const titles = Object.keys(COMMAND_PHRASES).filter(key => COMMAND_PHRASES[key].includes(normalizedQuery));
+  let titles = Object.keys(COMMAND_PHRASES).filter(key => COMMAND_PHRASES[key].includes(normalizedQuery));
+  if (titles.length === 0) {
+    const stripped = stripPhraseFiller(normalizedQuery);
+    if (stripped !== normalizedQuery) {
+      titles = Object.keys(COMMAND_PHRASES).filter(key => COMMAND_PHRASES[key].includes(stripped));
+    }
+  }
   const rank = titles.indexOf(normalizeTitle(title));
   return rank < 0 ? null : rank;
 }
