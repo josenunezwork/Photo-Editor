@@ -22,6 +22,11 @@ function isProjectDetail(projectId: string): boolean {
   return useEditorStore.getState().hubOpen && isLibraryDetail(projectId, useLibraryStore.getState());
 }
 
+function restoredSelection(projectId: string) {
+  const saved = readProjectGridView(projectId);
+  return { projectId, enabled: saved.selectionMode, ids: new Set(saved.selected) };
+}
+
 export function useProjectDocumentSelection(projectId: string, documents: readonly LibraryDocumentRef[], work: SelectionWorkPorts) {
   const inspectionId = useId();
   const inspectionTriggerRef = useRef<HTMLButtonElement>(null);
@@ -31,12 +36,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const owner = useRef<BatchOwner | null>(null);
   const ports = useRef(work);
   ports.current = work;
-  const initialSelection = () => {
-    const saved = readProjectGridView(projectId);
-    const available = new Set(documents.map(ref => ref.id));
-    return { projectId, enabled: saved.selectionMode, ids: new Set(saved.selected.filter(id => available.has(id))) };
-  };
-  const [selection, setSelection] = useState(initialSelection);
+  const [selection, setSelection] = useState(() => restoredSelection(projectId));
   useEffect(() => {
     if (selection.projectId === projectId) writeProjectGridView(projectId, { selected: [...selection.ids], selectionMode: selection.enabled });
   }, [projectId, selection]);
@@ -46,7 +46,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
 
   useLayoutEffect(() => {
     mounted.current = true;
-    setSelection(initialSelection());
+    setSelection(restoredSelection(projectId));
     setResult(null); setProgress(null); setRemoval(null);
     setInspection({ projectId, open: false, visit: visitRef.current });
     let present = isProjectDetail(projectId);

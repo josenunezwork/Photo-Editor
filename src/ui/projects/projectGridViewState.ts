@@ -31,7 +31,7 @@ export function readProjectGridView(projectId: string): ProjectGridViewState {
       const query = saved.query as Record<string, unknown>;
       for (const key of Object.keys(state.query) as (keyof ProjectPhotoQuery)[]) {
         const candidate = query[key];
-        if (typeof candidate === typeof state.query[key]) Object.assign(state.query, { [key]: typeof candidate === 'string' ? candidate.slice(0, 512) : candidate });
+        if ((key === 'rating' && typeof candidate === 'number') || typeof candidate === typeof state.query[key]) Object.assign(state.query, { [key]: typeof candidate === 'string' ? candidate.slice(0, 512) : candidate });
       }
       if (!['any', 'pick', 'reject', 'unflagged'].includes(state.query.flag)) state.query.flag = 'any';
       if (!['any', 'unrated', 1, 2, 3, 4, 5].includes(state.query.rating)) state.query.rating = 'any';
@@ -50,7 +50,7 @@ export function writeProjectGridView(projectId: string, patch: Partial<ProjectGr
 }
 
 export const PROJECT_GRID_SIZES = [
-  { width: 112, height: 80 }, { width: 144, height: 104 }, { width: 208, height: 160 },
+  { width: 112, height: 80 }, { width: 144, height: 88 }, { width: 208, height: 160 },
 ] as const;
 
 export function gridArrowIndex(index: number, key: string, columns: number, count: number): number {
