@@ -1183,19 +1183,19 @@ it('retains each displayed reply beside its request only for the mounted session
   fireEvent.change(composer, { target: { value: 'First request' } });
   fireEvent.keyDown(composer, { key: 'Enter' });
   act(() => live.publish({ ...live.current(), reply: { kind: 'hint', reason: 'at-limit', text: 'First reply' } }));
-  await waitFor(() => expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('First reply'));
+  await waitFor(() => expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('First reply.'));
   act(() => live.publish({ ...live.current(), execution: 'rendering', successor: { text: 'Second request', context: live.current().inputContext!, status: 'queued' } }));
   fireEvent.change(composer, { target: { value: 'Second request' } });
   fireEvent.keyDown(composer, { key: 'Enter' });
   act(() => live.publish({ ...live.current(), execution: 'idle', successor: null, reply: { kind: 'hint', reason: 'at-limit', text: 'Second reply' } }));
-  await waitFor(() => expect(document.querySelector('ol li')?.textContent).toContain('First reply'));
-  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Second reply');
+  await waitFor(() => expect(document.querySelector('ol li')?.textContent).toContain('First reply.'));
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Second reply.');
   mounted.unmount();
   live.publish({ ...live.current(), brief: null, reply: null });
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
   await screen.findByRole('textbox');
   expect(screen.queryByText('First request')).toBeNull();
-  expect(screen.queryByText('First reply')).toBeNull();
+  expect(screen.queryByText('First reply.')).toBeNull();
 });
 
 

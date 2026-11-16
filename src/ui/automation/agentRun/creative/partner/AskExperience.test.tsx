@@ -115,8 +115,8 @@ describe('Ask controlled continuity and admission', () => {
     show({ ...ready, announcement: { id: 'ready-2', code: 'draft-ready' } }, second);
     show({ ...ready, refusal: 'unsupported' }, second);
     show({ ...ready, refusal: 'unsupported', viewRevision: ready.viewRevision + 1 }, second);
-    expect(sequence).toEqual([ASK_ANNOUNCEMENT_COPY.working, reply.text, ASK_ANNOUNCEMENT_COPY.working,
-      reply.text, ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.unsupported)]);
+    expect(sequence).toEqual([ASK_ANNOUNCEMENT_COPY.working, `${reply.text}.`, ASK_ANNOUNCEMENT_COPY.working,
+      `${reply.text}.`, ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.unsupported)]);
     expect(sequence).not.toContain(ASK_ANNOUNCEMENT_COPY['draft-ready']);
     for (const code of ['clause-withdrawn', 'paused', 'stopped', 'source-changed', 'recovery-required', 'committed'] as const) {
       show({ ...ready, announcement: { id: code, code } }, second);
@@ -1063,7 +1063,7 @@ it('does not retain the old reply while a successor is queued or still rendering
   expect(onReply).not.toHaveBeenCalled();
   mounted.rerender(<AskExperience {...input} view={{ ...input.view, successor: null, execution: 'idle',
     reply: { kind: 'draft', text: 'New reply', parts: [] } }} />);
-  expect(onReply).toHaveBeenCalledExactlyOnceWith('New reply', true);
+  expect(onReply).toHaveBeenCalledExactlyOnceWith('New reply.', true);
 });
 
 it('puts the first-screen invitation and chips in the body and preserves the composer after a request', () => {
@@ -1243,7 +1243,7 @@ it('auto-arms one-gesture live region marking for part-targeted requests without
       })}
     />,
   );
-  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Drag over the eyes');
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Drag over the eyes.');
   expect(screen.getByRole('status').classList.contains('sr-only')).toBe(true);
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
   expect(screen.queryByText(ASK_COPY.editorToolsAlternative)).toBeNull();
@@ -1251,7 +1251,7 @@ it('auto-arms one-gesture live region marking for part-targeted requests without
   expect(getAskAreaRawState().toolMode).toBe('brush');
   expect(getAskAreaRawState().pendingRequest).toMatchObject({
     text: 'sharpen the eyes',
-    prompt: 'Drag over the eyes',
+    prompt: 'Drag over the eyes.',
   });
 
   // Cancelling returns to idle and reveals Brush on Photo so the person can re-arm without retyping.

@@ -60,14 +60,22 @@ export function AskReply({ line, kind = 'reply', detail = null, action = null }:
   </div> : null;
 }
 
+export function formatAskReplySentence(text: string | null | undefined): string | null {
+  if (typeof text !== 'string') return null;
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  return /[.!?…]$/u.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
 /**
  * What Ask says after the latest request: the view's own reply line (a description of the draft, or a hint when the
- * request changed nothing). Kept and undone have their own lines; nothing while the photo changed or a Keep settles.
+ * request changed nothing), formatted as a complete sentence. Kept and undone have their own lines; nothing while the
+ * photo changed or a Keep settles.
  */
 export function askReplyLineV1(view: CreativeAssignmentViewV1): string | null {
   if (view.publication === 'committing' || view.publication === 'committed' || view.publication === 'uncertain') return null;
   if (view.sourceStatus !== 'current') return null;
-  return view.reply?.text ?? null;
+  return formatAskReplySentence(view.reply?.text);
 }
 
 export interface AskConversationProps {
@@ -113,7 +121,7 @@ export function AskConversation({ view, messages = [], onWithdrawClause, latestR
       {ordinal === null ? <p className="mb-1 text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
       <p title={message.text} className={message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}>{message.text}</p>
       {message.discarded ? <p className="truncate text-[11px] text-muted">{ASK_COPY.discarded}</p>
-        : message.id !== latestRequestId && message.reply ? <p title={message.reply} className="truncate text-[11px] text-muted">{message.reply}</p> : null}
+        : message.id !== latestRequestId && message.reply ? <p title={formatAskReplySentence(message.reply) ?? message.reply} className="truncate text-[11px] text-muted">{formatAskReplySentence(message.reply)}</p> : null}
     </li>; })}</ol> : view.brief ? <p className="ml-6 whitespace-pre-wrap break-words rounded border border-border bg-input p-3">{view.brief.originalText}</p> : null}
     {messages.length || view.brief ? <AskReply line={messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
     {followUps}

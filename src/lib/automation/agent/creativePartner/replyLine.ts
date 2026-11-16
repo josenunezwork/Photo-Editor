@@ -283,7 +283,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
       if (primary.length > 0) return primary;
     }
     if (/\b(?:contrast|contrastier|contrasty|flat|flatter)\b/iu.test(wording) && !/\b(?:bright|dark|light|dim|exposure)/iu.test(wording)) {
-      const primary = listed.filter(item => item.change.field === 'contrastPermille' && item.change.to > 0 || item.change.kind === 'clarity');
+      const primary = listed.filter(item =>
+        (item.change.field === 'contrastPermille' && item.change.to > 0)
+        || item.change.kind === 'curves'
+        || item.change.kind === 'clarity');
       if (primary.length > 0) return primary;
     }
     if (/\b(?:bright|brighter|brighten|light|lighter|lighten|dark|darker|darken)\b/iu.test(wording) && !/\b(?:contrast|flat)\b/iu.test(wording)) {
