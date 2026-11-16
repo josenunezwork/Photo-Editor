@@ -20,6 +20,8 @@ export interface SubjectBackgroundFillOptions {
   readonly shadow?: ContactShadowPolicy;
   /** Optional smooth studio-sweep illumination model (working or source resolution). */
   readonly sweep?: StudioSweepField | null;
+  /** Optional per-channel 256-entry sRGB8 tone LUTs applied to foreground product pixels only. */
+  readonly toneLuts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null;
 }
 
 export interface SubjectBackgroundFillResult {
@@ -84,8 +86,9 @@ export function decontaminateSubjectForeground(input: {
   readonly subjectAlpha: Uint8Array;
   readonly background?: readonly [number, number, number];
   readonly sweep?: StudioSweepField | null;
+  readonly toneLuts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null;
 }): { foreground: Uint8Array; alpha: Float32Array } {
-  const { width, height, rgba, subjectAlpha, sweep = null } = input;
+  const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null } = input;
   const bg = input.background ?? [255, 255, 255];
   const n = width * height;
   if (rgba.length !== n * 4 || subjectAlpha.length !== n) {
@@ -94,6 +97,7 @@ export function decontaminateSubjectForeground(input: {
   const targetLin = [SRGB8_TO_LINEAR[bg[0]]!, SRGB8_TO_LINEAR[bg[1]]!, SRGB8_TO_LINEAR[bg[2]]!] as const;
   const foreground = rgba.slice();
   const alpha = new Float32Array(n);
+  const glassFactor = sweep && toneLuts ? new Float32Array(n) : null;
   for (let i = 0; i < n; i += 1) {
     const raw = subjectAlpha[i]! / 255;
     alpha[i] = raw < ALPHA_SNAP ? 0 : raw > 1 - ALPHA_SNAP ? 1 : raw;
@@ -132,21 +136,17 @@ export function decontaminateSubjectForeground(input: {
           const glassBlend = (1 - smoothstep(sweep.sweepThreshold, sweep.sweepThreshold + 16, srgbDiff))
             * (1 - smoothstep(0.035, 0.06, relChroma));
           if (glassBlend > 0.02) {
+            if (glassFactor) glassFactor[i] = glassBlend;
+            const targetGlassAlpha = Math.max(0.18, Math.min(0.48, (1 - rMin) * 2.4 + brightAbove * 2 + 0.18));
+            const rawAlpha = subjectAlpha[i]! / 255;
+            const effectiveAlpha = Math.min(0.995, rawAlpha * ((1 - glassBlend) + glassBlend * targetGlassAlpha));
+            alpha[i] = effectiveAlpha;
             for (let c = 0; c < 3; c += 1) {
               const lPix = SRGB8_TO_LINEAR[rgba[p + c]!]!;
               const transmitted = Math.min(1, (lPix / bLin[c]!) * targetLin[c]! + Math.max(0, lPix - bLin[c]!));
               const mixed = lPix * (1 - glassBlend) + transmitted * glassBlend;
-              foreground[p + c] = encodeLinear(mixed);
-            }
-            if (glassBlend > 0.5 && subjectAlpha[i] === 255) {
-              // Semitransparent glass transmits the target background rather than acting as opaque paint.
-              alpha[i] = Math.max(0.18, Math.min(0.48, (1 - rMin) * 2.4 + brightAbove * 2 + 0.18));
-              for (let c = 0; c < 3; c += 1) {
-                const compLin = SRGB8_TO_LINEAR[foreground[p + c]!]!;
-                const a = alpha[i]!;
-                const unmixed = Math.max(0, Math.min(1, (compLin - (1 - a) * targetLin[c]!) / a));
-                foreground[p + c] = encodeLinear(unmixed);
-              }
+              const unmixed = Math.max(0, Math.min(1, (mixed - (1 - effectiveAlpha) * targetLin[c]!) / Math.max(0.08, effectiveAlpha)));
+              foreground[p + c] = encodeLinear(unmixed);
             }
           }
         }
@@ -201,6 +201,26 @@ export function decontaminateSubjectForeground(input: {
       }
     }
   }
+
+  if (toneLuts) {
+    const [lutR, lutG, lutB] = toneLuts;
+    for (let i = 0; i < n; i += 1) {
+      if (alpha[i]! <= 0) continue;
+      const p = i * 4;
+      const gf = glassFactor ? glassFactor[i]! : 0;
+      if (gf <= 0) {
+        foreground[p] = lutR[foreground[p]!]!;
+        foreground[p + 1] = lutG[foreground[p + 1]!]!;
+        foreground[p + 2] = lutB[foreground[p + 2]!]!;
+      } else if (gf < 0.999) {
+        const w = 1 - gf;
+        foreground[p] = Math.round(foreground[p]! * gf + lutR[foreground[p]!]! * w);
+        foreground[p + 1] = Math.round(foreground[p + 1]! * gf + lutG[foreground[p + 1]!]! * w);
+        foreground[p + 2] = Math.round(foreground[p + 2]! * gf + lutB[foreground[p + 2]!]! * w);
+      }
+    }
+  }
+
   return { foreground, alpha };
 }
 
@@ -291,10 +311,10 @@ function applyShadowToBackground(
  * and configurable contact-shadow preservation or synthesis. Shared by Ask and batch stages.
  */
 export function replaceSubjectBackground(options: SubjectBackgroundFillOptions): SubjectBackgroundFillResult {
-  const { width, height, rgba, subjectAlpha, shadow = 'keep', sweep = null } = options;
+  const { width, height, rgba, subjectAlpha, shadow = 'keep', sweep = null, toneLuts = null } = options;
   const background = options.background ?? [255, 255, 255];
   const n = width * height;
-  const { foreground, alpha } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep });
+  const { foreground, alpha } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts });
   const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
   const out = new Uint8Array(n * 4);
 
@@ -428,7 +448,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
   );
 
   const { foreground: sourceFg, alpha: sourceAlpha } = decontaminateSubjectForeground({
-    width: sw, height: sh, rgba, subjectAlpha, background, sweep,
+    width: sw, height: sh, rgba, subjectAlpha, background, sweep, toneLuts: input.toneLuts ?? null,
   });
 
   const { width: dw, height: dh } = targetSize;
@@ -555,7 +575,18 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);
   }
 
-  const resampledSource = resampleSourceOpaque({ width: sw, height: sh, data: rgba }, transform);
+  let sourceForResample = rgba;
+  if (input.toneLuts) {
+    const [lutR, lutG, lutB] = input.toneLuts;
+    const toned = rgba.slice();
+    for (let p = 0; p < toned.length; p += 4) {
+      toned[p] = lutR[toned[p]!]!;
+      toned[p + 1] = lutG[toned[p + 1]!]!;
+      toned[p + 2] = lutB[toned[p + 2]!]!;
+    }
+    sourceForResample = toned;
+  }
+  const resampledSource = resampleSourceOpaque({ width: sw, height: sh, data: sourceForResample }, transform);
   return {
     width: dw,
     height: dh,
