@@ -49,3 +49,20 @@ it('answers the latest failure even when an earlier request retains an editor to
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
   expect(screen.getByRole('status').textContent).toBe(line);
 });
+
+it('names a draft Ask has not described yet with the words that asked for it, never with a later failed request', async () => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const name = () => document.querySelector('[data-ask-full-draft-name]')?.textContent;
+  const mounted = render(<AskExperience {...input({ ...checked, reply: null })} />);
+  expect(name()).toBe(request.text);
+  mounted.unmount();
+  // A remount after a later request failed: no stored description, so the draft keeps its own request's words.
+  const failed = { id: 'failed', role: 'user' as const, text: 'make it fill the frame' };
+  const failure = { ...checked, reply: null, refusal: 'capacity' as const, viewRevision: checked.viewRevision + 1 };
+  const remounted = render(<AskExperience {...input(failure)} messages={[request, failed]} />);
+  expect(name()).toBe(request.text);
+  remounted.rerender(<AskExperience {...input(failure)} messages={[request, { ...failed, replyDrafted: false }]} />);
+  expect(name()).toBe(request.text);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.capacity));
+});

@@ -450,7 +450,12 @@ export function AskExperience(props: AskExperienceProps) {
   if (currentRequestDrafted && view.reply?.kind === 'draft') draftName.current = view.reply.text;
   if (view.currentDraft === null && view.publication !== 'committed') draftName.current = null;
   const lastSuccessfulDescription = [...messages].reverse().find(message => message.role === 'user' && message.replyDrafted === true && message.reply)?.reply;
-  const barName = showProgressive ? latestRequestWords : draftName.current ?? lastSuccessfulDescription ?? ASK_COPY.draftBar;
+  // Before Ask has described the draft, the bar carries the words that asked for it: the newest request that was not
+  // refused. A later request that failed never names the draft still on the photo.
+  const draftRequestWords = [...messages].reverse().find(message => message.role === 'user' && message.replyDrafted !== false
+    && (currentRequestDrafted || message !== latestMessage))?.text.trim()
+    || (currentRequestDrafted ? view.brief?.originalText.trim() : undefined);
+  const barName = showProgressive ? latestRequestWords : draftName.current ?? lastSuccessfulDescription ?? (draftRequestWords || ASK_COPY.draftBar);
   // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
   const kept = !taskWorkspaceActive && view.publication === 'committed' && view.sourceStatus === 'current' && (view.decision === null || view.decision.kind === 'partial')
     && !showProgressive;
