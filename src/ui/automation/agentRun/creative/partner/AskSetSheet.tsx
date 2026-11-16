@@ -157,14 +157,14 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
     <div className="grid gap-4" data-ask-set-sheet="true">
       <p className="text-[13px] text-primary">{COPY.lookLabel}: {look.name}</p>
       <label className="grid gap-1 text-[13px]">{COPY.targets}
-        <select className={ASK_CONTROL_CLASS} value={scope} disabled={running || adding || preparing || !!outcomes} onChange={event => setScope(event.target.value as typeof scope)}>
+        <select aria-label={COPY.targets} className={ASK_CONTROL_CLASS} value={scope} disabled={running || adding || preparing || !!outcomes} onChange={event => setScope(event.target.value as typeof scope)}>
           <option value="tabs">{COPY.tabs}</option><option value="project" disabled={!project}>{COPY.project}</option>
           <option value="selection" disabled={!project || !projectPhotoSelection(project.id).length}>{COPY.selection}</option>
         </select>
       </label>
       {scope !== 'tabs' ? <>
         <p className="text-[12px] text-secondary">{COPY.projectMeaning}</p>
-        <label className="grid gap-1 text-[12px]">{COPY.fidelity}<select className={ASK_CONTROL_CLASS} value={fidelity} disabled={running || !!outcomes} onChange={event => setFidelity(event.target.value as SnapshotFidelity)}>
+        <label className="grid gap-1 text-[12px]">{COPY.fidelity}<select aria-label={COPY.fidelity} className={ASK_CONTROL_CLASS} value={fidelity} disabled={running || !!outcomes} onChange={event => setFidelity(event.target.value as SnapshotFidelity)}>
           <option value="editable">{COPY.editable}</option><option value="flattened">{COPY.rendered}</option>
         </select></label>
         {fidelity === 'flattened' ? <p className="text-[12px] text-secondary">{COPY.renderedMeaning}</p> : null}
