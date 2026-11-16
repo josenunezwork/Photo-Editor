@@ -108,7 +108,8 @@ export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mod
   const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
   return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
 }
-export function moveTargetOffsets(document: EditorDocument, target: Layer): Record<string, LocalPoint> {
+export function moveTargetOffsets(document: EditorDocument, target: Layer, maskTargetId?: string): Record<string, LocalPoint> {
+  if (target.id === maskTargetId && target.hasMask && !target.maskLinked) return { [target.id]: { ...target.offset } };
   const ids = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
   const offsets: Record<string, LocalPoint> = {};
   for (const layer of document.layers) {

@@ -10,15 +10,15 @@ const backups = new Map<string, Float32Array>();
 const pixels = new Map<string, number[]>();
 const pixelBackups = new Map<string, number[]>();
 const bridge = {
-  createMask: vi.fn((layer, fill) => masks.set(layer.id, new Float32Array(2).fill(fill))),
-  uploadMask: vi.fn((id, _w, _h, data) => masks.set(id, data.slice())),
-  deleteMask: vi.fn(id => masks.delete(id)),
-  copyMask: vi.fn((id, backup) => backups.set(backup, masks.get(id)!.slice())),
-  restoreMask: vi.fn((backup, id) => masks.set(id, backups.get(backup)!.slice())),
-  copyLayer: vi.fn((id, backup) => pixelBackups.set(backup, [...pixels.get(id)!])),
-  restoreLayer: vi.fn((backup, id) => pixels.set(id, [...pixelBackups.get(backup)!])),
-  applyMask: vi.fn(id => { pixels.set(id, pixels.get(id)!.map((alpha, i) => alpha * masks.get(id)![i]!)); masks.delete(id); }),
-  readMaskPixels: vi.fn(layer => { const mask = masks.get(layer.id); return mask ? { width: 2, height: 1,
+  createMask: vi.fn<LayerResourceBridge['createMask']>((layer, fill) => masks.set(layer.id, new Float32Array(2).fill(fill))),
+  uploadMask: vi.fn<LayerResourceBridge['uploadMask']>((id, _w, _h, data) => masks.set(id, data.slice())),
+  deleteMask: vi.fn<LayerResourceBridge['deleteMask']>(id => masks.delete(id)),
+  copyMask: vi.fn<LayerResourceBridge['copyMask']>((id, backup) => backups.set(backup, masks.get(id)!.slice())),
+  restoreMask: vi.fn<LayerResourceBridge['restoreMask']>((backup, id) => masks.set(id, backups.get(backup)!.slice())),
+  copyLayer: vi.fn<LayerResourceBridge['copyLayer']>((id, backup) => pixelBackups.set(backup, [...pixels.get(id)!])),
+  restoreLayer: vi.fn<LayerResourceBridge['restoreLayer']>((backup, id) => pixels.set(id, [...pixelBackups.get(backup)!])),
+  applyMask: vi.fn<LayerResourceBridge['applyMask']>(id => { pixels.set(id, pixels.get(id)!.map((alpha, i) => alpha * masks.get(id)![i]!)); masks.delete(id); }),
+  readMaskPixels: vi.fn<NonNullable<LayerResourceBridge['readMaskPixels']>>(layer => { const mask = masks.get(layer.id); return mask ? { width: 2, height: 1,
     data: Uint8Array.from(Array.from(mask).flatMap(v => [v * 255, v * 255, v * 255, 255])) } : null; }),
   disposeBackup: vi.fn(),
   invalidateEffectCache: vi.fn(),
@@ -49,6 +49,15 @@ describe('layer mask history', () => {
     state().redo(); expect(masks.get('a')).toEqual(created);
   });
 
+  it('uses canonical top-down uploads when the live bridge provides them', () => {
+    const uploadMaskTopDown = vi.fn<LayerResourceBridge['uploadMask']>();
+    state().setResourceBridge({ ...bridge, uploadMaskTopDown } as unknown as LayerResourceBridge);
+    state().setSelectionDirect(createSelectionFromMask(2, 1, new Float32Array([1, 0])));
+    state().addLayerMask('selection-inverted');
+    expect(uploadMaskTopDown).toHaveBeenCalledExactlyOnceWith('a', 2, 1, new Float32Array([0, 1]));
+    expect(bridge.uploadMask).not.toHaveBeenCalled();
+  });
+
   it('refuses selection-mask publication when no selection exists or allocation fails', () => {
     const before = state().document;
     state().addLayerMask('selection-inverted');
@@ -74,6 +83,16 @@ describe('layer mask history', () => {
     state().deleteLayerMask('a'); expect(layer().hasMask).toBe(false); expect(masks.has('a')).toBe(false);
     state().undo(); expect(state().document).toBe(before); expect(masks.get('a')).toEqual(raw);
     expect(state().activeEditTarget).toEqual({ kind: 'mask', layerId: 'a' });
+  });
+
+  it('keeps Delete Undo unpublished while the native resource host is unavailable', () => {
+    state().addLayerMask('white'); state().deleteLayerMask('a');
+    const before = state().document; const count = state().history.undoStack.length;
+    state().setResourceBridge(null);
+    expect(() => state().undo()).toThrow('The canvas backing store is unavailable for mask history.');
+    expect(state().document).toBe(before); expect(state().history.undoStack).toHaveLength(count);
+    state().setResourceBridge(bridge as unknown as LayerResourceBridge); state().undo();
+    expect(layer().hasMask).toBe(true); expect(masks.get('a')).toEqual(new Float32Array([1, 1]));
   });
 
   it('restores both the native pixels and original mask after Apply and replays exactly', () => {
@@ -105,6 +124,16 @@ describe('layer mask history', () => {
     state().redo(); masks.set('b', new Float32Array([0, 0]));
     const prior = state().document; state().copyLayerMask('a', 'b');
     state().undo(); expect(state().document).toBe(prior); expect(masks.get('b')).toEqual(new Float32Array([0, 0]));
+  });
+
+  it('refuses a failed mask copy without publishing a document and restores replaced coverage', () => {
+    state().addLayerMask('white');
+    state().setActiveLayer('b'); state().addLayerMask('black');
+    const before = state().document; const count = state().history.undoStack.length;
+    bridge.uploadMask.mockImplementationOnce(() => { throw new Error('upload failed'); });
+    expect(() => state().copyLayerMask('a', 'b')).toThrow('upload failed');
+    expect(state().document).toBe(before); expect(state().history.undoStack).toHaveLength(count);
+    expect(masks.get('b')).toEqual(new Float32Array([0, 0]));
   });
 
   it('unlinks mask and pixel movement independently, preserving each gesture in one command', () => {

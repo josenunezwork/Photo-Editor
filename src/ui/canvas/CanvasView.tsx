@@ -3372,6 +3372,7 @@ export function CanvasView() {
         copyMask: (layerId, targetId) => compositor.copyMaskTexture(layerId, targetId),
         restoreMask: (sourceId, layerId) => compositor.restoreMaskTexture(sourceId, layerId),
         replaceMask: (sourceId, layerId) => compositor.replaceMaskTexture(sourceId, layerId),
+        uploadMaskTopDown: (layerId, width, height, data) => compositor.resources.uploadMaskDataTopDown(layerId, width, height, data),
         uploadMask: (layerId, width, height, data) => compositor.resources.uploadMaskData(layerId, width, height, data),
         readEffectiveMaskPixels: (layer) => compositor.readEffectiveMaskPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
@@ -4848,9 +4849,10 @@ export function CanvasView() {
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
+  type ThumbnailWitness = { resource: LayerResourceResidencyWitnessV1; layerId: string; maskKey: string };
   const layerThumbnailRetentionRef = useRef<{
     documentId: string | null;
-    entries: Map<string, RetainedLayerThumbnail<LayerResourceResidencyWitnessV1>>;
+    entries: Map<string, RetainedLayerThumbnail<ThumbnailWitness>>;
     published: Record<string, LayerThumbnail> | null;
   }>({ documentId: null, entries: new Map(), published: null });
 
@@ -4895,7 +4897,9 @@ export function CanvasView() {
       // residency proof (texture and mask identity + their storage-mutation
       // generations + the layer source revision + the mask generation) decides
       // which sources actually moved; anything it cannot prove is re-read.
-      const plan = retainLayerThumbnails<LayerResourceResidencyWitnessV1>(
+      const maskKey = (layer: Layer) => JSON.stringify(layer.hasMask ? [layer.maskProperties,
+        layer.type !== 'raster' || layer.maskProperties?.offset ? [layer.offset, layer.size, layer.rotation, layer.quad] : null] : null);
+      const plan = retainLayerThumbnails<ThumbnailWitness>(
         current.layers.map((layer) => layer.id),
         retention.entries,
         {
@@ -4907,9 +4911,13 @@ export function CanvasView() {
             }
 
             const sourceSize = layerSourceSize(layer);
-            return compositor.captureLayerResourceWitness(layerId, sourceSize.w, sourceSize.h);
+            const resource = compositor.captureLayerResourceWitness(layerId, sourceSize.w, sourceSize.h);
+            return resource ? { resource, layerId, maskKey: maskKey(layer) } : null;
           },
-          witnessCurrent: (witness) => compositor.layerResourceWitnessMatches(witness),
+          witnessCurrent: (witness) => {
+            const layer = layersById.get(witness.layerId);
+            return Boolean(layer && maskKey(layer) === witness.maskKey && compositor.layerResourceWitnessMatches(witness.resource));
+          },
           captureImage: (layerId) => {
             const layer = layersById.get(layerId);
 

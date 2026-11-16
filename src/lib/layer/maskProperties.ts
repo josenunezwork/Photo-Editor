@@ -29,3 +29,9 @@ export function normalizeMaskProperties(value: unknown): MaskProperties | undefi
     ...(offset ? { offset: { x: finite(offset.x, 0), y: finite(offset.y, 0) } } : {}),
   };
 }
+
+/** Group and adjustment masks composite on the document grid, regardless of their move handles. */
+export function maskCompositeGeometry(layer: Layer): Layer {
+  return layer.type === 'raster' ? layer : { ...layer, offset: { x: 0, y: 0 }, rotation: 0,
+    size: { ...layer.sourceSize }, quad: undefined };
+}

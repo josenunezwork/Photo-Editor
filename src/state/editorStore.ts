@@ -1,4 +1,4 @@
-import { maskGeometry, type MaskProperties } from '@/lib/layer/maskProperties';
+import { maskCompositeGeometry, maskGeometry, type MaskProperties } from '@/lib/layer/maskProperties';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
@@ -395,6 +395,9 @@ export interface LayerResourceBridge {
   copyMask: (layerId: string, targetId: string) => void;
   restoreMask: (sourceId: string, layerId: string) => void;
   replaceMask: (sourceId: string, layerId: string) => void;
+  /** Canonical top-left source-grid coverage for native selection and copy workflows. */
+  uploadMaskTopDown?: (layerId: string, width: number, height: number, data: Float32Array) => void;
+  /** Legacy GL row order retained for existing automation resource contracts. */
   uploadMask: (layerId: string, width: number, height: number, data: Float32Array) => void;
   /** Canonical top-left source-grid readback for explicit local mask/selection workflows. */
   readEffectiveMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
@@ -6761,7 +6764,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           allocationAttempted = true;
           bridge.createMask(layer, fillValue);
           if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while creating the mask.');
-          if (sourceSelection) bridge.uploadMask(layer.id, sourceSelection.width, sourceSelection.height, sourceSelection.data);
+          if (sourceSelection) (bridge.uploadMaskTopDown ?? bridge.uploadMask)(layer.id, sourceSelection.width, sourceSelection.height, sourceSelection.data);
           if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while uploading the mask.');
         } catch (error) {
           if (allocationAttempted) {
@@ -6806,14 +6809,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         'Delete layer mask',
         (current) => updateLayer(current, layerId, (currentLayer) => ({ ...currentLayer, hasMask: false, maskEnabled: true })),
         () => {
+          const bridge = get().resourceBridge;
+          if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');
           if (!backupCaptured) {
-            get().resourceBridge?.copyMask(layerId, maskBackup);
+            bridge.copyMask(layerId, maskBackup);
             backupCaptured = true;
           }
 
-          get().resourceBridge?.deleteMask(layerId);
+          bridge.deleteMask(layerId);
         },
-        () => get().resourceBridge?.restoreMask(maskBackup, layerId),
+        () => {
+          const bridge = get().resourceBridge;
+          if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');
+          bridge.restoreMask(maskBackup, layerId);
+        },
         [maskBackup],
         // 8 B/px, not the mask's own 4: `copyMask` reaches
         // `Compositor.copyMaskTexture`, which allocates the backup through
@@ -6856,13 +6865,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         (document) =>
           updateLayer(document, layerId, (current) => ({ ...current, hasMask: false, maskEnabled: true })),
         () => {
+          const bridge = get().resourceBridge;
+          if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');
           if (!hasBackup) {
-            get().resourceBridge?.copyLayer(layerId, backupId);
-            get().resourceBridge?.copyMask(layerId, maskBackupId);
+            bridge.copyLayer(layerId, backupId);
+            bridge.copyMask(layerId, maskBackupId);
             hasBackup = true;
           }
 
-          get().resourceBridge?.applyMask(layerId);
+          bridge.applyMask(layerId);
         },
         () => { const live = get().resourceBridge; if (!live) throw new Error('The canvas backing store is unavailable for mask history.'); live.restoreLayer(backupId, layerId); live.restoreMask(maskBackupId, layerId); },
         [backupId, maskBackupId],
@@ -6898,22 +6909,27 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (target.hasMask && !previous) return;
       const previousData = previous ? new Float32Array(previous.width * previous.height) : null;
       if (previous && previousData) for (let i = 0; i < previousData.length; i += 1) previousData[i] = (previous.data[i * 4] ?? 0) / 255;
+      if (get().document !== before || get().resourceBridge !== bridge) return;
       const after = updateLayer(before, targetId, layer => ({ ...layer, hasMask: true, maskEnabled: source.maskEnabled, maskLinked: true,
         maskProperties: source.maskProperties ? { ...source.maskProperties, offset: undefined } : undefined }));
       if (!admitDocumentGrowthOrWarn(before, after)) return;
       runDocumentCommand('Copy layer mask', () => after, () => {
         const live = get().resourceBridge;
         if (!live) throw new Error('The canvas backing store is unavailable for mask copy.');
-        try { if (!target.hasMask) live.createMask(target, 0); live.uploadMask(targetId, mapped.width, mapped.height, mapped.data); }
+        try {
+          if (!target.hasMask) live.createMask(target, 0);
+          (live.uploadMaskTopDown ?? live.uploadMask)(targetId, mapped.width, mapped.height, mapped.data);
+          if (get().resourceBridge !== live) throw new Error('The canvas backing store changed while copying the mask.');
+        }
         catch (error) {
-          if (previous && previousData) live.uploadMask(targetId, previous.width, previous.height, previousData);
+          if (previous && previousData) (live.uploadMaskTopDown ?? live.uploadMask)(targetId, previous.width, previous.height, previousData);
           else if (target.type === 'raster') live.deleteMask(targetId); else live.disposeLayer(targetId);
           throw error;
         }
       }, () => {
         const live = get().resourceBridge;
         if (!live) throw new Error('The canvas backing store is unavailable for mask copy.');
-        if (previous && previousData) live.uploadMask(targetId, previous.width, previous.height, previousData);
+        if (previous && previousData) (live.uploadMaskTopDown ?? live.uploadMask)(targetId, previous.width, previous.height, previousData);
         else if (target.type === 'raster') live.deleteMask(targetId); else live.disposeLayer(targetId);
       }, undefined, mapped.data.byteLength + (previousData?.byteLength ?? 0));
     },
@@ -6940,7 +6956,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const data = new Float32Array(readback.width * readback.height);
       for (let index = 0; index < data.length; index += 1) data[index] = (readback.data[index * 4] ?? 0) / 255;
       const sourceSelection = createSelectionFromMask(readback.width, readback.height, data);
-      const selection = sourceSelectionToDocument(sourceSelection, layer, document);
+      const selection = sourceSelectionToDocument(sourceSelection, maskCompositeGeometry(layer), document);
 
       // An all-black mask, and a layer that maps entirely off the canvas, both
       // arrive here as a bounds-less selection. Committing it wiped the

@@ -13,6 +13,8 @@ it('toggles inspection modes without changing the document or History', () => {
   expect(useMaskViewStore.getState().mode).toBeNull();
   useMaskViewStore.getState().toggle('other-doc', 'layer', 'alone');
   expect(useMaskViewStore.getState()).toMatchObject({ documentId: 'other-doc', layerId: 'layer', mode: 'alone' });
+  useMaskViewStore.getState().clear();
+  expect(useMaskViewStore.getState().mode).toBeNull();
   expect(useEditorStore.getState().document).toBe(before.document);
   expect(useEditorStore.getState().history).toBe(before.history);
 });

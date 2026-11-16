@@ -4813,7 +4813,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         layerId: layer.id,
         start: docPoint,
         offset: layer.offset,
-        offsets: moveTargetOffsets(document, layer),
+        offsets: moveTargetOffsets(document, layer, editTarget?.kind === 'mask' ? layer.id : undefined),
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -6043,7 +6043,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer), dx, dy, useEditorStore.getState().activeEditTarget?.kind === 'mask' ? layer.id : undefined);
+        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer, useEditorStore.getState().activeEditTarget?.kind === 'mask' ? layer.id : undefined), dx, dy, useEditorStore.getState().activeEditTarget?.kind === 'mask' ? layer.id : undefined);
         commitDocumentChange(layer.type === 'group' ? 'Nudge group' : 'Nudge layer', currentDocument, after);
         event.preventDefault();
       }

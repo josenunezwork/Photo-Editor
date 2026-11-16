@@ -1,5 +1,5 @@
 import { maskPropertiesFragmentShader } from './shaders/maskProperties';
-import { maskGeometry } from '@/lib/layer/maskProperties';
+import { maskCompositeGeometry, maskGeometry } from '@/lib/layer/maskProperties';
 import { documentToSourcePoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
 import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV1 } from './gl/creativePartnerGpuProof';
@@ -2038,8 +2038,9 @@ export class Compositor {
       ? document.layers.find(layer => layer.id === this.maskView?.layerId && layer.hasMask) : null;
     const inspectMask = viewLayer ? this.effectiveMask(viewLayer) : null;
     const maskSize = viewLayer ? layerSourceSize(viewLayer) : { w: 1, h: 1 };
-    const corners = viewLayer ? [sourceToDocumentPoint(viewLayer, { x: 0, y: 0 }), sourceToDocumentPoint(viewLayer, { x: maskSize.w, y: 0 }),
-      sourceToDocumentPoint(viewLayer, { x: maskSize.w, y: maskSize.h }), sourceToDocumentPoint(viewLayer, { x: 0, y: maskSize.h })] as const : null;
+    const viewGeometry = viewLayer ? maskCompositeGeometry(viewLayer) : null;
+    const corners = viewGeometry ? [sourceToDocumentPoint(viewGeometry, { x: 0, y: 0 }), sourceToDocumentPoint(viewGeometry, { x: maskSize.w, y: 0 }),
+      sourceToDocumentPoint(viewGeometry, { x: maskSize.w, y: maskSize.h }), sourceToDocumentPoint(viewGeometry, { x: 0, y: maskSize.h })] as const : null;
     const forward = corners ? homographyFromRect(maskSize.w, maskSize.h, corners) : null;
     const inverse = forward ? invertHomography(forward) : null;
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
@@ -3919,16 +3920,21 @@ export class Compositor {
   private effectiveMask(layer: Layer): Texture | null {
     const raw = this.resources.getMask(layer.id);
     if (!raw) return null;
-    const properties = layer.maskProperties;
-    const key = JSON.stringify([raw.storageMutationGeneration, this.sourceRevisions.get(layer.id) ?? 0, properties, layer.offset, layer.size, layer.rotation, layer.quad]);
+    const properties = layer.maskProperties ?? {};
+    const documentAlignedMove = layer.type !== 'raster' && (layer.offset.x !== 0 || layer.offset.y !== 0 || layer.rotation !== 0);
     const cached = this.processedMasks.get(layer.id);
+    if (!documentAlignedMove && !properties.inverted && !properties.feather && (properties.density ?? 1) === 1 && !properties.offset?.x && !properties.offset?.y) {
+      if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layer.id); }
+      return raw;
+    }
+    const key = JSON.stringify([raw.storageMutationGeneration, this.sourceRevisions.get(layer.id) ?? 0, properties, layer.offset, layer.size, layer.rotation, layer.quad]);
     if (cached?.raw === raw && cached.key === key) return cached.result.texture;
     if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layer.id); }
-    if (!properties || (!properties.inverted && !properties.feather && (properties.density ?? 1) === 1 && !properties.offset?.x && !properties.offset?.y)) return raw;
     const geometry = maskGeometry(layer);
     const { width, height } = raw;
     const corners = [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }] as const;
-    const mapped = corners.map(point => documentToSourcePoint(geometry, sourceToDocumentPoint(layer, point)));
+    const outputGeometry = maskCompositeGeometry(layer);
+    const mapped = corners.map(point => documentToSourcePoint(geometry, sourceToDocumentPoint(outputGeometry, point)));
     const transform = homographyFromRect(width, height, [mapped[0]!, mapped[1]!, mapped[2]!, mapped[3]!]);
     if (!transform) return raw;
     const feather = properties.feather ?? 0;
