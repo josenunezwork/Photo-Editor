@@ -2,6 +2,7 @@ import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
+import { describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
@@ -227,6 +228,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const tabBusy = useDocumentTabsStore(state => state.busy);
   const replayAbort = useRef<AbortController | null>(null);
   const [restoring, setRestoring] = useState(conversation.pending.length > 0);
+  const restoringRef = useRef(restoring);
+  restoringRef.current = restoring;
   const automatic = useAgentWorkspaceStore(state => state.automatic);
   const [interactedPhoto, setInteractedPhoto] = useState<string | null>(null);
   const commandCatalog = useAskCommandCatalog();
@@ -319,6 +322,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [messages, setMessages] = useState<readonly AskMessage[]>(conversation.messages);
   useLayoutEffect(() => { conversation.messages = messages; conversation.text = draft.text; }, [conversation, messages, draft.text]);
   const retainReply = useCallback((reply: string, drafted: boolean) => {
+    if (restoringRef.current) return;
     setMessages(current => {
       const next = retainAskReply(current, reply, drafted);
       if (next !== current) {
@@ -593,17 +597,46 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     && instantUnserved.assignmentId === view.assignmentId
     ? instantUnserved
     : null;
+  const latestUserMessage = useMemo(() => [...messages].reverse().find(message => message.role === 'user') ?? null, [messages]);
   const displayView = useMemo<CreativeAssignmentViewV1 | null>(() => {
-    if (!view || !activeInstantUnserved) return view;
-    return {
-      ...view,
-      viewRevision: view.viewRevision + 1,
-      brief: activeInstantUnserved.brief,
-      refusal: activeInstantUnserved.refusal,
-      reply: activeInstantUnserved.reply,
-      announcement: { id: `${view.sessionId}:instant-${messages.length}`, code: 'idle' },
-    };
-  }, [activeInstantUnserved, messages.length, view]);
+    if (!view) return null;
+    if (activeInstantUnserved) {
+      return {
+        ...view,
+        viewRevision: view.viewRevision + 1,
+        brief: activeInstantUnserved.brief,
+        refusal: activeInstantUnserved.refusal,
+        reply: activeInstantUnserved.reply,
+        announcement: { id: `${view.sessionId}:instant-${messages.length}`, code: 'idle' },
+      };
+    }
+    if (restoring) {
+      return {
+        ...view,
+        viewRevision: view.viewRevision + 1,
+        execution: view.execution === 'idle' ? 'interpreting' : view.execution,
+        reply: null,
+      };
+    }
+    if (
+      latestUserMessage !== null
+      && askPhotoReuseRequest(latestUserMessage.text) !== null
+      && view.currentDraft !== null
+      && view.publication !== 'committed'
+      && !view.refusal
+      && failure === null
+    ) {
+      const summary = describeCreativeAssignmentGraphSummaryV1(view.currentDraft.graph, { sentence: true });
+      if (summary) {
+        return {
+          ...view,
+          viewRevision: view.viewRevision + 1,
+          reply: { kind: 'draft', text: summary, parts: [] },
+        };
+      }
+    }
+    return view;
+  }, [activeInstantUnserved, failure, latestUserMessage, messages.length, restoring, view]);
   const photoNow = (): AskOnDevicePhotoV1 | null => {
     const source = sessionRef.current?.client.getView().source ?? null;
     if (source) return { source };
@@ -670,6 +703,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const startersVisible = Boolean(
     active
     && !generalImageOpen
+    && !restoring
     && body === 'conversation'
     && presentation !== 'sheet-peek'
     && presentation !== 'editor-panels'
@@ -961,12 +995,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     if (input.type === 'submit' || input.type === 'steer') {
       const reuse = askPhotoReuseRequest(input.text);
-      if (reuse === 'all') { documentWorkspace.onAllPhotos(); changeDraft({ text: '', context: null }); return; }
+      if (reuse === 'all') {
+        recordMessage(input.text);
+        documentWorkspace.onAllPhotos(input.text);
+        changeDraft({ text: '', context: null });
+        return;
+      }
       if (reuse === 'previous') {
         const requests = documentWorkspace.previousRequests();
         if (!requests.length) { setFailure(ASK_DOCUMENT_COPY.noPrevious); return; }
+        setFailure(null);
         changeDraft({ text: '', context: null });
-        void preparePhotoRequests(requests, true);
+        void preparePhotoRequests(requests, true, input.text);
         return;
       }
     }
@@ -980,14 +1020,29 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
     return onInput(input, scopeSettled, expectedSession);
   };
-  const preparePhotoRequests = async (requests: readonly string[], record: boolean): Promise<boolean> => {
+  const preparePhotoRequests = async (requests: readonly string[], record: boolean, reuseText?: string): Promise<boolean> => {
     const live = sessionRef.current;
     if (!live || !mounted.current || useEditorStore.getState().document?.id !== currentDocumentId) return false;
-    if (record && live.client.getView().currentDraft && JSON.stringify(conversation.pending) === JSON.stringify(requests)) return true;
+    const appendReuseMessage = () => {
+      if (!record) return;
+      setUndone(false);
+      setMessages(current => {
+        const settled = settleAskMessages(current, 'discard');
+        if (!reuseText) return settled;
+        const requestOrdinal = settled.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1;
+        return [...settled, { id: `ask-message-${settled.length + 1}`, role: 'user', text: reuseText, requestOrdinal }];
+      });
+    };
+    if (record && live.client.getView().currentDraft && JSON.stringify(conversation.pending) === JSON.stringify(requests)) {
+      appendReuseMessage();
+      return true;
+    }
     replayAbort.current?.abort();
     const abort = new AbortController();
     replayAbort.current = abort;
     const isCurrent = () => mounted.current && sessionRef.current === live && useEditorStore.getState().document?.id === currentDocumentId;
+    appendReuseMessage();
+    restoringRef.current = true;
     setRestoring(true);
     try {
       if (record && live.client.getView().brief) live.client.dispatch({ type: 'stop' });
@@ -997,11 +1052,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         conversation.generation++;
         conversation.strength = null;
         conversation.pending = []; conversation.candidate = [];
-        setMessages(current => settleAskMessages(current, 'discard'));
       }
       const success = await replayAskPhotoRequests(live, requests, abort.signal, isCurrent, record ? text => {
         conversation.pending = [...conversation.pending, text]; conversation.candidate = [...conversation.candidate, text];
-        recordMessage(text);
       } : undefined, record ? null : conversation.strength);
       if (success && record) conversation.sequence = [...requests];
       if (isCurrent() && !abort.signal.aborted) {
@@ -1012,7 +1065,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     } catch {
       if (isCurrent() && !abort.signal.aborted) setFailure(ASK_DOCUMENT_COPY.restoreFailed);
       return false;
-    } finally { if (mounted.current && replayAbort.current === abort) setRestoring(false); }
+    } finally {
+      if (replayAbort.current === abort) {
+        restoringRef.current = false;
+        if (mounted.current) setRestoring(false);
+      }
+    }
   };
   useEffect(() => {
     if (!session) return;
@@ -1152,15 +1210,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
 
     return outcome.code === 'committed';
   };
-  const photoPortRef = useRef<{ prepare: (requests: readonly string[]) => Promise<boolean>; keep: () => Promise<boolean> }>({ prepare: requests => preparePhotoRequests(requests, true), keep: async () => false });
-  photoPortRef.current = { prepare: requests => preparePhotoRequests(requests, true), keep: async () => {
+  const photoPortRef = useRef<{ prepare: (requests: readonly string[], reuseText?: string) => Promise<boolean>; keep: () => Promise<boolean> }>({ prepare: (requests, reuseText) => preparePhotoRequests(requests, true, reuseText), keep: async () => false });
+  photoPortRef.current = { prepare: (requests, reuseText) => preparePhotoRequests(requests, true, reuseText), keep: async () => {
     const current = sessionRef.current?.client.getView();
     if (!current || !askCanReviewKeep(current) || !current.publicationReview) return false;
     return keepPhotoDraft(current.publicationReview);
   } };
   useEffect(() => {
     if (!session || restoring) return;
-    return workspaceRef.current.register({ prepare: requests => photoPortRef.current.prepare(requests), keep: () => photoPortRef.current.keep() });
+    return workspaceRef.current.register({ prepare: (requests, reuseText) => photoPortRef.current.prepare(requests, reuseText), keep: () => photoPortRef.current.keep() });
   }, [session, restoring]);
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
     onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')

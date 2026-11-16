@@ -642,6 +642,179 @@ export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmen
   }
 }
 
+/** Ranked plain-words summary of a draft's active changes, ordered by visual impact (up to four items, then "+N more"). */
+export function describeCreativeAssignmentGraphSummaryV1(
+  graph: CreativeAssignmentGraphV1,
+  options?: Readonly<{ maxItems?: number; sentence?: boolean }>,
+): string | null {
+  const parsed = parseCreativeAssignmentGraphV1(graph) ?? graph;
+  if (!parsed || !Array.isArray(parsed.operations)) return null;
+  const maxItems = Math.max(1, options?.maxItems ?? 4);
+  const byLabel = new Map<string, { impact: number; order: number }>();
+  let nextOrder = 0;
+  const record = (label: string, impact: number) => {
+    if (!label || !(impact > 0)) return;
+    const existing = byLabel.get(label);
+    if (!existing) {
+      byLabel.set(label, { impact, order: nextOrder++ });
+      return;
+    }
+    existing.impact = Math.max(existing.impact, impact) + Math.min(existing.impact, impact) * 0.35;
+  };
+  const opaqueBackgroundFill = parsed.operations.some(
+    op => op.kind === 'color-fill' && op.scope.kind === 'region' && op.opacityPermille >= 1000,
+  );
+  for (const op of parsed.operations) {
+    const regional = op.scope.kind === 'region';
+    const region = regional ? parsed.regions.find(item => item.regionId === op.scope.regionId) : undefined;
+    const localRegion = region?.provenance === 'local-match';
+    switch (op.kind) {
+      case 'color-fill': {
+        if (op.opacityPermille <= 0) break;
+        const fillLabel = describeColorFillLabelV1(op.redByte, op.greenByte, op.blueByte, op.transparentPermille).toLowerCase();
+        record(`${fillLabel} background`, 960 * (op.opacityPermille / 1000));
+        break;
+      }
+      case 'invert':
+        if (op.enabled !== false) record('inverted colours', 920);
+        break;
+      case 'sepia':
+        if (op.sepiaPermille > 0) record('sepia', op.sepiaPermille * 0.85);
+        break;
+      case 'crop':
+        if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || op.aspectWidth > 0) {
+          record('cropped', 840);
+        }
+        break;
+      case 'straighten':
+        if (op.angleMillidegrees !== 0) {
+          record('straightened', Math.min(780, 260 + Math.abs(op.angleMillidegrees) / 25));
+        }
+        break;
+      case 'gaussian-blur':
+        if (op.stdDevMilliPixels > 0) {
+          if (regional && opaqueBackgroundFill && localRegion) break;
+          const label = regional && localRegion ? 'blurred background' : 'blurred';
+          record(label, Math.min(860, 320 + op.stdDevMilliPixels / 25));
+        }
+        break;
+      case 'exposure':
+        if (op.exposureMilliEv !== 0) {
+          record(op.exposureMilliEv > 0 ? 'brighter' : 'darker', Math.abs(op.exposureMilliEv) * 0.45);
+        }
+        break;
+      case 'brightness-contrast':
+        if (op.brightnessPermille !== 0) {
+          record(op.brightnessPermille > 0 ? 'brighter' : 'darker', Math.abs(op.brightnessPermille) * 1.4);
+        }
+        if (op.contrastPermille !== 0) {
+          record(op.contrastPermille > 0 ? 'more contrast' : 'less contrast', Math.abs(op.contrastPermille) * 1.25);
+        }
+        break;
+      case 'temperature':
+        if (op.temperaturePermille !== 0) {
+          record(op.temperaturePermille > 0 ? 'warmer' : 'cooler', Math.abs(op.temperaturePermille));
+        }
+        if (op.tintPermille !== 0) {
+          record(op.tintPermille > 0 ? 'more magenta' : 'greener', Math.abs(op.tintPermille) * 0.9);
+        }
+        break;
+      case 'curves': {
+        const { blackPermille: bl, toePermille: t, midPermille: m, shoulderPermille: s, whitePermille: w } = op;
+        const maxKnot = Math.max(Math.abs(bl), Math.abs(t), Math.abs(m), Math.abs(s), Math.abs(w));
+        if (maxKnot === 0) break;
+        const sCurve = s - t;
+        const shadowSum = bl + t;
+        const highlightSum = s + w;
+        let curveLabel: string;
+        if (bl >= 25 && w <= -15) {
+          curveLabel = 'matte fade';
+        } else if (sCurve >= 28 || (t <= -20 && (m >= 12 || s >= -8))) {
+          curveLabel = 'more contrast';
+        } else if (sCurve <= -28) {
+          curveLabel = 'less contrast';
+        } else if (Math.abs(shadowSum) >= Math.abs(m) && Math.abs(shadowSum) >= Math.abs(highlightSum)) {
+          curveLabel = shadowSum > 0 ? 'lifted shadows' : 'deeper shadows';
+        } else if (Math.abs(m) >= Math.abs(highlightSum)) {
+          curveLabel = m > 0 ? 'brighter midtones' : 'darker midtones';
+        } else {
+          curveLabel = highlightSum > 0 ? 'brighter highlights' : 'softened highlights';
+        }
+        record(curveLabel, Math.max(maxKnot, Math.abs(sCurve) * 0.8) * 1.15);
+        break;
+      }
+      case 'shadows-highlights':
+        if (op.shadowsPermille !== 0) {
+          record(op.shadowsPermille > 0 ? 'lifted shadows' : 'deeper shadows', Math.abs(op.shadowsPermille) * 0.9);
+        }
+        if (op.highlightsPermille !== 0) {
+          record(op.highlightsPermille > 0 ? 'brighter highlights' : 'recovered highlights', Math.abs(op.highlightsPermille) * 0.9);
+        }
+        break;
+      case 'vibrance':
+        if (op.saturationPermille <= -950) {
+          record('black and white', 900);
+        } else if (op.vibrancePermille !== 0 && op.saturationPermille !== 0 && Math.sign(op.vibrancePermille) === Math.sign(op.saturationPermille)) {
+          record(op.vibrancePermille > 0 ? 'more vivid' : 'less vivid', Math.max(Math.abs(op.vibrancePermille), Math.abs(op.saturationPermille)));
+        } else {
+          if (op.vibrancePermille !== 0) record(op.vibrancePermille > 0 ? 'more vivid' : 'less vivid', Math.abs(op.vibrancePermille));
+          if (op.saturationPermille !== 0) record(op.saturationPermille > 0 ? 'more saturated' : 'less saturated', Math.abs(op.saturationPermille));
+        }
+        break;
+      case 'clarity':
+        if (op.amountPermille !== 0) {
+          record(op.amountPermille > 0 ? 'more clarity' : 'softer', Math.abs(op.amountPermille) * 0.95);
+        }
+        break;
+      case 'sharpen':
+        if (op.scalePermille > 0) record('sharper', op.scalePermille * 0.4);
+        break;
+      case 'denoise':
+        if (op.denoisePermille > 0) record('reduced noise', op.denoisePermille * 0.65);
+        break;
+      case 'vignette':
+        if (op.vignettePermille !== 0) {
+          record(op.vignettePermille > 0 ? 'white vignette' : 'vignette', Math.abs(op.vignettePermille) * 0.75);
+        }
+        break;
+      case 'film-grain':
+        if (op.grainPermille > 0) record('film grain', op.grainPermille * 0.6);
+        break;
+      case 'glow':
+        if (op.glowPermille > 0) record('glow', op.glowPermille * 0.6);
+        break;
+      case 'split-tone':
+        if (op.splitTonePermille !== 0) record('split toning', Math.abs(op.splitTonePermille) * 0.7);
+        break;
+      case 'color-range': {
+        let bestRange: string | null = null;
+        let bestMag = 0;
+        for (const range of COLOR_RANGES) {
+          const mag = Math.max(
+            Math.abs(op[`${range}HuePermille`]),
+            Math.abs(op[`${range}SaturationPermille`]),
+            Math.abs(op[`${range}LightnessPermille`]),
+          );
+          if (mag > bestMag) {
+            bestMag = mag;
+            bestRange = range;
+          }
+        }
+        if (bestRange && bestMag > 0) record(`adjusted ${bestRange}`, bestMag * 0.85);
+        break;
+      }
+    }
+  }
+  if (byLabel.size === 0) return null;
+  const ranked = [...byLabel.entries()]
+    .sort((a, b) => (b[1].impact - a[1].impact) || (a[1].order - b[1].order))
+    .map(([label]) => label);
+  const head = ranked.slice(0, maxItems);
+  const rest = ranked.length - head.length;
+  const joined = rest > 0 ? `${head.join(', ')}, +${rest} more` : head.join(', ');
+  return options?.sentence ? `${capitalise(joined)}.` : joined;
+}
+
 /** Concise plain-words History label for a kept Ask draft. */
 export function creativeAssignmentHistoryLabelV1(graph: CreativeAssignmentGraphV1): string {
   const parsed = parseCreativeAssignmentGraphV1(graph) ?? graph;

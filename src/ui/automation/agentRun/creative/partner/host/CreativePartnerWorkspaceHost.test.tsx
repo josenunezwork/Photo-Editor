@@ -1489,3 +1489,156 @@ it('keeps Apply to Other Photos open while its sheet moves Ask to another photo'
     useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   }
 });
+
+it('keeps each photo’s conversation isolated on "same for this one" and describes the new photo’s draft instead of the previous photo’s undo', async () => {
+  const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
+  const { createEmptyDocumentTab } = await import('@/lib/document/documentTabs');
+  const { CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1 } = await import('@/lib/automation/agent/creativePartner/assignmentTypes');
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const portrait = createBlankDocument(12, 12, 'Portrait');
+  const product = createBlankDocument(12, 12, 'Product');
+  const workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  document.body.append(workspace);
+
+  const makeDocSession = (doc: ReturnType<typeof createBlankDocument>, sessionId: string) => {
+    const listeners = new Set<() => void>();
+    const source = { ...checked.source!, documentId: doc.id };
+    let view: CreativeAssignmentViewV1 = {
+      ...unboundView(),
+      sessionId,
+      assignmentId: `${sessionId}-a`,
+    };
+    const notify = () => { for (const listener of [...listeners]) listener(); };
+    const base = sessionFixture();
+    const session: CreativePartnerCanvasSessionV1 = {
+      ...base.session,
+      admitSource: vi.fn(async () => {
+        view = {
+          ...checked,
+          sessionId,
+          assignmentId: `${sessionId}-a`,
+          source,
+          sourceStatus: 'current',
+          brief: null,
+          currentDraft: null,
+          displayedFrame: null,
+          publicationReview: null,
+          presentation: 'live-document',
+          reply: null,
+          inputContext: null,
+          actions: {
+            ...checked.actions,
+            submit: { enabled: true },
+            steer: { enabled: false, reason: 'stale-attempt' },
+          },
+        };
+        notify();
+        return { code: 'admitted' as const };
+      }),
+      client: {
+        ...base.session.client,
+        getView: () => view,
+        subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+        dispatch: vi.fn(input => {
+          if (input.type !== 'submit' && input.type !== 'steer') return { code: 'accepted' as const };
+          const nextRev = (view.inputContext?.intentRevision ?? 0) + 1;
+          const isUndo = input.text.toLowerCase() === 'undo that';
+          const graph = {
+            version: CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1,
+            sourceDigest: source.sourceDigest,
+            operations: [
+              { kind: 'brightness-contrast' as const, instanceId: 'bc-1', scope: { kind: 'whole-photo' as const }, brightnessPermille: 160, contrastPermille: 0 },
+              { kind: 'temperature' as const, instanceId: 'temp-1', scope: { kind: 'whole-photo' as const }, temperaturePermille: 200, tintPermille: 0 },
+            ],
+            regions: [],
+            protection: null,
+          };
+          const draft = {
+            ...checked.currentDraft!,
+            assignmentId: `${sessionId}-a`,
+            branchId: `${sessionId}-b`,
+            intentRevision: nextRev,
+            graph,
+          };
+          view = {
+            ...checked,
+            sessionId,
+            assignmentId: `${sessionId}-a`,
+            viewRevision: view.viewRevision + 1,
+            source,
+            sourceStatus: 'current',
+            execution: 'idle',
+            presentation: 'exact-draft',
+            currentDraft: draft,
+            displayedFrame: { ...checked.displayedFrame!, branchId: draft.branchId, graphDigest: draft.graphDigest },
+            inputContext: { ...checked.inputContext!, intentRevision: nextRev, sourceDigest: source.sourceDigest },
+            reply: {
+              kind: 'draft',
+              text: isUndo || doc.id === product.id ? 'Undid the extra warming.' : input.text === 'remove the blue cast' ? 'Balanced the colour: warmer +42 %.' : 'Brighter and warmer.',
+              parts: [],
+            },
+          };
+          notify();
+          return { code: 'accepted' as const };
+        }),
+      },
+    };
+    return session;
+  };
+
+  const portraitSession = makeDocSession(portrait, 'session-portrait');
+  const productSession = makeDocSession(product, 'session-product');
+  actions.createCreativePartnerSession.mockImplementation(async () =>
+    useEditorStore.getState().document?.id === portrait.id ? portraitSession : productSession,
+  );
+
+  useEditorStore.setState({ document: portrait });
+  useDocumentTabsStore.setState({
+    activeTabId: portrait.id,
+    tabs: [portrait, product].map(doc => ({
+      ...createEmptyDocumentTab(doc.id),
+      kind: 'document' as const,
+      title: doc.name,
+      session: { ...useEditorStore.getState().captureDocumentSession(), document: doc },
+    })),
+  });
+
+  try {
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const submitWords = async (words: string) => {
+      const box = await screen.findByRole('textbox');
+      fireEvent.change(box, { target: { value: words } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+    };
+
+    await submitWords('make it brighter and warmer');
+    await screen.findAllByText('Brighter and warmer.');
+    await submitWords('remove the blue cast');
+    await screen.findAllByText('Balanced the colour: warmer +42 %.');
+    await submitWords('undo that');
+    await screen.findAllByText('Undid the extra warming.');
+
+    act(() => {
+      useDocumentTabsStore.setState({ activeTabId: product.id });
+      useEditorStore.setState({ document: product });
+    });
+
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    expect(screen.queryByText('make it brighter and warmer')).toBeNull();
+    expect(screen.queryByText('Undid the extra warming.')).toBeNull();
+
+    await submitWords('same for this one');
+    expect(await screen.findByText('same for this one')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText(/Brighter, warmer/i).length).toBeGreaterThan(0));
+    expect(screen.queryByText('make it brighter and warmer')).toBeNull();
+    expect(screen.queryByText('remove the blue cast')).toBeNull();
+    expect(screen.queryByText('undo that')).toBeNull();
+    expect(screen.queryByText('Undid the extra warming.')).toBeNull();
+    const barLabel = workspace.querySelector('[data-ask-draft-name="true"]');
+    expect(barLabel?.textContent).toMatch(/Brighter, warmer/i);
+  } finally {
+    workspace.remove();
+    useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+  }
+});

@@ -1,3 +1,6 @@
+import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { isBackgroundBlurOnlyRequestV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { GeneralImageKeptUndoMemory } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
@@ -11,6 +14,37 @@ export interface AskDocumentConversation {
   sequence: readonly string[];
   candidate: readonly string[];
   pending: readonly string[];
+}
+
+/** Drops steps later undone, reset, or completely covered by an opaque background replacement. */
+export function collapseAskPhotoRequests(requests: readonly string[]): readonly string[] {
+  const effective: string[] = [];
+  for (const text of requests) {
+    const follow = creativeAssignmentFollowUpV1(text);
+    if (follow?.kind === 'undo') {
+      effective.pop();
+      continue;
+    }
+    if (follow?.kind === 'reset') {
+      effective.length = 0;
+      continue;
+    }
+    if (follow?.kind === 'first') {
+      effective.splice(1);
+      continue;
+    }
+    const bgReplacement = readBackgroundReplacementRequestV1(text);
+    if (bgReplacement) {
+      for (let index = effective.length - 1; index >= 0; index -= 1) {
+        const earlier = effective[index]!;
+        if (isBackgroundBlurOnlyRequestV1(earlier, 'local') || readBackgroundReplacementRequestV1(earlier) !== null) {
+          effective.splice(index, 1);
+        }
+      }
+    }
+    effective.push(text);
+  }
+  return effective;
 }
 
 /** Only words and control values survive paging. Native frames, reviews and provider grants belong to the active photo. */
@@ -35,7 +69,7 @@ export class AskDocumentConversations {
   }
 
   previousSequence(): readonly string[] {
-    return this.previous ? [...(this.documents.get(this.previous)?.sequence ?? [])] : [];
+    return this.previous ? collapseAskPhotoRequests(this.documents.get(this.previous)?.sequence ?? []) : [];
   }
 
   closeExcept(ids: ReadonlySet<string>): void {
