@@ -151,7 +151,10 @@ a field-specific error. Every field below is required except `stages`:
   arbitrary imports, shell programs, provider recipients or spending. Unavailable names fail preflight.
 
 The shipped separation is the marketplace CPU border/alpha heuristic. It can preserve clutter or
-miss holes; it is not semantic product recognition. The `none` tone stage preserves colour rather
+miss holes; it is not semantic product recognition. When no plain-background matte or qualified
+local model is available, it retains the full photograph with a failed segmentation check
+rather than cutting a product down to a high-contrast label. This preserves the source background;
+85% frame fill then does not establish 85% subject fill. The `none` tone stage preserves colour rather
 than claiming measured colour normalization. Enlargement can occur in marketplace layout and is
 reported by its QC; include `enlargement` in blocking rules when that needs review. Graphics pack
 does not upscale its already prepared master.
@@ -216,7 +219,7 @@ npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-pre
 ```
 
 The resume fingerprint includes original source bytes, normalized spec, mark bytes, listing/image
-facts, planned filenames and conductor revision. Saved final output hashes are checked before reuse.
+facts, planned filenames, conductor revision and segmentation revision. Saved final output hashes are checked before reuse.
 An interrupted row gets a fresh attempt; previously completed work is not overwritten. An unchanged
 failed row is retried once per invocation. Held candidates retain their QC exceptions without
 repeating expensive work; use `--only` to force those rows. Changing the source or spec also

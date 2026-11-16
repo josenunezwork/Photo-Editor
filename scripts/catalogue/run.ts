@@ -1,6 +1,7 @@
 import { mkdir, readFile, realpath, readdir, stat, writeFile } from 'node:fs/promises';
 import { extname, join, relative } from 'node:path';
 import { isRecord } from '@/lib/guards';
+import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import type { Options } from './args';
 import { canonical, hash, parseListings, planImages, selectImages, shouldResume, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
@@ -27,7 +28,7 @@ async function sourceFor(assets: string, item: PlannedImage, specSha256: string)
     source = await readFile(path);
   } catch (error) { if (environmentError(error)) throw error; sourceError = message(error); }
   const sourceSha256 = source ? hash(source) : null;
-  const fingerprint = hash(canonical({ revision: REVISION, sourceSha256, sourceError, specSha256, listing: item.listing, image: item.image, filenames: item.filenames }));
+  const fingerprint = hash(canonical({ revision: REVISION, separationRevision: SEGMENTATION_REVISION, sourceSha256, sourceError, specSha256, listing: item.listing, image: item.image, filenames: item.filenames }));
   return { source, sourceError, sourceSha256, fingerprint };
 }
 
