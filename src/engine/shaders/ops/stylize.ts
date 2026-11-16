@@ -23,6 +23,8 @@ uniform sampler2D uSource;
 uniform vec2 uGlOrigin;
 uniform vec2 uDocSize;
 uniform float uAmount;
+uniform vec2 uCenter;
+uniform vec2 uRadius;
 uniform float uMidpoint;
 uniform float uRoundness;
 uniform float uFeather;
@@ -30,7 +32,7 @@ out vec4 outColor;
 void main() {
   vec4 src = texture(uSource, vUv);
   vec2 fullSize = max(vec2(1.0), uDocSize);
-  vec2 uv = (uGlOrigin + gl_FragCoord.xy) / fullSize - 0.5;
+  vec2 uv = ((uGlOrigin + gl_FragCoord.xy) / fullSize - uCenter) / max(vec2(0.001), uRadius);
   float aspect = fullSize.x / max(1.0, fullSize.y);
   uv.x *= mix(aspect, 1.0, clamp(uRoundness, 0.0, 1.0));
   float d = length(uv) * 1.41421356;

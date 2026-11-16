@@ -52,6 +52,7 @@ export function createLookPresetPreview(
   layerId: string,
   preset: OpPreset,
   renderRevision: number,
+  sample?: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }> | null,
 ): LookPresetPreview | null {
   if (!isTransientRenderRevision(renderRevision) || !previewTarget(document, layerId)) {
     return null;
@@ -60,6 +61,7 @@ export function createLookPresetPreview(
   const nodes = instantiateOpPresetNodes(
     preset,
     opPresetInstanceKey(document.id, document.revision, layerId, preset.id),
+    sample,
   );
 
   if (nodes.length === 0) {

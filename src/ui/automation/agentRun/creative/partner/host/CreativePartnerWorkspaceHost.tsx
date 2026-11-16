@@ -500,7 +500,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
     auditionHandle.current = null;
     const sequence = ++auditionSequence.current;
     setAuditioning(true);
-    void live.audition(graph).then(result => {
+    void live.audition(graph, { text }).then(result => {
       if (result.code !== 'auditioning') {
         // Refused (no admitted photo yet, busy, or unsupported): hover does nothing. A replaced audition still ends.
         if (sequence === auditionSequence.current) { void previous?.clear(); if (mounted.current) setAuditioning(false); }

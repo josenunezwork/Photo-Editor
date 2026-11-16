@@ -2649,6 +2649,7 @@ export function CanvasView() {
       request.layerId,
       request.preset,
       renderRevision,
+      useEditorStore.getState().resourceBridge?.captureCompositeSample(256),
     );
 
     if (!nextPreview) {
