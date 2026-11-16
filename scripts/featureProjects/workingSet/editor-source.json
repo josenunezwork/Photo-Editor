@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "99eea37edcbe0d05ea373b899e1cf310ec734401",
-  "editorRevision": "99eea37edcbe0d05ea373b899e1cf310ec734401",
+  "qualifiedBase": "5d4b7529cc24f6d20ed221bb96956bde7139ff51",
+  "editorRevision": "5d4b7529cc24f6d20ed221bb96956bde7139ff51",
   "files": [
     {
       "path": "index.html",
@@ -3806,8 +3806,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/intentCompiler.ts",
-      "sha256": "838959451857421fe03bbe4ef6af728c64b01670aed592c813d34a50e49740c8",
-      "bytes": 110542
+      "sha256": "dc147d4b2daf1c1c4f1b6b3ece695cde43eda79ad9a4b9d58c1cc845df781ac4",
+      "bytes": 112497
     },
     {
       "path": "src/lib/automation/agent/creativePartner/layeredBackdrop.testFixture.ts",
@@ -3823,6 +3823,16 @@
       "path": "src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts",
       "sha256": "aac993ded31bbaede2f83dfa1feeec6e4a4f06f160916fdc399a2a9f3b1353ba",
       "bytes": 3478
+    },
+    {
+      "path": "src/lib/automation/agent/creativePartner/measuredEnhancement.ts",
+      "sha256": "23d39bcc387cd2f5fad618112439a983ed768df9cecfa7443e5090d4045b506d",
+      "bytes": 2704
+    },
+    {
+      "path": "src/lib/automation/agent/creativePartner/namedProblems.ts",
+      "sha256": "eff41752e4d8e98f4c723285515ee7ca522ad1865fff64e659c0ce82c74c1f8c",
+      "bytes": 5461
     },
     {
       "path": "src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts",
@@ -3946,8 +3956,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
-      "sha256": "3395efc9542fa4c6e66b843c86c94a85277baf56df048e0f53e5d04f8ac2d31d",
-      "bytes": 38919
+      "sha256": "75c852731240dc99a80786385c3cdbe27ce3980197a6263790ce5a178f291999",
+      "bytes": 39745
     },
     {
       "path": "src/lib/automation/agent/creativePartner/resources/captureCache.ts",
@@ -6631,13 +6641,13 @@
     },
     {
       "path": "src/lib/command/askEditorCommands.ts",
-      "sha256": "95ff29e1f48415799f728e9c2e6844f9d10247d866a5b8eb3e4294ef644e79a1",
-      "bytes": 2759
+      "sha256": "71a4d76a3a9c3aad1cf5d4d00faf8bfe6aa998079e41fa5801665864fd98eeaa",
+      "bytes": 3307
     },
     {
       "path": "src/lib/command/commandAliases.ts",
-      "sha256": "9aa8f5c41d8af600859e49a7e95569d57da7edacd73dc7ed596613d10335c28a",
-      "bytes": 29931
+      "sha256": "2b57c283c1446def1ff61cc5373f80f96143f8b41ac94915944f0e7e746608f1",
+      "bytes": 30584
     },
     {
       "path": "src/lib/command/commandPalette.ts",
@@ -8986,8 +8996,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskComposer.tsx",
-      "sha256": "00fd59cb2d5f1e12c4c3dc99b2dc88c2a1cfaf1f26dcac59f56649338b1aa517",
-      "bytes": 8964
+      "sha256": "4d814a6f167a539d71cc4557e411c000eb567056c7cdc693aa0a5009ebeeee5d",
+      "bytes": 8642
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
@@ -8996,8 +9006,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskDecisionSlot.tsx",
-      "sha256": "fe67071262bb15f0a2a2e317c6a6ee152cee416b7e09d4f4c79ae13e1dc996ed",
-      "bytes": 8856
+      "sha256": "4c731e2839291eb900e896ade82fc96e316c4e10f7b144438ad2082acedb75d0",
+      "bytes": 8860
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskEditorTools.tsx",
@@ -9006,13 +9016,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "5af1684ea86b97d8a9595f5df0f56c7de653359a65a11d256a5e4b7c0a52e573",
-      "bytes": 66581
+      "sha256": "8678df18aaa6416ea2ddd51f38d94b17b7f89021026ead0046dc3d1c4a86925e",
+      "bytes": 68564
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
-      "sha256": "6b4989ecd04fd876c934ba834894077299ea3b4f473cb95c00d402ae16a20e19",
-      "bytes": 10795
+      "sha256": "b611f973b69c099dc07cc2d439bc20a4777987aa6d344b1f40364db8eeb19888",
+      "bytes": 10961
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskInvolvementControl.tsx",
@@ -9121,8 +9131,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "658e5c0ad124233cf2a95dcfa9fd0fa5e8693c3e5e8327f9472102f6c9df9187",
-      "bytes": 22547
+      "sha256": "7abaff96898db073912a4a8e0af26c5308cac2207437b28fde2554385982a70c",
+      "bytes": 22683
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askEnginePrompt.ts",
@@ -9361,8 +9371,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "15ab50a19b5c920c1a2be8eb6f63c56816fd031d1f7ae3aee15a9590a695412f",
-      "bytes": 78403
+      "sha256": "7c3a899ae1ea05f8c0e26d30714fe1b08f7d60b5360c611f681f79ef85799a96",
+      "bytes": 78538
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDocumentConversations.ts",
@@ -10321,8 +10331,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx",
-      "sha256": "3097fffc3929def02d1beae314168d14170b96c0124065378528ba8635d1ed91",
-      "bytes": 18465
+      "sha256": "f8b4a93786185fcc150ed7d650c6d43360ce81d5ba152a2c3fba1ee63d7b7524",
+      "bytes": 18629
     },
     {
       "path": "src/ui/automation/agentRun/workspace/copy.ts",
@@ -12376,8 +12386,8 @@
     },
     {
       "path": "src/ui/hub/ProjectHub.tsx",
-      "sha256": "6c320f2509bb9f31900e63d106c81190e7674bf3522c8f4aca92f02618ad8eb6",
-      "bytes": 46591
+      "sha256": "ecd7517bd40101dbf6742414afae0edb93f2183bfa1c1681f1f0f57e55583b89",
+      "bytes": 47050
     },
     {
       "path": "src/ui/hub/ProjectsLoading.tsx",
@@ -12436,8 +12446,8 @@
     },
     {
       "path": "src/ui/hub/startSectionCopy.ts",
-      "sha256": "c9da05096175c401687f6e9c01417ccd45bab512a6909e351c8611dd64d6badf",
-      "bytes": 1117
+      "sha256": "a090a7d1aa67196381d351dd7bee35cf22518669a6a427e815f2982bebeda3db",
+      "bytes": 1158
     },
     {
       "path": "src/ui/layout/AgentWorkspaceModalFrame.tsx",
