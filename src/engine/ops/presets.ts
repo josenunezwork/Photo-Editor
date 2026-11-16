@@ -1,7 +1,6 @@
 import { analyseLookPhoto, subjectVignettePlacement } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
 import { analysePhotoStatistics, safeTemperaturePermille, safeTintPermille, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { defaultCurveMap } from '@/engine/ops/registry';
-import { createAdjustmentNode, hasOp } from '@/engine/ops/registry';
+import { createAdjustmentNode, defaultCurveMap, hasOp } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
 export interface OpPresetNode {
@@ -120,7 +119,7 @@ export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string, 
         ...adapted,
         enabled: typeof entry.enabled === 'boolean' ? entry.enabled : node.enabled,
         id: stablePresetNodeId(nodeKey),
-        opacity: (typeof entryOpacity === 'number' && Number.isFinite(entryOpacity)
+        opacity: (builtin && statistics && adapted.type === 'clarity' && Number(adapted.params.amount) > 0 ? .55 : 1) * (typeof entryOpacity === 'number' && Number.isFinite(entryOpacity)
           ? Math.min(1, Math.max(0, entryOpacity))
           : (node.opacity ?? 1)) * legacyGradientMix,
         params: adapted.params,
@@ -245,7 +244,7 @@ export const OP_PRESETS: OpPreset[] = [
       { type: 'gradient-map', opacity: 0.45, params: { gradient: { stops: [{ id: 'vintage-shadow', offset: 0, color: '#241a14', opacity: 1 }, { id: 'vintage-highlight', offset: 1, color: '#efe2c0', opacity: 1 }] } } },
       { type: 'color-temperature', params: { temperature: 0.25 } },
       { type: 'vignette', params: { amount: -0.4, feather: 0.5 } },
-      { type: 'noise-rgb', params: { red: 0.05, green: 0.05, blue: 0.05, alpha: 0, gaussian: true } },
+      { type: 'noise-rgb', opacity: .25, params: { red: .012, green: .012, blue: .012, alpha: 0, gaussian: true } },
     ],
   },
   {
@@ -261,7 +260,7 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'portra-soft',
     label: 'Portra Soft',
     nodes: [
-      { type: 'exposure', params: { exposure: 0.22, blackLevel: 0.01 }, opacity: 0.85 },
+      { type: 'exposure', params: { exposure: 0.22, blackLevel: 0 }, opacity: 0.85 },
       { type: 'color-temperature', params: { temperature: 0.18, tint: 0.04 } },
       { type: 'vibrance', params: { vibrance: 0.22, saturation: -0.04 } },
       { type: 'clarity', params: { amount: -0.18, radius: 42 }, opacity: 0.75 },
@@ -276,7 +275,7 @@ export const OP_PRESETS: OpPreset[] = [
       { type: 'black-white', params: { red: 0.5, yellow: 0.7, green: 0.5, cyan: 0.5, blue: 0.2, magenta: 0.6 } },
       { type: 'brightness-contrast', params: { contrast: 0.18 } },
       { type: 'vignette', params: { amount: -0.45, midpoint: 0.55, feather: 0.5 } },
-      { type: 'noise-rgb', params: { red: 0.06, green: 0.06, blue: 0.06, alpha: 0, gaussian: true } },
+      { type: 'noise-rgb', opacity: .25, params: { red: .012, green: .012, blue: .012, alpha: 0, gaussian: true } },
     ],
   },
   {
@@ -284,7 +283,7 @@ export const OP_PRESETS: OpPreset[] = [
     label: 'Sepia',
     nodes: [
       { type: 'black-white', params: { red: 0.4, yellow: 0.6, green: 0.4, cyan: 0.5, blue: 0.2, magenta: 0.6 } },
-      { type: 'photo-filter', params: { color: '#a06a2c', density: 0.55, preserveLuminosity: true } },
+      { type: 'photo-filter', opacity: .45, params: { color: '#a06a2c', density: 0.55, preserveLuminosity: true } },
     ],
   },
   {
@@ -311,7 +310,7 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'teal-orange',
     label: 'Teal & Orange',
     nodes: [
-      { type: 'split-toning', params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.6 } },
+      { type: 'split-toning', opacity: .45, params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.6 } },
       { type: 'vibrance', params: { vibrance: 0.2 } },
       { type: 'clarity', params: { amount: 0.25, radius: 40 } },
       { type: 'vignette', params: { amount: -0.3, feather: 0.5 } },
@@ -330,6 +329,7 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'clarity-pop',
     label: 'Clarity Pop',
     nodes: [
+      { type: 'brightness-contrast', params: { contrast: .12 } },
       { type: 'clarity', params: { amount: 0.6, radius: 50 } },
       { type: 'vibrance', params: { vibrance: 0.25 } },
     ],
@@ -354,8 +354,9 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'oil-painting',
     label: 'Oil Painting',
     nodes: [
+      { type: 'brightness-contrast', params: { contrast: .1 } },
       { type: 'vibrance', params: { vibrance: 0.25 } },
-      { type: 'oil-paint', params: { radius: 4 } },
+      { type: 'oil-paint', params: { radius: 6 } },
       { type: 'clarity', params: { amount: 0.2, radius: 30 } },
     ],
   },
@@ -382,8 +383,8 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'cinematic-flare',
     label: 'Cinematic Flare',
     nodes: [
-      { type: 'split-toning', params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.55 } },
-      { type: 'lens-flare', params: { posX: 0.76, posY: 0.24, intensity: 0.85, size: 1.1, color: '#fff0cc' }, opacity: 0.85 },
+      { type: 'split-toning', opacity: .45, params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.55 } },
+      { type: 'lens-flare', params: { posX: 0.76, posY: 0.24, intensity: 0.55, size: 1.1, color: '#fff0cc' }, opacity: 0.4 },
       { type: 'vignette', params: { amount: -0.32, feather: 0.5 } },
     ],
   },

@@ -173,6 +173,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
 
   const read = (): Environment | null => { try { return ports.readEnvironment(); } catch { return null; } };
   const photoStatistics = createCreativePartnerPhotoStatistics(read);
+  type PhotoSnapshot = NonNullable<ReturnType<typeof photoStatistics.peek>>;
+  const lookStatisticsCache = new WeakMap<object, { cutout: object | null; statistics: PhotoSnapshot['whole'] }>();
+  const lookStatistics = (snapshot: PhotoSnapshot) => {
+    const whole = snapshot.whole;
+    if (!whole) return null;
+    const cutout = subjectBackground?.peekWorking() ?? null;
+    const cached = lookStatisticsCache.get(whole);
+    if (cached?.cutout === cutout) return cached.statistics;
+    const statistics = analyseLookPhoto(snapshot.sample, whole, cutout);
+    lookStatisticsCache.set(whole, { cutout, statistics });
+    return statistics;
+  };
   /**
    * UX14 A. Asked only after the adapter refused: is the reason a single raster's transparent pixels? A photo with
    * transparency was answered as an unsupported request, which sent people looking for other words. This reads the
@@ -543,7 +555,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         });
         if (interpreted?.code === 'interpreted' && lightBackgroundRegion && !automaticProtectionOff) {
           if (explicitArea) automaticProtectionOff = true;
-          // Anything the relocation left on the whole photo (a vignette beside other edits) stays protected.
+          // Colour corrections retain the automatic protection; an explicit mood keeps its whole-photo scope.
           else interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true);
         }
       }
@@ -641,7 +653,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         interpreted = wholeFrame.includingBackground && !wholeFrame.text && region
           ? { ...unmasked, code: 'interpreted', submittedClauseIds: unmasked.brief.clauses.map(clause => clause.clauseId) }
           : interpretCreativeAssignmentLocallyV1({ ...unmasked, text: wholeFrame.text, conversation,
-            photoStatistics: sample ? sample.source.document.selection ? sample.selected : analyseLookPhoto(sample.sample, sample.whole, subjectBackground?.peekWorking()) : null,
+            photoStatistics: sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null,
             regionPhotoStatistics: regionStatistics,
             hasMarkedTarget: Boolean(sample?.source.document.selection) });
         if (interpreted.code === 'interpreted') {
@@ -1271,7 +1283,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     subscribePhotoStatistics: photoStatistics.subscribe,
     peekPhotoStatistics() {
       const sample = photoStatistics.peek();
-      return sample ? sample.source.document.selection ? sample.selected : sample.whole : null;
+      return sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null;
     },
     peekStarterThumbnailKey() {
       if (disposed || recovering || publishing) return null;
@@ -1328,7 +1340,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (publishing || currentRegion || preparingReview) return refused('busy');
       const sample = !automaticProtectionOff ? photoStatistics.peek() : null;
       const reference = sample ? analyseLightBackground(sample.sample) : null;
-      const lightMask = sample && reference && !graph.operations.some(operation => operation.kind === 'vignette') ? lightBackgroundSubjectMask(sample.sample, reference, subjectBackground?.peekWorking()) : null;
+      const lightMask = sample && reference && !lookRequestsMood(options?.text ?? '') && !graph.operations.some(operation => operation.kind === 'vignette') ? lightBackgroundSubjectMask(sample.sample, reference, subjectBackground?.peekWorking()) : null;
       if (!native && controller.client.getView().currentDraft === null) {
         return starterAudition.show(graph, options?.presentation ?? { visualLabel: COPY.draftPreview, announceShown: '', announceCleared: '' }, lightMask);
       }

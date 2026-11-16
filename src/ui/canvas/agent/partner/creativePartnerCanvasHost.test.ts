@@ -1123,3 +1123,19 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     expect(adopted[2]!.alpha8[20 * 60 + 2]).toBe(255);
   });
 });
+
+
+it('drafts an explicit studio mood on the whole photograph with matching subject-relative vignette evidence', async () => {
+  const f = fixture(60, 40);
+  const data = new Uint8Array(60 * 40 * 4).fill(255);
+  for (let y = 10; y < 30; y++) for (let x = 10; x < 25; x++) data.set([90, 130, 60, 255], (y * 60 + x) * 4);
+  f.environment.renderer = { captureCompositeSample: () => ({ width: 60, height: 40, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+  await f.session.admitSource(f.document);
+  f.session.client.dispatch({ type: 'submit', text: 'cinematic', context: f.session.client.getView().inputContext });
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  const graph = f.session.client.getView().currentDraft!.graph;
+  expect(graph.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);
+  expect(graph.operations.find(op => op.kind === 'vignette')).toMatchObject({ centerXPermille: 292, centerYPermille: 500, radiusXPermille: 375, radiusYPermille: 750 });
+  expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+  expect(f.adapter.keep).not.toHaveBeenCalled();
+});

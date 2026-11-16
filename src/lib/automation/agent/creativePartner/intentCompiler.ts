@@ -808,6 +808,14 @@ function planPhotoAwareValues(
     return [opBc(small ? 15 : 40, small ? -40 : -120), opTe(small ? 45 : 110), opVi(0, small ? -50 : -150)];
   }
 
+  if (property === 'lowKey' && direction > 0 && singleClause) {
+    const dark = (stats.subjectDarkFraction ?? stats.darkFraction ?? 0) > .5 || stats.medianLuminance < .06;
+    const scale = small ? 1 / 3 : 1;
+    const s = (value: number) => Math.round(value * scale);
+    return [[K_CU, { [F_BK]: s(12), [F_TO]: s(dark ? -12 : -35), [F_MD]: s(dark ? -28 : -75),
+      [F_SL]: s(-35), [F_WH]: s(-12) }]];
+  }
+
   if (property === 'highKey' && direction > 0 && singleClause) {
     const wantedEv = small ? 200 : 600;
     const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, wantedEv);
@@ -1066,7 +1074,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     if (increase || decrease || down || small || direction !== 1) return failure('needs-clarification');
     for (const [kind, field, value] of steps) values.get(kind)![field] = value;
     if (property === 'noir' && request.attempt.origin === 'local' && scope.kind === 'whole-photo'
-      && request.photoStatistics && singleClause && steps.every(([kind]) => !findOperation(request.graph, kind, scope))) {
+      && request.photoStatistics) {
       const bc = values.get('brightness-contrast')!;
       const stats = request.photoStatistics;
       const darkMass = stats.subjectDarkFraction ?? stats.darkFraction ?? 0;
@@ -1501,7 +1509,7 @@ export function scaleCreativeAssignmentChangeV1(
     const ids = [...group.operations.keys()].map(kind => findOperation(reference, kind, group.scope)?.instanceId ?? `strength-${scopeKey(group.scope).replace(/[^a-zA-Z0-9]/gu, '-')}-${kind}`);
     graph = applyCreativeAssignmentOperationValuesV1({ ...request, graph, scope: group.scope }, values as CreativeAssignmentOperationValueV1[], ids);
   }
-  if (!('code' in graph) && reference.operations.some(op => op.kind === 'vibrance' && op.saturationPermille === -1000)
+  if (percent > 0 && !('code' in graph) && reference.operations.some(op => op.kind === 'vibrance' && op.saturationPermille === -1000)
     && reference.operations.some(op => op.kind === 'curves') && reference.operations.some(op => op.kind === 'brightness-contrast')) {
     const contrast = graph.operations.find(op => op.kind === 'brightness-contrast');
     if (contrast?.kind === 'brightness-contrast') {

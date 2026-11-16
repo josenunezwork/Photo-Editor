@@ -21,6 +21,7 @@ function sample() {
 describe('photo-aware looks', () => {
   it('centres the ellipse on an off-centre subject with radii derived from its bounds', () => {
     expect(subjectVignettePlacement({ x: .1, y: .25, width: .2, height: .5 })).toEqual({ centerXPermille: 200, centerYPermille: 500, radiusXPermille: 300, radiusYPermille: 750 });
+    expect(subjectVignettePlacement({ x: .6, y: .1, width: .3, height: .2 })).toEqual({ centerXPermille: 750, centerYPermille: 200, radiusXPermille: 450, radiusYPermille: 300 });
     const photo = sample();
     const statistics = analyseLookPhoto(photo, analysePhotoStatistics(photo.data, undefined, photo))!;
     expect(statistics.subjectBounds).toEqual({ x: .1, y: .25, width: .2, height: .5 });
@@ -56,25 +57,30 @@ describe('photo-aware looks', () => {
     const data = new Uint8Array(256 * 4);
     for (let i = 0; i < 256; i++) data.set([i, i, i, 255], i * 4);
     const statistics = { ...analysePhotoStatistics(data)!, subjectDarkFraction: .95, subjectLowLuminance: 0 };
-    const result = interpretCreativeAssignmentLocallyV1({ ...request('noir'), photoStatistics: statistics });
+    const existing = { ...empty, operations: [{ kind: 'brightness-contrast' as const, brightnessPermille: 0, contrastPermille: 300, instanceId: 'prior-contrast', scope: { kind: 'whole-photo' as const } }] };
+    const result = interpretCreativeAssignmentLocallyV1({ ...request('noir', existing), photoStatistics: statistics });
     if (result.code !== 'interpreted') throw new Error('Missing Noir');
+    const zero = scaleCreativeAssignmentChangeV1(request('noir', result.graph), { before: empty, reference: result.graph }, 0);
+    expect(zero).toMatchObject({ operations: expect.arrayContaining([expect.objectContaining({ kind: 'curves', blackPermille: 0, whitePermille: 0 })]) });
     for (const percent of [50, 100, 150, 200]) {
-    const graph = scaleCreativeAssignmentChangeV1(request('noir', result.graph), { before: empty, reference: result.graph }, percent);
-    if ('code' in graph) throw new Error('Missing strength graph');
-    const curve = graph.operations.find(op => op.kind === 'curves')!;
-    const contrast = graph.operations.find(op => op.kind === 'brightness-contrast');
-    if (!curve || contrast?.kind !== 'brightness-contrast') throw new Error('Missing adaptive tone stack');
-    const { instanceId: _id, scope: _scope, ...value } = curve;
-    const node = mapCreativeAssignmentTreatmentV1(value, 'curve')!;
-    const points = (node.params.curves as { value: { x: number; y: number }[] }).value;
-    const baked = bakeCurve(points);
-    const slope = Math.tan((contrast.contrastPermille / 1000 + 1) * Math.PI / 4), brightness = contrast.brightnessPermille / 2000;
-    const output = [...baked].map(v => ((v + (1 - v) * brightness) - .5) * slope + .5);
-    expect(output.filter(v => v <= .5 / 255).length / output.length).toBeLessThanOrEqual(.02);
-    expect(Math.min(...output)).toBeGreaterThan(.008);
-    expect(Math.max(...output)).toBeLessThan(.995);
+      const graph = scaleCreativeAssignmentChangeV1(request('noir', result.graph), { before: empty, reference: result.graph }, percent);
+      if ('code' in graph) throw new Error('Missing strength graph');
+      const curve = graph.operations.find(op => op.kind === 'curves')!;
+      const contrast = graph.operations.find(op => op.kind === 'brightness-contrast');
+      if (!curve || contrast?.kind !== 'brightness-contrast') throw new Error('Missing adaptive tone stack');
+      const { instanceId: _id, scope: _scope, ...value } = curve;
+      const node = mapCreativeAssignmentTreatmentV1(value, 'curve')!;
+      const points = (node.params.curves as { value: { x: number; y: number }[] }).value;
+      const baked = bakeCurve(points);
+      const slope = Math.tan((contrast.contrastPermille / 1000 + 1) * Math.PI / 4), brightness = contrast.brightnessPermille / 2000;
+      const output = [...baked].map(v => ((v + (1 - v) * brightness) - .5) * slope + .5);
+      expect(output.filter(v => v <= .5 / 255).length / output.length).toBeLessThanOrEqual(.02);
+      expect(Math.min(...output)).toBeGreaterThan(.008);
+      expect(Math.max(...output)).toBeLessThan(.995);
     }
     expect(result.graph.operations.find(op => op.kind === 'curves')).toMatchObject({ toePermille: 25 });
+    const lowKey = interpretCreativeAssignmentLocallyV1({ ...request('low key'), photoStatistics: statistics });
+    expect(lowKey).toMatchObject({ graph: { operations: [expect.objectContaining({ kind: 'curves', blackPermille: 12, midPermille: -28 })] } });
     expect(noirCurveEndpoints(60, 120).blackPermille).toBeGreaterThan(0);
   });
 });
