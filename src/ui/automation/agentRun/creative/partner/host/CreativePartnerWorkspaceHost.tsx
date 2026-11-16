@@ -1,3 +1,6 @@
+import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
+import { PHOTO_TRIAGE_COPY, parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
@@ -970,8 +973,23 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // Refs and store getters read live session state when the gesture completes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const projectForTriage = () => askTriageProjectForDocument(currentDocumentId || null)
+    ?? sessionRef.current?.context.getConsumed()?.manifest.projectId
+    ?? contextHandoff?.projectId
+    ?? pendingContext?.projectId
+    ?? (currentDocumentId ? getProjectDocumentLink(currentDocumentId)?.projectId : null)
+    ?? useLibraryStore.getState().hubProjectId;
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     if (input.type === 'submit' || input.type === 'steer') {
+      const triage = parsePhotoTriageRequest(input.text);
+      if (triage) {
+        const projectId = projectForTriage();
+        if (!projectId) { setFailure(PHOTO_TRIAGE_COPY.noProject); return; }
+        changeDraft({ text: '', context: null });
+        void import('@/ui/projects/projectTriageActions').then(module => module.reviewProjectPhotos(projectId, triage))
+          .catch(() => { if (mounted.current) setFailure(PHOTO_TRIAGE_COPY.failed); });
+        return;
+      }
       const reuse = askPhotoReuseRequest(input.text);
       if (reuse === 'all') { documentWorkspace.onAllPhotos(); changeDraft({ text: '', context: null }); return; }
       if (reuse === 'previous') {
@@ -1210,7 +1228,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         </> : null}
       </div> : null}
       {documentWorkspace.batchControls}
-      <AskExperience subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
+      <AskExperience canReviewProject={Boolean(projectForTriage())} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,

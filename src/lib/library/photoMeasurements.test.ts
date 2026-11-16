@@ -26,6 +26,8 @@ describe('display-resolution photo measurements', () => {
     expect(subject.subject?.area).toBeCloseTo(0.25);
     expect(subject.subject?.x).toBeCloseTo(0.25);
     expect(subject.subject?.y).toBeCloseTo(0.5);
+    expect(subject.subject?.exposure?.mean).toBeCloseTo(120 / 255);
+    expect(subject.subject?.exposure?.highlightsClipped).toBe(0);
     expect(measurePhoto(pixels).sharpness).toBeGreaterThan(subject.sharpness);
   });
   it('measures clipping fractions, mean and median instead of inferring exposure from a thumbnail', () => {
@@ -59,4 +61,9 @@ describe('display-resolution photo measurements', () => {
   it('rejects invalid dimensions or a matte with a different frame', () => {
     expect(() => measurePhoto(image(texture), new Uint8Array(4))).toThrow();
   });
+});
+
+it('distinguishes bright luminance clipping from a saturated red subject', () => {
+  const red = measurePhoto(image(() => [255, 40, 40]));
+  expect(red.exposure.highlightsClipped).toBe(0);
 });

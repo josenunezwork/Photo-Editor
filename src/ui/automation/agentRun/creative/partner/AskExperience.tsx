@@ -1,3 +1,4 @@
+import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
 import { ASK_SET_COPY } from './askSetCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -42,7 +43,7 @@ const EXPORT_COMMAND_ID = 'editor.file.export-as';
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 
-export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void }>;
+export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void }>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -153,8 +154,9 @@ export function AskExperience(props: AskExperienceProps) {
   const inputContextMatches = inputContextsMatch(draft.context, view.inputContext);
   const sourceMismatch = draft.text.trim().length > 0 && !inputContextMatches;
   const unsafe = (!unboundAdmission && view.sourceStatus !== 'current') || view.publication === 'uncertain' || sourceMismatch;
-  const canSubmit = (Boolean(view.source) || unboundAdmission) && draft.text.trim().length > 0 && (availability.enabled || unboundAdmission) && !unsafe;
-  const disabledReason = view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? ASK_COPY.noSource
+  const projectReview = props.canReviewProject && parsePhotoTriageRequest(draft.text) !== null;
+  const canSubmit = projectReview || (Boolean(view.source) || unboundAdmission) && draft.text.trim().length > 0 && (availability.enabled || unboundAdmission) && !unsafe;
+  const disabledReason = projectReview ? null : view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? ASK_COPY.noSource
     : view.sourceStatus === 'changed' ? ASK_COPY.sourceChanged : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
     : !availability.enabled ? ASK_REFUSAL_COPY[availability.reason] : sourceMismatch ? ASK_COPY.staleDraft : null;
   const currentDraft = view.currentDraft;

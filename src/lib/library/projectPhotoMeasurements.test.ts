@@ -64,3 +64,9 @@ it('uses file modification metadata to invalidate a linked photo', async () => {
   await getProjectPhotoMeasurements('p');
   expect(ports.decoded).toBe(2);
 });
+
+it('serializes concurrent reads so the same photo is decoded once', async () => {
+  const [first, second] = await Promise.all([getProjectPhotoMeasurements('p'), getProjectPhotoMeasurements('p')]);
+  expect(first).toEqual(second);
+  expect(ports.decoded).toBe(1);
+});

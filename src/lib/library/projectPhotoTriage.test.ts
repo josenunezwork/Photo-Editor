@@ -10,11 +10,13 @@ const photo = (id: string, patch: Partial<PhotoMeasurements> = {}): MeasuredProj
 describe('project triage requests and evidence', () => {
   it('routes the requested questions locally, leaving editing instructions to the compiler', () => {
     expect(parsePhotoTriageRequest('pick the best 5 portraits')).toEqual({ kind: 'best', count: 5, portraits: true });
-    expect(parsePhotoTriageRequest('which photos are blurry or badly exposed?')).toEqual({ kind: 'issues' });
+    expect(parsePhotoTriageRequest('which photos are blurry or badly exposed?')).toEqual({ kind: 'blur-exposure' });
     expect(parsePhotoTriageRequest('find the duplicates')).toEqual({ kind: 'duplicates' });
     expect(parsePhotoTriageRequest('which shots have closed eyes?')).toEqual({ kind: 'eyes' });
     expect(parsePhotoTriageRequest('flag the ones that need fixing')).toEqual({ kind: 'issues' });
     expect(parsePhotoTriageRequest('blur the background')).toBeNull();
+    expect(parsePhotoTriageRequest('duplicate this layer')).toBeNull();
+    expect(parsePhotoTriageRequest('fix closed eyes')).toBeNull();
     expect(parsePhotoTriageRequest('fix the exposure')).toBeNull();
   });
   it('penalizes extra near-duplicates and explains the transparent score', () => {
@@ -30,16 +32,35 @@ describe('project triage requests and evidence', () => {
     expect(triageProjectPhotos([photo('a'), photo('b', { exposure: { mean: 0.1, median: 0.1, shadowsClipped: 0.5, highlightsClipped: 0 } })], { kind: 'duplicates' }).photos).toEqual([]);
   });
   it('flags soft and clipped evidence and keeps unmeasurable photos explicit', () => {
-    const result = triageProjectPhotos([photo('soft', { sharpness: 2 }), photo('clipped', { exposure: { mean: 0.6, median: 0.6, shadowsClipped: 0, highlightsClipped: 0.2 } }), { id: 'unavailable', title: 'unavailable', evidence: null }], { kind: 'issues' });
+    const result = triageProjectPhotos([photo('soft', { sharpness: 2 }), photo('clipped', { exposure: { mean: 0.85, median: 0.9, shadowsClipped: 0, highlightsClipped: 0.2 } }), { id: 'unavailable', title: 'unavailable', evidence: null }], { kind: 'issues' });
     expect(result.photos.map(p => p.id).sort()).toEqual(['clipped', 'soft']);
     expect(result.unavailable).toBe(1);
-    expect(result.summary).toContain(PHOTO_TRIAGE_COPY.unavailable(1));
+    expect(result.summary).toContain(PHOTO_TRIAGE_COPY.unavailable(1).replace(/\.$/u, ''));
     expect(result.flag).toBe('reject');
   });
   it('never fabricates closed-eye or portrait evidence', () => {
     const result = triageProjectPhotos([photo('a')], { kind: 'eyes' });
     expect(result.photos).toEqual([]);
     expect(result.summary).toBe(PHOTO_TRIAGE_COPY.eyes);
-    expect(triageProjectPhotos([photo('a')], { kind: 'best', count: 5, portraits: true }).summary).toContain(PHOTO_TRIAGE_COPY.portraitLimit);
+    expect(triageProjectPhotos([photo('a')], { kind: 'best', count: 5, portraits: true }).summary).toContain(PHOTO_TRIAGE_COPY.portraitLimit.replace(/\.$/u, ''));
   });
+});
+
+it('ranks detected portraits separately from sharper products without inventing an eye-state signal', () => {
+  const result = triageProjectPhotos([photo('portrait', { faceDetected: true, sharpness: 180 }), photo('product', { faceDetected: false, sharpness: 2000 }),
+    photo('unavailable', { faceDetected: null })], { kind: 'best', portraits: true, count: 5 });
+  expect(result.photos.map(photo => photo.id)).toEqual(['portrait']);
+  expect(result.summary).toContain(PHOTO_TRIAGE_COPY.facesOnly.replace(/\.$/u, ''));
+  expect(result.summary).not.toContain(PHOTO_TRIAGE_COPY.portraitLimit);
+});
+it('uses a subject matte for exposure instead of rejecting an intentional white background', () => {
+  const clipped = { mean: 0.9, median: 1, shadowsClipped: 0, highlightsClipped: 0.7 };
+  const subject = { area: 0.3, x: 0.5, y: 0.5, exposure: { mean: 0.5, median: 0.5, shadowsClipped: 0, highlightsClipped: 0 } };
+  const result = triageProjectPhotos([photo('product', { exposure: clipped, subject })], { kind: 'blur-exposure' });
+  expect(result.photos).toEqual([]);
+});
+
+it('keeps an intentional dark background out of exposure flags when no subject matte is available', () => {
+  const result = triageProjectPhotos([photo('product', { exposure: { mean: 0.2, median: 0.02, shadowsClipped: 0.5, highlightsClipped: 0 } })], { kind: 'blur-exposure' });
+  expect(result.photos).toEqual([]);
 });
