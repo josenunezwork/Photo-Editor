@@ -123,7 +123,6 @@ import { createOpenFileResult, useCanvasActions, type CanvasActions } from '@/ui
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { ContextualActionBarMount } from '@/ui/canvas/overlay/ContextualActionBarMount';
 import {
-  colorRangeSelectionFromPixels,
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,
 } from '@/ui/dialogs/colorRangeDialogStore';
@@ -227,7 +226,7 @@ const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMen
 const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
 const PhotoActionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).PhotoActionDialog }), 'Photo Action');
 const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files');
-const ColorRangeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ColorRangeDialog }), 'Color Range');
+const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range');
 const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }), 'Saved Selection');
 const EditorHandoffFallbackDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).EditorHandoffFallbackDialog }), 'Editor Handoff Fallback');
 const SaveProjectAsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SaveProjectAsDialog }), 'Save Project As');
@@ -606,6 +605,7 @@ export function MenuBar() {
   const [exportDialogMounted, setExportDialogMounted] = useState(false);
   // Same latch for the `menuBarDialogs` group.
   const [menuDialogsMounted, setMenuDialogsMounted] = useState(false);
+  const [colorRangeDialogMounted, setColorRangeDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
   const [newGuideDialogOpen, setNewGuideDialogOpen] = useState(false);
@@ -719,6 +719,10 @@ export function MenuBar() {
     || savedSelectionDialogMode !== null || handoffFallbackText !== null || saveAsDialogOpen
     || preferencesDialogOpen || shortcutsDialogOpen || aboutDialogOpen || layerUngroupReviewOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
+
+  useEffect(() => {
+    if (colorRangeDialogOpen) setColorRangeDialogMounted(true);
+  }, [colorRangeDialogOpen]);
 
   useEffect(() => {
     if (menuDialogOpenRequested) {
@@ -1320,13 +1324,17 @@ export function MenuBar() {
    * its sentence, so a caller that sent a fully valid record can tell a refusal
    * from an internal crash without pattern-matching English.
    */
-  const runColorRangeWithParameters = useCallback((parameters: EditorCommandParameters) => {
+  const runColorRangeWithParameters = useCallback(async (parameters: EditorCommandParameters) => {
     const before = useEditorStore.getState().document;
 
     if (!before) {
       return { code: 'run-document-missing', reason: 'Color Range needs an open document.', status: 'no-op' } as const;
     }
 
+    const { colorRangeSelectionFromPixels } = await import('@/ui/dialogs/colorRangeSelection');
+    if (useEditorStore.getState().document !== before) {
+      return { code: 'run-document-missing', reason: 'Color Range needs an open document.', status: 'no-op' } as const;
+    }
     const pixels = actions?.sampleMergedPixels() ?? null;
 
     if (!pixels) {
@@ -3915,7 +3923,7 @@ export function MenuBar() {
               <LocalAgentRunShortcut onOpen={openAgentRunWorkspace} disabled={legacyRunActive} />
             </Suspense>
           ) : null}
-          <HostedAccountButton />
+          {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
           <Tooltip
             content={(
               <span className="block max-w-[230px]">
@@ -4165,7 +4173,7 @@ export function MenuBar() {
             orientation={newGuideOrientation}
             position={newGuidePosition}
           />
-          <ColorRangeDialog loadOpen={colorRangeDialogOpen} onLoadClose={() => useColorRangeDialogStore.getState().closeDialog()} />
+          {colorRangeDialogOpen || colorRangeDialogMounted ? <ColorRangeDialog loadOpen={colorRangeDialogOpen} onLoadClose={() => useColorRangeDialogStore.getState().closeDialog()} /> : null}
           <SavedSelectionDialog loadOpen={savedSelectionDialogMode !== null} onLoadClose={() => useEditorStore.getState().openSavedSelectionDialog(null)} />
           <RecentFilesDialog
             entries={recentFiles}

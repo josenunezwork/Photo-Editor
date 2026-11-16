@@ -123,8 +123,7 @@ function dataTransferHasFiles(event: DragEvent<HTMLElement>): boolean {
 /**
  * `ProjectDetail` pulls in `SyncControls` + `detailModel` (and, when hosted, the
  * sync backend seam) — none of which the landing grid needs. Split behind its own
- * `lazy()` boundary so the eager hub entry chunk carries only the grid + cards
- * (brief: ProjectsSection + ProjectCard eager, ProjectDetail lazy on card-open).
+ * boundary so opening the Projects browser does not fetch detail-only work.
  */
 const ProjectDetailLazy = retryableSurface(async () =>
   ({ default: (await import('@/ui/projects/ProjectDetail')).ProjectDetail }),
@@ -141,8 +140,8 @@ const ProjectDetailLazy = retryableSurface(async () =>
  *
  * Reads/writes the shared hub state on {@link useLibraryStore} (`hubProjectId` /
  * `selectHubProject`); it is propless so it drops straight into the hub's
- * `projectsSlot`. Eager on the landing path — the grid + cards ship in the entry
- * chunk; only {@link ProjectDetailLazy} defers.
+ * `projectsSlot`. The Hub resolves its initial destination before mounting this
+ * browser; detail still waits for a project to be opened.
  */
 export function ProjectsSection() {
   const hydrated = useLibraryStore((state) => state.hydrated);

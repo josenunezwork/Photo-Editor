@@ -1,5 +1,5 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import type { CompositorReadback, ReadbackPixels } from './CompositorReadback';
+import { encodeThumbnailDataUrl, type CompositorReadback, type ReadbackPixels, type PendingPboRead } from './CompositorReadback';
 import { Framebuffer } from './gl/framebuffer';
 import type { Texture } from './gl/texture';
 import { waitGpuFenceAsync } from './gl/waitGpuFence';
@@ -11,7 +11,10 @@ export interface AsyncReadbackPorts {
   readTextureSrgb: CompositorReadback['readTextureSrgb'];
   readTextureRegionSrgb: CompositorReadback['readTextureRegionSrgb'];
   renderRegionSample(texture: Texture, x: number, y: number, width: number, height: number, sourceWidth: number, sourceHeight: number, maskOnly: boolean, targetX?: number, targetY?: number): void;
-  renderThumbnail(texture: Texture, maskOnly: boolean, exact: boolean): void;
+  renderThumbnail(texture: Texture, maskOnly: boolean, exact?: boolean): void;
+  captureThumbnail: CompositorReadback['captureThumbnail'];
+  submitBoundFramebufferPboRead: CompositorReadback['submitBoundFramebufferPboRead'];
+  finishPboReadRgba8Async: CompositorReadback['finishPboReadRgba8Async'];
 }
 
 export async function readTextureSrgbAsync(
@@ -267,3 +270,37 @@ export async function readTextureRegionSrgbAsync(
       }
     }
   }
+
+export async function captureThumbnailAsync(
+    ports: AsyncReadbackPorts,
+    texture: Texture,
+    maskOnly: boolean,
+    width: number,
+    height: number,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    if (signal?.aborted) return null;
+    const gl = ports.gl;
+    if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
+      return ports.captureThumbnail(texture, maskOnly, width, height);
+    }
+    let pending: PendingPboRead | null = null;
+    ports.withGlState(() => {
+      const target = Framebuffer.create(gl, {
+        width, height, internalFormat: gl.RGBA8, format: gl.RGBA,
+        type: gl.UNSIGNED_BYTE, filter: gl.LINEAR, wrap: gl.CLAMP_TO_EDGE,
+      });
+      try {
+        target.bind();
+        ports.renderThumbnail(texture, maskOnly);
+        pending = ports.submitBoundFramebufferPboRead(width, height);
+      } finally {
+        target.destroy();
+      }
+    });
+    if (!pending) return null;
+    const raw = await ports.finishPboReadRgba8Async(pending, signal);
+    if (!raw) return null;
+    return encodeThumbnailDataUrl(new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength), width, height);
+  }
+

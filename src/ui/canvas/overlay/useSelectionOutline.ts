@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type * as SelectionOutline from './selectionOutline';
 
 type Outline = Pick<typeof SelectionOutline, 'advanceSelectionBoundary' | 'drawMarchingAnts'> & {
@@ -13,9 +13,11 @@ const emptyOutline: Outline = {
 let loaded: Outline | null = null;
 
 /** Loading never enters the animation loop; arrival restarts it with synchronous painters. */
-export function useSelectionOutline(needed: boolean): { outline: Outline; loading: boolean } {
+export function useSelectionOutline(needed: boolean): { outline: Outline; loading: boolean; failed: boolean; retry: () => void } {
   const [outline, setOutline] = useState(loaded);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
   useEffect(() => {
     if (!needed || outline) return;
     let active = true;
@@ -25,6 +27,6 @@ export function useSelectionOutline(needed: boolean): { outline: Outline; loadin
       if (active) setOutline(module);
     }, () => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [needed, outline]);
-  return { outline: outline ?? emptyOutline, loading: needed && !outline && !failed };
+  }, [attempt, needed, outline]);
+  return { outline: outline ?? emptyOutline, loading: needed && !outline && !failed, failed, retry };
 }

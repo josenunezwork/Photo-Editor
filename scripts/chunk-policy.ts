@@ -27,6 +27,7 @@ export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | n
 
 /**
  * Exact domain modules already fetched together by the editor boot graph.
+ * Only protocol and scheduling seams belong here when their feature calculations load on demand.
  * Co-location removes repeated chunk interfaces without moving the entry,
  * optional surfaces or independently cached third-party packages.
  */
@@ -71,13 +72,13 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/engine/shaders/ops/tone.ts',
   'src/lib/autoEnhance.ts',
   'src/lib/automation/agent/agentDocumentGraph.ts',
-  'src/lib/automation/agent/agentImageInspection.ts',
+  'src/lib/automation/agent/agentImageInspectionProtocol.ts',
   'src/lib/automation/agent/agentObservationContractV2.ts',
   'src/lib/automation/agent/agentRasterTransform.ts',
   'src/lib/automation/agent/execution/agentCanvasCapability.ts',
   'src/lib/automation/agent/execution/agentCommitWitness.ts',
   'src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts',
-  'src/lib/automation/agent/selection/agentColorRangeSelection.ts',
+  'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
   'src/lib/automation/agent/trust/agentAuthorityProfile.ts',
   'src/lib/automation/core/canonicalJson.ts',
   'src/lib/automation/core/digest.ts',
@@ -230,7 +231,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/tools/paint/brushTip.ts',
   'src/tools/paint/gradient.ts',
   'src/tools/paint/quickMaskStroke.ts',
-  'src/tools/select/fuzzy.ts',
+  'src/tools/select/wandPreviewScheduler.ts',
   'src/ui/canvas/CanvasActionsContext.tsx',
   'src/ui/canvas/agent/agentCanvasEdgeOverlayGeometry.ts',
   'src/ui/canvas/overlay/canvasCornerSeats.ts',

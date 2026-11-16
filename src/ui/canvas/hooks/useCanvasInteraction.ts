@@ -1,3 +1,4 @@
+import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Command } from '@/state/history';
 import { paintForegroundColor } from '@/state/slices/workspaceSlice';
@@ -103,17 +104,11 @@ import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from
 import { beginSmudgeStroke, extendSmudgeStroke, smudgeStrokeDirtyRect, type SmudgeOptions } from '@/tools/paint/smudge';
 import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
-  computeWandSelection,
-  createWandPreviewScheduler,
-  fuzzySelect,
-  selectByColor,
-  wandSamplePoint,
-  type WandPreviewRequest,
-  type WandPreviewScheduler,
   type WandSelectOptions,
 } from '@/tools/select/fuzzy';
 import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
-import { computeReducedWandPreview } from '@/tools/select/wandReducedPreview';
+import { createWandPreviewScheduler, wandSamplePoint, type WandPreviewRequest, type WandPreviewScheduler } from '@/tools/select/wandPreviewScheduler';
+import { loadWandSelectionMath, wandSelectionMathIfLoaded } from '@/tools/select/wandSelectionMathLoader';
 import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import {
   DEFAULT_DECIMATION_TOLERANCE,
@@ -2650,8 +2645,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [selectionSourceCacheRef],
   );
 
+  const selectionMathLoadEpochRef = useRef(0);
+  useEffect(() => () => { selectionMathLoadEpochRef.current += 1; }, []);
+  const deferSelectionMath = useCallback((retry: () => void): boolean => {
+    if (wandSelectionMathIfLoaded()) return false;
+    const expectedDocument = useEditorStore.getState().document;
+    const epoch = ++selectionMathLoadEpochRef.current;
+    const finish = beginWandBusyOverlay?.(() => { selectionMathLoadEpochRef.current += 1; });
+    void loadWandSelectionMath().then(() => {
+      if (selectionMathLoadEpochRef.current === epoch && useEditorStore.getState().document === expectedDocument) retry();
+    }).catch((error: unknown) => showToast(errorMessage(error, selectionLoadFailure), 'error')).finally(() => finish?.());
+    return true;
+  }, [beginWandBusyOverlay, showToast]);
+
   const runBucketFill = useCallback(
-    (docPoint: LocalPoint) => {
+    function fill(docPoint: LocalPoint) {
+      if (deferSelectionMath(() => fill(docPoint))) return;
+      const { fuzzySelect, selectByColor } = wandSelectionMathIfLoaded()!;
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const target = getDrawableTarget();
@@ -2728,7 +2738,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
-    [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, compositorRef, copyTarget, getDrawableTarget, getSelectionSourceCache, planTileHistory, restoreTarget, toolOptions],
+    [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, compositorRef, copyTarget, deferSelectionMath, getDrawableTarget, getSelectionSourceCache, planTileHistory, restoreTarget, toolOptions],
   );
 
   /**
@@ -2802,7 +2812,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return null;
       }
 
-      const rawSelection = computeWandSelection(sourcePixels, sample.x, sample.y, wandOptions);
+      const rawSelection = wandSelectionMathIfLoaded()!.computeWandSelection(sourcePixels, sample.x, sample.y, wandOptions);
       const mapped = sample.source === 'document'
         ? rawSelection
         : sourceSelectionToDocumentOwned(
@@ -2823,12 +2833,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const computeWandPreviewAt = useCallback(
-    (
+    async (
       docPoint: LocalPoint,
-    ):
-      | { exact: boolean; selection: Selection; sourceKey: string }
-      | null
-      | Promise<{ exact: boolean; selection: Selection; sourceKey: string } | null> => {
+    ): Promise<{ exact: boolean; selection: Selection; sourceKey: string } | null> => {
+      const { computeReducedWandPreview } = await loadWandSelectionMath();
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const layer = activeRasterLayer(currentDocument);
@@ -3093,7 +3101,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [activeTool, clearWandPreview, document, requestWandPreview, toolOptions.wandPreview]);
 
   const runWandSelect = useCallback(
-    (docPoint: LocalPoint) => {
+    function select(docPoint: LocalPoint) {
+      if (deferSelectionMath(() => select(docPoint))) return;
+      const { computeReducedWandPreview } = wandSelectionMathIfLoaded()!;
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const layer = activeRasterLayer(currentDocument);
@@ -3339,6 +3349,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       compositorRef,
       computeExactWandSelectionFromSource,
       getSelectionSourceCache,
+      deferSelectionMath,
       previewSelectionOverlay,
       resolveWandWorkerHost,
       toolOptions.selectionMode,

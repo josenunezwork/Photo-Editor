@@ -50,6 +50,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Project Hub initial landing', () => {
+  it('does not mount the transient Projects destination before adaptive landing resolves', async () => {
+    const mounted = vi.fn();
+    function ProjectsBody() { mounted(); return <p>Projects body</p>; }
+    render(<TooltipProvider><ProjectHub {...props()} projectsSlot={<ProjectsBody />} /></TooltipProvider>);
+    expect(mounted).not.toHaveBeenCalled();
+    useLibraryStore.setState({ hydrated: true });
+    await waitFor(() => expectSection('Start'));
+    expect(mounted).not.toHaveBeenCalled();
+    fireEvent.click(projectsRail());
+    expect(mounted).toHaveBeenCalled();
+  });
+
   it('adapts an empty hydrated library to Start once', async () => {
     renderHub();
     useLibraryStore.setState({ hydrated: true });
