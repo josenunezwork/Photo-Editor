@@ -54,7 +54,7 @@ function positionForOffset(layout: TextEditingLayout, text: TextContent, offset:
   const lineIndex = layout.editingLines.findIndex((line, index) => (affinity === 'downstream' && line.start === offset) || (affinity === 'upstream' && line.end === offset) || (line.start < offset && offset < line.end) || index === layout.editingLines.length - 1);
   const line = layout.editingLines[Math.max(0, lineIndex)]!;
   let chosen = line.caretStops[0]!;
-  for (const stop of line.caretStops) { if (stop.offset < offset || (stop.offset === offset && stop.affinity === affinity)) chosen = stop; else if (stop.offset > offset) break; }
+  for (const stop of line.caretStops) { if (stop.offset <= offset) chosen = stop; else if (stop.offset > offset) break; }
   // `line.top` / `line.height`, never `index * lineHeight`: paragraph spacing
   // breaks that arithmetic outright, and it was already wrong for a stack whose
   // lines carry different sizes.
@@ -196,10 +196,19 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
+      if (!event.shiftKey && selection.anchor !== selection.focus && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        const offset = event.key === 'ArrowLeft' ? Math.min(selection.anchor, selection.focus) : Math.max(selection.anchor, selection.focus);
+        const affinity: Affinity = event.key === 'ArrowLeft' ? 'downstream' : 'upstream';
+        const position = positionForOffset(layout, text, offset, affinity);
+        inputRef.current?.setSelectionRange(offset, offset);
+        setSelection({ anchor: offset, focus: offset, anchorAffinity: affinity, focusAffinity: affinity, preferredX: position.x });
+        return;
+      }
       const current = positionForOffset(layout, text, selection.focus, selection.focusAffinity);
       const line = layout.editingLines[current.line]!;
       const stops = line.caretStops;
-      const stopIndex = Math.max(0, stops.findIndex((stop) => stop.offset === selection.focus && stop.affinity === selection.focusAffinity));
+      const preferredStop = stops.findIndex((stop) => stop.offset === selection.focus && stop.affinity === selection.focusAffinity);
+      const stopIndex = Math.max(0, preferredStop < 0 ? stops.findIndex(stop => stop.offset === selection.focus) : preferredStop);
       let targetLine = current.line; let targetStop = stops[stopIndex]!;
       if (event.key === 'ArrowLeft') {
         if (selection.focus === line.start && selection.focusAffinity === 'downstream' && current.line > 0) {

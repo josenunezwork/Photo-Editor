@@ -82,6 +82,28 @@ describe('InlineTextEditor deferred mount', () => {
     } finally { getContext.mockRestore(); }
   });
 
+  it.each(['ArrowLeft', 'ArrowRight'])('collapses a multiline selection with %s before moving by characters', key => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const inputRef = createRef<HTMLTextAreaElement>();
+    try {
+      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef}
+        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+        text={{ align: 'left', bold: false, color: '#fff', content: 'Bold color\nTwo lines', fontFamily: 'Arial', fontSize: 24,
+          italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value={'Bold color\nTwo lines'} zoom={1} />);
+      const input = inputRef.current!;
+      fireEvent.keyDown(input, { key });
+      const offset = key === 'ArrowLeft' ? 0 : input.value.length;
+      expect([input.selectionStart, input.selectionEnd]).toEqual([offset, offset]);
+      fireEvent.keyDown(input, { key: key === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft' });
+      const next = key === 'ArrowLeft' ? 1 : input.value.length - 1;
+      expect([input.selectionStart, input.selectionEnd]).toEqual([next, next]);
+      input.setSelectionRange(3, 3);
+      fireEvent.select(input);
+      fireEvent.keyDown(input, { key: 'ArrowRight' });
+      expect([input.selectionStart, input.selectionEnd]).toEqual([4, 4]);
+    } finally { getContext.mockRestore(); }
+  });
+
   it('drags across shaped caret stops through the host source-point mapping', () => {
     const inputRef = createRef<HTMLTextAreaElement>();
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
