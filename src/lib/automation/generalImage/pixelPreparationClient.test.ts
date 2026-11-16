@@ -26,12 +26,13 @@ describe('pixel preparation worker lifetime', () => {
     expect(await first).toBeNull();
     vi.advanceTimersByTime(2_001); expect(worker.terminate).toHaveBeenCalledOnce();
   });
-  it('settles pending work on worker failure without leaking request data in errors', async () => {
+  it('settles pending work through the exact local fallback if the browser rejects its worker', async () => {
     vi.stubGlobal('Worker', TestWorker);
-    const { preparePixelsInWorker } = await import('./pixelPreparationClient');
+    const { canPreparePixelsInWorker, preparePixelsInWorker } = await import('./pixelPreparationClient');
     const job = preparePixelsInWorker({ kind: 'encode', width: 1, height: 1, rgba: new Uint8Array(4) });
-    const failure = expect(job).rejects.toThrow('Image preparation failed.');
-    TestWorker.instances[0]!.onerror?.(); await failure;
+    TestWorker.instances[0]!.onerror?.();
+    expect(await job).toEqual({ width: 1, height: 1, rgbaBase64: 'AAAAAA==' });
+    expect(canPreparePixelsInWorker()).toBe(false);
     expect(TestWorker.instances[0]!.terminate).toHaveBeenCalledOnce();
   });
 });

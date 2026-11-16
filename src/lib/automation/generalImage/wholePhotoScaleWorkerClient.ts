@@ -1283,6 +1283,7 @@ export async function downsampleWholePhotoStripsAsync(options: {
   readonly readStrip: (stripY: number, stripHeight: number) => Uint8Array | Promise<Uint8Array>;
   readonly signal: AbortSignal;
   readonly stripRows?: number;
+  readonly transferStripBuffers?: boolean;
 }): Promise<readonly Uint8Array[] | null> {
   const preparationStart = performance.now();
   try {
@@ -1308,8 +1309,10 @@ export async function downsampleWholePhotoStripsAsync(options: {
           if (signal.aborted) return null;
           const strip = await next;
           const stripHeight = Math.min(stripRows, srcHeight - stripY);
-          const work = active.map(worker => {
-            const owned = toTransferableArrayBuffer(strip);
+          const buffers = active.map((_worker, index) => index === active.length - 1
+            ? toStripTransferableBuffer(strip, options.transferStripBuffers === true) : toTransferableArrayBuffer(strip));
+          const work = active.map((worker, index) => {
+            const owned = buffers[index]!;
             return worker.request({ kind: 'pushDownsampleStrip', stripY, stripHeight, buffer: owned }, [owned]);
           });
           // One read ahead overlaps GPU transfer with the two independent target accumulators; row order stays exact.

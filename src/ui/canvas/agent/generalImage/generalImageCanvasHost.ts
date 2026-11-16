@@ -992,6 +992,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         let downsampled: readonly Uint8Array[] | null = null;
         try {
           downsampled = await downsampleWholePhotoStripsAsync({
+            transferStripBuffers: true,
             stripRows: 256,
             srcWidth: source.width,
             srcHeight: source.height,

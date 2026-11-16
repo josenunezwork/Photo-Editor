@@ -492,7 +492,7 @@ export function createGeneralImageTaskController(
     const cached = candidatePartialApplications.get(candidate.pixels);
     if (cached && cached.source === source && cached.mask === mask && cached.effectiveMask === effectiveMask) return cached.ready;
     const options = { source, candidate: candidate.pixels, effectiveMask, protectionMask: mask };
-    const ready = canPreparePixelsInWorker() ? preparePixelsInWorker({ kind: 'partial', ...options }) : Promise.resolve(measureGeneralImagePartialApplication(options));
+    const ready = canPreparePixelsInWorker() ? new Promise<void>(resolve => setTimeout(resolve, 0)).then(() => preparePixelsInWorker({ kind: 'partial', ...options })) : Promise.resolve(measureGeneralImagePartialApplication(options));
     candidatePartialApplications.set(candidate.pixels, { source, mask, effectiveMask, ready });
     return ready;
   };

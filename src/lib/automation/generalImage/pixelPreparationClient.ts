@@ -2,6 +2,7 @@ import type { PixelPreparation, PixelPreparationResults, preparePixels } from '.
 
 type Result = Awaited<ReturnType<typeof preparePixels>>;
 let worker: Worker | null = null;
+let unavailable = false;
 let sequence = 0;
 let idle: ReturnType<typeof setTimeout> | undefined;
 const pending = new Map<number, { resolve: (value: Result) => void; reject: (error: Error) => void }>();
@@ -13,13 +14,19 @@ function retire() {
   pending.clear();
 }
 export function canPreparePixelsInWorker(): boolean {
-  return typeof window !== 'undefined' && typeof Worker !== 'undefined';
+  return !unavailable && typeof window !== 'undefined' && typeof Worker !== 'undefined';
+}
+async function fallback<T extends PixelPreparation>(input: T): Promise<PixelPreparationResults[T['kind']]> {
+  const { preparePixels } = await import('./pixelPreparation');
+  return await preparePixels(input) as PixelPreparationResults[T['kind']];
 }
 export function preparePixelsInWorker<T extends PixelPreparation>(input: T): Promise<PixelPreparationResults[T['kind']]> {
+  if (unavailable) return fallback(input);
   clearTimeout(idle);
   if (!worker) {
-    worker = new Worker(new URL('./pixelPreparation.worker.ts', import.meta.url), { type: 'module' });
-    worker.onerror = retire;
+    try { worker = new Worker(new URL('./pixelPreparation.worker.ts', import.meta.url), { type: 'module' }); }
+    catch { unavailable = true; return fallback(input); }
+    worker.onerror = () => { unavailable = true; retire(); };
     worker.onmessage = (event: MessageEvent<{ id: number; result: Result; error?: boolean }>) => {
       const job = pending.get(event.data.id);
       if (!job) return;
@@ -29,9 +36,9 @@ export function preparePixelsInWorker<T extends PixelPreparation>(input: T): Pro
     };
   }
   const id = ++sequence;
-  return new Promise((resolve, reject) => {
+  return new Promise<PixelPreparationResults[T['kind']]>((resolve, reject) => {
     pending.set(id, { resolve: value => resolve(value as PixelPreparationResults[T['kind']]), reject });
     try { worker!.postMessage({ id, input }); }
     catch { pending.delete(id); reject(new Error('Image preparation failed.')); if (!pending.size) retire(); }
-  });
+  }).catch(error => { if (unavailable) return fallback(input); throw error; });
 }

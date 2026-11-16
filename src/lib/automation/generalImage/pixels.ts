@@ -358,8 +358,8 @@ export async function createGeneralImagePreviewCrop(pixels: GeneralImagePixels, 
   if (cached) return copyPreviewCrop(cached);
   let preview: GeneralImagePreview;
   if (typeof window !== 'undefined' && typeof Worker !== 'undefined' && (generalImageByteLength(pixels.width, pixels.height) ?? 0) > ASYNC_PIXEL_YIELD_BYTES) {
-    const { preparePixelsInWorker } = await import('./pixelPreparationClient');
-    preview = await preparePixelsInWorker({ kind: 'preview', pixels, assetId, role, rect });
+    const { canPreparePixelsInWorker, preparePixelsInWorker } = await import('./pixelPreparationClient');
+    preview = canPreparePixelsInWorker() ? await preparePixelsInWorker({ kind: 'preview', pixels, assetId, role, rect }) : renderGeneralImagePreviewCrop(pixels, assetId, role, rect);
   } else preview = renderGeneralImagePreviewCrop(pixels, assetId, role, rect);
   const entries = memo ?? new Map<string, GeneralImagePreview>();
   if (!memo) previewCropMemo.set(pixels, entries);

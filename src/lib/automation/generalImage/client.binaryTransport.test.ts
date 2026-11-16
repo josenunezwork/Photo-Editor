@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerTransport } from './client';
-import { decodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from './binaryTransport';
+import { decodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from './binaryTransport';
+import { digestGeneralImagePixels } from './pixelDigest';
 import { encodeGeneralImagePixels } from './pixels';
 
 vi.mock('./pixelPreparationClient', async () => {
@@ -18,6 +19,45 @@ describe('negotiated raster transport', () => {
     const body = { source: encodeGeneralImagePixels(1, 1, new Uint8Array([200, 100, 37, 1])) };
     await transport.request('experiment', body, new AbortController().signal);
     expect(fetcher.mock.calls[1]![1]!.body).toBe(JSON.stringify(body));
+  });
+  it('reuses an acknowledged returned raster as the next working source', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const pixels = encodeGeneralImagePixels(512, 512, new Uint8Array(512 * 512 * 4).fill(17))!;
+    const id = await digestGeneralImagePixels(pixels);
+    const cache = new ImagePacketCache(); cache.set(id, pixels.rgbaBase64);
+    const sizes: number[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      if (!init.body) return new Response('{}', { headers: { [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, [IMAGE_PACKET_RASTERS_HEADER]: id } });
+      const bytes = new Uint8Array(await (init.body as Blob).arrayBuffer()); sizes.push(bytes.length);
+      expect(await decodeImagePacket(bytes, cache)).toEqual({ source: pixels });
+      return new Response('{}');
+    });
+    const transport = createGeneralImageWorkerTransport(uri), signal = new AbortController().signal;
+    const status = transport.statusRequest(signal);
+    await status.read('raster-fixture-v1'); status.close();
+    await transport.request('experiment', { source: pixels }, signal);
+    expect(sizes[0]).toBeLessThan(1024);
+  });
+  it('keeps the original sharing and allowance snapshot when a missing raster is retried', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const pixels = encodeGeneralImagePixels(1, 1, new Uint8Array([200, 100, 37, 1]))!;
+    const id = await digestGeneralImagePixels(pixels);
+    const body = { source: pixels, shareEvidence: false, maxCostMicros: 0 };
+    let attempts = 0;
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      if (!init.body) return new Response('{}', { headers: { [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, [IMAGE_PACKET_RASTERS_HEADER]: id } });
+      if (++attempts === 1) {
+        body.shareEvidence = true; body.maxCostMicros = 999;
+        return new Response(JSON.stringify({ code: 'image-cache-miss' }), { status: 409 });
+      }
+      const bytes = new Uint8Array(await (init.body as Blob).arrayBuffer());
+      expect(await decodeImagePacket(bytes, new ImagePacketCache())).toEqual({ source: pixels, shareEvidence: false, maxCostMicros: 0 });
+      return new Response('{}');
+    });
+    const transport = createGeneralImageWorkerTransport(uri), signal = new AbortController().signal;
+    await transport.request('status', null, signal);
+    await transport.request('experiment', body, signal);
+    expect(attempts).toBe(2);
   });
   it('uses acknowledged references and retries a missing cache exactly once before dispatch', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

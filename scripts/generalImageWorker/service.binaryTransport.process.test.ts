@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
-import { encodeImagePacket, IMAGE_PACKET_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
+import { encodeImagePacket, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
@@ -33,6 +33,7 @@ it('authenticates versioned binary requests and refuses misses or mismatches bef
   expect(miss.status).toBe(409); expect(await miss.json()).toEqual({ code: 'image-cache-miss' }); expect(run).not.toHaveBeenCalled();
   const result = await request('experiment', packet.bytes);
   expect(result.status).toBe(200); expect(run).toHaveBeenCalledOnce();
+  expect(result.headers.get(IMAGE_PACKET_RASTERS_HEADER)).toBe(packet.ids[0]);
   expect((await result.json()).pixels.rgbaBase64).toBe(source.rgbaBase64);
   expect((await request('experiment', references.bytes)).status).toBe(200); expect(run).toHaveBeenCalledTimes(2);
   const mismatch = await fetch('http://127.0.0.1:36902/v1/experiment', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/vnd.gimpshop.image-packet-v99' }, body: 'x' });

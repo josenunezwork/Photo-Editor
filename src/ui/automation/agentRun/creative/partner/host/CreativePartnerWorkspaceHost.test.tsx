@@ -645,18 +645,21 @@ describe('Ask production workspace host', () => {
 
   it('sends a first request to the image engine only while a hand-made setup is remembered (ASK2)', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
-    const { dispatch, admitSource } = sessionFixture();
+    const { dispatch, admitSource, session } = sessionFixture();
+    session.prepareSource = vi.fn(); session.pausePreparation = vi.fn();
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
     let composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     try {
       act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }));
       composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      vi.mocked(session.pausePreparation).mockClear();
       fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       const task = await screen.findByTestId('engine-task');
       expect(task.dataset.express).toBe('true');
       expect(task.textContent).toBe('Put it on a beach');
+      expect(session.pausePreparation).toHaveBeenCalled();
       // The on-device Ask route was not asked, and no photo was admitted to it.
       expect(dispatch).not.toHaveBeenCalled();
       expect(admitSource).not.toHaveBeenCalled();

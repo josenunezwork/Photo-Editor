@@ -69,7 +69,7 @@ function retryAfter(response: Response): number {
 }
 
 /** Feature fallbacks share one 90-second deadline and two extra transport attempts; only paired status GETs enter this session. */
-export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: string; token: string }>, callerSignal: AbortSignal): Readonly<{
+export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: string; token: string }>, callerSignal: AbortSignal, onHeaders?: (response: Response) => void): Readonly<{
   read: (features: string) => Promise<unknown>;
   assertActive: () => void;
   close: () => void;
@@ -106,7 +106,7 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
           reading = true;
           const value = await readJson(response, signal);
           assertActive();
-          if (response.ok) return value;
+          if (response.ok) { onHeaders?.(response); return value; }
           const refusal = readExactDataRecord(value, { required: ['code'] });
           if (response.status === 429 && refusal?.code === 'busy') { busy = true; delay = retryAfter(response); }
           else if (refusal?.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();

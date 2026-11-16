@@ -7,6 +7,7 @@ import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 export const IMAGE_PACKET_TYPE = 'application/vnd.gimpshop.image-packet-v1';
 export const IMAGE_PACKET_VERSION = 'binary-rgba-cache-v1';
 export const IMAGE_PACKET_HEADER = 'X-Gimpshop-Image-Transport';
+export const IMAGE_PACKET_RASTERS_HEADER = 'X-Gimpshop-Image-Rasters';
 const MAX_CACHE_BYTES = 96 * 1024 * 1024;
 const TTL_MS = 60_000;
 
@@ -88,7 +89,7 @@ export async function decodeImagePacket(bytes: Uint8Array, cache: ImagePacketCac
     if (decodedBytes > GENERAL_IMAGE_LIMITS.maxTotalPixels * 4) throw new Error('invalid-image-packet');
     const png = bytes.subarray(4 + size + offset, 4 + size + offset + descriptor.length);
     if (png.length < 24 || new DataView(png.buffer, png.byteOffset, png.byteLength).getUint32(16) !== descriptor.width || new DataView(png.buffer, png.byteOffset, png.byteLength).getUint32(20) !== descriptor.height) throw new Error('invalid-image-packet');
-    let raster;
+    let raster: Awaited<ReturnType<typeof decodeRgba8Png>>;
     try { raster = await decodeRgba8Png(png); } catch { throw new Error('invalid-image-packet'); }
     if (raster.width !== descriptor.width || raster.height !== descriptor.height || await sha256Bytes(raster.data) !== descriptor.id) throw new Error('invalid-image-packet');
     local.set(descriptor.id, bytesToBase64(raster.data)); offset += descriptor.length;

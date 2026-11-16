@@ -630,8 +630,17 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     launchStep.current = 'capture';
     setLaunching(true);
     setLoadingAsset(true);
+    const sentPhoto = useEditorStore.getState();
     window.requestAnimationFrame(() => {
-      window.setTimeout(() => { if (mounted.current && launchStep.current === 'capture') void capturePhoto(selectionChoice); }, 0);
+      window.setTimeout(() => {
+        if (!mounted.current || launchStep.current !== 'capture') return;
+        const current = useEditorStore.getState();
+        if (current.document !== sentPhoto.document || current.history !== sentPhoto.history || current.documentReplacementEpoch !== sentPhoto.documentReplacementEpoch) {
+          launchStep.current = null; setLaunching(false); setLoadingAsset(false); setError(COPY.noSource);
+          return;
+        }
+        void capturePhoto(selectionChoice);
+      }, 0);
     });
   }
   /** MAGIC1 E3: the same request again with previews shared, by this click; the choice is kept for the tab like any other. */
