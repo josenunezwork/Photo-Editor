@@ -861,7 +861,7 @@ describe('AgentWorkspaceShell — the post-edit marks seat (CR6c, north-star §1
   });
 });
 
-it('leaves focus untouched for an automatic opening, then honors a manual opening', async () => {
+it('focuses the composer when a photo opens Ask automatically and on a later manual opening', async () => {
   useAgentWorkspaceStore.setState({ automatic: true, surface: 'ask' });
   const opener = document.createElement('button');
   document.body.append(opener); opener.focus();
@@ -869,7 +869,8 @@ it('leaves focus untouched for an automatic opening, then honors a manual openin
   try {
     renderShell();
     frames.flush(1);
-    expect(document.activeElement).toBe(opener);
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mock Ask composer' }));
+    opener.focus();
     act(() => useAgentWorkspaceStore.getState().openWorkspace());
     frames.flush(1);
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mock Ask composer' }));

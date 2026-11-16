@@ -191,7 +191,6 @@ export function AgentWorkspaceShell({
   sheetMode = 'review',
 }: AgentWorkspaceShellProps) {
   const focusRequest = useAgentWorkspaceStore((state) => state.focusRequest);
-  const automatic = useAgentWorkspaceStore((state) => state.automatic);
   const showEditorPanels = useAgentWorkspaceStore((state) => state.showEditorPanels);
   const bodyRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -317,7 +316,7 @@ export function AgentWorkspaceShell({
   useAgentWorkspaceOpeningFocus(
     bodyRef,
     rootRef,
-    active && !automatic && !editorPanelsVisible && !peekActive,
+    active && !editorPanelsVisible && !peekActive,
     focusRequest,
     modalActive ? AGENT_RUN_SHEET_FOCUS_SELECTOR : AGENT_RUN_FOCUS_SELECTOR,
   );
