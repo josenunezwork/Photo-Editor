@@ -120,7 +120,7 @@ import { stepViewportZoomAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
+import { geometryEditNotReadyMessage, geometryEditRotate180Label } from '@/ui/canvas/geometryEditCopy';
 import { ContextualActionBarMount } from '@/ui/canvas/overlay/ContextualActionBarMount';
 import {
   colorRangeSelectionFromPixels,
@@ -2534,6 +2534,7 @@ export function MenuBar() {
           { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('vertical'), actions) },
           { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
           { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
+          { label: geometryEditRotate180Label, disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
           { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
           { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
           { label: '-' },

@@ -118,3 +118,10 @@ it('rotates crop coverage around the source centre and rejects nonfinite angles'
   expect(Array.from(result.data).map(value => Math.round(value))).toEqual([0, 0, 1, 0, 0, 0, 0, 0, 0]);
   expect(() => planSelectionGeometry(source, { kind: 'crop', width: 3, height: 3, offset: { x: 0, y: 0 }, angle: NaN })).toThrow();
 });
+
+it('rotates fractional selection coverage 180 degrees exactly on a rectangular mask', () => {
+  const source = selection(3, 2, [0, .25, .5, .75, 1, .125]);
+  const result = transformed(source, { kind: 'rotate-180' });
+  expect(result).toMatchObject({ width: 3, height: 2 });
+  expect(result?.data).toEqual(new Float32Array([.125, 1, .75, .5, .25, 0]));
+});

@@ -8280,6 +8280,24 @@ export function CanvasView() {
         }
         planned = planResult;
         work = resourceModule.planDocumentGeometryResources(planned);
+        // Large photos stream exact native Undo tiles to local storage instead of retaining full float32 bundles.
+        if (Math.max(beforeDocument.width * beforeDocument.height, planned.outputSize.w * planned.outputSize.h) > 1_000_000) {
+          if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize
+            || work.afterPlan.some(entry => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
+            showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'error');
+            return;
+          }
+          const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
+          const owner = {};
+          await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, currentRuntime: () => compositorRef.current,
+            isEditing: sourceDocumentEditIsActive,
+            pauseRendering: paused => { renderHaltedRef.current = paused; if (!paused) dirtyRef.current = true; },
+            busy: (label, cancel) => {
+              setBusyLabel(label);
+              setCancellableBusyWork(label && cancel ? { label, cancel, owner } : null);
+            }, toast: showToast });
+          return;
+        }
         accounting = resourceModule.estimateDocumentGeometryResourceByteAccounting(work, renderPrecision, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
       } catch {
         showToast(geometryEditResourceLimitMessage, 'error');

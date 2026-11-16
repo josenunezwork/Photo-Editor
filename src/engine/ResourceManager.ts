@@ -628,6 +628,18 @@ export class ResourceManager {
     return matches;
   }
 
+  /** A geometry transaction owns exact disk checkpoints before releasing any predecessor texture. */
+  replaceDocumentGeometryLayer(entry: AgentDocumentGeometryResourcePlanEntry, source: Texture | null, mask: Texture | null): void {
+    const live = this.resources.get(entry.layerId);
+    if (!live || !!live.mask !== entry.mask || !!source !== entry.source || !!mask !== entry.mask
+      || (source && (source.width !== entry.width || source.height !== entry.height))
+      || (mask && (mask.width !== entry.width || mask.height !== entry.height))) throw new Error('Geometry replacement does not match its plan.');
+    if (mask) this.bumpMaskGeneration(entry.layerId);
+    this.resources.set(entry.layerId, { texture: source ?? live.texture, ...(mask ? { mask } : {}) });
+    if (source) live.texture.destroy();
+    if (mask) live.mask?.destroy();
+  }
+
   captureAgentDocumentGeometryResources(
     planInput: readonly AgentDocumentGeometryResourcePlanEntry[],
     maxBytes: number,

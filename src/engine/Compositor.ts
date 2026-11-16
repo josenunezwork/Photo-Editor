@@ -2259,6 +2259,17 @@ export class Compositor {
     return this.resources.layerResourceSnapshotMatchesChecked(snapshot, maxBytes);
   }
 
+  async prepareBoundedDocumentGeometry(): Promise<import('./boundedDocumentGeometry').BoundedDocumentGeometry> {
+    const { BoundedDocumentGeometry } = await import('./boundedDocumentGeometry');
+    if (this.disposed || this.isContextLost()) throw new Error('The raster renderer is unavailable.');
+    return new BoundedDocumentGeometry(this.gl, this.formats, this.resources);
+  }
+
+  finishBoundedDocumentGeometry(plan: readonly AgentDocumentGeometryResourcePlanEntry[]): void {
+    for (const entry of plan) this.bumpLayerSourceRevision(entry.layerId);
+    this.invalidate();
+  }
+
   captureAgentDocumentGeometryResources(
     plan: readonly AgentDocumentGeometryResourcePlanEntry[],
     maxBytes: number,

@@ -115,7 +115,7 @@ function roundShiftRightToEven(value: number, shift: number): number {
   return truncated + Number(remainder > halfway || (remainder === halfway && (truncated & 1) === 1));
 }
 
-function float32ToHalfBits(value: number): number {
+export function float32ToHalfBits(value: number): number {
   HALF_BITS_FLOAT[0] = Math.fround(value);
   const bits = HALF_BITS_UINT[0]!;
   const sign = (bits >>> 16) & 0x8000;
@@ -205,7 +205,7 @@ function translatedSnapshot(snapshot: RawTextureSnapshot, width: number, height:
   return copyMetadata(snapshot, width, height, output);
 }
 
-function permutedSnapshot(snapshot: RawTextureSnapshot, kind: Extract<DocumentGeometryOperation, { readonly kind: 'flip-horizontal' | 'flip-vertical' | 'rotate-90-cw' | 'rotate-90-ccw' }>['kind']): RawTextureSnapshot {
+function permutedSnapshot(snapshot: RawTextureSnapshot, kind: Extract<DocumentGeometryOperation, { readonly kind: 'flip-horizontal' | 'flip-vertical' | 'rotate-90-cw' | 'rotate-90-ccw' | 'rotate-180' }>['kind']): RawTextureSnapshot {
   const rotated = kind === 'rotate-90-cw' || kind === 'rotate-90-ccw';
   const width = rotated ? snapshot.height : snapshot.width;
   const height = rotated ? snapshot.width : snapshot.height;
@@ -213,10 +213,10 @@ function permutedSnapshot(snapshot: RawTextureSnapshot, kind: Extract<DocumentGe
   const source = rgbaData(snapshot);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      const sourceX = kind === 'flip-horizontal' ? snapshot.width - 1 - x
+      const sourceX = kind === 'rotate-180' ? snapshot.width - 1 - x : kind === 'flip-horizontal' ? snapshot.width - 1 - x
         : kind === 'flip-vertical' ? x
           : kind === 'rotate-90-cw' ? snapshot.width - 1 - y : y;
-      const sourceY = kind === 'flip-horizontal' ? y
+      const sourceY = kind === 'rotate-180' ? snapshot.height - 1 - y : kind === 'flip-horizontal' ? y
         : kind === 'flip-vertical' ? snapshot.height - 1 - y
           : kind === 'rotate-90-cw' ? x : snapshot.height - 1 - x;
       copyPixel(source, snapshot.width, sourceX, sourceY, output, width, x, y);

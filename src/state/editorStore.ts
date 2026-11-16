@@ -675,6 +675,7 @@ export interface DocumentMutationOptions {
  * history; ordinary undo and redo keep that data available.
  */
 export interface CompletedDocumentResourceCommandOptions extends DocumentMutationOptions {
+  readonly spillController?: CommandSpillController;
   /** Preferred explicit name for releasing retained Agent/raw-CPU snapshots. */
   readonly disposeRetainedSnapshots?: () => void;
   /** Compatibility alias for a retained-command retirement hook. */
@@ -1142,7 +1143,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   applyAutoContrast: () => void;
   applyAutoWhiteBalance: () => void;
   flipDocument: (axis: 'horizontal' | 'vertical') => void;
-  rotateDocument: (clockwise: boolean) => void;
+  rotateDocument: (clockwise: boolean | 'half') => void;
   duplicateLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
   customLayerStylePresets: LayerStylePreset[];
@@ -4184,7 +4185,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             replay('undo', undo, before, beforeSelectedLayerIds);
           },
           memoryBytes,
-          structuralSnapshot: (memoryBytes ?? 0) > 0 ? true : undefined,
+          structuralSnapshot: (memoryBytes ?? 0) > 0 || options?.spillController ? true : undefined,
+          spill: options?.spillController,
           dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
           coalesceKey: options?.coalesceKey,
           ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
@@ -5841,7 +5843,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     rotateDocument: (clockwise) => {
       get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
-      geometryHost?.({ kind: clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
+      geometryHost?.({ kind: clockwise === 'half' ? 'rotate-180' : clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
     },
     duplicateLayerStyle: (styleId) => {
       const before = get().document;
