@@ -315,8 +315,8 @@ describe('explicit model intent interpretation', () => {
 
 describe('part-targeted regional phrasings and follow-ups', () => {
   it.each([
-    ['sharpen the eyes', 'the eyes', [{ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 900, thresholdPermille: 0 }]],
-    ['unsharp mask the eyes', 'the eyes', [{ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 900, thresholdPermille: 0 }]],
+    ['sharpen the eyes', 'the eyes', [{ kind: 'sharpen', stdDevMilliPixels: 800, scalePermille: 900, thresholdPermille: 10 }]],
+    ['unsharp mask the eyes', 'the eyes', [{ kind: 'sharpen', stdDevMilliPixels: 800, scalePermille: 900, thresholdPermille: 10 }]],
     ['whiten the teeth', 'the teeth', [
       { kind: 'exposure', exposureMilliEv: 240 },
       { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -350 },

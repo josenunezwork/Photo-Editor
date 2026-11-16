@@ -1190,6 +1190,8 @@ describe('Ask one-gesture marked region drafts and follow-ups', () => {
     await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     expect(f.adapter.adoptLocalMarkedRegion).toHaveBeenCalledTimes(1);
     expect(f.session.client.getView().reply?.text).toBe('Sharper, +90 %');
+    expect(f.session.subjectBackground?.hasDraft?.()).toBe(true);
+    expect(f.session.protection.getView().unavailable).toBe('no-area');
     expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([
       { kind: 'sharpen', scalePermille: 900, scope: { kind: 'region', regionId: 'eyes-region' } },
     ]);

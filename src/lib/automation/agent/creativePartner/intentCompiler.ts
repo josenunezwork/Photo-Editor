@@ -1113,7 +1113,15 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     : decrease || down ? -1 : increase ? 1 : implied;
   const steps = spec.steps;
   const values = new Map<OperationKind, Values>();
-  for (const [kind] of steps) values.set(kind, { ...(valuesOf(findOperation(request.graph, kind, targetScope)) ?? NEUTRAL[kind]) });
+  for (const [kind] of steps) {
+    const existing = valuesOf(findOperation(request.graph, kind, targetScope));
+    const base = existing ?? (
+      kind === 'sharpen' && targetScope.kind === 'region' && request.attempt.origin === 'local'
+        ? { ...NEUTRAL[kind], stdDevMilliPixels: 800, thresholdPermille: 10 }
+        : NEUTRAL[kind]
+    );
+    values.set(kind, { ...base });
+  }
   if (reading.numbers.length === 1) {
     if (spec.numbers === 'none' || steps.length === 0) return targetFailure('needs-clarification');
     const numeric = reading.numbers[0]!;

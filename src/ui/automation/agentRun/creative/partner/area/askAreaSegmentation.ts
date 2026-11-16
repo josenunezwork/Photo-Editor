@@ -48,7 +48,7 @@ export function rasterizeRoughBrushStroke(
   const r = Math.max(2, radiusPx);
   const strokeFeather = Math.max(
     defaultFeatherRadius(width, height),
-    Math.min(64, Math.round(r * 0.4)),
+    Math.min(72, Math.round(r * 0.55)),
   );
   const feather = Math.max(2, Math.min(strokeFeather, Math.max(2, Math.floor(r * 0.75))));
   const pad = Math.ceil(r + feather * 2 + 4);

@@ -129,6 +129,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let subjectBackgroundLoading: Promise<SubjectBackgroundHost> | null = null;
   const subjectBackgroundRegions = new Map<DraftScopeRegionTargetV1, CreativeAssignmentRegionV1>();
   let markedAreaCache: Readonly<{ mask: Float32Array; sourceDigest: string; revision: number; region: CreativeAssignmentRegionV1 }> | null = null;
+  const markedAreaAcceptanceIds = new Set<string>();
   // Automatic light-background protection: the private subject region, the mask it was expanded from
   // (kept so a later area mask can be intersected with it), and whether an explicit area choice
   // ("only the background", "the whole photo instead", "including the background") has replaced it.
@@ -300,11 +301,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     heldProtection = null; proposed = null; protectionFailure = null; notifyProtection();
   };
   const keptGraph = () => native && environmentCurrent() ? native.readOnlyKeptGraph() : null;
+  const isReviewedProtectionRegion = (region: CreativeAssignmentRegionV1) =>
+    region.regionId !== lightBackgroundRegion?.regionId
+    && region.provenance !== 'local-match'
+    && !markedAreaAcceptanceIds.has(region.acceptanceId);
   /** The reviewed area a protection names: the active target, or the only kept area. */
   const protectionTarget = (): CreativeAssignmentRegionV1 | null => {
     const kept = keptGraph();
     if (!kept || !kept.isCurrent()) return null;
-    const regions = kept.draft.graph.regions.filter(region => region.regionId !== lightBackgroundRegion?.regionId);
+    const regions = kept.draft.graph.regions.filter(isReviewedProtectionRegion);
     const scope = controller.client.getView().scope;
     const scoped = scope.kind === 'region' ? regions.find(region => region.regionId === scope.regionId) : undefined;
     return scoped ?? (regions.length === 1 ? regions[0]! : null);
@@ -322,8 +327,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // it, so the active target counts as a reviewed area on its own; the offer must
     // appear the moment the area exists, not only once a draft names it.
     const reviewed = view.scope.kind === 'region'
-      || (view.currentDraft?.graph.regions.some(region => region.regionId !== lightBackgroundRegion?.regionId) ?? false)
-      || (kept?.draft.graph.regions.some(region => region.regionId !== lightBackgroundRegion?.regionId) ?? false);
+      || (view.currentDraft?.graph.regions.some(isReviewedProtectionRegion) ?? false)
+      || (kept?.draft.graph.regions.some(isReviewedProtectionRegion) ?? false);
     if (!reviewed) return 'no-area';
     if (!creativePartnerProtectionAdmittedV1()) return 'not-admitted';
     if (disposed || recovering || publishing || protectionWorking || currentRegion) return 'busy';
@@ -633,6 +638,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (adopted.code !== 'accepted') return adopted;
             if (signal.aborted || native !== adapterForMark || !environmentCurrent()) return refused('stale-source');
             markedAreaRegion = adopted.region;
+            markedAreaAcceptanceIds.add(markedAreaRegion.acceptanceId);
             markedAreaCache = Object.freeze({
               mask: feathered,
               sourceDigest: request.attempt.source.sourceDigest,
@@ -1241,7 +1247,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     subjectBackground: {
       getFailure: () => subjectBackground?.getFailure() ?? null,
       hasDraft: () => controller.client.getView().currentDraft?.graph.regions.some(region =>
-        [...subjectBackgroundRegions.values()].some(binding => binding.acceptanceId === region.acceptanceId)) ?? false,
+        markedAreaAcceptanceIds.has(region.acceptanceId)
+        || [...subjectBackgroundRegions.values()].some(binding => binding.acceptanceId === region.acceptanceId)) ?? false,
       prepare: async () => (await loadSubjectBackground()).prepare(),
       propose: async target => (await loadSubjectBackground()).propose(target),
     },
@@ -1325,7 +1332,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
       if (held) held.bound = true;
       notifyInvalidation(); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
-      subjectBackgroundRegions.clear(); markedAreaCache = null; lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
+      subjectBackgroundRegions.clear(); markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       const source = next.getSource();
       provider.bindSource(source);

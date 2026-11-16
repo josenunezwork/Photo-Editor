@@ -190,7 +190,8 @@ export function AskAreaCanvasOverlay({
     width: openDocument.width * viewport.zoom,
     height: openDocument.height * viewport.zoom,
   };
-  const brushRadiusDocPx = Math.max(6, Math.round(22 / Math.max(0.05, viewport.zoom)));
+  const screenRadiusPx = area.pendingRequest !== null ? 15 : 22;
+  const brushRadiusDocPx = Math.max(6, Math.round(screenRadiusPx / Math.max(0.05, viewport.zoom)));
 
   const clientToDocument = (event: ReactPointerEvent<HTMLDivElement>): AskAreaPoint => {
     const rect = host.getBoundingClientRect();

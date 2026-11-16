@@ -29,6 +29,7 @@ import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner
 import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { AskAreaCanvasOverlay } from '@/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay';
 import {
+  clearAskMarkedArea,
   resolveActiveAskArea,
   subscribeAskAreaPendingRequestComplete,
 } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
@@ -916,6 +917,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
           const outcome = await live.keep(review);
           if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
           else if (outcome.code === 'committed' && mounted.current) {
+            clearAskMarkedArea();
             setMessages(current => settleAskMessages(current, 'keep'));
             setSetLookReceipt(null);
             const layerId = useEditorStore.getState().document?.activeLayerId;
