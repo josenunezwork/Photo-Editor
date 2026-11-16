@@ -24,6 +24,7 @@ export interface CanvasKeyboardInteractionPorts {
   }>;
   readonly spacePressedRef: { current: boolean };
   readonly setSpacePanning: (active: boolean) => void;
+  readonly ownsActiveCanvasDrag?: () => boolean;
   readonly openImage: (file: File, mode: 'open' | 'place') => Promise<void>;
   readonly showError: (error: unknown) => void;
 }
@@ -40,8 +41,9 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
         || ports.isEditableTarget(event.target)
       ) return;
       if (event.code === 'Space') {
-        // Native activation must reach keyup before the browser dispatches its click.
-        if (event.target instanceof Element
+        // Native activation must reach keyup before the browser dispatches its click,
+        // unless an active marquee drag owns Space to reposition its selection origin.
+        if (!ports.ownsActiveCanvasDrag?.() && event.target instanceof Element
           && event.target.closest('button, summary, [role="button"]')) return;
         ports.spacePressedRef.current = true;
         ports.setSpacePanning(true);

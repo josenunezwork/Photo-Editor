@@ -1445,9 +1445,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     getViewState: useEditorStore.getState,
     spacePressedRef,
     setSpacePanning,
+    ownsActiveCanvasDrag: () => marqueeGestureRef.current !== null
+      || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag)),
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
     showError: (error: unknown) => showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error'),
-  }), [openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
+  }), [interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);
 
   const canvasPointerCoordinatePorts = useMemo(() => ({

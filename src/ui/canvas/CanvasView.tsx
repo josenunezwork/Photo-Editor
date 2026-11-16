@@ -4826,7 +4826,7 @@ export function CanvasView() {
       frame = window.requestAnimationFrame(draw);
     };
 
-    frame = window.requestAnimationFrame(draw);
+    draw();
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);

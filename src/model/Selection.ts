@@ -1155,94 +1155,189 @@ function morphSelection(selection: Selection, radius: number, mode: 'max' | 'min
   const temp = new Float32Array(tempWidth * tempHeight);
   const src = selection.data;
 
-  const hPadLen = tempWidth + radius * 2;
-  const hPad = new Float32Array(hPadLen);
-  const hPref = new Float32Array(hPadLen);
-  const hSuff = new Float32Array(hPadLen);
+  const srcChunkCount = Math.ceil(width / FEATHER_CHUNK);
+  const srcChunks = new Uint8Array(srcChunkCount);
+  const chunkCols = Math.ceil(tempWidth / FEATHER_CHUNK);
+  const tempChunks = new Uint8Array(tempHeight * chunkCols);
+
+  const chunkPadCap = FEATHER_CHUNK + radius * 2;
+  const hPad = new Float32Array(chunkPadCap);
+  const hPref = new Float32Array(chunkPadCap);
+  const hSuff = new Float32Array(chunkPadCap);
 
   for (let y = by0; y <= by1; y += 1) {
     const srcRow = y * width;
-    const dstRow = (y - by0) * tempWidth;
-    let firstVal = outside;
-    let uniform = true;
+    const rowIdx = y - by0;
+    const dstRow = rowIdx * tempWidth;
+    const tempChunkRow = rowIdx * chunkCols;
 
-    for (let i = 0; i < hPadLen; i += 1) {
-      const nx = hx0 - radius + i;
-      const sample = nx < 0 || nx >= width ? outside : clamp01(src[srcRow + nx]!);
-      hPad[i] = sample;
-      if (i === 0) {
-        firstVal = sample;
-      } else if (sample !== firstVal) {
-        uniform = false;
+    for (let sc = 0; sc < srcChunkCount; sc += 1) {
+      const s0 = sc * FEATHER_CHUNK;
+      const s1 = Math.min(width, s0 + FEATHER_CHUNK);
+      const first = clamp01(src[srcRow + s0]!);
+      if (first !== 0 && first !== 1) {
+        srcChunks[sc] = CHUNK_MIXED;
+        continue;
       }
+      let same = true;
+      for (let sx = s0 + 1; sx < s1; sx += 1) {
+        if (clamp01(src[srcRow + sx]!) !== first) {
+          same = false;
+          break;
+        }
+      }
+      srcChunks[sc] = same ? (first === 1 ? CHUNK_ONE : CHUNK_ZERO) : CHUNK_MIXED;
     }
 
-    if (uniform) {
-      if (firstVal !== 0) {
-        temp.fill(firstVal, dstRow, dstRow + tempWidth);
+    for (let tc = 0; tc < chunkCols; tc += 1) {
+      const tx0 = tc * FEATHER_CHUNK;
+      const tx1 = Math.min(tempWidth, tx0 + FEATHER_CHUNK);
+      const spanLen = tx1 - tx0;
+      const gx0 = hx0 + tx0;
+      const gx1 = hx0 + tx1 - 1;
+      const rawMinX = gx0 - radius;
+      const rawMaxX = gx1 + radius;
+      const hasOobX = rawMinX < 0 || rawMaxX >= width;
+      const c0 = Math.floor(Math.max(0, rawMinX) / FEATHER_CHUNK);
+      const c1 = Math.floor(Math.min(width - 1, rawMaxX) / FEATHER_CHUNK);
+
+      let allZero = !hasOobX || outside === 0;
+      let allOne = !hasOobX || outside === 1;
+      for (let c = c0; c <= c1; c += 1) {
+        const state = srcChunks[c]!;
+        if (state !== CHUNK_ZERO) allZero = false;
+        if (state !== CHUNK_ONE) allOne = false;
+        if (!allZero && !allOne) break;
       }
-    } else {
-      vanHerk1D(hPad, hPref, hSuff, temp, dstRow, tempWidth, radius, isMax);
+
+      if (allZero) {
+        tempChunks[tempChunkRow + tc] = CHUNK_ZERO;
+        continue;
+      }
+      if (allOne) {
+        temp.fill(1, dstRow + tx0, dstRow + tx1);
+        tempChunks[tempChunkRow + tc] = CHUNK_ONE;
+        continue;
+      }
+
+      const padLen = spanLen + radius * 2;
+      for (let i = 0; i < padLen; i += 1) {
+        const nx = rawMinX + i;
+        hPad[i] = nx < 0 || nx >= width ? outside : clamp01(src[srcRow + nx]!);
+      }
+      vanHerk1D(hPad, hPref, hSuff, temp, dstRow + tx0, spanLen, radius, isMax);
+
+      let outZero = true;
+      let outOne = true;
+      for (let tx = tx0; tx < tx1; tx += 1) {
+        const v = temp[dstRow + tx]!;
+        if (v !== 0) outZero = false;
+        if (v !== 1) outOne = false;
+      }
+      tempChunks[tempChunkRow + tc] = outZero ? CHUNK_ZERO : outOne ? CHUNK_ONE : CHUNK_MIXED;
     }
   }
 
-  const outHeight = vy1 - vy0 + 1;
-  const vPadLen = outHeight + radius * 2;
-  const vPad = new Float32Array(vPadLen);
-  const vPref = new Float32Array(vPadLen);
-  const vSuff = new Float32Array(vPadLen);
-  const vColOut = new Float32Array(outHeight);
   const result = new Float32Array(width * height);
+  const rowAcc = new Float32Array(FEATHER_CHUNK);
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
 
-  // Process columns in cache-friendly tiles of 32 so writes into row-major `result` stay in L1/L2.
-  const COL_TILE = 32;
-  const tileOut = new Float32Array(COL_TILE * outHeight);
+  for (let y = vy0; y <= vy1; y += 1) {
+    const dstRow = y * width;
+    const rawMinY = y - radius;
+    const rawMaxY = y + radius;
+    const hasDocOobY = rawMinY < 0 || rawMaxY >= height;
+    const inBoundsMinY = Math.max(0, rawMinY);
+    const inBoundsMaxY = Math.min(height - 1, rawMaxY);
+    const hasOutsideActiveY = inBoundsMinY < by0 || inBoundsMaxY > by1;
+    const overlapMinY = Math.max(by0, inBoundsMinY);
+    const overlapMaxY = Math.min(by1, inBoundsMaxY);
 
-  for (let tileStart = 0; tileStart < tempWidth; tileStart += COL_TILE) {
-    const tileCols = Math.min(COL_TILE, tempWidth - tileStart);
+    let rowFirstX = -1;
+    let rowLastX = -1;
 
-    for (let c = 0; c < tileCols; c += 1) {
-      const tx = tileStart + c;
-      let firstVal = outside;
-      let uniform = true;
+    for (let tc = 0; tc < chunkCols; tc += 1) {
+      const tx0 = tc * FEATHER_CHUNK;
+      const tx1 = Math.min(tempWidth, tx0 + FEATHER_CHUNK);
+      const spanLen = tx1 - tx0;
+      const gx0 = hx0 + tx0;
 
-      for (let i = 0; i < vPadLen; i += 1) {
-        const ny = vy0 - radius + i;
-        const sample = ny < 0 || ny >= height
-          ? outside
-          : (ny < by0 || ny > by1 ? 0 : temp[(ny - by0) * tempWidth + tx]!);
-        vPad[i] = sample;
-        if (i === 0) {
-          firstVal = sample;
-        } else if (sample !== firstVal) {
-          uniform = false;
+      let allZero = !hasDocOobY || outside === 0;
+      let allOne = (!hasDocOobY || outside === 1) && !hasOutsideActiveY;
+      for (let sy = overlapMinY; sy <= overlapMaxY; sy += 1) {
+        const state = tempChunks[(sy - by0) * chunkCols + tc]!;
+        if (state !== CHUNK_ZERO) allZero = false;
+        if (state !== CHUNK_ONE) allOne = false;
+        if (!allZero && !allOne) break;
+      }
+
+      if (allZero) {
+        continue;
+      }
+
+      if (allOne) {
+        result.fill(1, dstRow + gx0, dstRow + gx0 + spanLen);
+        if (rowFirstX < 0) rowFirstX = gx0;
+        rowLastX = gx0 + spanLen - 1;
+        continue;
+      }
+
+      const initVal = hasDocOobY && outside === 1
+        ? (isMax ? 1 : (hasOutsideActiveY ? 0 : 1))
+        : (isMax ? 0 : (hasOutsideActiveY || hasDocOobY ? 0 : 1));
+      rowAcc.fill(initVal, 0, spanLen);
+
+      if (isMax) {
+        for (let sy = overlapMinY; sy <= overlapMaxY; sy += 1) {
+          const tBase = (sy - by0) * tempWidth + tx0;
+          for (let j = 0; j < spanLen; j += 1) {
+            const sample = temp[tBase + j]!;
+            if (sample > rowAcc[j]!) {
+              rowAcc[j] = sample;
+            }
+          }
+        }
+      } else {
+        if (!hasOutsideActiveY && (!hasDocOobY || outside === 1)) {
+          for (let sy = overlapMinY; sy <= overlapMaxY; sy += 1) {
+            const tBase = (sy - by0) * tempWidth + tx0;
+            for (let j = 0; j < spanLen; j += 1) {
+              const sample = temp[tBase + j]!;
+              if (sample < rowAcc[j]!) {
+                rowAcc[j] = sample;
+              }
+            }
+          }
+        } else {
+          rowAcc.fill(0, 0, spanLen);
         }
       }
 
-      if (uniform) {
-        vColOut.fill(firstVal);
-      } else {
-        vanHerk1D(vPad, vPref, vSuff, vColOut, 0, outHeight, radius, isMax);
-      }
-
-      for (let rIdx = 0; rIdx < outHeight; rIdx += 1) {
-        tileOut[rIdx * tileCols + c] = vColOut[rIdx]!;
+      for (let j = 0; j < spanLen; j += 1) {
+        const v = rowAcc[j]!;
+        if (v > 0) {
+          const x = gx0 + j;
+          result[dstRow + x] = v;
+          if (rowFirstX < 0) rowFirstX = x;
+          rowLastX = x;
+        }
       }
     }
 
-    for (let rIdx = 0; rIdx < outHeight; rIdx += 1) {
-      const dstBase = (vy0 + rIdx) * width + hx0 + tileStart;
-      const srcBase = rIdx * tileCols;
-      for (let c = 0; c < tileCols; c += 1) {
-        const v = tileOut[srcBase + c]!;
-        if (v > 0) {
-          result[dstBase + c] = v;
-        }
-      }
+    if (rowFirstX >= 0) {
+      if (rowFirstX < minX) minX = rowFirstX;
+      if (rowLastX > maxX) maxX = rowLastX;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
   }
 
-  const bounds = boundsInWindow(width, result, hx0, hx1 + 1, vy0, vy1 + 1);
+  const bounds = maxX < minX || maxY < minY
+    ? null
+    : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
   const morphed = createSelectionFromNormalizedMask(width, height, result, selection.feather, bounds);
   ensureSelectionBlockSummary(morphed);
   return morphed;

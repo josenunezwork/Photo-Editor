@@ -11,10 +11,19 @@ import type { RefinementWorkerRequest, RefinementWorkerResponse } from './refine
 const REFINEMENT_DRAFT_MAX_SIDE = 576;
 const REFINEMENT_SLIDER_DEBOUNCE_MS = 24;
 
+let sharedRefinementWorker: Worker | null = null;
+let sharedWorkerSourceId: string | null = null;
+
+function getSharedRefinementWorker(): Worker {
+  if (!sharedRefinementWorker) {
+    sharedRefinementWorker = new Worker(new URL('./refinement.worker.ts', import.meta.url), { type: 'module' });
+    sharedWorkerSourceId = null;
+  }
+  return sharedRefinementWorker;
+}
+
 export function SelectionRefinementPreview({ workflow, view }: SelectionRefinementPanelProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const workerRef = useRef<Worker | null>(null);
-  const workerSourceIdRef = useRef<string | null>(null);
   const initialSourceIdRef = useRef<string | null>(null);
   const requestIdRef = useRef(0);
   const screenCacheRef = useRef<{ source: Selection; maxSide: number; screen: Selection } | null>(null);
@@ -27,9 +36,8 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
   const hasPreview = Boolean(view.preview);
 
   useEffect(() => () => {
-    workerRef.current?.terminate();
-    workerRef.current = null;
-    workerSourceIdRef.current = null;
+    sharedWorkerSourceId = null;
+    sharedRefinementWorker?.postMessage({ type: 'release' } satisfies RefinementWorkerRequest);
   }, []);
 
   useEffect(() => {
@@ -73,12 +81,7 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
     const dispatchWorker = () => {
       if (!active) return;
       try {
-        let worker = workerRef.current;
-        if (!worker) {
-          worker = new Worker(new URL('./refinement.worker.ts', import.meta.url), { type: 'module' });
-          workerRef.current = worker;
-          workerSourceIdRef.current = null;
-        }
+        const worker = getSharedRefinementWorker();
         worker.onmessage = (event: MessageEvent<RefinementWorkerResponse>) => {
           if (!active || event.data.requestId !== requestId) return;
           const result = event.data.result;
@@ -94,14 +97,14 @@ export function SelectionRefinementPreview({ workflow, view }: SelectionRefineme
           }
         };
         worker.onerror = () => {
-          workerRef.current?.terminate();
-          workerRef.current = null;
-          workerSourceIdRef.current = null;
+          sharedRefinementWorker?.terminate();
+          sharedRefinementWorker = null;
+          sharedWorkerSourceId = null;
           if (active) publish(token, decision, null);
         };
 
-        const needsSourceTransfer = workerSourceIdRef.current !== source.id;
-        workerSourceIdRef.current = source.id;
+        const needsSourceTransfer = sharedWorkerSourceId !== source.id;
+        sharedWorkerSourceId = source.id;
         const message: RefinementWorkerRequest = needsSourceTransfer
           ? { requestId, sourceId: source.id, source, kind: workerKind, radius }
           : { requestId, sourceId: source.id, kind: workerKind, radius };
