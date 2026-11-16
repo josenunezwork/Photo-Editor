@@ -139,6 +139,15 @@ function trackAppliedEffects(): void {
         && Object.keys({ ...previous.document, ...next.document }).every((key) => key === 'activeLayerId'
           || previous.document![key as keyof typeof previous.document] === next.document![key as keyof typeof next.document])) {
         baseline = appliedEffectBaseline(next);
+      } else if (next.document !== previous.document) {
+        // A command publishes its document and then its History entry inside one synchronous call. A document
+        // change still without History once that call has returned (an opened file hydrating its remaining
+        // layers) is the starting point for the next offer; comparing against the older document refuses it.
+        const pending = baseline;
+        queueMicrotask(() => {
+          const live = useEditorStore.getState();
+          if (baseline === pending && live.history === pending.history) baseline = appliedEffectBaseline(live);
+        });
       }
       return;
     }
