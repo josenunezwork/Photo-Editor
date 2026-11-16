@@ -54,12 +54,14 @@ describe('findSpotHealSource', () => {
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
-  it('shares caller/helper search geometry and requires an explicit source above a 32px brush', () => {
+  it('shares caller/helper search geometry and requires an explicit source above a 96px brush', () => {
     const plan = spotHealAutomaticSearchPlan(16);
-    expect(SPOT_HEAL_AUTOMATIC_MAX_RADIUS).toBe(16);
+    expect(SPOT_HEAL_AUTOMATIC_MAX_RADIUS).toBe(48);
     expect(plan).toMatchObject({ radius: 16, exclusion: 33, maxSearchRadius: 96, searchPad: 116 });
     expect((plan!.searchPad * 2 + 1) ** 2).toBeLessThanOrEqual(512 * 512);
-    expect(spotHealAutomaticSearchPlan(17)).toBeNull();
+    expect(spotHealAutomaticSearchPlan(30)).toMatchObject({ radius: 30, maxSearchRadius: 180 });
+    expect(spotHealAutomaticSearchPlan(48)).not.toBeNull();
+    expect(spotHealAutomaticSearchPlan(49)).toBeNull();
     expect(spotHealAutomaticSearchPlan(96)).toBeNull();
   });
 
@@ -90,4 +92,18 @@ describe('findSpotHealSource', () => {
     pixels.data[((10 * 60 + 10) * 4) + 3] = 128;
     expect(spotHealSourceRegionIsOpaque(pixels)).toBe(false);
   });
+});
+
+
+it('keeps textured sources ahead of a smooth interior with an equally matching boundary', () => {
+  const pixels = image(260, 260, (x, y) => [170 + ((x + y) % 2) * 20, 170 + ((x + y) % 2) * 20, 170 + ((x + y) % 2) * 20, 255]);
+  // The closest source's ring is unchanged, but its interior has no texture.
+  for (let y = 114; y <= 146; y++) for (let x = 147; x <= 179; x++) {
+    const i = (y * 260 + x) * 4;
+    pixels.data[i] = 180; pixels.data[i + 1] = 180; pixels.data[i + 2] = 180;
+  }
+  const found = findSpotHealSource(pixels, { x: 130, y: 130 }, { radius: 16 });
+  expect(found).not.toBeNull();
+  const i = (found!.y * 260 + found!.x) * 4;
+  expect(Math.abs(pixels.data[i]! - pixels.data[i + 4]!)).toBe(20);
 });

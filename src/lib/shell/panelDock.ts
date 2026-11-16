@@ -275,11 +275,16 @@ export function defaultProPanelDockStackHeight(height: number, handle: number, c
   return Math.min(ceiling, chrome + rows * row);
 }
 
+// The spectrum gains 32 px across desktop heights while HEX and RGB keep their working space.
+export function proPanelDockColorHeight(height: number): number {
+  return Math.round(Math.min(264, Math.max(232, 232 + (height - 612) * 32 / 180)));
+}
+
 export interface ProPanelDockStackInput {
   /** The dock's own height and its divider's. */
   height: number;
   handle: number;
-  /** Everything in the stack group that is not a layer row, and one row's height. */
+  /** Layers chrome and the History and Color headers, and one layer row's height. */
   chrome: number;
   row: number;
   layerCount: number;
@@ -287,6 +292,8 @@ export interface ProPanelDockStackInput {
   floor: number;
   /** A layer with an adjustment or effect is selected and the Inspector is open. */
   adjustmentSelected: boolean;
+  /** Color reserves its entry controls before the remaining layer rows. */
+  colorOpen?: boolean;
   /** The person has placed the divider. */
   userSplit: boolean;
 }
@@ -297,7 +304,8 @@ export interface ProPanelDockStackInput {
  */
 export function proPanelDockStackHeight(input: ProPanelDockStackInput): number | null {
   if (input.userSplit) return null;
-  const { height, handle, chrome, row, layerCount, floor } = input;
+  const { height, handle, row, layerCount, floor } = input;
+  const chrome = input.chrome + (input.colorOpen ? proPanelDockColorHeight(height) - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0);
   // Whole pixels, rounded up: the Layers viewport reports an integer height, so a fractional
   // stack under fractional chrome would come up a hair short of its last row.
   const rowsFirst = Math.ceil(defaultProPanelDockStackHeight(height, handle, chrome, row, layerCount));

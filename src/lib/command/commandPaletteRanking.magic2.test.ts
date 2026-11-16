@@ -90,10 +90,10 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
           "File > Export OpenRaster — Flattened (.ora)",
           "File > Export Photoshop (.psd)",
           "File > Export for Web",
+          "File > Quick Export",
           "File > Quick Export PNG",
           "File > Try Sample: Handoff",
           "Layer > Copy Layer Position CSS",
-          "Layer > Copy Layer Position HTML",
         ],
         "flip": [
           "Image > Flip Horizontal",
@@ -138,6 +138,7 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
         ],
         "rotate": [
           "Image > Rotate 90° CW",
+          "Image > Rotate 180°",
           "Image > Rotate 90° CCW",
           "Layer > Rotate Layer 90° CCW",
           "Layer > Rotate Layer 90° CW",

@@ -4,14 +4,16 @@ import { useEffect } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
 import type { ToolId } from '@/model/EditorValueTypes';
+import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
+import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { CULL_SHORTCUT_HINTS } from '@/lib/shell/cullKeys';
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
-import { TOOL_IDS, toolDefinition, toolIdForKey, toolShortcutDisplay, toolShortcutHelpLabel } from '@/model/toolRegistry';
+import { TOOL_IDS, toolDefinition, toolHasFamily, toolIdForKey, toolShortcutDisplay, toolShortcutHelpLabel } from '@/model/toolRegistry';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
 
@@ -75,8 +77,8 @@ export const SHORTCUTS = {
   newDocument: displayShortcut('Cmd+N'),
   open: displayShortcut('Cmd+O'),
   save: displayShortcut('Cmd+S'),
-  export: displayShortcut('Alt+Shift+Cmd+E'),
-  quickExport: displayShortcut('Shift+Cmd+E'),
+  export: displayShortcut('Shift+Cmd+E'),
+  quickExport: displayShortcut('Alt+Shift+Cmd+E'),
   copyEditorHandoffPack: displayShortcut('Shift+Cmd+H'),
   cut: displayShortcut('Cmd+X'),
   copy: displayShortcut('Cmd+C'),
@@ -91,7 +93,27 @@ export const SHORTCUTS = {
   newLayer: displayShortcut('Shift+Cmd+N'),
   duplicateLayer: displayShortcut('Cmd+J'),
   groupLayer: displayShortcut('Cmd+G'),
+  ungroupLayer: displayShortcut('Shift+Cmd+G'),
+  moveLayerDown: displayShortcut('Cmd+['),
+  moveLayerUp: displayShortcut('Cmd+]'),
+  moveLayerToBottom: displayShortcut('Shift+Cmd+['),
+  moveLayerToTop: displayShortcut('Shift+Cmd+]'),
+  selectLayerBelow: 'Alt+[',
+  selectLayerAbove: 'Alt+]',
+  toggleClippingMask: displayShortcut('Cmd+Alt+G'),
   mergeDown: displayShortcut('Cmd+E'),
+  imageSize: displayShortcut('Cmd+Alt+I'),
+  canvasSize: displayShortcut('Cmd+Alt+C'),
+  levels: displayShortcut('Cmd+L'),
+  curves: displayShortcut('Cmd+M'),
+  hueSaturation: displayShortcut('Cmd+U'),
+  colorBalance: displayShortcut('Cmd+B'),
+  invertColors: displayShortcut('Cmd+I'),
+  desaturate: displayShortcut('Shift+Cmd+U'),
+  clearSelection: 'Delete',
+  fillForeground: 'Alt+Delete / Alt+Backspace',
+  fillBackground: displayShortcut('Cmd+Delete / Cmd+Backspace'),
+  opacity: '1–9, 0',
   fit: displayShortcut('Cmd+0'),
   actualSize: displayShortcut('Cmd+1'),
   zoomIn: displayShortcut('Cmd++'),
@@ -145,7 +167,21 @@ const PRIMARY_SHORTCUT_KEYS = [
   'newLayer',
   'duplicateLayer',
   'groupLayer',
+  'ungroupLayer',
+  'moveLayerDown',
+  'moveLayerUp',
+  'moveLayerToBottom',
+  'moveLayerToTop',
+  'toggleClippingMask',
   'mergeDown',
+  'imageSize',
+  'canvasSize',
+  'levels',
+  'curves',
+  'hueSaturation',
+  'colorBalance',
+  'invertColors',
+  'desaturate',
   'fit',
   'actualSize',
   'zoomIn',
@@ -290,9 +326,25 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Copy composite', shortcut: SHORTCUTS.copy },
       { action: 'Copy editor handoff pack', shortcut: SHORTCUTS.copyEditorHandoffPack },
       { action: 'Paste or place image', shortcut: displayShortcut('Cmd+V') },
+      { action: 'Clear selected pixels', shortcut: SHORTCUTS.clearSelection },
+      { action: 'Fill selection or layer with foreground color', shortcut: SHORTCUTS.fillForeground },
+      { action: 'Fill selection or layer with background color', shortcut: SHORTCUTS.fillBackground },
       { action: 'Undo', shortcut: SHORTCUTS.undo },
       { action: 'Redo', shortcut: SHORTCUTS.redo },
       { action: 'Redo alternate', shortcut: SHORTCUTS.redoAlt },
+    ],
+  },
+  {
+    title: 'Image',
+    rows: [
+      { action: 'Image size', shortcut: SHORTCUTS.imageSize },
+      { action: 'Canvas size', shortcut: SHORTCUTS.canvasSize },
+      { action: 'Levels adjustment', shortcut: SHORTCUTS.levels },
+      { action: 'Curves adjustment', shortcut: SHORTCUTS.curves },
+      { action: 'Hue-Saturation adjustment', shortcut: SHORTCUTS.hueSaturation },
+      { action: 'Color Balance adjustment', shortcut: SHORTCUTS.colorBalance },
+      { action: 'Invert colors', shortcut: SHORTCUTS.invertColors },
+      { action: 'Desaturate', shortcut: SHORTCUTS.desaturate },
     ],
   },
   {
@@ -314,8 +366,16 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'New layer', shortcut: SHORTCUTS.newLayer },
       { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
       { action: 'Group layer', shortcut: SHORTCUTS.groupLayer },
+      { action: 'Ungroup layer', shortcut: SHORTCUTS.ungroupLayer },
+      { action: 'Move layer down', shortcut: SHORTCUTS.moveLayerDown },
+      { action: 'Move layer up', shortcut: SHORTCUTS.moveLayerUp },
+      { action: 'Move layer to bottom', shortcut: SHORTCUTS.moveLayerToBottom },
+      { action: 'Move layer to top', shortcut: SHORTCUTS.moveLayerToTop },
+      { action: 'Select layer below', shortcut: SHORTCUTS.selectLayerBelow },
+      { action: 'Select layer above', shortcut: SHORTCUTS.selectLayerAbove },
+      { action: 'Create or release clipping mask', shortcut: SHORTCUTS.toggleClippingMask },
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
-      { action: 'Set layer opacity', shortcut: '1–9, 0' },
+      { action: 'Set layer or active paint tool opacity', shortcut: SHORTCUTS.opacity },
     ],
   },
   {
@@ -483,6 +543,9 @@ interface KeymapDialogs {
   openExport: () => void;
   quickExport?: () => void;
   openMergeDown: () => void;
+  openUngroupLayer?: () => void;
+  openImageSize?: () => void;
+  openCanvasSize?: () => void;
   copyEditorHandoffPack: () => void;
 }
 
@@ -738,13 +801,132 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       }
 
       if (command) {
-        if (key === 'z') {
-          if (event.shiftKey) {
-            store.redo();
-          } else {
-            store.undo();
+        const alt = event.altKey;
+        const shift = event.shiftKey;
+        const bracket = bracketDirection(event);
+
+        if (alt && !shift) {
+          if (key === 'i') {
+            if (hasDocument) {
+              dialogs.openImageSize?.();
+            }
+            event.preventDefault();
+            return;
           }
 
+          if (key === 'c') {
+            if (hasDocument) {
+              dialogs.openCanvasSize?.();
+            }
+            event.preventDefault();
+            return;
+          }
+
+          if (key === 'g') {
+            const activeLayer = activeLayerOf(store.document);
+            if (store.document && activeLayer && (activeLayer.clipToBelow || canLayerClipToBelow(store.document.layers, activeLayer.id))) {
+              store.setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow);
+            }
+            event.preventDefault();
+            return;
+          }
+
+          return;
+        }
+
+        if (shift && !alt) {
+          if (key === 'z') {
+            store.redo();
+            event.preventDefault();
+            return;
+          }
+
+          if (key === 'n') {
+            if (hasDocument) {
+              dialogs.openNewLayer();
+            }
+            event.preventDefault();
+            return;
+          }
+
+          if (key === 'h') {
+            dialogs.copyEditorHandoffPack();
+            event.preventDefault();
+            return;
+          }
+
+          // Cmd+Shift+P leaves the editor for the Project Hub, routing through the
+          // same `openProjectHub` facade as the Window▸Project Hub menu command.
+          if (key === 'p') {
+            openProjectHub();
+            event.preventDefault();
+            return;
+          }
+
+          if (key === 'e') {
+            if (hasDocument) {
+              dialogs.openExport();
+            }
+            event.preventDefault();
+            return;
+          }
+
+          if (key === 'i') {
+            store.invertSelection();
+            event.preventDefault();
+            return;
+          }
+
+          if (key === 'g') {
+            const activeLayer = activeLayerOf(store.document);
+            if (hasDocument && activeLayer?.type === 'group') {
+              dialogs.openUngroupLayer?.();
+            }
+            event.preventDefault();
+            return;
+          }
+
+          if (key === 'u') {
+            if (hasDocument) {
+              store.addEffectToActiveLayer('desaturate');
+            }
+            event.preventDefault();
+            return;
+          }
+
+          if (bracket !== null) {
+            if (hasDocument) {
+              store.moveActiveLayerToBoundary(bracket);
+            }
+            event.preventDefault();
+            return;
+          }
+
+          if (event.key === '+') {
+            stepViewportZoomAtCenter(useEditorStore.getState, 'in');
+            event.preventDefault();
+            return;
+          }
+
+          return;
+        }
+
+        if (alt && shift) {
+          // Cmd+Alt+Shift+E repeats the last export. `code` is checked as well because
+          // Option+E is a dead key on macOS layouts, so `key` is not reliably 'e' there.
+          if (key === 'e' || event.code === 'KeyE') {
+            if (hasDocument) {
+              dialogs.quickExport?.();
+            }
+            event.preventDefault();
+            return;
+          }
+
+          return;
+        }
+
+        if (key === 'z') {
+          store.undo();
           event.preventDefault();
           return;
         }
@@ -756,14 +938,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'n') {
-          if (event.shiftKey) {
-            if (hasDocument) {
-              dialogs.openNewLayer();
-            }
-          } else {
-            dialogs.openNewDocument();
-          }
-
+          dialogs.openNewDocument();
           event.preventDefault();
           return;
         }
@@ -789,20 +964,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           return;
         }
 
-        if (key === 'h' && event.shiftKey) {
-          dialogs.copyEditorHandoffPack();
-          event.preventDefault();
-          return;
-        }
-
-        // Cmd+Shift+P leaves the editor for the Project Hub, routing through the
-        // same `openProjectHub` facade as the Window▸Project Hub menu command.
-        if (key === 'p' && event.shiftKey) {
-          openProjectHub();
-          event.preventDefault();
-          return;
-        }
-
         if (key === 'x') {
           if (hasDocument) {
             void actions?.cutPixelsToClipboard();
@@ -813,15 +974,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'e') {
-          if (event.shiftKey) {
-            if (hasDocument) {
-              if (!event.altKey && dialogs.quickExport) dialogs.quickExport();
-              else dialogs.openExport();
-            }
-          } else {
-            if (hasDocument) {
-              dialogs.openMergeDown();
-            }
+          if (hasDocument) {
+            dialogs.openMergeDown();
           }
 
           event.preventDefault();
@@ -843,7 +997,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           return;
         }
 
-        if (key === "'" || (event.code === 'Quote' && !event.shiftKey)) {
+        if (key === "'" || event.code === 'Quote') {
           if (hasDocument) {
             store.togglePixelGrid();
           }
@@ -876,14 +1030,56 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           return;
         }
 
-        if (key === 'i' && event.shiftKey) {
-          store.invertSelection();
+        if (key === 't') {
+          store.setActiveTool('transform');
           event.preventDefault();
           return;
         }
 
-        if (key === 't') {
-          store.setActiveTool('transform');
+        if (key === 'l') {
+          if (hasDocument) {
+            store.addEffectToActiveLayer('levels');
+          }
+          event.preventDefault();
+          return;
+        }
+
+        if (key === 'm') {
+          if (hasDocument) {
+            store.addEffectToActiveLayer('curves');
+          }
+          event.preventDefault();
+          return;
+        }
+
+        if (key === 'u') {
+          if (hasDocument) {
+            store.addEffectToActiveLayer('hue-saturation');
+          }
+          event.preventDefault();
+          return;
+        }
+
+        if (key === 'b') {
+          if (hasDocument) {
+            store.addEffectToActiveLayer('color-balance');
+          }
+          event.preventDefault();
+          return;
+        }
+
+        if (key === 'i') {
+          if (hasDocument) {
+            store.addEffectToActiveLayer('invert-perceptual');
+          }
+          event.preventDefault();
+          return;
+        }
+
+        if (bracket !== null) {
+          if (hasDocument) {
+            store.moveActiveLayer(bracket);
+          }
           event.preventDefault();
           return;
         }
@@ -916,6 +1112,16 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       }
 
       if (event.altKey) {
+        if (!event.shiftKey) {
+          const bracket = bracketDirection(event);
+          if (bracket !== null && store.document) {
+            const targetId = adjacentLayerId(store.document, bracket);
+            if (targetId) {
+              store.setActiveLayer(targetId);
+            }
+            event.preventDefault();
+          }
+        }
         return;
       }
 
@@ -954,13 +1160,10 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      // Bare digit keys set the active layer's opacity (1–9 → 10–90%, 0 → 100%),
-      // matching the Photoshop/GIMP shortcut.
-      if (/^[0-9]$/.test(event.key)) {
-        const activeLayer = activeLayerOf(store.document);
-
-        if (activeLayer) {
-          store.setLayerOpacity(activeLayer.id, event.key === '0' ? 1 : Number(event.key) / 10);
+      // Bare digit keys set the active paint/fill tool's opacity when one is active,
+      // or the active layer's opacity otherwise (1–9 → 10–90%, 0 → 100%).
+      if (/^[0-9]$/.test(event.key) && !event.shiftKey) {
+        if (applyOpacityKey(store, Number(event.key))) {
           event.preventDefault();
         }
 
@@ -984,20 +1187,20 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      if (key === 'x') {
+      if (key === 'x' && !event.shiftKey) {
         store.swapColors();
         event.preventDefault();
         return;
       }
 
-      if (key === 'd') {
+      if (key === 'd' && !event.shiftKey) {
         store.resetColors();
         event.preventDefault();
         return;
       }
 
       // F toggles zen (distraction-free) mode — a full-bleed canvas with chrome hidden.
-      if (key === 'f') {
+      if (key === 'f' && !event.shiftKey) {
         store.toggleZenMode();
         event.preventDefault();
         return;
@@ -1129,14 +1332,68 @@ export interface BrushKeyAdjustment {
  * reason: the handler lives inside `useGlobalKeymap`, which only MenuBar mounts,
  * so these three functions are the whole testable keyboard brush path.
  */
+/** Resolve `[` / `]` (physical key or character) to `-1` / `1`, or `null` for non-bracket keys. */
+export function bracketDirection(event: Pick<KeyboardEvent, 'code' | 'key'>): -1 | 1 | null {
+  if (event.code === 'BracketLeft' || event.key === '[') {
+    return -1;
+  }
+
+  if (event.code === 'BracketRight' || event.key === ']') {
+    return 1;
+  }
+
+  return null;
+}
+
+/** Return the id of the layer one step below (-1) or above (+1) the active layer in stack order. */
+export function adjacentLayerId(document: Document, direction: -1 | 1): string | null {
+  if (document.layers.length === 0) {
+    return null;
+  }
+
+  const index = document.layers.findIndex((layer) => layer.id === document.activeLayerId);
+
+  if (index < 0) {
+    return null;
+  }
+
+  return document.layers[index + direction]?.id ?? null;
+}
+
+/** Apply a bare 0–9 opacity key to the active paint/fill tool, or the active layer otherwise. */
+export function applyOpacityKey(
+  store: Pick<
+    ReturnType<typeof useEditorStore.getState>,
+    'activeTool' | 'document' | 'setLayerOpacity' | 'updateToolOptions'
+  >,
+  digit: number,
+): boolean {
+  const percent = digit === 0 ? 100 : digit * 10;
+
+  if (toolHasFamily(store.activeTool, 'paint-dab') && store.activeTool !== 'smudge') {
+    store.updateToolOptions({ brushOpacity: percent });
+    return true;
+  }
+
+  if (store.activeTool === 'bucket' || store.activeTool === 'gradient') {
+    store.updateToolOptions({ fillOpacity: percent });
+    return true;
+  }
+
+  const activeLayer = activeLayerOf(store.document);
+
+  if (!activeLayer) {
+    return false;
+  }
+
+  store.setLayerOpacity(activeLayer.id, percent / 100);
+  return true;
+}
+
 export function brushKeyAdjustment(
   event: Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey'>,
 ): BrushKeyAdjustment | null {
-  const direction = event.code === 'BracketLeft' || event.key === '['
-    ? -1
-    : event.code === 'BracketRight' || event.key === ']'
-      ? 1
-      : null;
+  const direction = bracketDirection(event);
 
   if (direction === null) {
     return null;

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog } from '@/ui/primitives';
 import { MASK_COMMAND_COPY as COPY } from './maskCommandCopy';
@@ -21,8 +22,8 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
     closeMaskCommand();
   };
   return <Dialog open title={title} onOpenChange={open => { if (!open) closeMaskCommand(); }} footer={<div className="flex justify-end gap-2">
-    <button className="focus-ring rounded border border-control px-3 py-2" onClick={closeMaskCommand} type="button">{COPY.cancel}</button>
-    <button className="focus-ring rounded bg-accent px-3 py-2 text-on-accent disabled:opacity-50" disabled={!valid} onClick={keep} type="button">{COPY.keep}</button>
+    <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={closeMaskCommand} type="button">{COPY.cancel}</button>
+    <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!valid} onClick={keep} type="button">{COPY.keep}</button>
   </div>}>
     {!current ? <p role="status">{COPY.unavailable}</p> : null}
     {request.kind === 'copyTo' ? <label>{COPY.destination}<select aria-label={COPY.destination} value={target} onChange={event => setTarget(event.target.value)} className="ml-2 rounded border border-control bg-input p-2">

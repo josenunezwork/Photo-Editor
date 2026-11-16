@@ -43,6 +43,13 @@ tests/fixtures/photos/*
 # Local photograph review output, never uploaded or committed.
 /.artifacts/photo-judge/
 /.artifacts/light/
+/.artifacts/tabnames/
 
 # Local cutout mask and full-resolution photograph review evidence.
 /.artifacts/cutoutholes/
+
+# Private photograph look review evidence.
+/.artifacts/cinevignette/
+
+# Local healing review crops and receipts contain real photographs.
+/.artifacts/healfeel/

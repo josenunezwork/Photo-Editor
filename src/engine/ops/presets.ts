@@ -1,4 +1,6 @@
-import { createAdjustmentNode, hasOp } from '@/engine/ops/registry';
+import { analyseLookPhoto, subjectVignettePlacement } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
+import { analysePhotoStatistics, safeTemperaturePermille, safeTintPermille, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { createAdjustmentNode, defaultCurveMap, hasOp } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
 export interface OpPresetNode {
@@ -81,7 +83,9 @@ export function opPresetInstanceKey(
 }
 
 /** Materialize a validated preset stack with deterministic ids and procedural seeds. */
-export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string): AdjustmentNode[] {
+export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string, sample?: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }> | null): AdjustmentNode[] {
+  const statistics = sample ? analyseLookPhoto(sample, analysePhotoStatistics(sample.data, undefined, sample)) : null;
+  const builtin = OP_PRESETS.some(entry => entry.id === preset.id && JSON.stringify(entry.nodes) === JSON.stringify(preset.nodes));
   return preset.nodes
     .filter(isSupportedOpPresetNode)
     .map((entry, index) => {
@@ -109,16 +113,52 @@ export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string):
         params.seed = stablePresetHash(nodeKey + ':seed') % 10000;
       }
 
+      const adapted = builtin && statistics ? adaptLookNode(node.type, params, statistics) : { type: node.type, params };
       return {
         ...node,
+        ...adapted,
         enabled: typeof entry.enabled === 'boolean' ? entry.enabled : node.enabled,
         id: stablePresetNodeId(nodeKey),
-        opacity: (typeof entryOpacity === 'number' && Number.isFinite(entryOpacity)
+        opacity: (builtin && statistics && adapted.type === 'clarity' && Number(adapted.params.amount) > 0 ? .55 : 1) * (typeof entryOpacity === 'number' && Number.isFinite(entryOpacity)
           ? Math.min(1, Math.max(0, entryOpacity))
           : (node.opacity ?? 1)) * legacyGradientMix,
-        params,
+        params: adapted.params,
       };
     });
+}
+
+/** Native looks compress their contrast endpoints instead of throwing away skin and sky detail. */
+function adaptLookNode(type: AdjustmentOpType, params: AdjustmentNode['params'], statistics: PhotoStatistics): Pick<AdjustmentNode, 'type' | 'params'> {
+  if (type === 'vignette') {
+    const placement = statistics.subjectBounds ? subjectVignettePlacement(statistics.subjectBounds) : null;
+    return { type, params: { ...params, midpoint: .38, roundness: 1, feather: .55,
+      ...(placement ? { centerX: placement.centerXPermille / 1000, centerY: placement.centerYPermille / 1000,
+        radiusX: placement.radiusXPermille / 1000, radiusY: placement.radiusYPermille / 1000 } : {}) } };
+  }
+  if (type === 'brightness-contrast' && Number(params.contrast) > 0) {
+    const contrast = Math.min(.28, Number(params.contrast));
+    const lift = (statistics.darkFraction ?? 0) > .5 ? .025 : 0;
+    return { type: 'curves', params: { space: 'perceptual', curves: { ...defaultCurveMap(), value: [
+      { x: 0, y: .012 }, { x: .22, y: .22 - contrast * .15 + lift },
+      { x: .5, y: .5 + lift }, { x: .78, y: .78 + contrast * .15 }, { x: 1, y: .988 },
+    ] } } };
+  }
+  if (type === 'clarity' && Number(params.amount) > 0) {
+    return { type, params: { ...params, amount: Math.min(Number(params.amount), statistics.medianLuminance < .06 ? .08 : .16) } };
+  }
+  if (type === 'color-temperature') {
+    const tint = safeTintPermille(statistics, Math.round(Number(params.tint ?? 0) * 1000));
+    const temperature = safeTemperaturePermille(statistics, Math.round(Number(params.temperature ?? 0) * 1000), tint);
+    return { type, params: { ...params, tint: tint / 1000, temperature: temperature / 1000 } };
+  }
+  if (type === 'vibrance') {
+    const vibrance = Number(params.vibrance ?? 0), saturation = Number(params.saturation ?? 0);
+    const total = Math.max(0, vibrance) + Math.max(0, saturation);
+    const scale = total > 0 ? Math.min(1, (statistics.safeVibrancePermille ?? 1000) / 1000 / total) : 1;
+    return { type, params: { ...params, vibrance: vibrance > 0 ? vibrance * scale : vibrance,
+      saturation: saturation > 0 ? saturation * scale : saturation } };
+  }
+  return { type, params };
 }
 
 export function validOpPresetNodeCount(preset: Pick<OpPreset, 'nodes'>): number {
@@ -204,7 +244,7 @@ export const OP_PRESETS: OpPreset[] = [
       { type: 'gradient-map', opacity: 0.45, params: { gradient: { stops: [{ id: 'vintage-shadow', offset: 0, color: '#241a14', opacity: 1 }, { id: 'vintage-highlight', offset: 1, color: '#efe2c0', opacity: 1 }] } } },
       { type: 'color-temperature', params: { temperature: 0.25 } },
       { type: 'vignette', params: { amount: -0.4, feather: 0.5 } },
-      { type: 'noise-rgb', params: { red: 0.05, green: 0.05, blue: 0.05, alpha: 0, gaussian: true } },
+      { type: 'noise-rgb', opacity: .25, params: { red: .012, green: .012, blue: .012, alpha: 0, gaussian: true } },
     ],
   },
   {
@@ -220,7 +260,7 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'portra-soft',
     label: 'Portra Soft',
     nodes: [
-      { type: 'exposure', params: { exposure: 0.22, blackLevel: 0.01 }, opacity: 0.85 },
+      { type: 'exposure', params: { exposure: 0.22, blackLevel: 0 }, opacity: 0.85 },
       { type: 'color-temperature', params: { temperature: 0.18, tint: 0.04 } },
       { type: 'vibrance', params: { vibrance: 0.22, saturation: -0.04 } },
       { type: 'clarity', params: { amount: -0.18, radius: 42 }, opacity: 0.75 },
@@ -235,7 +275,7 @@ export const OP_PRESETS: OpPreset[] = [
       { type: 'black-white', params: { red: 0.5, yellow: 0.7, green: 0.5, cyan: 0.5, blue: 0.2, magenta: 0.6 } },
       { type: 'brightness-contrast', params: { contrast: 0.18 } },
       { type: 'vignette', params: { amount: -0.45, midpoint: 0.55, feather: 0.5 } },
-      { type: 'noise-rgb', params: { red: 0.06, green: 0.06, blue: 0.06, alpha: 0, gaussian: true } },
+      { type: 'noise-rgb', opacity: .25, params: { red: .012, green: .012, blue: .012, alpha: 0, gaussian: true } },
     ],
   },
   {
@@ -243,7 +283,7 @@ export const OP_PRESETS: OpPreset[] = [
     label: 'Sepia',
     nodes: [
       { type: 'black-white', params: { red: 0.4, yellow: 0.6, green: 0.4, cyan: 0.5, blue: 0.2, magenta: 0.6 } },
-      { type: 'photo-filter', params: { color: '#a06a2c', density: 0.55, preserveLuminosity: true } },
+      { type: 'photo-filter', opacity: .45, params: { color: '#a06a2c', density: 0.55, preserveLuminosity: true } },
     ],
   },
   {
@@ -270,7 +310,7 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'teal-orange',
     label: 'Teal & Orange',
     nodes: [
-      { type: 'split-toning', params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.6 } },
+      { type: 'split-toning', opacity: .45, params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.6 } },
       { type: 'vibrance', params: { vibrance: 0.2 } },
       { type: 'clarity', params: { amount: 0.25, radius: 40 } },
       { type: 'vignette', params: { amount: -0.3, feather: 0.5 } },
@@ -289,6 +329,7 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'clarity-pop',
     label: 'Clarity Pop',
     nodes: [
+      { type: 'brightness-contrast', params: { contrast: .12 } },
       { type: 'clarity', params: { amount: 0.6, radius: 50 } },
       { type: 'vibrance', params: { vibrance: 0.25 } },
     ],
@@ -313,8 +354,9 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'oil-painting',
     label: 'Oil Painting',
     nodes: [
+      { type: 'brightness-contrast', params: { contrast: .1 } },
       { type: 'vibrance', params: { vibrance: 0.25 } },
-      { type: 'oil-paint', params: { radius: 4 } },
+      { type: 'oil-paint', params: { radius: 6 } },
       { type: 'clarity', params: { amount: 0.2, radius: 30 } },
     ],
   },
@@ -341,8 +383,8 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'cinematic-flare',
     label: 'Cinematic Flare',
     nodes: [
-      { type: 'split-toning', params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.55 } },
-      { type: 'lens-flare', params: { posX: 0.76, posY: 0.24, intensity: 0.85, size: 1.1, color: '#fff0cc' }, opacity: 0.85 },
+      { type: 'split-toning', opacity: .45, params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.55 } },
+      { type: 'lens-flare', params: { posX: 0.76, posY: 0.24, intensity: 0.55, size: 1.1, color: '#fff0cc' }, opacity: 0.4 },
       { type: 'vignette', params: { amount: -0.32, feather: 0.5 } },
     ],
   },

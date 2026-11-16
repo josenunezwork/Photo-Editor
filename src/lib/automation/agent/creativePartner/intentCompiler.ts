@@ -1,3 +1,4 @@
+import { noirCurveEndpoints, subjectVignettePlacement } from './lookPhotoAnalysis';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
@@ -129,7 +130,7 @@ export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPro
   vintage: prop([[K_BC, F_BR, 40, 15], [K_BC, F_CO, -120, -40], [K_TE, F_TE, 250, 80], [K_VI, F_SA, -150, -50]], 'none', 'Vintage feel'),
   cinematic: prop([
     [K_CU, F_BK, 24, 8], [K_CU, F_TO, -96, -32], [K_CU, F_MD, -34, -12], [K_CU, F_SL, 28, 10], [K_CU, F_WH, -72, -24],
-    [K_TE, F_TE, -85, -30], [K_VI, F_VI, 85, 30], [K_VI, F_SA, -175, -60], [K_ST, 'splitTonePermille', 350, 115],
+    [K_TE, F_TE, -85, -30], [K_VI, F_VI, 85, 30], [K_VI, F_SA, -175, -60], [K_VG, 'vignettePermille', -280, -95], [K_ST, 'splitTonePermille', 350, 115],
   ], 'none', 'Cinematic feel'),
   softer: prop([[K_BC, F_CO, -80, -25], [K_CL, F_CL, -200, -70]], 'none', 'Softer'),
   // MAGIC1 L3 (ADR 0099): full desaturation on the native vibrance effect, which reaches grey at
@@ -807,6 +808,14 @@ function planPhotoAwareValues(
     return [opBc(small ? 15 : 40, small ? -40 : -120), opTe(small ? 45 : 110), opVi(0, small ? -50 : -150)];
   }
 
+  if (property === 'lowKey' && direction > 0 && singleClause) {
+    const dark = (stats.subjectDarkFraction ?? stats.darkFraction ?? 0) > .5 || stats.medianLuminance < .06;
+    const scale = small ? 1 / 3 : 1;
+    const s = (value: number) => Math.round(value * scale);
+    return [[K_CU, { [F_BK]: s(12), [F_TO]: s(dark ? -12 : -35), [F_MD]: s(dark ? -28 : -75),
+      [F_SL]: s(-35), [F_WH]: s(-12) }]];
+  }
+
   if (property === 'highKey' && direction > 0 && singleClause) {
     const wantedEv = small ? 200 : 600;
     const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, wantedEv);
@@ -860,6 +869,7 @@ function planPhotoAwareValues(
         [K_CU, { [F_BK]: s(24), [F_TO]: s(veryDark ? -44 : -96), [F_MD]: s(neutralBorder ? -28 : -24), [F_SL]: s(neutralBorder ? -24 : 24), [F_WH]: s(neutralBorder ? -48 : -72) }],
         opTe(s(neutralBorder ? -165 : -85)),
         opVi(s(85), s(-175)),
+        [K_VG, { vignettePermille: s(-280) }],
         [K_ST, { splitTonePermille: s(neutralBorder ? 75 : 350) }],
       ];
     }
@@ -1064,19 +1074,19 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     if (increase || decrease || down || small || direction !== 1) return failure('needs-clarification');
     for (const [kind, field, value] of steps) values.get(kind)![field] = value;
     if (property === 'noir' && request.attempt.origin === 'local' && scope.kind === 'whole-photo'
-      && request.photoStatistics && singleClause && steps.every(([kind]) => !findOperation(request.graph, kind, scope))) {
+      && request.photoStatistics) {
       const bc = values.get('brightness-contrast')!;
       const stats = request.photoStatistics;
-      if (stats.medianLuminance < 0.06 || (stats.darkFraction ?? 0) > 0.68) {
-        bc.brightnessPermille = 160;
-        bc.contrastPermille = 185;
-      } else if (stats.highLuminance > 0.85 && stats.medianLuminance > 0.22 && !isStudioLightBackground(stats)) {
-        bc.brightnessPermille = -90;
-        bc.contrastPermille = 220;
-      }
+      const darkMass = stats.subjectDarkFraction ?? stats.darkFraction ?? 0;
+      const low = stats.subjectLowLuminance ?? stats.lowLuminance;
+      const dark = darkMass > .5 || stats.medianLuminance < .06;
+      bc.brightnessPermille = dark ? 60 : 0;
+      bc.contrastPermille = dark ? 120 : 220;
+      values.set('curves', { ...noirCurveEndpoints(bc.brightnessPermille, bc.contrastPermille),
+        toePermille: dark && low < .03 ? 25 : -25, midPermille: 0, shoulderPermille: 0 });
     }
     const items: ParsedItem[] = [];
-    for (const [kind, entry] of values) {
+    for (const [kind, entry] of [...values].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))) {
       const operation = operationOf(request.attempt.origin, kind, entry);
       // Outside what this origin may set (the model route's CP2 § 2): not approximated.
       if (!operation) return failure('unsupported');
@@ -1406,6 +1416,19 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     nextRegions = graph.regions.filter(r => r.provenance !== 'local-match' || usedIds.has(r.regionId));
   }
   sortOperations({ ...graph, regions: nextRegions }, operations);
+  if (route === 'local' && request.photoStatistics?.subjectBounds) {
+    const placement = subjectVignettePlacement(request.photoStatistics.subjectBounds);
+    for (let i = 0; i < operations.length; i++) {
+      const op = operations[i]!;
+      if (op.kind === 'vignette' && op.scope.kind === 'whole-photo') operations[i] = { ...op, ...placement };
+    }
+    for (let i = 0; i < clauses.length; i++) {
+      const clause = clauses[i]!;
+      if (clause.operation?.kind === 'vignette' && clause.scope.kind === 'whole-photo') {
+        clauses[i] = { ...clause, operation: { ...clause.operation, ...placement } };
+      }
+    }
+  }
   const nextGraph = parseCreativeAssignmentGraphV1({ ...graph, regions: nextRegions, operations }), nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses });
   if (!nextGraph || !nextBrief) return refuse('invalid-input');
   // R112: the ids this submission asked for travel with the interpretation that decided them.
@@ -1486,5 +1509,22 @@ export function scaleCreativeAssignmentChangeV1(
     const ids = [...group.operations.keys()].map(kind => findOperation(reference, kind, group.scope)?.instanceId ?? `strength-${scopeKey(group.scope).replace(/[^a-zA-Z0-9]/gu, '-')}-${kind}`);
     graph = applyCreativeAssignmentOperationValuesV1({ ...request, graph, scope: group.scope }, values as CreativeAssignmentOperationValueV1[], ids);
   }
+  if (percent > 0 && !('code' in graph) && reference.operations.some(op => op.kind === 'vibrance' && op.saturationPermille === -1000)
+    && reference.operations.some(op => op.kind === 'curves') && reference.operations.some(op => op.kind === 'brightness-contrast')) {
+    const contrast = graph.operations.find(op => op.kind === 'brightness-contrast');
+    if (contrast?.kind === 'brightness-contrast') {
+      const safe = noirCurveEndpoints(contrast.brightnessPermille, contrast.contrastPermille);
+      graph = { ...graph, operations: graph.operations.map(op => {
+        if (op.kind !== 'curves') return op;
+        const blackPermille = Math.max(op.blackPermille, safe.blackPermille), whitePermille = Math.min(op.whitePermille, safe.whitePermille);
+        const hold = (value: number) => Math.max(blackPermille, Math.min(1000 + whitePermille, value));
+        return { ...op, blackPermille, whitePermille, toePermille: hold(220 + op.toePermille) - 220,
+          midPermille: hold(500 + op.midPermille) - 500, shoulderPermille: hold(780 + op.shoulderPermille) - 780 };
+      }) };
+    }
+  }
   return graph;
 }
+
+// A local spot repair hands the person's next click to Healing Brush.
+export { isSpotHealRequest } from './spotHealRequest';

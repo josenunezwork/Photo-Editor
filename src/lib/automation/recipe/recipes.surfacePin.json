@@ -8162,6 +8162,33 @@
             "name": "iterations"
           }
         ],
+        "editor.layer.mask-feather": [
+          {
+            "kind": "number",
+            "integer": false,
+            "max": 1000,
+            "min": 0,
+            "name": "feather"
+          }
+        ],
+        "editor.layer.mask-density": [
+          {
+            "kind": "number",
+            "integer": false,
+            "max": 100,
+            "min": 0,
+            "name": "density"
+          }
+        ],
+        "editor.layer.mask-copy-to-layer": [
+          {
+            "kind": "number",
+            "integer": true,
+            "max": 100000,
+            "min": 1,
+            "name": "destinationIndex"
+          }
+        ],
         "editor.select.color-range": [
           {
             "kind": "boolean",

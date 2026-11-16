@@ -505,7 +505,7 @@ test('Ask drafts a named recipe or a look together with its finishing operation'
   const source = await importCcFixture(page, 'Ask combinations');
   const host = await openPublicAsk(page);
   for (const [request, reply, effects] of [
-    ['noir with vignette', 'Noir, with a vignette', ['brightness-contrast', 'vibrance', 'vignette']],
+    ['noir with vignette', 'Noir, with a vignette', ['curves', 'brightness-contrast', 'vibrance', 'vignette']],
     ['golden hour with grain', 'Golden hour, with grain', ['exposure', 'color-temperature', 'vibrance', 'film-grain']],
   ] as const) {
     const beforeDraft = await readCcDocument(page);

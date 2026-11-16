@@ -1,4 +1,5 @@
-import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
+import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, lookRequestsMood, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { subjectPhotoModelKey, subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 import { ASK_STARTER_THUMBNAIL_CSS_PX } from '@/engine/askDraftPreview';
 import type { DraftThumbnailSampler, ReadbackPixels } from '@/engine/Compositor';
@@ -354,7 +355,7 @@ export function computeAskStarterFallbackStatistics(document: Document, sample: 
 
   const selection = document.selection;
   if (!selection) {
-    return analysePhotoStatistics(rgba, undefined, { width, height });
+    return analyseLookPhoto({ width, height, data: rgba }, analysePhotoStatistics(rgba, undefined, { width, height }));
   }
   const coverage = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) {
@@ -826,6 +827,7 @@ export async function renderAskStarterThumbnailsBatchV1(
         statistics = computeAskStarterFallbackStatistics(input.source.document, plainPixels);
         statisticsComputed = true;
       }
+      statistics = analyseLookPhoto(plainPixels, statistics, input.peekSubjectCutout?.());
       const compiled = compileAskStarterDocumentV1(input.source.document, starter.text, statistics);
       if (!compiled || compiled === input.source.document) {
         onNullLook(starter.text);
@@ -833,7 +835,7 @@ export async function renderAskStarterThumbnailsBatchV1(
       }
       let protectedLook: ReturnType<typeof compileAskLightBackgroundGraphDocumentV1> = null;
       let protectedMask: LightBackgroundMask | null = null;
-      if (lightMask && typeof sampler.setMask === 'function') {
+      if (lightMask && !lookRequestsMood(starter.text) && typeof sampler.setMask === 'function') {
         const graph = askOnDeviceGraphV1(starter.text, { documentId: input.source.document.id, width: input.source.document.width, height: input.source.document.height }, statistics);
         protectedLook = graph ? compileAskLightBackgroundGraphDocumentV1(input.source.document, graph) : null;
         if (protectedLook) {

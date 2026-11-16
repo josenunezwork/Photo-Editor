@@ -355,12 +355,16 @@ describe('the declared-parameters table stays closed', () => {
    * Note what is still NOT here: the `apply-photo-action` recipe step schema is untouched, so a
    * provider-authored plan still cannot carry parameters. That remains an ADR-sized change.
    */
-  it('declares Color Range plus the 21 parameterised photo actions, and nothing else', () => {
+  it('declares Color Range, the 21 parameterised photo actions and three mask commands, and nothing else', () => {
     const ids = Object.keys(EDITOR_COMMAND_PARAMETERS_V1);
     expect(ids).toContain(COLOR_RANGE_ID);
-    expect(ids).toHaveLength(22);
-    // Every non-Color-Range entry is an Image-menu photo action; nothing else has been slipped in.
-    for (const id of ids.filter((candidate) => candidate !== COLOR_RANGE_ID)) {
+    // Three bounded layer-mask commands (feather, density, copy to a named layer) joined the table
+    // when mask gestures became commands (ADR 0144). Each is one reversible History command.
+    const maskIds = ['editor.layer.mask-copy-to-layer', 'editor.layer.mask-density', 'editor.layer.mask-feather'];
+    expect(ids).toHaveLength(25);
+    expect(ids.filter((id) => id.startsWith('editor.layer.')).sort()).toEqual(maskIds);
+    // Every other non-Color-Range entry is an Image-menu photo action; nothing else has been slipped in.
+    for (const id of ids.filter((candidate) => candidate !== COLOR_RANGE_ID && !maskIds.includes(candidate))) {
       expect(id.startsWith('editor.image.'), `${id} is an Image command`).toBe(true);
     }
     expect(Object.isFrozen(EDITOR_COMMAND_PARAMETERS_V1)).toBe(true);

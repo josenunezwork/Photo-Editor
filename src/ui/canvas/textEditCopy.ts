@@ -40,3 +40,11 @@ export function lockedTextLayerEditRefusalMessage(layerName: string): string {
 export function lockedTextDraftRetainedMessage(layerName: string): string {
   return '“' + layerName + '” is locked. The draft is retained: unlock it, copy the draft if needed, then cancel and start a new text edit.';
 }
+
+export const inlineTextBoxCopy = {
+  overflow: 'Text overflows this box.',
+  fit: 'Fit box to text',
+  resize: 'Resize text box',
+  width: 'Text box width',
+  height: 'Text box height',
+};

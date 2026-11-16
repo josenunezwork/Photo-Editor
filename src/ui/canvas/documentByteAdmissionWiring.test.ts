@@ -141,14 +141,32 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
     expectContentAwareScaleAdmissionPrecedes(slice);
   });
 
-  it('createNewDocument admits before the background layer texture exists', () => {
+  it('createNewDocument refuses on the hardware texture size and on the real allocation before it publishes', () => {
     const slice = callbackSlice(DOCUMENT_IO, 'useDocumentIO', 'const createNewDocument = useCallback', 'const createSample = useCallback');
 
-    expectAdmissionPrecedes(slice, 'createNewDocument', [
+    // A New Document is no longer refused at a fixed byte estimate (local
+    // paging bounds residency). What must still hold is the order: the
+    // hardware-dimension refusal comes before any resource work, and the
+    // texture is allocated and filled inside the guarded block that disposes
+    // it and throws, all before the editor is handed the document.
+    expect(slice).not.toContain('admitDocumentByteGrowth(');
+    const order = [
+      'safeWidth > compositor.caps.maxTextureSize',
       'disposeAll()',
+      'try {\n',
       'createLayerTexture(',
+      'clearLayer(',
+      '} catch {\n',
+      'compositor.resources.dispose(layer.id)',
+      'throw new Error(',
       'setLoadedDocument(',
-    ]);
+    ].map((effect) => {
+      const index = slice.indexOf(effect);
+      expect(index, `createNewDocument still performs ${effect}`).toBeGreaterThanOrEqual(0);
+      expect(slice.indexOf(effect, index + 1), `createNewDocument performs ${effect} exactly once`).toBe(-1);
+      return index;
+    });
+    expect(order).toEqual([...order].sort((left, right) => left - right));
   });
 
   it('the place path admits before decodeToLayer creates the placed texture', () => {

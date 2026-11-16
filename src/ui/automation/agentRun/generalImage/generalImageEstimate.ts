@@ -64,7 +64,7 @@ export function formatExpectedEngineDuration(durationsMs: readonly number[]): st
     ? sorted[middle]!
     : (sorted[middle - 1]! + sorted[middle]!) / 2;
   const seconds = Math.round(medianMs / 1_000);
-  if (seconds >= 50 && seconds <= 70) return COPY.expectedFirstRun;
+  if (seconds >= 50 && seconds <= 70) return COPY.expectedMinutes(1);
   if (seconds < 50) {
     const rounded = Math.max(5, Math.round(seconds / 5) * 5);
     return COPY.expectedSeconds(rounded);
@@ -78,6 +78,6 @@ export function formatExpectedEngineDuration(durationsMs: readonly number[]): st
 
 /** Reads the expected-time phrase for the on-photo progress pill from the shared session estimate record. */
 export function expectedEngineDurationLabel(worker: EstimateWorker | null): string {
-  const matching = worker ? samples.filter(sample => sample.identity === identity(worker)) : samples;
+  const matching = worker ? samples.filter(sample => sample.identity === identity(worker)) : [];
   return formatExpectedEngineDuration(matching.map(sample => sample.elapsed).filter(validExpectedDurationMs).slice(-MAX_EXPECTED_DURATION_WINDOW));
 }
