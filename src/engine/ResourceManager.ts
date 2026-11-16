@@ -15,9 +15,11 @@ import {
 } from './gl/rawTextureSnapshot';
 import { Texture } from './gl/texture';
 import {
+  captureRawTextureTilePair,
   captureRawTextureTiles,
   rawTextureTilesEqual,
   restoreRawTextureTiles,
+  type CaptureRawTextureTilesOptions,
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
 import {
@@ -96,6 +98,77 @@ export class ResourceManager {
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
   private resources = new Map<string, LayerResources>();
+  private pagedResources = new Map<string, import('./documentResourcePage').DocumentResourcePage>();
+  private pendingHydration = new Map<string, Promise<void>>();
+  private pagingSuspended = false;
+  private pagingStarted = false;
+
+  isLayerResourcePaged(id: string): boolean { return this.pagedResources.has(id); }
+
+  pagedResourceSignature(): string { return JSON.stringify([this.pagingStarted, ...[...this.pagedResources.keys()].sort()]); }
+
+  suspendPaging(): void { this.pagingSuspended = true; }
+
+  /** Context replacement transfers disk ownership without decoding or duplicating a photo. */
+  transferPagedResourcesTo(target: ResourceManager): void {
+    for (const id of this.pagedResources.keys()) {
+      if (target.resources.has(id) || target.pagedResources.has(id)) throw new Error('The restored photo resources overlap a local page.');
+    }
+    this.pagingSuspended = true;
+    target.pagingStarted = this.pagingStarted;
+    for (const [id, page] of this.pagedResources) target.pagedResources.set(id, page);
+    this.pagedResources.clear();
+  }
+
+  /** Publishes a cold page only after its local write completes; a failed write leaves the texture intact. */
+  async pageLayerResource(id: string, canRelease: () => boolean = () => true): Promise<boolean> {
+    if (this.pagingSuspended) throw new Error('The photo renderer is being replaced.');
+    const resource = this.resources.get(id);
+    if (!resource) return this.pagedResources.has(id);
+    this.pagingStarted = true;
+    const sourceGeneration = resource.texture.storageMutationGeneration;
+    const maskGeneration = resource.mask?.storageMutationGeneration;
+    const { writeDocumentResourcePage } = await import('./documentResourcePage');
+    const metadata = (texture: Texture) => ({ width: texture.width, height: texture.height, storage: rawTextureStorageForInternalFormat(this.gl, texture.internalFormat) });
+    const page = await writeDocumentResourcePage(metadata(resource.texture), resource.mask ? metadata(resource.mask) : null,
+      (kind, rect) => captureRawTextureTiles(this.gl, kind === 'layer' ? resource.texture : resource.mask!,
+        kind === 'layer' ? 'resource-color' : 'resource-mask', [rect])[0]!);
+    if (this.pagingSuspended || this.resources.get(id) !== resource || !canRelease() || this.gl.isContextLost()
+      || sourceGeneration !== resource.texture.storageMutationGeneration || maskGeneration !== resource.mask?.storageMutationGeneration) { await page.remove(); return false; }
+    this.dispose(id);
+    this.pagedResources.set(id, page);
+    return true;
+  }
+
+  async hydrateLayerResource(id: string): Promise<void> {
+    if (this.pagingSuspended) throw new Error('The photo renderer is being replaced.');
+    const pending = this.pendingHydration.get(id);
+    if (pending) return pending;
+    const page = this.pagedResources.get(id);
+    if (!page) return;
+    const hydration = (async () => {
+      const next: LayerResources = { texture: new Texture(this.gl, {
+        width: page.source.width, height: page.source.height, internalFormat: this.formats.internalFormat,
+        format: this.gl.RGBA, type: this.formats.type, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+      }) };
+      try {
+        if (page.mask) next.mask = new Texture(this.gl, { width: page.mask.width, height: page.mask.height,
+          internalFormat: this.gl.RGBA8, format: this.gl.RGBA, type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE });
+        await page.restore((kind, tile) => restoreRawTextureTiles(this.gl, kind === 'layer' ? next.texture : next.mask!,
+          kind === 'layer' ? 'resource-color' : 'resource-mask', [tile]));
+        if (this.pagingSuspended || this.gl.isContextLost() || this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
+        this.resources.set(id, next);
+      } catch (error) { next.texture.destroy(); next.mask?.destroy(); throw error; }
+      this.pagedResources.delete(id);
+      void page.remove().catch(() => {});
+    })();
+    this.pendingHydration.set(id, hydration);
+    try { await hydration; } finally { this.pendingHydration.delete(id); }
+  }
+
+  private assertResourceResident(id: string): void {
+    if (this.pagedResources.has(id)) throw new Error('Load the local photo page before reading its pixels.');
+  }
   private selection: Texture | null = null;
   private nextMaskGeneration = 0;
   /**
@@ -163,6 +236,7 @@ export class ResourceManager {
   }
 
   getTexture(layerId: string): Texture | null {
+    this.assertResourceResident(layerId);
     return this.resources.get(layerId)?.texture ?? null;
   }
 
@@ -225,6 +299,7 @@ export class ResourceManager {
   }
 
   getMask(layerId: string): Texture | null {
+    this.assertResourceResident(layerId);
     return this.resources.get(layerId)?.mask ?? null;
   }
 
@@ -232,14 +307,47 @@ export class ResourceManager {
     return this.maskGenerations.get(layerId) ?? 0;
   }
 
-  captureDrawableTiles(layerId: string, kind: 'layer' | 'mask', sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] {
+  captureDrawableTiles(
+    layerId: string,
+    kind: 'layer' | 'mask',
+    sourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): RawTextureTileSnapshot[] {
     // Stroke backups (including mask backups) are stored as ordinary transient
     // resources, while the restore target may be a mask attachment.
     const texture = kind === 'mask' && sourceId === layerId
       ? this.getMask(layerId)
       : this.getTexture(sourceId);
     if (!texture) throw new Error('Cannot capture raster history tiles from a missing drawable.');
-    return captureRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', rects);
+    return captureRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', rects, options);
+  }
+
+  captureDrawableTilePair(
+    layerId: string,
+    kind: 'layer' | 'mask',
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] } {
+    const beforeTex = kind === 'mask' && beforeSourceId === layerId
+      ? this.getMask(layerId)
+      : this.getTexture(beforeSourceId);
+    const afterTex = kind === 'mask' && afterSourceId === layerId
+      ? this.getMask(layerId)
+      : this.getTexture(afterSourceId);
+    if (!beforeTex || !afterTex) {
+      throw new Error('Cannot capture raster history tiles from a missing drawable.');
+    }
+    return captureRawTextureTilePair(
+      this.gl,
+      beforeTex,
+      afterTex,
+      kind === 'mask' ? 'resource-mask' : 'resource-color',
+      rects,
+      options,
+    );
   }
 
   restoreDrawableTiles(layerId: string, kind: 'layer' | 'mask', tiles: readonly RawTextureTileSnapshot[]): void {
@@ -260,14 +368,18 @@ export class ResourceManager {
     const role = kind === 'mask' ? 'resource-mask' : 'resource-color';
     const rects = expectedCurrent.map((tile) => ({ x: tile.x, y: tile.y, width: tile.width, height: tile.height }));
     // Validate both sets and read the whole preflight state before the first write.
-    const live = captureRawTextureTiles(this.gl, texture, role, rects);
+    const live = captureRawTextureTiles(this.gl, texture, role, rects, {
+      preferHalfFloat: expectedCurrent[0]?.storage === 'rgba16f-half',
+    });
     if (!rawTextureTilesEqual(live, expectedCurrent)) {
       throw new Error('Raster history restore refused because the drawable no longer matches its expected state.');
     }
     if (kind === 'mask') this.bumpMaskGeneration(layerId);
     try {
       restoreRawTextureTiles(this.gl, texture, role, desired);
-      const verified = captureRawTextureTiles(this.gl, texture, role, rects);
+      const verified = captureRawTextureTiles(this.gl, texture, role, rects, {
+        preferHalfFloat: desired[0]?.storage === 'rgba16f-half',
+      });
       if (!rawTextureTilesEqual(verified, desired)) throw new Error('Raster history restore did not reproduce its desired tile state.');
     } catch (error) {
       try {
@@ -363,6 +475,7 @@ export class ResourceManager {
   }
 
   captureLayerResourceSnapshot(layerId: string, maxBytes: number): LayerResourceSnapshot | null {
+    this.assertResourceResident(layerId);
     const resource = this.resources.get(layerId);
 
     if (!resource) {
@@ -635,7 +748,8 @@ export class ResourceManager {
    * document/history checkpoint fails without temporarily retaining a partial
    * multi-hundred-megabyte snapshot.
    */
-  captureSnapshot(maxBytes: number): ResourceManagerSnapshot {
+  captureSnapshot(maxBytes: number, options: { readonly residentOnly?: boolean } = {}): ResourceManagerSnapshot {
+    if (this.pagedResources.size && !options.residentOnly) throw new Error('A resident-only checkpoint cannot cover paged photos.');
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
     let byteLength = 0;
 
@@ -749,6 +863,9 @@ export class ResourceManager {
   }
 
   dispose(layerId: string): void {
+    const page = this.pagedResources.get(layerId);
+    this.pagedResources.delete(layerId);
+    if (page) void page.remove().catch(() => {});
     const resource = this.resources.get(layerId);
 
     if (!resource) {
@@ -783,6 +900,7 @@ export class ResourceManager {
   }
 
   disposeAll(): void {
+    for (const id of this.pagedResources.keys()) this.dispose(id);
     for (const layerId of this.resources.keys()) {
       this.dispose(layerId);
     }

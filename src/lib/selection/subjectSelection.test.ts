@@ -1,0 +1,99 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createSubjectBackgroundPreparation, type SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
+import type { Selection } from '@/model/Selection';
+import { createSubjectSelection, subjectAlphaSelection } from './subjectSelection';
+import { subjectSelectionMode } from './subjectSelectionMode';
+import { SUBJECT_SELECTION_COPY } from './subjectSelectionCopy';
+
+function fixture() {
+  let source: SubjectBackgroundSource | null = { identity: {}, width: 300, height: 200, revision: 0, sourceTier: 'S0', versionKey: 'photo', cacheScope: {} };
+  const alpha = new Uint8Array(60_000); alpha.fill(255, 10_000, 30_000);
+  const cutout = vi.fn(async () => alpha);
+  const publish = vi.fn((_source: SubjectBackgroundSource, _selection: Selection, _mode: string, _label: string) => true);
+  const notify = vi.fn();
+  const ports = { read: () => source, capture: vi.fn(() => new Uint8Array(240_000).fill(255)), cutout, publish, notify };
+  return { ports, alpha, cutout, publish, notify, change: (patch: Partial<SubjectBackgroundSource>) => { source = { ...source!, ...patch }; }, clear: () => { source = null; } };
+}
+
+describe('one-click local subject selection', () => {
+  it('reuses the same visual-version preparation as Ask across selection changes and service re-entry', async () => {
+    const f = fixture();
+    const ask = createSubjectBackgroundPreparation(f.ports);
+    await ask.get('subject', 'local', new AbortController().signal);
+    ask.dispose();
+    f.change({ identity: {}, revision: 1, sourceTier: 'S2' });
+    const command = createSubjectSelection(f.ports);
+    await expect(command.select('subject', 'replace')).resolves.toEqual({ status: 'applied' });
+    await expect(command.select('background', 'add')).resolves.toEqual({ status: 'applied' });
+    expect(f.cutout).toHaveBeenCalledOnce();
+    expect(f.ports.capture).toHaveBeenCalledOnce();
+    const subject = f.publish.mock.calls[0]![1], background = f.publish.mock.calls[1]![1];
+    expect(subject.width).toBe(300); expect(background.height).toBe(200);
+    expect(subject.data.every((value, i) => Math.abs(value + background.data[i]! - 1) < 1e-6)).toBe(true);
+    expect(f.publish.mock.calls[1]!.slice(2)).toEqual(['add', SUBJECT_SELECTION_COPY.background]);
+    command.dispose();
+  });
+  it('reuses an immutable normalized plane while giving every acceptance its own selection identity', async () => {
+    const f = fixture(), service = createSubjectSelection(f.ports);
+    await service.select('subject', 'replace');
+    f.change({ identity: {}, revision: 1 });
+    await service.select('subject', 'replace');
+    const first = f.publish.mock.calls[0]![1], second = f.publish.mock.calls[1]![1];
+    expect(first.data).toBe(second.data); expect(first.id).not.toBe(second.id);
+    f.change({ versionKey: 'different-photo', identity: {}, revision: 2 });
+    await service.select('subject', 'replace');
+    expect(f.publish.mock.calls[2]![1].data).not.toBe(first.data);
+    expect(f.cutout).toHaveBeenCalledTimes(2); service.dispose();
+  });
+  it('refines an oversized photo before publishing, then reuses the full-size mask', async () => {
+    const f = fixture(); f.change({ width: 2001, height: 1500, sourceTier: 'S1' });
+    const refined = new Uint8Array(2001 * 1500); refined.fill(255, 10_000, 30_000);
+    const refineFullFromSource = vi.fn(async () => refined);
+    const service = createSubjectSelection({ ...f.ports, capturePreview: () => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }), refineFullFromSource });
+    await service.select('subject', 'replace');
+    expect(f.publish.mock.calls[0]![1].data[10_000]).toBe(1);
+    await service.select('background', 'replace');
+    expect(refineFullFromSource).toHaveBeenCalledOnce(); expect(f.cutout).toHaveBeenCalledOnce();
+    expect(f.ports.capture).not.toHaveBeenCalled();
+    service.dispose();
+  });
+  it.each(['changed', 'closed', 'disposed'] as const)('never publishes a result after the source is %s', async kind => {
+    const f = fixture(); let finish!: (alpha: typeof f.alpha) => void;
+    f.cutout.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const service = createSubjectSelection(f.ports), pending = service.select('subject', 'replace');
+    await vi.waitFor(() => expect(f.cutout).toHaveBeenCalledOnce());
+    if (kind === 'changed') f.change({ identity: {}, revision: 1 });
+    if (kind === 'closed') f.clear();
+    if (kind === 'disposed') service.dispose();
+    finish(f.alpha); await pending;
+    expect(f.publish).not.toHaveBeenCalled(); service.dispose();
+  });
+  it('refuses pending publication after a History change even when Undo restores the same document object', async () => {
+    const f = fixture(); f.change({ publicationToken: {}, publicationEpoch: 1 });
+    let finish!: (alpha: typeof f.alpha) => void;
+    f.cutout.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const service = createSubjectSelection(f.ports), pending = service.select('subject', 'replace');
+    await vi.waitFor(() => expect(f.cutout).toHaveBeenCalledOnce());
+    f.change({ publicationToken: {} });
+    finish(f.alpha); await pending;
+    expect(f.publish).not.toHaveBeenCalled(); service.dispose();
+  });
+  it('reports an absent subject without publishing or clearing the current selection', async () => {
+    const f = fixture(); f.cutout.mockResolvedValue(new Uint8Array(60_000));
+    const service = createSubjectSelection(f.ports);
+    await expect(service.select('subject', 'replace')).resolves.toMatchObject({ status: 'no-op', reason: SUBJECT_SELECTION_COPY.noSubject });
+    expect(f.notify).toHaveBeenCalledWith(SUBJECT_SELECTION_COPY.noSubject); expect(f.publish).not.toHaveBeenCalled();
+    service.dispose();
+  });
+  it('converts soft edges exactly and records bounds without discarding faint coverage', () => {
+    const selection = subjectAlphaSelection(3, 2, Uint8Array.of(0, 1, 0, 0, 127, 255));
+    expect(selection.bounds).toEqual({ x: 1, y: 0, w: 2, h: 2 });
+    expect(selection.data[1]).toBeCloseTo(1 / 255); expect(selection.data[4]).toBeCloseTo(127 / 255);
+  });
+  it('uses the normal combine mode and standard selection modifiers', () => {
+    expect(subjectSelectionMode({ shiftKey: false, altKey: false }, 'subtract')).toBe('subtract');
+    expect(subjectSelectionMode({ shiftKey: true, altKey: false }, 'replace')).toBe('add');
+    expect(subjectSelectionMode({ shiftKey: false, altKey: true }, 'replace')).toBe('subtract');
+    expect(subjectSelectionMode({ shiftKey: true, altKey: true }, 'replace')).toBe('intersect');
+  });
+});

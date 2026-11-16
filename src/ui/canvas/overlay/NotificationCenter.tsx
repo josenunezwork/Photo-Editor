@@ -288,6 +288,7 @@ function NotificationToast({ notification, onDismiss }: { notification: EditorNo
     <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]}>
       {toneIcon(notification.tone)}
       <span className="min-w-0 flex-1 break-words text-left leading-4">{notification.message}</span>
+      {notification.count !== undefined && notification.count > 1 ? <span className="shrink-0 text-[11px]"><span aria-hidden="true">×{notification.count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(notification.count)}</span></span> : null}
       {notification.action ? (
         <button
           className="focus-ring h-6 shrink-0 rounded border border-current bg-black/10 px-2 text-[10px] font-semibold text-primary transition-colors duration-150 ease-pro hover:bg-black/20 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"

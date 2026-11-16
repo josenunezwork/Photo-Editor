@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
+import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { Tooltip } from '@/ui/primitives';
 
 import { CONTINUE_STRIP_COPY } from './continueStripCopy';
@@ -79,6 +80,9 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                   data-hub-tab-card={card.tabId}
                   data-hub-tab-current={card.isCurrent ? 'true' : undefined}
                   onClick={() => onContinue(card.tabId)}
+                  onFocus={warmEditorEntry}
+                  onPointerDown={warmEditorEntry}
+                  onPointerEnter={warmEditorEntry}
                   type="button"
                 >
                   {/* Dirty dot matches DocumentTabStrip: h-1.5 w-1.5, accent when unsaved. */}

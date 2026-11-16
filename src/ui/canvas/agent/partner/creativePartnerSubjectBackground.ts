@@ -4,23 +4,25 @@ import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgro
 
 export interface CreativePartnerSubjectBackgroundPorts extends SubjectBackgroundPreparationPorts {
   isLocal(): boolean;
+  isAdmitted?(): boolean;
   createReview(): CreativePartnerRegionReviewV1 | null;
   cancelReview(review: CreativePartnerRegionReviewV1): void;
 }
 
-/** Source-bound inference is shared by typed drafts and explicit region review. */
+/** Source-bound inference is shared by starter tiles, typed drafts and explicit region review. */
 export function createCreativePartnerSubjectBackground(ports: CreativePartnerSubjectBackgroundPorts) {
   const cache = createSubjectBackgroundPreparation(ports);
   let disposed = false;
   let failure: string | null = null;
+  const admitted = () => ports.isAdmitted ? ports.isAdmitted() : ports.read() !== null;
   const refused = <T extends keyof typeof SUBJECT_BACKGROUND_REFUSAL_COPY>(reason: T) => ({ code: 'refused' as const, reason, message: SUBJECT_BACKGROUND_REFUSAL_COPY[reason] });
   async function resolve(target: 'subject' | 'background', signal: AbortSignal) {
     failure = null;
-    if (disposed || !ports.isLocal() || signal.aborted) return null;
+    if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
     const source = ports.read();
     const mask = await cache.get(target, 'local', signal);
     if (disposed || signal.aborted || !ports.isLocal()) return null;
-    if (!source || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
+    if (!admitted() || !source || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
       failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
     }
     if (!mask) {
@@ -34,14 +36,15 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
   }
   const prepare: CreativePartnerSubjectBackgroundControls['prepare'] = async () => {
     if (disposed || !ports.isLocal()) return 'unsupported';
+    if (!admitted()) { cache.invalidate(); return 'idle'; }
     await cache.get('subject', 'local', new AbortController().signal);
-    return cache.getStatus();
+    return admitted() ? cache.getStatus() : 'idle';
   };
   const propose: CreativePartnerSubjectBackgroundControls['propose'] = async target => {
-    if (disposed || !ports.isLocal()) return refused('unsupported');
+    if (disposed || !ports.isLocal() || !admitted()) return refused('unsupported');
     const source = ports.read();
     const mask = await cache.get(target, 'local', new AbortController().signal);
-    if (disposed || !ports.isLocal() || !source || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
+    if (disposed || !ports.isLocal() || !admitted() || !source || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
       return refused('stale-source');
     }
     if (!mask) {
@@ -53,5 +56,17 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     if (!review.controller.stageLocalMask(mask)) { ports.cancelReview(review); return refused('stale-source'); }
     return { code: 'proposed', review };
   };
-  return { prepare, propose, resolve, isBackgroundFeatureless: () => cache.isBackgroundFeatureless(), forKeep: (target: 'subject' | 'background', signal: AbortSignal) => cache.forKeep(target, 'local', signal), clearFailure: () => { failure = null; }, getFailure: () => failure, invalidate() { failure = null; cache.invalidate(); }, dispose() { disposed = true; cache.dispose(); } };
+  return {
+    prepare,
+    propose,
+    resolve,
+    peekWorking: () => (!disposed && ports.isLocal() ? cache.peekWorking() : null),
+    prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
+    isBackgroundFeatureless: () => cache.isBackgroundFeatureless(),
+    forKeep: (target: 'subject' | 'background', signal: AbortSignal) => cache.forKeep(target, 'local', signal),
+    clearFailure: () => { failure = null; },
+    getFailure: () => failure,
+    invalidate() { failure = null; cache.invalidate(); },
+    dispose() { disposed = true; cache.dispose(); },
+  };
 }

@@ -14,6 +14,9 @@ import { TEXT_FORMAT_COPY } from './text-format-lazy/textFormatCopy';
 
 vi.mock('@/lib/text/text', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/text/text')>(),
+  // jsdom has no canvas text metrics. Ink reported inside the layer's source keeps the edit on the
+  // same-size install path, which is the one this file's resource bridge implements.
+  measureTextInkBounds: vi.fn((text: TextContent) => ({ left: text.x, top: text.y, right: text.x + 20, bottom: text.y + 8 })),
   renderTextToPixels: vi.fn((_text: TextContent, width: number, height: number) => new Uint8Array(width * height * 4)),
 }));
 

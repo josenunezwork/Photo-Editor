@@ -1,9 +1,14 @@
+import { subjectSelectionMode } from '@/lib/selection/subjectSelectionMode';
+import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
+import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
 import { clsx } from 'clsx';
 
+import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS } from '@/tools/cropPresets';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
 import type { BlendMode } from '@/model/types';
@@ -151,8 +156,8 @@ export function ToolOptionsBar() {
   const zoom = useEditorStore((state) => state.viewport.zoom);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
-  const foregroundColor = useEditorStore((state) => state.foregroundColor);
-  const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const foregroundColor = useEditorStore(paintForegroundColor);
+  const backgroundColor = useEditorStore(paintBackgroundColor);
   const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
   const savedColors = useEditorStore((state) => state.savedColors);
   const addSavedColor = useEditorStore((state) => state.addSavedColor);
@@ -342,6 +347,14 @@ export function ToolOptionsBar() {
         <QuickMaskStatePill paused={quickMaskPausesTool} />
       ) : null}
 
+      {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
+        <button className="focus-ring shrink-0 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary"
+          onClick={() => useEditorStore.getState().swapColors()} type="button"
+          title={toolOptionsBarCopy.maskSwap}>
+          {foregroundColor === '#000000' ? toolOptionsBarCopy.maskHide : toolOptionsBarCopy.maskReveal}
+        </button>
+      ) : null}
+
       {isSelectionTool ? (
         <>
           <ToggleGroup
@@ -350,6 +363,13 @@ export function ToolOptionsBar() {
             onValueChange={(value) => updateToolOptions({ selectionMode: value as SelectionCombineMode })}
             value={options.selectionMode}
           />
+          {(['subject', 'background'] as const).map(target => (
+            <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
+              <button className="focus-ring min-h-7 shrink-0 rounded border border-border px-2 text-[11px] hover:bg-hover aria-disabled:opacity-50" aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, subjectSelectionMode(event, options.selectionMode)); }} type="button">
+                {SUBJECT_SELECTION_COPY[target]}
+              </button>
+            </Tooltip>
+          ))}
           {activeTool === 'marquee' ? (
             <ToggleGroup
               items={marqueeShapeToggleItems()}
@@ -523,6 +543,17 @@ export function ToolOptionsBar() {
               tool={activeTool}
             />
           ) : null}
+          {activeTool === 'heal' && !quickMaskPausesTool ? (
+            <ToggleGroup
+              items={[
+                { value: 'automatic', label: toolOptionsBarCopy.healAutomaticLabel },
+                { value: 'sampled', label: toolOptionsBarCopy.healSampledLabel },
+              ]}
+              label={toolOptionsBarCopy.healModeLabel}
+              onValueChange={(value) => updateToolOptions({ healAutomatic: value === 'automatic', cloneSourceArmed: false })}
+              value={options.healAutomatic !== false ? 'automatic' : 'sampled'}
+            />
+          ) : null}
           {activeTool === 'clone' && !quickMaskPausesTool ? (
             <ToggleGroup
               items={cloneAlignmentToggleItems()}
@@ -684,7 +715,7 @@ export function ToolOptionsBar() {
             readout printed values this control could not represent and one
             ArrowDown on it halved the brush.
           */}
-          <SliderField {...toolSliderMeta('brush-size')} value={options.brushSize} min={BRUSH_SIZE_MIN} max={BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
+          <SliderField {...toolSliderMeta('brush-size')} value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
           {/* The fixed-edge pills hold the hardness slot, so they leave with it. */}
           {activeTool === 'pencil' && paintFixedBehavior ? group('paint-hardness',
             <FixedBehaviorPill behavior={paintFixedBehavior} />,
@@ -1012,6 +1043,7 @@ export function ToolOptionsBar() {
             onChange={(cropAspectRatio) => { selectCropPreset(cropAspectRatio, actions?.startCropPreview); }}
             value={options.cropAspectRatio}
           />
+          <CropSessionOptions restart={() => { actions?.startCropPreview?.('canvas', undefined, true); }} />
           <Tooltip content={actions?.startCropPreview ? toolOptionsBarCopy.cropStartCanvasHint : toolOptionsBarCopy.cropEntryUnavailableHint} side="bottom">
             <button
               aria-disabled={!actions?.startCropPreview}

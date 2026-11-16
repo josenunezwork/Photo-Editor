@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
@@ -142,6 +142,7 @@ describe('Replace Contents on a layered scene', () => {
     let release!: (value: never) => void;
     vi.mocked(probePlacedImageSourceSize).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
     const work = result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }));
+    await waitFor(() => expect(typeof release).toBe('function'));
     const replacement = createBlankDocument(8, 8, 'Other');
     useEditorStore.getState().setDocument(replacement);
     release({ width: 2, height: 2 } as never);

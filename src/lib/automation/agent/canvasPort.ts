@@ -5,6 +5,8 @@
  * module intentionally carries only the automation-facing portion of that
  * surface so automation code never needs to import a React UI module.
  */
+import type { ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
+import type { ExportPreset, ExportResize } from '@/lib/export/exportOptions';
 import type { ExportFormat } from '@/lib/export/encode';
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
@@ -34,6 +36,9 @@ export type ExportScope = 'active-layer' | 'document' | 'selection';
 export interface ExportRequest {
   fileName?: string;
   format: ExportFormat;
+  resize?: ExportResize;
+  preset?: ExportPreset;
+  metadataPolicy?: ExportMetadataPolicy;
   quality: number;
   scale?: number;
   background?: 'transparent' | 'white' | 'black';

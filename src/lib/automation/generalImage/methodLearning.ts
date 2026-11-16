@@ -1,7 +1,7 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion, type GeneralImageSelectedMethodLearning } from './methodTypes';
 
-export const GENERAL_IMAGE_METHOD_LEARNING_LIMITS = Object.freeze({ observations: 4, summary: 400 });
+export const GENERAL_IMAGE_METHOD_LEARNING_LIMITS = /*#__PURE__*/ Object.freeze({ observations: 4, summary: 400 });
 export interface GeneralImageMethodLearningConditions {
   readonly artifactKind: 'python' | 'composition' | 'image-service';
   readonly referenceCount: number;

@@ -195,6 +195,8 @@ export interface OpenImageFileOptions {
   confirmDiscard?: boolean;
   /** The initiating surface owns whether successful opening leaves the Hub. */
   preserveHubOnOpen?: boolean;
+  /** Enables progressive preview handoff when a Hub workflow transitions to the editor on completion. */
+  interactiveOpenFromHub?: boolean;
   /** Automation-owned transient sources must not pollute the operator's Recents. */
   recordRecent?: boolean;
   /** @internal The caller already owns automationExecutionGate. */
@@ -267,6 +269,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   ) => Promise<CreativeStudioCanvasPublicationResultV1>;
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
   /** Human-only local previews; absent from the closed automation command surface. */
+  prepareAskSetPaging?: () => Promise<void>;
   previewAskSetLook?: (document: Document, look: KeptAskLook, mode: AskSetMode) => Promise<AskSetPreview>;
   captureAskSetReference?: (document: Document) => Promise<AskSetReferenceStatistics>;
   switchDocumentTab: (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;
@@ -619,8 +622,8 @@ export interface CanvasActions extends AutomationCanvasActions {
     settings: ColorRangeSettings,
     signal: AbortSignal,
   ) => Promise<Selection | null>;
-  /** Opens the human-reviewed, local-only segmentation selection workflow. */
-  openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate') => void;
+  /** Selects the cached subject/background directly; Sky opens local review. */
+  openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode) => unknown | Promise<unknown>;
   /** Opens the paired, human-reviewed SAM 3.1 selection workflow. */
   openSamSelection: () => void;
   /*

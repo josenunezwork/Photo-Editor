@@ -1,6 +1,8 @@
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { ExportMetadata } from './metadata';
+import type { ExportMetadataPolicy } from './exportFlowSettings';
+import type { ExportPreset, ExportResize } from './exportOptions';
 
 export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif' | 'tiff' | 'bmp' | 'pdf';
 
@@ -12,6 +14,9 @@ export interface PixelBuffer {
 
 export interface EncodeOptions {
   format: ExportFormat;
+  resize?: ExportResize;
+  preset?: ExportPreset;
+  metadataPolicy?: ExportMetadataPolicy;
   /** Explicit authoring metadata. Empty fields emit no metadata container. */
   metadata?: ExportMetadata;
   quality?: number;
@@ -151,7 +156,8 @@ export async function isAvifExportSupported(): Promise<boolean> {
   }
 }
 
-export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
+/** Owned readback buffers may transfer; borrowed pixels remain available to their caller. */
+export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions, transferOwnedPixels = false): Promise<Blob> {
   const width = pixels.width;
   const height = pixels.height;
   const data = pixels.data;
@@ -164,6 +170,9 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   const matte = options.matte;
   const capturedOptions: EncodeOptions = {
     format: options.format,
+    resize: options.resize,
+    preset: options.preset,
+    metadataPolicy: options.metadataPolicy,
     metadata: options.metadata,
     flattenAlpha: options.flattenAlpha,
     quality: options.quality,
@@ -171,11 +180,12 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     scale: options.scale,
     resolution: options.resolution,
   };
+  if (typeof Worker !== 'undefined' && typeof window !== 'undefined') {
+    const { encodeInWorker } = await import('./encoderWorker');
+    return encodeInWorker({ width, height, data }, capturedOptions, transferOwnedPixels);
+  }
   const encoding = await import('./encoding');
-  return encoding.encodePixelsToBlob(
-    { width, height, data },
-    capturedOptions,
-  );
+  return encoding.encodePixelsToBlob({ width, height, data }, capturedOptions);
 }
 
 /**
@@ -206,6 +216,10 @@ export async function encodeDeepPixelsToBlob(
     metadata: options.metadata,
     resolution: options.resolution,
   };
+  if (typeof Worker !== 'undefined' && typeof window !== 'undefined') {
+    const { encodeDeepInWorker } = await import('./encoderWorker');
+    return encodeDeepInWorker({ width, height, data }, capturedOptions);
+  }
   const encoding = await import('./encoding');
   return encoding.encodeDeepPixelsToBlob(
     { width, height, data },

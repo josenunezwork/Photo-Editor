@@ -76,7 +76,7 @@ interface SurfaceControls { loadOpen?: boolean; onLoadClose?: () => void }
 /** Latched surfaces stay mounted on close; only the active seat displays a failed load. */
 export function retryableSurface<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>, name: string, presentation: 'dialog' | 'inline' = 'dialog') {
   const Surface = retryableLazy(load);
-  return function RetryableSurface(props: Props & SurfaceControls) {
+  function RetryableSurface(props: Props & SurfaceControls) {
     const { loadOpen, onLoadClose, ...surfaceProps } = props;
     const controls = props as SurfaceControls & { open?: boolean; active?: boolean; onClose?: () => void; onOpenChange?: (open: boolean) => void; title?: string };
     const closed = loadOpen === false || controls.open === false || controls.active === false;
@@ -84,5 +84,7 @@ export function retryableSurface<Props extends object>(load: () => Promise<{ def
       onClose={onLoadClose ?? controls.onClose ?? (controls.onOpenChange ? () => controls.onOpenChange?.(false) : undefined)}>
       {createElement(Surface, surfaceProps as Props)}
     </LazySurfaceBoundary>;
-  };
+  }
+  RetryableSurface.preload = Surface.preload;
+  return RetryableSurface;
 }

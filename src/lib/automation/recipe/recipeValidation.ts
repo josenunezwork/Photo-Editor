@@ -104,7 +104,7 @@ const VALID_LOOP_KINDS = new Set<AutomationLoopKind>([
   'watermark-branding',
   'proofing-handoff',
 ]);
-const VALID_EXPORT_FORMATS = new Set<ExportFormat>(['png', 'jpeg', 'webp']);
+const VALID_EXPORT_FORMATS = new Set<ExportFormat>(['png', 'jpeg', 'webp', 'avif', 'tiff', 'bmp', 'pdf']);
 const VALID_EXPORT_BACKGROUNDS = new Set<AutomationExportBackground>(['transparent', 'white', 'black']);
 const VALID_TEXT_ALIGNS = new Set<NonNullable<AutomationTextLayerStep['align']>>(['left', 'center', 'right']);
 export const PARAMETER_ID_PATTERN = /^[a-z][a-z0-9._-]*$/i;
@@ -302,15 +302,26 @@ function validateStep(step: unknown, index: number, errors: string[]): void {
         errors.push(path + '.export.fileSuffix must be non-empty.');
       }
       if (typeof step.export.format !== 'string' || !VALID_EXPORT_FORMATS.has(step.export.format as ExportFormat)) {
-        errors.push(path + '.export.format must be png, jpeg, or webp.');
+        errors.push(path + '.export.format is not supported.');
       }
       if (step.export.background !== undefined && (typeof step.export.background !== 'string' || !VALID_EXPORT_BACKGROUNDS.has(step.export.background as AutomationExportBackground))) {
         errors.push(path + '.export.background is not supported.');
       }
+      if (step.export.preset !== undefined && step.export.preset !== 'web' && step.export.preset !== 'full-quality') errors.push(path + '.export.preset is not supported.');
+      if (step.export.metadataPolicy !== undefined && !['keep', 'strip-location', 'strip-all'].includes(String(step.export.metadataPolicy))) errors.push(path + '.export.metadataPolicy is not supported.');
+      if (step.export.resize !== undefined) {
+        const resize = step.export.resize;
+        if (!isRecord(resize) || !['long-edge', 'percent', 'pixels'].includes(String(resize.mode))
+          || Object.keys(resize).some((key) => !(resize.mode === 'pixels' ? ['mode', 'width', 'height'] : ['mode', 'value']).includes(key))) {
+          errors.push(path + '.export.resize is not supported.');
+        } else if (resize.mode === 'pixels'
+          ? !isPositiveFiniteNumber(resize.width) || !Number.isInteger(resize.width) || !isPositiveFiniteNumber(resize.height) || !Number.isInteger(resize.height)
+          : !isPositiveFiniteNumber(resize.value)) errors.push(path + '.export.resize must have a positive size.');
+      }
       if (step.export.scale !== undefined && !isPositiveFiniteNumber(step.export.scale)) {
         errors.push(path + '.export.scale must be a positive number.');
       }
-      if (step.export.quality !== undefined && (typeof step.export.quality !== 'number' || step.export.quality <= 0 || step.export.quality > 1)) {
+      if (step.export.quality !== undefined && (typeof step.export.quality !== 'number' || !Number.isFinite(step.export.quality) || step.export.quality <= 0 || step.export.quality > 1)) {
         errors.push(path + '.export.quality must be between 0 and 1.');
       }
     }

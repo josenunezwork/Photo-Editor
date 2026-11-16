@@ -1,3 +1,4 @@
+import type { StrokeCoverageReader } from '@/engine/gl/rawTextureTileSnapshot';
 import type { Selection } from '@/model/Selection';
 import { clamp01 } from '@/model/Selection';
 import { composeQuickMaskValue } from '@/tools/paint/quickMaskStroke';
@@ -128,7 +129,7 @@ export function refreshQuickMaskTintRegionPixels(
   base: Selection | null,
   docSize: QuickMaskSizeLike,
   viewport: QuickMaskViewportLike,
-  coverage: Float32Array,
+  coverage: Float32Array | StrokeCoverageReader,
   dirtyRect: StrokeDirtyRect,
   gray: number,
   kind: PaintToolKind,
@@ -149,6 +150,7 @@ export function refreshQuickMaskTintRegionPixels(
   }
 
   const opacityFraction = clamp01(opacity / 100);
+  const flatCoverage = coverage instanceof Float32Array ? coverage : null;
 
   for (let y = y0; y < y1; y += 1) {
     const screenY = (y + 0.5) / scale;
@@ -170,9 +172,10 @@ export function refreshQuickMaskTintRegionPixels(
       }
 
       const docIndex = docRow + docX;
+      const strokeValue = flatCoverage ? (flatCoverage[docIndex] ?? 0) : (coverage as StrokeCoverageReader).coverageAt(docX, docY);
       const composed = composeQuickMaskValue(
         base ? base.data[docIndex] ?? 0 : 0,
-        coverage[docIndex] ?? 0,
+        strokeValue,
         gray,
         kind,
         opacityFraction,
@@ -234,7 +237,7 @@ export function refreshQuickMaskTintRegion(
   base: Selection | null,
   docSize: QuickMaskSizeLike,
   viewport: QuickMaskViewportLike,
-  coverage: Float32Array,
+  coverage: Float32Array | StrokeCoverageReader,
   dirtyRect: StrokeDirtyRect,
   gray: number,
   kind: PaintToolKind,

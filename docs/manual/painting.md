@@ -251,17 +251,16 @@ one History step — **Brush stroke** or **Pencil stroke**.
 
 **Pressure.** Each dab's radius and its flow are both multiplied by the pointer's reported pressure,
 clamped to the 0.05–1 range. A device that reports no pressure is treated as full pressure. The
-on-canvas brush ring always draws the full **Size** value — the one exception is the Healing
-Brush, whose ring is capped below — so a pressure-sensitive stylus paints inside the ring.
+on-canvas brush ring draws the displayed **Size** value, so a pressure-sensitive stylus paints
+inside the ring. Healing uses a fixed footprint without pressure scaling.
 
 **The brush cursor.** Every tool that lays down a dab — Brush, Pencil, Eraser, Clone, Healing Brush,
 Dodge / Burn, Sponge, Blur / Sharpen and Smudge — plus Liquify, which has its own size, draws a ring
 at the pointer showing the brush footprint at the current zoom. The ring is red for the Eraser, blue
 for Clone and the Healing Brush, and near-white for every other tool that draws it. When hardness is
 between 1 and 99 a second dashed inner ring shows where the falloff begins; at 0 or 100, and for the
-Pencil and Liquify, only the outer ring is drawn. The Healing Brush is the one tool whose ring is not
-its **Size**: a single click repairs at most a 96 px radius, so past a Size of 192 px the ring stops
-growing and keeps showing the area the click will actually change.
+Pencil and Liquify, only the outer ring is drawn. Healing Brush caps its Size control and ring
+at the same 192 px diameter.
 
 ---
 
@@ -480,38 +479,29 @@ A stroke commits as **Clone stamp**.
 
 ## Healing Brush
 
-Healing Brush (`J`) repairs one bounded spot per click. Alt-click to set that spot's explicit source
-(**Heal source set**), then click the target; without an explicit source, the tool searches locally
-for one source before applying the spot. **Set source** in Tool Options arms the same gesture for a
-pointer, so a brush above the 32 px automatic-search threshold can be given its source on a device
-with no Alt key.
+Healing Brush (`J`) repairs continuously as you drag, with overlapping dabs spaced at 20% of the
+brush diameter. Alt-click to set an explicit source (**Heal source set**), then drag the target.
+The source follows the stroke at the offset you chose and stays available for the next stroke.
+**Set source** in Tool Options arms the same source gesture for a pointer with no Alt key.
+
+Choose **Spot Healing** to automatically search surrounding texture for each dab at brush
+sizes up to 32 px. Choose **Healing Brush** for an explicit source; Alt-click or Set source switches
+to this mode. Larger brushes require an explicit source. Every source footprint and its
+Poisson boundary must be opaque. The sample-source control chooses **Layer** or **Merged**;
+Merged still reads the active layer for the destination tone.
 
 Clone copies the source verbatim. Heal keeps the source's **texture** (its gradients) while blending
-its **tone** into the surrounding destination pixels, so the patch has no visible seam. This is a
-gradient-domain (Poisson) seamless clone: a harmonic correction membrane is solved so the patch's
-boundary matches the destination exactly while its interior gradients are untouched.
+its **tone** into the surrounding destination pixels through a harmonic correction membrane.
+The membrane is solved at up to 64 px and interpolated while source texture stays at full resolution.
+Use similar surrounding tone; hard edges may need a different source or Clone.
 
-The tool hint is *"Click once to repair one bounded spot; Alt-click or Set source pins that spot’s
-source manually."*
-The sample-source control chooses **Layer** or **Merged** before the bounded source is read. A spot
-refuses if its brush boundary, source search, or transformed layer cannot be represented safely.
+The Size control, guide pill, status chip and cursor all show the actual repair diameter, up to 192 px.
+The guide starts with `Finds its own source` up to 32 px and `Alt-click or Set source` above it.
+Hardness and Opacity apply to every dab; spacing is fixed for continuous overlap.
 
-One click repairs at most a 192 px circle. Above a Size of 192 the slider still moves, but the guide
-pill, the status chip and the on-canvas ring all show the 192 px footprint the repair will actually
-reach. The guide pill reads, for example, `Finds its own source · Merged sample · Blends texture ·
-24 px · Hard 100% · Opac 100%`, switching its first field to `Alt-click or Set source` above the 32 px
-automatic-search threshold; it names no alignment, Flow or Spacing, because the Heal bar renders
-none of them and a heal click reads none of them.
-
-When sampling **Merged**, Heal still reads the active layer for the destination tone, so the blend
-always targets the layer you are painting on.
-
-A stroke commits as **Healing brush**.
-
-For an automatic spot repair, click without an Alt-click source on brushes up to 32 px. Healing
-searches a bounded ring in the currently selected **Layer** or **Merged** sample space, chooses one
-source for that spot, and clears the source/alignment state before the next spot. Larger brushes
-require an explicit Alt-click source; every source footprint and its Poisson boundary must be opaque.
+One completed stroke commits one **Healing brush** History entry. Undo restores the exact original
+tiles, including overlapping dabs. A cancelled stroke restores its tiles without writing History.
+The tool refuses a dab if its brush boundary, source search, or transformed layer cannot be represented safely.
 
 Because heal corrections are clamped in the ±127 range per channel, it is designed for repairing a
 blemish against similar surrounding tone. Sampling across a hard tonal boundary will not produce a

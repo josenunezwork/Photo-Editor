@@ -1,8 +1,12 @@
+import { PNG } from 'pngjs';
 import { expect, test } from '@playwright/test';
 
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { RECENTS_SECTION_COPY } from '@/ui/hub/recentsSectionCopy';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { PROJECT_CONTEXT_RETURN_COPY } from '@/ui/projects/projectContextReturnCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { assertNoViewportOverflow, collectBrowserErrors, dropImagePngsOnto, getStatus, libraryApi, makeImagePngDataTransfer, openFreshEditor } from './helpers';
 
@@ -17,7 +21,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const open = hub.getByRole('button', { name: 'Open File', exact: true });
     await expect(open).toBeVisible();
     expect(await open.evaluate(element => getComputedStyle(element).height)).toBe('28px');
-    expect(await open.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(58, 58, 60)');
+    expect(await open.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(0, 113, 227)');
     await assertNoViewportOverflow(page);
     const sample = hub.getByRole('button', { name: START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleCitrus), exact: true });
     await sample.focus();
@@ -29,13 +33,32 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await expect(ask).toBeVisible();
     await ask.click();
     await expect(page.locator('[data-ask-composer="true"]')).toBeVisible();
+    await page.getByRole('button', { name: 'Close Ask', exact: true }).click();
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    const feather = page.getByRole('menuitem', { name: /^Feather/u });
+    await expect(feather).toHaveAttribute('aria-disabled', 'true');
+    await expect(feather).toContainText(FIRST_RUN_EMPTY_COPY.selectionHint);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toBeHidden();
+    const canvas = page.locator('#canvas-workspace');
+    await canvas.focus();
+    await page.keyboard.press('m');
+    await expect(page.getByRole('button', { name: /^Marquee tool/u })).toHaveAttribute('aria-pressed', 'true');
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('Expected a visible canvas');
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.locator('[data-selection-hud="active"]')).toBeVisible();
     errors.assertClean();
   });
 }
 
 test('the open hub accepts a photo outside the entry area without duplicate tabs', async ({ page }) => {
   await openFreshEditor(page);
-  const target = page.locator('#project-hub');
+  const target = page.locator('header').first();
+  const hub = page.locator('#project-hub');
   const textDrag = await page.evaluateHandle(() => { const data = new DataTransfer(); data.setData('text/plain', 'Just text'); return data; });
   await target.dispatchEvent('dragenter', { dataTransfer: textDrag });
   await expect(page.getByRole('status', { name: 'Drop image or GIMPshop project to open it' })).toBeHidden();
@@ -46,7 +69,7 @@ test('the open hub accepts a photo outside the entry area without duplicate tabs
   await expect(drop).toBeVisible();
   await target.dispatchEvent('drop', { dataTransfer: transfer });
   await transfer.dispose();
-  await expect(target).toBeHidden();
+  await expect(hub).toBeHidden();
   await expect(drop).toBeHidden();
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
   await expect(page.locator('[data-document-tab]')).toHaveCount(1);
@@ -91,5 +114,125 @@ test('paste opens a clipboard image through the visible photo entry', async ({ p
   await page.getByRole('button', { name: emptyCanvasActionMeta('paste').ariaLabel, exact: true }).click();
   await expect(page.locator('#project-hub')).toBeHidden();
   await expect.poll(async () => (await getStatus(page)).document?.width).toBe(48);
+  await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
+});
+
+test('opening from the hub transitions without an empty canvas frame or stage layout jump and upgrades large photos cleanly', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+
+  await page.evaluate(() => {
+    const observations: { blankFrames: number; widths: number[]; heights: number[] } = {
+      blankFrames: 0,
+      widths: [],
+      heights: [],
+    };
+    (window as unknown as { __hubTransitionAudit: typeof observations }).__hubTransitionAudit = observations;
+    let framesAfterClose = 0;
+    const step = () => {
+      const hub = document.getElementById('project-hub');
+      const workspace = document.getElementById('canvas-workspace');
+      if (!hub && workspace) {
+        const rect = workspace.getBoundingClientRect();
+        observations.widths.push(Math.round(rect.width));
+        observations.heights.push(Math.round(rect.height));
+        const preview = workspace.querySelector('[data-hub-open-preview="true"]');
+        const canvas = workspace.querySelector('canvas');
+        if (!preview && (!canvas || canvas.width <= 1 || canvas.height <= 1)) {
+          observations.blankFrames += 1;
+        }
+        framesAfterClose += 1;
+        if (framesAfterClose >= 20) return;
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+
+  // Drop a 3000x2400 JPEG (> 2048 px max edge) onto the Hub so progressive preview + full-res swap runs.
+  const jpegBytes = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 3000;
+    canvas.height = 2400;
+    const painter = canvas.getContext('2d');
+    if (!painter) throw new Error('Missing 2D context');
+    painter.fillStyle = '#2d5a7b';
+    painter.fillRect(0, 0, 3000, 2400);
+    painter.fillStyle = '#e8a855';
+    painter.fillRect(600, 480, 1800, 1440);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('Failed to encode JPEG'))), 'image/jpeg', 0.9);
+    });
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+
+  const transfer = await page.evaluateHandle((bytes) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(bytes)], 'large-hub-drop.jpg', { type: 'image/jpeg' }));
+    return data;
+  }, jpegBytes);
+  const hub = page.locator('#project-hub');
+  await hub.dispatchEvent('dragenter', { dataTransfer: transfer });
+  await hub.dispatchEvent('drop', { dataTransfer: transfer });
+  await transfer.dispose();
+
+  await expect(hub).toBeHidden();
+  await expect(page.getByRole('toolbar', { name: 'Editor tools' })).toBeVisible();
+  await expect.poll(async () => (await getStatus(page)).document?.width).toBe(3000);
+  await expect.poll(async () => (await getStatus(page)).document?.height).toBe(2400);
+
+  // Wait for the progressive full-resolution texture swap to settle and verify no History/dirty mutation.
+  await expect.poll(async () => page.evaluate(async () => {
+    const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const state = useEditorStore.getState();
+    return {
+      dirty: state.dirty,
+      undoCount: state.history.undoStack.length,
+      previewGone: document.querySelector('[data-hub-open-preview="true"]') === null,
+    };
+  })).toEqual({ dirty: false, undoCount: 0, previewGone: true });
+
+  const audit = await page.evaluate(() => {
+    return (window as unknown as { __hubTransitionAudit: { blankFrames: number; widths: number[]; heights: number[] } }).__hubTransitionAudit;
+  });
+  expect(audit.blankFrames).toBe(0);
+  expect(new Set(audit.widths).size).toBe(1);
+  expect(new Set(audit.heights).size).toBe(1);
+  errors.assertClean();
+});
+
+test('an empty project offers the existing file picker where its photos will appear', async ({ page }) => {
+  await openFreshEditor(page);
+  const created = await libraryApi(page).createProject('First project');
+  await page.locator('[data-hub-nav="projects"]').click();
+  await page.locator(`[data-project-card="${created.id}"]`).click();
+  const empty = page.locator('[data-project-documents-empty="true"]');
+  await expect(empty).toBeVisible();
+  const continueProject = page.getByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.title, exact: true });
+  await expect(continueProject).not.toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
+  await page.evaluate(() => { Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: undefined }); });
+  const picker = page.waitForEvent('filechooser');
+  await empty.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos }).click();
+  const chooser = await picker;
+  const photo = new PNG({ width: 16, height: 16 });
+  photo.data.fill(255);
+  await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG.sync.write(photo) });
+  await expect(empty).toBeHidden();
+  await expect(page.locator('[data-project-doc-grid="true"]')).toBeVisible();
+  await expect(continueProject).toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
+});
+
+test('empty Recents opens the photo picker directly', async ({ page }) => {
+  await openFreshEditor(page);
+  await page.locator('[data-hub-nav="recents"]').click();
+  await page.evaluate(() => { Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: undefined }); });
+  const picker = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: RECENTS_SECTION_COPY.startAction, exact: true }).click();
+  const chooser = await picker;
+  const photo = new PNG({ width: 16, height: 16 });
+  photo.data.fill(255);
+  await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG.sync.write(photo) });
+  await expect(page.locator('#project-hub')).toBeHidden();
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
 });

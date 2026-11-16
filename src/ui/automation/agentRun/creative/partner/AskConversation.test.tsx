@@ -97,7 +97,7 @@ describe('Ask conversation first-run body', () => {
     const rendered = render(<AskConversation view={view} />);
     // ASK6: the first screen is the box. The primer, including that nothing changes until Keep, lives in More Options.
     expect(rendered.container.firstElementChild?.textContent).toBe('');
-    expect(screen.queryByText(ASK_COPY.conversationEmptyExample)).toBeNull();
+    expect(screen.queryByText(ASK_COPY.dropPhoto)).toBeNull();
 
     const briefed = await creativeAssignmentCheckedViewFixtureV1();
     rendered.rerender(<AskConversation view={briefed} />);

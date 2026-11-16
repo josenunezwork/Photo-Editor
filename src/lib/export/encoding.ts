@@ -1,6 +1,7 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { ExportMetadata, NormalizedExportMetadata } from './metadata';
+import { exportResizeDimensions, resolveExportOptions } from './exportOptions';
 import { normalizeImageDpi } from './resolution';
 import {
   blobMatchesExportFormat,
@@ -154,13 +155,21 @@ async function finalizeBrowserExport(
 }
 
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
+  options = resolveExportOptions(pixels, options);
+  const dimensions = options.resize ? exportResizeDimensions(pixels.width, pixels.height, options.resize)
+    : { width: Math.max(1, Math.round(pixels.width * (options.scale ?? 1))), height: Math.max(1, Math.round(pixels.height * (options.scale ?? 1))) };
+  if (dimensions.width !== pixels.width || dimensions.height !== pixels.height) {
+    const { resizeExportPixels } = await import('./resize');
+    pixels = resizeExportPixels(pixels, dimensions.width, dimensions.height);
+    options = { ...options, resize: undefined, scale: 1 };
+  }
   const metadata = await resolveExportMetadata(options.format, options.metadata);
 
   const flatten = options.format === 'jpeg' || options.format === 'bmp' || options.flattenAlpha === true;
   const mimeType = exportMimeType(options.format);
   const quality = options.format === 'png' ? undefined : Math.min(1, Math.max(0, options.quality ?? 0.92));
   const alpha = options.format !== 'jpeg' && !flatten;
-  const scale = options.scale && options.scale > 0 ? options.scale : 1;
+  const scale = 1;
   const targetWidth = Math.max(1, Math.round(pixels.width * scale));
   const targetHeight = Math.max(1, Math.round(pixels.height * scale));
   const scaling = targetWidth !== pixels.width || targetHeight !== pixels.height;
@@ -225,8 +234,8 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     // Same seam as the project writers: a 2D canvas stores premultiplied 8-bit,
     // so round-tripping straight-alpha RGB through one quantizes it by alpha —
     // up to sixteen code values at alpha 8. Nothing is being resampled on this
-    // path, so the canvas was pure loss. Scaled exports still go through the
-    // canvas below, where the premultiplied step is intrinsic to the resample.
+    // path, so the canvas was pure loss. Resizing uses a linear-light,
+    // alpha-aware resampler before this native-size writer.
     const { encodeRgba8Png } = await import('./pngWriter');
 
     return finalizeBrowserExport(
@@ -239,27 +248,6 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
 
   const imageData = new ImageData(new Uint8ClampedArray(sourceData), pixels.width, pixels.height);
 
-  if (options.format === 'tiff' || options.format === 'bmp') {
-    // Canvases cannot encode TIFF or BMP, so emit the selected format from our own writer.
-    // The source pixels (already flattened onto the matte when required) are
-    // scaled through a canvas so we hand the writer the final target buffer.
-    const writerPixels = rasterizeScaledRgba8(imageData, targetWidth, targetHeight, alpha);
-    const bytes = options.format === 'bmp'
-      ? (await import('./bmp')).encodeBmp(writerPixels, { resolution: options.resolution })
-      : await encodeTiffExport(writerPixels, metadata, options.resolution);
-    return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
-  }
-
-  if (options.format === 'pdf') {
-    const { encodePdf } = await import('./pdf');
-    const writerPixels = rasterizeScaledRgba8(imageData, targetWidth, targetHeight, true);
-    const bytes = await encodePdf(
-      { kind: 'rgba', pixels: writerPixels },
-      { colorProfile: await exportColorProfile(), metadata, resolution: options.resolution },
-    );
-    return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
-  }
-
   if (typeof OffscreenCanvas !== 'undefined') {
     const source = new OffscreenCanvas(pixels.width, pixels.height);
     const sourceContext = source.getContext('2d', { alpha });
@@ -270,30 +258,8 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
 
     sourceContext.putImageData(imageData, 0, 0);
 
-    if (!scaling) {
-      return finalizeBrowserExport(
-        await source.convertToBlob({ type: mimeType, quality }),
-        options.format,
-        metadata,
-        options.resolution,
-      );
-    }
-
-    const target = new OffscreenCanvas(targetWidth, targetHeight);
-    const targetContext = target.getContext('2d', { alpha });
-
-    if (!targetContext) {
-      throw new Error('Unable to encode image: 2D canvas context is unavailable.');
-    }
-
-    targetContext.imageSmoothingEnabled = true;
-    targetContext.imageSmoothingQuality = 'high';
-    targetContext.drawImage(source, 0, 0, targetWidth, targetHeight);
     return finalizeBrowserExport(
-      await target.convertToBlob({ type: mimeType, quality }),
-      options.format,
-      metadata,
-      options.resolution,
+      await source.convertToBlob({ type: mimeType, quality }), options.format, metadata, options.resolution,
     );
   }
 
@@ -308,26 +274,8 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
 
   sourceContext.putImageData(imageData, 0, 0);
 
-  let encodeCanvas = source;
-
-  if (scaling) {
-    const target = document.createElement('canvas');
-    target.width = targetWidth;
-    target.height = targetHeight;
-    const targetContext = target.getContext('2d', { alpha });
-
-    if (!targetContext) {
-      throw new Error('Unable to encode image: 2D canvas context is unavailable.');
-    }
-
-    targetContext.imageSmoothingEnabled = true;
-    targetContext.imageSmoothingQuality = 'high';
-    targetContext.drawImage(source, 0, 0, targetWidth, targetHeight);
-    encodeCanvas = target;
-  }
-
   const encoded = await new Promise<Blob>((resolve, reject) => {
-    encodeCanvas.toBlob(
+    source.toBlob(
       (blob) => {
         if (blob) {
           resolve(blob);
@@ -389,68 +337,6 @@ export async function decodeBlobToImageData(blob: Blob): Promise<ImageData> {
       source.close();
     }
   }
-}
-
-/**
- * Scale an ImageData through a 2D canvas and read the result back as a packed
- * RGBA8 buffer. Used by the TIFF path, which has no canvas encoder of its own
- * to lean on for resampling.
- */
-function rasterizeScaledRgba8(
-  imageData: ImageData,
-  targetWidth: number,
-  targetHeight: number,
-  alpha: boolean,
-): PixelBuffer {
-  if (typeof OffscreenCanvas !== 'undefined') {
-    const source = new OffscreenCanvas(imageData.width, imageData.height);
-    const sourceContext = source.getContext('2d', { alpha });
-
-    if (!sourceContext) {
-      throw new Error('Unable to encode image: 2D canvas context is unavailable.');
-    }
-
-    sourceContext.putImageData(imageData, 0, 0);
-
-    const target = new OffscreenCanvas(targetWidth, targetHeight);
-    const targetContext = target.getContext('2d', { alpha });
-
-    if (!targetContext) {
-      throw new Error('Unable to encode image: 2D canvas context is unavailable.');
-    }
-
-    targetContext.imageSmoothingEnabled = true;
-    targetContext.imageSmoothingQuality = 'high';
-    targetContext.drawImage(source, 0, 0, targetWidth, targetHeight);
-    const scaled = targetContext.getImageData(0, 0, targetWidth, targetHeight);
-    return { width: targetWidth, height: targetHeight, data: new Uint8Array(scaled.data) };
-  }
-
-  const source = document.createElement('canvas');
-  source.width = imageData.width;
-  source.height = imageData.height;
-  const sourceContext = source.getContext('2d', { alpha });
-
-  if (!sourceContext) {
-    throw new Error('Unable to encode image: 2D canvas context is unavailable.');
-  }
-
-  sourceContext.putImageData(imageData, 0, 0);
-
-  const target = document.createElement('canvas');
-  target.width = targetWidth;
-  target.height = targetHeight;
-  const targetContext = target.getContext('2d', { alpha });
-
-  if (!targetContext) {
-    throw new Error('Unable to encode image: 2D canvas context is unavailable.');
-  }
-
-  targetContext.imageSmoothingEnabled = true;
-  targetContext.imageSmoothingQuality = 'high';
-  targetContext.drawImage(source, 0, 0, targetWidth, targetHeight);
-  const scaled = targetContext.getImageData(0, 0, targetWidth, targetHeight);
-  return { width: targetWidth, height: targetHeight, data: new Uint8Array(scaled.data) };
 }
 
 function flattenAlphaForOpaqueFormat(

@@ -12,6 +12,9 @@ export interface PaletteCommand {
   id: string;
   title: string;
   group: string;
+  actionKey?: string;
+  aliasIds?: readonly string[];
+  menuLocation?: string;
   shortcut?: string;
   keywords?: string;
   enabled: boolean;
@@ -21,6 +24,33 @@ export interface PaletteCommand {
   run: () => unknown | Promise<unknown>;
   automation?: EditorCommandAutomationMeta;
   humanOnly?: boolean;
+}
+
+/** Presentation aliases share one result; the command registry retains every original id. */
+export function uniquePaletteActions(commands: readonly PaletteCommand[]): PaletteCommand[] {
+  const results = new Map<string, PaletteCommand>();
+  for (const command of commands) {
+    const key = command.actionKey ?? command.id;
+    const previous = results.get(key);
+    if (!previous) {
+      results.set(key, command);
+      continue;
+    }
+    const locations = [...new Set([...(previous.menuLocation ?? previous.group).split(' · '), command.menuLocation ?? command.group])];
+    results.set(key, { ...previous, aliasIds: [...new Set([...(previous.aliasIds ?? []), command.id, ...(command.aliasIds ?? [])])], menuLocation: locations.join(' · '),
+      keywords: joinCommandKeywords(previous.keywords, command.group + ' ' + (command.keywords ?? '')) });
+  }
+  return [...results.values()];
+}
+
+/** Resolve saved aliases in memory; persisted command-id lists keep their existing format. */
+export function resolvePaletteActionIds(commands: readonly PaletteCommand[], ids: readonly string[]): string[] {
+  const canonical = new Map<string, string>();
+  for (const command of commands) {
+    canonical.set(command.id, command.id);
+    for (const alias of command.aliasIds ?? []) canonical.set(alias, command.id);
+  }
+  return [...new Set(ids.map(id => canonical.get(id) ?? id))];
 }
 
 /**

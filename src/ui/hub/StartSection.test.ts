@@ -77,7 +77,7 @@ describe('folderImportMeta', () => {
 });
 
 describe('StartSection', () => {
-  it('puts the photo entry first, with a neutral filled Open File and working paste and blank actions', async () => {
+  it('puts the photo entry first, with one prominent Open File and working paste and blank actions', async () => {
     const { container, input } = renderStart();
     expect(screen.getByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeTruthy();
     const entry = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
@@ -85,8 +85,8 @@ describe('StartSection', () => {
     expect(entry.textContent).toContain(START_SECTION_COPY.description);
     expect(entry.textContent).toContain(START_SECTION_COPY.dropFormats);
     const open = within(entry).getByRole('button', { name: input.openMeta.label });
-    expect(open.className).toContain('bg-[var(--control-fill)]');
-    expect(container.querySelector('.bg-action')).toBeNull();
+    expect(open.className).toContain('bg-action');
+    expect(container.querySelectorAll('.bg-action')).toHaveLength(1);
     const user = userEvent.setup();
     await user.click(open);
     await user.click(within(entry).getByRole('button', { name: input.pasteMeta.ariaLabel }));

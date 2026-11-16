@@ -1,4 +1,4 @@
-import { History, Image as ImageIcon, Sparkles } from 'lucide-react';
+import { History, Image as ImageIcon, FolderOpen } from 'lucide-react';
 
 import {
   formatRecentRelativeTime,
@@ -7,6 +7,7 @@ import {
 } from '@/lib/library/recentAssetView';
 import type { RecentAsset } from '@/lib/library/types';
 import type { RecentFileEntry } from '@/lib/recent/recent';
+import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { Tooltip } from '@/ui/primitives';
 
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
@@ -30,20 +31,20 @@ export interface RecentsSectionProps {
   recentAssets: Record<string, RecentAsset>;
   /** Reopen a recent entry — losslessly from its handle when captured, else the picker. */
   onOpenRecent: (entry: RecentFileEntry) => void;
-  /** Jump the hub to the Start section from the empty state. */
-  onJumpToStart: () => void;
+  /** Open the shared photo picker from the empty state. */
+  onOpenFilePicker: () => void;
 }
 
 /**
  * The Project Hub's recent-activity grid pairs each entry with its thumbnail,
  * kind, and relative time. Its accessible action distinguishes a stored handle
- * from a file that needs picking again. The empty state offers Start; Open File is in the hub header above.
+ * from a file that needs picking again. The empty state opens the same photo picker as Start.
  */
 export function RecentsSection({
   recentPreview,
   recentAssets,
   onOpenRecent,
-  onJumpToStart,
+  onOpenFilePicker,
 }: RecentsSectionProps) {
   if (recentPreview.length === 0) {
     return (
@@ -59,11 +60,11 @@ export function RecentsSection({
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             <button
-              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
-              onClick={onJumpToStart}
+              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-action bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
+              onClick={onOpenFilePicker}
               type="button"
             >
-              <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+              <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
               {RECENTS_SECTION_COPY.startAction}
             </button>
           </div>
@@ -90,6 +91,9 @@ export function RecentsSection({
                 aria-label={hasHandle ? `Reopen ${entry.name}` : `Pick ${entry.name} again`}
                 className="group focus-ring overflow-hidden rounded border border-border bg-input text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
                 onClick={() => onOpenRecent(entry)}
+                onFocus={warmEditorEntry}
+                onPointerDown={warmEditorEntry}
+                onPointerEnter={warmEditorEntry}
                 type="button"
               >
                 <span className="block aspect-[4/3] w-full overflow-hidden border-b border-border bg-canvas">

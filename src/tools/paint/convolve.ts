@@ -1,6 +1,11 @@
+import type { StrokeCoverageReader } from '@/engine/gl/rawTextureTileSnapshot';
 import type { StrokeDirtyRect } from '@/tools/paint/brush';
 
 export type ConvolveMode = 'blur' | 'sharpen';
+
+function isCoverageReader(value: ArrayLike<number> | StrokeCoverageReader): value is StrokeCoverageReader {
+  return typeof (value as StrokeCoverageReader).coverageAt === 'function';
+}
 
 export function convolveCenterWeight(mode: ConvolveMode, rate: number): number {
   const percent = Math.min(Math.max(rate, 0) / 100, 1);
@@ -17,7 +22,7 @@ export function convolveStroke(
   source: ArrayLike<number>,
   width: number,
   height: number,
-  coverage: ArrayLike<number>,
+  coverage: ArrayLike<number> | StrokeCoverageReader,
   rect: StrokeDirtyRect | null,
   mode: ConvolveMode,
   rate: number,
@@ -29,6 +34,8 @@ export function convolveStroke(
 
   if (!rect || width <= 0 || height <= 0) return output;
 
+  const reader = isCoverageReader(coverage) ? coverage : null;
+  const flatCoverage = isCoverageReader(coverage) ? null : coverage;
   const center = convolveCenterWeight(mode, rate);
   const divisor = center + 8;
   const x1 = Math.min(width, rect.x + rect.w);
@@ -37,7 +44,8 @@ export function convolveStroke(
   for (let y = Math.max(0, rect.y); y < y1; y += 1) {
     for (let x = Math.max(0, rect.x); x < x1; x += 1) {
       const pixel = y * width + x;
-      const amount = Math.min(1, Math.max(0, coverage[pixel] ?? 0));
+      const rawCoverage = reader ? reader.coverageAt(x, y) : (flatCoverage![pixel] ?? 0);
+      const amount = Math.min(1, Math.max(0, rawCoverage));
       if (amount <= 0) continue;
 
       const target = pixel * 4;

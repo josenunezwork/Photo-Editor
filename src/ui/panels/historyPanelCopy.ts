@@ -1,25 +1,14 @@
-/**
- * History panel copy. Sentences live here and are interpolated at the render site so a test can
- * import the constant instead of quoting the sentence.
- *
- * The feature is **Snapshots** — in its heading, its create button, its empty state, both dialog
- * titles and all four toasts. Three sentences still called the same thing a "bookmark", including
- * the explainer directly under the heading, so the panel taught one name and the chrome used
- * another. The internal vocabulary is deliberately left alone: `HistoryBookmark`,
- * `MAX_HISTORY_BOOKMARKS`, the `Bookmark` icon and the persisted store key are identifiers, not
- * sentences, and renaming them would migrate stored data to fix a wording problem.
- *
- * The four snapshot toasts stay in `HistoryPanel.tsx` beside the panel that raises them, where
- * `HistoryPanel.test.tsx` already imports them from.
- */
+/** History bookmarks name retained undo states; identifiers and storage keep their existing names. */
 
 import { historyStateLabel } from '@/lib/history/historySummary';
 import { countNoun } from '@/lib/shell/copyFormat';
 
+export const HISTORY_BOOKMARKS_HEADING = 'History Bookmarks';
+
 export const HISTORY_SEARCH_RESULT_HINT = '↓ Focus a result';
 export const HISTORY_SEARCH_LABEL = 'Search history';
-export const HISTORY_SEARCH_PLACEHOLDER = 'Search history, kind or snapshot name';
-export const HISTORY_SEARCH_TOOLTIP = 'Search undo and redo states by label, kind or named snapshot';
+export const HISTORY_SEARCH_PLACEHOLDER = 'Search history, kind or bookmark name';
+export const HISTORY_SEARCH_TOOLTIP = 'Search undo and redo states by label, kind or named bookmark';
 
 /** The one control that reveals search and the kind filters on a short timeline. */
 export const HISTORY_FIND_LABEL = 'Find in History';
@@ -31,12 +20,12 @@ export const HISTORY_MORE_ACTIONS_LABEL = 'More history actions';
 
 export const HISTORY_SNAPSHOT_SHOW_STATE_LABEL = 'Show State in Timeline';
 export const HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE =
-  'This snapshot state could not be shown in the current timeline. Review the current document and filters, then select a retained snapshot again.';
+  'This bookmark state could not be shown in the current timeline. Review the current document and filters, then select a retained bookmark again.';
 export const HISTORY_SNAPSHOT_NO_MATCHES_BODY =
-  'No snapshots match the active filters. Clear filters to see the retained snapshots.';
+  'No bookmarks match the active filters. Clear filters to see the retained bookmarks.';
 
 export function historySnapshotRevealLabel(name: string): string {
-  return 'Show state in timeline for snapshot “' + name + '”';
+  return 'Show state in timeline for bookmark “' + name + '”';
 }
 
 export function historySnapshotRevealTooltip(name: string): string {
@@ -44,11 +33,11 @@ export function historySnapshotRevealTooltip(name: string): string {
 }
 
 export function historySnapshotMatchCount(matching: number, retained: number): string {
-  return countNoun(matching, 'matching snapshot') + ' of ' + countNoun(retained, 'retained snapshot') + '.';
+  return countNoun(matching, 'matching bookmark') + ' of ' + countNoun(retained, 'retained bookmark') + '.';
 }
 
 export function historySnapshotRetentionCount(retained: number, limit: number): string {
-  return countNoun(retained, 'retained snapshot') + ' · Limit: ' + countNoun(limit, 'snapshot');
+  return countNoun(retained, 'retained bookmark') + ' · Limit: ' + countNoun(limit, 'bookmark');
 }
 
 export const HISTORY_CURRENT_STATE_HIDDEN_NOTICE =
@@ -82,21 +71,21 @@ export function historyTimelineRowTooltip(entryIndex: number, label: string, act
 }
 
 /**
- * The explainer under the Snapshots heading: one sentence that still says all three facts — it
+ * The explainer under the History Bookmarks heading: one sentence that still says all three facts — it
  * names a retained Undo or Redo state, it lasts for this editor session, and it is not a pixel copy.
  */
 export const HISTORY_SNAPSHOT_EXPLAINER =
-  'A snapshot names a retained Undo or Redo state for this editor session, not a copy of its pixels.';
+  'A bookmark names a retained Undo or Redo state for this editor session, not a copy of its pixels.';
 
-/** The one-line empty state beside the Snapshots heading's **New** button. */
-export const HISTORY_SNAPSHOT_EMPTY_BODY = 'No snapshots yet.';
+/** The one-line empty state beside the History Bookmarks heading's **New** button. */
+export const HISTORY_SNAPSHOT_EMPTY_BODY = 'No bookmarks yet.';
 
 /** This runtime-only warning appears when browser storage cannot retain the snapshot names. */
 export const HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE =
-  'Snapshots are available for this editor runtime only because saving their names to browser storage could not be confirmed.';
+  'History Bookmarks are available for this editor runtime only because saving their names to browser storage could not be confirmed.';
 
 export const HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE =
-  'This snapshot is no longer available. Select another snapshot or create a new one.';
+  'This bookmark is no longer available. Select another bookmark or create a new one.';
 
 export const HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE =
   'The document or History changed. Refresh Retained States to review the same state if it is still available, while keeping this name.';
@@ -110,13 +99,13 @@ export const HISTORY_SNAPSHOT_CHOICE_BOUNDARY =
   'Choosing and naming a state keeps the canvas at its current state. It does not preview or replay History.';
 
 export const HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE =
-  'This review belongs to a document that was closed or replaced. Close this dialog and create a new snapshot.';
+  'This review belongs to a document that was closed or replaced. Close this dialog and create a new bookmark.';
 
 export const HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE =
-  'The snapshot state was not confirmed as current. Review the timeline before returning to a snapshot again.';
+  'The bookmark state was not confirmed as current. Review the timeline before returning to a bookmark again.';
 
 export const HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE =
-  'The snapshot return could not be confirmed. History may have moved. Review the current timeline before continuing.';
+  'The bookmark return could not be confirmed. History may have moved. Review the current timeline before continuing.';
 
 export const HISTORY_SNAPSHOT_REFRESH_LABEL = 'Refresh Retained States';
 
@@ -135,17 +124,17 @@ export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Name a retained history state';
 /** The boundary card inside the create/rename dialog: what a snapshot is, and when it disappears. */
 export const HISTORY_SNAPSHOT_BOUNDARY =
   'This marks a state on the retained Undo and Redo timeline for this editor session, not a separate raster copy or recovery archive.'
-  + ' If that state is trimmed or its branch is discarded, the snapshot is removed.';
+  + ' If that state is trimmed or its branch is discarded, the bookmark is removed.';
 
 /** The live notice after reconciliation drops snapshots whose marked state is gone. */
 export function historyStaleSnapshotNotice(count: number): string {
-  return 'Removed ' + count.toString() + ' history ' + (count === 1 ? 'snapshot' : 'snapshots')
+  return 'Removed ' + count.toString() + ' history ' + (count === 1 ? 'bookmark' : 'bookmarks')
     + ' because the marked state is no longer retained.';
 }
 
 /** The create button's name once the panel is holding as many snapshots as it will keep. */
 export function historySnapshotLimitLabel(max: number): string {
-  return 'History snapshot limit reached (' + max.toString() + ')';
+  return 'History bookmark limit reached (' + max.toString() + ')';
 }
 
 // Alternation gives identical explicit outcomes a new live-region text mutation.

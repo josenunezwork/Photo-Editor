@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { formatExportBytes } from '@/lib/export/workspace';
 import { EXPORT_COMPLETION_COPY, exportCompletedFileLine } from '@/ui/dialogs/exportCompletionCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from '@/ui/dialogs/exportDeliveryReceiptOwnerCopy';
+import { EXPORT_FLOW_COPY } from '@/ui/dialogs/exportFlowCopy';
 import { EXPORT_MORE_OPTIONS_LABEL } from '@/ui/dialogs/exportMoreOptions';
 import { EXPORT_WORKSPACE_COPY, exportSelectedActionLabel } from '@/ui/dialogs/exportWorkspaceCopy';
 import { collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample } from './helpers';
@@ -73,3 +74,36 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     errors.assertClean();
   });
 }
+
+test('Export previews actual pixels, applies delivery presets and matches downloaded bytes', async ({ page }, testInfo) => {
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  const before = await getStatus(page);
+  await page.keyboard.press('ControlOrMeta+Shift+E');
+  const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
+  await expect(dialog.locator('[data-export-preview]')).toHaveAttribute('data-export-preview', 'ready');
+  await dialog.getByRole('button', { name: EXPORT_FLOW_COPY.actualPixels, exact: true }).click();
+  await expect(dialog.getByRole('button', { name: EXPORT_FLOW_COPY.fit, exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('button', { name: EXPORT_FLOW_COPY.web, exact: true }).click();
+  await expect(dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata, exact: true })).toHaveValue('strip-all');
+  await dialog.getByRole('button', { name: EXPORT_FLOW_COPY.full, exact: true }).click();
+  await expect(dialog.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge, exact: true })).toHaveValue(String(Math.max(before.document!.width, before.document!.height)));
+  await dialog.getByRole('combobox', { name: 'Export format', exact: true }).click();
+  await page.getByRole('option', { name: 'JPEG', exact: true }).click();
+  const quality = dialog.getByRole('slider', { name: 'Export quality', exact: true });
+  const previousBytes = await dialog.locator('[data-export-encoded-bytes]').getAttribute('data-export-encoded-bytes');
+  await quality.press('Home');
+  const encoded = dialog.locator('[data-export-encoded-bytes]');
+  await expect.poll(async () => {
+    const value = await encoded.getAttribute('data-export-encoded-bytes');
+    return value !== null && value !== 'unavailable' && value !== previousBytes;
+  }).toBe(true);
+  const bytes = Number(await encoded.getAttribute('data-export-encoded-bytes'));
+  const event = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const download = await event;
+  const output = testInfo.outputPath('export.jpg');
+  await download.saveAs(output);
+  expect((await readFile(output)).length).toBe(bytes);
+  expect((await getStatus(page)).history).toEqual(before.history);
+});

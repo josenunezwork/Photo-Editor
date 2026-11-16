@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY as COPY } from './firstRunEmptyCopy';
 import type { Layer } from '@/model/Layer';
 
 const RAD_TO_DEG = 180 / Math.PI;
@@ -26,9 +27,9 @@ export function propertiesPanelEmptyState(hasDocument: boolean): PropertiesPanel
         { kind: 'open-file', label: 'Open File' },
         { kind: 'try-sample', label: 'Try Sample' },
       ],
-      body: 'Open an image or sample project to inspect layers, effects, masks, and text.',
+      body: COPY.propertiesPhotoBody,
       kind: 'open-document',
-      title: 'No editable target yet',
+      title: COPY.propertiesPhotoTitle,
     };
   }
 
@@ -37,9 +38,9 @@ export function propertiesPanelEmptyState(hasDocument: boolean): PropertiesPanel
       { kind: 'add-layer', label: 'Add layer' },
       { kind: 'add-curves', label: 'Add Curves' },
     ],
-    body: 'Select a layer, or create a new layer target to start editing properties.',
+    body: COPY.propertiesLayerBody,
     kind: 'create-selection-target',
-    title: 'Select a layer or adjustment',
+    title: COPY.propertiesLayerTitle,
   };
 }
 
