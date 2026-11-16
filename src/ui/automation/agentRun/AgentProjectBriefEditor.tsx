@@ -1,3 +1,4 @@
+import { PROJECT_BRIEF_EDITOR_COPY } from './projectBriefEditorCopy';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -456,7 +457,7 @@ export function AgentProjectBriefEditor({
           data-project-brief-validation="error"
           role="alert"
         >
-          {`Not saved yet: ${invalidCopy} Your draft stays here when you switch projects.`}
+          {PROJECT_BRIEF_EDITOR_COPY.unsaved(invalidCopy)}
         </p>
       ) : null}
       {persistenceError ? (
