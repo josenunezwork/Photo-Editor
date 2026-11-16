@@ -351,6 +351,7 @@ export interface DocumentLifecyclePorts {
   readonly liquifyRef: MutableRefObject<LiquifySession | null>;
   readonly moveRef: MutableRefObject<MoveSession | null>;
   readonly normalizeProjectFileName: (name: string) => string;
+  readonly onSampleLayersHydrated?: () => void;
   readonly remapImportedProjectIds: (document: EditorDocument) => {
     document: EditorDocument;
     sourceLayerIdByRuntimeId: ReadonlyMap<string, string>;
@@ -404,6 +405,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     inlineTextEditRef,
     isPhotoshop: isPhotoshopFileCandidate,
     normalizeProjectFileName,
+    onSampleLayersHydrated,
     remapImportedProjectIds,
     setCloseDocumentRequest,
     showToast,
@@ -1188,7 +1190,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef],
   );
 
-  const createSample = useCallback(async (transitionToken?: DocumentTransitionToken) => {
+  const createSample = useCallback(async (
+    transitionToken?: DocumentTransitionToken,
+    options?: { awaitFullHydration?: boolean },
+  ) => {
     const compositor = compositorRef.current;
 
     if (!compositor) {
@@ -1204,13 +1209,132 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!tabTransitionRef.current) {
       compositor.resources.disposeAll();
     }
-    const nextDocument = await (await import('@/lib/image/sample')).createSampleDocument(compositor.resources, (layerId, source) => {
+    const sampleModule = await import('@/lib/image/sample');
+    const sample = sampleModule.createSampleDocumentModel();
+    const uploadToLayer = (layerId: string, source: TexImageSource) => {
       compositor.uploadImageToLayer(layerId, source);
-    });
-    setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
+    };
+    const baseRaster = sample.rasterLayers[0];
+    if (baseRaster) {
+      sampleModule.uploadSampleLayer(compositor.resources, uploadToLayer, baseRaster);
+    }
+
+    const remainingRasters = sample.rasterLayers.slice(1);
+    const remainingMasks = sample.maskLayers;
+    const baseLayer = sample.document.layers[0];
+    const hasRemainder = baseLayer !== undefined && (remainingRasters.length > 0 || remainingMasks.length > 0);
+    const initialDocument: EditorDocument = hasRemainder
+      ? {
+          ...sample.document,
+          layers: [{ ...baseLayer, effects: [] }],
+          activeLayerId: baseLayer.id,
+        }
+      : sample.document;
+
+    setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken });
     showToast('Opened layered sample project', 'success');
+
+    if (hasRemainder) {
+      const hydrateRemainder = () => {
+        if (compositorRef.current !== compositor || compositor.isContextLost()) {
+          return;
+        }
+        const liveState = useEditorStore.getState();
+        const liveDocument = liveState.document;
+        if (!liveDocument || liveDocument.id !== sample.document.id) {
+          return;
+        }
+        for (const raster of remainingRasters) {
+          sampleModule.uploadSampleLayer(compositor.resources, uploadToLayer, raster);
+        }
+        for (const mask of remainingMasks) {
+          sampleModule.uploadSampleMask(compositor.resources, mask);
+        }
+
+        const mergeSampleIntoDocument = (doc: EditorDocument): EditorDocument => {
+          const baseIndex = doc.layers.findIndex((layer) => layer.id === baseLayer.id);
+          const existingIds = new Set(doc.layers.map((layer) => layer.id));
+          const extraLayers = sample.document.layers.slice(1).filter((layer) => !existingIds.has(layer.id));
+          const mergedLayers = doc.layers.map((layer) => {
+            if (layer.id !== baseLayer.id) return layer;
+            const existingEffectIds = new Set(layer.effects.map((effect) => effect.id));
+            const missingEffects = baseLayer.effects.filter((effect) => !existingEffectIds.has(effect.id));
+            return missingEffects.length > 0
+              ? { ...layer, effects: [...missingEffects, ...layer.effects] }
+              : layer;
+          });
+          if (extraLayers.length > 0) {
+            const insertAt = baseIndex >= 0 ? baseIndex + 1 : mergedLayers.length;
+            mergedLayers.splice(insertAt, 0, ...extraLayers);
+          }
+          const keepUserSelection = doc.activeLayerId !== baseLayer.id;
+          return {
+            ...doc,
+            layers: mergedLayers,
+            activeLayerId: keepUserSelection ? doc.activeLayerId : sample.document.activeLayerId,
+          };
+        };
+
+        useEditorStore.setState((state) => {
+          if (!state.document || state.document.id !== sample.document.id) {
+            return {};
+          }
+          const nextDoc = mergeSampleIntoDocument(state.document);
+          const nextActiveId = nextDoc.activeLayerId;
+          const keepSelection = state.document.activeLayerId !== baseLayer.id;
+          const wrapHistoryCommand = (cmd: typeof state.history.undoStack[number]) => ({
+            ...cmd,
+            do: () => {
+              cmd.do();
+              useEditorStore.setState((s) => (
+                s.document && s.document.id === sample.document.id
+                  ? { document: mergeSampleIntoDocument(s.document) }
+                  : {}
+              ));
+            },
+            undo: () => {
+              cmd.undo();
+              useEditorStore.setState((s) => (
+                s.document && s.document.id === sample.document.id
+                  ? { document: mergeSampleIntoDocument(s.document) }
+                  : {}
+              ));
+            },
+          });
+          const hasCommands = state.history.undoStack.length > 0 || state.history.redoStack.length > 0;
+          return {
+            document: nextDoc,
+            activeLayerId: nextActiveId,
+            selectedLayerIds: keepSelection ? state.selectedLayerIds : (nextActiveId ? [nextActiveId] : []),
+            activeEditTarget: keepSelection ? state.activeEditTarget : (nextActiveId ? { kind: 'layer', layerId: nextActiveId } : null),
+            ...(hasCommands
+              ? {
+                  history: {
+                    ...state.history,
+                    undoStack: state.history.undoStack.map(wrapHistoryCommand),
+                    redoStack: state.history.redoStack.map(wrapHistoryCommand),
+                  },
+                }
+              : {}),
+          };
+        });
+
+        compositor.invalidate();
+        dirtyRef.current = true;
+        onSampleLayersHydrated?.();
+      };
+      if (!options?.awaitFullHydration && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            window.setTimeout(hydrateRemainder, 50);
+          });
+        });
+      } else {
+        hydrateRemainder();
+      }
+    }
     return true;
-  }, [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef]);
+  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, showToast, tabTransitionRef]);
 
   const setPagingEnabled = useRef(false);
   const refreshPagedTabBytes = useCallback(async () => {
@@ -1962,9 +2086,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     });
   }, [createNewDocument, runAsNewDocumentTab]);
 
-  const createSampleInTab = useCallback(async (): Promise<boolean> => (
+  const createSampleInTab = useCallback(async (options?: { awaitFullHydration?: boolean }): Promise<boolean> => (
     runAsNewDocumentTab('Layered sample', async (transitionToken) => {
-      await createSample(transitionToken);
+      await createSample(transitionToken, options);
     })
   ), [createSample, runAsNewDocumentTab]);
 

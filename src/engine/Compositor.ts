@@ -4298,6 +4298,17 @@ export class Compositor {
     return texture ? this.readback.captureThumbnail(texture, maskOnly, width, height) : null;
   }
 
+  captureLayerThumbnailAsync(
+    layer: Layer,
+    maskOnly = false,
+    width = 40,
+    height = 32,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    const texture = maskOnly ? this.resources.getMask(layer.id) : this.resources.getTexture(layer.id);
+    return texture ? this.readback.captureThumbnailAsync(texture, maskOnly, width, height, signal) : Promise.resolve(null);
+  }
+
   /**
    * Captures one raster source after its own effect stack. Adjustment layers
    * intentionally return null: their pixels depend on a document/group/
@@ -4364,6 +4375,76 @@ export class Compositor {
     }
 
     return histogramFromPixels(pixels, bins);
+  }
+
+  async captureLayerHistogramAsync(
+    layer: Layer,
+    bins = 256,
+    maxSampleEdge = 192,
+    signal?: AbortSignal,
+  ): Promise<HistogramData | null> {
+    if (signal?.aborted || layer.type !== 'raster') {
+      return null;
+    }
+
+    const source = this.resources.getTexture(layer.id);
+    if (!source) {
+      return null;
+    }
+
+    const revision = this.sourceRevisions.get(layer.id) ?? 0;
+    const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
+    const width = Math.max(1, Math.round(source.width * scale));
+    const height = Math.max(1, Math.round(source.height * scale));
+    const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
+    const target = Framebuffer.create(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.LINEAR,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    let smallSource: Framebuffer | null = null;
+    let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
+    let pending: ReturnType<CompositorReadback['submitBoundFramebufferPboRead']> = null;
+
+    try {
+      let sampleTexture: Texture;
+      if (cached !== null) {
+        sampleTexture = cached;
+      } else if (scale >= 0.999) {
+        sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
+      } else {
+        smallSource = this.pool.acquire(width, height);
+        this.withScissorDisabled(() => {
+          this.copyDraftTexture(source, smallSource!.texture);
+          const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
+          smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
+        });
+        sampleTexture = smallResult!.texture;
+      }
+
+      target.bind();
+      this.histogramProgram.use();
+      sampleTexture.bind(0);
+      this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.quad.drawFullscreen(this.histogramProgram);
+
+      pending = this.readback.submitBoundFramebufferPboRead(width, height);
+    } finally {
+      if (smallResult) this.ops.release(smallResult);
+      if (smallSource) this.pool.release(smallSource);
+      target.destroy();
+    }
+
+    if (!pending) {
+      return this.captureLayerHistogram(layer, bins, maxSampleEdge);
+    }
+
+    const pixels = await this.readback.finishPboReadRgba8Async(pending, signal);
+    return pixels ? histogramFromPixels(pixels, bins) : null;
   }
 
   private buildParentById(document: Document): Map<string, string | null> {
@@ -4591,6 +4672,13 @@ export class Compositor {
     const children = document.layers.filter((layer) => layer.parentId === group.id);
 
     if (children.length === 0) {
+      return false;
+    }
+
+    const hasDrawableChild = children.some(
+      (child) => child.visible && (child.type !== 'raster' || Boolean(this.resources.getTexture(child.id))),
+    );
+    if (!hasDrawableChild) {
       return false;
     }
 

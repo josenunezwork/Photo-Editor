@@ -1112,6 +1112,10 @@ function drawDecorations(ctx: CanvasRenderingContext2D, style: ResolvedRunStyle,
  * class as `renderVectorToPixels`. `AGENTS.md` bans canvas2d for compositing and
  * filters, which this is not.
  */
+export function renderTextToContext(ctx: CanvasRenderingContext2D, text: TextContent): void {
+  paintText(ctx, text);
+}
+
 export function renderTextToPixels(text: TextContent, width: number, height: number): Uint8Array {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, width);
