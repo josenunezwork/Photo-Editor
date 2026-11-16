@@ -87,13 +87,13 @@ const DIRECT_SELECT_ACTION = 'Edit anchors';
  * effect-brush tool — walks the store past the slider's end in 10 px steps: the
  * bar then shows a slider pinned at its maximum beside a readout printing a
  * number outside its own range, and one ArrowDown on that readout clamps and
- * silently halves the brush. 512 is the shared value because it takes no
- * reachable size away, and `MAX_BRUSH_TIP_EDGE` proves the engine accepts it.
+ * silently halves the brush. 1000 is the shared value so 24–50 MP photographs
+ * can be painted with 1000 px brushes while keeping the keys and slider aligned.
  * This module already supplies the slider's meta, and both callers import from
  * here.
  */
 export const BRUSH_SIZE_MIN = 1;
-export const BRUSH_SIZE_MAX = 512;
+export const BRUSH_SIZE_MAX = 1000;
 
 export interface PaintToolFixedBehavior {
   label: string;

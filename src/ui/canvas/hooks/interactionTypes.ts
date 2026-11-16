@@ -52,6 +52,8 @@ export interface StrokeSession {
   mirrorStrokes: BrushStroke[];
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+  gpuStrokeKey?: string | null;
+  pendingFrameFlush?: boolean;
 }
 
 export interface HealSession {
@@ -97,6 +99,15 @@ export interface CloneSession {
   layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize' | 'quad'>;
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+  gpuClone?: {
+    strokeKey: string;
+    sampleMerged: boolean;
+    flushedOnce: boolean;
+    pendingFrameFlush: boolean;
+    dirtyRef: { current: boolean };
+    scheduleFrameFlush?: (flush: () => void) => void;
+    isActive: () => boolean;
+  } | null;
 }
 
 export interface ConvolveSession {

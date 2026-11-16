@@ -15,6 +15,7 @@ import {
 import type { Compositor } from '@/engine/Compositor';
 import {
   filterTileRectsByCoverage,
+  mergeContiguousTileRects,
   STROKE_HISTORY_SUBTILE_SIZE,
   tightenTileRectsByCoverage,
   tileRectsForDirtyRect,
@@ -75,10 +76,13 @@ import { createVectorFill, createVectorStroke, type VectorFill, type VectorStrok
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
 import { useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
 import {
+  allStrokeDabs,
   beginBrushStroke,
   clearPendingStrokeBounds,
   combinedStrokeDirtyRect,
   combinedPendingStrokeDirtyRect,
+  combinedStrokeTightTileRects,
+  consumePendingStrokeDabs,
   coverageToTextureBytes,
   coverageToTextureBytesRegion,
   extendBrushStroke,
@@ -309,6 +313,126 @@ export function isProtectedLayerRasterMutationTool(
   return SMART_OBJECT_REFUSED_TOOLS.has(activeTool);
 }
 
+interface CoalescedDocSample {
+  readonly docPoint: LocalPoint;
+  readonly pressure: number;
+}
+
+interface PaintFrameFlushPort {
+  readonly dirtyRef: MutableRefObject<boolean>;
+  readonly schedulePaintFrameFlush?: (flush: () => void) => void;
+}
+
+const coalescedDocSamples = new WeakMap<PointerEvent<HTMLElement>, readonly CoalescedDocSample[]>();
+const GPU_CLONE_VISIBLE_SENTINEL = new Uint8Array([0, 0, 0, 255]);
+const GPU_CLONE_EMPTY_SENTINEL = new Uint8Array(4);
+
+function populateCoalescedDocSamples(
+  event: PointerEvent<HTMLElement>,
+  getLocalPoint: (clientX: number, clientY: number) => LocalPoint,
+  screenToDocument: (point: LocalPoint) => LocalPoint,
+): void {
+  const nativeEvent = (event as { nativeEvent?: globalThis.PointerEvent }).nativeEvent
+    ?? (event as unknown as { getCoalescedEvents?: () => globalThis.PointerEvent[] });
+  if (typeof nativeEvent?.getCoalescedEvents !== 'function') {
+    return;
+  }
+  const events = nativeEvent.getCoalescedEvents();
+  if (!events || events.length <= 1) {
+    return;
+  }
+  const samples: CoalescedDocSample[] = [];
+  for (let i = 0; i < events.length; i += 1) {
+    const item = events[i]!;
+    samples.push({
+      docPoint: screenToDocument(getLocalPoint(item.clientX, item.clientY)),
+      pressure: pointerPressure({
+        pointerType: event.pointerType,
+        pressure: item.pressure,
+      }),
+    });
+  }
+  coalescedDocSamples.set(event, samples);
+}
+
+function tryPrepareGpuCloneSource(
+  currentDocument: EditorDocument,
+  target: DrawableTarget,
+  sampleMerged: boolean,
+): ExportPixelBuffer | null {
+  if (currentDocument.selection || target.layer.quad) {
+    return null;
+  }
+  const bridge = useEditorStore.getState().resourceBridge;
+  if (!bridge?.applyGpuCloneDabs) {
+    return null;
+  }
+  if (sampleMerged && !bridge.stageCloneMergedSource?.(currentDocument)) {
+    return null;
+  }
+  return {
+    width: sampleMerged ? currentDocument.width : target.width,
+    height: sampleMerged ? currentDocument.height : target.height,
+    data: GPU_CLONE_EMPTY_SENTINEL,
+  };
+}
+
+function flushGpuCloneSession(
+  session: CloneSession,
+  target: DrawableTarget,
+  opacity: number,
+  forceSync = false,
+): boolean {
+  const gpu = session.gpuClone;
+  if (!gpu) {
+    return false;
+  }
+  if (!forceSync && gpu.flushedOnce && gpu.scheduleFrameFlush) {
+    if (!gpu.pendingFrameFlush) {
+      gpu.pendingFrameFlush = true;
+      gpu.scheduleFrameFlush(() => {
+        if (!gpu.isActive()) return;
+        gpu.pendingFrameFlush = false;
+        flushGpuCloneSession(session, target, opacity, true);
+      });
+    }
+    return true;
+  }
+  gpu.pendingFrameFlush = false;
+  const bridge = useEditorStore.getState().resourceBridge;
+  if (!bridge?.applyGpuCloneDabs) {
+    return false;
+  }
+  const rect = combinedPendingStrokeDirtyRect([session.stroke]);
+  const dabs = consumePendingStrokeDabs([session.stroke]);
+  if (!rect || dabs.length === 0) {
+    session.outputPixels = strokeHasCoverage(session.stroke) ? GPU_CLONE_VISIBLE_SENTINEL : GPU_CLONE_EMPTY_SENTINEL;
+    return true;
+  }
+  const applied = bridge.applyGpuCloneDabs(
+    target.layer.id,
+    session.backupId,
+    gpu.strokeKey,
+    target.width,
+    target.height,
+    rect,
+    dabs,
+    !gpu.flushedOnce,
+    opacity,
+    gpu.sampleMerged,
+    session.sampleOffset,
+    session.layerGeometry,
+  );
+  if (!applied) {
+    return false;
+  }
+  gpu.flushedOnce = true;
+  clearPendingStrokeBounds([session.stroke]);
+  gpu.dirtyRef.current = true;
+  session.outputPixels = strokeHasCoverage(session.stroke) ? GPU_CLONE_VISIBLE_SENTINEL : GPU_CLONE_EMPTY_SENTINEL;
+  return true;
+}
+
 function brushOptionsForRasterEffect(toolOptions: EditorState['toolOptions']): BrushOptions {
   return {
     size: toolOptions.brushSize,
@@ -500,6 +624,18 @@ function createLayerSessionMachine<
     }
 
     if (!session.smoother || !session.lastRaw) throw new Error('Smoothed session state is unavailable.');
+    const coalesced = coalescedDocSamples.get(event);
+    if (coalesced && coalesced.length > 1) {
+      const smoothing = definition.motion.smoothing(ports);
+      for (let i = 0; i < coalesced.length; i += 1) {
+        const item = coalesced[i]!;
+        const pt = documentToSourcePoint(target.layer, item.docPoint);
+        const itemRaw: BrushSample = { x: pt.x, y: pt.y, pressure: item.pressure };
+        session.lastRaw = itemRaw;
+        definition.motion.applySample(ports, session, target, smoothSample(session.smoother, itemRaw, smoothing));
+      }
+      return true;
+    }
     const raw: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
     session.lastRaw = raw;
     const smoothed = smoothSample(session.smoother, raw, definition.motion.smoothing(ports));
@@ -579,6 +715,7 @@ function applyScopedRasterFrame(
  */
 function applyCloneFrame(ports: CloneContinuePorts, session: CloneSession, target: DrawableTarget): void {
   const opacity = ports.toolOptions.brushOpacity / 100;
+  if (session.gpuClone && flushGpuCloneSession(session, target, opacity)) return;
   const rect = session.mode === 'heal' ? null : strokeDirtyRect(session.stroke);
 
   if (rect) {
@@ -603,6 +740,7 @@ interface CloneBeginPorts {
   readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly copyTarget: CopyTargetPort;
+  readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
   readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   readonly toolOptions: EditorState['toolOptions'];
 }
@@ -705,9 +843,8 @@ const cloneSessionMachine = createLayerSessionMachine<
 
     const layerPoint = documentToSourcePoint(target.layer, docPoint);
     if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) return null;
-    const sourcePixels = ports.toolOptions.cloneSampleMerged
-      ? compositor.readCompositePixelsSrgb(currentDocument)
-      : compositor.readLayerPixelsSrgb(target.layer);
+    const gpuSource = mode === 'clone' ? tryPrepareGpuCloneSource(currentDocument, target, ports.toolOptions.cloneSampleMerged) : null;
+    const sourcePixels = gpuSource ?? (ports.toolOptions.cloneSampleMerged ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(target.layer));
     if (!sourcePixels) return null;
 
     const sourceBufferPoint = ports.toolOptions.cloneSampleMerged
@@ -725,7 +862,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       target.height,
       target.offset,
       { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) },
-      brushOptionsForRasterEffect(ports.toolOptions),
+      { ...brushOptionsForRasterEffect(ports.toolOptions), deferCpuRaster: gpuSource !== null },
       currentDocument.selection,
       target.layer,
     );
@@ -744,7 +881,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       size: { ...target.layer.size },
       sourceSize: { ...target.layer.sourceSize },
     };
-    const outputPixels = clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
+    const outputPixels = gpuSource ? GPU_CLONE_EMPTY_SENTINEL : clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
     const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
     const session: CloneSession = {
       pointerId: event.pointerId,
@@ -762,12 +899,13 @@ const cloneSessionMachine = createLayerSessionMachine<
       layerGeometry,
       smoother: createSmoother(initialSample),
       lastRaw: initialSample,
+      gpuClone: gpuSource && ports.paintFrameFlushPortRef ? { strokeKey: backupId, sampleMerged: ports.toolOptions.cloneSampleMerged, flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, isActive: () => _sessionRef.current === session } : null,
     };
     return {
       kind: 'session',
       target,
       session,
-      apply: () => ports.applyImage(target, session.outputPixels, ports.toolOptions.brushOpacity / 100),
+      apply: () => { if (!flushGpuCloneSession(session, target, ports.toolOptions.brushOpacity / 100, true)) ports.applyImage(target, session.outputPixels, ports.toolOptions.brushOpacity / 100); },
     };
   },
   motion: {
@@ -777,13 +915,14 @@ const cloneSessionMachine = createLayerSessionMachine<
       extendBrushStroke(
         session.stroke,
         sample,
-        brushOptionsForRasterEffect(ports.toolOptions),
+        { ...brushOptionsForRasterEffect(ports.toolOptions), deferCpuRaster: Boolean(session.gpuClone) },
         ports.document?.selection ?? null,
       );
       applyCloneFrame(ports, session, target);
     },
   },
   planFinish: (ports, session, target) => {
+    if (session.gpuClone) flushGpuCloneSession(session, target, ports.toolOptions.brushOpacity / 100, true);
     if (ports.toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) return { kind: 'discard' };
     const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
     const dirtyRect = strokeDirtyRect(session.stroke);
@@ -791,7 +930,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       ? ports.planTileHistory(
           target,
           session.backupId,
-          filterTileRectsByCoverage(
+          combinedStrokeTightTileRects([session.stroke]) ?? filterTileRectsByCoverage(
             tileRectsForDirtyRect(dirtyRect, target.width, target.height),
             strokeCoverageSource(session.stroke),
             target.width,
@@ -1076,6 +1215,7 @@ export interface CanvasInteractionPorts {
   readonly resolveWandWorkerHost?: () => Promise<WandSelectWorkerHost | null>;
   readonly beginWandBusyOverlay?: (onCancel: () => void) => () => void;
   readonly previewSelectionOverlay?: (selection: Selection | null) => void;
+  readonly schedulePaintFrameFlush?: (flush: () => void) => void;
 }
 
 /**
@@ -1252,6 +1392,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     previewSelectionOverlay,
     recordPickedColor,
     resolveWandWorkerHost,
+    schedulePaintFrameFlush,
     selectionSourceCacheRef,
     setBackgroundColor,
     setCursor,
@@ -1277,6 +1418,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    */
   const circleItRingRef = useRef<CircleItRingPortV1 | undefined>(circleItRing);
   circleItRingRef.current = circleItRing;
+  const paintFrameFlushPortRef = useRef<PaintFrameFlushPort>({ dirtyRef, schedulePaintFrameFlush });
+  paintFrameFlushPortRef.current = { dirtyRef, schedulePaintFrameFlush };
   // UI/runtime identity belongs here rather than in the reusable paint model.
   const brushFlushStateRef = useRef(new WeakMap<BrushStroke, BrushFlushState>());
   const initialBrushChannelsRef = useRef(useEditorStore.getState().channelTarget);
@@ -1560,6 +1703,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       blendMode: BlendMode,
       restoreForFallback: boolean,
       effect?: PaintCoverageEffect,
+      gpuStrokeKey?: string | null,
     ) => {
       // Every stroke (primary + symmetry mirrors) shares one coverage buffer; upload the
       // union of their dirty rects so mirrored dabs are always inside the refreshed region.
@@ -1587,6 +1731,38 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         : combinedPendingStrokeDirtyRect(strokes);
 
       if (rect) {
+        if (gpuStrokeKey && bridge?.applyGpuBrushDabs) {
+          const restyle = mustRestyleFullStroke || previousFlush === undefined;
+          const dabs = restyle ? allStrokeDabs(strokes) : consumePendingStrokeDabs(strokes);
+          const fg = hexToRgba(foregroundColor);
+          const maskValue = lumaSrgb(fg);
+          const color = target.kind === 'mask'
+            ? [maskValue, maskValue, maskValue, 1] as const
+            : rgbaToLinearTuple(fg);
+          if (
+            bridge.applyGpuBrushDabs(
+              target.layer.id,
+              target.kind,
+              backupId,
+              gpuStrokeKey,
+              target.width,
+              target.height,
+              rect,
+              dabs,
+              restyle,
+              color,
+              opacity,
+              erase,
+              blendMode,
+              effect,
+            )
+          ) {
+            dirtyRef.current = true;
+            clearPendingStrokeBounds(strokes);
+            brushFlushStateRef.current.set(primary, { fingerprint, document, bridge });
+            return;
+          }
+        }
         const coverage = coverageToTextureBytesRegion(
           strokeCoverageSource(primary),
           primary.width,
@@ -1623,7 +1799,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       clearPendingStrokeBounds(strokes);
       brushFlushStateRef.current.set(primary, { fingerprint, document, bridge });
     },
-    [applyCoverage, applyCoverageRegion, brushFlushStateRef, document, foregroundColor, restoreTarget, toolOptions.brushOpacity],
+    [applyCoverage, applyCoverageRegion, brushFlushStateRef, dirtyRef, document, foregroundColor, restoreTarget, toolOptions.brushOpacity],
   );
 
   const applyImage = useCallback(
@@ -1788,6 +1964,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
         ...brushTipStampOptions(activeTool, toolOptions),
       };
+      const gpuStrokeKey = (
+        !paintOptions.tip
+        && !document?.selection
+        && !target.layer.quad
+        && Boolean(useEditorStore.getState().resourceBridge?.applyGpuBrushDabs)
+      )
+        ? backupId
+        : null;
+      if (gpuStrokeKey) {
+        paintOptions.deferCpuRaster = true;
+      }
       const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
       const stroke = beginBrushStroke(
         target.width,
@@ -1828,6 +2015,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         mirrorStrokes,
         smoother: createSmoother(initialSample),
         lastRaw: initialSample,
+        gpuStrokeKey,
+        pendingFrameFlush: false,
       };
       applyStrokeCoverage(
         target,
@@ -1837,6 +2026,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
         false,
         coverageEffectForTool(activeTool, toolOptions),
+        gpuStrokeKey,
       );
       return true;
     },
@@ -1854,10 +2044,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (session.straightSegment && !admitSegment) return true;
 
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-      const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
-      session.lastRaw = rawSample;
-      const smoothed = session.straightSegment ? rawSample : smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
       const paintOptions: BrushOptions = {
         size: toolOptions.brushSize,
         hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
@@ -1866,27 +2052,77 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         spacing: toolOptions.brushSpacing,
         kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
         ...brushTipStampOptions(activeTool, toolOptions),
+        deferCpuRaster: Boolean(session.gpuStrokeKey),
       };
       const selection = document?.selection ?? null;
-      extendBrushStroke(session.stroke, smoothed, paintOptions, selection);
+      const appendSample = (rawSample: BrushSample) => {
+        session.lastRaw = rawSample;
+        const smoothed = session.straightSegment ? rawSample : smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
+        extendBrushStroke(session.stroke, smoothed, paintOptions, selection);
 
-      // Mirror the smoothed sample about the document centre and drive each mirror image
-      // through its own sibling stroke (shared coverage → one undo, union dirty-rect).
-      const mirrorSamples = mirrorSourceSamples(
-        target.layer,
-        document?.width ?? session.width,
-        document?.height ?? session.height,
-        smoothed,
-        session.symmetryMode,
-        session.radialSymmetry,
-      );
-      for (let index = 0; index < session.mirrorStrokes.length; index += 1) {
-        const mirrorStroke = session.mirrorStrokes[index];
-        const mirrorSample = mirrorSamples[index];
+        // Mirror the smoothed sample about the document centre and drive each mirror image
+        // through its own sibling stroke (shared coverage → one undo, union dirty-rect).
+        const mirrorSamples = mirrorSourceSamples(
+          target.layer,
+          document?.width ?? session.width,
+          document?.height ?? session.height,
+          smoothed,
+          session.symmetryMode,
+          session.radialSymmetry,
+        );
+        for (let index = 0; index < session.mirrorStrokes.length; index += 1) {
+          const mirrorStroke = session.mirrorStrokes[index];
+          const mirrorSample = mirrorSamples[index];
 
-        if (mirrorStroke && mirrorSample) {
-          extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
+          if (mirrorStroke && mirrorSample) {
+            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
+          }
         }
+      };
+
+      const coalesced = !session.straightSegment ? coalescedDocSamples.get(event) : undefined;
+      if (coalesced && coalesced.length > 1) {
+        for (let i = 0; i < coalesced.length; i += 1) {
+          const item = coalesced[i]!;
+          const pt = documentToSourcePoint(target.layer, item.docPoint);
+          appendSample({ x: pt.x, y: pt.y, pressure: item.pressure });
+        }
+      } else {
+        const layerPoint = documentToSourcePoint(target.layer, docPoint);
+        appendSample({ x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) });
+      }
+
+      const scheduledFlush = paintFrameFlushPortRef.current.schedulePaintFrameFlush;
+      if (scheduledFlush && !session.straightSegment) {
+        if (!session.pendingFrameFlush) {
+          session.pendingFrameFlush = true;
+          const capturedBackupId = session.backupId;
+          scheduledFlush(() => {
+            const active = strokeRef.current;
+            const currentTarget = getDrawableTarget();
+            if (
+              !active
+              || !currentTarget
+              || active.backupId !== capturedBackupId
+              || active.layerId !== currentTarget.layer.id
+              || active.targetKind !== currentTarget.kind
+            ) {
+              return;
+            }
+            active.pendingFrameFlush = false;
+            applyStrokeCoverage(
+              currentTarget,
+              active.backupId,
+              [active.stroke, ...active.mirrorStrokes],
+              activeTool === 'eraser',
+              activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
+              true,
+              coverageEffectForTool(activeTool, toolOptions),
+              active.gpuStrokeKey,
+            );
+          });
+        }
+        return true;
       }
 
       applyStrokeCoverage(
@@ -1897,6 +2133,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
         true,
         coverageEffectForTool(activeTool, toolOptions),
+        session.gpuStrokeKey,
       );
       return true;
     },
@@ -1929,6 +2166,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           spacing: toolOptions.brushSpacing,
           kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
           ...brushTipStampOptions(activeTool, toolOptions),
+          deferCpuRaster: Boolean(session.gpuStrokeKey),
         };
         const selection = document?.selection ?? null;
         extendBrushStroke(session.stroke, flushSample, paintOptions, selection);
@@ -1950,6 +2188,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           }
         }
 
+        session.pendingFrameFlush = false;
         applyStrokeCoverage(
           target,
           session.backupId,
@@ -1958,6 +2197,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
           true,
           coverageEffectForTool(activeTool, toolOptions),
+          session.gpuStrokeKey,
+        );
+      } else if (session.pendingFrameFlush) {
+        session.pendingFrameFlush = false;
+        applyStrokeCoverage(
+          target,
+          session.backupId,
+          [session.stroke, ...session.mirrorStrokes],
+          activeTool === 'eraser',
+          activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
+          true,
+          coverageEffectForTool(activeTool, toolOptions),
+          session.gpuStrokeKey,
         );
       }
 
@@ -1978,31 +2230,37 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             : activeTool === 'sponge'
               ? 'Sponge stroke'
               : 'Brush stroke';
+      const currentState = useEditorStore.getState();
       const eraserLeavesVisibleContent = activeTool !== 'eraser'
-        || (useEditorStore.getState().resourceBridge?.captureHistogram(target.layer)?.sampleCount ?? 0) > 0;
-      const dirtyRect = combinedStrokeDirtyRect([session.stroke, ...session.mirrorStrokes]);
+        || currentState.documentStartContext !== 'blank-canvas'
+        || (currentState.resourceBridge?.captureHistogram(target.layer)?.sampleCount ?? 0) > 0;
+      const allStrokes = [session.stroke, ...session.mirrorStrokes];
+      const dirtyRect = combinedStrokeDirtyRect(allStrokes);
 
       // The whole GPU backup is needed only while painting: coverage is
       // recomposited from pristine pixels on every move. Once the gesture is
       // complete, retain exact 256px CPU tile pairs instead of two full GPU
       // drawable copies in history.
       if (dirtyRect) {
-        const coverageSource = strokeCoverageSource(session.stroke);
-        const rects = target.kind === 'layer'
-          ? tightenTileRectsByCoverage(
-            filterTileRectsByCoverage(
-              tileRectsForDirtyRect(dirtyRect, target.width, target.height, STROKE_HISTORY_SUBTILE_SIZE),
+        const fastLayerRects = target.kind === 'layer' ? combinedStrokeTightTileRects(allStrokes) : null;
+        const rects = fastLayerRects ?? (() => {
+          const coverageSource = strokeCoverageSource(session.stroke);
+          return target.kind === 'layer'
+            ? mergeContiguousTileRects(tightenTileRectsByCoverage(
+              filterTileRectsByCoverage(
+                tileRectsForDirtyRect(dirtyRect, target.width, target.height, STROKE_HISTORY_SUBTILE_SIZE),
+                coverageSource,
+                target.width,
+              ),
               coverageSource,
               target.width,
-            ),
-            coverageSource,
-            target.width,
-          )
-          : filterTileRectsByCoverage(
-            tileRectsForDirtyRect(dirtyRect, target.width, target.height),
-            coverageSource,
-            target.width,
-          );
+            ))
+            : mergeContiguousTileRects(filterTileRectsByCoverage(
+              tileRectsForDirtyRect(dirtyRect, target.width, target.height),
+              coverageSource,
+              target.width,
+            ));
+        })();
         const plan = planTileHistory(target, backupId, rects);
 
         if (plan.status === 'no-op') {
@@ -2470,7 +2728,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       return cloneSessionMachine.begin(
         cloneRef, getDrawableTarget,
-        { applyImage, cloneAlignedOffsetRef, cloneSourceRef, compositorRef, copyTarget, showToast, toolOptions },
+        { applyImage, cloneAlignedOffsetRef, cloneSourceRef, compositorRef, copyTarget, paintFrameFlushPortRef, showToast, toolOptions },
         event, docPoint, mode,
       );
     },
@@ -5149,6 +5407,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       } else {
         hideWandPreview();
       }
+    }
+
+    if (strokeRef.current?.pointerId === event.pointerId || cloneRef.current?.pointerId === event.pointerId) {
+      populateCoalescedDocSamples(event, getLocalPoint, screenToDocument);
     }
 
     if (continueQuickMaskPaint(event, docPoint)) {

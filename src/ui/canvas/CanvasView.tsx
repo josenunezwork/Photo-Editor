@@ -1637,6 +1637,12 @@ export function CanvasView() {
   const previousViewportRef = useRef<{ panX: number; panY: number; zoom: number } | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
+  const pendingPaintFlushRef = useRef<(() => void) | null>(null);
+  const renderNowRef = useRef<((nowMs: number) => void) | null>(null);
+  const schedulePaintFrameFlush = useCallback((flush: () => void) => {
+    pendingPaintFlushRef.current = flush;
+    dirtyRef.current = true;
+  }, []);
   // Committed-selection quick-mask tint, cached per (selection identity,
   // viewport, canvas size) and refreshed in place while a stroke is live.
   // `strokeRevision` remembers the last stroke revision painted into the tint;
@@ -3541,7 +3547,12 @@ export function CanvasView() {
     /** Latched by a throwing idle retirement; see the branch that sets it. */
     let retirementFailed = false;
 
-    const render = (nowMs: number) => {
+    const renderFrame = (nowMs: number) => {
+      const pendingPaintFlush = pendingPaintFlushRef.current;
+      if (pendingPaintFlush) {
+        pendingPaintFlushRef.current = null;
+        pendingPaintFlush();
+      }
       const compositor = compositorRef.current;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost()) {
@@ -3710,13 +3721,18 @@ export function CanvasView() {
           setEngineError(engineFailureState(errorMessage(error, 'Releasing idle GPU memory failed.')));
         }
       }
+    };
 
+    renderNowRef.current = renderFrame;
+    const render = (nowMs: number) => {
+      renderFrame(nowMs);
       frame = window.requestAnimationFrame(render);
     };
 
     frame = window.requestAnimationFrame(render);
 
     return () => {
+      renderNowRef.current = null;
       if (interactiveSettleTimer !== null) {
         window.clearTimeout(interactiveSettleTimer);
       }
@@ -9690,6 +9706,7 @@ export function CanvasView() {
     previewSelectionOverlay,
     recordPickedColor,
     resolveWandWorkerHost,
+    schedulePaintFrameFlush,
     selectionSourceCacheRef,
     setBackgroundColor,
     setCursor,
@@ -9755,7 +9772,13 @@ export function CanvasView() {
     }
 
     onPointerDown(event);
-  }, [addAnnotation, annotationPlacementActive, canvasPointerBoundary, document, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
+    if (
+      dirtyRef.current
+      && (canvasInteractionState.strokeRef.current !== null || canvasInteractionState.cloneRef.current !== null)
+    ) {
+      renderNowRef.current?.(performance.now());
+    }
+  }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
   const horizontalRulerTicks = document && showRulers
     ? buildRulerTicks({
         documentLength: document.width,

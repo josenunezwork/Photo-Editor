@@ -206,7 +206,7 @@ describe('toolSliderMeta', () => {
   // Size slider. They used to be written out separately and disagreed by 256 px.
   it('publishes one brush-size range for the keys and the slider to share', () => {
     expect(BRUSH_SIZE_MIN).toBe(1);
-    expect(BRUSH_SIZE_MAX).toBe(512);
+    expect(BRUSH_SIZE_MAX).toBe(1000);
     expect(BRUSH_SIZE_MAX).toBeGreaterThan(toolSliderMeta('brush-size').defaultValue);
   });
 
