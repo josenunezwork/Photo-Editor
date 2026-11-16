@@ -428,8 +428,11 @@ it.each([2, 3])('states how many of three options are ready (%s)', async count =
   panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })) });
   await screen.findByText(CARD.recipient('openai / terra', '$1.50'));
   const candidates: GeneralImageCandidate[] = Array.from({ length: count }, (_, index) => ({ id: `candidate-${index}`, pixels: source, summary: '', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'unreviewed', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] }));
-  live.setView({ ...idle, taskId: 'task', phase: count === 3 ? 'ready' : 'partial', source, candidates, selectedCandidateId: candidates[0]!.id, humanCandidates: true, humanCandidateBatch: { requested: 3, ready: count } });
+  live.setView({ ...idle, taskId: 'task', phase: count === 3 ? 'ready' : 'partial', source, candidates, selectedCandidateId: candidates[0]!.id, humanCandidates: true, humanCandidateBatch: { requested: 3, ready: count, imageBoundMicros: 40_000 } });
   expect(screen.getAllByText(GENERAL_IMAGE_CANDIDATE_COPY.ready(count, 3)).length).toBeGreaterThan(0);
+  // The retry is priced from the batch's computed per-image bound, not a configured ceiling.
+  expect(screen.queryByRole('button', { name: GENERAL_IMAGE_CANDIDATE_COPY.retry }) !== null).toBe(count < 3);
+  expect(screen.queryByText(GENERAL_IMAGE_CANDIDATE_COPY.cost(40_000)) !== null).toBe(count < 3);
 });
 
 it('rechecks idle setup when polling confirms a configured model', async () => {

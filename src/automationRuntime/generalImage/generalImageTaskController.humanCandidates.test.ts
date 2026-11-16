@@ -239,7 +239,7 @@ it('releases the model allowance and call count after a local validation refusal
   } finally { f.controller.dispose(); }
 });
 
-it('settles a human batch to its computed price bounds', async () => {
+it('settles a human batch to its computed price bounds and carries that bound to the retry price', async () => {
   const f = fixture(), original = vi.mocked(f.worker.imageVariants!).getMockImplementation()!;
   vi.mocked(f.worker.imageVariants!).mockImplementation(async (request, signal, onOutcome) => {
     const result = await original(request, signal);
@@ -251,5 +251,6 @@ it('settles a human batch to its computed price bounds', async () => {
     await f.controller.start(f.input);
     expect(f.controller.getSnapshot().imageCostMicros).toBe(120_000);
     expect(f.controller.getSnapshot().candidates).toHaveLength(3);
+    expect(f.controller.getSnapshot().humanCandidateBatch).toEqual({ requested: 3, ready: 3, imageBoundMicros: 40_000 });
   } finally { f.controller.dispose(); }
 });

@@ -2089,6 +2089,7 @@ export function createGeneralImageTaskController(
         const ceiling = refreshed.imageCeilingMicros;
         const batch = createGeneralImageVariantsBatch({ requestId: makeTaskId(), taskId: task, intentEpoch: requestRevision }, count, ceiling);
         const eligible = () => current() && !batch.revoked;
+        let imageBoundMicros = 0;
         assignmentReserved += count * ceiling; taskImageCeilings += count * ceiling; taskImageCalls += count;
         variantBatch.state = batch;
         if (humanOptions) {
@@ -2123,6 +2124,8 @@ export function createGeneralImageTaskController(
               for (const arm of result.outcomes) {
                 assignmentReserved -= ceiling - arm.receipt.retainedMicros;
                 if (arm.kind === 'candidate') taskImageCeilings -= ceiling - arm.receipt.retainedMicros;
+                // The worker's computed per-image bound, which prices a retry of this batch.
+                if (arm.kind === 'candidate') imageBoundMicros = Math.max(imageBoundMicros, arm.receipt.reservedMicros);
                 if (arm.receipt.dispatch === 'notSent') { taskImageCeilings -= ceiling; taskImageCalls -= 1; }
                 if (arm.kind === 'failed') { if (arm.failure.kind === 'auth' || arm.failure.kind === 'billing' || arm.failure.kind === 'model-unavailable') imageServiceBlocked = arm.failure.kind; const detail = VARIANTS_COPY.armFailed(arm.failure.kind, arm.failure.dispatch); recordAttempt('image-edit', 'failed', claimed, null, detail); journal('failure', detail); }
               }
@@ -2174,7 +2177,7 @@ export function createGeneralImageTaskController(
         settleCycle();
         if (outcome.kind === 'human') {
           const phase = outcome.ready === outcome.requested ? 'ready' : 'partial';
-          running = false; set({ phase, humanCandidateBatch: { requested: outcome.requested, ready: outcome.ready }, terminalReason: 'planner-complete', summary: outcome.summary, question: null }); recordTask(phase); return;
+          running = false; set({ phase, humanCandidateBatch: { requested: outcome.requested, ready: outcome.ready, ...(imageBoundMicros > 0 ? { imageBoundMicros } : {}) }, terminalReason: 'planner-complete', summary: outcome.summary, question: null }); recordTask(phase); return;
         }
         const choice = outcome.kind === 'selected' ? outcome.candidate : null;
         const selected = choice ? view.candidates.find(candidate => candidate.id === choice.id && candidate.pixels === choice.pixels) ?? null : null;
