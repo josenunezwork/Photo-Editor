@@ -1205,15 +1205,27 @@ const halfConversionBits = new Uint32Array(halfConversionScratch.buffer);
 
 export function float32ToHalf(data: Float32Array): Uint16Array {
   const result = new Uint16Array(data.length);
+  const bitsView = new Uint32Array(data.buffer, data.byteOffset, data.length);
   for (let index = 0; index < data.length; index += 1) {
-    halfConversionScratch[0] = data[index] ?? 0;
-    const bits = halfConversionBits[0] ?? 0;
+    const bits = bitsView[index] ?? 0;
+    if (bits === 0) {
+      continue;
+    }
+    if (bits === 0x3f800000) {
+      result[index] = 0x3c00;
+      continue;
+    }
     const sign = (bits >>> 16) & 0x8000;
     const exponent = (bits >>> 23) & 0xff;
     const mantissa = bits & 0x7fffff;
     const halfExponent = exponent - 127 + 15;
     if (exponent === 0xff) {
-      result[index] = sign | (mantissa === 0 ? 0x7c00 : 0x7e00);
+      if (mantissa === 0) {
+        result[index] = sign | 0x7c00;
+      } else {
+        halfConversionScratch[0] = data[index] ?? 0;
+        result[index] = ((halfConversionBits[0]! >>> 16) & 0x8000) | 0x7e00;
+      }
     } else if (halfExponent >= 31) {
       result[index] = sign | 0x7c00;
     } else if (halfExponent <= 0) {

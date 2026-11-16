@@ -30,8 +30,10 @@ import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keyma
 import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
+  sourceSelectionToDocumentOwned,
   sourceToDocumentPoint,
   tryDocumentToSourcePoint,
+  type RasterLayerGeometry,
 } from '@/lib/layer/layerTransform';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
 import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/shell/penDraft';
@@ -55,6 +57,7 @@ import type { GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, startingTextFontSize, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
+  combineSelectionsOwned,
   rasterizeEllipse,
   rasterizePolygon,
   rasterizeRectangle,
@@ -62,6 +65,11 @@ import {
   type Selection,
   type RectShape,
 } from '@/model/Selection';
+import {
+  attachCombinedSelectionBlockSummary,
+  attachSelectionBlockSummary,
+  buildSelectionBlockSummary,
+} from '@/model/selectionBlockSummary';
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
@@ -101,7 +109,10 @@ import {
   wandSamplePoint,
   type WandPreviewRequest,
   type WandPreviewScheduler,
+  type WandSelectOptions,
 } from '@/tools/select/fuzzy';
+import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
+import { computeReducedWandPreview, type WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import {
   DEFAULT_DECIMATION_TOLERANCE,
   buildCostMap,
@@ -181,7 +192,6 @@ import {
   aspectRatioPresetValue,
   guideCoordinate,
   joinMagneticSegments,
-  layerSelectionToDocument,
   layersAtDocumentPoint,
   lockedTextLayerAtDocumentPoint,
   magneticSegmentEndsClose,
@@ -1062,6 +1072,10 @@ export interface CanvasInteractionPorts {
    * a selection, and the hook never calls `applySelection` for a ring.
    */
   readonly circleItRing?: CircleItRingPortV1;
+  readonly selectionSourceCacheRef?: MutableRefObject<SelectionSourceCache>;
+  readonly resolveWandWorkerHost?: () => Promise<WandSelectWorkerHost | null>;
+  readonly beginWandBusyOverlay?: (onCancel: () => void) => () => void;
+  readonly previewSelectionOverlay?: (selection: Selection | null) => void;
 }
 
 /**
@@ -1142,8 +1156,23 @@ type CanvasWandPreviewRequest = WandPreviewRequest;
 
 interface CachedWandPreview {
   readonly dedupePoint: LocalPoint;
+  readonly exact: boolean;
   readonly key: string;
   readonly selection: Selection;
+  readonly sourceKey: string;
+}
+
+const WAND_WORKER_PIXEL_THRESHOLD = 1_000_000;
+const WAND_PROGRESS_HINT_DELAY_MS = 200;
+
+function snapshotRasterLayerGeometry(layer: Layer): RasterLayerGeometry {
+  return {
+    offset: { x: layer.offset.x, y: layer.offset.y },
+    rotation: layer.rotation,
+    size: { w: layer.size.w, h: layer.size.h },
+    sourceSize: layerSourceSize(layer),
+    quad: layer.quad ?? null,
+  };
 }
 
 /**
@@ -1203,6 +1232,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     applySelection,
     backgroundColor,
     beginInlineTextEdit,
+    beginWandBusyOverlay,
     circleItRing,
     commitCompletedResourceCommand,
     commitDocumentChange,
@@ -1219,7 +1249,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     moveGuide,
     openImageInDocumentTab,
     previewDocument,
+    previewSelectionOverlay,
     recordPickedColor,
+    resolveWandWorkerHost,
+    selectionSourceCacheRef,
     setBackgroundColor,
     setCursor,
     setForegroundColor,
@@ -2595,6 +2628,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [commitCompletedResourceCommand, copyTarget, getDrawableTarget, liquifyRef, restoreTarget],
   );
 
+  const fallbackSelectionSourceCacheRef = useRef<SelectionSourceCache | null>(null);
+  const getSelectionSourceCache = useCallback(
+    (): SelectionSourceCache => selectionSourceCacheRef?.current
+      ?? (fallbackSelectionSourceCacheRef.current ??= new SelectionSourceCache()),
+    [selectionSourceCacheRef],
+  );
+
   const runBucketFill = useCallback(
     (docPoint: LocalPoint) => {
       const compositor = compositorRef.current;
@@ -2606,7 +2646,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const sourceIsDocument = toolOptions.bucketSampleMerged;
-      const sourcePixels = sourceIsDocument ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(target.layer);
+      const sourceCache = getSelectionSourceCache();
+      const sourcePixels = sourceIsDocument
+        ? sourceCache.readCompositeSync(compositor, currentDocument).pixels
+        : sourceCache.readLayerSync(compositor, target.layer)?.pixels ?? null;
 
       if (!sourcePixels) {
         return;
@@ -2670,34 +2713,107 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
-    [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, compositorRef, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
+    [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, compositorRef, copyTarget, getDrawableTarget, getSelectionSourceCache, planTileHistory, restoreTarget, toolOptions],
   );
 
   /**
-   * Single-entry source readback for the wand's hover **preview only**.
+   * GPU-witnessed selection source readback + worker coordination for Magic Wand.
    *
-   * Both wand readbacks allocate a fresh document-sized RGBA8 buffer and finish
-   * with a synchronous full-canvas `gl.readPixels` — a GPU pipeline stall — and
-   * the merged one composites the whole document first. The preview scheduler
-   * runs one computation per animation frame while the pointer moves, so without
-   * this cache that is a stall and a document-sized allocation per frame.
-   *
-   * The key is deliberately narrower than `wandPreviewKey`: these pixels depend
-   * only on the document, its revision, the active layer and the sampling
-   * space, so scrubbing tolerance or toggling antialias reuses one readback
-   * instead of re-reading the GPU every frame.
-   *
-   * It is never consulted by `runWandSelect`. A stroke can change GPU pixels
-   * without advancing `document.revision` (PERF1's disclosed regression), so a
-   * shared cache could commit a real selection computed from stale pixels.
-   * Confined to the preview the worst case is one transient outline, and it is
-   * dropped by `clearWandPreview` — which the tool/document effect below runs
-   * whenever the wand stops being the active tool, i.e. before any stroke that
-   * could desynchronise it can start.
+   * Both hover previews and click commits read through {@link SelectionSourceCache},
+   * which validates exact GPU texture/mask residency witnesses before reusing a
+   * cached readback and fails closed when unwitnessed or after an uncommitted stroke.
    */
-  const wandReadbackCacheRef = useRef<{ key: string; pixels: ExportPixelBuffer } | null>(null);
-  const computeWandSelectionAt = useCallback(
-    (docPoint: LocalPoint, cacheReadback = false): Selection | null => {
+  const wandSelectAbortRef = useRef<AbortController | null>(null);
+  const wandSelectInFlightDocRef = useRef<EditorDocument | null>(null);
+  const wandSelectCleanupRef = useRef<(() => void) | null>(null);
+  const requestWandPreviewRef = useRef<(point: LocalPoint) => void>(() => {});
+
+  const cancelActiveWandSelect = useCallback(() => {
+    const controller = wandSelectAbortRef.current;
+    wandSelectAbortRef.current = null;
+    wandSelectInFlightDocRef.current = null;
+    const cleanup = wandSelectCleanupRef.current;
+    wandSelectCleanupRef.current = null;
+    cleanup?.();
+    controller?.abort();
+  }, []);
+  const cancelActiveWandSelectRef = useRef(cancelActiveWandSelect);
+  cancelActiveWandSelectRef.current = cancelActiveWandSelect;
+
+  useEffect(() => {
+    if (wandSelectInFlightDocRef.current && wandSelectInFlightDocRef.current !== document) {
+      cancelActiveWandSelect();
+    }
+  }, [cancelActiveWandSelect, document]);
+
+  useEffect(() => () => {
+    cancelActiveWandSelectRef.current();
+  }, []);
+
+  const commitOwnedWandSelection = useCallback(
+    (expectedDocument: EditorDocument, incoming: Selection, mode: EditorState['toolOptions']['selectionMode']) => {
+      const store = useEditorStore.getState();
+      if (store.document !== expectedDocument) {
+        return;
+      }
+      const combined = combineSelectionsOwned(
+        expectedDocument.selection,
+        incoming,
+        mode,
+        expectedDocument.width,
+        expectedDocument.height,
+      );
+      attachCombinedSelectionBlockSummary(expectedDocument.selection, incoming, combined, mode);
+      store.setSelectionDirect(combined, 'Fuzzy select');
+    },
+    [],
+  );
+
+  const computeExactWandSelectionFromSource = useCallback(
+    (
+      sourcePixels: ExportPixelBuffer,
+      sample: ReturnType<typeof wandSamplePoint>,
+      currentDocument: EditorDocument,
+      layer: Layer,
+      wandOptions: WandSelectOptions,
+      featherRadius: number,
+    ): Selection | null => {
+      if (
+        sample.x < 0
+        || sample.y < 0
+        || sample.x >= sourcePixels.width
+        || sample.y >= sourcePixels.height
+      ) {
+        return null;
+      }
+
+      const rawSelection = computeWandSelection(sourcePixels, sample.x, sample.y, wandOptions);
+      const mapped = sample.source === 'document'
+        ? rawSelection
+        : sourceSelectionToDocumentOwned(
+            rawSelection,
+            snapshotRasterLayerGeometry(layer),
+            { width: currentDocument.width, height: currentDocument.height },
+          );
+      const feathered = featherRadius > 0
+        ? applyFeatherRadius(mapped, featherRadius, true)
+        : mapped;
+      attachSelectionBlockSummary(
+        feathered,
+        buildSelectionBlockSummary(feathered.width, feathered.height, feathered.data, feathered.bounds),
+      );
+      return feathered;
+    },
+    [],
+  );
+
+  const computeWandPreviewAt = useCallback(
+    (
+      docPoint: LocalPoint,
+    ):
+      | { exact: boolean; selection: Selection; sourceKey: string }
+      | null
+      | Promise<{ exact: boolean; selection: Selection; sourceKey: string } | null> => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const layer = activeRasterLayer(currentDocument);
@@ -2711,70 +2827,123 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         docPoint,
         documentToSourcePoint(layer, docPoint),
       );
-      const readbackKey = `${currentDocument.id}:${currentDocument.revision}:${layer.id}:${sample.source}`;
-      const cachedReadback = cacheReadback ? wandReadbackCacheRef.current : null;
-      const sourcePixels = cachedReadback?.key === readbackKey
-        ? cachedReadback.pixels
-        : sample.source === 'document'
-          ? compositor.readCompositePixelsSrgb(currentDocument)
-          : compositor.readLayerPixelsSrgb(layer);
-
-      if (cacheReadback) {
-        wandReadbackCacheRef.current = sourcePixels ? { key: readbackKey, pixels: sourcePixels } : null;
-      }
-
-      if (
-        !sourcePixels ||
-        sample.x < 0 ||
-        sample.y < 0 ||
-        sample.x >= sourcePixels.width ||
-        sample.y >= sourcePixels.height
-      ) {
-        return null;
-      }
-
-      const rawSelection = computeWandSelection(sourcePixels, sample.x, sample.y, {
+      const wandOptions: WandSelectOptions = {
         antialias: toolOptions.wandAntialias,
         contiguous: toolOptions.wandContiguous,
         criterion: toolOptions.wandCriterion,
         diagonal: toolOptions.wandDiagonal,
         threshold: toolOptions.wandThreshold,
-      });
-      const selection = sample.source === 'document'
-        ? rawSelection
-        : layerSelectionToDocument(currentDocument, layer, rawSelection);
-      return applyFeatherRadius(selection, toolOptions.wandFeather, true);
+      };
+      const sourceCache = getSelectionSourceCache();
+      const docPixels = currentDocument.width * currentDocument.height;
+
+      if (docPixels <= WAND_WORKER_PIXEL_THRESHOLD) {
+        const source = sample.source === 'document'
+          ? sourceCache.readCompositeSync(compositor, currentDocument)
+          : sourceCache.readLayerSync(compositor, layer);
+        if (!source) {
+          return null;
+        }
+        const selection = computeExactWandSelectionFromSource(
+          source.pixels,
+          sample,
+          currentDocument,
+          layer,
+          wandOptions,
+          toolOptions.wandFeather,
+        );
+        return selection ? { exact: true, selection, sourceKey: source.sourceKey } : null;
+      }
+
+      const layerSpec = sample.source === 'document'
+        ? null
+        : {
+            layer: snapshotRasterLayerGeometry(layer),
+            documentWidth: currentDocument.width,
+            documentHeight: currentDocument.height,
+          };
+
+      const cachedSource = sample.source === 'document'
+        ? sourceCache.getCachedComposite(compositor, currentDocument)
+        : sourceCache.getCachedLayer(compositor, layer);
+
+      if (!cachedSource) {
+        const warmRead = sample.source === 'document'
+          ? sourceCache.readCompositeAsync(compositor, currentDocument)
+          : sourceCache.readLayerAsync(compositor, layer);
+        return warmRead.then((warmed) => {
+          if (!warmed || useEditorStore.getState().document !== currentDocument) {
+            return null;
+          }
+          const preview = computeReducedWandPreview(
+            warmed.pixels,
+            sample.x,
+            sample.y,
+            wandOptions,
+            layerSpec,
+            toolOptions.wandFeather,
+            1024,
+          );
+          return preview ? { exact: false, selection: preview, sourceKey: warmed.sourceKey } : null;
+        });
+      }
+
+      const preview = computeReducedWandPreview(
+        cachedSource.pixels,
+        sample.x,
+        sample.y,
+        wandOptions,
+        layerSpec,
+        toolOptions.wandFeather,
+        1024,
+      );
+      return preview ? { exact: false, selection: preview, sourceKey: cachedSource.sourceKey } : null;
     },
-    [activeRasterLayer, compositorRef, toolOptions.wandAntialias, toolOptions.wandContiguous, toolOptions.wandCriterion, toolOptions.wandDiagonal, toolOptions.wandFeather, toolOptions.wandSampleMerged, toolOptions.wandThreshold],
+    [
+      activeRasterLayer,
+      compositorRef,
+      computeExactWandSelectionFromSource,
+      getSelectionSourceCache,
+      toolOptions.wandAntialias,
+      toolOptions.wandContiguous,
+      toolOptions.wandCriterion,
+      toolOptions.wandDiagonal,
+      toolOptions.wandFeather,
+      toolOptions.wandSampleMerged,
+      toolOptions.wandThreshold,
+    ],
   );
-  const computeWandSelectionAtRef = useRef(computeWandSelectionAt);
-  computeWandSelectionAtRef.current = computeWandSelectionAt;
+  const computeWandPreviewAtRef = useRef(computeWandPreviewAt);
+  computeWandPreviewAtRef.current = computeWandPreviewAt;
   const wandPreviewSchedulerRef = useRef<WandPreviewScheduler<CanvasWandPreviewRequest> | null>(null);
 
   useEffect(() => {
-    const scheduler = createWandPreviewScheduler<CanvasWandPreviewRequest, Selection | null>({
+    const scheduler = createWandPreviewScheduler<
+      CanvasWandPreviewRequest,
+      { exact: boolean; selection: Selection; sourceKey: string } | null
+    >({
       cancelFrame: (frame) => window.cancelAnimationFrame(frame),
-      // `true` opts this — and only this — call site into the preview readback
-      // cache. `runWandSelect` deliberately keeps taking a fresh readback.
-      compute: (request) => computeWandSelectionAtRef.current(request.point, true),
+      compute: (request) => computeWandPreviewAtRef.current(request.point),
       onError: () => {
         wandPreviewCacheRef.current = null;
         if (wandPreviewPointerInsideRef.current || wandToleranceScrubActiveRef.current) {
           setWandPreviewSelection(null);
         }
       },
-      publish: (selection, request) => {
-        // `null` means the compositor/readback was temporarily unavailable,
+      publish: (result, request) => {
+        // `null` means the compositor/readback is still warming or unavailable,
         // not a valid empty mask. Never make that transient miss sticky.
-        wandPreviewCacheRef.current = selection
+        wandPreviewCacheRef.current = result
           ? {
             dedupePoint: request.dedupePoint,
+            exact: result.exact,
             key: request.key,
-            selection,
+            selection: result.selection,
+            sourceKey: result.sourceKey,
           }
           : null;
         if (wandPreviewPointerInsideRef.current || wandToleranceScrubActiveRef.current) {
-          setWandPreviewSelection(selection);
+          setWandPreviewSelection(result?.selection ?? null);
         }
       },
       requestFrame: (callback) => window.requestAnimationFrame(callback),
@@ -2798,10 +2967,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     wandPreviewLastPointRef.current = null;
     wandToleranceScrubActiveRef.current = false;
     wandPreviewCacheRef.current = null;
-    // Releases the retained document-sized readback along with the cached
-    // outline, and is the only thing standing between the preview cache and a
-    // document whose GPU pixels moved under it.
-    wandReadbackCacheRef.current = null;
     hideWandPreview();
   }, [hideWandPreview]);
   const wandPreviewKey = useMemo(() => [
@@ -2850,6 +3015,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     wandPreviewSchedulerRef.current?.request(request);
   }, [activeRasterLayer, clearWandPreview, setWandPreviewSelection, toolOptions.wandSampleMerged, wandPreviewKey]);
+  requestWandPreviewRef.current = requestWandPreview;
 
   useEffect(() => {
     const endToleranceScrub = () => {
@@ -2913,14 +3079,264 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const runWandSelect = useCallback(
     (docPoint: LocalPoint) => {
-      clearWandPreview();
-      const selection = computeWandSelectionAt(docPoint);
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      const layer = activeRasterLayer(currentDocument);
 
-      if (selection) {
-        applySelection(selection, toolOptions.selectionMode, 'Fuzzy select');
+      if (!compositor || !currentDocument || !layer) {
+        clearWandPreview();
+        return;
       }
+
+      const sample = wandSamplePoint(
+        toolOptions.wandSampleMerged,
+        docPoint,
+        documentToSourcePoint(layer, docPoint),
+      );
+      const sourceCache = getSelectionSourceCache();
+      const mode = toolOptions.selectionMode;
+      const wandOptions: WandSelectOptions = {
+        antialias: toolOptions.wandAntialias,
+        contiguous: toolOptions.wandContiguous,
+        criterion: toolOptions.wandCriterion,
+        diagonal: toolOptions.wandDiagonal,
+        threshold: toolOptions.wandThreshold,
+      };
+      const featherRadius = toolOptions.wandFeather;
+
+      // Reuse an exact full-resolution hover preview only when the sample pixel
+      // is identical and the GPU residency witness proves no texels moved.
+      const cachedPreview = wandPreviewCacheRef.current;
+      if (
+        cachedPreview?.exact
+        && cachedPreview.key === wandPreviewKey
+        && cachedPreview.dedupePoint.x === sample.x
+        && cachedPreview.dedupePoint.y === sample.y
+      ) {
+        const witnessedSource = sample.source === 'document'
+          ? sourceCache.getCachedComposite(compositor, currentDocument)
+          : sourceCache.getCachedLayer(compositor, layer);
+        if (witnessedSource && witnessedSource.sourceKey === cachedPreview.sourceKey) {
+          cancelActiveWandSelect();
+          clearWandPreview();
+          commitOwnedWandSelection(currentDocument, cachedPreview.selection, mode);
+          return;
+        }
+      }
+
+      cancelActiveWandSelect();
+      clearWandPreview();
+
+      const docPixels = currentDocument.width * currentDocument.height;
+      if (docPixels <= WAND_WORKER_PIXEL_THRESHOLD || !resolveWandWorkerHost) {
+        const source = sample.source === 'document'
+          ? sourceCache.readCompositeSync(compositor, currentDocument)
+          : sourceCache.readLayerSync(compositor, layer);
+        if (!source) {
+          return;
+        }
+        const selection = computeExactWandSelectionFromSource(
+          source.pixels,
+          sample,
+          currentDocument,
+          layer,
+          wandOptions,
+          featherRadius,
+        );
+        if (selection) {
+          commitOwnedWandSelection(currentDocument, selection, mode);
+        }
+        return;
+      }
+
+      const controller = new AbortController();
+      wandSelectAbortRef.current = controller;
+      wandSelectInFlightDocRef.current = currentDocument;
+
+      let endBusyOverlay: (() => void) | null = null;
+      let showedTransientPreview = false;
+      let progressTimer: number | null = window.setTimeout(() => {
+        progressTimer = null;
+        if (controller.signal.aborted || wandSelectAbortRef.current !== controller) {
+          return;
+        }
+        endBusyOverlay = beginWandBusyOverlay?.(() => {
+          cancelActiveWandSelect();
+        }) ?? null;
+      }, WAND_PROGRESS_HINT_DELAY_MS);
+
+      const cleanupUi = () => {
+        if (progressTimer !== null) {
+          window.clearTimeout(progressTimer);
+          progressTimer = null;
+        }
+        if (endBusyOverlay) {
+          const finish = endBusyOverlay;
+          endBusyOverlay = null;
+          finish();
+        }
+        if (showedTransientPreview) {
+          showedTransientPreview = false;
+          previewSelectionOverlay?.(null);
+        }
+      };
+      wandSelectCleanupRef.current = cleanupUi;
+
+      const layerSpec = sample.source === 'document'
+        ? null
+        : {
+            layer: snapshotRasterLayerGeometry(layer),
+            documentWidth: currentDocument.width,
+            documentHeight: currentDocument.height,
+          };
+
+      void (async () => {
+        try {
+          const source = sample.source === 'document'
+            ? await sourceCache.readCompositeAsync(compositor, currentDocument, controller.signal)
+            : await sourceCache.readLayerAsync(compositor, layer, controller.signal);
+
+          if (
+            !source
+            || controller.signal.aborted
+            || wandSelectAbortRef.current !== controller
+            || useEditorStore.getState().document !== currentDocument
+            || sample.x < 0
+            || sample.y < 0
+            || sample.x >= source.pixels.width
+            || sample.y >= source.pixels.height
+          ) {
+            return;
+          }
+
+          if (previewSelectionOverlay) {
+            const reduced = computeReducedWandPreview(
+              source.pixels,
+              sample.x,
+              sample.y,
+              wandOptions,
+              layerSpec,
+              featherRadius,
+              768,
+            );
+            if (reduced && !controller.signal.aborted && wandSelectAbortRef.current === controller) {
+              showedTransientPreview = true;
+              previewSelectionOverlay(reduced);
+            }
+          }
+
+          const host = await resolveWandWorkerHost();
+          if (
+            controller.signal.aborted
+            || wandSelectAbortRef.current !== controller
+            || useEditorStore.getState().document !== currentDocument
+          ) {
+            return;
+          }
+
+          let finalSelection: Selection | null = null;
+          if (host) {
+            const identity = host.nextIdentity(currentDocument.id, currentDocument.revision);
+            const outcome = await host.run({
+              identity,
+              sourceKey: source.sourceKey,
+              sourcePixels: source.pixels,
+              expectedWidth: currentDocument.width,
+              expectedHeight: currentDocument.height,
+              operation: {
+                kind: 'wand',
+                x: sample.x,
+                y: sample.y,
+                options: wandOptions,
+                layerToDocument: layerSpec,
+                featherRadius,
+                buildBlockSummary: true,
+              },
+            }, controller.signal);
+
+            if (outcome.kind === 'cancelled') {
+              return;
+            }
+            if (outcome.kind === 'ok') {
+              finalSelection = outcome.selection;
+            }
+          }
+
+          if (
+            !finalSelection
+            && !controller.signal.aborted
+            && wandSelectAbortRef.current === controller
+            && useEditorStore.getState().document === currentDocument
+          ) {
+            finalSelection = computeExactWandSelectionFromSource(
+              source.pixels,
+              sample,
+              currentDocument,
+              layer,
+              wandOptions,
+              featherRadius,
+            );
+          }
+
+          if (
+            !finalSelection
+            || controller.signal.aborted
+            || wandSelectAbortRef.current !== controller
+            || compositorRef.current !== compositor
+            || useEditorStore.getState().document !== currentDocument
+          ) {
+            return;
+          }
+
+          // Re-verify GPU residency immediately before publishing so an
+          // uncommitted raster stroke started mid-worker cannot be paired with
+          // a selection computed from pre-stroke texels.
+          const witnessStillCurrent = sample.source === 'document'
+            ? (typeof compositor.compositeReadbackWitnessMatches !== 'function'
+                || sourceCache.getCachedComposite(compositor, currentDocument)?.sourceKey === source.sourceKey)
+            : (typeof compositor.layerResourceWitnessMatches !== 'function'
+                || sourceCache.getCachedLayer(compositor, layer)?.sourceKey === source.sourceKey);
+          if (!witnessStillCurrent) {
+            return;
+          }
+
+          wandSelectAbortRef.current = null;
+          wandSelectInFlightDocRef.current = null;
+          wandSelectCleanupRef.current = null;
+          cleanupUi();
+          commitOwnedWandSelection(currentDocument, finalSelection, mode);
+        } finally {
+          if (wandSelectAbortRef.current === controller) {
+            wandSelectAbortRef.current = null;
+            wandSelectInFlightDocRef.current = null;
+            wandSelectCleanupRef.current = null;
+            cleanupUi();
+          }
+        }
+      })();
     },
-    [applySelection, clearWandPreview, computeWandSelectionAt, toolOptions.selectionMode],
+    [
+      activeRasterLayer,
+      beginWandBusyOverlay,
+      cancelActiveWandSelect,
+      clearWandPreview,
+      commitOwnedWandSelection,
+      compositorRef,
+      computeExactWandSelectionFromSource,
+      getSelectionSourceCache,
+      previewSelectionOverlay,
+      resolveWandWorkerHost,
+      toolOptions.selectionMode,
+      toolOptions.wandAntialias,
+      toolOptions.wandContiguous,
+      toolOptions.wandCriterion,
+      toolOptions.wandDiagonal,
+      toolOptions.wandFeather,
+      toolOptions.wandSampleMerged,
+      toolOptions.wandThreshold,
+      wandPreviewCacheRef,
+      wandPreviewKey,
+    ],
   );
 
   // --- Magnetic lasso (Intelligent Scissors, GIMP_ALGORITHMS.md 5.9) -------
@@ -2965,8 +3381,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return null;
     }
 
+    const sourceCache = getSelectionSourceCache();
     if (toolOptions.magneticSampleMerged) {
-      const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+      const pixels = sourceCache.readCompositeSync(compositor, currentDocument).pixels;
 
       if (!pixels) {
         return null;
@@ -2987,7 +3404,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     const layer = activeRasterLayer(currentDocument);
-    const pixels = layer ? compositor.readLayerPixelsSrgb(layer) : null;
+    const pixels = layer ? sourceCache.readLayerSync(compositor, layer)?.pixels ?? null : null;
 
     if (!layer || !pixels) {
       return null;
@@ -3005,7 +3422,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     };
     magneticSessionRef.current = session;
     return session;
-  }, [activeRasterLayer, compositorRef, magneticSourceKey, toolOptions.magneticSampleMerged]);
+  }, [activeRasterLayer, compositorRef, getSelectionSourceCache, magneticSourceKey, toolOptions.magneticSampleMerged]);
 
   /**
    * Least-cost boundary from `anchor` to `target`, both in document space.
@@ -5352,6 +5769,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && zoomRegionGesture?.cancel()) {
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === 'Escape' && wandSelectAbortRef.current) {
+        cancelActiveWandSelectRef.current();
         event.preventDefault();
         return;
       }

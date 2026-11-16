@@ -206,6 +206,9 @@ describe('ResourceManager raw recovery snapshots', () => {
 
   it('rounds Float32 coverage to IEEE-754 binary16 nearest-even boundaries', () => {
     const input = new Float32Array([
+      0,
+      -0,
+      1,
       0.499900013,
       1e-14,
       1 + 2 ** -11,
@@ -214,8 +217,14 @@ describe('ResourceManager raw recovery snapshots', () => {
       65520,
       2 ** -24,
       2 ** -25,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      Number.NaN,
     ]);
     expect(Array.from(float32ToHalf(input))).toEqual([
+      0x0000,
+      0x8000,
+      0x3c00,
       0x3800,
       0x0000,
       0x3c00,
@@ -224,6 +233,9 @@ describe('ResourceManager raw recovery snapshots', () => {
       0x7c00,
       0x0001,
       0x0000,
+      0x7c00,
+      0xfc00,
+      0x7e00,
     ]);
   });
 

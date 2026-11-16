@@ -10,6 +10,10 @@ import type { ColorRangeSettings } from '@/lib/color/colorRange';
 
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
+    computeColorRangeSelectionAsync?: (
+      settings: ColorRangeSettings,
+      signal: AbortSignal,
+    ) => Promise<import('@/model/Selection').Selection | null>;
     previewSelectionOverlay: (selection: unknown) => void;
     sampleMergedPixels: () => { width: number; height: number; data: Uint8Array } | null;
     showToast: (message: string, tone?: string) => void;
@@ -233,6 +237,76 @@ describe('ColorRangeDialogHost', () => {
     expect(useColorRangeDialogStore.getState().open).toBe(before.open);
     expect(useColorRangeDialogStore.getState().session).toBe(before.session);
     expect(useColorRangeDialogStore.getState().settings).toBe(before.settings);
+  });
+
+  it('prevents the debounced preview timer from cancelling an in-flight async submit and reuses warm previews', async () => {
+    const pixels = splitPixels(16, 8);
+    let activeJobCancel: (() => void) | null = null;
+    const computeColorRangeSelectionAsync = vi.fn(
+      (nextSettings: ColorRangeSettings, signal: AbortSignal) => new Promise<import('@/model/Selection').Selection | null>((resolve) => {
+        // Mirror WandSelectWorkerHost: starting a newer worker job supersedes any in-flight job.
+        activeJobCancel?.();
+        let settled = false;
+        const cancel = () => {
+          if (settled) return;
+          settled = true;
+          resolve(null);
+        };
+        activeJobCancel = cancel;
+        signal.addEventListener('abort', cancel, { once: true });
+        window.setTimeout(() => {
+          if (settled || signal.aborted) return;
+          settled = true;
+          activeJobCancel = null;
+          resolve(colorRangeSelectionFromPixels(pixels, nextSettings));
+        }, 220);
+      }),
+    );
+
+    canvasActionsMock.current = {
+      computeColorRangeSelectionAsync,
+      previewSelectionOverlay: vi.fn(),
+      sampleMergedPixels: vi.fn(() => pixels),
+      showToast: vi.fn(),
+    };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Async color range') });
+    useEditorStore.getState().setForegroundColor('#ff0000');
+    render(<ColorRangeDialogHost />);
+
+    // Case 1: Immediate submit before the 150 ms preview debounce timer fires.
+    act(() => {
+      openColorRangeDialog();
+    });
+    act(() => {
+      dialogPropsMock.current?.onSubmit();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(260);
+      await Promise.resolve();
+    });
+
+    expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(1);
+    expect(useColorRangeDialogStore.getState().open).toBe(false);
+    expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+
+    // Case 2: Reopen, let live preview finish, then submit reuses the resolved mask with zero extra worker runs.
+    useEditorStore.getState().selectNone();
+    act(() => {
+      openColorRangeDialog();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+      await Promise.resolve();
+    });
+    expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(2);
+    expect(dialogPropsMock.current?.previewBounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+
+    act(() => {
+      dialogPropsMock.current?.onSubmit();
+    });
+    expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(2);
+    expect(useColorRangeDialogStore.getState().open).toBe(false);
+    expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
   });
 });
 

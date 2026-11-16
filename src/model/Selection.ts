@@ -116,6 +116,7 @@ export function createSelectionFromNormalizedMask(
   height: number,
   data: Float32Array,
   feather = 0,
+  knownBounds?: SelectionBounds | null,
 ): Selection {
   if (data.length !== width * height) {
     throw new Error('Selection mask size does not match its dimensions.');
@@ -126,7 +127,7 @@ export function createSelectionFromNormalizedMask(
     width,
     height,
     data,
-    bounds: boundsFromMask(width, height, data),
+    bounds: knownBounds === undefined ? boundsFromMask(width, height, data) : knownBounds,
     feather,
   };
 }
@@ -172,6 +173,167 @@ export function boundsFromMask(width: number, height: number, data: Float32Array
   };
 }
 
+function unionSelectionBounds(
+  a: SelectionBounds | null,
+  b: SelectionBounds | null,
+  width: number,
+  height: number,
+): SelectionBounds | null {
+  if (!a && !b) {
+    return null;
+  }
+
+  if (!a) {
+    return clampBoundsToCanvas(b!, width, height);
+  }
+
+  if (!b) {
+    return clampBoundsToCanvas(a, width, height);
+  }
+
+  const x0 = Math.max(0, Math.min(a.x, b.x));
+  const y0 = Math.max(0, Math.min(a.y, b.y));
+  const x1 = Math.min(width, Math.max(a.x + a.w, b.x + b.w));
+  const y1 = Math.min(height, Math.max(a.y + a.h, b.y + b.h));
+
+  if (x1 <= x0 || y1 <= y0) {
+    return null;
+  }
+
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+function intersectSelectionBounds(
+  a: SelectionBounds | null,
+  b: SelectionBounds | null,
+  width: number,
+  height: number,
+): SelectionBounds | null {
+  if (!a || !b) {
+    return null;
+  }
+
+  const x0 = Math.max(0, a.x, b.x);
+  const y0 = Math.max(0, a.y, b.y);
+  const x1 = Math.min(width, a.x + a.w, b.x + b.w);
+  const y1 = Math.min(height, a.y + a.h, b.y + b.h);
+
+  if (x1 <= x0 || y1 <= y0) {
+    return null;
+  }
+
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+function clampBoundsToCanvas(
+  bounds: SelectionBounds,
+  width: number,
+  height: number,
+): SelectionBounds | null {
+  const x0 = Math.max(0, bounds.x);
+  const y0 = Math.max(0, bounds.y);
+  const x1 = Math.min(width, bounds.x + bounds.w);
+  const y1 = Math.min(height, bounds.y + bounds.h);
+
+  if (x1 <= x0 || y1 <= y0) {
+    return null;
+  }
+
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+function combineSelectionMasks(
+  current: Selection,
+  addOn: Selection,
+  mode: Exclude<SelectionCombineMode, 'replace'>,
+  width: number,
+  height: number,
+): Selection {
+  const result = new Float32Array(width * height);
+
+  if (
+    current.width !== width ||
+    current.height !== height ||
+    addOn.width !== width ||
+    addOn.height !== height
+  ) {
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+
+    for (let y = 0; y < height; y += 1) {
+      const row = y * width;
+
+      for (let x = 0; x < width; x += 1) {
+        const index = row + x;
+        const m = current.data[index] ?? 0;
+        const a = addOn.data[index] ?? 0;
+        const raw = mode === 'add' ? m + a : mode === 'subtract' ? m - a : Math.min(m, a);
+        const clamped = clamp01(raw);
+        result[index] = clamped;
+
+        if (clamped > 0) {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    const bounds = maxX < minX || maxY < minY
+      ? null
+      : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+    return createSelectionFromNormalizedMask(width, height, result, 0, bounds);
+  }
+
+  const activeWindow = mode === 'add'
+    ? unionSelectionBounds(current.bounds, addOn.bounds, width, height)
+    : mode === 'subtract'
+      ? (current.bounds ? clampBoundsToCanvas(current.bounds, width, height) : null)
+      : intersectSelectionBounds(current.bounds, addOn.bounds, width, height);
+
+  if (!activeWindow) {
+    return createSelectionFromNormalizedMask(width, height, result, 0, null);
+  }
+
+  const xEnd = activeWindow.x + activeWindow.w;
+  const yEnd = activeWindow.y + activeWindow.h;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = activeWindow.y; y < yEnd; y += 1) {
+    const row = y * width;
+
+    for (let x = activeWindow.x; x < xEnd; x += 1) {
+      const index = row + x;
+      const m = current.data[index] ?? 0;
+      const a = addOn.data[index] ?? 0;
+      const raw = mode === 'add' ? m + a : mode === 'subtract' ? m - a : Math.min(m, a);
+      const clamped = clamp01(raw);
+
+      if (clamped > 0 || Number.isNaN(clamped)) {
+        result[index] = clamped;
+
+        if (clamped > 0) {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+  }
+
+  const bounds = maxX < minX || maxY < minY
+    ? null
+    : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+  return createSelectionFromNormalizedMask(width, height, result, 0, bounds);
+}
+
 export function combineSelections(
   current: Selection | null,
   addOn: Selection,
@@ -185,26 +347,39 @@ export function combineSelections(
 
   if (!current) {
     if (mode === 'subtract') {
-      return createEmptySelection(width, height);
+      return createSelectionFromNormalizedMask(width, height, new Float32Array(width * height), 0, null);
     }
 
     return cloneSelection(addOn);
   }
 
-  const result = new Float32Array(width * height);
+  return combineSelectionMasks(current, addOn, mode, width, height);
+}
 
-  for (let index = 0; index < result.length; index += 1) {
-    const m = current.data[index] ?? 0;
-    const a = addOn.data[index] ?? 0;
-    const value = mode === 'add'
-      ? m + a
-      : mode === 'subtract'
-        ? m - a
-        : Math.min(m, a);
-    result[index] = clamp01(value);
+/**
+ * Combines a freshly allocated `addOn` selection that the caller will not
+ * mutate or retain elsewhere, avoiding a duplicate full-mask copy on replace.
+ */
+export function combineSelectionsOwned(
+  current: Selection | null,
+  addOn: Selection,
+  mode: SelectionCombineMode,
+  width: number,
+  height: number,
+): Selection | null {
+  if (mode === 'replace') {
+    return addOn;
   }
 
-  return createSelectionFromMask(width, height, result);
+  if (!current) {
+    if (mode === 'subtract') {
+      return createSelectionFromNormalizedMask(width, height, new Float32Array(width * height), 0, null);
+    }
+
+    return addOn;
+  }
+
+  return combineSelectionMasks(current, addOn, mode, width, height);
 }
 
 export function invertSelection(selection: Selection | null, width: number, height: number): Selection {
@@ -406,10 +581,47 @@ export function featherSelection(selection: Selection, radius: number, edgeLock 
     return cloneSelection(selection);
   }
 
+  const { width, height } = selection;
+  const activeBounds = selection.bounds
+    ? clampBoundsToCanvas(selection.bounds, width, height)
+    : null;
+
+  if (!activeBounds || width <= 0 || height <= 0) {
+    return createSelectionFromNormalizedMask(width, height, new Float32Array(selection.data.length), radius, null);
+  }
+
   const kernel = gaussianKernel(sigma);
-  const temp = convolveHorizontal(selection.data, selection.width, selection.height, kernel, edgeLock);
-  const blurred = convolveVertical(temp, selection.width, selection.height, kernel, edgeLock);
-  return createSelectionFromMask(selection.width, selection.height, blurred, radius);
+  const kernelRadius = (kernel.length - 1) / 2;
+  const hx0 = Math.max(0, activeBounds.x - kernelRadius);
+  const hx1 = Math.min(width - 1, activeBounds.x + activeBounds.w - 1 + kernelRadius);
+  const by0 = activeBounds.y;
+  const by1 = activeBounds.y + activeBounds.h - 1;
+  const vy0 = Math.max(0, by0 - kernelRadius);
+  const vy1 = Math.min(height - 1, by1 + kernelRadius);
+  const temp = convolveHorizontalWindow(
+    selection.data,
+    width,
+    hx0,
+    hx1,
+    by0,
+    by1,
+    kernel,
+    edgeLock,
+  );
+  const { data: blurred, bounds } = convolveVerticalWindow(
+    temp,
+    width,
+    height,
+    hx0,
+    hx1,
+    by0,
+    by1,
+    vy0,
+    vy1,
+    kernel,
+    edgeLock,
+  );
+  return createSelectionFromNormalizedMask(width, height, blurred, radius, bounds);
 }
 
 export function applyFeatherRadius(selection: Selection, radius: number, edgeLock = true): Selection {
@@ -527,64 +739,98 @@ function gaussianKernel(sigma: number): Float32Array {
   return kernel;
 }
 
-function convolveHorizontal(
+function convolveHorizontalWindow(
   source: Float32Array,
   width: number,
-  height: number,
+  hx0: number,
+  hx1: number,
+  by0: number,
+  by1: number,
   kernel: Float32Array,
   edgeLock: boolean,
 ): Float32Array {
-  const result = new Float32Array(source.length);
+  const tempWidth = hx1 - hx0 + 1;
+  const tempHeight = by1 - by0 + 1;
+  const result = new Float32Array(tempWidth * tempHeight);
   const radius = (kernel.length - 1) / 2;
 
-  for (let y = 0; y < height; y += 1) {
-    const row = y * width;
+  for (let y = by0; y <= by1; y += 1) {
+    const srcRow = y * width;
+    const dstRow = (y - by0) * tempWidth;
 
-    for (let x = 0; x < width; x += 1) {
+    for (let x = hx0; x <= hx1; x += 1) {
       let value = 0;
 
       for (let k = -radius; k <= radius; k += 1) {
         const nx = x + k;
         const sampleX = edgeLock ? Math.min(width - 1, Math.max(0, nx)) : nx;
-        const sample = sampleX < 0 || sampleX >= width ? 0 : source[row + sampleX] ?? 0;
+        const sample = sampleX < 0 || sampleX >= width ? 0 : source[srcRow + sampleX] ?? 0;
         value += sample * (kernel[k + radius] ?? 0);
       }
 
-      result[row + x] = clamp01(value);
+      result[dstRow + (x - hx0)] = clamp01(value);
     }
   }
 
   return result;
 }
 
-function convolveVertical(
-  source: Float32Array,
+function convolveVerticalWindow(
+  temp: Float32Array,
   width: number,
   height: number,
+  hx0: number,
+  hx1: number,
+  by0: number,
+  by1: number,
+  vy0: number,
+  vy1: number,
   kernel: Float32Array,
   edgeLock: boolean,
-): Float32Array {
-  const result = new Float32Array(source.length);
+): { data: Float32Array; bounds: SelectionBounds | null } {
+  const result = new Float32Array(width * height);
+  const tempWidth = hx1 - hx0 + 1;
   const radius = (kernel.length - 1) / 2;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
 
-  for (let y = 0; y < height; y += 1) {
+  for (let y = vy0; y <= vy1; y += 1) {
     const row = y * width;
 
-    for (let x = 0; x < width; x += 1) {
+    for (let x = hx0; x <= hx1; x += 1) {
+      const tx = x - hx0;
       let value = 0;
 
       for (let k = -radius; k <= radius; k += 1) {
         const ny = y + k;
         const sampleY = edgeLock ? Math.min(height - 1, Math.max(0, ny)) : ny;
-        const sample = sampleY < 0 || sampleY >= height ? 0 : source[sampleY * width + x] ?? 0;
+        const sample = sampleY < by0 || sampleY > by1
+          ? 0
+          : temp[(sampleY - by0) * tempWidth + tx] ?? 0;
         value += sample * (kernel[k + radius] ?? 0);
       }
 
-      result[row + x] = clamp01(value);
+      const clamped = clamp01(value);
+
+      if (clamped > 0 || Number.isNaN(clamped)) {
+        result[row + x] = clamped;
+
+        if (clamped > 0) {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
     }
   }
 
-  return result;
+  const bounds = maxX < minX || maxY < minY
+    ? null
+    : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+  return { data: result, bounds };
 }
 
 /**

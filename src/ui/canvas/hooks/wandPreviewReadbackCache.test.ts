@@ -1,20 +1,12 @@
 /**
- * F1 — the wand's source readback is cached for the hover preview and for
- * nothing else.
+ * Guards the GPU-witnessed source readback cache, worker publication fence,
+ * >200 ms busy overlay hint, and Escape cancellation for Magic Wand in
+ * `useCanvasInteraction.ts`.
  *
- * Both wand readbacks end in a synchronous full-canvas `gl.readPixels` into a
- * fresh document-sized buffer (the merged one composites the whole document
- * first), and the preview scheduler runs one computation per animation frame
- * while the pointer moves. Caching it is a large interactive win and a small,
- * bounded correctness risk — but only while it stays on the preview: a stroke
- * can change GPU pixels without advancing `document.revision` (PERF1's
- * disclosed regression), so a cache shared with `runWandSelect` could commit a
- * real selection computed from stale pixels.
- *
- * jsdom cannot drive the WebGL2 compositor or a real pointer, so — as with
- * `spotHealBoundedWiring` — these pin the wiring that decides which call site
- * gets the cache. The selection maths itself is covered in
- * `src/tools/select/fuzzy.test.ts`.
+ * Unlike the earlier revision-string preview cache, `SelectionSourceCache`
+ * validates live `LayerResourceResidencyWitnessV1` and `CompositeReadbackWitnessV1`
+ * witnesses on the compositor before reusing cached sRGB pixels, failing closed
+ * whenever an uncommitted raster stroke mutates a texture or mask.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -29,39 +21,47 @@ const source = readFileSync(
 function sliceRequired(start: string, end: string): string {
   const startIndex = source.indexOf(start);
   const endIndex = source.indexOf(end, startIndex + start.length);
-  expect(startIndex, `missing start anchor: ${start}`).toBeGreaterThanOrEqual(0);
+  expect(startIndex, `missing start anchor: ${start}`).toBeGreaterThan(-1);
   expect(endIndex, `missing end anchor after ${start}: ${end}`).toBeGreaterThan(startIndex);
   return source.slice(startIndex, endIndex);
 }
 
-describe('wand preview readback cache', () => {
-  it('reads the cache only when the caller opts in, and keys it on the pixels it describes', () => {
-    const compute = sliceRequired('const computeWandSelectionAt = useCallback', 'const computeWandSelectionAtRef');
-
-    // Opt-in, defaulted off: a caller that says nothing gets a fresh readback.
-    expect(compute).toContain('cacheReadback = false');
-    expect(compute).toContain('const cachedReadback = cacheReadback ? wandReadbackCacheRef.current : null');
-    expect(compute).toContain('cachedReadback?.key === readbackKey');
-    // Every input the readback actually depends on has to be in the key.
-    expect(compute).toContain('`${currentDocument.id}:${currentDocument.revision}:${layer.id}:${sample.source}`');
-    expect(compute).toContain('wandReadbackCacheRef.current = sourcePixels ? { key: readbackKey, pixels: sourcePixels } : null');
-  });
-
-  it('gives the cache to the preview scheduler and withholds it from the commit path', () => {
-    const scheduler = sliceRequired('const scheduler = createWandPreviewScheduler', 'wandPreviewSchedulerRef.current = scheduler');
+describe('wand GPU-witnessed readback cache and worker wiring', () => {
+  it('routes preview and commit readbacks through SelectionSourceCache without revision-only caching', () => {
+    const preview = sliceRequired('const computeWandPreviewAt = useCallback', 'const computeWandPreviewAtRef');
     const commit = sliceRequired('const runWandSelect = useCallback', '// --- Magnetic lasso');
 
-    expect(scheduler).toContain('computeWandSelectionAtRef.current(request.point, true)');
-    // The committed selection must be computed from pixels read now. Passing
-    // anything as a second argument here opts the commit into the cache.
-    expect(commit).toContain('computeWandSelectionAt(docPoint)');
-    expect(commit).not.toContain('wandReadbackCacheRef');
+    expect(source).not.toContain('wandReadbackCacheRef');
+    expect(preview).toContain('sourceCache.getCachedComposite(compositor, currentDocument)');
+    expect(preview).toContain('sourceCache.getCachedLayer(compositor, layer)');
+    expect(commit).toContain('sourceCache.readCompositeAsync(compositor, currentDocument, controller.signal)');
+    expect(commit).toContain('sourceCache.readLayerAsync(compositor, layer, controller.signal)');
   });
 
-  it('drops the retained readback wherever the cached outline is dropped', () => {
-    const clear = sliceRequired('const clearWandPreview = useCallback', 'const wandPreviewKey = useMemo');
+  it('reuses a hover preview on click only for an exact pixel match with a live GPU witness', () => {
+    const commit = sliceRequired('const runWandSelect = useCallback', '// --- Magnetic lasso');
 
-    expect(clear).toContain('wandPreviewCacheRef.current = null');
-    expect(clear).toContain('wandReadbackCacheRef.current = null');
+    expect(commit).toContain('cachedPreview?.exact');
+    expect(commit).toContain('cachedPreview.key === wandPreviewKey');
+    expect(commit).toContain('cachedPreview.dedupePoint.x === sample.x');
+    expect(commit).toContain('cachedPreview.dedupePoint.y === sample.y');
+    expect(commit).toContain('witnessedSource && witnessedSource.sourceKey === cachedPreview.sourceKey');
+  });
+
+  it('re-verifies document identity and GPU source witness before publishing a worker selection', () => {
+    const commit = sliceRequired('const runWandSelect = useCallback', '// --- Magnetic lasso');
+
+    expect(commit).toContain('useEditorStore.getState().document !== currentDocument');
+    expect(commit).toContain('sourceCache.getCachedComposite(compositor, currentDocument)?.sourceKey === source.sourceKey');
+    expect(commit).toContain('sourceCache.getCachedLayer(compositor, layer)?.sourceKey === source.sourceKey');
+    expect(commit).toContain('if (!witnessStillCurrent)');
+    expect(commit).toContain('WAND_PROGRESS_HINT_DELAY_MS');
+  });
+
+  it('lets Escape cancel an in-flight wand selection before touching History', () => {
+    const keydown = sliceRequired('const onKeyDown = (event: KeyboardEvent) => {', 'window.addEventListener(\'keydown\', onKeyDown);');
+
+    expect(keydown).toContain("if (event.key === 'Escape' && wandSelectAbortRef.current)");
+    expect(keydown).toContain('cancelActiveWandSelectRef.current()');
   });
 });
