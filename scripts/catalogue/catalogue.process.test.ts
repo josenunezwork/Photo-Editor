@@ -18,6 +18,9 @@ it('conducts six survey listings through actual shipped stages, with corruption,
   const base = await mkdtemp(join(tmpdir(), 'catalogue-process-')), first = join(base, 'first'), second = join(base, 'second');
   const dry = await cli(join(base, 'dry'), ['--dry-run']);
   expect(dry.stdout).toContain('Dry run');
+  expect(dry.stdout).toContain('"action":"prepare"');
+  expect(dry.stdout).toContain('"filenames":[');
+  expect(dry.stdout).toContain('"width": 256');
   expect(await readdir(base)).not.toContain('dry');
   const initial = await cli(first), repeat = await cli(second);
   expect(initial.stderr).toBe(''); expect(repeat.stderr).toBe('');
@@ -37,6 +40,15 @@ it('conducts six survey listings through actual shipped stages, with corruption,
   expect(corrupt.status).toBe('error');
   expect(corrupt.exceptions[0]?.stage).toBe('marketplace');
   expect(corrupt.exceptions[0]?.evidence).toBeTruthy();
+  const details = JSON.parse(await readFile(join(first, 'summary.json'), 'utf8')) as { errors: number; rows: { imageId: string; elapsedMs: number; reasons: unknown[]; nextStep: string }[] };
+  expect(details.errors).toBe(1);
+  expect(details.rows).toHaveLength(a.rows.length);
+  expect(details.rows.every(row => row.elapsedMs > 0)).toBe(true);
+  expect(details.rows.find(row => row.imageId === corrupt.imageId)).toMatchObject({ reasons: expect.any(Array), nextStep: expect.stringContaining('--resume') });
+  const plannedResume = await cli(first, ['--resume', '--dry-run']);
+  expect(plannedResume.stdout.match(/"action":"reuse"/gu)).toHaveLength(7);
+  expect(plannedResume.stdout.match(/"action":"retry"/gu)).toHaveLength(1);
+  expect((await read(first)).rows).toEqual(a.rows);
   expect(a.rows.filter(row => row.listingId === 'SKU-005').map(row => row.imageOrder)).toEqual([1, 2]);
   for (const row of a.rows) {
     expect(row.approvedForRelease).toBe(false);
@@ -77,6 +89,9 @@ it('conducts six survey listings through actual shipped stages, with corruption,
   await writeFile(unavailable, JSON.stringify({ ...spec, mark: null, stages: { separation: 'missing', tone: 'none' } }));
   await expect(cli(join(base, 'unavailable'), [], unavailable)).rejects.toMatchObject({ code: 2 });
   expect(await readdir(base)).not.toContain('unavailable');
+  const brokenJson = join(base, 'broken.json');
+  await writeFile(brokenJson, '{');
+  await expect(cli(join(base, 'broken'), [], brokenJson)).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('Fix this file and rerun') });
 }, 55_000);
 
 it('resumes its own retained large listing metadata without duplicating it per image', async () => {

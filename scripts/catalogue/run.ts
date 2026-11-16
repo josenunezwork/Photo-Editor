@@ -4,7 +4,7 @@ import { isRecord } from '@/lib/guards';
 import type { Options } from './args';
 import { canonical, hash, parseListings, planImages, selectImages, shouldResume, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
-import { consistency, manifestCsv, summary, type ImageRow, type Manifest, type ExceptionRow } from './report';
+import { consistency, imageSummary, manifestCsv, summary, type ImageRow, type Manifest, type ExceptionRow } from './report';
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, lock, message, outputPath } from './storage';
@@ -12,7 +12,23 @@ import { assetPath, atomic, candidate, directory, environmentError, inside, json
 const REVISION = 'catalogue-prepare-v1';
 async function readJson(path: string, maxBytes = 32 * 1024 ** 2): Promise<unknown> {
   if ((await stat(path)).size > maxBytes) throw new CatalogueUsageError('JSON input exceeds ' + maxBytes + ' bytes: ' + path);
-  return JSON.parse(await readFile(path, 'utf8')) as unknown;
+  try { return JSON.parse(await readFile(path, 'utf8')) as unknown; }
+  catch (error) {
+    if (error instanceof SyntaxError) throw new CatalogueUsageError('Invalid JSON in ' + path + ': ' + error.message + '. Fix this file and rerun the same command.');
+    throw error;
+  }
+}
+
+async function sourceFor(assets: string, item: PlannedImage, specSha256: string) {
+  let source: Buffer | null = null, sourceError: string | null = null;
+  try {
+    const path = await assetPath(assets, item.image.path);
+    if ((await stat(path)).size > 32 * 1024 ** 2) throw new Error('source-exceeds-32-MiB');
+    source = await readFile(path);
+  } catch (error) { if (environmentError(error)) throw error; sourceError = message(error); }
+  const sourceSha256 = source ? hash(source) : null;
+  const fingerprint = hash(canonical({ revision: REVISION, sourceSha256, sourceError, specSha256, listing: item.listing, image: item.image, filenames: item.filenames }));
+  return { source, sourceError, sourceSha256, fingerprint };
 }
 
 async function previousRows(root: string): Promise<{ rows: ImageRow[]; listingSnapshots: Record<string, Listing> }> {
@@ -103,7 +119,6 @@ async function processRow(item: PlannedImage, row: ImageRow, source: Buffer | nu
       error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory });
   }
   row.complete = true;
-  await writeFile(join(work, 'row.json'), json(row), { flag: 'wx' });
 }
 
 export async function runCatalogue(options: Options, log: (line: string) => void = console.log): Promise<Manifest | null> {
@@ -117,15 +132,28 @@ export async function runCatalogue(options: Options, log: (line: string) => void
   const markBytes = ready.markFile ? await readFile(ready.markFile) : null;
   const specSha256 = hash(canonical({ spec, markSha256: markBytes ? hash(markBytes) : null }));
   log(`${listings.length} listings; ${planned.length} images; ${selected.length} selected; ${spec.sizes.length} sizes. Provider requests/spend: 0/0.`);
-  if (options.dryRun) { log('Dry run: no outputs written. Each image is isolated below the graphics and studio entry limits.'); return null; }
   let existing = false;
   try { await stat(root); existing = true; } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error; }
   if (existing && !options.resume && !options.only.length) throw new CatalogueUsageError('--out exists; use --resume, --only, or a fresh directory');
-  if (!existing) { await mkdir(root, { recursive: true }); await writeFile(join(root, 'catalogue.json'), json({ schema: REVISION, assets }), { flag: 'wx' }); }
-  else {
+  if (existing) {
     const marker = await readJson(join(root, 'catalogue.json'));
     if (!isRecord(marker) || marker.schema !== REVISION || marker.assets !== assets) throw new CatalogueUsageError('Output is not a catalogue for this assets root; use a fresh --out');
   }
+  if (options.dryRun) {
+    const saved = existing ? (await previousRows(root)).rows : [];
+    log('Dry run: no outputs written. Sources are hashed, not decoded; image quality and codec admission are unchecked.');
+    log('Presentation: ' + json({ background: spec.background, framing: spec.framing, sizes: spec.sizes, format: spec.format, quality: spec.quality, stages: spec.stages }).trim());
+    for (const item of selected) {
+      const source = await sourceFor(assets, item, specSha256), previous = saved.find(row => row.imageId === item.id);
+      const reuse = shouldResume(options.resume, options.only, item.listing.id, source.fingerprint, previous) && previous && await intact(root, previous);
+      log(JSON.stringify({ listingId: item.listing.id, imageId: item.id, source: item.image.path,
+        action: reuse ? 'reuse' : source.sourceError ? 'source-error' : previous ? 'retry' : 'prepare',
+        reason: source.sourceError ?? (reuse ? 'unchanged candidate and verified output hashes' : previous?.status === 'error' ? 'previous attempt failed' : 'new, changed, forced or damaged output'),
+        filenames: item.filenames, outputs: reuse ? previous.outputs.map(output => output.path) : [] }));
+    }
+    return null;
+  }
+  if (!existing) { await mkdir(root, { recursive: true }); await writeFile(join(root, 'catalogue.json'), json({ schema: REVISION, assets }), { flag: 'wx' }); }
   const release = await lock(root);
   try {
     await directory(join(root, 'stages')); await directory(join(root, 'candidates'));
@@ -144,25 +172,23 @@ export async function runCatalogue(options: Options, log: (line: string) => void
       const text = json(manifest());
       if (Buffer.byteLength(text) > 512 * 1024 ** 2) throw new CatalogueUsageError('Persisted manifest exceeds 512 MiB; split listings into separate output shards');
       await atomic(root, 'manifest.json', text);
+      await atomic(root, 'summary.json', imageSummary(currentRows(), selected.length, skipped));
     };
     await checkpoint();
     for (const item of selected) {
-      let source: Buffer | null = null, sourceError: string | null = null;
-      try {
-        const path = await assetPath(assets, item.image.path);
-        if ((await stat(path)).size > 32 * 1024 ** 2) throw new Error('source-exceeds-32-MiB');
-        source = await readFile(path);
-      } catch (error) { if (environmentError(error)) throw error; sourceError = message(error); }
-      const sourceSha256 = source ? hash(source) : null;
-      const fingerprint = hash(canonical({ revision: REVISION, sourceSha256, sourceError, specSha256, listing: item.listing, image: item.image, filenames: item.filenames }));
+      const start = performance.now();
+      const { source, sourceError, sourceSha256, fingerprint } = await sourceFor(assets, item, specSha256);
       const previous = rows.get(item.id);
       if (shouldResume(options.resume, options.only, item.listing.id, fingerprint, previous) && previous && await intact(root, previous)) { skipped++; continue; }
       const row = rowFor(item, fingerprint, sourceSha256, spec);
       await processRow(item, row, source, sourceError, root, markBytes);
+      row.timingsMs.total = performance.now() - start;
+      if (row.evidenceDirectory) await writeFile(join(root, row.evidenceDirectory, 'row.json'), json(row), { flag: 'wx' });
       rows.set(item.id, row); await checkpoint();
       log(`${item.listing.id} image ${item.index + 1}: ${row.status}; ${row.outputs.length} outputs; ${row.exceptions.length} exceptions`);
     }
     const result = manifest(), exceptions: ExceptionRow[] = result.rows.flatMap(row => row.exceptions);
+    await atomic(root, 'summary.json', imageSummary(result.rows, selected.length, skipped));
     await atomic(root, 'exceptions.json', { schema: 'catalogue-exceptions-v1', convention: 'exit 0 with image exceptions; exit 2 for usage/environment errors', rows: exceptions });
     await atomic(root, 'manifest.csv', manifestCsv(result.rows));
     await atomic(root, 'consistency.json', { scope: 'marketplace outputs before mark/JPEG; no semantic checks', result: consistency(result.rows) });
