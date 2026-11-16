@@ -54,8 +54,11 @@ it('conducts six survey listings through actual shipped stages, with corruption,
   expect(exceptions.rows.some(row => row.stage === 'marketplace')).toBe(true);
   const before = JSON.stringify(a.rows);
   const resumed = await cli(first, ['--resume']);
-  expect(resumed.stdout).not.toContain('image 1:');
-  expect(JSON.stringify((await read(first)).rows)).toBe(before);
+  expect(resumed.stdout).toContain(`SKU-020 image ${corrupt.imageOrder}: error`);
+  const resumedRows = (await read(first)).rows;
+  expect(JSON.stringify(resumedRows.filter(row => row.imageId !== corrupt.imageId))).toBe(JSON.stringify(a.rows.filter(row => row.imageId !== corrupt.imageId)));
+  expect(resumedRows.find(row => row.imageId === corrupt.imageId)!.evidenceDirectory).toContain('attempt-000002');
+  expect(JSON.stringify(a.rows)).toBe(before);
   const forced = await cli(first, ['--only', 'SKU-005']);
   expect(forced.stdout).toContain('SKU-005 image 2:');
   const retried = await read(first);
