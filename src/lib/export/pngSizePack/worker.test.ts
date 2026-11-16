@@ -9,7 +9,7 @@ async function entry(name: string) {
   vi.resetModules();
   const scope = { name, onmessage: null as ((event: MessageEvent<unknown>) => void) | null, postMessage: vi.fn() };
   vi.stubGlobal('self', scope);
-  await import('./sizePack.worker');
+  await import('@/lib/export/exportEncode.worker');
   return { scope, send: (data: unknown) => scope.onmessage!({ data } as MessageEvent<unknown>) };
 }
 afterEach(() => vi.unstubAllGlobals());
