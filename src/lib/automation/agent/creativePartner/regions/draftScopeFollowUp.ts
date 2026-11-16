@@ -16,7 +16,7 @@ import type {
 import type { SubjectBackgroundCapabilityV1 } from './subjectBackgroundCapability';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 
-export type DraftScopeRegionTargetV1 = 'subject' | 'background' | 'sky' | 'non-sky' | 'left' | 'right' | 'top' | 'bottom';
+export type DraftScopeRegionTargetV1 = 'subject' | 'background' | 'face' | 'sky' | 'non-sky' | 'left' | 'right' | 'top' | 'bottom';
 export type DraftScopeTargetV1 = DraftScopeRegionTargetV1 | 'whole-photo';
 
 type OperationKind = CreativeAssignmentOperationValueV1['kind'];
@@ -36,6 +36,7 @@ function normalizeScopeCandidates(raw: string): readonly string[] {
 const SCOPE_PATTERNS: readonly Readonly<[RegExp, DraftScopeTargetV1]>[] = [
   [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?background|(?:the )?background only|(?:keep|leave) (?:the )?(?:subject|person|people|foreground) (?:as (?:it|they) (?:was|were)|alone|unchanged|untouched)|(?:not|except|without) (?:on )?(?:the )?(?:subject|person|people|foreground))(?: instead)?$/u, 'background'],
   [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?(?:subject|person|people|foreground)|(?:the )?(?:subject|person|foreground) only|(?:keep|leave) (?:the )?background (?:as it was|alone|unchanged|untouched)|(?:not|except|without) (?:on )?(?:the )?background)(?: instead)?$/u, 'subject'],
+  [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:(?:only|just) )?(?:on |to |in )?(?:the )?faces?(?: only)?)(?: instead)?$/u, 'face'],
   [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?sky|(?:the )?sky only)(?: instead)?$/u, 'sky'],
   [/^(?:(?:keep|leave) (?:the )?sky (?:as it was|alone|unchanged|untouched)|(?:not|except|without) (?:on )?(?:the )?sky)(?: instead)?$/u, 'non-sky'],
   [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?left(?: side| half| part)?|(?:the )?left(?: side| half| part)? only)(?: instead)?$/u, 'left'],

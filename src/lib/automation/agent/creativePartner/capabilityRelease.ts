@@ -88,10 +88,13 @@ const precisionModes = Object.freeze(['rgba16f', 'rgba8'] as const);
  * require their own large-photo qualification even when their shader is pointwise.
  */
 const CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 = Object.freeze(['clarity', 'gaussian-blur', 'sharpen'] as const);
+/** A background colour fill is only ever admitted on a private subject/background region, never on the whole photo. */
+const CREATIVE_ASSIGNMENT_WHOLE_PHOTO_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
+  Object.freeze(CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.filter(kind => kind !== 'color-fill'));
 export const CREATIVE_ASSIGNMENT_LOCAL_DEVICE_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
-  Object.freeze([...CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, 'crop', 'straighten', 'denoise']);
+  Object.freeze([...CREATIVE_ASSIGNMENT_WHOLE_PHOTO_OPERATIONS_V1, 'crop', 'straighten', 'denoise']);
 export const CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
-  Object.freeze(CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.filter(kind =>
+  Object.freeze(CREATIVE_ASSIGNMENT_WHOLE_PHOTO_OPERATIONS_V1.filter(kind =>
     Object.hasOwn(CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1, kind) && !(CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 as readonly string[]).includes(kind)));
 
 /**
@@ -140,7 +143,7 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
   }),
   'whole-photo-seven-v1': Object.freeze({
     profileId: 'whole-photo-seven-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S1', 'S2', 'S3', 'S4'] as const),
-    wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: Object.freeze([]),
+    wholePhotoOperations: CREATIVE_ASSIGNMENT_WHOLE_PHOTO_OPERATIONS_V1, localOperations: Object.freeze([]),
     maximumRegionBindings: 0, maximumProtectedAppearances: 0, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: 3_000_000,
     streamedTierQualification: CREATIVE_ASSIGNMENT_S1_QUALIFICATION_V1, admission: 'native-and-resource-qualified',
     nativeEvidence: Object.freeze({ boundary: 'factory', width: 2000, height: 1500, precisionModes, evidenceCommit: '7da9302a', caseCount: 6 }),
@@ -170,7 +173,7 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
    */
   'masked-pointwise-v1': Object.freeze({
     profileId: 'masked-pointwise-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S2', 'S3'] as const),
-    wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1,
+    wholePhotoOperations: CREATIVE_ASSIGNMENT_WHOLE_PHOTO_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1,
     maximumRegionBindings: 3, maximumProtectedAppearances: 1, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: 3_000_000,
     streamedTierQualification: null, admission: 'native-and-resource-qualified',
     nativeEvidence: Object.freeze({ boundary: 'compositor-core', width: 9, height: 5, precisionModes, evidenceCommit: 'f0763c32', caseCount: 24 }),

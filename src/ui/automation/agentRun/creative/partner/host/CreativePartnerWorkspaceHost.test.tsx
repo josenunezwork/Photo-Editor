@@ -574,7 +574,7 @@ describe('Ask production workspace host', () => {
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
 
       // The request names its layer limit; optional engine setup keeps its place in More Options.
-      fireEvent.change(composer, { target: { value: 'Put it on white' } });
+      fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       expect(await screen.findByText(askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 7, editableLayers: 1, layerReason: 'layer-topology' }))).toBeTruthy();
       expect(screen.queryByRole('button', { name: /Flatten/ })).toBeNull();
@@ -652,11 +652,11 @@ describe('Ask production workspace host', () => {
       act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }));
       composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-      fireEvent.change(composer, { target: { value: 'Put it on white' } });
+      fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       const task = await screen.findByTestId('engine-task');
       expect(task.dataset.express).toBe('true');
-      expect(task.textContent).toBe('Put it on white');
+      expect(task.textContent).toBe('Put it on a beach');
       // The on-device Ask route was not asked, and no photo was admitted to it.
       expect(dispatch).not.toHaveBeenCalled();
       expect(admitSource).not.toHaveBeenCalled();
@@ -665,7 +665,8 @@ describe('Ask production workspace host', () => {
 
   it.each([
     ['Warmer', 'device'], ['Make it warmer and brighter', 'device'], ['Enhance', 'device'], ['Fix the lighting', 'device'], ['Enhance and add a balloon', 'engine'],
-    ['Remove the background', 'engine'], ['warmer and remove the background', 'engine'],
+    // On-device background replacement serves "Remove the background" whole (a transparent cut-out); a compound with it does not.
+    ['Remove the background', 'device'], ['warmer and remove the background', 'engine'],
   ] as const)('MAGIC1 addition A: with an engine kept, "%s" goes to the %s', async (words, route) => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch, admitSource } = sessionFixture();

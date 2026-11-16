@@ -1430,3 +1430,54 @@ it('offers the live menu export beside a kept result and rechecks it at the clic
   expect(run).toHaveBeenCalledOnce();
   expect(screen.getByText(ASK_COPY.exportUnavailable)).toBeTruthy();
 });
+
+it('offers Export PNG beside Undo after keeping a transparent background cutout', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const baseDraft = checked.currentDraft!;
+  const transparentGraph = {
+    ...baseDraft.graph,
+    operations: [{
+      instanceId: 'bg-fill',
+      scope: { kind: 'region' as const, regionId: baseDraft.graph.regions[0]!.regionId },
+      kind: 'color-fill' as const,
+      opacityPermille: 1000,
+      redByte: 0,
+      greenByte: 0,
+      blueByte: 0,
+      transparentPermille: 1000,
+    }],
+  };
+  const transparentDraft = { ...baseDraft, graph: transparentGraph };
+  const runExport = vi.fn();
+  const commands = [{ id: 'editor.file.export-as', title: 'Export for Web', group: 'File', enabled: true, run: runExport }];
+  const undo = vi.fn();
+  const mounted = render(
+    <AskExperience
+      {...props({
+        view: { ...checked, currentDraft: transparentDraft },
+        messages: [{ id: 'm-transparent', role: 'user', text: 'make the background transparent' }],
+        editorCommands: commands,
+        getEditorCommands: () => commands,
+      })}
+    />,
+  );
+  // Before Keep, Export PNG is not shown because the document is still untouched.
+  expect(screen.queryByRole('button', { name: ASK_COPY.exportPng })).toBeNull();
+
+  // After Keep, Export PNG appears beside Undo and opens the export dialog command.
+  mounted.rerender(
+    <AskExperience
+      {...props({
+        view: { ...checked, currentDraft: null, publication: 'committed', decision: null },
+        messages: [{ id: 'm-transparent', role: 'user', text: 'make the background transparent' }],
+        keptUndo: { available: true, onUndo: undo },
+        editorCommands: commands,
+        getEditorCommands: () => commands,
+      })}
+    />,
+  );
+  const exportBtn = screen.getByRole('button', { name: ASK_COPY.exportPng });
+  expect(screen.getByRole('button', { name: ASK_COPY.undoKeep })).toBeTruthy();
+  fireEvent.click(exportBtn);
+  expect(runExport).toHaveBeenCalledOnce();
+});

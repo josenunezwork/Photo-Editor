@@ -31,6 +31,13 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
   let previousIndex = -1;
   let promotedFinalComposite = false;
   try {
+    const isTransparentFillLayer = (candidate: Document['layers'][number] | undefined): boolean => Boolean(
+      candidate && candidate.type === 'adjustment' && candidate.effects.length === 1
+      && candidate.effects[0]!.type === 'color-fill' && candidate.effects[0]!.params.subjectSafeMask === true
+      && candidate.effects[0]!.params.transparent === true,
+    );
+    const finalAllowsTranslucent = document.layers.some(candidate => candidate.visible && isTransparentFillLayer(candidate));
+    const maxAlpha = storage === 'rgba8' ? 255 : 1;
     const first = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
     const second = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
     const selection = compiled.proofStages.length === 0 ? document.selection : null;
@@ -39,6 +46,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
       let beforeDocument: Document;
       let afterDocument: Document;
       let coverageValues: Uint8Array | Float32Array;
+      let stageAllowsAlphaReduction = false;
       if (selection) {
         if (!input.baselineDocument || input.baselineDocument.width !== width || input.baselineDocument.height !== height
           || selection.width !== width || selection.height !== height || !(selection.data instanceof Float32Array)
@@ -59,6 +67,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
           || index <= previousIndex || index < 1 || !layer || layer.type !== 'adjustment' || !layer.hasMask || !layer.maskEnabled
           || layer.opacity !== 1 || layer.adjustmentScope !== 'backdrop' || !nativeMask || nativeMask.width !== width || nativeMask.height !== height) return false;
         previousIndex = index;
+        stageAllowsAlphaReduction = isTransparentFillLayer(layer);
         beforeDocument = { ...document, layers: document.layers.slice(0, index) };
         afterDocument = { ...document, layers: document.layers.slice(0, index + 1) };
         coverageValues = mask.alpha8;
@@ -88,6 +97,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
           const verified = await renderer.verifyCreativeNativeComplementGpu(before, after, coverageValues, {
             signal: controller.signal,
             isCurrent: valid,
+            allowMaskedAlphaReduction: stageAllowsAlphaReduction,
           });
           if (!verified || !valid()) return false;
           if (
@@ -100,6 +110,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
             const reduced = await renderer.reduceCreativeNativeCapture(after, {
               signal: controller.signal,
               isCurrent: valid,
+              allowTranslucent: finalAllowsTranslucent,
             });
             if (!reduced || !valid()) return false;
             input.onFinalNativeDigest(reduced.nativeDigest);
@@ -131,8 +142,12 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
             if (!Number.isFinite(selected) || selected < 0 || (selection && selected > 1)) return false;
             for (let channel = 0; channel < 4; channel += 1) {
               const left = a[offset + channel]!, right = b[offset + channel]!;
-              if (!Number.isFinite(left) || !Number.isFinite(right)
-                || (channel === 3 || selected === 0) && left !== right) return false;
+              if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
+              if (channel === 3 && stageAllowsAlphaReduction && selected > 0) {
+                if (right < 0 || right > left || left > maxAlpha) return false;
+              } else if ((channel === 3 || selected === 0) && left !== right) {
+                return false;
+              }
             }
           }
           if (!coverage.accept(tile)) return false;

@@ -55,3 +55,4 @@ tests/fixtures/photos/*
 # Local healing review crops and receipts contain real photographs.
 /.artifacts/healfeel/
 /.artifacts/askgeo/
+/.artifacts/askbgwhite/

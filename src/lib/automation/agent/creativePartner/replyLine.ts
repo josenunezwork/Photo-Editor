@@ -2,6 +2,7 @@ import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, readColourCastRequest, type Co
 import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
+import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './photoStatistics';
@@ -24,13 +25,16 @@ import {
  * surface that shows a draft must say the same thing about it. Copy lives in this table only.
  */
 const TARGET_LABEL: Readonly<Record<DraftScopeRegionTargetV1, string>> = Object.freeze({
-  subject: 'the subject', background: 'the background', sky: 'the sky', 'non-sky': 'everything except the sky',
+  subject: 'the subject', background: 'the background', face: 'the face', sky: 'the sky', 'non-sky': 'everything except the sky',
   left: 'the left side', right: 'the right side', top: 'the top half', bottom: 'the bottom half',
 });
 
 export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   scoped: (target: DraftScopeRegionTargetV1, description: string) => scopedSentence(target, description),
   backgroundWhitened: 'Cleaner and whiter',
+  backgroundReplaced: (label: string, percent?: number) => percent !== undefined && percent < 100
+    ? `Made the background ${label.toLowerCase()}, ${percent} %.`
+    : `Made the background ${label.toLowerCase()}.`,
   subjectStandOut: 'Brought out with more contrast and colour',
   subjectPopped: 'Brought out the subject and dimmed the background',
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
@@ -47,6 +51,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nearestTextFrame: 'Ask adjusts photo tone and colour; use the Text tool or Canvas Size in the menu for captions or borders.',
   nearestResize: 'Ask edits the look of the photo; use Image Size or Export in the File and Image menus to resize.',
   noSkyFound: 'I couldn’t find a sky in this photo; try “Only the background” or Mark Area.',
+  noFaceFound: 'I couldn’t find a clear face here — drag once over the face on the photo, then ask again.',
   inspectedNone: 'Nothing is changed on the photo yet; try “Make it warmer” or “More contrast”.',
   inspected: (details: string) => `Changed so far: ${details}.`,
   undone: (changes: string, target: DraftScopeRegionTargetV1 | null = null) => `Undid ${changes}${target ? ` on ${TARGET_LABEL[target]}` : ''}.`,
@@ -72,7 +77,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   cropRemoved: 'Full photo restored',
   straightened: (angle: string) => `Straightened, ${angle}`,
   cropQuality: 'framing',
-  featurelessBackground: 'The background is already smooth — there is nothing to blur.',
+  alreadySoftBackground: (amountText: string) => `Blurred the background (${amountText}); it was already soft.`,
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the colour: ${details}`,
@@ -135,6 +140,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   scalePermille: fw('sharpness', 'Sharper', 'Less sharp', 'less sharp', 'sharper'),
   angleMillidegrees: fw('straightening', 'Straightened', 'Straightened', 'less straightening', 'less straightening'),
   denoisePermille: fw('noise reduction', 'Reduced noise', 'Less noise reduction', 'less noise reduction', 'more noise reduction'),
+  opacityPermille: fw('background fill', 'Filled'),
 });
 const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
   'Lifted shadows and recovered highlights': 'Less shadow lift and highlight recovery',
@@ -258,6 +264,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   overflow?: readonly string[];
   requestedScope?: CreativeAssignmentScopeV1;
   targetForRegion?: (region: CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
+  backgroundAlreadySoft?: boolean;
 }>): CreativeAssignmentReplyV1 | null {
   const before = parseCreativeAssignmentGraphV1(input.before), after = parseCreativeAssignmentGraphV1(input.after);
   if (!before || !after || typeof input.text !== 'string') return null;
@@ -332,6 +339,14 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   if (target && changes.length === 1 && changes[0]!.field === 'saturationPermille' && changes[0]!.to === -1000) {
     return reply(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label!);
+  }
+  if (target === 'background' && changes.some(change => change.kind === 'color-fill')) {
+    const fillOp = after.operations.find(op => op.kind === 'color-fill' && op.scope.kind === 'region');
+    if (fillOp && fillOp.kind === 'color-fill') {
+      const label = describeColorFillLabelV1(fillOp.redByte, fillOp.greenByte, fillOp.blueByte, fillOp.transparentPermille);
+      const pct = Math.round(fillOp.opacityPermille / 10);
+      return reply(copy.backgroundReplaced(label, pct), false);
+    }
   }
   if (!follow && target === 'background' && requests?.length === 1
     && changes.some(change => change.field === 'exposureMilliEv' && change.to > change.from)
@@ -435,6 +450,11 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
   }
   if (singleIntentListed.length === 0) return reply(copy.noChange);
+  if (!follow && target === 'background' && input.backgroundAlreadySoft === true
+    && isBackgroundBlurOnlyRequestV1(repairedInput.text, 'local')
+    && singleIntentListed.length === 1 && singleIntentListed[0]!.change.kind === 'gaussian-blur') {
+    return reply(copy.alreadySoftBackground(amount(singleIntentListed[0]!.change)), false);
+  }
   const lessColor = /\bless (yellow|orange|blue|green|magenta|pink)\b/iu.exec(repairedInput.text)?.[1]?.toLowerCase();
   if (lessColor && singleIntentListed.length === 1) return reply(`${copy.lessColor(lessColor)}, ${amount(singleIntentListed[0]!.change)}`);
   if (singleIntentListed.length === 1 && !singleIntentListed[0]!.reduction) return reply(`${capitalise(singleIntentListed[0]!.words)}, ${amount(singleIntentListed[0]!.change)}`);
@@ -509,6 +529,11 @@ const hintOf = (reason: HintReason, text: string): CreativeAssignmentReplyV1 => 
 export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Readonly<{ support: CreativeAssignmentSupportV1; wording?: string }>[]): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const targetClause = unserved.find(clause => clause.support === 'needs-target');
+  // Only a request the on-device face mask serves has looked for a face; other face words ask for the drag.
+  if (targetClause && typeof targetClause.wording === 'string'
+    && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.target === 'face')) {
+    return hintOf('needs-area', copy.noFaceFound);
+  }
   if (targetClause) {
     const part = targetClause.wording && canDraftCreativeAssignmentInRegionV1(targetClause.wording)
       ? readCreativeAssignmentTargetPartV1(targetClause.wording)
@@ -604,7 +629,6 @@ export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmen
   const kind = autoCorrectionKind(repaired.text);
   if (kind) return wrap(describeBalancedPhotoReplyV1(kind));
   if (isSkyScopeFollowUpV1(repaired.text)) return wrap(hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noSkyFound));
-  if (isBackgroundBlurOnlyRequestV1(repaired.text, 'local')) return wrap(hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.featurelessBackground));
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const cropIntent = readCropIntentV1(repaired.text);
   if (cropIntent) return wrap(hintOf('already-there', cropIntent.kind === 'wider' ? copy.alreadyFullFrame : copy.alreadyAspect));

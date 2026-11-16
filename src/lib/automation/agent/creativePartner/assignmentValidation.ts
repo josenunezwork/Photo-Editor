@@ -103,6 +103,13 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   crop: [['leftPixels', 0, 65535], ['topPixels', 0, 65535], ['rightPixels', 0, 65535], ['bottomPixels', 0, 65535], ['aspectWidth', 0, 65535], ['aspectHeight', 0, 65535]],
   straighten: [['angleMillidegrees', -45000, 45000]],
   denoise: [['denoisePermille', 0, 1000]],
+  'color-fill': [
+    ['redByte', 0, 255],
+    ['greenByte', 0, 255],
+    ['blueByte', 0, 255],
+    ['opacityPermille', 0, 1000],
+    ['transparentPermille', 0, 1000],
+  ],
 });
 /** MAGIC1 L1/L2: the on-device field ranges, read by the local grammar to hold a stepped value inside them. */
 export const CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 = OP_PARAMS;

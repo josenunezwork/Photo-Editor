@@ -1,5 +1,6 @@
 import { createSubjectBackgroundPreparation, type SubjectBackgroundPreparationPorts } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
+import type { SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { CreativePartnerRegionReviewV1, CreativePartnerSubjectBackgroundControls } from './creativePartnerCanvasTypes';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
 
@@ -35,7 +36,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       : sourceTier === 'S4' ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered
         : status === 'translucent' ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported;
   };
-  async function resolve(target: 'subject' | 'background', signal: AbortSignal) {
+  async function resolve(target: SubjectBackgroundTarget, signal: AbortSignal) {
     failure = null;
     if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
     const source = ports.read();
@@ -45,17 +46,25 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
     }
     if (!mask) {
+      const status = cache.getStatus();
+      // When no face is found on an otherwise valid photo, leave `failure` clear so Ask's conversation
+      // hint can ask for one drag over the face instead of printing a generic subject refusal banner.
+      if (target === 'face' && status !== 'translucent' && status !== 'too-large' && status !== 'unavailable' && source.sourceTier !== 'S4') {
+        return null;
+      }
       recordMissingMaskFailure(source.sourceTier);
     }
     return mask;
   }
-  async function resolvePrepared(target: 'subject' | 'background', signal: AbortSignal): Promise<ResolvedSubjectBackgroundMask | null> {
+  async function resolvePrepared(target: SubjectBackgroundTarget, signal: AbortSignal): Promise<ResolvedSubjectBackgroundMask | null> {
     failure = null;
     if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
     const source = ports.read();
     if (!source) return null;
+    // The face mask is its own on-device detection; only the subject matte and its complement expand in the worker.
     if (
-      source.width * source.height >= WORKER_MASK_EXPANSION_MIN_PIXELS
+      target !== 'face'
+      && source.width * source.height >= WORKER_MASK_EXPANSION_MIN_PIXELS
       && askPreparationWorkerAvailable()
       && !cache.hasRefinedMask()
     ) {
@@ -125,11 +134,24 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     propose,
     resolve,
     resolvePrepared,
+    async resolveReplacementBackground(signal: AbortSignal) {
+      failure = null;
+      if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
+      const source = ports.read();
+      const mask = await cache.getReplacementBackground(signal);
+      if (disposed || signal.aborted || !ports.isLocal()) return null;
+      if (!admitted() || !source || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
+        failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
+      }
+      if (!mask) recordMissingMaskFailure(source.sourceTier);
+      return mask;
+    },
     peekWorking: () => (!disposed && ports.isLocal() ? cache.peekWorking() : null),
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
     getStatus: () => cache.getStatus(),
+    hasFace: () => cache.hasFace(),
     isBackgroundFeatureless: () => cache.isBackgroundFeatureless(),
-    forKeep: (target: 'subject' | 'background', signal: AbortSignal) => cache.forKeep(target, 'local', signal),
+    forKeep: (target: SubjectBackgroundTarget, signal: AbortSignal) => cache.forKeep(target, 'local', signal),
     clearFailure: () => { failure = null; },
     getFailure: () => failure,
     invalidate() { failure = null; cache.invalidate(); },

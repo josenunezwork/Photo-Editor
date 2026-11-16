@@ -1,3 +1,4 @@
+import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import { computeSubjectCutout, warmSubjectCutoutRuntime, configureSubjectCutoutRuntime } from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
 import type { SubjectCutoutWorkerRequest, SubjectCutoutWorkerResponse } from './subjectCutoutWorkerClient';
 
@@ -14,9 +15,13 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | { ki
       configured = true;
     }
     await configureSubjectCutoutRuntime(data.wasmUrl);
+    let faceGrid: FaceConfidenceGridV1 | null = null;
     const result = data.kind === 'warm' ? (await warmSubjectCutoutRuntime(controller.signal), null)
-      : await computeSubjectCutout(data.source, controller.signal, undefined, { retainRuntime: true });
-    response = { id: data.id, ok: true, result };
+      : await computeSubjectCutout(data.source, controller.signal, undefined, {
+          retainRuntime: true,
+          onFaceGrid: face => { faceGrid = face; },
+        });
+    response = { id: data.id, ok: true, result, ...(faceGrid ? { faceGrid } : {}) };
   } catch (error) { response = { id: data.id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' }; }
   finally { jobs.delete(data.id); }
   self.postMessage(response);

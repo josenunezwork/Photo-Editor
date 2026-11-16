@@ -31,6 +31,7 @@ import {
 } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
+import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { effectsHash, stableParamHash } from './registry';
@@ -626,7 +627,9 @@ export class OpExecutor {
       const opacity = Math.min(1, Math.max(0, effect.opacity ?? 1));
       let adjusted = samplingMask && effect.type === 'gaussian-blur' && effect.params.subjectSafeMask === true
         ? this.applyMaskedGaussianBlur(current, samplingMask, width, height, numberParam(effect, 'stdDevX', 1.5), numberParam(effect, 'stdDevY', 1.5))
-        : this.applyNode(effect, current, width, height);
+        : samplingMask && effect.type === 'color-fill' && effect.params.subjectSafeMask === true
+          ? this.applyMaskedColorFill(effect, current, samplingMask, width, height)
+          : this.applyNode(effect, current, width, height);
 
       if (opacity < 1) {
         const faded = this.mixTextures(current, adjusted.texture, width, height, opacity);
@@ -2037,6 +2040,28 @@ export class OpExecutor {
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     program.setUniform('uColor', colorParam(node, 'color', '#3b82f6'));
     program.setUniform('uOpacity', numberParam(node, 'opacity', 0.5));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyMaskedColorFill(node: AdjustmentNode, source: Texture, mask: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('masked-color-fill', maskedColorFillFragmentShader);
+    const refMin = this.docCoordFrame
+      ? Math.min(this.docCoordFrame.fullWidth, this.docCoordFrame.fullHeight)
+      : Math.min(width, height);
+    const searchRadius = Math.max(2.5, Math.min(18, Math.round(refMin * 0.0045)));
+    target.bind();
+    program.use();
+    source.bind(0);
+    mask.bind(1);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uMask', { kind: 'sampler2D', value: 1 });
+    program.setUniform('uTexelSize', [1 / Math.max(1, width), 1 / Math.max(1, height)]);
+    program.setUniform('uSearchRadius', searchRadius);
+    program.setUniform('uColor', colorParam(node, 'color', '#ffffff'));
+    program.setUniform('uOpacity', numberParam(node, 'opacity', 1));
+    program.setUniform('uTransparent', { kind: 'int', value: booleanParam(node, 'transparent', false) ? 1 : 0 });
     this.quad.drawFullscreen(program);
     return target;
   }

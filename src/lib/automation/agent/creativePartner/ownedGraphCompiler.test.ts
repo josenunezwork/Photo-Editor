@@ -7,6 +7,7 @@ import { compileCreativeAssignmentGraphV1, creativeAssignmentPreparedGraphsMatch
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from './capabilityRelease';
 import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { classifyCreativePartnerExistingGraphV1 } from './existingGraphAdmission';
+import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
 import { creativeInitialSourceShapeIsEligibleV1, creativeStreamedSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 import { layeredBackdropFixture } from './layeredBackdrop.testFixture';
 
@@ -673,6 +674,90 @@ describe('document-relative on-device nodes', () => {
       ownedIds,
       regions: [accepted],
       attemptOrigin: 'model',
+    }).code).toBe('refused');
+  });
+
+  it('compiles local background color-fill stages with subjectSafeMask and refuses whole-photo color-fill', () => {
+    const document = source();
+    const localRegion: CreativeAssignmentRegionV1 = { ...region(), provenance: 'local-match' };
+    const capability = issueSubjectBackgroundCapabilityV1(
+      { sessionId: 's', assignmentId: 'a', intentRevision: 1, workEpoch: 1, attemptId: 'attempt-1', source: localRegion.source, parentBranchId: null, origin: 'local' },
+      [localRegion],
+    )!;
+    const solidGraph: CreativeAssignmentGraphV1 = {
+      version: 'creative-assignment-graph-v1',
+      sourceDigest,
+      operations: [{
+        instanceId: 'bg-fill',
+        scope: { kind: 'region', regionId: 'area' },
+        kind: 'color-fill',
+        opacityPermille: 1000,
+        redByte: 226,
+        greenByte: 228,
+        blueByte: 231,
+        transparentPermille: 0,
+      }],
+      regions: [localRegion],
+      protection: null,
+    };
+    const owned: CreativeAssignmentNativeIdsV1 = {
+      strategy: 'masked-adjustment-v1',
+      protectionLayerId: null,
+      baseLayerId: 'base',
+      adjustmentLayerId: null,
+      globalEffects: [],
+      regionAdjustments: [{ regionId: 'area', layerId: 'bg-layer', effects: [{ instanceId: 'bg-fill', effectId: 'bg-effect' }] }],
+    };
+    const solid = compile({
+      sourceDocument: document,
+      anchorDocument: document,
+      graph: solidGraph,
+      ownedIds: owned,
+      regions: [localRegion],
+      attemptOrigin: 'local',
+      subjectBackgroundCapability: capability,
+    });
+    expect(solid.document.layers[1]!.effects).toEqual([{
+      id: 'bg-effect',
+      type: 'color-fill',
+      params: { color: '#e2e4e7', opacity: 1, subjectSafeMask: true },
+      enabled: true,
+      opacity: 1,
+    }]);
+
+    const transparentGraph: CreativeAssignmentGraphV1 = {
+      ...solidGraph,
+      operations: [{ ...solidGraph.operations[0]!, kind: 'color-fill', opacityPermille: 1000, redByte: 0, greenByte: 0, blueByte: 0, transparentPermille: 1000 }],
+    };
+    const transparent = compile({
+      sourceDocument: document,
+      anchorDocument: document,
+      graph: transparentGraph,
+      ownedIds: owned,
+      regions: [localRegion],
+      attemptOrigin: 'local',
+      subjectBackgroundCapability: capability,
+    });
+    expect(transparent.document.layers[1]!.effects).toEqual([{
+      id: 'bg-effect',
+      type: 'color-fill',
+      params: { color: '#000000', opacity: 1, subjectSafeMask: true, transparent: true },
+      enabled: true,
+      opacity: 1,
+    }]);
+
+    const wholePhotoFill: CreativeAssignmentGraphV1 = {
+      ...solidGraph,
+      regions: [],
+      operations: [{ ...solidGraph.operations[0]!, scope: { kind: 'whole-photo' } }],
+    };
+    expect(compileCreativeAssignmentGraphV1({
+      sourceDocument: document,
+      anchorDocument: document,
+      graph: wholePhotoFill,
+      ownedIds: { ...owned, regionAdjustments: [], globalEffects: [{ instanceId: 'bg-fill', effectId: 'bg-effect' }] },
+      regions: [],
+      attemptOrigin: 'local',
     }).code).toBe('refused');
   });
 });

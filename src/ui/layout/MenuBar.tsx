@@ -1006,7 +1006,23 @@ export function MenuBar() {
       const visit = { active: true };
       exportVisitRef.current = visit;
       setExportVisit(visit);
-      setExportFileName(exportFileNameDraft(currentDocument.name, exportFormat));
+      const hasTransparentCutout = currentDocument.layers.some(
+        (layer) =>
+          layer.visible &&
+          (layer.blendMode === 'erase' ||
+            layer.effects.some(
+              (effect) => effect.enabled && effect.type === 'color-fill' && effect.params.transparent === true,
+            )),
+      );
+      const nextFormat =
+        hasTransparentCutout && (exportFormat === 'jpeg' || exportFormat === 'bmp') ? 'png' : exportFormat;
+      if (nextFormat !== exportFormat) {
+        setExportFormat(nextFormat);
+      }
+      if (hasTransparentCutout) {
+        setExportBackground('transparent');
+      }
+      setExportFileName(exportFileNameDraft(currentDocument.name, nextFormat));
       setExportDialogMounted(true);
       setExportDialogOpen(true);
     }

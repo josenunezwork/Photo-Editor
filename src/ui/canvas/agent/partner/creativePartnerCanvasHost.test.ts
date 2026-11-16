@@ -159,7 +159,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(subjectCutout.compute).not.toHaveBeenCalled();
   });
 
-  it('says there is nothing to blur when the background is featureless instead of drafting an invisible blur', async () => {
+  it('still drafts a visible blur step and notes when the background was already soft', async () => {
     const f = fixture(40, 30);
     const alpha = Uint8Array.from({ length: 1200 }, (_, i) => {
       const x = i % 40, y = Math.floor(i / 40);
@@ -193,15 +193,15 @@ describe('source-bound subject proposals through the canvas host', () => {
       text: 'blur the background',
       context: f.session.client.getView().inputContext,
     }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
-    expect(f.session.client.getView().currentDraft).toBeNull();
+    await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
     expect(f.session.client.getView().refusal).toBeNull();
-    expect(f.session.client.getView().reply).toEqual({
-      kind: 'hint',
-      reason: 'already-there',
-      text: 'The background is already smooth — there is nothing to blur.',
+    expect(f.session.client.getView().currentDraft!.graph.operations).toEqual([
+      expect.objectContaining({ kind: 'gaussian-blur', scope: { kind: 'region', regionId: 'typed-region' } }),
+    ]);
+    expect(f.session.client.getView().reply).toMatchObject({
+      kind: 'draft',
+      text: expect.stringMatching(/^Blurred the background \([\d.]+ px\); it was already soft\.$/u),
     });
-    expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
 
@@ -237,6 +237,150 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(f2.session.client.getView().currentDraft!.graph.operations).toEqual([
       expect.objectContaining({ kind: 'gaussian-blur', scope: { kind: 'region', regionId: 'typed-region' } }),
     ]);
+  });
+
+  it('uses the feathered on-device face mask for "the face" and "just the face", and falls back to one drag over the face when absent', async () => {
+    const { resetAskAreaState, setAskMarkedArea } = await import('@/ui/automation/agentRun/creative/partner/area/askAreaState');
+    resetAskAreaState();
+    try {
+      const f = fixture(40, 30);
+      const opaqueSample = new Uint8Array(4800).fill(200);
+      for (let i = 3; i < opaqueSample.length; i += 4) opaqueSample[i] = 255;
+      f.environment.renderer = {
+        captureCompositeSample: () => ({ width: 40, height: 30, data: opaqueSample }),
+        deepColorReadbackSupported: () => false,
+      } as unknown as Compositor;
+      const subjectAlpha = Uint8Array.from({ length: 1200 }, (_, i) => {
+        const x = i % 40, y = Math.floor(i / 40);
+        return x >= 8 && x < 32 && y >= 4 && y < 28 ? 255 : 0;
+      });
+      const faceGridData = new Float32Array(256 * 256);
+      for (let y = 32; y < 88; y += 1) {
+        for (let x = 96; x < 160; x += 1) {
+          faceGridData[y * 256 + x] = y >= 40 && y < 80 && x >= 104 && x < 152 ? 1 : 0.45;
+        }
+      }
+      const faceGrid = {
+        grid: faceGridData,
+        preprocess: {
+          kind: 'rgba8-aspect-fit-letterbox-256-v1' as const,
+          sourceWidth: 40,
+          sourceHeight: 30,
+          padLeft: 0,
+          padTop: 32,
+          resizedWidth: 256,
+          resizedHeight: 192,
+        },
+      };
+      let capability: SubjectBackgroundCapabilityV1 | undefined;
+      let adoptedTarget: string | null = null;
+      let adoptedAlpha: Uint8Array | null = null;
+      vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, target, alpha8 }) => {
+        adoptedTarget = target;
+        adoptedAlpha = alpha8;
+        const region = {
+          regionId: `face-region-${attempt.intentRevision}`,
+          acceptanceId: `face-acceptance-${attempt.intentRevision}`,
+          source: attempt.source,
+          referenceBranchId: 'typed-source',
+          referenceFrameId: 'typed-source-frame',
+          width: 40,
+          height: 30,
+          mapping: 'identity-v1' as const,
+          maskGeneration: 0,
+          maskDigest: reviewedSelectionAlpha8DigestV1(40, 30, alpha8)!,
+          provenance: 'local-match' as const,
+          polarity: 'edit-inside' as const,
+        };
+        capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+        return { code: 'accepted', region, capability: capability! };
+      });
+      f.adapter.getSubjectBackgroundCapability = () => capability;
+
+      // 1. Portrait with on-device face: "brighten the face" and "brighten just the face" edit only the feathered face, not the torso.
+      subjectCutout.compute.mockResolvedValue({ alpha: subjectAlpha, method: 'portrait', faceGrid });
+      await f.session.admitSource(f.document);
+      expect(f.session.client.dispatch({
+        type: 'submit',
+        text: 'brighten the face',
+        context: f.session.client.getView().inputContext,
+      }).code).toBe('accepted');
+      await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
+      expect(adoptedTarget).toBe('face');
+      expect(adoptedAlpha![24 * 40 + 20]).toBe(0); // Torso inside subjectAlpha stays 0 in face mask
+      expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, +0.35 EV.');
+
+      expect(f.session.client.dispatch({
+        type: 'steer',
+        text: 'undo that',
+        context: f.session.client.getView().inputContext!,
+      }).code).toBe('accepted');
+      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+
+      expect(f.session.client.dispatch({
+        type: 'steer',
+        text: 'brighten just the face',
+        context: f.session.client.getView().inputContext!,
+      }).code).toBe('accepted');
+      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+      expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, +0.35 EV.');
+
+      // 2. Photo with no clear face on-device: asks for one drag over the face without setting a refusal banner, then reuses the dragged area.
+      const fNoFace = fixture(40, 30);
+      fNoFace.environment.renderer = {
+        captureCompositeSample: () => ({ width: 40, height: 30, data: opaqueSample }),
+        deepColorReadbackSupported: () => false,
+      } as unknown as Compositor;
+      let capNoFace: SubjectBackgroundCapabilityV1 | undefined;
+      vi.mocked(fNoFace.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+        const region = {
+          regionId: 'dragged-face-region',
+          acceptanceId: 'dragged-face-acceptance',
+          source: attempt.source,
+          referenceBranchId: 'typed-source',
+          referenceFrameId: 'typed-source-frame',
+          width: 40,
+          height: 30,
+          mapping: 'identity-v1' as const,
+          maskGeneration: 0,
+          maskDigest: reviewedSelectionAlpha8DigestV1(40, 30, alpha8)!,
+          provenance: 'local-match' as const,
+          polarity: 'edit-inside' as const,
+        };
+        capNoFace = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+        return { code: 'accepted', region, capability: capNoFace! };
+      });
+      fNoFace.adapter.getSubjectBackgroundCapability = () => capNoFace;
+      subjectCutout.compute.mockResolvedValue({ alpha: subjectAlpha, method: 'plain-background' });
+      await fNoFace.session.admitSource(fNoFace.document);
+
+      expect(fNoFace.session.client.dispatch({
+        type: 'submit',
+        text: 'brighten just the face',
+        context: fNoFace.session.client.getView().inputContext,
+      }).code).toBe('accepted');
+      await vi.waitFor(() => expect(fNoFace.session.client.getView().execution).toBe('idle'));
+      expect(fNoFace.session.client.getView().currentDraft).toBeNull();
+      expect(fNoFace.session.subjectBackground!.getFailure?.() ?? null).toBeNull();
+      expect(fNoFace.session.client.getView().reply).toEqual({
+        kind: 'hint',
+        reason: 'needs-area',
+        text: 'I couldn’t find a clear face here — drag once over the face on the photo, then ask again.',
+      });
+
+      const dragged = new Float32Array(1200);
+      for (let y = 5; y < 14; y += 1) for (let x = 15; x < 25; x += 1) dragged[y * 40 + x] = 0.85;
+      setAskMarkedArea({ documentId: fNoFace.document.id, revision: fNoFace.document.revision, width: 40, height: 30 }, dragged);
+      expect(fNoFace.session.client.dispatch({
+        type: 'submit',
+        text: 'brighten the face',
+        context: fNoFace.session.client.getView().inputContext,
+      }).code).toBe('accepted');
+      await vi.waitFor(() => expect(fNoFace.session.client.getView().currentDraft).not.toBeNull());
+      expect(fNoFace.session.client.getView().reply?.text).toBe('Made the face brighter, +0.35 EV.');
+    } finally {
+      resetAskAreaState();
+    }
   });
 
   it('computes the cutout once per document version across blur, follow-ups, re-admission, and Undo', async () => {
@@ -1122,6 +1266,111 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     await follow('only the left side');
     expect(adopted.map(item => item.target)).toEqual(['subject', 'left', 'left']);
     expect(adopted[2]!.alpha8[20 * 60 + 2]).toBe(255);
+  });
+
+  it('replaces non-white backgrounds with a masked color-fill and preserves gentle cleanup on near-white backdrops', async () => {
+    // 1. Teal background (rgb 40, 125, 130) with central subject -> solid white color-fill replacement.
+    const colored = fixture(40, 30);
+    const tealData = new Uint8Array(40 * 30 * 4);
+    const subjectAlpha = new Uint8Array(40 * 30);
+    for (let y = 0; y < 30; y++) {
+      for (let x = 0; x < 40; x++) {
+        const inside = x >= 12 && x < 28 && y >= 6 && y < 26;
+        subjectAlpha[y * 40 + x] = inside ? 255 : 0;
+        tealData.set(inside ? [190, 140, 115, 255] : [40, 125, 130, 255], (y * 40 + x) * 4);
+      }
+    }
+    colored.environment.renderer = {
+      captureCompositeSample: () => ({ width: 40, height: 30, data: tealData }),
+      deepColorReadbackSupported: () => false,
+    } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha: subjectAlpha, method: 'portrait' });
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(colored.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region = {
+        regionId: 'bg-replace',
+        acceptanceId: 'bg-accept',
+        source: attempt.source,
+        referenceBranchId: 'b',
+        referenceFrameId: 'f',
+        width: 40,
+        height: 30,
+        mapping: 'identity-v1' as const,
+        maskGeneration: 0,
+        maskDigest: reviewedSelectionAlpha8DigestV1(40, 30, alpha8)!,
+        provenance: 'local-match' as const,
+        polarity: 'edit-inside' as const,
+      };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    colored.adapter.getSubjectBackgroundCapability = () => capability;
+    await colored.session.admitSource(colored.document);
+    colored.session.client.dispatch({ type: 'submit', text: 'make the background white', context: colored.session.client.getView().inputContext });
+    await vi.waitFor(() => expect(colored.session.client.getView().publicationReview).not.toBeNull());
+    expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
+      expect.objectContaining({
+        kind: 'color-fill',
+        opacityPermille: 1000,
+        redByte: 255,
+        greenByte: 255,
+        blueByte: 255,
+        transparentPermille: 0,
+      }),
+    ]);
+    expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background white.' });
+
+    // Steer to named colour ("light grey") and then "transparent".
+    colored.session.client.dispatch({ type: 'steer', text: 'make the background light grey', context: colored.session.client.getView().inputContext! });
+    await vi.waitFor(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background light grey.' }));
+    expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
+      expect.objectContaining({ kind: 'color-fill', redByte: 226, greenByte: 228, blueByte: 231, transparentPermille: 0 }),
+    ]);
+
+    colored.session.client.dispatch({ type: 'steer', text: 'make the background transparent', context: colored.session.client.getView().inputContext! });
+    await vi.waitFor(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background transparent.' }));
+    expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
+      expect.objectContaining({ kind: 'color-fill', opacityPermille: 1000, transparentPermille: 1000 }),
+    ]);
+
+    // 2. Already near-white background (rgb 242, 242, 240) -> gentle exposure + desaturation clean-up (ADR 0140).
+    const nearWhite = fixture(40, 30);
+    const whiteData = new Uint8Array(40 * 30 * 4);
+    for (let y = 0; y < 30; y++) {
+      for (let x = 0; x < 40; x++) {
+        const inside = x >= 12 && x < 28 && y >= 6 && y < 26;
+        whiteData.set(inside ? [190, 50, 50, 255] : [242, 242, 240, 255], (y * 40 + x) * 4);
+      }
+    }
+    nearWhite.environment.renderer = {
+      captureCompositeSample: () => ({ width: 40, height: 30, data: whiteData }),
+      deepColorReadbackSupported: () => false,
+    } as unknown as Compositor;
+    let whiteCap: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(nearWhite.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region = {
+        regionId: 'bg-clean',
+        acceptanceId: 'bg-clean-accept',
+        source: attempt.source,
+        referenceBranchId: 'b',
+        referenceFrameId: 'f',
+        width: 40,
+        height: 30,
+        mapping: 'identity-v1' as const,
+        maskGeneration: 0,
+        maskDigest: reviewedSelectionAlpha8DigestV1(40, 30, alpha8)!,
+        provenance: 'local-match' as const,
+        polarity: 'edit-inside' as const,
+      };
+      whiteCap = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: whiteCap! };
+    });
+    nearWhite.adapter.getSubjectBackgroundCapability = () => whiteCap;
+    await nearWhite.session.admitSource(nearWhite.document);
+    nearWhite.session.client.dispatch({ type: 'submit', text: 'make the background white', context: nearWhite.session.client.getView().inputContext });
+    await vi.waitFor(() => expect(nearWhite.session.client.getView().publicationReview).not.toBeNull());
+    expect(nearWhite.session.client.getView().currentDraft!.graph.operations.map(op => op.kind)).toEqual(['exposure', 'vibrance']);
+    expect(nearWhite.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background cleaner and whiter.' });
   });
 });
 

@@ -20,6 +20,7 @@ uniform sampler2D uSource;
 uniform ivec2 uSrcSize;
 uniform ivec2 uStride;
 uniform int uCheckHalfRange;
+uniform int uAllowTranslucent;
 out vec4 outColor;
 
 bool isFiniteSample(float v, bool checkHalfRange) {
@@ -34,29 +35,35 @@ void main() {
   int x1 = min(uSrcSize.x, x0 + uStride.x);
   int y1 = min(uSrcSize.y, y0 + uStride.y);
   if (x0 >= x1 || y0 >= y1) {
-    outColor = vec4(0.0);
+    outColor = vec4(0.0, 0.0, 0.0, (uAllowTranslucent == 1) ? -1.0 : 0.0);
     return;
   }
   bool checkHalf = (uCheckHalfRange == 1);
+  bool allowTranslucent = (uAllowTranslucent == 1);
   vec3 sumRgb = vec3(0.0);
+  float sumAlpha = 0.0;
   int count = 0;
   for (int y = y0; y < y1; y++) {
     for (int x = x0; x < x1; x++) {
       vec4 s = texelFetch(uSource, ivec2(x, y), 0);
+      bool alphaOk = allowTranslucent
+        ? (isFiniteSample(s.a, checkHalf) && s.a >= 0.0 && s.a <= 1.0)
+        : (floatBitsToUint(s.a) == 0x3f800000u);
       if (
         !isFiniteSample(s.r, checkHalf)
         || !isFiniteSample(s.g, checkHalf)
         || !isFiniteSample(s.b, checkHalf)
-        || floatBitsToUint(s.a) != 0x3f800000u
+        || !alphaOk
       ) {
-        outColor = vec4(0.0);
+        outColor = vec4(0.0, 0.0, 0.0, allowTranslucent ? -1.0 : 0.0);
         return;
       }
       sumRgb += s.rgb;
+      sumAlpha += s.a;
       count += 1;
     }
   }
-  outColor = vec4(sumRgb / float(count), 1.0);
+  outColor = vec4(sumRgb / float(count), allowTranslucent ? (sumAlpha / float(count)) : 1.0);
 }`;
 
 const complementPass0FragmentShader = `#version 300 es
@@ -68,6 +75,7 @@ uniform sampler2D uAfter;
 uniform sampler2D uCoverage;
 uniform ivec2 uSrcSize;
 uniform ivec2 uStride;
+uniform int uAllowAlphaReduction;
 out vec4 outColor;
 
 bool isFiniteFloat(float v) {
@@ -97,12 +105,16 @@ void main() {
       vec4 left = texelFetch(uBefore, ivec2(x, y), 0);
       vec4 right = texelFetch(uAfter, ivec2(x, y), 0);
       float sel = texelFetch(uCoverage, ivec2(x, covY), 0).r;
+      bool unselected = ((floatBitsToUint(sel) & 0x7fffffffu) == 0u);
+      bool alphaValid = (uAllowAlphaReduction == 1 && !unselected)
+        ? (right.a >= 0.0 && right.a <= left.a)
+        : floatEqualsJs(left.a, right.a);
       if (
         !isFiniteFloat(left.r) || !isFiniteFloat(left.g) || !isFiniteFloat(left.b) || !isFiniteFloat(left.a)
         || !isFiniteFloat(right.r) || !isFiniteFloat(right.g) || !isFiniteFloat(right.b) || !isFiniteFloat(right.a)
         || !isFiniteFloat(sel) || sel < 0.0 || sel > 1.0
-        || !floatEqualsJs(left.a, right.a)
-        || (((floatBitsToUint(sel) & 0x7fffffffu) == 0u) && (
+        || !alphaValid
+        || (unselected && (
           !floatEqualsJs(left.r, right.r)
           || !floatEqualsJs(left.g, right.g)
           || !floatEqualsJs(left.b, right.b)
@@ -132,6 +144,7 @@ interface CompiledReduceProgram {
   readonly uSrcSize: WebGLUniformLocation | null;
   readonly uStride: WebGLUniformLocation | null;
   readonly uCheckHalfRange: WebGLUniformLocation | null;
+  readonly uAllowTranslucent: WebGLUniformLocation | null;
 }
 
 interface CompiledComplementProgram {
@@ -141,6 +154,7 @@ interface CompiledComplementProgram {
   readonly uCoverage: WebGLUniformLocation | null;
   readonly uSrcSize: WebGLUniformLocation | null;
   readonly uStride: WebGLUniformLocation | null;
+  readonly uAllowAlphaReduction: WebGLUniformLocation | null;
 }
 
 interface ScratchTarget {
@@ -307,6 +321,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       uSrcSize: gl.getUniformLocation(program, 'uSrcSize'),
       uStride: gl.getUniformLocation(program, 'uStride'),
       uCheckHalfRange: gl.getUniformLocation(program, 'uCheckHalfRange'),
+      uAllowTranslucent: gl.getUniformLocation(program, 'uAllowTranslucent'),
     };
     return reduceProg;
   };
@@ -323,6 +338,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       uCoverage: gl.getUniformLocation(program, 'uCoverage'),
       uSrcSize: gl.getUniformLocation(program, 'uSrcSize'),
       uStride: gl.getUniformLocation(program, 'uStride'),
+      uAllowAlphaReduction: gl.getUniformLocation(program, 'uAllowAlphaReduction'),
     };
     return complementProg;
   };
@@ -330,6 +346,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
   const submitReduceTexture = (
     texture: CapturableTexture,
     isCurrent: () => boolean,
+    allowTranslucent = false,
   ): {
     readonly sourceWidth: number;
     readonly sourceHeight: number;
@@ -338,6 +355,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     readonly readType: number;
     readonly storage: 'rgba8' | 'rgba16f-float32';
     readonly passCount: number;
+    readonly allowTranslucent: boolean;
     readonly stillValid: () => boolean;
     dispose(): void;
   } | null => {
@@ -414,6 +432,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           gl.uniform2i(prog.uSrcSize, curW, curH);
           gl.uniform2i(prog.uStride, strideX, strideY);
           gl.uniform1i(prog.uCheckHalfRange, passCount === 0 && storage === 'rgba16f-float32' ? 1 : 0);
+          gl.uniform1i(prog.uAllowTranslucent, allowTranslucent ? 1 : 0);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
           gl.bindTexture(gl.TEXTURE_2D, null);
 
@@ -442,6 +461,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           readType,
           storage,
           passCount,
+          allowTranslucent,
           stillValid,
           dispose() {
             if (cleaned) return;
@@ -488,17 +508,21 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       }
       if (pixels instanceof Float32Array) {
         for (let i = 0; i < pixels.length; i += 4) {
+          const alpha = pixels[i + 3]!;
+          const alphaOk = pending.allowTranslucent
+            ? (Number.isFinite(alpha) && alpha >= 0 && alpha <= 1)
+            : (alpha === 1);
           if (
             !Number.isFinite(pixels[i]!)
             || !Number.isFinite(pixels[i + 1]!)
             || !Number.isFinite(pixels[i + 2]!)
-            || pixels[i + 3] !== 1
+            || !alphaOk
           ) {
             pixels.fill(0);
             return null;
           }
         }
-      } else {
+      } else if (!pending.allowTranslucent) {
         for (let i = 3; i < pixels.length; i += 4) {
           if (pixels[i] !== 255) {
             pixels.fill(0);
@@ -525,10 +549,10 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
   return Object.freeze({
     submitReduceCapture(
       texture: CapturableTexture,
-      input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
+      input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowTranslucent?: boolean }>,
     ) {
       const check = () => !input.signal.aborted && input.isCurrent();
-      return submitReduceTexture(texture, check);
+      return submitReduceTexture(texture, check, input.allowTranslucent === true);
     },
 
     async finishReducedCapture(
@@ -563,7 +587,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       before: CapturableTexture,
       after: CapturableTexture,
       coverageValues: Uint8Array | Float32Array,
-      input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
+      input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean }>,
     ) {
       if (disposed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return null;
       const width = before.width;
@@ -659,6 +683,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           gl.uniform1i(pass0Prog.uCoverage, 2);
           gl.uniform2i(pass0Prog.uSrcSize, width, height);
           gl.uniform2i(pass0Prog.uStride, strideX0, strideY0);
+          gl.uniform1i(pass0Prog.uAllowAlphaReduction, input.allowMaskedAlphaReduction === true ? 1 : 0);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
           gl.activeTexture(gl.TEXTURE2);
           gl.bindTexture(gl.TEXTURE_2D, null);
@@ -684,6 +709,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
             gl.uniform2i(reduce.uSrcSize, curW, curH);
             gl.uniform2i(reduce.uStride, strideX, strideY);
             gl.uniform1i(reduce.uCheckHalfRange, 0);
+            gl.uniform1i(reduce.uAllowTranslucent, 0);
             gl.drawArrays(gl.TRIANGLES, 0, 3);
             gl.bindTexture(gl.TEXTURE_2D, null);
 

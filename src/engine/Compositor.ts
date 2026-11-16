@@ -470,6 +470,7 @@ const adjustmentMixFragmentShader = [
   'uniform sampler2D uClipBase;',
   'uniform float uOpacity;',
   'uniform int uHasMask;',
+  'uniform int uPrecomposedMask;',
   'uniform int uHasClipBase;',
   blendIfUniformsGLSL,
   'out vec4 outColor;',
@@ -479,7 +480,7 @@ const adjustmentMixFragmentShader = [
   'void main() {',
   '  vec4 base = texture(uBase, vUv);',
   '  vec4 adjusted = texture(uAdjusted, vUv);',
-  '  float mask = (uHasMask == 1) ? texture(uMask, vUv).r : 1.0;',
+  '  float mask = (uPrecomposedMask == 1) ? 1.0 : ((uHasMask == 1) ? texture(uMask, vUv).r : 1.0);',
   '  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;',
   // An adjustment layer's "This Layer" band tests its own adjusted result and "Underlying Layer"
   // the backdrop it sits on, matching what Photoshop tests for an adjustment layer. This program
@@ -3146,7 +3147,7 @@ export class Compositor {
    */
   async reduceCreativeNativeCapture(
     ticket: CreativePartnerNativeCaptureV1,
-    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
+    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowTranslucent?: boolean }>,
   ): Promise<CreativePartnerGpuReducedNativeCaptureV1 | null> {
     const { createCreativePartnerGpuProofV1 } = await import('./gl/creativePartnerGpuProof');
     try {
@@ -3159,7 +3160,11 @@ export class Compositor {
     const holder: { current: ReturnType<CreativePartnerGpuProofV1['submitReduceCapture']> } = { current: null };
     const current = () => !this.disposed && !input.signal.aborted && input.isCurrent() && this.creativeNativeCaptureIsCurrent(ticket);
     const accepted = this.creativeCaptures?.withTexture(ticket, texture => {
-      holder.current = gpuProof.submitReduceCapture(texture, { signal: input.signal, isCurrent: current });
+      holder.current = gpuProof.submitReduceCapture(texture, {
+        signal: input.signal,
+        isCurrent: current,
+        allowTranslucent: input.allowTranslucent,
+      });
       return holder.current !== null;
     }) ?? false;
     const pending = holder.current;
@@ -3195,7 +3200,7 @@ export class Compositor {
     beforeTicket: CreativePartnerNativeCaptureV1,
     afterTicket: CreativePartnerNativeCaptureV1,
     coverageValues: Uint8Array | Float32Array,
-    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
+    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean }>,
   ): Promise<boolean> {
     const { createCreativePartnerGpuProofV1 } = await import('./gl/creativePartnerGpuProof');
     const check = () => {
@@ -3216,7 +3221,11 @@ export class Compositor {
     const holder: { current: ReturnType<CreativePartnerGpuProofV1['submitComplement']> } = { current: null };
     const submitted = this.creativeCaptures?.withTexture(beforeTicket, beforeTex =>
       this.creativeCaptures?.withTexture(afterTicket, afterTex => {
-        holder.current = gpuProof.submitComplement(beforeTex, afterTex, coverageValues, { signal: input.signal, isCurrent: check });
+        holder.current = gpuProof.submitComplement(beforeTex, afterTex, coverageValues, {
+          signal: input.signal,
+          isCurrent: check,
+          allowMaskedAlphaReduction: input.allowMaskedAlphaReduction,
+        });
         return holder.current !== null;
       }) ?? false,
     ) ?? false;
@@ -5769,7 +5778,16 @@ export class Compositor {
         this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
       }
 
-      if (mask && this.creativeSamplingMaskOnlyLayerId !== layer.id) {
+      const precomposedTransparentFill = Boolean(
+        mask
+        && this.creativeSamplingMaskOnlyLayerId !== layer.id
+        && enabledEffects.length === 1
+        && enabledEffects[0]!.type === 'color-fill'
+        && enabledEffects[0]!.params.subjectSafeMask === true
+        && enabledEffects[0]!.params.transparent === true,
+      );
+      this.adjustmentMixProgram.setUniform('uPrecomposedMask', { kind: 'int', value: precomposedTransparentFill ? 1 : 0 });
+      if (mask && this.creativeSamplingMaskOnlyLayerId !== layer.id && !precomposedTransparentFill) {
         mask.bind(3);
         this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 3 });
         this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 1 });

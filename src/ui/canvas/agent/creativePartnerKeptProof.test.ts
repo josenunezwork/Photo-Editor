@@ -157,4 +157,44 @@ describe('kept regional complement proof', () => {
     expect(cpuTileReads).toBe(0);
     expect(released).toBe(6);
   });
+
+  it('admits alpha reduction only inside a transparent subject-safe color-fill mask and keeps subject pixels exact', async () => {
+    const makeCase = (transparent: boolean) => {
+      const h = fixture();
+      const adj = h.document.layers[1]!;
+      adj.effects = [{
+        id: 'bg-fill',
+        type: 'color-fill',
+        params: { color: '#000000', opacity: 1, subjectSafeMask: true, ...(transparent ? { transparent: true } : {}) },
+        enabled: true,
+        opacity: 1,
+      }];
+      return h;
+    };
+
+    // Mask is [0, 255, 0, 0] in top-down order; WebGL lower-left row 1 col 1 (pixel offset 12..15) is mask = 255.
+    const validTransparent = makeCase(true);
+    validTransparent.result[12] = 0;
+    validTransparent.result[13] = 0;
+    validTransparent.result[14] = 0;
+    validTransparent.result[15] = 0;
+    expect(await validTransparent.run()).toBe(true);
+
+    // Subject pixel (mask === 0 at offset 0..3) may never drop alpha, even on a transparent color-fill stage.
+    const leakedSubjectAlpha = makeCase(true);
+    leakedSubjectAlpha.result[15] = 0;
+    leakedSubjectAlpha.result[3] = 254;
+    expect(await leakedSubjectAlpha.run()).toBe(false);
+
+    // Subject pixel RGB (mask === 0) may never change.
+    const leakedSubjectRgb = makeCase(true);
+    leakedSubjectRgb.result[15] = 0;
+    leakedSubjectRgb.result[0] = 11;
+    expect(await leakedSubjectRgb.run()).toBe(false);
+
+    // Solid color-fill (transparent !== true) still requires exact alpha everywhere, including inside mask > 0.
+    const solidDroppedAlpha = makeCase(false);
+    solidDroppedAlpha.result[15] = 0;
+    expect(await solidDroppedAlpha.run()).toBe(false);
+  });
 });

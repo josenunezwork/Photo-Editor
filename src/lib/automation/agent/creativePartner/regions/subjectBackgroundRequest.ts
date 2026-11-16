@@ -2,11 +2,12 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, pruneNeutralCarriedOperationsV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
+import { readBackgroundReplacementRequestV1 } from './backgroundReplacement';
 import { subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 
-export type SubjectBackgroundTarget = 'subject' | 'background';
+export type SubjectBackgroundTarget = 'subject' | 'background' | 'face';
 export interface SubjectBackgroundRequest {
   readonly target: SubjectBackgroundTarget;
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
@@ -17,18 +18,49 @@ export function readSubjectBackgroundRequest(
   wording: string,
   origin: CreativeAssignmentAttemptV1['origin'],
   size?: Readonly<{ width: number; height: number }>,
-  options?: Readonly<{ studioLightBackground?: boolean }>,
+  options?: Readonly<{ studioLightBackground?: boolean; nearWhiteBackground?: boolean }>,
 ): readonly SubjectBackgroundRequest[] | null {
   if (origin !== 'local' || typeof wording !== 'string' || wording.length > 2000) return null;
   const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
-  const personSubject = '(?:(?:the )?(?:subject|person|people|face|portrait)|them)';
+  // Face words name the face target below; "the face" is not the whole subject.
+  const personSubject = '(?:(?:the )?(?:subject|person|people|portrait)|them)';
   const productSubject = '(?:the )?(?:product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag)';
   const sceneSubject = '(?:the )?(?:dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
   const subject = `(?:${personSubject}|${productSubject}|${sceneSubject})`;
-  const bareSubjectNoun = '(?:subject|person|people|face|portrait|product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag|dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
+  const bareSubjectNoun = '(?:subject|person|people|portrait|product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag|dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
+  const facePhrase = '(?:(?:just|only) )?(?:the )?faces?(?: only)?';
   const background = '(?:the )?background';
   const at = (target: SubjectBackgroundTarget, operations: readonly CreativeAssignmentOperationValueV1[]): SubjectBackgroundRequest =>
     Object.freeze({ target, operations: Object.freeze(operations.map(operation => Object.freeze(operation))) });
+  const faceStepScale = /\b(?:slightly|a little|a bit)\b/u.test(text) ? 0.6 : /\b(?:a lot|much|strong)\b/u.test(text) ? 1.5 : 1;
+  const trimmedFace = text.replace(/ (?:slightly|a little|a bit|a lot|much|strong)$/u, '');
+  if (new RegExp(`^(?:(?:just |only )?(?:brighten|lighten) ${facePhrase}|make ${facePhrase} (?:a little |a bit |slightly )?(?:brighter|lighter)|(?:a little |a bit |slightly )?(?:brighter|lighter) (?:on )?${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'exposure', exposureMilliEv: Math.round(350 * faceStepScale) }])]);
+  }
+  if (new RegExp(`^(?:(?:just |only )?(?:darken|dim) ${facePhrase}|make ${facePhrase} (?:a little |a bit |slightly )?(?:darker|dimmer)|(?:a little |a bit |slightly )?(?:darker|dimmer) (?:on )?${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'exposure', exposureMilliEv: -Math.round(300 * faceStepScale) }])]);
+  }
+  if (new RegExp(`^(?:(?:just |only )?(?:warm up|warm) ${facePhrase}|make ${facePhrase} (?:a little |a bit |slightly )?warmer|(?:a little |a bit |slightly )?warmer (?:on )?${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'temperature', temperaturePermille: Math.round(280 * faceStepScale), tintPermille: 0 }])]);
+  }
+  if (new RegExp(`^(?:(?:just |only )?(?:cool down|cool) ${facePhrase}|make ${facePhrase} (?:a little |a bit |slightly )?cooler|(?:a little |a bit |slightly )?cooler (?:on )?${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'temperature', temperaturePermille: -Math.round(280 * faceStepScale), tintPermille: 0 }])]);
+  }
+  if (new RegExp(`^(?:(?:more|increase|add) contrast (?:on|to|in) ${facePhrase}|make ${facePhrase} more contrasty)$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [
+      { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: Math.round(160 * faceStepScale) },
+      { kind: 'shadows-highlights', shadowsPermille: Math.round(120 * faceStepScale), highlightsPermille: 0 },
+    ])]);
+  }
+  if (new RegExp(`^(?:(?:lift|open(?: up)?|brighten) (?:the )?shadows (?:on|in) ${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'shadows-highlights', shadowsPermille: Math.round(280 * faceStepScale), highlightsPermille: 0 }])]);
+  }
+  if (new RegExp(`^(?:(?:just |only )?(?:soften|smooth) ${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'clarity', amountPermille: -Math.round(220 * faceStepScale), radiusPixels: 24 }])]);
+  }
+  if (new RegExp(`^(?:(?:just |only )?sharpen ${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: Math.round(450 * faceStepScale), thresholdPermille: 10 }])]);
+  }
   if (/^(?:(?:blur|soften) (?:the )?background(?: a lot| strong)?|(?:blur|soften) (?:the )?background (?:slightly|a little|a bit))$/u.test(text)) {
     const hasSize = Boolean(size && Number.isFinite(size.width) && Number.isFinite(size.height));
     const base = hasSize ? Math.max(3000, Math.min(16000, Math.round(Math.min(size!.width, size!.height) / Math.max(size!.width, size!.height) * 1500 * 8))) : 8000;
@@ -47,11 +79,22 @@ export function readSubjectBackgroundRequest(
   if (new RegExp(`^(?:(?:brighten|lighten) ${background}|make ${background} (?:brighter|lighter)|(?:brighter|lighter) background)$`, 'u').test(text)) {
     return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
   }
-  if (new RegExp(`^(?:(?:make )?${background} (?:pure )?white|(?:a )?(?:pure |clean )?white background)$`, 'u').test(text)) {
-    return Object.freeze([at('background', [
-      { kind: 'exposure', exposureMilliEv: 350 },
-      { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -600 },
-    ])]);
+  const replacement = readBackgroundReplacementRequestV1(text);
+  if (replacement) {
+    if (replacement.isWhiteStudio && options?.nearWhiteBackground === true) {
+      return Object.freeze([at('background', [
+        { kind: 'exposure', exposureMilliEv: 350 },
+        { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -600 },
+      ])]);
+    }
+    return Object.freeze([at('background', [{
+      kind: 'color-fill',
+      redByte: replacement.rgb[0],
+      greenByte: replacement.rgb[1],
+      blueByte: replacement.rgb[2],
+      opacityPermille: 1000,
+      transparentPermille: replacement.kind === 'transparent' ? 1000 : 0,
+    }])]);
   }
   if (new RegExp(`^(?:(?:whiten|clean up) ${background}|make ${background} (?:whiter|cleaner)|(?:whiter|cleaner) background)$`, 'u').test(text)) {
     return Object.freeze([at('background', [
@@ -62,7 +105,7 @@ export function readSubjectBackgroundRequest(
   if (new RegExp(`^(?:(?:brighten|lighten) ${subject}|make ${subject} (?:brighter|lighter)|(?:brighter|lighter) (?:the )?${bareSubjectNoun})$`, 'u').test(text)) {
     return Object.freeze([at('subject', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
   }
-  if (/^(?:(?:warm up|warm) (?:the )?skin(?: tones)?|make (?:the )?skin(?: tones)? warmer|warmer skin(?: tones)?|warmer face)$/u.test(text)) {
+  if (/^(?:(?:warm up|warm) (?:the )?skin(?: tones)?|make (?:the )?skin(?: tones)? warmer|warmer skin(?: tones)?)$/u.test(text)) {
     return Object.freeze([at('subject', [{ kind: 'temperature', temperaturePermille: 280, tintPermille: 0 }])]);
   }
   if (new RegExp(`^(?:(?:warm up|warm) ${subject}|make ${subject} warmer)$`, 'u').test(text)) {
@@ -103,14 +146,17 @@ export function isBackgroundBlurOnlyRequestV1(wording: string, origin: CreativeA
 
 /** Build a graph only from regions privately admitted for this source by the native host. */
 export function interpretSubjectBackgroundRequestV1(
-  request: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentStageRequestV1 & Readonly<{ text: string; studioLightBackground?: boolean }>,
+  request: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentStageRequestV1 & Readonly<{ text: string; studioLightBackground?: boolean; nearWhiteBackground?: boolean }>,
   bindings: readonly Readonly<{ target: SubjectBackgroundTarget; region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1 }>[],
 ): import('@/lib/automation/agent/creativePartner/intentCompiler').CreativeAssignmentSubmittedInterpretationV1 | import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRefusedV1 {
-  const descriptions = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, { studioLightBackground: request.studioLightBackground });
+  const descriptions = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, {
+    studioLightBackground: request.studioLightBackground,
+    nearWhiteBackground: request.nearWhiteBackground,
+  });
   if (!descriptions || descriptions.length !== bindings.length) return { code: 'refused', reason: 'invalid-input' };
   const regions = [...request.graph.regions];
-  const operations = [...request.graph.operations];
-  const clauses = [...request.brief.clauses];
+  let operations = [...request.graph.operations];
+  let clauses = [...request.brief.clauses];
   const submittedClauseIds: string[] = [];
   const submittedSlotKeys = new Set<string>();
   let index = 0;
@@ -119,6 +165,14 @@ export function interpretSubjectBackgroundRequestV1(
     if (!binding || !subjectBackgroundCapabilityAdmitsV1(request.subjectBackgroundCapability, request.attempt.origin, binding.region)) return { code: 'refused', reason: 'stale-region' };
     if (!regions.some(region => region.regionId === binding.region.regionId)) regions.push(binding.region);
     const regionId = binding.region.regionId;
+    const replacingBackground = description.target === 'background' && description.operations.some(op => op.kind === 'color-fill');
+    if (replacingBackground) {
+      operations = operations.filter(op => !(op.scope.kind === 'region' && op.scope.regionId === regionId && op.kind !== 'color-fill'));
+      clauses = clauses.filter(c => !(c.scope.kind === 'region' && c.scope.regionId === regionId && c.operation?.kind !== 'color-fill'));
+    } else if (description.target === 'background') {
+      operations = operations.filter(op => !(op.scope.kind === 'region' && op.scope.regionId === regionId && op.kind === 'color-fill'));
+      clauses = clauses.filter(c => !(c.scope.kind === 'region' && c.scope.regionId === regionId && c.operation?.kind === 'color-fill'));
+    }
     for (const value of description.operations) {
       submittedSlotKeys.add(`region:${regionId}:${value.kind}`);
       const previous = clauses.findIndex(clause => clause.operation?.kind === value.kind && clause.scope.kind === 'region' && clause.scope.regionId === regionId);
@@ -133,10 +187,16 @@ export function interpretSubjectBackgroundRequestV1(
     }
   }
   pruneNeutralCarriedOperationsV1(operations, submittedSlotKeys, CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1);
+  const referencedIds = new Set<string>([
+    ...operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
+    ...(request.graph.protection ? [request.graph.protection.regionId] : []),
+  ]);
+  // A replaced or dropped on-device match is released rather than carried as an unused binding.
+  const activeRegions = regions.filter(r => r.provenance !== 'local-match' || referencedIds.has(r.regionId));
   const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
   const scopeOrder = (scope: typeof operations[number]['scope']): number => {
     if (scope.kind === 'whole-photo') return -1;
-    return regions.findIndex(region => region.regionId === scope.regionId);
+    return activeRegions.findIndex(region => region.regionId === scope.regionId);
   };
   operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
   const boundedSubmitted = submittedClauseIds.slice(0, 8);
@@ -145,7 +205,7 @@ export function interpretSubjectBackgroundRequestV1(
     operations,
     submittedIds: new Set(boundedSubmitted),
   });
-  const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions, operations });
+  const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: activeRegions, operations });
   const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidatedClauses });
   return graph && brief ? { code: 'interpreted', graph, brief, submittedClauseIds: boundedSubmitted } : { code: 'refused', reason: 'capacity' };
 }

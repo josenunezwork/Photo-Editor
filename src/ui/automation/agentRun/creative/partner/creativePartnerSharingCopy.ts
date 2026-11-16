@@ -28,4 +28,5 @@ export const CREATIVE_PARTNER_OPERATION_COPY: Readonly<Record<CreativeAssignment
   'shadows-highlights': 'Shadows and Highlights',
   vignette: 'Vignette', 'film-grain': 'Film Grain', sepia: 'Sepia', glow: 'Glow', invert: 'Invert',
   crop: 'Crop', straighten: 'Straighten', denoise: 'Reduce Noise',
+  'color-fill': 'Background Fill',
 });

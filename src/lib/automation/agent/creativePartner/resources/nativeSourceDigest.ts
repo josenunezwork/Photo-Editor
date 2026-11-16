@@ -121,6 +121,8 @@ function hexDigest(bytes: ArrayBuffer): string | null {
 export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
   capture: CreativePartnerNativeCaptureV1;
   localPreview?: boolean;
+  /** Admits translucent alpha samples in [0, 1] for a proven transparent background cutout. */
+  allowTranslucent?: boolean;
   pool: CreativePartnerProofBufferPoolV1;
   signal: AbortSignal;
   isCurrent: () => boolean;
@@ -240,15 +242,22 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
       }
       for (let offset = 0; offset < usedBytes; offset += 128 * 1024) {
         const count = Math.min(128 * 1024, usedBytes - offset);
-        if (storage === 'rgba8') { for (let i = offset + 3; i < offset + count; i += 4) if (strip[i] !== 255) return null; }
-        else {
+        if (storage === 'rgba8') {
+          if (!input.allowTranslucent) {
+            for (let i = offset + 3; i < offset + count; i += 4) if (strip[i] !== 255) return null;
+          }
+        } else {
           // The same test on the float32 bit patterns, a pixel at a time: a value is finite exactly
           // when its exponent bits are not all ones, and 1.0 has exactly one encoding. Chunks start on
           // pixel boundaries, so every fourth word is an alpha sample.
           const words = new Uint32Array(strip.buffer, strip.byteOffset + offset, count / 4);
+          const floats = input.allowTranslucent ? new Float32Array(strip.buffer, strip.byteOffset + offset, count / 4) : null;
           for (let i = 0; i < words.length; i += 4) {
             if ((words[i]! & 0x7f800000) === 0x7f800000 || (words[i + 1]! & 0x7f800000) === 0x7f800000
-              || (words[i + 2]! & 0x7f800000) === 0x7f800000 || words[i + 3] !== 0x3f800000) return null;
+              || (words[i + 2]! & 0x7f800000) === 0x7f800000
+              || (floats
+                ? ((words[i + 3]! & 0x7f800000) === 0x7f800000 || floats[i + 3]! < 0 || floats[i + 3]! > 1)
+                : words[i + 3] !== 0x3f800000)) return null;
           }
         }
         // No await separates these chunks from the reads above or from each other, so nothing else can
