@@ -43,9 +43,11 @@ async function documentStrokeOnScreen(
 
 async function installSelectedMaskFixture(page: Page, size: number): Promise<void> {
   await page.evaluate(async fixtureSize => {
+    const api = window.gimpshopAutomation;
+    if (!api) throw new Error('The automation bridge is not ready.');
+    await api.createBlankDocument({ width: fixtureSize, height: fixtureSize, name: 'Mask history fixture' });
     const editor = await import('/src/state/editorStore.ts');
     const state = editor.useEditorStore.getState();
-    state.newDocument(fixtureSize, fixtureSize, 'transparent');
     state.setHubOpen(false);
     state.setForegroundColor('#000000');
     const layer = editor.useEditorStore.getState().document?.layers[0];
