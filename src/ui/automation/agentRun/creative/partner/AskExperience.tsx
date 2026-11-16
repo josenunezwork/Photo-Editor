@@ -443,21 +443,22 @@ export function AskExperience(props: AskExperienceProps) {
   }
   if (currentRequestDrafted && view.reply?.kind === 'draft') draftName.current = view.reply.text;
   if (view.currentDraft === null && view.publication !== 'committed') draftName.current = null;
-  const barName = showProgressive ? latestRequestWords : draftName.current ?? latestRequestWords;
+  const lastSuccessfulDescription = [...messages].reverse().find(message => message.role === 'user' && message.replyDrafted === true && message.reply)?.reply;
+  const barName = showProgressive ? latestRequestWords : draftName.current ?? lastSuccessfulDescription ?? ASK_COPY.draftBar;
   // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
   const kept = !taskWorkspaceActive && view.publication === 'committed' && view.sourceStatus === 'current' && (view.decision === null || view.decision.kind === 'partial')
     && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
   const replySettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   // A retained draft and its tools describe earlier work; the newest request still owns its answer.
-  const unservedReason = enginePrompt.kind === 'full' ? enginePrompt.message
-    : currentFailure ?? (view.reply?.kind === 'hint' ? view.reply.text : null);
-  const unservedReply = replySettled && !subjectBackgroundFailure && !currentRequestDrafted
+  const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
+    : currentFailure ?? (view.reply?.kind === 'hint' ? view.reply.text : null));
+  const unservedReply = replySettled && !currentRequestDrafted
     && view.currentDraft !== null && unservedReason
     ? ASK_COPY.requestNotApplied(unservedReason) : null;
   const toolOnlyReply = !view.currentDraft && hasTools && !engineReply && !needsAreaHint;
   // Source admission can fail before a conversation exists; the visible status owns that refusal.
-  const replyLine = subjectBackgroundFailure !== null ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
+  const replyLine = subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : unservedReply ?? (currentFailure && hasTools ? currentFailure : null)
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
@@ -586,10 +587,11 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : unservedReply || currentFailure && hasTools ? <span key={`unserved-${replyRequestKey}`}>{unservedReply ?? currentFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : enginePrompt.kind === 'full' ? <span key={`engine-disconnected-${replyRequestKey}`}>{enginePrompt.message}</span> : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? <span key={`engine-disconnected-link-${replyRequestKey}`}>{enginePrompt.linkLabel}</span> : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
+          {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : unservedReply || currentFailure && hasTools ? <span key={`unserved-${replyRequestKey}`}>{unservedReply ?? currentFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : enginePrompt.kind === 'full' ? <span key={`engine-disconnected-${replyRequestKey}`}>{enginePrompt.message}</span> : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? <span key={`engine-disconnected-link-${replyRequestKey}`}>{enginePrompt.linkLabel}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
             : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
             : requestReply ? <span key={`reply-${replyRequestKey}`}>{requestReply}</span>
+            : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span>
             : showProgressive ? <span key={progressive.displayId}>{ASK_COPY.progressiveShown}</span>
             : view.announcement ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}
         </div>

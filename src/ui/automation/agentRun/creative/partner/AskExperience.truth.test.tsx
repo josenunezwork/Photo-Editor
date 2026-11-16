@@ -29,6 +29,12 @@ it.each(['capacity', 'unsupported'] as const)('keeps the successful draft descri
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
   expect(onReply).toHaveBeenLastCalledWith(line, false);
   expect((document.querySelector('[data-ask-keep="bar"]') as HTMLButtonElement).disabled).toBe(false);
+  mounted.unmount();
+  render(<AskExperience {...props} view={failure} messages={[
+    { ...request, reply: description, replyDrafted: true },
+    { id: 'failed', role: 'user', text: 'make it fill the frame', replyDrafted: false },
+  ]} />);
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
 });
 
 it('answers the latest failure even when an earlier request retains an editor tool suggestion', async () => {
