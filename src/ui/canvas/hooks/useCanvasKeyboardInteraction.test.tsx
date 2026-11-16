@@ -2,6 +2,7 @@
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { useCanvasKeyboardInteraction, type CanvasKeyboardInteractionPorts } from './useCanvasKeyboardInteraction';
 
 afterEach(() => {
@@ -118,9 +119,9 @@ describe('canvas image paste ownership', () => {
     document.body.append(canvas);
 
     expect(pasteImage(canvas).defaultPrevented).toBe(true);
-    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'fixture.png' }), 'place');
+    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ name: PASTED_IMAGE_NAME + '.png', type: 'image/png' }), 'place');
     hasDocument = false;
     expect(pasteImage(canvas).defaultPrevented).toBe(true);
-    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'fixture.png' }), 'open');
+    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ name: PASTED_IMAGE_NAME + '.png', type: 'image/png' }), 'open');
   });
 });

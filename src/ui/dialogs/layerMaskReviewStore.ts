@@ -31,6 +31,7 @@ export interface MaskReviewOrigin {
   readonly filterKey: string | null;
 }
 interface MaskFacts {
+  readonly layerName: string;
   readonly documentName: string;
   readonly path: string;
   readonly kind: Layer['type'];
@@ -281,7 +282,7 @@ function factsFor(document: Document, layer: Layer): MaskFacts {
   if (!layer.clipToBelow && layer.type !== 'adjustment') {
     for (let index = siblings.findIndex((entry) => entry.id === layer.id) + 1; siblings[index]?.clipToBelow; index += 1) dependents += 1;
   }
-  return { documentName: document.name, path: pathFor(document, layer), kind: layer.type, enabled: layer.maskEnabled,
+  return { layerName: layer.name, documentName: document.name, path: pathFor(document, layer), kind: layer.type, enabled: layer.maskEnabled,
     effects: layer.effects.filter((effect) => effect.enabled).length, styles: layer.styles.filter((style) => style.enabled).length,
     passThrough: layer.type === 'group' && layer.blendMode === 'pass-through',
     dependents,

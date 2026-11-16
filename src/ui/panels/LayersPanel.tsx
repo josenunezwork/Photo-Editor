@@ -1,5 +1,6 @@
 import { MaskProperties } from './MaskProperties';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
+import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
@@ -922,7 +923,7 @@ export function LayersPanel() {
   const setActiveEditTarget = useEditorStore((state) => state.setActiveEditTarget);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
-  const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
+  const duplicateActiveLayer = useCallback(() => requestLayerDuplicate(), []);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
   const moveActiveLayer = useEditorStore((state) => state.moveActiveLayer);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
