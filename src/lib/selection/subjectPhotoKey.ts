@@ -56,6 +56,7 @@ export function subjectPhotoModelKey(document: Document, selectionIdentity: stri
       hasMask: layer.hasMask,
       maskEnabled: layer.maskEnabled,
       maskLinked: layer.maskLinked,
+      maskProperties: layer.maskProperties ?? null,
       adjustmentScope: layer.adjustmentScope,
       adjustmentSelection: layer.adjustmentSelection ?? null,
       // A locked single-layer S2 document refuses effect attachment on click; keep the tile honest.

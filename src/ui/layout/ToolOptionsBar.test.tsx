@@ -1373,7 +1373,7 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('spinbutton', { name: new RegExp(`Unlock ${layer.name} to edit rotation angle`) }).getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('keeps the Angle control focusable and inert while perspective supersedes affine rotation', () => {
+  it('rotates the authoritative corners when Angle is entered after perspective', () => {
     renderReadyBar('transform');
     const layer = activeLayerOf(useEditorStore.getState().document);
     if (!layer) throw new Error('Expected a raster layer fixture.');
@@ -1388,12 +1388,18 @@ describe('preset and specialist controls', () => {
       },
     })));
 
-    const angle = screen.getByRole('spinbutton', { name: new RegExp(toolOptionsBarCopy.quadRotationUnavailableLabel(layer.name)) });
-    expect(angle.getAttribute('aria-disabled')).toBe('true');
-    expect(angle.getAttribute('tabindex')).toBe('0');
-    angle.focus();
-    expect(angle.querySelector('input')).toBeNull();
-    expect(activeLayerOf(useEditorStore.getState().document)?.rotation).toBe(layer.rotation);
+    const angle = screen.getByRole('spinbutton', { name: new RegExp('rotation angle', 'i') });
+    expect(angle.getAttribute('aria-disabled')).not.toBe('true');
+    const before = useEditorStore.getState().document;
+    const depth = useEditorStore.getState().history.undoStack.length;
+    fireEvent.focus(angle);
+    fireEvent.change(angle, { target: { value: '30' } });
+    fireEvent.keyDown(angle, { key: 'Enter' });
+    expect(activeLayerOf(useEditorStore.getState().document)?.rotation).toBeCloseTo(Math.PI / 6);
+    expect(activeLayerOf(useEditorStore.getState().document)?.quad?.corners[0]?.x).not.toBe(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document).toEqual(before);
   });
 
   it('puts Clone and Heal source setup before every adjustable paint option', () => {

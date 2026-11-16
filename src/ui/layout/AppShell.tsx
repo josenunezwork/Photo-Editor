@@ -1,3 +1,4 @@
+import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAskStageFit } from './useAskStageFit';
 import { loadAskAtIdle } from '@/lib/shell/askPhotoOpen';
@@ -1605,8 +1606,7 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
       role="status"
     >
       <div className="rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30">
-        Automation is running an isolated variant. Editing is temporarily
-        unavailable.
+        {isolatedImageWorkMessage}
       </div>
     </div>
   );

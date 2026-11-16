@@ -13,6 +13,7 @@ import { exportPrimaryActionLabel, EXPORT_WORKSPACE_COPY as EXPORT } from '@/ui/
 import { DOCUMENT_NAVIGATOR_COPY as FINDER } from '@/ui/layout/documentNavigatorCopy';
 import { REUSE_REVIEW_COPY as REUSE } from '@/ui/panels/effect-settings-reuse-lazy/effectSettingsReuseCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY as MERGE } from '@/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewCopy';
+import { LAYER_FIND_TOOLS_COPY } from '@/ui/panels/layerFindTools';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_WORKFLOW } from '@/ui/panels/layerPhotographicMergeWorkflowCopy';
 import { EFFECT_SETTINGS_REUSE_COPY as SETTINGS } from '@/ui/panels/properties/effectSettingsReuseCopy';
 import { EFFECT_WORKSPACE_COPY } from '@/ui/panels/properties/effectWorkspaceCopy';
@@ -156,7 +157,7 @@ for (const kind of ['exposure-fusion', 'focus-stack'] as const) {
     await settleRender(page);
     const before = await mergeState(page);
     expect(before.selected).toHaveLength(2);
-    // The selection launchers sit in the Layers panel's Layer Tools disclosure, closed until wanted.
+    await page.getByRole('button', { name: LAYER_FIND_TOOLS_COPY.reveal, exact: true }).click();
     const layerTools = page.locator('details[data-layer-tools="true"]');
     if (await layerTools.getAttribute('open') === null) await layerTools.locator('summary').click();
     const launcher = page.getByRole('button', { name: MERGE_WORKFLOW.launcher, exact: true });

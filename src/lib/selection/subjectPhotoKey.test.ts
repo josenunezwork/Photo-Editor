@@ -30,3 +30,11 @@ it('versions a paged photo without asking a cold texture for pixels', () => {
   expect(subjectPhotoContentKey(photo, renderer)).toContain('paged');
   expect(getTexture).not.toHaveBeenCalled();
 });
+
+it('invalidates subject and Ask photo caches when live mask properties change', () => {
+  const document = createBlankDocument(30, 20, 'white');
+  const renderer = { getSourceRevision: () => 0, resources: { getTexture: () => true, getMaskGeneration: () => 0 } };
+  const key = subjectPhotoContentKey(document, renderer);
+  const adjusted = { ...document, layers: document.layers.map(layer => ({ ...layer, maskProperties: { density: 0.5 } })) };
+  expect(subjectPhotoContentKey(adjusted, renderer)).not.toBe(key);
+});

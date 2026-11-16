@@ -5,7 +5,6 @@ import {
 } from './editor-canary-fixtures';
 
 import { expect, test } from '@playwright/test';
-import { LAYER_DUPLICATE_COPY } from '@/ui/dialogs/layerDuplicateCopy';
 import { LAYER_FIND_TOOLS_COPY } from '@/ui/panels/layerFindTools';
 
 import {
@@ -281,10 +280,9 @@ test('an exact raw checkpoint restores WebGL pixels and GPU-backed history after
   await openLayeredSample(page);
 
   await page.getByRole('button', { name: 'Layer', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Duplicate Layer…' }).click();
+  await page.getByRole('menuitem', { name: 'Duplicate Layer With Options…' }).click();
   await page.getByRole('dialog', { name: 'Duplicate Layer' }).getByRole('button', { name: 'Duplicate', exact: true }).click();
   const duplicateReview = page.getByRole('dialog', { name: 'Duplicate Layer' });
-  await duplicateReview.getByRole('button', { name: LAYER_DUPLICATE_COPY.done, exact: true }).press('Enter');
   await expect(duplicateReview).toBeHidden();
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(8);
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(1);

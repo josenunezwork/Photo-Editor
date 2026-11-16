@@ -109,6 +109,15 @@ describe('follow-up phrasing families in intentCompiler', () => {
     expect(dimmed.graph.operations.find(op => op.kind === 'exposure')).toMatchObject({ exposureMilliEv: -116 });
   });
 
+  it('a strength follow-up steers the on-device Film look', () => {
+    const film = after('make it look like film');
+    const kinds = film.graph.operations.map(op => op.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['curves', 'film-grain', 'vignette']));
+    const less = interpret(request('a bit less', film.graph, film.result.brief, 2, film.conversation));
+    expect(less.graph.operations.map(op => op.kind)).toEqual(kinds);
+    expect(less.graph.operations).not.toEqual(film.graph.operations);
+  });
+
   it('compositional continuation family preserves the active draft without leaving unserved anaphoric clauses', () => {
     const contrast = after('Increase contrast');
     const bw = interpret(request('the same but black and white', contrast.graph, contrast.result.brief, 2, contrast.conversation));

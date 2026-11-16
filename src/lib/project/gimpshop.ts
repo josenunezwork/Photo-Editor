@@ -1,3 +1,4 @@
+import { normalizeMaskProperties } from '@/lib/layer/maskProperties';
 import { decodeEmbeddedSources, EMBEDDED_SOURCE_PREFIX, encodeEmbeddedSources, parseEmbeddedSourceManifests, validateEmbeddedSourceBindings, type EmbeddedSourceManifest } from './embeddedSourceArchive';
 import { EMBEDDED_SOURCE_MAX_BYTES, isEmbeddedSourceId } from '@/model/EmbeddedSource';
 import { isRecord } from '@/lib/guards';
@@ -898,6 +899,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     hasMask: booleanValue(record.hasMask, false),
     maskEnabled: booleanValue(record.maskEnabled, true),
     maskLinked: booleanValue(record.maskLinked, true),
+    ...(record.maskProperties ? { maskProperties: normalizeMaskProperties(record.maskProperties) } : {}),
     effects: parseEffects(record.effects),
     styles: parseLayerStyles(record.styles),
     text: parseTextContent(record.text),

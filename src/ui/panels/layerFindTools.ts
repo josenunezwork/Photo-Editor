@@ -1,27 +1,27 @@
-/**
- * Search, the counter-and-filter row and Select/Add Matches organise a long stack; for a short one they are one step
- * away behind Find Layers. At this many layers, or while a search or filter is active, they always show.
- */
-export const LAYER_FIND_TOOLS_THRESHOLD = 8;
-
 export const LAYER_FIND_TOOLS_COPY = {
-  reveal: 'Find Layers',
+  reveal: 'Find',
   revealTooltip: 'Search and filter layers, and select the matches',
   hide: 'Hide Find Layers',
   hideTooltip: 'Hide layer search and filters. Clears any active search or filter.',
 } as const;
 
 export interface LayerFindToolsState {
-  readonly layerCount: number;
   readonly filterActive: boolean;
   readonly revealed: boolean;
 }
 
-/** Whether the stack is short enough that the find tools wait behind Find Layers. */
-export function layerFindToolsCollapsible(layerCount: number): boolean {
-  return layerCount < LAYER_FIND_TOOLS_THRESHOLD;
+export function layerFindToolsShown({ filterActive, revealed }: LayerFindToolsState): boolean {
+  return filterActive || revealed;
 }
 
-export function layerFindToolsShown({ layerCount, filterActive, revealed }: LayerFindToolsState): boolean {
-  return filterActive || revealed || !layerFindToolsCollapsible(layerCount);
+export const LAYER_FIND_TOOLS_STORAGE_KEY = 'gimpshop:layerFindToolsOpen';
+
+export function loadLayerFindToolsOpen(): boolean {
+  try { return localStorage.getItem(LAYER_FIND_TOOLS_STORAGE_KEY) === 'true'; }
+  catch { return false; }
+}
+
+export function persistLayerFindToolsOpen(open: boolean): void {
+  try { localStorage.setItem(LAYER_FIND_TOOLS_STORAGE_KEY, String(open)); }
+  catch { /* The disclosure still works when browser storage is unavailable. */ }
 }

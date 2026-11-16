@@ -45,7 +45,11 @@ export async function worker(work: Work): Promise<WorkResult> {
       await writeFile(join(work.out, output), encoded, { flag: 'wx' });
       const back = decodeSource(encoded);
       if (!back.ok) throw new Error(back.reason);
-      after = result.operations.mode !== 'cutout' ? measure(back.source) : measure(back.source, { alpha: Uint8Array.from(result.image.alpha, v => Math.round(v * 255)), foreground: back.source.rgba, route: 'rendered-output-matte', reasons: [], usable: true });
+      after = result.operations.mode === 'cutout'
+        ? measure(back.source, { alpha: Uint8Array.from(result.image.alpha, v => Math.round(v * 255)), foreground: back.source.rgba, route: 'rendered-output-matte', reasons: [], usable: true })
+        : result.operations.mode === 'plain-background' && result.analysisAlpha
+          ? measure(back.source, { alpha: result.analysisAlpha, foreground: back.source.rgba, route: 'plain-background-field', reasons: [], usable: false, boundsUsable: true, sweep: null })
+          : measure(back.source);
     }
   }
   return { sha256, measurement, preview, output, outputSha256, after, operations, status, grades, withheld, wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 };
@@ -113,6 +117,9 @@ function contactSheet(report: Report, results?: Map<string, WorkResult>, manifes
     return `<article><h2>${escapeHtml(row.product + ' / ' + row.path)}</h2>${figures(row, result)}${withheld}
 <p>${escapeHtml(flagText)}</p><details><summary>Measured numbers and corrections</summary><pre>${escapeHtml(json({ before: row.measurement, setTarget: report.sets[row.product], after: result?.after, operations: result?.operations, confidence: result?.grades, withheld: result?.withheld }))}</pre></details></article>`;
   }).join('');
+  const summaryLine = results
+    ? `<p>Candidates: ${[...results.values()].filter(r => r.output).length} / ${report.rows.length}; background normalized to white: ${[...results.values()].filter(r => r.grades?.background.applied).length} (${[...results.values()].filter(r => r.operations?.mode === 'cutout').length} exact cutout, ${[...results.values()].filter(r => r.operations?.mode === 'plain-background').length} shadow-preserving field); fully corrected: ${[...results.values()].filter(r => r.status === 'corrected-fully').length}; partly corrected: ${[...results.values()].filter(r => r.status === 'corrected-partly').length}.</p>`
+    : '';
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Catalogue consistency</title><style>
 body{font:16px system-ui;margin:24px;color:#182226;background:#f1f3f5}
@@ -124,8 +131,8 @@ summary{cursor:pointer}h2{overflow-wrap:anywhere}</style>
 <p>Local candidates; inspect product edges, colour and detail before use. Zero network/model requests.
 Numbers flag differences; they do not certify product identity or colour fidelity.</p>
 <p>Targets: white, ${report.policy.width} × ${report.policy.height} px, ${report.policy.margin * 100}% minimum margins.
-Exposure uses comparable subject or full-frame medians; different views can legitimately differ. Neutral balance uses a pale background reference only. Uncertain backgrounds stay intact; lifestyle images receive tone and size only. Each correction has its own confidence and reason.</p>
-<h2>Existing coverage</h2><ul>${COVERAGE.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
+Exposure uses comparable subject or full-frame medians; different views can legitimately differ. Neutral balance uses a pale background reference only. Certain edges use exact cutout replacement; plain pale sweeps flatten the background field while preserving contact shadows; textured or lifestyle images receive tone and size only. Each correction has its own confidence and reason.</p>
+${summaryLine}<h2>Existing coverage</h2><ul>${COVERAGE.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
 <details><summary>Product set measurements</summary><pre>${escapeHtml(json(report.setMeasurements ?? {}))}</pre></details>
 ${articles}${manifestRows ? '<p>See manifest.json for original/output SHA-256 and all exceptions.</p>' : ''}</html>`;
 }
@@ -181,12 +188,13 @@ export async function fixCatalogue(reportPath: string, outPath: string) {
     try {
       const result = await workInProcess({ source: join(input, row.path), expectedHash: row.sha256, out, id: String(index).padStart(6, '0'), policy: report.policy, target: report.sets[row.product]! });
       results.set(row.path, result);
-      rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? findings(result.after, result.operations?.mode === 'cutout' ? { ...report.sets[row.product]!, whiteBalance: [0, 0] } : report.sets[row.product]!, report.policy) : null });
+      const afterTarget = result.grades?.background.applied ? { ...report.sets[row.product]!, whiteBalance: [0, 0] } : report.sets[row.product]!;
+      rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? findings(result.after, afterTarget, report.policy) : null });
       costs.push({ path: row.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB });
     } catch (error) { if (error instanceof Error && error.name === 'AbortError') throw error; failures.set(row.path, String(error)); rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [String(error)], error: String(error) }); }
   }
   await writeFile(join(out, 'manifest.json'), json({ schema: 'catalogue-consistency-fix-v1', reportSha256: hash(await readFile(reportPath)), policy: report.policy, localOnly: true, providerRequests: 0, rows }), { flag: 'wx' });
   await writeFile(join(out, 'contact-sheet.html'), contactSheet(report, results, rows, failures), { flag: 'wx' });
   await writeFile(join(out, 'performance.json'), json({ scope: 'One fresh image worker per row; wallMs excludes process startup, processWallMs includes launch and IPC; peakRssMiB includes runtime, decode, correction, encode and output analysis', images: costs }), { flag: 'wx' });
-  return { images: rows.length, fully: [...results.values()].filter(r => r.status === 'corrected-fully').length, skipped: rows.length - [...results.values()].filter(r => r.output).length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.status === 'corrected-partly').length, out };
+  return { images: rows.length, fully: [...results.values()].filter(r => r.status === 'corrected-fully').length, backgroundConsistent: [...results.values()].filter(r => r.grades?.background.applied).length, skipped: rows.length - [...results.values()].filter(r => r.output).length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.status === 'corrected-partly').length, out };
 }

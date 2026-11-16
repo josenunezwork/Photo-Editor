@@ -5,8 +5,8 @@ export const HISTORY_CLEAR_COPY = {
   cancel: 'Cancel',
   close: 'Close',
   refresh: 'Review Current History',
-  body: 'This permanently removes the reviewed undo and redo history. The current canvas stays unchanged. Named snapshots that point into this timeline will also be removed.',
-  accounting: 'The recorded command bytes do not measure how much GPU memory clearing will release.',
+  body: 'Free memory used by past edits. Your current image stays as it is, but you will lose these Undo and Redo steps and any snapshots saved in this history. Clearing cannot be undone.',
+  accounting: 'This is the memory recorded for past edits. The amount actually freed may differ.',
   empty: 'There is no undo or redo history to clear.',
   stale: 'The document or timeline changed. Review current history before clearing it.',
   retired: 'This review ended when you left or replaced the document. Close it and open a new review from the document you want to clear.',
@@ -29,5 +29,5 @@ export function historyClearCounts(undo: number, redo: number): string {
 }
 
 export function historyClearRetainedBytes(bytes: number): string {
-  return 'Recorded command memory: ' + countNoun(bytes, 'byte');
+  return 'Memory used by past edits: ' + (Math.max(0, bytes) / (1024 * 1024)).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' MB';
 }

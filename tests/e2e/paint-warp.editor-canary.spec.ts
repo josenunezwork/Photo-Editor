@@ -1,3 +1,4 @@
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import {
   type ProjectManifest,
   PNG_SIGNATURE,
@@ -50,8 +51,26 @@ test('wand hover preview stays presentation-only and real click keeps the select
   const hidePreview = page.getByRole('radio', { name: 'Hide magic wand tolerance preview' });
   const hardEdges = page.getByRole('radio', { name: 'Use hard magic wand selection edge' });
   const threshold = page.getByRole('slider', { name: 'Magic wand threshold value' });
-  await expect(showPreview).toBeChecked();
-  await hardEdges.click();
+  // Select Subject and Select Background joined the wand's bar, so at this width
+  // its Edge and Preview groups live in More. Reach them the way a person does:
+  // open More, press the option, close More on its own trigger. All real pointer
+  // input, and no Escape, which belongs to the preview this case measures.
+  const more = page.locator('[data-options-more]');
+  const moreContent = page.locator('[data-options-more-content]');
+  const inMore = async (act: () => Promise<void>) => {
+    await more.click();
+    await expect(moreContent).toBeVisible();
+    await act();
+    await more.click();
+    await expect(moreContent).toBeHidden();
+  };
+  await expect(more).toBeVisible();
+  await inMore(async () => {
+    await expect(moreContent.getByRole('group', { name: 'Preview', exact: true })).toBeVisible();
+    await expect(showPreview).toBeChecked();
+    await hardEdges.click();
+    await expect(hardEdges).toBeChecked();
+  });
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
 
   let seed = await documentPointOnScreen(page, 3, 16);
@@ -68,14 +87,20 @@ test('wand hover preview stays presentation-only and real click keeps the select
   expect((await getStatus(page)).selection).toBeNull();
   expect((await getStatus(page)).history.undoCount).toBe(0);
 
-  await hidePreview.click();
+  await inMore(async () => {
+    await hidePreview.click();
+    await expect(hidePreview).toBeChecked();
+  });
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
   await page.mouse.move(seed.x + 4, seed.y);
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
   expect((await getStatus(page)).selection).toBeNull();
   expect((await getStatus(page)).history.undoCount).toBe(0);
 
-  await showPreview.click();
+  await inMore(async () => {
+    await showPreview.click();
+    await expect(showPreview).toBeChecked();
+  });
   await page.mouse.move(seed.x + 8, seed.y);
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
   await page.keyboard.press('Escape');
@@ -412,7 +437,7 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   const positionSection = page.getByRole('button', { name: /^Position & transform/ });
   if ((await positionSection.getAttribute('aria-expanded')) !== 'true')
     await positionSection.click();
-  const perspectiveRow = page.getByText('Perspective active — drag the corners on canvas to adjust');
+  const perspectiveRow = page.getByText(transformGeometryCopy.perspectiveActive);
   await expect(perspectiveRow).toHaveCount(0);
 
   await page.mouse.move(2, 2);
@@ -420,15 +445,17 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   const before = await canvasArtifact(page, testInfo, 'perspective-before');
   const undoBefore = (await getStatus(page)).history.undoCount;
 
-  // Real CDP drag of the top-left corner handle inward: perspective, not scale.
+  // Ctrl/Cmd-drag explicitly moves the top-left corner independently.
   const topLeft = await documentCornerOnScreen(page, 0, 0);
   const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
   expect(workspaceBox && topLeft.x >= workspaceBox.x && topLeft.y >= workspaceBox.y).toBeTruthy();
   const warpTarget = await documentCornerOnScreen(page, 26, 10);
+  await page.keyboard.down('ControlOrMeta');
   await page.mouse.move(topLeft.x, topLeft.y);
   await page.mouse.down();
   await page.mouse.move(warpTarget.x, warpTarget.y, { steps: 12 });
   await page.mouse.up();
+  await page.keyboard.up('ControlOrMeta');
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
 
   await page.mouse.move(2, 2);
@@ -437,9 +464,9 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   expect(warped.hash, 'a corner drag should change rendered pixels').not.toBe(before.hash);
   await expect(perspectiveRow).toHaveCount(1);
 
-  // Skew: the top edge midpoint slides along its own direction.
+  // The top edge midpoint stretches along its normal.
   const edgeStart = await documentCornerOnScreen(page, 61, 5);
-  const edgeEnd = await documentCornerOnScreen(page, 81, 5);
+  const edgeEnd = await documentCornerOnScreen(page, 61, 20);
   await page.mouse.move(edgeStart.x, edgeStart.y);
   await page.mouse.down();
   await page.mouse.move(edgeEnd.x, edgeEnd.y, { steps: 10 });
@@ -447,8 +474,8 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
   await page.mouse.move(2, 2);
   await settleRender(page);
-  const skewed = await canvasArtifact(page, testInfo, 'perspective-skewed');
-  expect(skewed.hash, 'an edge drag should change rendered pixels again').not.toBe(warped.hash);
+  const stretched = await canvasArtifact(page, testInfo, 'perspective-stretched');
+  expect(stretched.hash, 'an edge drag should change rendered pixels again').not.toBe(warped.hash);
 
   // Both edits are non-destructive: two Undos restore the original frame exactly.
   await page.keyboard.press('Control+z');
@@ -520,16 +547,18 @@ test('a masked Screen warp preserves the isolated backdrop across Reset and Undo
     name + ' transform handle must be pointable inside the workspace',
   ).toBeTruthy();
 
+  await page.keyboard.down('ControlOrMeta');
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   // This topology case asserts the committed warp; the corner/edge case above
   // retains interpolated gestures. One captured move avoids unused preview renders.
   await page.mouse.move(to.x, to.y);
   await page.mouse.up();
+  await page.keyboard.up('ControlOrMeta');
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
   await page.mouse.move(2, 2);
   await settleRender(page);
-  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(1);
+  await expect(page.getByText(transformGeometryCopy.perspectiveActive)).toHaveCount(1);
   expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-warped'), before);
 
   await page.getByRole('button', { name: 'Reset layer transform' }).first().click();
@@ -540,13 +569,13 @@ test('a masked Screen warp preserves the isolated backdrop across Reset and Undo
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
   await settleRender(page);
-  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(1);
+  await expect(page.getByText(transformGeometryCopy.perspectiveActive)).toHaveCount(1);
   expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-reset-undone'), before);
 
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
   await settleRender(page);
-  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(0);
+  await expect(page.getByText(transformGeometryCopy.perspectiveActive)).toHaveCount(0);
   expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-warp-undone'), before);
 
   browserErrors.assertClean();

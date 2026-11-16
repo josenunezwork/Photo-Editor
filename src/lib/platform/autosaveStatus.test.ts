@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   autosaveProtectionMeta,
   autosaveProtectionSnapshot,
+  autosaveProtectionForTab,
   forgetAutosaveTab,
   protectionCodeForSaveStatus,
   reportAutosaveOutcome,
@@ -169,4 +170,21 @@ describe('autosaveProtectionMeta', () => {
     expect(tooltip).toContain('export projects you need to keep');
     expect(tooltip.toLowerCase()).not.toContain('clear site data');
   });
+});
+
+it('exposes stable per-tab status and observes changes hidden by a worse tab', () => {
+  reportAutosaveOutcome('inactive', 'unavailable');
+  const healthy = autosaveProtectionForTab('active');
+  expect(healthy.code).toBe('protected');
+  const observed: string[] = [];
+  const stop = subscribeAutosaveProtection(() => observed.push(autosaveProtectionForTab('active').code));
+  reportAutosaveOutcome('active', 'limit');
+  const failed = autosaveProtectionForTab('active');
+  expect(failed).toBe(autosaveProtectionForTab('active'));
+  expect(failed).toEqual({ code: 'limit', tabCount: 1 });
+  expect(autosaveProtectionForTab('inactive').code).toBe('unavailable');
+  reportAutosaveOutcome('active', 'saved');
+  expect(autosaveProtectionForTab('active')).toBe(healthy);
+  expect(observed).toEqual(['limit', 'protected']);
+  stop();
 });

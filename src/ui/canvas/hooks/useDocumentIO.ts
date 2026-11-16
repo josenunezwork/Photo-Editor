@@ -1,5 +1,8 @@
+import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
+import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
+import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { namedLayeredExportWarnings } from '@/lib/project/layeredExportWorkflow';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
@@ -24,7 +27,7 @@ import {
   cleanupRecoveryCheckpoint,
 } from '@/lib/platform/sessionRecovery';
 import { errorMessage } from '@/lib/platform/errors';
-import { snapshotNotificationDetails, type NotificationDetail } from '@/lib/platform/notifications';
+import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
   ensureReadPermission,
   ensureReadWritePermission,
@@ -268,6 +271,7 @@ export interface DocumentIOPorts {
       retainBusyOnSuccess?: boolean;
       executionGateAlreadyOwned?: boolean;
       failureFeedback?: DocumentTabFailureFeedback;
+      failureAction?: (error: unknown) => ToastAction | undefined;
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
       beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
@@ -358,7 +362,7 @@ export interface DocumentLifecyclePorts {
     sourceLayerIdByRuntimeId: ReadonlyMap<string, string>;
   };
   readonly setCloseDocumentRequest: (request: CloseDocumentRequest | null) => void;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction, details?: readonly NotificationDetail[]) => void;
+  readonly showToast: ShowNotification;
   readonly sourceDocumentDraftIsActive: () => boolean;
   readonly sourceDocumentEditIsActive: () => boolean;
   readonly strokeRef: MutableRefObject<StrokeSession | null>;
@@ -415,6 +419,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     tabOperationBusyRef,
     tabTransitionRef,
   } = ports;
+  // Opening and switching publish their result for the newly installed document.
+  const showInstalledDocumentToast = useCallback<ShowNotification>((message, tone = 'info', action, details, policy) => {
+    showToast(message, tone, action, details, policy ?? operationNotificationPolicy(useEditorStore.getState().document?.id ?? null, tone));
+  }, [showToast]);
   const reportRecoveryCleanupFailure = useCallback((retry: (() => void) | null) => {
     showToast(recoveryCleanupFailureMessage(), 'error', retry ? {
       label: recoveryCleanupRetryLabel,
@@ -577,7 +585,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             }
           });
           registerPendingFullResolutionUpgrade(nextDocument.id, upgrade);
-          void upgrade.catch(() => showToast(FULL_RESOLUTION_COPY.failed, 'error'));
+          void upgrade.catch(() => showToast(FULL_RESOLUTION_COPY.failed, 'error', undefined, undefined, operationNotificationPolicy(nextDocument.id, 'error')));
         }
         try {
           await options.beforeRepairPublication?.();
@@ -602,7 +610,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'image');
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
-          if (warning) showToast(warning, 'info');
+          if (warning) showToast(warning, 'info', undefined, undefined, operationNotificationPolicy(nextDocument.id, 'info'));
         });
 
         return;
@@ -676,6 +684,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const layers = [...currentDocument.layers];
       layers.splice(insertIndex, 0, {
         ...layer,
+        name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
         offset: {
           x: Math.round((currentDocument.width - layer.size.w) * 0.5),
           y: Math.round((currentDocument.height - layer.size.h) * 0.5),
@@ -864,7 +873,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'project');
             captureRecentAssetRef.current(file.name, 'project', runtimeOptions.recentCaptureToken);
           }
-          if (runtimeOptions.announce !== false) showToast('Opened ' + file.name, 'success');
+          if (runtimeOptions.announce !== false) showInstalledDocumentToast('Opened ' + file.name, 'success');
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -875,7 +884,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, showToast, tabTransitionRef],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, tabTransitionRef, showInstalledDocumentToast],
   );
 
   const openOpenRaster = useCallback(
@@ -958,7 +967,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'project');
             captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
           }
-          showToast(
+          showInstalledDocumentToast(
             warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
             warningSummary ? 'info' : 'success',
           );
@@ -972,7 +981,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, tabTransitionRef, showInstalledDocumentToast],
   );
 
   const openPhotoshop = useCallback(
@@ -989,7 +998,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
 
-      const photoshop = await import('@/lib/project/photoshop');
+      const photoshop = await loadPhotoshop();
 
       if (file.size > photoshop.MAX_PHOTOSHOP_FILE_BYTES) {
         throw new Error('PSD file exceeds the 512MB browser import limit.');
@@ -1083,13 +1092,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
         }
         if (warningSummary) {
-          showToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
+          showInstalledDocumentToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
         } else {
-          showToast(`Opened ${file.name}`, 'success');
+          showInstalledDocumentToast(`Opened ${file.name}`, 'success');
         }
       });
     },
-    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef],
+    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, tabTransitionRef, showInstalledDocumentToast],
   );
 
   const createNewDocument = useCallback(
@@ -1148,9 +1157,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         startContext: 'blank-canvas',
         transitionToken,
       });
-      showToast('Created new document', 'success');
+      showInstalledDocumentToast('Created new document', 'success');
     },
-    [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef],
+    [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef, showInstalledDocumentToast],
   );
 
   const createSample = useCallback(async (
@@ -1195,7 +1204,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       : sample.document;
 
     setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken });
-    showToast('Opened layered sample project', 'success');
+    showInstalledDocumentToast('Opened layered sample project', 'success');
 
     if (hasRemainder) {
       const hydrateRemainder = () => {
@@ -1297,7 +1306,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
     }
     return true;
-  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, showToast, tabTransitionRef]);
+  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, showInstalledDocumentToast, tabTransitionRef]);
 
   const storageCloseRef = useRef<(tabId: string) => void>(() => {});
   const refreshPagedTabBytes = useCallback(async () => {
@@ -1439,6 +1448,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       preserveHubOnOpen?: boolean;
       executionGateAlreadyOwned?: boolean;
       failureFeedback?: DocumentTabFailureFeedback;
+      failureAction?: (error: unknown) => ToastAction | undefined;
       /** A transient automation lease keeps this token through isolation setup. */
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
@@ -1587,7 +1597,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       if (documentBefore) await hydratePagedDocument(documentBefore);
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
-      if (!storageFailure) showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
+      if (!storageFailure) {
+        const failureAction = options.failureAction?.(error);
+        const message = errorMessage(error, 'The document tab could not be opened.');
+        if (failureAction) showToast(message, 'error', failureAction);
+        else showToast(message, 'error');
+      }
       if (options.failureFeedback) options.failureFeedback.reported = true;
       return false;
       } finally {
@@ -2057,6 +2072,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }, {
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
+      failureAction: (error) => error instanceof PhotoshopSupportUnavailableError
+        ? { label: photoshopSupportCopy.retry, run: () => { void openPhotoshopInDocumentTab(file, options); } }
+        : undefined,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
     return opened;
@@ -2149,7 +2167,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             } }
             : { disposition: 'unconfirmed', code: 'failure' };
         } catch { /* Optional evidence cannot interrupt native publication. */ }
-        showToast(`Switched to ${targetTab.title}`, 'info');
+        showInstalledDocumentToast(`Switched to ${targetTab.title}`, 'info');
       } catch (error) {
         observationError = error;
         clearHubOpenTransitionFrame();
@@ -2177,7 +2195,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showInstalledDocumentToast, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false): Promise<
     | { action: 'cancel' | 'discard' }
@@ -3112,7 +3130,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       let encoded: { data: Uint8Array; fileName: string; mimeType: string; fidelity: 'full' | 'lossy'; warnings: readonly LayeredExportWarning[]; warningSummary: string | null };
       if (mode === 'photoshop') {
-        const photoshop = await import('@/lib/project/photoshop');
+        const photoshop = await loadPhotoshop();
         assertSource();
         const result = photoshop.createPhotoshopDocument({ document: sourceDocument, readLayerPixels, readMaskPixels, readMergedPixels });
         const requestedBaseName = requestedFileName?.trim().replace(/(?:\.psd)+$/i, '');
@@ -3173,7 +3191,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const reason = errorMessage(error, LAYERED_EXPORT_COPY.failed);
         const tone = error instanceof LayeredExportPreflightRefusal ? error.notificationTone : 'error';
         if (tone) {
-          try { showToast(reason, tone); } catch { /* Notification cannot change the native refusal. */ }
+          try {
+            if (error instanceof PhotoshopSupportUnavailableError && !reviewPrepared) {
+              showToast(reason, tone, { label: photoshopSupportCopy.retry, run: () => { void exportLayered(mode, requestedFileName, options); } });
+            } else showToast(reason, tone);
+          } catch { /* Notification cannot change the native refusal. */ }
         }
         return { status: 'not-requested', reason };
       }

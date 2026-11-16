@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createBlankDocument, createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { MaskProperties } from './MaskProperties';
+import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
+
+afterEach(cleanup);
+it('commits a numeric property once on Enter, cancels Escape, and names the paint target', () => {
+  const document = createBlankDocument(2, 2, 'white');
+  document.layers[0]!.hasMask = true;
+  useEditorStore.getState().setDocument(document);
+  const layer = document.layers[0]!;
+  render(<MaskProperties layer={layer} documentId={document.id} maskActive />);
+  expect(screen.getByRole('status').textContent).toBe(COPY.maskTarget);
+  fireEvent.click(screen.getByText(COPY.properties));
+  const feather = screen.getByRole('spinbutton', { name: COPY.feather });
+  feather.focus(); fireEvent.change(feather, { target: { value: '15' } });
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  fireEvent.keyDown(feather, { key: 'Enter' });
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.feather).toBe(15);
+  const density = screen.getByRole('spinbutton', { name: COPY.density });
+  density.focus(); fireEvent.change(density, { target: { value: '30' } });
+  fireEvent.keyDown(density, { key: 'Escape' }); density.blur();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  useEditorStore.getState().undo();
+  expect(useEditorStore.getState().document).toBe(document);
+});
+
+
+it('offers the mask-copy operation without a drag gesture', () => {
+  const source = createRasterLayer({ id: 'source', name: 'Source', width: 2, height: 2 }); source.hasMask = true;
+  const destination = createRasterLayer({ id: 'destination', name: 'Destination', width: 2, height: 2 });
+  const document = createDocument({ name: 'Copy', width: 2, height: 2, layers: [source, destination], activeLayerId: source.id });
+  useEditorStore.getState().setDocument(document);
+  const original = useEditorStore.getState().copyLayerMask;
+  const copy = vi.fn(); useEditorStore.setState({ copyLayerMask: copy });
+  try {
+    render(<MaskProperties layer={source} documentId={document.id} maskActive />);
+    fireEvent.click(screen.getByText(COPY.properties));
+    fireEvent.click(screen.getByText(COPY.copyOpen));
+    expect(screen.getByRole('combobox', { name: COPY.copyTo })).toHaveProperty('value', destination.id);
+    fireEvent.click(screen.getByRole('button', { name: COPY.copy }));
+    expect(copy).toHaveBeenCalledExactlyOnceWith(source.id, destination.id);
+  } finally { useEditorStore.setState({ copyLayerMask: original }); }
+});

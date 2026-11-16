@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
+import * as photoshopLoader from '@/lib/project/photoshopLoader';
+import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -472,6 +475,61 @@ describe('useDocumentLifecycle close ordering', () => {
     resetTabAndEditorStores();
   });
 
+  it('offers Retry for a first-use PSD fetch failure after restoring the source tab', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const session = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
+    const showToast = vi.fn();
+    const ports = { ...lifecyclePorts(source, showToast), isPhotoshop: () => true };
+    ports.compositorRef.current = {
+      resources: { disposeLayer: vi.fn() }, invalidate: vi.fn(),
+    } as never;
+    const load = vi.spyOn(photoshopLoader, 'loadPhotoshop').mockRejectedValue(
+      new photoshopLoader.PhotoshopSupportUnavailableError(new TypeError('offline')),
+    );
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await expect(result.current.openPhotoshopInDocumentTab(new File(['psd'], 'offline.psd'))).resolves.toBe(false);
+      expect(showToast).toHaveBeenCalledWith(photoshopSupportCopy.unavailable, 'error', expect.objectContaining({ label: photoshopSupportCopy.retry }));
+      expect(useEditorStore.getState().document).toBe(source);
+      expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      expect(useEditorStore.getState().history).toBe(session.history);
+      const action = showToast.mock.calls.find(call => call[2]?.label === photoshopSupportCopy.retry)?.[2];
+      action.run();
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(ports.tabOperationBusyRef.current).toBe(false));
+    } finally { load.mockRestore(); }
+  });
+
+  it('offers Retry for a PSD export fetch failure without readback or History', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const history = useEditorStore.getState().history;
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(source, showToast);
+    const readLayerPixelsSrgb = vi.fn();
+    ports.compositorRef.current = { isContextLost: () => false, readLayerPixelsSrgb } as never;
+    const load = vi.spyOn(photoshopLoader, 'loadPhotoshop').mockRejectedValue(
+      new photoshopLoader.PhotoshopSupportUnavailableError(new TypeError('offline')),
+    );
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await expect(result.current.exportPhotoshop()).resolves.toMatchObject({ status: 'not-requested', reason: photoshopSupportCopy.unavailable });
+      expect(showToast).toHaveBeenCalledWith(photoshopSupportCopy.unavailable, 'error', expect.objectContaining({ label: photoshopSupportCopy.retry }));
+      expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(source);
+      expect(useEditorStore.getState().history).toBe(history);
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      const action = showToast.mock.calls.find(call => call[2]?.label === photoshopSupportCopy.retry)?.[2];
+      action.run();
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(ports.tabOperationBusyRef.current).toBe(false));
+    } finally { load.mockRestore(); }
+  });
+
+
   it.each([false, true])('pages ordinary opens but retains a temporary lease source (retained busy: %s)', async retainBusyOnSuccess => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
@@ -696,7 +754,7 @@ describe('useDocumentLifecycle close ordering', () => {
     useAgentWorkspaceStore.setState({ pendingPhotoId: null, showAskOnPhotoOpen: false });
     expect(rememberRecentFile).toHaveBeenCalledWith('opened.png', 'image');
     expect(capture).toHaveBeenCalledWith('opened.png', 'image', token);
-    expect(showToast).toHaveBeenCalledWith('Color profile preserved.', 'info');
+    expect(showToast).toHaveBeenCalledWith('Color profile preserved.', 'info', undefined, undefined, operationNotificationPolicy(opened.id, 'info'));
     rememberRecentFile.mockRestore();
   });
 

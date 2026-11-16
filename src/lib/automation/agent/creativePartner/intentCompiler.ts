@@ -1,3 +1,4 @@
+import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
@@ -69,13 +70,14 @@ export type CreativeAssignmentConversationV1 = Readonly<{
   baselineGraph?: CreativeAssignmentGraphV1 | null;
   triedDirections?: readonly string[];
 }>;
-type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string; conversation?: CreativeAssignmentConversationV1 | null; photoStatistics?: PhotoStatistics | null; regionPhotoStatistics?: PhotoStatistics | null }>;
+type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string; conversation?: CreativeAssignmentConversationV1 | null; photoStatistics?: PhotoStatistics | null; regionPhotoStatistics?: PhotoStatistics | null; hasMarkedTarget?: boolean }>;
 
 /** The qualities a person can name. Each moves fields of the admitted native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
   | 'colourPop' | 'clarity' | 'cleaner' | 'natural' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome'
   | 'tint' | 'goldenHour' | 'winter' | 'autumn' | 'pastel' | 'night' | 'highKey' | 'lowKey' | 'noir'
-  | 'vignette' | 'grain' | 'sepia' | 'glow' | 'dreamy' | 'shadows' | 'highlights' | 'dynamicRange';
+  | 'vignette' | 'grain' | 'sepia' | 'glow' | 'dreamy' | 'shadows' | 'highlights' | 'dynamicRange'
+  | 'film' | 'appetizing';
 type Step = readonly [kind: OperationKind, field: string, step: number, small: number];
 /** `absolute`: the steps are values to set, not amounts to add — "black and white" is a place, not a direction. */
 type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev' | 'pixels' | 'none'; label: string | null; absolute?: true }>;
@@ -144,6 +146,12 @@ export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPro
   highKey: prop([[K_EX, F_EX, 600, 200], [K_BC, F_CO, -120, -40]], 'none', 'High key'),
   lowKey: prop([[K_EX, F_EX, -600, -200], [K_BC, F_CO, 180, 60]], 'none', 'Low key'),
   noir: prop([[K_BC, F_CO, 250, 80], [K_VI, F_SA, -1000, -1000], [K_VI, F_VI, 0, 0]], 'none', 'Noir: black and white, more contrast', true),
+  film: prop([
+    [K_CU, F_BK, 24, 8], [K_CU, F_TO, -48, -16], [K_CU, F_MD, 15, 5], [K_CU, F_SL, 21, 7], [K_CU, F_WH, -54, -18],
+    [K_TE, F_TE, 150, 50], [K_VI, F_VI, 90, 30], [K_VI, F_SA, -90, -30],
+    ['film-grain', 'grainPermille', 180, 60], [K_VG, 'vignettePermille', -180, -60],
+  ], 'none', 'Film look'),
+  appetizing: prop([[K_BC, F_CO, 105, 35], [K_CL, F_CL, 120, 40], [K_VI, F_VI, 240, 80], [K_SH, F_SH, 150, 50]], 'none', 'More appetizing'),
 } satisfies Record<CreativeAssignmentPropertyV1, PropertySpec>);
 
 /** Which way a property word points on its own: +1/−1, or 0 for a noun that needs "more", "less" or a number. */
@@ -161,7 +169,7 @@ function phraseTable(rows: readonly (readonly [string, string])[]): Readonly<Rec
   for (const [keys, target] of rows) for (const key of keys.split('|')) out[key] = target;
   return Object.freeze(out);
 }
-const verbObj = (verbs: string, obj: string): string => verbs.split('|').flatMap(v => [`${v} the ${obj}`, `${v} ${obj}`]).join('|');
+const verbObj = (verbs: string, objs: string): string => verbs.split('|').flatMap(v => objs.split('|').flatMap(obj => [`${v} the ${obj}`, `${v} ${obj}`])).join('|');
 /**
  * MAGIC1 L4: every word Ask reads, in one table. A property word names what to change and the
  * direction it implies by itself; nouns ("contrast", "temperature") take "up"/"down" as direction,
@@ -190,7 +198,8 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     ['flat|flatter', 'contrast', -1], ['contrasty', 'contrast', 1],
     ['richer', 'vibrance', 1], ['colour-pop', 'colourPop', 1], ['cleaner', 'cleaner', 1], ['natural', 'natural', 1],
     ['muddy', 'clarity', -1], ['goldenhour', 'goldenHour', 1], ['winter', 'winter', 1], ['autumn', 'autumn', 1],
-    ['pastel', 'pastel', 1], ['night', 'night', 1], ['highkey', 'highKey', 1], ['lowkey', 'lowKey', 1], ['noir', 'noir', 1],
+    ['pastel', 'pastel', 1], ['night', 'night', 1], ['highkey|airy', 'highKey', 1], ['lowkey', 'lowKey', 1], ['noir', 'noir', 1],
+    ['film-look|analog|analogue|35mm', 'film', 1], ['appetizing|appetising|mouthwatering|delicious', 'appetizing', 1],
   ]),
   nouns: adjTable([
     ['shadows', 'shadows', 1], ['highlights', 'highlights', -1],
@@ -203,20 +212,24 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   small: Object.freeze('bit|little|slightly|touch|tad|less|subtle|subtly|gently'.split('|')),
   /** With a number, these make it a change from the current value instead of a value to set. */
   relative: Object.freeze('by|increase|decrease|reduce|raise|lower|add|boost'.split('|')),
-  filler: Object.freeze("please|make|it|its|it's|is|the|this|that|photo|image|picture|area|region|selection|selected|whole|entire|globally|overall|a|an|some|much|to|set|again|further|even|just|give|look|looks|feel|style|tone|turn|bring|get|can|you|could|would|ev|stop|stops|px|pixels|way|lot|lots|very|really|bit|of|more".split('|')),
+  filler: Object.freeze("please|make|it|its|it's|is|the|this|that|photo|image|picture|area|region|selection|selected|whole|entire|globally|overall|a|an|some|much|to|set|again|further|even|just|give|look|looks|feel|style|tone|tones|turn|bring|get|convert|change|switch|room|scene|shot|space|detail|details|fur|can|you|could|would|ev|stop|stops|px|pixels|way|lot|lots|very|really|bit|of|more".split('|')),
   /** Several words read as one before anything else, so "black and white" is not split on its "and". */
   phrases: phraseTable([
-    [`${verbObj('lift|brighten|open|open up', 'shadows')}|lifted shadows|more shadow detail`, 'lifted-shadows'],
+    [`${verbObj('lift|brighten|lighten|open|open up', 'shadows|dark areas|dark parts|darks')}|lifted shadows|more shadow detail|shadow detail|less harsh shadows|harsh shadows|soften the shadows|soften shadows`, 'lifted-shadows'],
     [`${verbObj('deepen|darken|crush', 'shadows')}|deeper shadows`, 'deepened-shadows'],
-    [`${verbObj('recover|darken|tame|calm down|calm|soften|pull back|bring back|save', 'highlights')}|the sky is blown out|too bright in the highlights`, 'recovered-highlights'],
+    [`${verbObj('recover|darken|tame|calm down|calm|soften|pull back|bring back|save', 'highlights')}|${verbObj('bring out|bring back|recover|show', 'clouds|cloud detail')}|${verbObj('reduce|tone down|dial back|tame|soften|calm|lower|fix|remove', 'glare')}|more cloud detail|less glare|too much glare|the sky is blown out|too bright in the highlights`, 'recovered-highlights'],
     ['brighter highlights|brighten the whites|whiter whites', 'brighter-highlights'],
     ['more dynamic range|dynamic range', 'hdr'], ['film grain', 'grain'],
     ['darken the edges|darken the corners', 'vignette'], ['white vignette', 'white-vignette'],
     ['black and white|black & white|b&w|b & w', 'monochrome'], ['teal and orange|teal & orange', 'teal-orange'],
-    ['not so|not as|not too|too much', 'less'], ['too', 'overly'], ['a lot', 'lot'],
+    ['not so|not as|not too|too much|tone down|dial back|ease off', 'less'], ['too', 'overly'], ['a lot', 'lot'],
     ['colour back', 'more colour'], ['color back', 'more color'],
-    ['golden hour|sunset glow', 'goldenhour'], ['high key', 'highkey'], ['low key', 'lowkey'],
+    ['golden hour|sunset glow|golden sunset|sunset look', 'goldenhour'],
+    ['high key|feel airy and bright|airy and bright|bright and airy|light and airy', 'highkey'],
+    ['low key', 'lowkey'],
     ['high contrast black and white|black and white high contrast|bw high contrast|high contrast monochrome|monochrome high contrast', 'noir'],
+    ['faded vintage|faded retro|washed out vintage', 'vintage'],
+    ['look like film|looks like film|like film|analog film|analogue film|35mm film', 'film-look'],
     ['softer light', 'softer'], ['more dramatic|deeper blacks|more punch', 'more contrast'],
     ['the colours pop|the colors pop|colours pop|colors pop|pop the colours|pop the colors|boost the colours|boost the colors', 'colour-pop'],
     ['make it washed out', 'matte-fade'], ['less washed out|less dull', 'a bit pop'], ['too washed out|washed out|too dull', 'pop'],
@@ -602,7 +615,11 @@ function planPhotoAwareValues(
     const wanted = small ? 120 : 350 * boost;
     const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, wanted);
     if (ev >= wanted) return null;
-    if (!singleClause) return [opEx(Math.max(40, ev))];
+    if (!singleClause) {
+      return ev >= (small ? 80 : 180)
+        ? [opEx(ev)]
+        : [opBc(Math.max(small ? 75 : 155, Math.min(230, Math.round((wanted - ev) * 0.65))), 0)];
+    }
     const out: [OperationKind, Values][] = [];
     if (ev >= 60) out.push(opEx(ev));
     const rem = wanted - (ev >= 60 ? ev : 0);
@@ -790,6 +807,46 @@ function planPhotoAwareValues(
     return [opBc(small ? 15 : 40, small ? -40 : -120), opTe(small ? 45 : 110), opVi(0, small ? -50 : -150)];
   }
 
+  if (property === 'highKey' && direction > 0 && singleClause) {
+    const wantedEv = small ? 200 : 600;
+    const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, wantedEv);
+    if (ev >= wantedEv) return null;
+    const appliedEv = Math.max(small ? 25 : 50, ev);
+    const rem = wantedEv - appliedEv;
+    const bLift = Math.max(small ? 75 : 190, Math.min(270, Math.round(rem * 0.45)));
+    const out: [OperationKind, Values][] = [opEx(appliedEv), opBc(bLift, small ? -40 : -120)];
+    if (!small && (stats.lowLuminance < 0.12 || (stats.darkFraction ?? 0) >= 0.05) && (stats.gamutEdgeShadowFraction ?? 0) < 0.015) {
+      out.push(opSh(220, (stats.safeHighlightByte ?? 0) >= 250 ? -150 : 0));
+    }
+    return out;
+  }
+
+  if (property === 'film' && direction > 0 && singleClause && studio) {
+    const scale = small ? 1 / 3 : 1;
+    const s = (v: number): number => Math.round(v * scale) || 0;
+    return [
+      [K_CU, { [F_BK]: s(24), [F_TO]: s(-48), [F_MD]: s(15), [F_SL]: s(21), [F_WH]: s(-54) }],
+      opTe(s(75)),
+      opVi(s(90), s(-90)),
+      ['film-grain', { grainPermille: s(180) }],
+      [K_VG, { vignettePermille: s(-120) }],
+    ];
+  }
+
+  if (property === 'appetizing' && direction > 0 && singleClause) {
+    const wantedC = small ? 35 : 105;
+    const wantedV = small ? 80 : 240;
+    const sol = solveSafeContrast(stats, wantedC);
+    const vib = Math.min(wantedV, Math.floor((stats.safeVibrancePermille ?? 1000) * 0.78));
+    if (sol.brightnessPermille === 0 && sol.contrastPermille === wantedC && vib === wantedV) return null;
+    return [
+      opBc(sol.brightnessPermille, Math.max(20, sol.contrastPermille)),
+      [K_CL, { [F_CL]: small ? 40 : 120 }],
+      opVi(Math.max(30, vib)),
+      opSh(small ? 50 : 150),
+    ];
+  }
+
   if ((property === 'cinematic' || property === 'moody') && direction > 0 && singleClause) {
     const scale = small ? 1 / 3 : 1;
     const s = (v: number): number => Math.round(v * scale) || 0;
@@ -819,7 +876,7 @@ function planPhotoAwareValues(
   return null;
 }
 
-function scanTokens(tokens: readonly string[]) {
+function scanTokens(tokens: readonly string[], hasMarkedTarget = false) {
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   const properties = new Map<CreativeAssignmentPropertyV1, Implied>();
   const looks = new Map<string, CreativeAssignmentLookV1>();
@@ -830,6 +887,7 @@ function scanTokens(tokens: readonly string[]) {
     if (token === 'strong') { strong = true; continue; }
     // "Black and white film": the film look is in Looks; the words still ask for black and white.
     if (token === 'film') { film = true; continue; }
+    if (hasMarkedTarget && /^(?:sky|face|skin|background|foreground|subject|eyes|hair)$/u.test(token)) continue;
     const describing = vocabulary.adjectives[token];
     const known = describing ?? vocabulary.nouns[token];
     if (known) {
@@ -850,6 +908,11 @@ function scanTokens(tokens: readonly string[]) {
     if (vocabulary.small.includes(token)) { small = true; continue; }
     if (vocabulary.filler.includes(token)) continue;
     unknown = true;
+  }
+  if (film && properties.size === 0 && looks.size === 0 && !unknown) {
+    properties.set('film', 1);
+    adjective = true;
+    film = false;
   }
   return { properties, looks, adjective, increase, decrease, down, small, relative, unknown, film, complaint, large, strong, conflict };
 }
@@ -933,7 +996,8 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     return one({ operation, scope, support: supportAt(request, operation, scope) });
   }
   // A semantic noun never supplies a mask. The region review owns that identity.
-  if (/\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
+  const hasTarget = scope.kind === 'region' || request.hasMarkedTarget === true;
+  if (!hasTarget && /\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
   // CP1 § 5: "keep" is a wish about the photo, never the Keep gesture; it stays guided.
   if (/\b(?:keep|protect|preserve|unchanged|remove|erase|replace|crop|rotate|straighten)\b/u.test(text)) return failure('guided');
   if (/\b(?:this|selected) (?:area|region|selection)\b/u.test(text) && scope.kind !== 'region' && !explicitWhole) return failure('needs-target');
@@ -950,7 +1014,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const modified = reading.tokens.some(token => vocabulary.increase.includes(token) || vocabulary.decrease.includes(token) || vocabulary.small.includes(token));
   // A look is applied as it is: "a bit more Matte Fade" asks something a look cannot say.
   if (wholeLook) return modified ? failure('needs-clarification') : look(wholeLook, request, scope);
-  const scanned = scanTokens(reading.tokens);
+  const scanned = scanTokens(reading.tokens, hasTarget);
   if (scanned.conflict) return failure('needs-clarification');
   const { properties, looks, adjective, increase, decrease, down, small, relative, film, complaint, large, strong } = scanned;
   let { unknown } = scanned;
@@ -1077,12 +1141,22 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
     const label = named?.kind === 'look' ? `${named.look.label} look` : named?.label?.split(':')[0]
       ?? (/^(?:make it )?warmer$/u.test(starting) ? 'Warmer' : starting === 'sepia' ? 'Sepia' : null);
     if (finish && label) return { kind: 'recipe', label: `${label}, with ${finish}` };
+    const second = creativeAssignmentNamedTreatmentV1(words[1]!);
+    if (named?.kind === 'recipe' && second?.kind === 'recipe' && named.label !== second.label) {
+      return { kind: 'recipe', label: `${named.label} and ${second.label.charAt(0).toLowerCase()}${second.label.slice(1)}` };
+    }
   }
   const reading = read(wording);
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   const core = reading.tokens.filter(token => !vocabulary.filler.includes(token));
   const named = core.length > 1 ? creativeAssignmentLookV1(core.join(' ')) : null;
   if (named) return { kind: 'look', look: named };
+  const scanned = scanTokens(reading.tokens);
+  if (scanned.properties.size === 1 && !scanned.unknown && !scanned.film && scanned.looks.size === 0) {
+    const [property] = [...scanned.properties.keys()];
+    const label = property ? CREATIVE_ASSIGNMENT_STEPS_V1[property].label : null;
+    if (label) return { kind: 'recipe', label };
+  }
   for (const token of reading.tokens) {
     const known = vocabulary.adjectives[token] ?? vocabulary.nouns[token];
     // As in the grammar, a property word is never read as a look ("vivid" is vibrance, not the Vivid look).
@@ -1102,7 +1176,7 @@ const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is)$/u;
 function splitSubmission(text: string, hasDraftContext = false): readonly string[] {
-  const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|(?:teal\s*(?:and|&)\s*orange|orange\s*(?:and|&)\s*teal|warm highlights and cool shadows|cool highlights and warm shadows))\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
+  const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|airy\s+and\s+bright|bright\s+and\s+airy|light\s+and\s+airy|(?:teal\s*(?:and|&)\s*orange|orange\s*(?:and|&)\s*teal|warm highlights and cool shadows|cool highlights and warm shadows))\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
     phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''));
   // MAGIC1 L2: a piece that is nothing but edge filler ("ok", "thanks", the "please" of "warmer, please")
   // is not a clause; it would otherwise stand as an unmet request of its own.
@@ -1175,24 +1249,38 @@ function combineClauses(words: readonly string[], request: InterpretInput): read
     const baseline = valuesOf(findOperation(request.graph, kind, first.scope)) ?? NEUTRAL[kind];
     const values = { ...valuesOf(first.operation)! };
     let conflict = group.some(item => item.remove) && !group.every(item => item.remove);
-    for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[kind]) {
-      const deltas = group.map(item => (valuesOf(item.operation)![field] ?? 0) - (baseline[field] ?? 0));
-      const directions = deltas.map((delta, index) => {
-        if (delta !== 0) return delta;
-        if (group[index]!.requestedDirections) return group[index]!.requestedDirections![field] ?? 0;
-        const tokens = read(group[index]!.wording).tokens;
-        for (const token of tokens) {
-          const known = CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[token] ?? CREATIVE_ASSIGNMENT_VOCABULARY_V1.nouns[token];
-          if (!known) continue;
-          const spec = CREATIVE_ASSIGNMENT_STEPS_V1[known[0]];
-          const step = spec.steps.find(([stepKind, stepField]) => stepKind === kind && stepField === field);
-          if (step && !spec.absolute) return step[2] * (known[1] || 1)
-            * (tokens.some(word => CREATIVE_ASSIGNMENT_VOCABULARY_V1.decrease.includes(word)) ? -1 : 1);
-        }
-        return 0;
+    if (kind === 'curves') {
+      const toneShifts = group.map(item => {
+        const current = valuesOf(item.operation)!;
+        return ['toePermille', 'midPermille', 'shoulderPermille', 'whitePermille']
+          .reduce((sum, field) => sum + ((current[field] ?? 0) - (baseline[field] ?? 0)), 0);
       });
-      if (directions.some(delta => delta > 0) && directions.some(delta => delta < 0)) conflict = true;
-      values[field] = clampField(request.attempt.origin, kind, field, (baseline[field] ?? 0) + deltas.reduce((sum, delta) => sum + delta, 0));
+      if (toneShifts.some(shift => shift > 0) && toneShifts.some(shift => shift < 0)) conflict = true;
+      for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1.curves) {
+        const active = group.map(item => (valuesOf(item.operation)![field] ?? 0) - (baseline[field] ?? 0)).filter(delta => delta !== 0);
+        const avg = active.length > 0 ? Math.round(active.reduce((sum, delta) => sum + delta, 0) / active.length) : 0;
+        values[field] = clampField(request.attempt.origin, 'curves', field, (baseline[field] ?? 0) + avg);
+      }
+    } else {
+      for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[kind]) {
+        const deltas = group.map(item => (valuesOf(item.operation)![field] ?? 0) - (baseline[field] ?? 0));
+        const directions = deltas.map((delta, index) => {
+          if (delta !== 0) return delta;
+          if (group[index]!.requestedDirections) return group[index]!.requestedDirections![field] ?? 0;
+          const tokens = read(group[index]!.wording).tokens;
+          for (const token of tokens) {
+            const known = CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[token] ?? CREATIVE_ASSIGNMENT_VOCABULARY_V1.nouns[token];
+            if (!known) continue;
+            const spec = CREATIVE_ASSIGNMENT_STEPS_V1[known[0]];
+            const step = spec.steps.find(([stepKind, stepField]) => stepKind === kind && stepField === field);
+            if (step && !spec.absolute) return step[2] * (known[1] || 1)
+              * (tokens.some(word => CREATIVE_ASSIGNMENT_VOCABULARY_V1.decrease.includes(word)) ? -1 : 1);
+          }
+          return 0;
+        });
+        if (directions.some(delta => delta > 0) && directions.some(delta => delta < 0)) conflict = true;
+        values[field] = clampField(request.attempt.origin, kind, field, (baseline[field] ?? 0) + deltas.reduce((sum, delta) => sum + delta, 0));
+      }
     }
     if (conflict) return parsed.map(item => ({ ...item, support: 'needs-clarification' }));
     const operation = operationOf(request.attempt.origin, kind, values);
@@ -1226,7 +1314,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       ...input, text: direction, graph: baseGraph, brief: { ...brief, clauses: baseClauses }, scope: { kind: 'whole-photo' },
     }, 'local');
   }
-  const words = splitSubmission(input.text, route === 'local');
+  const words = splitSubmission(route === 'local' ? readWholeFrameLook(input.text).text : input.text, route === 'local');
   // Wording that splits into nothing at all is not a request this grammar can read; it was never
   // a budget question, so it does not borrow a budget's answer either.
   if (words.length === 0) return refuse('invalid-input');

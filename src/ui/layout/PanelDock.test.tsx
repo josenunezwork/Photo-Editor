@@ -69,6 +69,29 @@ describe('Pro dock content reveal', () => {
     expect(reveal).toHaveBeenCalledTimes(1);
   });
 
+  it('gives the default adjustment inspector the remaining group while preserving saved splits', () => {
+    localStorage.removeItem('gimpshop:proPanelDockSplit');
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    useEditorStore.getState().addAdjustmentLayer('levels');
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
+      layers: false, properties: false, history: true, color: true,
+      scopes: true, navigator: true, channels: true, project: true,
+    } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    const dock = document.querySelector<HTMLElement>('[data-pro-panel-dock]')!;
+    // `proPanelDockStackHeight` owns the height once the layer list is measured. Until then an
+    // adjustment takes the same unmeasured default as any layer, never a fixed compact stack.
+    expect(dock.style.gridTemplateRows).toBe('minmax(290px, 45fr) var(--pro-dock-split-handle-size) minmax(0, 55fr)');
+    expect(screen.getByRole('group', { name: 'Inspector & precision' }).dataset.adjustmentPriority).toBe('true');
+    cleanup();
+    localStorage.setItem('gimpshop:proPanelDockSplit', '63');
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    expect(screen.getByRole('group', { name: 'Inspector & precision' }).dataset.adjustmentPriority).toBeUndefined();
+    cleanup();
+    useEditorStore.getState().setDocument(null);
+    localStorage.removeItem('gimpshop:proPanelDockSplit');
+  });
+
   it('opens History in its own scroll area while retaining Layers', () => {
     useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
       layers: false, properties: false, history: true, color: true,

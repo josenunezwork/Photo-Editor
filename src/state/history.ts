@@ -1,6 +1,8 @@
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 
 export interface CommandSpillController {
+  /** Large structural checkpoints hydrate only for an explicit traversal, never speculative prefetch. */
+  readonly prefetch?: boolean;
   /** True when an on-device backing store is available and bytes are still counted in RAM. */
   readonly canSpill: () => boolean;
   /** Current in-RAM byte footprint (`0` once spilling or spilled to disk). */
@@ -349,14 +351,14 @@ export function warmHistoryNearCursor(history: HistoryState, windowSize = 8): vo
   const undoStart = Math.max(0, history.undoStack.length - windowSize);
   for (let index = history.undoStack.length - 1; index >= undoStart; index -= 1) {
     const command = history.undoStack[index];
-    if (command?.spill?.needsHydration()) {
+    if (command?.spill?.prefetch !== false && command?.spill?.needsHydration()) {
       void command.spill.hydrate();
     }
   }
   const redoStart = Math.max(0, history.redoStack.length - windowSize);
   for (let index = history.redoStack.length - 1; index >= redoStart; index -= 1) {
     const command = history.redoStack[index];
-    if (command?.spill?.needsHydration()) {
+    if (command?.spill?.prefetch !== false && command?.spill?.needsHydration()) {
       void command.spill.hydrate();
     }
   }

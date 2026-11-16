@@ -76,11 +76,11 @@ function OwnedDuplicateLayerReview({ workflow }: { workflow: LayerDuplicateWorkf
     <div className="space-y-2 text-[11px] leading-5 text-secondary">
       <p className="break-words"><span className="text-muted">{COPY.source}: </span><span className="text-primary">{scope?.sourcePath ?? admission.sourceName}</span></p>
       {/* A consequence, so it stays in view: the copy's position can change clipping. */}
-      <p>{COPY.placement}</p>
+      {admission.document.deref()?.layers.some((layer) => layer.clipToBelow) ? <p>{COPY.placement}</p> : null}
       {scope ? (
         <details className="rounded border border-border bg-input px-3 py-2">
           <summary className="focus-ring min-h-8 cursor-pointer rounded text-primary [@media(pointer:coarse)]:min-h-11">{COPY.inspect}</summary>
-          <p className="mt-2">{COPY.activeOnly}</p>
+          <p className="mt-2">{admission.includeSelection ? COPY.selected : COPY.activeOnly}</p>
           <p className="numeric mt-2 text-primary">{layerDuplicateScopeText(scope.rows.length, scope.rasters, scope.masks)}</p>
           <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto">
             {scope.rows.map((row) => <li className="break-words" key={row.id}>

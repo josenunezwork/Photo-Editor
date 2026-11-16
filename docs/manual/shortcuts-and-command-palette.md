@@ -404,6 +404,11 @@ without an image is left alone.
 | Invert selection | Shift+Cmd/Ctrl+I |
 | Toggle quick mask | Shift+Q |
 
+Layer-mask gestures: **Alt/Option-click** the thumbnail inspects greyscale; **Shift-click**
+enables or disables it; **Cmd/Ctrl-click** makes a selection (Shift adds, Alt subtracts, both
+intersect); **Alt/Option-drag** copies it to another layer. With the mask targeted, `\` toggles
+rubylith; with pixels targeted it retains the before-effects hold-to-peek behavior.
+
 Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 
 ### Layer
@@ -430,7 +435,7 @@ Bare digits set the active layer's opacity: **1**–**9** give 10%–90%, **0** 
 | Show or hide guides | Cmd/Ctrl+; |
 | Show or hide pixel grid | Cmd/Ctrl+' |
 | Compare effects before and after | Y |
-| Hold to peek before effects | \ |
+| Mask overlay (mask targeted); hold to peek before effects (pixels targeted) | \ |
 | Zen mode (distraction-free) | F |
 
 **Y** toggles a persistent Before/After split; **\\** is held, not toggled — release it and the canvas

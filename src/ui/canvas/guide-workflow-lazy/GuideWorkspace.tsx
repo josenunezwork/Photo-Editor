@@ -61,9 +61,16 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
           <div className="max-h-[240px] space-y-1 overflow-y-auto rounded border border-border p-1" role="group" aria-label={COPY.title}>
             {inventory.rows.map((row) => <button key={row.id} className={BUTTON + ' flex w-full flex-wrap items-center justify-between gap-1 text-left' + (selected?.id === row.id ? ' border-accent bg-accent-surface' : '')}
               aria-pressed={selected?.id === row.id} disabled={!editable || draft.deleteReview} onClick={() => workflow.choose(row)} type="button">
-              <span className="numeric">{guideRowText(row)}</span><span className="max-w-full break-all text-[11px] text-secondary">{row.id}</span>
+              <span className="numeric">{guideRowText(row)}</span>
             </button>)}
             {inventory.valid && inventory.total === 0 ? <p className="p-2 text-[12px] text-secondary">{COPY.empty}</p> : null}
+            {inventory.valid && inventory.total === 0 ? <div className="space-y-2 p-2">
+              <div className="flex flex-wrap gap-2">
+                <button className={BUTTON} disabled={!editable} onClick={() => workflow.add('horizontal')} type="button">{COPY.addHorizontal}</button>
+                <button className={BUTTON} disabled={!editable} onClick={() => workflow.add('vertical')} type="button">{COPY.addVertical}</button>
+              </div>
+              <p className="text-[12px] text-secondary">{COPY.rulerHint}</p>
+            </div> : null}
           </div>
           <div className="flex items-center justify-between gap-2">
             <button className={BUTTON} disabled={inventory.page === 0} onClick={() => workflow.setPage(inventory.page - 1)} type="button">{COPY.previous}</button>
@@ -71,7 +78,9 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
           </div>
           {selected ? <div className="space-y-2 rounded border border-border bg-panel-raised p-3">
             <p className="numeric text-[12px] text-primary">{guideRowText(selected)}</p>
-            <p className="break-all text-[11px] text-secondary">{COPY.identity}: {selected.id}</p>
+            <details className="text-[11px] text-secondary"><summary className="focus-ring cursor-pointer">{COPY.diagnostics}</summary>
+              <p className="break-all">{COPY.identity}: {selected.id}</p>
+            </details>
             <label className="block text-[12px] text-secondary" htmlFor={fieldId}>{selected.orientation === 'vertical' ? COPY.positionX : COPY.positionY}</label>
             <input id={fieldId} form="" type="text" inputMode="decimal" maxLength={64} value={draft.coordinate}
               disabled={!editable || draft.deleteReview} data-draft-active={dirty ? 'true' : undefined}
@@ -82,7 +91,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
                 event.stopPropagation();
                 if (event.nativeEvent.isComposing || event.keyCode === 229 || composingRef.current) return;
                 if (event.key === 'Escape' && dirty) { event.preventDefault(); workflow.resetCoordinate(); }
-                if (event.key === 'Enter') event.preventDefault();
+                if (event.key === 'Enter') { event.preventDefault(); if (editable && workflow.coordinateValid) workflow.move(); }
               }} />
             <p className="text-[11px] text-secondary">{guideBoundsText(workflow.maxPosition)}</p>
             {dirty && !workflow.coordinateValid ? <p className="text-[12px] text-primary">{COPY.invalidCoordinate}</p> : null}
