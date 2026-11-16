@@ -2978,6 +2978,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       beforeSelectedLayerIds: readonly string[],
     ) => readonly string[],
     retainReplayWitness = false,
+    editTargetAfter?: ActiveEditTarget,
   ) => {
     const beforeState = get();
     const before = beforeState.document;
@@ -3003,7 +3004,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         ? beforeSelectedLayerIds
         : after.activeLayerId ? [after.activeLayerId] : []);
     const afterSelectedLayerIds = normalizeSelectedLayerIds(after, requestedAfterSelection);
-    const afterEditTarget = setDocumentForLayerMutation(after, beforeState, afterSelectedLayerIds).activeEditTarget;
+    const afterEditTarget = editTargetAfter ?? setDocumentForLayerMutation(after, beforeState, afterSelectedLayerIds).activeEditTarget;
     const beforeEditTarget = beforeState.activeEditTarget;
 
     const nativeReplayWitness: CompletedDocumentCommandWitness | null = retainReplayWitness ? {
@@ -5065,6 +5066,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         undefined,
         undefined,
         () => selectedCloneIds,
+        false,
+        activeCloneId ? { kind: beforeState.activeEditTarget?.kind ?? 'layer', layerId: activeCloneId } : undefined,
       );
     },
     deleteActiveLayer: (includeSelection = true) => {

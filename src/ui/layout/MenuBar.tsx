@@ -1050,7 +1050,8 @@ export function MenuBar() {
     setRenameLayerDialogOpen(true);
   }, []);
 
-  const openDuplicateLayerDialog = layerDuplicateWorkflow.begin;
+  const openDuplicateLayerDialog = useCallback(() => layerDuplicateWorkflow.begin(), [layerDuplicateWorkflow.begin]);
+  const openDuplicateLayerOptionsDialog = useCallback(() => layerDuplicateWorkflow.begin({ options: true }), [layerDuplicateWorkflow.begin]);
 
   const openDeleteLayerDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
@@ -2586,7 +2587,8 @@ export function MenuBar() {
             ],
           },
           { label: '-' },
-          { label: 'Duplicate Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
+          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
+          { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
           { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
           // Layer visibility is document state: these run through
@@ -3479,7 +3481,7 @@ export function MenuBar() {
     goToPanel, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
-    openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog,
+    openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
     openExportDialog, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
