@@ -3793,6 +3793,17 @@ export function CanvasView() {
       || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
+    let lightHandleInk: string | null = null;
+    const refreshHandleInk = () => {
+      const root = globalThis.document.documentElement;
+      lightHandleInk = root.dataset.theme === 'light'
+        ? getComputedStyle(root).getPropertyValue('--action-border').trim()
+        : null;
+      paintedOverlaySignature = null;
+    };
+    refreshHandleInk();
+    window.addEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
+
 
     if (!quickMaskActive) {
       // Do not retain a stale (up to 4M px) tint raster across an exit.
@@ -3882,11 +3893,12 @@ export function CanvasView() {
     };
 
     const drawRect = (rect: RectShape, accent = '#3b82f6') => {
+      accent = lightHandleInk ?? accent;
       const a = toScreen({ x: rect.x, y: rect.y });
       const w = rect.w * viewport.zoom;
       const h = rect.h * viewport.zoom;
       context.strokeStyle = accent;
-      context.lineWidth = 1;
+      context.lineWidth = lightHandleInk ? 2 : 1;
       context.setLineDash([]);
       context.strokeRect(a.x, a.y, w, h);
 
@@ -3966,6 +3978,7 @@ export function CanvasView() {
     // the same four document-space corners (ADR 0012). Square handles mark the
     // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
     const drawTransformQuad = (quadCorners: TransformCorners, accent = '#5a98ff') => {
+      accent = lightHandleInk ?? accent;
       const corners = quadCorners.map(toScreen);
       const first = corners[0];
 
@@ -3974,7 +3987,7 @@ export function CanvasView() {
       }
 
       context.strokeStyle = accent;
-      context.lineWidth = 1;
+      context.lineWidth = lightHandleInk ? 2 : 1;
       context.setLineDash([]);
       context.beginPath();
       context.moveTo(first.x, first.y);
@@ -4847,9 +4860,12 @@ export function CanvasView() {
     };
 
     frame = window.requestAnimationFrame(draw);
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;

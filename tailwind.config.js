@@ -5,6 +5,7 @@ export default {
     extend: {
       colors: {
         canvas: 'var(--bg-canvas)',
+        inset: 'var(--bg-inset)',
         app: 'var(--bg-app)',
         panel: 'var(--bg-panel)',
         'panel-raised': 'var(--bg-panel-raised)',
