@@ -1,0 +1,346 @@
+import {
+  analyseLightBackground,
+  lightBackgroundSubjectMask,
+  type LightBackgroundMask,
+  type LightBackgroundReference,
+} from '@/lib/automation/agent/creativePartner/lightBackground';
+import {
+  analysePhotoStatistics,
+  type PhotoStatistics,
+} from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
+import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+
+export interface AskPrepPhotoStatisticsRequest {
+  readonly id: number;
+  readonly kind: 'photo-statistics';
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+  readonly selectionCoverage?: Uint8Array | null;
+  readonly includeLightBackground?: boolean;
+  readonly cachedLightMask?: LightBackgroundMask | null;
+}
+
+export interface AskPrepSha256Request {
+  readonly id: number;
+  readonly kind: 'sha256-raw';
+  readonly bytes: Uint8Array;
+}
+
+export interface AskPrepExpandMaskRequest {
+  readonly id: number;
+  readonly kind: 'expand-and-digest-mask';
+  readonly workingAlpha: Uint8Array;
+  readonly workingWidth: number;
+  readonly workingHeight: number;
+  readonly width: number;
+  readonly height: number;
+  readonly complement: boolean;
+  readonly buildFlippedFloatMask: boolean;
+}
+
+export interface AskPrepDigestMaskRequest {
+  readonly id: number;
+  readonly kind: 'digest-and-float-mask';
+  readonly alpha8: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly buildFlippedFloatMask: boolean;
+  readonly transferAlpha8?: boolean;
+}
+
+export type AskPreparationWorkerRequest =
+  | AskPrepPhotoStatisticsRequest
+  | AskPrepSha256Request
+  | AskPrepExpandMaskRequest
+  | AskPrepDigestMaskRequest;
+
+export interface AskPrepPhotoStatisticsResponse {
+  readonly id: number;
+  readonly ok: true;
+  readonly kind: 'photo-statistics';
+  readonly whole: PhotoStatistics | null;
+  readonly selection: PhotoStatistics | null;
+  readonly lightReference: LightBackgroundReference | null;
+  readonly lightMask: LightBackgroundMask | null;
+}
+
+export interface AskPrepSha256Response {
+  readonly id: number;
+  readonly ok: true;
+  readonly kind: 'sha256-raw';
+  readonly digest: string | null;
+}
+
+export interface AskPrepExpandMaskResponse {
+  readonly id: number;
+  readonly ok: true;
+  readonly kind: 'expand-and-digest-mask';
+  readonly alpha8: Uint8Array;
+  readonly digest: string | null;
+  readonly admitted: boolean;
+  readonly flippedFloatMask: Float32Array | null;
+}
+
+export interface AskPrepDigestMaskResponse {
+  readonly id: number;
+  readonly ok: true;
+  readonly kind: 'digest-and-float-mask';
+  readonly alpha8: Uint8Array;
+  readonly digest: string | null;
+  readonly admitted: boolean;
+  readonly flippedFloatMask: Float32Array | null;
+}
+
+export interface AskPrepErrorResponse {
+  readonly id: number;
+  readonly ok: false;
+  readonly error: string;
+}
+
+export type AskPreparationWorkerResponse =
+  | AskPrepPhotoStatisticsResponse
+  | AskPrepSha256Response
+  | AskPrepExpandMaskResponse
+  | AskPrepDigestMaskResponse
+  | AskPrepErrorResponse;
+
+const ALPHA8_TO_UNIT_FLOAT = new Float32Array(256);
+for (let i = 0; i < 256; i += 1) {
+  ALPHA8_TO_UNIT_FLOAT[i] = i / 255;
+}
+
+function hexDigest(buffer: ArrayBuffer): string | null {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length !== 32) return null;
+  let hex = '';
+  for (let i = 0; i < 32; i += 1) {
+    hex += bytes[i]!.toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+export async function computeRawSha256Hex(bytes: Uint8Array): Promise<string | null> {
+  try {
+    const subtle = globalThis.crypto?.subtle;
+    if (subtle && typeof subtle.digest === 'function') {
+      const view = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+        ? bytes
+        : new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const result = await subtle.digest('SHA-256', view as BufferSource);
+      const hex = hexDigest(result);
+      if (hex) return hex;
+    }
+  } catch {
+    // Fall back to the deterministic incremental SHA-256 implementation below.
+  }
+  const sha = createCreativePartnerRawSha256V1(Math.max(bytes.byteLength, 1));
+  return sha.update(bytes) ? sha.finish() : null;
+}
+
+export function checkAlpha8Support(alpha8: Uint8Array): boolean {
+  let hasEdited = false;
+  let hasProtected = false;
+  for (let i = 0; i < alpha8.length; i += 1) {
+    if (alpha8[i]! > 0) hasEdited = true;
+    else hasProtected = true;
+    if (hasEdited && hasProtected) return true;
+  }
+  return false;
+}
+
+export function buildFlippedFloatMaskFromAlpha8(
+  alpha8: Uint8Array,
+  width: number,
+  height: number,
+): Float32Array {
+  const out = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const srcRow = (height - 1 - y) * width;
+    const dstRow = y * width;
+    for (let x = 0; x < width; x += 1) {
+      out[dstRow + x] = ALPHA8_TO_UNIT_FLOAT[alpha8[srcRow + x]!]!;
+    }
+  }
+  return out;
+}
+
+export function expandDigestAndBuildMaskSync(
+  request: Omit<AskPrepExpandMaskRequest, 'id' | 'kind'>,
+): Omit<AskPrepExpandMaskResponse, 'id' | 'ok' | 'kind'> {
+  const { workingAlpha, workingWidth, workingHeight, width, height, complement, buildFlippedFloatMask } = request;
+  const total = width * height;
+  const alpha8 = new Uint8Array(total);
+
+  if (workingWidth === width && workingHeight === height) {
+    if (complement) {
+      for (let i = 0; i < total; i += 1) alpha8[i] = 255 - workingAlpha[i]!;
+    } else {
+      alpha8.set(workingAlpha);
+    }
+  } else {
+    const xMap = new Int32Array(width);
+    for (let x = 0; x < width; x += 1) {
+      xMap[x] = Math.min(workingWidth - 1, Math.floor((x * workingWidth) / width));
+    }
+    let prevSrcY = -1;
+    let prevDstRow = 0;
+    for (let y = 0; y < height; y += 1) {
+      const srcY = Math.min(workingHeight - 1, Math.floor((y * workingHeight) / height));
+      const dstRow = y * width;
+      if (srcY === prevSrcY) {
+        alpha8.copyWithin(dstRow, prevDstRow, prevDstRow + width);
+        continue;
+      }
+      const srcRow = srcY * workingWidth;
+      if (complement) {
+        for (let x = 0; x < width; x += 1) {
+          alpha8[dstRow + x] = 255 - workingAlpha[srcRow + xMap[x]!]!;
+        }
+      } else {
+        for (let x = 0; x < width; x += 1) {
+          alpha8[dstRow + x] = workingAlpha[srcRow + xMap[x]!]!;
+        }
+      }
+      prevSrcY = srcY;
+      prevDstRow = dstRow;
+    }
+  }
+
+  const admitted = checkAlpha8Support(alpha8);
+  const digest = admitted ? reviewedSelectionAlpha8DigestV1(width, height, alpha8) : null;
+  let flippedFloatMask: Float32Array | null = null;
+  if (buildFlippedFloatMask && admitted && digest !== null) {
+    if (workingWidth !== width || workingHeight !== height) {
+      flippedFloatMask = new Float32Array(total);
+      let prevSrcY = -1;
+      let prevDstRow = 0;
+      for (let fy = 0; fy < height; fy += 1) {
+        const docY = height - 1 - fy;
+        const srcY = Math.min(workingHeight - 1, Math.floor((docY * workingHeight) / height));
+        const dstRow = fy * width;
+        if (srcY === prevSrcY) {
+          flippedFloatMask.copyWithin(dstRow, prevDstRow, prevDstRow + width);
+          continue;
+        }
+        const docRow = docY * width;
+        for (let x = 0; x < width; x += 1) {
+          flippedFloatMask[dstRow + x] = ALPHA8_TO_UNIT_FLOAT[alpha8[docRow + x]!]!;
+        }
+        prevSrcY = srcY;
+        prevDstRow = dstRow;
+      }
+    } else {
+      flippedFloatMask = buildFlippedFloatMaskFromAlpha8(alpha8, width, height);
+    }
+  }
+
+  return { alpha8, digest, admitted, flippedFloatMask };
+}
+
+export async function executeAskPreparationRequest(
+  request: AskPreparationWorkerRequest,
+): Promise<{ readonly response: AskPreparationWorkerResponse; readonly transfer: Transferable[] }> {
+  try {
+    if (request.kind === 'photo-statistics') {
+      const dimensions = { width: request.width, height: request.height };
+      const whole = analysePhotoStatistics(request.rgba, undefined, dimensions);
+      const selection = request.selectionCoverage
+        ? analysePhotoStatistics(request.rgba, request.selectionCoverage)
+        : null;
+      let lightReference: LightBackgroundReference | null = null;
+      let lightMask: LightBackgroundMask | null = null;
+      if (request.includeLightBackground) {
+        const sample = { width: request.width, height: request.height, data: request.rgba };
+        lightReference = analyseLightBackground(sample);
+        if (lightReference) {
+          lightMask = lightBackgroundSubjectMask(sample, lightReference, request.cachedLightMask ?? null);
+        }
+      }
+      const transfer: Transferable[] = [];
+      if (lightMask && lightMask.alpha.buffer instanceof ArrayBuffer) {
+        transfer.push(lightMask.alpha.buffer);
+      }
+      return {
+        response: {
+          id: request.id,
+          ok: true,
+          kind: 'photo-statistics',
+          whole,
+          selection,
+          lightReference,
+          lightMask,
+        },
+        transfer,
+      };
+    }
+
+    if (request.kind === 'sha256-raw') {
+      const digest = await computeRawSha256Hex(request.bytes);
+      return {
+        response: { id: request.id, ok: true, kind: 'sha256-raw', digest },
+        transfer: [],
+      };
+    }
+
+    if (request.kind === 'expand-and-digest-mask') {
+      const built = expandDigestAndBuildMaskSync(request);
+      const transfer: Transferable[] = [];
+      if (built.alpha8.buffer instanceof ArrayBuffer) transfer.push(built.alpha8.buffer);
+      if (built.flippedFloatMask && built.flippedFloatMask.buffer instanceof ArrayBuffer) {
+        transfer.push(built.flippedFloatMask.buffer);
+      }
+      return {
+        response: {
+          id: request.id,
+          ok: true,
+          kind: 'expand-and-digest-mask',
+          ...built,
+        },
+        transfer,
+      };
+    }
+
+    if (request.kind === 'digest-and-float-mask') {
+      const admitted = checkAlpha8Support(request.alpha8);
+      const digest = admitted ? reviewedSelectionAlpha8DigestV1(request.width, request.height, request.alpha8) : null;
+      const flippedFloatMask = request.buildFlippedFloatMask && admitted && digest !== null
+        ? buildFlippedFloatMaskFromAlpha8(request.alpha8, request.width, request.height)
+        : null;
+      const transfer: Transferable[] = [];
+      if (request.transferAlpha8 && request.alpha8.buffer instanceof ArrayBuffer) {
+        transfer.push(request.alpha8.buffer);
+      }
+      if (flippedFloatMask && flippedFloatMask.buffer instanceof ArrayBuffer) {
+        transfer.push(flippedFloatMask.buffer);
+      }
+      return {
+        response: {
+          id: request.id,
+          ok: true,
+          kind: 'digest-and-float-mask',
+          alpha8: request.alpha8,
+          digest,
+          admitted,
+          flippedFloatMask,
+        },
+        transfer,
+      };
+    }
+
+    return {
+      response: { id: -1, ok: false, error: 'Unsupported preparation request.' },
+      transfer: [],
+    };
+  } catch (error) {
+    return {
+      response: {
+        id: request.id,
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      transfer: [],
+    };
+  }
+}
