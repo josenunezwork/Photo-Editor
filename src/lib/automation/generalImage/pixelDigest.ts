@@ -8,6 +8,10 @@ export function digestGeneralImagePixelBytes(bytes: Uint8Array): Promise<string>
   return sha256Bytes(bytes);
 }
 export async function digestGeneralImagePixels(pixels: GeneralImagePixels): Promise<string> {
+  if (typeof window !== 'undefined') {
+    const { canPreparePixelsInWorker, preparePixelsInWorker } = await import('./pixelPreparationClient');
+    if (canPreparePixelsInWorker()) return preparePixelsInWorker({ kind: 'digest', pixels });
+  }
   const bytes = decodeGeneralImagePixels(pixels);
   if (bytes === null) throw new Error('Invalid image pixels.');
   return digestGeneralImagePixelBytes(bytes);

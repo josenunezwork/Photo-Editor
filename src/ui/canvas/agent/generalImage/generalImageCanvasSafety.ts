@@ -1,3 +1,4 @@
+import { generalImageBase64Alphabet } from '@/lib/automation/generalImage/base64Shape';
 import { GENERAL_IMAGE_LIMITS, type GeneralImagePixels, type GeneralImageSourceBinding } from '@/lib/automation/generalImage/types';
 
 /** The general-image canvas boundary accepts only an exact, bounded RGBA8 frame. */
@@ -8,7 +9,7 @@ export function generalImagePixelsAreAdmissible(pixels: GeneralImagePixels): boo
   }
   const expectedBytes = pixels.width * pixels.height * 4;
   const paddedLength = Math.ceil(expectedBytes / 3) * 4;
-  return pixels.rgbaBase64.length === paddedLength && /^[A-Za-z0-9+/]*={0,2}$/.test(pixels.rgbaBase64);
+  return pixels.rgbaBase64.length === paddedLength && generalImageBase64Alphabet(pixels.rgbaBase64);
 }
 
 export function generalImageDimensionsAreAdmissible(width: number, height: number): boolean {

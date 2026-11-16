@@ -540,10 +540,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
   }), []);
 
+  // Native warmup competes for the same GPU while the engine prepares the requested photo.
   useEffect(() => {
-    if (active && preparationEnabled) session?.prepareSource?.();
+    if (active && preparationEnabled && !generalImageOpen) session?.prepareSource?.();
     else session?.pausePreparation?.();
-  }, [active, preparationEnabled, session]);
+  }, [active, preparationEnabled, generalImageOpen, session]);
 
   useEffect(() => {
     if (!session) return;

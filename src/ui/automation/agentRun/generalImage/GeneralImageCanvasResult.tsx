@@ -1,6 +1,6 @@
 import { generalImagePartialMask } from './generalImagePartialMask';
 import { generalImageResultPlacement } from './generalImageResultPlacement';
-import { useCandidateImageUrl } from './useCandidateImageUrl';
+import { useCandidateImageUrl, useCandidatePreviewUrl } from './useCandidateImageUrl';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -161,12 +161,13 @@ export function GeneralImageCanvasProgress({
   const openDocument = useEditorStore(state => state.document);
   const reducedMotion = useReducedMotion();
   const [host, setHost] = useState<HTMLElement | null>(null);
+  const quickPreview = useCandidatePreviewUrl(!suppressWaitTreatment && sourceCapture?.scaledPhoto?.downscaled ? latest?.pixels ?? null : null);
   const areaPreview = useGeneralImageAreaPreview(sourceCapture, !suppressWaitTreatment ? latest?.pixels ?? null : null);
   const partialAreaPreview = useGeneralImageAreaPreview(sourceCapture, !suppressWaitTreatment && partialPreview ? partialPreview.pixels : null);
   const scaledProgressPreview = useGeneralImageScaledPreview(sourceCapture, !suppressWaitTreatment && !areaPreview.areaEdit ? latest?.pixels ?? null : null);
-  const fullUrl = useResultUrl(!suppressWaitTreatment && !areaPreview.areaEdit && !scaledProgressPreview.previewUrl ? latest?.pixels ?? null : null);
+  const fullUrl = useResultUrl(!suppressWaitTreatment && !areaPreview.areaEdit && (!sourceCapture?.scaledPhoto?.downscaled || scaledProgressPreview.unavailable) && !scaledProgressPreview.previewUrl ? latest?.pixels ?? null : null);
   const fallbackAreaUrl = useResultUrl(!suppressWaitTreatment && areaPreview.areaEdit && !areaPreview.patchUrl ? latest?.pixels ?? null : null);
-  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : (scaledProgressPreview.previewUrl ?? fullUrl);
+  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : (scaledProgressPreview.previewUrl ?? quickPreview ?? fullUrl);
   const fullPartialUrl = useResultUrl(!suppressWaitTreatment && !partialAreaPreview.areaEdit && partialPreview ? partialPreview.pixels : null);
   const fallbackAreaPartialUrl = useResultUrl(!suppressWaitTreatment && partialAreaPreview.areaEdit && !partialAreaPreview.patchUrl && partialPreview ? partialPreview.pixels : null);
   const partialUrl = partialAreaPreview.areaEdit ? (partialAreaPreview.patchUrl ?? fallbackAreaPartialUrl) : fullPartialUrl;
@@ -277,11 +278,12 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [showKeepProgress, setShowKeepProgress] = useState(false);
   const keepProgress = useGeneralImageKeepProgress(showKeepProgress);
+  const quickPreview = useCandidatePreviewUrl(sourceCapture?.scaledPhoto?.downscaled ? pixels : null);
   const areaPreview = useGeneralImageAreaPreview(sourceCapture, pixels);
   const scaledPreview = useGeneralImageScaledPreview(sourceCapture, areaPreview.areaEdit ? null : pixels);
-  const fullUrl = useResultUrl(areaPreview.areaEdit || scaledPreview.previewUrl ? null : pixels);
+  const fullUrl = useResultUrl(areaPreview.areaEdit || scaledPreview.previewUrl || sourceCapture?.scaledPhoto?.downscaled && pixels.width * pixels.height > 65_536 && !scaledPreview.unavailable ? null : pixels);
   const fallbackAreaUrl = useResultUrl(areaPreview.areaEdit && !areaPreview.patchUrl ? pixels : null);
-  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : (scaledPreview.previewUrl ?? fullUrl);
+  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : (scaledPreview.previewUrl ?? quickPreview ?? fullUrl);
   const [split, setSplit] = useState(0);
   const [comparing, setComparing] = useState(false);
   const [before, setBefore] = useState(false);

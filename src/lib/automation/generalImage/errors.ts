@@ -5,9 +5,14 @@ import type { GeneralImageRegionRefusalReason } from './regionTypes';
 export type GeneralImageModelTurnFailureReason = 'output-incomplete' | 'invalid-json' | 'invalid-proposal' | 'wrong-role' | 'provider-refused' | 'model-budget-exhausted' | 'model-repair-limit-reached' | 'routing-policy-changed' | 'model-provider-unavailable' | 'invalid-model-receipt';
 export type GeneralImageModelTurnErrorReason = GeneralImageModelTurnFailureReason;
 
-/** Local validation rejects the request before transport; its model allowance can be released. */
+export const GENERAL_IMAGE_TRANSPORT_MISMATCH_MESSAGE = 'The image worker runs a different engine version from GIMPshop Web, so nothing was sent. Restart the worker from this version.';
+
+/** Local validation, or a worker refusing the image packet version before any work, leaves nothing spent; its model allowance can be released. */
 export class GeneralImageUnsentModelRequestError extends Error {
-  constructor() { super('GIMPshop Web built a request the image worker would not accept, so nothing was sent.'); this.name = 'GeneralImageUnsentModelRequestError'; }
+  constructor(readonly reason: 'invalid-request' | 'transport-mismatch' = 'invalid-request') {
+    super(reason === 'transport-mismatch' ? GENERAL_IMAGE_TRANSPORT_MISMATCH_MESSAGE : 'GIMPshop Web built a request the image worker would not accept, so nothing was sent.');
+    this.name = 'GeneralImageUnsentModelRequestError';
+  }
 }
 
 /** HTTP identity stays separate from display text so compatibility cannot be inferred from a message. */
