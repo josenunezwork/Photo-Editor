@@ -4,6 +4,7 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import type { Document } from '@/model/Document';
 import { useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
+import { layerPanelOwnsControl } from '@/ui/panels/layerPanelControl';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { LAYER_UNGROUP_COPY as COPY } from './layerUngroupCopy';
@@ -81,7 +82,7 @@ export function LayerUngroupDialogHost() {
       || state.activeEditTarget?.kind !== claim.activeEditTarget?.kind || state.activeEditTarget?.layerId !== claim.activeEditTarget?.layerId
       || state.selectedLayerIds.length !== claim.selectedLayerIds.length
       || state.selectedLayerIds.some((id, index) => id !== claim.selectedLayerIds[index])) return;
-    if (!panel || !filters || !panel.contains(filters) || panel.ownerDocument !== document || filters.ownerDocument !== document
+    if (!panel || !filters || !layerPanelOwnsControl(panel, filters) || panel.ownerDocument !== document || filters.ownerDocument !== document
       || document !== globalThis.document || !document.hasFocus() || document.visibilityState !== 'visible'
       || document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR) || !visible(panel)
       || panel.getAttribute('data-layer-search-query') !== origin.query || panel.getAttribute('data-layer-color-filter') !== origin.color

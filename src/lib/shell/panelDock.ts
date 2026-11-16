@@ -15,19 +15,17 @@ export const PANEL_DOCK_NARROW_MAX_WIDTH = 699;
 // Whole-row rounding returns unused default stack space to the Inspector.
 export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 45;
 export const PRO_PANEL_DOCK_MIN_SPLIT_PERCENT = 28;
-// 83, not 80: History and Color keep their headers in the stack group, so the share that shows
-// three whole layer rows beside blend guidance in a 612 px dock (1280 × 720) is 81%, and six in a
-// 792 px dock (1440 × 900) is 82%. The Inspector group still keeps its header and a control row.
+// The stack can use 83% for whole layer rows while the Inspector retains its header and a control row.
 export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 83;
 // A Pro panel header is 37 px with its rule; 64 px below one is a usable control row.
 export const PRO_PANEL_DOCK_PANEL_HEADER_PX = 37;
 export const PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX = PRO_PANEL_DOCK_PANEL_HEADER_PX + 64;
 export const PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX = 6 * PRO_PANEL_DOCK_PANEL_HEADER_PX + 64;
-// What the Inspector group is offered while an adjustment is selected: its header and the
-// tallest primary control, the 486 px Curves graph with its point fields (Levels takes 320 px,
-// Color Balance 266 px). One number for every adjustment keeps the divider still between them.
-export const PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX = PRO_PANEL_DOCK_PANEL_HEADER_PX + 486;
-// From this dock height a selected adjustment leaves Layers three whole rows instead of two.
+// The default adjustment offer covers the Inspector header and the primary tone controls
+// through the Levels output fields. Curves keeps its graph visible in the same space.
+// One number for every adjustment keeps the divider still between them.
+export const PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX = PRO_PANEL_DOCK_PANEL_HEADER_PX + 320;
+// From this dock height a selected adjustment leaves Layers four whole rows instead of two.
 // 1280 × 720 gives a 612 px dock and 1440 × 900 a 792 px one.
 export const PRO_PANEL_DOCK_TALL_HEIGHT_PX = 760;
 export const PRO_PANEL_DOCK_KEYBOARD_STEP = 4;
@@ -247,7 +245,7 @@ export function wholeLayerListHeight(available: number, rowHeight: number): numb
 }
 
 function desktopProPanelDockRows(available: number, chrome: number, row: number, layerCount: number): { ceiling: number; rows: number; rowsWithin: (limit: number) => number } {
-  // Layer rows come first on a desktop-height dock, to six. `chrome` is everything in the stack
+  // Layer rows come first on a desktop-height dock, to eight. `chrome` is everything in the stack
   // group that is not a layer row, including the History and Color panels that keep their own
   // headers in view. The Inspector group keeps all six of its headers and a control row when the
   // rows leave that much; otherwise it keeps its own header and control row and scrolls to the
@@ -256,7 +254,7 @@ function desktopProPanelDockRows(available: number, chrome: number, row: number,
     available - PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX,
     available * (PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 0.49) / 100,
   ));
-  const wanted = Math.min(6, layerCount);
+  const wanted = Math.min(8, layerCount);
   const rowsWithin = (limit: number) => Math.min(wanted, row > 0 ? wholeLayerListHeight(limit - chrome, row) / row : 0);
   const rows = rowsWithin(available - PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX) >= wanted ? wanted : rowsWithin(ceiling);
   return { ceiling, rows, rowsWithin };
@@ -294,17 +292,8 @@ export interface ProPanelDockStackInput {
 }
 
 /**
- * The one owner of the Pro dock's default stack height. `null` means the person's divider
- * decides and nothing here may move it.
- *
- * Without an adjustment the layer rows come first (`defaultProPanelDockStackHeight`). With one,
- * the Inspector group is offered `PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX` and Layers gives up
- * rows for it, down to two whole rows, or three in a dock of `PRO_PANEL_DOCK_TALL_HEIGHT_PX`
- * or more: two of three in a 612 px dock, three of six in a 792 px one. It never gains a row
- * over rows-first, so chrome that leaves rows-first one row leaves one here too. When both
- * cannot fit, those rows hold, the primary control takes what is left and the rest of the
- * Inspector scrolls. The offer is a constant, not the selected adjustment's own height, so
- * moving between two adjustment layers leaves the divider where it is.
+ * Default rows share the dock with the primary adjustment editor. The same offer for every
+ * adjustment keeps its divider steady; a saved divider always takes precedence.
  */
 export function proPanelDockStackHeight(input: ProPanelDockStackInput): number | null {
   if (input.userSplit) return null;
@@ -316,7 +305,7 @@ export function proPanelDockStackHeight(input: ProPanelDockStackInput): number |
   const available = Math.max(0, height - handle);
   const { ceiling, rows, rowsWithin } = desktopProPanelDockRows(available, chrome, row, layerCount);
   const kept = Math.max(
-    height >= PRO_PANEL_DOCK_TALL_HEIGHT_PX ? 3 : 2,
+    height >= PRO_PANEL_DOCK_TALL_HEIGHT_PX ? 4 : 2,
     rowsWithin(available - PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX),
   );
   return Math.max(floor, Math.ceil(Math.min(ceiling, chrome + Math.min(rows, kept) * row)));

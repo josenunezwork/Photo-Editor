@@ -1,3 +1,4 @@
+import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
@@ -22,7 +23,7 @@ import { LAYER_MASK_REVIEW_COPY as MASK_COPY } from '@/ui/dialogs/layerMaskRevie
 import { LAYER_GROUPING_WORKFLOW_COPY as GROUP_COPY } from './layerGroupingWorkflowCopy';
 import { LAYER_WORKFLOW_FILTER_COPY as FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { LayersPanel } from './LayersPanel';
-import { LAYER_FIND_TOOLS_COPY as FIND_COPY, LAYER_FIND_TOOLS_THRESHOLD } from './layerFindTools';
+import { LAYER_FIND_TOOLS_COPY as FIND_COPY, LAYER_FIND_TOOLS_STORAGE_KEY } from './layerFindTools';
 import { LAYER_SELECTION_WORKSPACE_COPY as SELECTION_COPY } from './layerSelectionWorkspaceCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LAYER_MOVE_COPY } from './layerMoveCopy';
@@ -114,7 +115,8 @@ function installDocument(document: Document): void {
 
 /** Short stacks keep search and filters behind Find Layers (UX10 C1). */
 function revealFindLayers(): void {
-  fireEvent.click(screen.getByRole('button', { name: FIND_COPY.reveal }));
+  const button = screen.queryByRole('button', { name: FIND_COPY.reveal });
+  if (button) fireEvent.click(button);
 }
 
 function installStandardDocument(options?: { collapsed?: boolean }): StandardFixture {
@@ -226,6 +228,7 @@ async function openContextSubmenu(name: string): Promise<void> {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     callback(0);
     return 1;
@@ -418,8 +421,8 @@ describe('LayersPanel document and row presentation', () => {
     await user.clear(search);
     scrollIntoView.mockClear();
     act(() => useEditorStore.getState().setActiveLayer(hero.id));
-    expect(scrollIntoView).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(search);
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: FIND_COPY.reveal }));
   });
 
   it('explains the no-document state and exposes actionable disabled reasons', () => {
@@ -429,11 +432,13 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByText(FIRST_RUN_EMPTY_COPY.layersPhotoBody)).toBeTruthy();
     // With no document the find tools wait behind Find Layers, which carries the search's refusal.
     expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Open or create a document to search layers' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: FIND_COPY.reveal })).toBeTruthy();
+    revealFindLayers();
     expect(screen.getByRole('button', { name: 'Open or create a document to copy layer stack summary' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Open or create a document to add a layer' }).getAttribute('aria-disabled')).toBe('true');
     const groupMeta = layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false });
     expect(screen.getByRole('button', { name: groupMeta.ariaLabel }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
     expect(screen.getByRole('button', { name: 'Select a layer to lock or unlock' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
   });
@@ -441,6 +446,8 @@ describe('LayersPanel document and row presentation', () => {
   it('renders top-down tree semantics, layer metadata, and the active-layer readouts', () => {
     installStandardDocument();
     renderPanel();
+    revealFindLayers();
+    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
 
     const treegrid = screen.getByRole('treegrid', { name: 'Layers' });
     expect(treegrid.getAttribute('aria-colcount')).toBe('5');
@@ -461,7 +468,7 @@ describe('LayersPanel document and row presentation', () => {
     // lock and Clip sit on the Layer Tools row, outside its summary so pressing them never toggles the disclosure.
     expect(screen.queryByText('Hero Glow', { selector: '[data-selected-layer-strip] span' })).toBeNull();
     const selectedControls = document.querySelector('[data-selected-layer-controls]');
-    expect(selectedControls?.nextElementSibling?.matches('details[data-layer-tools]')).toBe(true);
+    expect(selectedControls?.closest('details[data-layer-tools]')).toBeTruthy();
     expect(within(selectedControls as HTMLElement).getByRole('button', { name: /^(Lock|Unlock) layer Hero Glow$/ })).toBeTruthy();
     expect(within(selectedControls as HTMLElement).getByRole('button', { name: /clipping mask$/ })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Blend mode for layer Hero Glow' }).textContent).toContain('Multiply');
@@ -779,6 +786,8 @@ describe('LayersPanel document and row presentation', () => {
       height: 120,
     }));
     renderPanel();
+    revealFindLayers();
+    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
 
     const refusal = screen.getByRole('button', { name: 'Move this layer above a raster or group in the same parent first' });
     expect(refusal.getAttribute('aria-disabled')).toBe('true');
@@ -793,6 +802,8 @@ describe('LayersPanel document and row presentation', () => {
     // With no document the chips are gone rather than rendered disabled behind
     // a tooltip nothing can open.
     expect(screen.queryByRole('group', { name: FILTER_COPY.group })).toBeNull();
+    revealFindLayers();
+    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
     expect(screen.getByRole('button', { name: 'Select a layer before changing clipping' }).tabIndex).toBe(0);
   });
 
@@ -859,6 +870,8 @@ describe('LayersPanel selection and direct row actions', () => {
   it('selects a visible pointer range from the last unmodified anchor', () => {
     const { child, group, hero } = installStandardDocument();
     renderPanel();
+    revealFindLayers();
+    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
 
     fireEvent.click(row('Retouch Group'));
     fireEvent.click(row('Hero Glow'), { shiftKey: true });
@@ -989,6 +1002,8 @@ describe('LayersPanel selection and direct row actions', () => {
     useEditorStore.getState().setLayerSelection([hero.id, base.id], hero.id);
     const user = userEvent.setup();
     renderPanel();
+    revealFindLayers();
+    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
 
     expect(screen.getByRole('combobox', { name: 'Blend mode for 2 selected layers' })).toBeTruthy();
     await user.click(within(row('Hero Glow')).getByRole('button', { name: 'Show 2 selected layers' }));
@@ -1165,7 +1180,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(screen.queryByRole('group', { name: FILTER_COPY.group })).toBeNull();
     expect(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 1, false).ariaLabel })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: FILTER_COPY.clear }));
-    const clearedDisclosure = screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel });
+    const clearedDisclosure = screen.getByRole('button', { name: FIND_COPY.reveal });
     expect(clearedDisclosure).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(clearedDisclosure));
   });
@@ -1189,15 +1204,17 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    const recoveryDisclosure = screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, true).ariaLabel });
+    const recoveryDisclosure = screen.getByRole('button', { name: FIND_COPY.reveal });
     await waitFor(() => expect(document.activeElement).toBe(recoveryDisclosure));
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
 
+    revealFindLayers();
     await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
 
     await user.click(screen.getByRole('button', { name: FILTER_COPY.clear }));
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
+    revealFindLayers();
     expect(screen.getByRole('button', { name: 'Showing all layer labels, 4 layers' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'No active layer filters to clear' }).getAttribute('aria-disabled')).toBe('true');
   });
@@ -1784,6 +1801,8 @@ describe('LayersPanel accessible names', () => {
   it('opens unavailable workflow tooltips from keyboard focus and refuses activation', async () => {
     const user = userEvent.setup();
     renderPanel();
+    revealFindLayers();
+    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
     for (const copy of [MERGE_COPY, NAMING_COPY, ALIGNMENT_COPY, STYLE_SELECTION_COPY, CLIPPING_COPY]) {
       const launcher = screen.getByRole('button', { name: copy.launcher });
       expect(launcher.getAttribute('aria-disabled')).toBe('true');
@@ -1813,6 +1832,8 @@ describe('LayersPanel accessible names', () => {
     useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id] });
     const before = useEditorStore.getState();
     renderPanel();
+    revealFindLayers();
+    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
     const user = userEvent.setup();
     for (const copy of [MERGE_COPY, MASK_REUSE_COPY]) {
       const launcher = screen.getByRole('button', { name: copy.launcher });
@@ -1879,7 +1900,7 @@ describe('LayersPanel calm by default (UX10)', () => {
   }
 
   it('keeps search, the counter-and-filter row and the match buttons behind Find Layers below the threshold', async () => {
-    installDocument(stackOf(LAYER_FIND_TOOLS_THRESHOLD - 1));
+    installDocument(stackOf(8 - 1));
     const user = userEvent.setup();
     renderPanel();
 
@@ -1897,40 +1918,42 @@ describe('LayersPanel calm by default (UX10)', () => {
     expect(screen.getByRole('button', { name: SELECTION_COPY.select })).toBeTruthy();
     expect(screen.queryByRole('button', { name: FIND_COPY.reveal })).toBeNull();
 
-    // Revealed tools stay after the search empties, and while it is active.
+    // Clearing the query closes Find and restores its header button.
     await user.type(search, 'Calm 1');
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('1');
     await user.clear(search);
-    expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBe(search);
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    revealFindLayers();
 
     // Hiding clears what the tools filtered and hands focus back to Find Layers.
     await user.type(search, 'Calm 1');
     await user.click(screen.getByRole('button', { name: FIND_COPY.hide }));
     expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe((LAYER_FIND_TOOLS_THRESHOLD - 1).toString());
+    expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe((8 - 1).toString());
     const reveal = screen.getByRole('button', { name: FIND_COPY.reveal });
     await waitFor(() => expect(document.activeElement).toBe(reveal));
   });
 
-  it('shows the find tools as before at the threshold, with no Find Layers or Hide control', () => {
-    installDocument(stackOf(LAYER_FIND_TOOLS_THRESHOLD));
-    renderPanel();
-
-    expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBeTruthy();
-    expect(screen.getByLabelText(/^Layer stack status:/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel })).toBeTruthy();
-    expect(screen.getByRole('button', { name: SELECTION_COPY.select })).toBeTruthy();
-    expect(screen.getByRole('button', { name: SELECTION_COPY.add })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: FIND_COPY.reveal })).toBeNull();
-    expect(screen.queryByRole('button', { name: FIND_COPY.hide })).toBeNull();
+  it('keeps Find closed at eight and twelve layers until requested', () => {
+    for (const count of [8, 12]) {
+      installDocument(stackOf(count));
+      const view = renderPanel();
+      expect(screen.queryByRole('searchbox')).toBeNull();
+      revealFindLayers();
+      expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: FIND_COPY.hide })).toBeTruthy();
+      view.unmount();
+      localStorage.clear();
+    }
   });
 
   it('keeps the find tools while a search is active even when the stack drops below the threshold', async () => {
-    const stack = stackOf(LAYER_FIND_TOOLS_THRESHOLD);
+    const stack = stackOf(8);
     installDocument(stack);
     const user = userEvent.setup();
     renderPanel();
 
+    revealFindLayers();
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'Calm');
     act(() => useEditorStore.getState().setDocument({ ...stack, layers: stack.layers.slice(1) }));
     expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBeTruthy();
@@ -1941,6 +1964,7 @@ describe('LayersPanel calm by default (UX10)', () => {
     const stack = stackOf(3);
     installDocument(stack);
     renderPanel();
+    revealFindLayers();
 
     expect(screen.queryByRole('button', { name: /^Review Selected Layers/u })).toBeNull();
     act(() => useEditorStore.getState().setLayerSelection([stack.layers[0]!.id, stack.layers[1]!.id], stack.layers[1]!.id));
@@ -1954,6 +1978,7 @@ describe('LayersPanel calm by default (UX10)', () => {
     installDocument(stack);
     const user = userEvent.setup();
     renderPanel();
+    revealFindLayers();
 
     act(() => useEditorStore.getState().setLayerSelection([stack.layers[0]!.id, stack.layers[1]!.id], stack.layers[1]!.id));
     await user.click(screen.getByRole('button', { name: 'Review Selected Layers · 2 layers' }));
@@ -1962,7 +1987,38 @@ describe('LayersPanel calm by default (UX10)', () => {
     const review = screen.getByRole('button', { name: 'Review Selected Layers · 1 layer' });
     await user.click(review);
     expect(screen.queryByRole('button', { name: /^Review Selected Layers/u })).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: FIND_COPY.reveal })));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel })));
+  });
+
+  it('keeps opacity recovery and its settlement feedback outside row layout', async () => {
+    installDocument(stackOf(12));
+    renderPanel();
+    act(() => {
+      const state = useEditorStore.getState();
+      const result = state.beginLayerOpacityChange(state.activeLayerId!);
+      if (result.status !== 'started') throw new Error('Expected an opacity draft.');
+      state.previewLayerOpacity(result.token, 0.5);
+    });
+    const recovery = document.querySelector<HTMLElement>('[data-layer-opacity-recovery]')!;
+    expect(recovery.classList.contains('absolute')).toBe(true);
+    fireEvent.click(within(recovery).getByRole('button', { name: LAYER_OPACITY_DRAFT_COPY.cancel }));
+    expect(useEditorStore.getState().opacityDraft).toBeNull();
+    expect(recovery.classList.contains('absolute')).toBe(true);
+  });
+
+  it('remembers Find across remounts and handles the focused panel shortcut', async () => {
+    installDocument(stackOf(12));
+    const view = renderPanel();
+    const first = screen.getByRole('row', { name: 'Calm 0' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'f', ctrlKey: true });
+    await waitFor(() => expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBe(document.activeElement));
+    expect(localStorage.getItem(LAYER_FIND_TOOLS_STORAGE_KEY)).toBe('true');
+    view.unmount();
+    renderPanel();
+    expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: FIND_COPY.hide }));
+    expect(localStorage.getItem(LAYER_FIND_TOOLS_STORAGE_KEY)).toBe('false');
   });
 
   it('opens the Move Layer dialog from its toolbar launcher', async () => {

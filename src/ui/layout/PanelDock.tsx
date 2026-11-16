@@ -836,7 +836,7 @@ function ProDockGroup({
       aria-describedby={detailId}
       aria-label={label}
       className={clsx('flex min-h-0 min-w-0 w-full flex-col', name === 'inspector' ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden',
-        prioritizeAdjustment && name === 'inspector' && '[&>section:first-of-type]:min-h-full [&>section:first-of-type]:shrink-0')}
+        name === 'inspector' && '[&>section:first-of-type]:shrink-0')}
       data-adjustment-priority={prioritizeAdjustment || undefined}
       data-pro-dock-group={name}
       role="group"
