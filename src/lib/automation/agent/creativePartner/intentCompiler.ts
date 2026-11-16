@@ -395,9 +395,16 @@ export function creativeAssignmentGraphsLookAlikeV1(left: CreativeAssignmentGrap
 /** Lower-cased, joined and tokenised wording. Numbers are lifted out; everything else is a token. */
 type Reading = Readonly<{ text: string; tokens: readonly string[]; numbers: readonly string[] }>;
 const NUMBER = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu;
+const CLEAN_UP_TARGET_RE = /\b(?:clean (?:(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)) )?up|clean up(?: (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)))?)\b/gu;
+const FOR_SHOP_SUFFIX_RE = / for (?:(?:my|the|our|a|an) )?(?:(?:online|web|product|e-?commerce) )?(?:shop|store|listings?|website|site|catalog(?:ue)?)\b/gu;
+
 function read(wording: string): Reading {
   const repaired = repairAskSpellingV1(wording).text;
-  let text = ` ${stripClauseEdges(repaired.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim())} `;
+  let cleaned = stripClauseEdges(repaired.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim());
+  if (/\bclean\b.*\bup\b/u.test(cleaned)) {
+    cleaned = cleaned.replace(CLEAN_UP_TARGET_RE, 'clean it up').replace(FOR_SHOP_SUFFIX_RE, '');
+  }
+  let text = ` ${cleaned} `;
   const joins = Object.entries(CREATIVE_ASSIGNMENT_VOCABULARY_V1.phrases).sort((a, b) => b[0].length - a[0].length);
   for (const [phrase, joined] of joins) text = text.split(` ${phrase} `).join(` ${joined} `);
   // Partial desaturation is a direction; an unqualified request still means monochrome.

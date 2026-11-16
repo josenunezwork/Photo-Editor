@@ -6,11 +6,22 @@ import { stripConversationalEdgesV1 } from './requestNormalizer';
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
 const normalized = (words: string): string => words.trim().toLowerCase().replace(/\s+/g, ' ');
 
+const ASK_OWNED_WHOLE_REQUEST_RE = new RegExp(
+  [
+    '^(?:warmer|cooler|golden hour|noir|cinematic|vintage|moody|dreamy)$',
+    '^(?:enhance|auto enhance|auto|auto fix)$',
+    '^(?:enhance|fix|improve) (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot))$',
+    '^make (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)) (?:better|look (?:good|better|great|nice|professional))$',
+    '^(?:clean (?:(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)) )?up|clean up(?: (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)))?)(?: for .+)?$',
+  ].join('|'),
+  'u',
+);
+
 /** Reuse Search Commands' first result; additional choices must name the exact same alias. */
 export function askEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const query = stripConversationalEdgesV1(words);
-  // Mood requests belong to the draft, and printing has no registered editor command.
-  if (!query || /^(?:warmer|cooler|golden hour|noir|cinematic|vintage|moody|dreamy)$/.test(query)) return [];
+  // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, and printing has no registered editor command.
+  if (!query || ASK_OWNED_WHOLE_REQUEST_RE.test(query)) return [];
   if (query === 'print' && !commands.some(command => normalized(command.title) === query)) return [];
   const matches = rankPaletteCommands(commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) })), query, commands.length);
   const alias = matches[0]?.matchHint;

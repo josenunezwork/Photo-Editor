@@ -33,10 +33,16 @@ export interface PhotoStatistics {
 export type AutoCorrectionKind = 'all' | 'light' | 'colour';
 export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
 
+const AUTO_CORRECTION_TARGET = '(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot))';
+const AUTO_CORRECTION_ALL_RE = new RegExp(
+  `^(?:enhance|auto enhance|auto|auto fix|enhance ${AUTO_CORRECTION_TARGET}|(?:fix|improve) ${AUTO_CORRECTION_TARGET}|make ${AUTO_CORRECTION_TARGET} (?:better|look (?:good|better|great|nice|professional)))$`,
+  'u',
+);
+
 /** Whole phrases only: unconsumed meaning must keep the existing unserved response. */
 export function autoCorrectionKind(text: string): AutoCorrectionKind | null {
   const words = stripConversationalEdgesV1(repairAskSpellingV1(text).text);
-  if (/^(?:enhance|auto enhance|auto|auto fix|fix it|fix this photo|make it better|improve it|improve this photo|make it look professional)$/u.test(words)) return 'all';
+  if (AUTO_CORRECTION_ALL_RE.test(words)) return 'all';
   if (/^fix (?:the )?(?:lighting|exposure)$/u.test(words)) return 'light';
   if (/^(?:(?:fix|correct) (?:the )?(?:colou?rs|white balance)|remove (?:the |a )?colou?r cast|balance (?:the )?colou?rs)$/u.test(words)) return 'colour';
   return null;
