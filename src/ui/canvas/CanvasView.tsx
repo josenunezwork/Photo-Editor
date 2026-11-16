@@ -301,6 +301,7 @@ import {
   type LookPresetPreviewRequest,
   type LookPresetPreviewSummary,
 } from '@/lib/shell/lookPresetPreview';
+import { loadLookPhotoAdaptation, measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import {
   createTransientDocumentPreview,
   documentForTransientDocumentPreview,
@@ -2624,6 +2625,13 @@ export function CanvasView() {
     return true;
   }, [blendExplorationAvailable, clearLayerBlendSession]);
 
+  // Built-in looks fit themselves to the open photograph. Fetch that analysis
+  // when a document opens, so it is ready before a look can be chosen.
+  const lookPhotoDocumentId = document?.id ?? null;
+  useEffect(() => {
+    if (lookPhotoDocumentId) void loadLookPhotoAdaptation().catch(() => undefined);
+  }, [lookPhotoDocumentId]);
+
   const previewLookPreset = useCallback((request: LookPresetPreviewRequest): boolean => {
     if (request.kind === 'clear') {
       return clearLookPresetPreview();
@@ -2649,7 +2657,7 @@ export function CanvasView() {
       request.layerId,
       request.preset,
       renderRevision,
-      useEditorStore.getState().resourceBridge?.captureCompositeSample(256),
+      measureLookPhoto(() => useEditorStore.getState().resourceBridge?.captureCompositeSample(256)),
     );
 
     if (!nextPreview) {

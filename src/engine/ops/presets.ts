@@ -1,5 +1,3 @@
-import { analyseLookPhoto, subjectVignettePlacement } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
-import { analysePhotoStatistics, safeTemperaturePermille, safeTintPermille, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createAdjustmentNode, defaultCurveMap, hasOp } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
@@ -82,9 +80,24 @@ export function opPresetInstanceKey(
   return JSON.stringify([documentId, documentRevision, layerId, presetId]);
 }
 
+/**
+ * What a built-in look needs to know about the photograph it lands on. The
+ * measurement lives in the first-use look analysis (`@/lib/shell/lookPhotoAdaptation`),
+ * so the engine's preset table never imports photo analysis: callers pass the
+ * measured values in, and an absent value applies the look as authored.
+ */
+export interface LookPhotoAdaptation {
+  /** Subject-following vignette ellipse in unit document coordinates, when a subject was found. */
+  readonly vignette: Readonly<{ centerX: number; centerY: number; radiusX: number; radiusY: number }> | null;
+  readonly darkFraction: number;
+  readonly medianLuminance: number;
+  readonly safeVibrancePermille: number;
+  safeTintPermille(wantedTintPermille: number): number;
+  safeTemperaturePermille(wantedTemperaturePermille: number, tintPermille: number): number;
+}
+
 /** Materialize a validated preset stack with deterministic ids and procedural seeds. */
-export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string, sample?: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }> | null): AdjustmentNode[] {
-  const statistics = sample ? analyseLookPhoto(sample, analysePhotoStatistics(sample.data, undefined, sample)) : null;
+export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string, statistics?: LookPhotoAdaptation | null): AdjustmentNode[] {
   const builtin = OP_PRESETS.some(entry => entry.id === preset.id && JSON.stringify(entry.nodes) === JSON.stringify(preset.nodes));
   return preset.nodes
     .filter(isSupportedOpPresetNode)
@@ -128,16 +141,13 @@ export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string, 
 }
 
 /** Native looks compress their contrast endpoints instead of throwing away skin and sky detail. */
-function adaptLookNode(type: AdjustmentOpType, params: AdjustmentNode['params'], statistics: PhotoStatistics): Pick<AdjustmentNode, 'type' | 'params'> {
+function adaptLookNode(type: AdjustmentOpType, params: AdjustmentNode['params'], statistics: LookPhotoAdaptation): Pick<AdjustmentNode, 'type' | 'params'> {
   if (type === 'vignette') {
-    const placement = statistics.subjectBounds ? subjectVignettePlacement(statistics.subjectBounds) : null;
-    return { type, params: { ...params, midpoint: .38, roundness: 1, feather: .55,
-      ...(placement ? { centerX: placement.centerXPermille / 1000, centerY: placement.centerYPermille / 1000,
-        radiusX: placement.radiusXPermille / 1000, radiusY: placement.radiusYPermille / 1000 } : {}) } };
+    return { type, params: { ...params, midpoint: .38, roundness: 1, feather: .55, ...statistics.vignette } };
   }
   if (type === 'brightness-contrast' && Number(params.contrast) > 0) {
     const contrast = Math.min(.28, Number(params.contrast));
-    const lift = (statistics.darkFraction ?? 0) > .5 ? .025 : 0;
+    const lift = statistics.darkFraction > .5 ? .025 : 0;
     return { type: 'curves', params: { space: 'perceptual', curves: { ...defaultCurveMap(), value: [
       { x: 0, y: .012 }, { x: .22, y: .22 - contrast * .15 + lift },
       { x: .5, y: .5 + lift }, { x: .78, y: .78 + contrast * .15 }, { x: 1, y: .988 },
@@ -147,14 +157,14 @@ function adaptLookNode(type: AdjustmentOpType, params: AdjustmentNode['params'],
     return { type, params: { ...params, amount: Math.min(Number(params.amount), statistics.medianLuminance < .06 ? .08 : .16) } };
   }
   if (type === 'color-temperature') {
-    const tint = safeTintPermille(statistics, Math.round(Number(params.tint ?? 0) * 1000));
-    const temperature = safeTemperaturePermille(statistics, Math.round(Number(params.temperature ?? 0) * 1000), tint);
+    const tint = statistics.safeTintPermille(Math.round(Number(params.tint ?? 0) * 1000));
+    const temperature = statistics.safeTemperaturePermille(Math.round(Number(params.temperature ?? 0) * 1000), tint);
     return { type, params: { ...params, tint: tint / 1000, temperature: temperature / 1000 } };
   }
   if (type === 'vibrance') {
     const vibrance = Number(params.vibrance ?? 0), saturation = Number(params.saturation ?? 0);
     const total = Math.max(0, vibrance) + Math.max(0, saturation);
-    const scale = total > 0 ? Math.min(1, (statistics.safeVibrancePermille ?? 1000) / 1000 / total) : 1;
+    const scale = total > 0 ? Math.min(1, statistics.safeVibrancePermille / 1000 / total) : 1;
     return { type, params: { ...params, vibrance: vibrance > 0 ? vibrance * scale : vibrance,
       saturation: saturation > 0 ? saturation * scale : saturation } };
   }

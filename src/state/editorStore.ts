@@ -115,6 +115,7 @@ import {
   autoEnhanceHistogramRefusalMessage,
   type AutoEnhanceCommandLabel,
 } from '@/lib/shell/autoEnhanceCopy';
+import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
@@ -5869,7 +5870,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const nodes = instantiateOpPresetNodes(
         captured,
         opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
-        get().resourceBridge?.captureCompositeSample(256),
+        measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256)),
       );
       if (nodes.length === 0) return;
 
