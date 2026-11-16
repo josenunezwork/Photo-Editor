@@ -25,6 +25,7 @@ import {
 } from '@/ui/canvas/hooks/useAgentCanvasGateway';
 import { TooltipProvider } from '@/ui/primitives';
 import { DocumentTabStrip } from './DocumentTabStrip';
+import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
@@ -150,6 +151,22 @@ afterEach(() => {
 });
 
 describe('DocumentTabStrip', () => {
+  it('distinguishes duplicate names in visible tabs, close controls and the finder', async () => {
+    const actions = makeActions({ documentTabs: [
+      { id: 'tab-a', title: 'photo', kind: 'document', dirty: false, memoryBytes: 0 },
+      { id: 'tab-b', title: 'photo', kind: 'document', dirty: true, memoryBytes: 0 },
+    ] });
+    renderStrip(actions);
+    expect(screen.getByRole('tab', { name: 'photo' }).textContent).toContain('photo');
+    expect(screen.getByRole('tab', { name: 'photo (2), unsaved changes' }).textContent).toContain('photo (2)');
+    expect(screen.getByRole('button', { name: 'Close photo (2), unsaved changes' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }));
+    const search = await screen.findByRole('combobox');
+    fireEvent.change(search, { target: { value: 'photo (2)' } });
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByRole('option').getAttribute('aria-label')).toContain('photo (2)');
+  });
+
   it('repaints through the real gateway when live tab authority changes without remounting', async () => {
     const commands = makeActions() as unknown as AgentCanvasGatewayCommands;
     const initialState: GatewayState = {
