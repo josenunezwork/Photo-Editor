@@ -618,6 +618,16 @@ export interface CanvasActions extends AutomationCanvasActions {
    */
   sampleMergedPixels: (maxEdge?: number) => PixelBuffer | null;
   /**
+   * Bounded 8-bit sRGB sample of the active unlocked raster layer for
+   * interactive filter dialog previews. Human/UI only and deliberately absent
+   * from AutomationCanvasActions.
+   */
+  sampleActiveLayerPixels?: (maxEdge?: number) => {
+    pixels: PixelBuffer;
+    sourceWidth: number;
+    sourceHeight: number;
+  } | null;
+  /**
    * Off-main-thread Select ▸ Color Range evaluation over the GPU-witnessed
    * composite readback cache. Human/UI only; absent from AutomationCanvasActions.
    */

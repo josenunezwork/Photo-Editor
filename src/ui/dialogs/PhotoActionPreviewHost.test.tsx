@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const canvasActionsMock = vi.hoisted(() => ({
+  current: null as {
+    sampleActiveLayerPixels?: (maxEdge?: number) => {
+      pixels: { width: number; height: number; data: Uint8Array };
+      sourceWidth: number;
+      sourceHeight: number;
+    } | null;
+  } | null,
+}));
+
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
+  useOptionalCanvasActions: () => canvasActionsMock.current,
+}));
+
+import { useEditorStore } from '@/state/editorStore';
+import type {
+  WholeLayerFilterWorkerHost,
+  WholeLayerFilterWorkerRunInput,
+} from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
+
+import { PhotoActionPreviewHost } from './PhotoActionPreviewHost';
+
+function makeSample(width: number, height: number) {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 120;
+    data[i + 1] = 90;
+    data[i + 2] = 60;
+    data[i + 3] = 255;
+  }
+  return {
+    pixels: { width, height, data },
+    sourceWidth: 6048,
+    sourceHeight: 4024,
+  };
+}
+
+describe('PhotoActionPreviewHost', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    canvasActionsMock.current = null;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    canvasActionsMock.current = null;
+  });
+
+  it('renders an immediate 256 px draft preview, coalesces rapid slider drags, refines at 640 px after release, writes zero History, and disposes on unmount', async () => {
+    const runs: WholeLayerFilterWorkerRunInput[] = [];
+    const resolvers: Array<() => void> = [];
+    let disposed = 0;
+    let nextReq = 0;
+
+    const fakeHost = {
+      get generation() { return 0; },
+      get busy() { return resolvers.length > 0; },
+      nextIdentity(documentId: string, layerId: string, revision: number) {
+        nextReq += 1;
+        return { requestId: nextReq, generation: 0, documentId, layerId, revision };
+      },
+      run(input: WholeLayerFilterWorkerRunInput) {
+        runs.push(input);
+        return new Promise((resolve) => {
+          resolvers.push(() => {
+            resolve({
+              kind: 'ok' as const,
+              width: input.width,
+              height: input.height,
+              data: new Uint8ClampedArray(input.width * input.height * 4),
+            });
+          });
+        });
+      },
+      cancel() { /* unused */ },
+      dispose() { disposed += 1; },
+    } as unknown as WholeLayerFilterWorkerHost;
+
+    const sampleActiveLayerPixels = vi.fn(() => makeSample(640, 426));
+    canvasActionsMock.current = { sampleActiveLayerPixels };
+    const historyBefore = useEditorStore.getState().history.undoStack.length;
+
+    const { rerender, unmount } = render(
+      <PhotoActionPreviewHost
+        createWorkerHost={() => Promise.resolve(fakeHost)}
+        label="Painterly"
+        method="oilPaintImage"
+        values={{ radius: 6, tensorRadius: 2, anisotropy: 2 }}
+      />,
+    );
+
+    expect(sampleActiveLayerPixels).toHaveBeenCalledTimes(1);
+    const canvas = screen.getByLabelText('Painterly live preview');
+    expect(canvas.getAttribute('data-photo-action-preview-ready')).toBe('false');
+
+    // Flush lazy worker host promise so initial draft job is posted.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.width).toBe(256);
+
+    // Settle initial draft job -> preview becomes ready at draft tier.
+    await act(async () => {
+      resolvers.shift()?.();
+      await Promise.resolve();
+    });
+    expect(canvas.getAttribute('data-photo-action-preview-ready')).toBe('true');
+    expect(canvas.getAttribute('data-photo-action-preview-tier')).toBe('draft');
+    expect(canvas.getAttribute('data-photo-action-preview-seq')).toBe('1');
+
+    // Simulate three rapid slider drag updates before the refine debounce fires:
+    // the first starts immediately, while intermediate updates coalesce to the latest value.
+    rerender(
+      <PhotoActionPreviewHost
+        createWorkerHost={() => Promise.resolve(fakeHost)}
+        label="Painterly"
+        method="oilPaintImage"
+        values={{ radius: 3, tensorRadius: 2, anisotropy: 2 }}
+      />,
+    );
+    await act(async () => { await Promise.resolve(); });
+    expect(runs).toHaveLength(2);
+
+    rerender(
+      <PhotoActionPreviewHost
+        createWorkerHost={() => Promise.resolve(fakeHost)}
+        label="Painterly"
+        method="oilPaintImage"
+        values={{ radius: 5, tensorRadius: 2, anisotropy: 4 }}
+      />,
+    );
+    rerender(
+      <PhotoActionPreviewHost
+        createWorkerHost={() => Promise.resolve(fakeHost)}
+        label="Painterly"
+        method="oilPaintImage"
+        values={{ radius: 8, tensorRadius: 2, anisotropy: 5 }}
+      />,
+    );
+
+    // Settle the in-flight drag job -> only the latest coalesced drag value (anisotropy: 5) runs next.
+    await act(async () => {
+      resolvers.shift()?.();
+      await Promise.resolve();
+    });
+    expect(runs).toHaveLength(3);
+    expect(runs[2]?.width).toBe(256);
+    expect(runs[2]?.params.anisotropy).toBe(5);
+
+    await act(async () => {
+      resolvers.shift()?.();
+      await Promise.resolve();
+    });
+    expect(canvas.getAttribute('data-photo-action-preview-tier')).toBe('draft');
+    expect(canvas.getAttribute('data-photo-action-preview-seq')).toBe('3');
+
+    // Advance past the 90 ms release debounce -> 640 px refined job runs.
+    await act(async () => {
+      vi.advanceTimersByTime(100);
+      await Promise.resolve();
+    });
+    expect(runs).toHaveLength(4);
+    expect(runs[3]?.width).toBe(640);
+    expect(runs[3]?.params.anisotropy).toBe(5);
+
+    await act(async () => {
+      resolvers.shift()?.();
+      await Promise.resolve();
+    });
+    expect(canvas.getAttribute('data-photo-action-preview-tier')).toBe('refined');
+    expect(canvas.getAttribute('data-photo-action-preview-seq')).toBe('4');
+
+    // Preview never writes History and disposes its worker on close.
+    expect(useEditorStore.getState().history.undoStack.length).toBe(historyBefore);
+    expect(sampleActiveLayerPixels).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(disposed).toBe(1);
+  });
+});

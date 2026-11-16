@@ -4031,6 +4031,51 @@ export class Compositor {
     return this.readTextureSrgb(texture, sourceSize.w, sourceSize.h, false);
   }
 
+  /**
+   * Downsampled sRGB readback of a raster layer for interactive dialog previews.
+   * Uses linear texture filtering on the GPU so sampling a 24–50 MP layer at
+   * <= 640 px reads back under 1 MB in a couple of milliseconds.
+   */
+  readLayerSampleSrgb(
+    layer: Layer,
+    maxEdge = 640,
+  ): { pixels: ReadbackPixels; sourceWidth: number; sourceHeight: number } | null {
+    if (this.disposed || this.isContextLost() || layer.type !== 'raster') {
+      return null;
+    }
+    const texture = this.resources.getTexture(layer.id);
+    if (!texture) {
+      return null;
+    }
+    const sourceSize = layerSourceSize(layer);
+    const sourceWidth = sourceSize.w;
+    const sourceHeight = sourceSize.h;
+    if (sourceWidth <= 0 || sourceHeight <= 0) {
+      return null;
+    }
+    const clampedEdge = Math.max(1, Math.min(Math.floor(maxEdge), Math.max(sourceWidth, sourceHeight)));
+    const scale = Math.min(1, clampedEdge / Math.max(sourceWidth, sourceHeight));
+    const width = Math.max(1, Math.round(sourceWidth * scale));
+    const height = Math.max(1, Math.round(sourceHeight * scale));
+    if (width === texture.width && height === texture.height) {
+      return {
+        pixels: this.readTextureSrgb(texture, width, height, false),
+        sourceWidth,
+        sourceHeight,
+      };
+    }
+    try {
+      texture.setFilter(this.gl.LINEAR);
+      return {
+        pixels: this.readTextureSrgb(texture, width, height, false),
+        sourceWidth,
+        sourceHeight,
+      };
+    } finally {
+      texture.setFilter(this.gl.NEAREST);
+    }
+  }
+
   async readLayerPixelsSrgbAsync(layer: Layer, signal?: AbortSignal): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost() || layer.type !== 'raster') {
       return null;
