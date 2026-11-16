@@ -50,7 +50,6 @@ import {
   DEFAULT_TILE_SIZE,
   IndexedDbTileStore,
   blitRgbaTiles,
-  type LoadedRecoveryResourceRecord,
   type RecoveryResourceDocumentSnapshot,
   type RecoveryResourceReadSpec,
   type StoredRecoveryResourceRecord,
