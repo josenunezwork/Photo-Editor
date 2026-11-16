@@ -81,6 +81,8 @@ const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'content-aware-scale',
   'export-dialog',
   'wand-select-host',
+  'photoshop',
+  'photoshop-vendor',
   'text-format',
   'color-comparison',
   'library-organization',
@@ -233,12 +235,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     }
   });
 
-  it('keeps the PSD encoder adapter in the existing install-precached vendor chunk', () => {
+  it('keeps the PSD encoder adapter in the on-demand vendor chunk', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/project/psdCompressionAdapter.ts'))
       .toBe('photoshop-vendor');
     expect(manualChunkForPinnedSource('/project/src/lib/project/psdCompressionAdapterExtra.ts'))
       .toBeUndefined();
-    expect(emittedChunkFileName('photoshop-vendor')).toBe('assets/[name]-[hash].js');
+    expect(emittedChunkFileName('photoshop-vendor')).toBe('photoshop-vendor-lazy/[name]-[hash].js');
   });
 
   it('co-locates the frozen Replay set minus the shared Hub contracts by artifact mode', () => {
@@ -1016,6 +1018,13 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/CapturedColorComparison.tsx' },
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonModel.ts' },
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonCopy.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshop.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSourceEnvelope.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
+  { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
   { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },

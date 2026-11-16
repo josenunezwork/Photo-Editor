@@ -244,6 +244,8 @@ function hostedArtifactPostBuild() {
         contentAwareScale: emittedFiles(resolve(dist, 'content-aware-scale-lazy')),
         exportDialog: emittedFiles(resolve(dist, 'export-dialog-lazy')),
         wandSelectHost: emittedFiles(resolve(dist, 'wand-select-host-lazy')),
+        photoshop: emittedFiles(resolve(dist, 'photoshop-lazy')),
+        photoshopVendor: emittedFiles(resolve(dist, 'photoshop-vendor-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
@@ -385,6 +387,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/CapturedColorComparison.tsx' },
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonModel.ts' },
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonCopy.ts' },
+  // Only PSD read/write gestures reach this codec and its exclusive helpers.
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshop.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSourceEnvelope.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },

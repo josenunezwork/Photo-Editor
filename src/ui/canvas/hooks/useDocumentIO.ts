@@ -1,3 +1,5 @@
+import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
+import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { namedLayeredExportWarnings } from '@/lib/project/layeredExportWorkflow';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
@@ -267,6 +269,7 @@ export interface DocumentIOPorts {
       retainBusyOnSuccess?: boolean;
       executionGateAlreadyOwned?: boolean;
       failureFeedback?: DocumentTabFailureFeedback;
+      failureAction?: (error: unknown) => ToastAction | undefined;
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
       beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
@@ -1010,7 +1013,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
 
-      const photoshop = await import('@/lib/project/photoshop');
+      const photoshop = await loadPhotoshop();
 
       if (file.size > photoshop.MAX_PHOTOSHOP_FILE_BYTES) {
         throw new Error('PSD file exceeds the 512MB browser import limit.');
@@ -1339,6 +1342,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       preserveHubOnOpen?: boolean;
       executionGateAlreadyOwned?: boolean;
       failureFeedback?: DocumentTabFailureFeedback;
+      failureAction?: (error: unknown) => ToastAction | undefined;
       /** A transient automation lease keeps this token through isolation setup. */
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
@@ -1482,7 +1486,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         );
       }
 
-      showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
+      const failureAction = options.failureAction?.(error);
+      const message = errorMessage(error, 'The document tab could not be opened.');
+      if (failureAction) showToast(message, 'error', failureAction);
+      else showToast(message, 'error');
       if (options.failureFeedback) options.failureFeedback.reported = true;
       return false;
       } finally {
@@ -1951,6 +1958,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }, {
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
+      failureAction: (error) => error instanceof PhotoshopSupportUnavailableError
+        ? { label: photoshopSupportCopy.retry, run: () => { void openPhotoshopInDocumentTab(file, options); } }
+        : undefined,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
     return opened;
@@ -2983,7 +2993,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       let encoded: { data: Uint8Array; fileName: string; mimeType: string; fidelity: 'full' | 'lossy'; warnings: readonly LayeredExportWarning[]; warningSummary: string | null };
       if (mode === 'photoshop') {
-        const photoshop = await import('@/lib/project/photoshop');
+        const photoshop = await loadPhotoshop();
         assertSource();
         const result = photoshop.createPhotoshopDocument({ document: sourceDocument, readLayerPixels, readMaskPixels, readMergedPixels });
         const requestedBaseName = requestedFileName?.trim().replace(/(?:\.psd)+$/i, '');
@@ -3044,7 +3054,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const reason = errorMessage(error, LAYERED_EXPORT_COPY.failed);
         const tone = error instanceof LayeredExportPreflightRefusal ? error.notificationTone : 'error';
         if (tone) {
-          try { showToast(reason, tone); } catch { /* Notification cannot change the native refusal. */ }
+          try {
+            if (error instanceof PhotoshopSupportUnavailableError) {
+              showToast(reason, tone, { label: photoshopSupportCopy.retry, run: () => { void exportLayered(mode, requestedFileName, options); } });
+            } else showToast(reason, tone);
+          } catch { /* Notification cannot change the native refusal. */ }
         }
         return { status: 'not-requested', reason };
       }
