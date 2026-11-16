@@ -1704,6 +1704,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    * an undo target.
    */
   const vectorNudgeRunRef = useRef<{ key: string; undoDocument: EditorDocument } | null>(null);
+  const layerNudgeRunRef = useRef<{ key: string; layerId: string; kind: 'layer' | 'mask'; undoDocument: EditorDocument } | null>(null);
   const wandPreviewPointerInsideRef = useRef(false);
   const wandToleranceScrubActiveRef = useRef(false);
   const wandPreviewCacheRef = useRef<CachedWandPreview | null>(null);
@@ -6678,8 +6679,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer, useEditorStore.getState().activeEditTarget?.kind === 'mask' ? layer.id : undefined), dx, dy, useEditorStore.getState().activeEditTarget?.kind === 'mask' ? layer.id : undefined);
-        commitDocumentChange(layer.type === 'group' ? 'Nudge group' : 'Nudge layer', currentDocument, after);
+        const editKind = useEditorStore.getState().activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
+        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer, editKind === 'mask' ? layer.id : undefined), dx, dy, editKind === 'mask' ? layer.id : undefined);
+        const topKey = useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey ?? null;
+        let run = layerNudgeRunRef.current;
+
+        if (!run || run.key !== topKey || run.layerId !== layer.id || run.kind !== editKind) {
+          run = { key: createId('layer-nudge'), layerId: layer.id, kind: editKind, undoDocument: currentDocument };
+          layerNudgeRunRef.current = run;
+        }
+
+        commitDocumentChange(
+          layer.type === 'group' ? 'Nudge group' : 'Nudge layer',
+          currentDocument,
+          after,
+          { coalesceKey: run.key, undoDocument: run.undoDocument },
+        );
         event.preventDefault();
       }
     };
