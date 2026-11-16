@@ -550,13 +550,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       };
       const faceNeedsAreaInterpretation = () => {
         const clauseId = `intent-${request.attempt.intentRevision}-0`;
-        const brief = parseCreativeAssignmentBriefV1({
-          ...request.brief,
+        const consolidated = consolidateCreativeAssignmentClausesV1({
           clauses: [...request.brief.clauses, {
             clauseId, wording: request.text, required: true, acceptanceMethod: 'human',
             operation: null, scope: { kind: 'whole-photo' }, support: 'needs-target',
             assessment: 'unserved', dependsOn: [], conflictsWith: [],
           }],
+          operations: request.graph.operations,
+          submittedIds: new Set([clauseId]),
+        });
+        const brief = parseCreativeAssignmentBriefV1({
+          ...request.brief,
+          clauses: consolidated,
         });
         return brief
           ? { code: 'interpreted' as const, graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
@@ -704,6 +709,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const adapter = native;
         const preparation = await loadSubjectBackground();
         const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1 }[] = [];
+        const supersededBackgroundRegionIds = new Set<string>();
+        const priorBackgroundRegion = subjectBackgroundRegions.get('background');
         for (const target of targets) {
           const isColorFillReplacement = target.target === 'background' && target.operations.some(op => op.kind === 'color-fill');
           const draggedFace = target.target === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
@@ -734,6 +741,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             }, signal);
             if (admitted.code !== 'accepted') return admitted;
             region = admitted.region; subjectBackgroundRegions.set(target.target, region);
+            if (target.target === 'background' && priorBackgroundRegion && priorBackgroundRegion.regionId !== region.regionId) {
+              supersededBackgroundRegionIds.add(priorBackgroundRegion.regionId);
+            }
           }
           bindings.push({ target: target.target, region });
         }
@@ -743,6 +753,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
           studioLightBackground,
           nearWhiteBackground,
+          ...(supersededBackgroundRegionIds.size > 0 ? { supersededBackgroundRegionIds } : {}),
         }, bindings);
       } else if (!interpreted) {
         let markedAreaRegion: CreativeAssignmentRegionV1 | null = null;

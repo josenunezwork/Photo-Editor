@@ -1,6 +1,7 @@
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { ContextDependencyV1, CreativeAssignmentBriefV1, CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, ProjectContextMaterialV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseProjectContextMaterialV1 } from './assignmentValidation';
+import { consolidateCreativeAssignmentClausesV1 } from './clauseLedger';
 import { applyCreativeAssignmentOperationValuesV1 } from './intentCompiler';
 import { contextInfluenceCopy as copy } from './contextInfluenceCopy';
 
@@ -92,10 +93,18 @@ export function applyCreativeAssignmentContextV1(request: CreativeAssignmentStag
       clauses[otherIndex] = { ...clauses[otherIndex]!, conflictsWith: [...new Set([...clauses[otherIndex]!.conflictsWith, clause.clauseId])] };
     }
   }
-  // Context clauses join the current submission beside carried ones; the honest ceiling is the
-  // brief list bound the parser enforces next, not the per-submission eight (R111).
-  if (clauses.length > CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1) return { code: 'refused', reason: 'clause-budget' };
-  const nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses });
+  // Context clauses join the current submission beside carried ones; consolidate stale carried clauses before enforcing the brief ceiling.
+  const currentPrefix = `intent-${attempt.intentRevision}-`;
+  const fittedClauses = clauses.length > CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1
+    ? consolidateCreativeAssignmentClausesV1({
+        clauses,
+        operations: graph.operations,
+        submittedIds: new Set(clauses.filter(c => c.clauseId.startsWith(currentPrefix)).map(c => c.clauseId)),
+        syncCarriedExecutableToGraph: false,
+      })
+    : clauses;
+  if (fittedClauses.length > CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1) return { code: 'refused', reason: 'clause-budget' };
+  const nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses: fittedClauses });
   if (!nextBrief) return { code: 'refused', reason: 'invalid-input' };
   return { code: 'interpreted', brief: nextBrief, graph };
 }
