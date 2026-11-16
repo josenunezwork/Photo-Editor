@@ -89,6 +89,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `automation-project.ts` | `automation:project` | Run closed local project commands against a loopback editor; file paths become data URLs in Node, exports confirm files written. `--help` lists arguments. |
 | `write-automation-manifest.ts` | `automation:manifest` | Regenerates the canonical `docs/generated/gimpshop-automation-tools.json` and the MCP tool catalog from the command manifest. |
 | `automation-agent-preflight.ts` | `automation:agent-preflight` | Reports installed Codex/Antigravity versions, the 24,000-byte rules pointer and Node pipeline minimum with remedies; only absence of both usable CLI version probes exits nonzero. |
 | `automationAgentKit/smoke-proof.json` | *(measured evidence)* | Exact argv, versions, timings, fixture/output hashes and browser observations from the shared CLI proof. |

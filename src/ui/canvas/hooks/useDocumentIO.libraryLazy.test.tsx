@@ -135,4 +135,27 @@ describe('useDocumentIO Library first-use boundary', () => {
 
     expect(readCompositePixelsSrgb).not.toHaveBeenCalled();
   });
+  it('creates an owned fresh snapshot and discards it if the editor changes before capture settles', async () => {
+    const document = createBlankDocument(4, 3, 'Owned capture');
+    useEditorStore.getState().setDocument(document);
+    const saved = { tileDocumentId: 'owned-snapshot', estimatedBytes: 48, fidelity: 'editable' };
+    const saveProjectDocumentSnapshotAtIdV1 = vi.fn(async () => {
+      useEditorStore.getState().setDocument(createBlankDocument(4, 3, 'Replaced'));
+      return saved;
+    });
+    const discardFreshProjectDocumentSnapshotV1 = vi.fn(async () => ({ status: 'deleted' }));
+    const saveProjectDocumentSnapshotDetailed = vi.fn();
+    loadProjectDocuments.mockResolvedValue({
+      assessProjectSnapshotCapacity: vi.fn(async () => ({ decision: 'save-requested' })),
+      saveProjectDocumentSnapshotAtIdV1, discardFreshProjectDocumentSnapshotV1, saveProjectDocumentSnapshotDetailed,
+    } as unknown as ProjectDocumentsModule);
+    const compositor = { readCompositePixelsSrgb: () => ({ width: 4, height: 3, data: new Uint8Array(48) }) };
+    const { result } = renderHook(() => useDocumentIO(ports(compositor, (live, expected) => live === expected)));
+    await expect(result.current.captureLibrarySnapshot('editable', { documentId: document.id, expectedDocument: document,
+      expectedRevision: document.revision, ownedFresh: true })).rejects.toThrow(/document changed/);
+    expect(saveProjectDocumentSnapshotAtIdV1).toHaveBeenCalled();
+    expect(saveProjectDocumentSnapshotDetailed).not.toHaveBeenCalled();
+    expect(discardFreshProjectDocumentSnapshotV1).toHaveBeenCalledWith(saved);
+  });
+
 });

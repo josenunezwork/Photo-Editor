@@ -3663,6 +3663,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       documentId: suppliedRequest.documentId,
       expectedDocument: suppliedRequest.expectedDocument,
       expectedRevision: suppliedRequest.expectedRevision,
+      ownedFresh: suppliedRequest.ownedFresh === true,
     };
     const capturedDocument = request.expectedDocument ?? currentDocument;
 
@@ -3676,6 +3677,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const {
       assessProjectSnapshotCapacity,
       saveProjectDocumentSnapshotDetailed,
+      saveProjectDocumentSnapshotAtIdV1,
+      discardFreshProjectDocumentSnapshotV1,
     } = await loadProjectDocuments();
 
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
@@ -3715,7 +3718,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       (target) => compositor.readCompositePixelsSrgb(target),
     );
     assertCaptureStillMatches();
-    const saved = await saveProjectDocumentSnapshotDetailed({
+    const saveSnapshot = request.ownedFresh
+      ? (input: Parameters<typeof saveProjectDocumentSnapshotDetailed>[0]) => saveProjectDocumentSnapshotAtIdV1(input, createId('library-doc'))
+      : saveProjectDocumentSnapshotDetailed;
+    const saved = await saveSnapshot({
       document: capturedDocument,
       fidelity,
       composite,
@@ -3729,7 +3735,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       },
     });
 
-    assertCaptureStillMatches();
+    try { assertCaptureStillMatches(); }
+    catch (error) {
+      if (request.ownedFresh) await discardFreshProjectDocumentSnapshotV1(saved as AuthoritativeSavedProjectDocumentSnapshot);
+      throw error;
+    }
 
     // The storage boundary computes and persists the classification. Keep this
     // assertion at the Canvas boundary so a future storage regression cannot
@@ -3872,7 +3882,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   }, [assertSnapshotResourcePixels, compositorRef, remapImportedProjectIds, runAsNewDocumentTab, setLoadedDocument, snapshotRgbaToMask]);
 
   const openLibrarySnapshotInTab = useCallback(
-    (tileDocumentId: string, title: string, options?: { preserveHubOnOpen?: boolean }): Promise<OpenLibrarySnapshotResult> =>
+    (tileDocumentId: string, title: string, options?: { preserveHubOnOpen?: boolean; executionGateAlreadyOwned?: boolean }): Promise<OpenLibrarySnapshotResult> =>
       hydrateLibrarySnapshotIntoTab(tileDocumentId, title, options),
     [hydrateLibrarySnapshotIntoTab],
   );

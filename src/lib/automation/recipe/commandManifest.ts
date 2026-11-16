@@ -52,7 +52,8 @@ export type AutomationCommandPayloadBinding =
   | 'recipe-json'
   | 'project-name'
   | 'project-id'
-  | 'project-metadata-patch';
+  | 'project-metadata-patch'
+  | 'project-management';
 
 /**
  * How `AutomationBridge`'s DOM-event gateway routes a parsed command.
@@ -342,6 +343,26 @@ export const AUTOMATION_COMMAND_MANIFEST = [
     payload: 'not-parseable',
     transports: ['window-api'],
   },
+  { browserMethod: 'listProjectDocuments(request)', command: 'list-project-documents', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'addPhotosToProject(request)', command: 'add-photos-to-project', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'renameDocuments(request)', command: 'rename-documents', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'saveDocumentVersion(request)', command: 'save-document-version', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'exportDocuments(request)', command: 'export-documents', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'deleteProject(request)', command: 'delete-project', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'setProjectBrief(request)', command: 'set-project-brief', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'queryProjectDocuments(request)', command: 'query-project-documents', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'setDocumentRating(request)', command: 'set-document-rating', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'setDocumentFlag(request)', command: 'set-document-flag', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'undoRenameDocuments(request)', command: 'undo-rename-documents', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'listVersions(request)', command: 'list-versions', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'restoreVersion(request)', command: 'restore-version', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'archiveProject(request)', command: 'archive-project', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'unarchiveProject(request)', command: 'unarchive-project', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'restoreProject(request)', command: 'restore-project', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'getProjectBrief(request)', command: 'get-project-brief', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'renameProject(request)', command: 'rename-project', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'runProjectSelection(request)', command: 'run-project-selection', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
+  { browserMethod: 'getProjectBatchStatus(request)', command: 'get-project-batch-status', dispatch: 'bridge-handler', payload: 'project-management', transports: ALL_TRANSPORTS },
   // Retired browser provider commands. They stay parseable so callers keep
   // getting the stable "removed" error instead of a generic parse failure, but
   // they are on no transport and are absent from every derived list.
