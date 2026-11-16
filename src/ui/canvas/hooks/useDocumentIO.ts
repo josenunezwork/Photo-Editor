@@ -455,11 +455,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { operation(); } catch (error) { if (firstError === null) firstError = error; }
     };
     attempt(() => { tabTransitionRef.current = false; });
+    // The canvas removes a tab change's preview picture only on a present made after the change has ended. The
+    // arriving photo is usually presented while the change still holds the fence, so ask for one more present here;
+    // without it the preview stays over the real photo until something else redraws the canvas.
+    attempt(() => { dirtyRef.current = true; });
     attempt(() => { tabOperationBusyRef.current = false; });
     attempt(() => { publishDocumentTabsBusyToEditorChrome(false); });
     attempt(() => { setDocumentTabsBusy(false); });
     if (firstError !== null) throw firstError;
-  }, [setDocumentTabsBusy, tabOperationBusyRef, tabTransitionRef]);
+  }, [dirtyRef, setDocumentTabsBusy, tabOperationBusyRef, tabTransitionRef]);
   const acquireTabBusy = useCallback(() => {
     try {
       tabOperationBusyRef.current = true;
