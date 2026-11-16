@@ -1,0 +1,23 @@
+import { computeSubjectCutout, warmSubjectCutoutRuntime, configureSubjectCutoutRuntime } from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
+import type { SubjectCutoutWorkerRequest, SubjectCutoutWorkerResponse } from './subjectCutoutWorkerClient';
+
+let configured = false;
+const environment = self as typeof self & { Module?: { locateFile(path: string): string } };
+const jobs = new Map<number, AbortController>();
+self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | { kind: 'cancel'; id: number }>) => {
+  if (data.kind === 'cancel') { jobs.get(data.id)?.abort(); return; }
+  const controller = new AbortController(); jobs.set(data.id, controller);
+  let response: SubjectCutoutWorkerResponse;
+  try {
+    if (!configured) {
+      environment.Module = { locateFile: path => new URL(path, data.wasmUrl).toString() };
+      configured = true;
+    }
+    await configureSubjectCutoutRuntime(data.wasmUrl);
+    const result = data.kind === 'warm' ? (await warmSubjectCutoutRuntime(controller.signal), null)
+      : await computeSubjectCutout(data.source, controller.signal, undefined, { retainRuntime: true });
+    response = { id: data.id, ok: true, result };
+  } catch (error) { response = { id: data.id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' }; }
+  finally { jobs.delete(data.id); }
+  self.postMessage(response);
+};

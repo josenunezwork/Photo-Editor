@@ -3,6 +3,8 @@ import type { Compositor } from '@/engine/Compositor';
 import { createSubjectSelection } from '@/lib/selection/subjectSelection';
 import { useEditorStore } from '@/state/editorStore';
 import type { Document } from '@/model/Document';
+import { startSubjectCutoutIdle } from './subjectCutoutIdle';
+import type { SelectionCombineMode } from '@/model/Selection';
 import { subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 
 const publicationTokens = new WeakMap<object, object>();
@@ -25,7 +27,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     return { publicationToken, publicationEpoch: state.documentReplacementEpoch, identity: document, revision: document.revision, width: document.width, height: document.height,
       sourceTier: 'S0', versionKey: subjectPhotoContentKey(document, renderer), cacheScope: renderer };
   };
-  return createSubjectSelection({
+  const selection = createSubjectSelection({
     read,
     capture: source => {
       const renderer = readRenderer(), document = useEditorStore.getState().document;
@@ -65,4 +67,36 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     },
     notify,
   });
+  return { ...selection,
+    async warmModel(signal: AbortSignal) {
+      const { warmSubjectCutoutRuntime } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
+      await warmSubjectCutoutRuntime(signal);
+    },
+  };
+}
+
+
+export function createCanvasSubjectSelectionController(readRenderer: () => Compositor | null,
+  ports: () => { editIsActive(): boolean; canWarm(): boolean; notify(message: string): void; markDirty(): void }) {
+  let selecting = false;
+  const service = createCanvasSubjectSelection(readRenderer, () => ports().editIsActive(), message => ports().notify(message), () => ports().markDirty());
+  const idle = startSubjectCutoutIdle({
+    canRun: () => !selecting && ports().canWarm(),
+    version: () => {
+      const document = useEditorStore.getState().document, renderer = readRenderer();
+      return document && renderer ? subjectPhotoContentKey(document, renderer) : null;
+    },
+    warmModel: signal => service.warmModel(signal),
+    warmPhoto: signal => service.warmPhoto(signal),
+  });
+  return {
+    pause: idle.pause,
+    resume: idle.resume,
+    async select(target: 'subject' | 'background', mode: SelectionCombineMode, signal: AbortSignal) {
+      selecting = true; idle.pause();
+      try { return await service.select(target, mode, signal); }
+      finally { selecting = false; idle.resume(); }
+    },
+    dispose() { idle.dispose(); service.dispose(); },
+  };
 }
