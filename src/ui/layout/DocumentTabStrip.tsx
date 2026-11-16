@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, FilePlus2, Home, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -250,7 +251,7 @@ export function DocumentTabStrip() {
             The per-tab wrappers below already carry the same treatment.
           */}
           <div className="flex h-full min-w-max" role="presentation">
-            {tabs.map((tab) => {
+            {labeledDocumentTabs(tabs).map((tab) => {
           const active = tab.id === activeTabId;
           const label = tab.title + (tab.dirty ? ', unsaved changes' : '');
 

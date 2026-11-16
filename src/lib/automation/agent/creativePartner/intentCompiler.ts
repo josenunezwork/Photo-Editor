@@ -1,3 +1,4 @@
+import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
@@ -1226,7 +1227,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       ...input, text: direction, graph: baseGraph, brief: { ...brief, clauses: baseClauses }, scope: { kind: 'whole-photo' },
     }, 'local');
   }
-  const words = splitSubmission(input.text, route === 'local');
+  const words = splitSubmission(route === 'local' ? readWholeFrameLook(input.text).text : input.text, route === 'local');
   // Wording that splits into nothing at all is not a request this grammar can read; it was never
   // a budget question, so it does not borrow a budget's answer either.
   if (words.length === 0) return refuse('invalid-input');

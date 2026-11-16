@@ -75,8 +75,17 @@ for (const [width, height, operation, label] of [
 
       await runFromMenu(page, operation);
       await expect(pill(page)).toBeVisible();
-      await expect(pill(page)).toContainText(label + ' 100%');
-      await expect(pill(page).getByRole('button', { name: 'More ' + label })).toBeDisabled();
+      await expect(pill(page)).toContainText(label + (operation === 'Gaussian Blur' ? ' Radius 1.5 px' : ' Opacity 100%'));
+      if (operation === 'Gaussian Blur') {
+        const more = pill(page).getByRole('button', { name: 'More ' + label });
+        await expect(more).toBeEnabled();
+        await more.click();
+        await expect(pill(page)).toContainText('Radius 2 px');
+        await pill(page).getByRole('button', { name: 'Less ' + label }).click();
+        await expect(pill(page)).toContainText('Radius 1.5 px');
+      } else {
+        await expect(pill(page).getByRole('button', { name: 'More ' + label })).toBeDisabled();
+      }
       expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-instant-effect-pill]')))).toBe(false);
       await settleRender(page);
 
@@ -91,11 +100,11 @@ for (const [width, height, operation, label] of [
       expect((await getStatus(page)).structure.effectCount).toBe(baseline.structure.effectCount + (operation === 'Vivid' ? 2 : 1));
       const added = await canvasArtifact(page, testInfo, 'added');
       const less = pill(page).getByRole('button', { name: 'Less ' + label });
-      for (const percent of ['80%', '60%', '40%']) {
+      for (const value of operation === 'Gaussian Blur' ? ['Radius 1 px', 'Radius 0.5 px', 'Radius 0 px'] : ['Opacity 80%', 'Opacity 60%', 'Opacity 40%']) {
         await less.click();
-        await expect(pill(page)).toContainText(percent);
+        await expect(pill(page)).toContainText(value);
       }
-      expect((await getStatus(page)).history.undoCount).toBe(baseline.history.undoCount + 4);
+      expect((await getStatus(page)).history.undoCount).toBe(baseline.history.undoCount + (operation === 'Gaussian Blur' ? 6 : 4));
       if (operation === 'Vivid') {
         const opacities = await page.evaluate(async () => {
           const { useEditorStore } = await import('/src/state/editorStore.ts');

@@ -1,3 +1,4 @@
+import type { ShowNotification } from '@/lib/platform/notifications';
 import type { AskSetReferenceStatistics, AskSetMode, AskSetPreview, KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
 import type { CollectionIndividualSourceRequest, OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
@@ -656,7 +657,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   runReviewedMultiLayerMerge: LayerPhotographicMergeActions['runReviewedMultiLayerMerge'];
   flattenImage: () => void;
   mergeDown: () => void;
-  showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  showToast: ShowNotification;
   fitToWindow: () => void;
   actualSize: () => void;
   /** Starts the human-only, canvas-local annotation placement affordance. */

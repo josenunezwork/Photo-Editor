@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
+import type { GuideOrientation } from '@/model/Guide';
 import { guideAxisLength } from '@/lib/shell/guides';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import type { GuideWorkspaceProps } from '@/ui/canvas/overlay/guideWorkflowTypes';
 
 import { GUIDE_WORKFLOW_COPY as COPY } from './guideWorkflowCopy';
 import {
-  exactGuideHistory, exactGuideSuccessor, guidePage, parseGuideCoordinate, renewGuideSource, selectGuide, selectionMatches,
+  exactGuideHistory, exactGuideSuccessor, GUIDE_PAGE_SIZE, guidePage, parseGuideCoordinate, renewGuideSource, selectGuide, selectionMatches,
   validGuideInventory, type GuideAction, type GuideFilter, type GuideRow, type GuideSelection,
 } from './guideWorkflowModel';
 
@@ -46,11 +47,13 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
   };
 
   const dispatch = (action: GuideAction) => {
-    const source = selectedSource();
+    const source = action.kind === 'add'
+      ? (editable && available(visit) && useEditorStore.getState().document ? { selected: null, state: useEditorStore.getState() } : null)
+      : selectedSource();
     if (!source || visit.busy) { retire(); feedback(COPY.refused); return; }
     const { selected, state: before } = source;
     const beforeDocument = before.document!;
-    if (action.kind === 'move' && Math.abs(selected.position - action.position) < 1e-6) {
+    if (action.kind === 'move' && selected && Math.abs(selected.position - action.position) < 1e-6) {
       setDraft((previous) => ({ ...previous, coordinate: selected.position.toString(), deleteReview: false, outcome: COPY.unchanged }));
       return;
     }
@@ -77,7 +80,7 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
         if (previous.history === before.history && next.history === before.history) return true;
         const candidate = next.history.undoStack[next.history.undoStack.length - 1];
         if (previous.history !== before.history || !candidate
-          || candidate.label !== (action.kind === 'move' ? 'Move guide' : 'Delete guide')
+          || candidate.label !== (action.kind === 'add' ? 'Add ' + action.orientation + ' guide' : action.kind === 'move' ? 'Move guide' : 'Delete guide')
           || !exactGuideHistory(before.history, next.history, candidate)) { interrupted = true; return false; }
         publication.command = candidate;
         publication.history = next.history;
@@ -87,8 +90,9 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
       return true;
     };
     try {
-      if (action.kind === 'move') before.moveGuide(selected.id, action.position);
-      else before.deleteGuide(selected.id);
+      if (action.kind === 'add') before.addGuide(action.orientation, action.position);
+      else if (action.kind === 'move' && selected) before.moveGuide(selected.id, action.position);
+      else if (selected) before.deleteGuide(selected.id);
     } catch {
       // A native notification can throw after publication; the final witness still decides the outcome.
     } finally {
@@ -101,9 +105,13 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
       && current.documentReplacementEpoch === visit.epoch && commandPublishedForDocument(publication.document) === publication.command) {
       renewGuideSource(visit, current);
       if (!available(visit)) { feedback(COPY.unconfirmed); return; }
-      const nextSelected = action.kind === 'move' ? selectGuide(current.document ?? undefined, { ...selected, position: action.position }) : null;
+      const added = action.kind === 'add' ? current.document?.guides.at(-1) : null;
+      const nextSelected = added ? selectGuide(current.document ?? undefined, { ...added, ordinal: current.document!.guides.length })
+        : action.kind === 'move' && selected ? selectGuide(current.document ?? undefined, { ...selected, position: action.position }) : null;
       setDraft((previous) => ({ ...previous, selected: nextSelected, coordinate: nextSelected?.position.toString() ?? '', deleteReview: false,
-        outcome: action.kind === 'move' ? COPY.applied : COPY.deleted }));
+        filter: action.kind === 'add' ? 'all' : previous.filter,
+        page: action.kind === 'add' ? Math.floor((current.document!.guides.length - 1) / GUIDE_PAGE_SIZE) : previous.page,
+        outcome: action.kind === 'add' ? COPY.added : action.kind === 'move' ? COPY.applied : COPY.deleted }));
     } else {
       retire();
       feedback(current.document === beforeDocument && current.history === before.history && !interrupted ? COPY.refused : COPY.unconfirmed);
@@ -185,7 +193,17 @@ export function useGuideWorkflow(props: GuideWorkspaceProps) {
   };
 
   return {
-    draft, inventory, editable, choose, move, prepareDelete, confirmDelete, show, locate,
+    draft, inventory, editable, choose, move,
+    add: (orientation: GuideOrientation) => {
+      const position = guideAxisLength(orientation, visit) / 2;
+      const guides = visit.document.deref()?.guides ?? [];
+      const index = guides.findIndex((guide) => guide.orientation === orientation && Math.abs(guide.position - position) < 1e-6);
+      if (index >= 0) {
+        choose({ ...guides[index]!, ordinal: index + 1 });
+        setDraft((previous) => ({ ...previous, filter: 'all', page: Math.floor(index / GUIDE_PAGE_SIZE) }));
+      } else dispatch({ kind: 'add', orientation, position });
+    },
+    prepareDelete, confirmDelete, show, locate,
     coordinateValid: Boolean(draft.selected && parseGuideCoordinate(draft.coordinate, draft.selected, visit) !== null),
     maxPosition: draft.selected ? guideAxisLength(draft.selected.orientation, visit) : 0,
     setCoordinate: (coordinate: string) => setDraft((previous) => ({ ...previous, coordinate, deleteReview: false, outcome: '' })),

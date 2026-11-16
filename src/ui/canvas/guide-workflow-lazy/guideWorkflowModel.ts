@@ -7,7 +7,8 @@ import type { GuideEditorState, GuideVisit } from '@/ui/canvas/overlay/guideWork
 
 export const GUIDE_PAGE_SIZE = 50;
 export type GuideFilter = 'all' | GuideOrientation;
-export type GuideAction = { readonly kind: 'move'; readonly position: number } | { readonly kind: 'delete' };
+export type GuideAction = { readonly kind: 'move'; readonly position: number } | { readonly kind: 'delete' }
+  | { readonly kind: 'add'; readonly orientation: GuideOrientation; readonly position: number };
 export interface GuideRow {
   readonly id: string;
   readonly orientation: GuideOrientation;
@@ -85,9 +86,16 @@ function sameOtherDocumentFields(before: Document, after: Document): boolean {
     || (Object.hasOwn(after, key) && Object.getOwnPropertyDescriptor(before, key)?.value === Object.getOwnPropertyDescriptor(after, key)?.value));
 }
 
-export function exactGuideSuccessor(before: Document, after: Document, selected: GuideSelection, action: GuideAction): boolean {
+export function exactGuideSuccessor(before: Document, after: Document, selected: GuideSelection | null, action: GuideAction): boolean {
   if (before === after || after.revision !== before.revision + 1 || !sameOtherDocumentFields(before, after)
-    || !validGuideInventory(after) || !selectionMatches(selected, before)) return false;
+    || !validGuideInventory(after)) return false;
+  if (action.kind === 'add') {
+    const added = after.guides[before.guides.length];
+    return after.guides.length === before.guides.length + 1
+      && before.guides.every((guide, index) => after.guides[index] === guide)
+      && added?.orientation === action.orientation && added.position === action.position;
+  }
+  if (!selected || !selectionMatches(selected, before)) return false;
   if (action.kind === 'delete') {
     if (after.guides.length !== before.guides.length - 1) return false;
     return after.guides.every((guide, index) => guide === before.guides[index < selected.ordinal - 1 ? index : index + 1]);

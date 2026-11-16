@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,7 +36,7 @@ afterEach(() => {
 });
 
 function toast(id: number, message: string, tone: EditorNotification['tone'] = 'info'): EditorNotification {
-  return { createdAt: id, id, message, tone };
+  return { ...operationNotificationPolicy(null, 'info'), createdAt: id, id, message, tone };
 }
 
 const SHORT = 'Opened layered sample project.';

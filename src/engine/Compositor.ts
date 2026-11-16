@@ -1,3 +1,6 @@
+import { maskPropertiesFragmentShader } from './shaders/maskProperties';
+import { documentForMaskOverlay, maskCompositeGeometry, maskGeometry } from '@/lib/layer/maskProperties';
+import { documentToSourcePoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
 import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV1 } from './gl/creativePartnerGpuProof';
@@ -32,7 +35,7 @@ import {
   effectComparisonCaptureKey,
   type TransientComparisonCheckpointHandleV1,
 } from '@/lib/effect/effectComparison';
-import { homographyFromRect, homographyToColumnMajor } from '@/lib/homography';
+import { homographyFromRect, homographyToColumnMajor, invertHomography } from '@/lib/homography';
 import { quadCorners, quadTransform } from '@/lib/layer/layerQuad';
 import {
   createPerfAccumulator,
@@ -355,6 +358,10 @@ uniform vec2 uPan;
 uniform float uZoom;
 uniform float uDevicePixelRatio;
 uniform vec3 uBackdropSrgb;
+uniform sampler2D uInspectMask;
+uniform int uMaskView;
+uniform mat3 uDocumentToMask;
+uniform vec2 uMaskSize;
 // Channel view (IMP51). 0 = ordinary composite, 1 = one colour channel as grey, 2 = a colour subset
 // with the hidden components zeroed, 3 = alpha as grey. Purely a VIEW: the accumulator, the
 // readback, the histogram, and every export are untouched.
@@ -376,6 +383,18 @@ void main() {
 
   vec2 imageUv = vec2(imagePx.x / uDocumentSize.x, 1.0 - imagePx.y / uDocumentSize.y);
   vec4 linearColor = texture(uAccumulator, imageUv);
+
+  if (uMaskView != 0) {
+    vec3 mapped = uDocumentToMask * vec3(imagePx, 1.0);
+    vec2 px = mapped.xy / mapped.z;
+    bool inside = mapped.z > 0.0 && all(greaterThanEqual(px, vec2(0.0))) && all(lessThan(px, uMaskSize));
+    float coverage = inside ? texture(uInspectMask, vec2(px.x / uMaskSize.x, 1.0 - px.y / uMaskSize.y)).r : 0.0;
+    if (uMaskView == 1) { outColor = vec4(vec3(coverage), 1.0); return; }
+    vec3 checkerLinear = srgb_to_linear(checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio));
+    vec3 display = linear_to_srgb(mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0)));
+    outColor = vec4(mix(display, vec3(1.0, 0.0, 0.12), (1.0 - coverage) * 0.5), 1.0);
+    return;
+  }
 
   if (uChannelMode != 0) {
     // A channel is inspected in DISPLAY values — the same space the Histogram plots and the same
@@ -724,6 +743,9 @@ export class Compositor {
   private readonly rotateProgram: Program;
   private readonly compositeProgram: Program;
   private readonly applyMaskProgram: Program;
+  private readonly maskPropertiesProgram: Program;
+  private readonly processedMasks = new Map<string, { key: string; raw: Texture; result: Framebuffer }>();
+  private maskView: { documentId: string | null; layerId: string | null; mode: 'alone' | 'overlay' | null } | null = null;
   private readonly readback: CompositorReadback;
   private readonly layerStyles: LayerStyleRenderer;
   private readonly presentProgram: Program;
@@ -861,6 +883,7 @@ export class Compositor {
     this.flipProgram = new Program(this.gl, fullscreenVertexShader, flipFragmentShader);
     this.rotateProgram = new Program(this.gl, fullscreenVertexShader, rotateFragmentShader);
     this.compositeProgram = new Program(this.gl, fullscreenVertexShader, blendCompositeFragmentShader);
+    this.maskPropertiesProgram = new Program(this.gl, fullscreenVertexShader, maskPropertiesFragmentShader);
     this.applyMaskProgram = new Program(this.gl, fullscreenVertexShader, applyMaskFragmentShader);
     this.readback = new CompositorReadback(this.gl, this.quad);
     this.presentProgram = new Program(this.gl, fullscreenVertexShader, presentFragmentShader);
@@ -1023,11 +1046,13 @@ export class Compositor {
     if (this.askDraftDocument) this.releaseAskDraftResources();
     this.releaseComparisonSnapshot();
     this.syncSelection(document);
-    const direct = this.directSingleLayerSampleTexture(document);
+    const compositeDocument = this.maskView?.documentId === document.id && this.maskView?.mode === 'overlay'
+      ? documentForMaskOverlay(document, this.maskView?.layerId ?? null) : document;
+    const direct = this.directSingleLayerSampleTexture(compositeDocument);
     if (direct) {
       this.presentTexture(direct, viewport, canvasSize, document);
     } else {
-      const accumulator = this.composite(document);
+      const accumulator = this.composite(compositeDocument);
       this.present(accumulator, viewport, canvasSize, document);
     }
     // CPU-submit time per frame. Cheap to record every frame; the perf HUD reads
@@ -2047,6 +2072,15 @@ export class Compositor {
   }
 
   private presentTexture(texture: Texture, viewport: Viewport, canvasSize: CanvasSize, document: Document): void {
+    const viewLayer = this.maskView?.documentId === document.id && this.maskView?.mode
+      ? document.layers.find(layer => layer.id === this.maskView?.layerId && layer.hasMask) : null;
+    const inspectMask = viewLayer ? this.effectiveMask(viewLayer) : null;
+    const maskSize = viewLayer ? layerSourceSize(viewLayer) : { w: 1, h: 1 };
+    const viewGeometry = viewLayer ? maskCompositeGeometry(viewLayer) : null;
+    const corners = viewGeometry ? [sourceToDocumentPoint(viewGeometry, { x: 0, y: 0 }), sourceToDocumentPoint(viewGeometry, { x: maskSize.w, y: 0 }),
+      sourceToDocumentPoint(viewGeometry, { x: maskSize.w, y: maskSize.h }), sourceToDocumentPoint(viewGeometry, { x: 0, y: maskSize.h })] as const : null;
+    const forward = corners ? homographyFromRect(maskSize.w, maskSize.h, corners) : null;
+    const inverse = forward ? invertHomography(forward) : null;
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
@@ -2066,6 +2100,13 @@ export class Compositor {
       this.presentProgram.setUniform('uZoom', viewport.zoom);
       this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
       this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
+      this.presentProgram.setUniform('uMaskView', { kind: 'int', value: inspectMask && inverse ? this.maskView?.mode === 'alone' ? 1 : 2 : 0 });
+      this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: inspectMask ? 1 : 0 });
+      if (inspectMask && inverse) {
+        inspectMask.bind(1);
+        this.presentProgram.setUniform('uMaskSize', [maskSize.w, maskSize.h]);
+        this.presentProgram.setUniform('uDocumentToMask', homographyToColumnMajor(inverse, this.homographyScratch));
+      }
       const channels = channelViewUniforms(this.channelView);
       this.presentProgram.setUniform('uChannelMode', { kind: 'int', value: channels.mode });
       this.presentProgram.setUniform('uChannelMask', channels.mask);
@@ -2202,6 +2243,8 @@ export class Compositor {
     this.creativeCaptures?.dispose();
     this.releaseComparisonSnapshot();
     this.releaseTransientComparisonCheckpoint();
+    for (const cached of this.processedMasks.values()) this.pool.release(cached.result);
+    this.processedMasks.clear();
     this.resources.disposeAll();
     this.pool.dispose();
     this.accumulatorA?.destroy();
@@ -2221,6 +2264,7 @@ export class Compositor {
     this.rotateProgram.destroy();
     this.compositeProgram.destroy();
     this.applyMaskProgram.destroy();
+    this.maskPropertiesProgram.destroy();
     this.readback.dispose();
     this.layerStyles.dispose();
     this.presentProgram.destroy();
@@ -2366,6 +2410,8 @@ export class Compositor {
   }
 
   disposeLayerResource(layerId: string): void {
+    const cachedMask = this.processedMasks?.get(layerId);
+    if (cachedMask) { this.pool.release(cachedMask.result); this.processedMasks.delete(layerId); }
     this.previewTargetSizes?.delete(layerId);
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
@@ -2384,6 +2430,8 @@ export class Compositor {
   }
 
   deleteMaskResource(layerId: string): void {
+    const cached = this.processedMasks?.get(layerId);
+    if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layerId); }
     this.resources.setMask(layerId, undefined);
     this.invalidate();
   }
@@ -3428,9 +3476,9 @@ export class Compositor {
     this.bumpLayerSourceRevision(targetId);
   }
 
-  applyMaskToLayer(layerId: string): void {
+  applyMaskToLayer(layerId: string, layer?: Layer): void {
     const layerTexture = this.resources.getTexture(layerId);
-    const mask = this.resources.getMask(layerId);
+    const mask = layer ? this.effectiveMask(layer) : this.resources.getMask(layerId);
 
     if (!layerTexture || !mask) {
       return;
@@ -3446,6 +3494,7 @@ export class Compositor {
     this.quad.drawFullscreen(this.applyMaskProgram);
     this.copyTexture(temp.texture, layerTexture);
     this.pool.release(temp);
+    this.deleteMaskResource(layerId);
     this.bumpLayerSourceRevision(layerId);
   }
 
@@ -3938,6 +3987,55 @@ export class Compositor {
     }
   }
 
+  setMaskView(view: typeof this.maskView): void { this.maskView = view; }
+
+  private effectiveMask(layer: Layer): Texture | null {
+    const raw = this.resources.getMask(layer.id);
+    if (!raw) return null;
+    const properties = layer.maskProperties ?? {};
+    const documentAlignedMove = layer.type !== 'raster' && (layer.offset.x !== 0 || layer.offset.y !== 0 || layer.rotation !== 0);
+    const cached = this.processedMasks?.get(layer.id);
+    if (!documentAlignedMove && !properties.inverted && !properties.feather && (properties.density ?? 1) === 1 && !properties.offset?.x && !properties.offset?.y) {
+      if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layer.id); }
+      return raw;
+    }
+    const key = JSON.stringify([raw.storageMutationGeneration, this.sourceRevisions.get(layer.id) ?? 0, properties, layer.offset, layer.size, layer.rotation, layer.quad]);
+    if (cached?.raw === raw && cached.key === key) return cached.result.texture;
+    if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layer.id); }
+    const geometry = maskGeometry(layer);
+    const { width, height } = raw;
+    const corners = [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }] as const;
+    const outputGeometry = maskCompositeGeometry(layer);
+    const mapped = corners.map(point => documentToSourcePoint(geometry, sourceToDocumentPoint(outputGeometry, point)));
+    const transform = homographyFromRect(width, height, [mapped[0]!, mapped[1]!, mapped[2]!, mapped[3]!]);
+    if (!transform) return raw;
+    const feather = properties.feather ?? 0;
+    const blurred = feather > 0 ? this.ops.applyEffects(raw, [{ id: 'mask-feather', type: 'gaussian-blur', enabled: true,
+      params: { stdDevX: feather, stdDevY: feather } }], width, height) : null;
+    const result = this.pool.acquire(width, height);
+    try {
+      const input = blurred?.texture ?? raw;
+      input.setFilter(this.gl.LINEAR);
+      result.bind();
+      this.maskPropertiesProgram.use();
+      input.bind(0);
+      this.maskPropertiesProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.maskPropertiesProgram.setUniform('uSize', [width, height]);
+      this.maskPropertiesProgram.setUniform('uSourceToMask', homographyToColumnMajor(transform, this.homographyScratch));
+      this.maskPropertiesProgram.setUniform('uDensity', properties.density ?? 1);
+      this.maskPropertiesProgram.setUniform('uInverted', { kind: 'int', value: properties.inverted ? 1 : 0 });
+      this.quad.drawFullscreen(this.maskPropertiesProgram);
+      this.processedMasks.set(layer.id, { key, raw, result });
+      return result.texture;
+    } catch (error) { this.pool.release(result); throw error; }
+    finally { if (blurred) this.ops.release(blurred); }
+  }
+
+  readEffectiveMaskPixelsSrgb(layer: Layer): ReadbackPixels | null {
+    const texture = this.effectiveMask(layer);
+    return texture ? this.readTextureSrgb(texture, texture.width, texture.height, true) : null;
+  }
+
   readMaskPixelsSrgb(layer: Layer): ReadbackPixels | null {
     if (!layer.hasMask) {
       return null;
@@ -4330,7 +4428,7 @@ export class Compositor {
   }
 
   captureLayerThumbnail(layer: Layer, maskOnly = false, width = 40, height = 32): string | null {
-    const texture = maskOnly ? this.resources.getMask(layer.id) : this.resources.getTexture(layer.id);
+    const texture = maskOnly ? this.effectiveMask(layer) : this.resources.getTexture(layer.id);
     return texture ? this.readback.captureThumbnail(texture, maskOnly, width, height) : null;
   }
 
@@ -4341,7 +4439,7 @@ export class Compositor {
     height = 32,
     signal?: AbortSignal,
   ): Promise<string | null> {
-    const texture = maskOnly ? this.resources.getMask(layer.id) : this.resources.getTexture(layer.id);
+    const texture = maskOnly ? this.effectiveMask(layer) : this.resources.getTexture(layer.id);
     return texture ? this.readback.captureThumbnailAsync(texture, maskOnly, width, height, signal) : Promise.resolve(null);
   }
 
@@ -4538,6 +4636,7 @@ export class Compositor {
       layer.adjustmentSelection ?? '',
       layer.hasMask ? 1 : 0,
       layer.maskEnabled ? 1 : 0,
+      JSON.stringify(layer.maskProperties ?? null),
       layer.offset.x,
       layer.offset.y,
       layer.size.w,
@@ -4892,7 +4991,7 @@ export class Compositor {
     }
 
     const selection = layer.adjustmentSelection === 'ignore' ? null : this.selectionClip(document, layer, true);
-    const mask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
+    const mask = layer.hasMask && layer.maskEnabled ? this.effectiveMask(layer) : null;
     // Document-aligned coverage uses nearest sampling. Finish filter changes before sampler
     // bindings: Texture.setFilter may bind unit 0 when a previous draw changed the filter.
     mask?.setFilter(this.gl.NEAREST);
@@ -4905,7 +5004,7 @@ export class Compositor {
           layer.id,
           base.texture,
           enabledEffects,
-          `${backdropKey}:selfMask:${this.sourceRevisions.get(layer.id) ?? 0}`,
+          `${backdropKey}:selfMask:${this.sourceRevisions.get(layer.id) ?? 0}:${JSON.stringify(layer.maskProperties ?? null)}`,
           selection,
           mask,
         ));
@@ -4994,7 +5093,7 @@ export class Compositor {
     layerIsDocument: boolean,
     clipBase: Texture | null,
   ): boolean {
-    const mask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
+    const mask = layer.hasMask && layer.maskEnabled ? this.effectiveMask(layer) : null;
     const mode = getBlendModeDefinition(layer.blendMode === 'pass-through' ? 'normal' : layer.blendMode);
     target.bind();
     this.compositeProgram.use();

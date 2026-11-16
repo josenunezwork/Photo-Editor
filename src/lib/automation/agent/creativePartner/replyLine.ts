@@ -1,3 +1,4 @@
+import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -43,6 +44,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   undone: (wording: string) => `Took back “${wording}”`,
   look: (label: string) => `${label} look`,
   noChange: 'No change',
+  includingBackground: 'Including the background',
   balancedPhoto: 'This photo already looks balanced.',
   balancedLight: 'The light already looks balanced.',
   balancedColour: 'The colours already look balanced.',
@@ -221,6 +223,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
       : { kind: 'draft' as const, text, parts });
   };
   if (input.undone === true) return reply(copy.undone(wording));
+  if (readWholeFrameLook(input.text).includingBackground) return reply(copy.includingBackground);
   if (changes.length === 0) return reply(copy.noChange);
   const correctionKind = autoCorrectionKind(input.text);
   if (correctionKind) {

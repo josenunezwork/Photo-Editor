@@ -117,21 +117,13 @@ export const BOOT_GZIP_BUDGET_BYTES = 700 * KB;
 // Moving bytes between families does not exempt them from their source-shape, privacy or
 // first-use requirements. The 1220 -> 1460 kB attribution: docs/plan/18-bundle-fence-history.md § 6.
 //
-// Planning-session decision under the owner's delegation, 2026-11-14: 1510 kB.
-// Retryable surfaces, crop presets, the native Shadows-Highlights effect, shared
-// subject cutout and canvas fit insets add requested on-device capability since
-// the prior reprice. The planning audit finds no unreachable code to evict;
-// splitting reachable chunks relocates bytes and does not shrink this cost.
-// Node 26.12.1 / zlib 1.2.12 measures 1,456,116 bytes standalone and 1,457,739
-// agentic. The shared cap uses ceil(max(measured) * 1.03 / 10000) * 10000:
-// 1,510,000 bytes, leaving 53,884 (3.70%) and 52,261 (3.59%) respectively.
-// Keeping 1466 kB leaves only 8,261 bytes in the larger artifact. Moving the
-// 89,963-byte PSD graph would change cold-offline import, not remove bytes.
-// This prices first-install JavaScript, not just first paint or the whole PWA.
-// A raise still requires a measured argument; per-change escalation remains.
-// Measurements, rejected alternatives and prior rationale:
-// docs/plan/18-bundle-fence-history.md § 22.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1510 * KB;
+// The planning session under the owner's delegation moves PSD interop to first
+// use. Node 26.12.1 / zlib 1.2.12 measures 1506.08 kB install precache before
+// the move; the Photoshop codec and vendor graph account for about 90 kB.
+// After the move install precache measures 1416.60 kB, below the accepted
+// <= 1425 kB target, with a 1460 kB ceiling.
+// Entry and boot ceilings stay fixed; PSD bytes are charged to first use below.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1460 * KB;
 // Ask is fetched on first open, so its aggregate does not add startup or
 // install-precache bytes. At the planning session's measured 374.7 kB gzip,
 // the 375 kB ceiling encourages shorter code instead of better on-device work.
@@ -160,11 +152,15 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 730 * KB;
 // docs/plan/18-bundle-fence-history.md § 22.
 // Raised from 560 kB when export preview, crop/straighten and selection refinement grew past it: each of these
 // chunks loads on the first use of its own feature, so the aggregate bounds total download, not start-up.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 640 * KB;
+// The planning session under the owner's delegation reserves 780 kB for the
+// non-Agent aggregate after moving the roughly 90 kB PSD codec to first use.
+// It measured 616.75 -> 706.75 kB then, and 730 kB after export preview, curves and mask work landed; this bounds download on first use, not start-up.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 780 * KB;
 // The same rule independently prices agentic's measured 543,103 bytes at
 // 565,000, leaving 21,897 (4.03%); keeping 549 kB leaves only 5,897 bytes.
 // Mode selection, first-use routing, privacy and source-shape checks stay binding.
-export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 645 * KB;
+// Agentic receives the same 80 kB increase, preserving its 5 kB mode allowance.
+export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 785 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.
@@ -584,6 +580,8 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'image-codecs-',
   'export-dialog-',
   'wand-select-host-',
+  'photoshop-',
+  'photoshop-vendor-',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -641,6 +639,8 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'content-aware-scale-lazy/',
   'export-dialog-lazy/',
   'wand-select-host-lazy/',
+  'photoshop-lazy/',
+  'photoshop-vendor-lazy/',
   'text-format-lazy/',
   'color-comparison-lazy/',
   'library-organization-lazy/',
@@ -761,6 +761,8 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'content-aware-scale-lazy',
   'export-dialog-lazy',
   'wand-select-host-lazy',
+  'photoshop-lazy',
+  'photoshop-vendor-lazy',
   'text-format-lazy',
   'color-comparison-lazy',
   'library-organization-lazy',
