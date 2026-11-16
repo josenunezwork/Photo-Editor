@@ -466,6 +466,57 @@ export interface LayerResourceBridge {
   runBenchmark: (iterations?: number) => BenchmarkResult | null;
   /** Demand-paged GPU stroke backup reusing a single recycled texture slot. */
   beginLazyLayerBackup?: (sourceId: string, targetId: string) => boolean;
+  stageCloneMergedSource?: (document: Document) => boolean;
+  applyGpuBrushDabs?: (
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    strokeKey: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    dabs: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly radiusX: number;
+      readonly radiusY: number;
+      readonly flow: number;
+      readonly hardness: number;
+      readonly pencil: boolean;
+    }[],
+    restyle: boolean,
+    color: readonly [number, number, number, number],
+    opacity: number,
+    erase?: boolean,
+    blendMode?: BlendMode,
+    effect?: PaintCoverageEffect,
+  ) => boolean;
+  applyGpuCloneDabs?: (
+    layerId: string,
+    backupId: string,
+    strokeKey: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    dabs: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly radiusX: number;
+      readonly radiusY: number;
+      readonly flow: number;
+      readonly hardness: number;
+      readonly pencil: boolean;
+    }[],
+    restyle: boolean,
+    opacity: number,
+    sampleMerged: boolean,
+    sampleOffset: { readonly x: number; readonly y: number },
+    layerGeometry: {
+      readonly offset: { readonly x: number; readonly y: number };
+      readonly rotation: number;
+      readonly size: { readonly w: number; readonly h: number };
+    },
+  ) => boolean;
 }
 
 /** Allocate transparent GPU resources for the raster layers in a newly created blank document. */

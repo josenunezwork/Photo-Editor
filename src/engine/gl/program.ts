@@ -7,7 +7,8 @@ export type UniformValue =
   | readonly [number, number, number, number]
   | Float32Array
   | { kind: 'int' | 'sampler2D' | 'sampler3D'; value: number }
-  | { kind: 'floatArray'; value: Float32Array };
+  | { kind: 'floatArray'; value: Float32Array }
+  | { kind: 'vec4Array'; value: Float32Array };
 
 export type ProgramState = 'issued' | 'ready' | 'failed' | 'lost' | 'disposed';
 
@@ -134,6 +135,11 @@ export class Program {
     if (!Array.isArray(value) && 'kind' in value) {
       if (value.kind === 'floatArray') {
         this.gl.uniform1fv(location, value.value);
+        return;
+      }
+
+      if (value.kind === 'vec4Array') {
+        this.gl.uniform4fv(location, value.value);
         return;
       }
 

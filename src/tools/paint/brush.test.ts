@@ -1,16 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
+import {
+  filterTileRectsByCoverage,
+  mergeContiguousTileRects,
+  STROKE_HISTORY_SUBTILE_SIZE,
+  tightenTileRectsByCoverage,
+  tileRectsForDirtyRect,
+} from '@/engine/gl/rawTextureTileSnapshot';
 import { createEmptySelection, createSelectionFromMask } from '@/model/Selection';
 import type { BrushTip } from './brushTip';
 
 import {
+  allStrokeDabs,
   beginBrushStroke,
   clearPendingStrokeBounds,
   combinedPendingStrokeDirtyRect,
+  combinedStrokeTightTileRects,
+  consumePendingStrokeDabs,
   coverageToTextureBytes,
   coverageToTextureBytesRegion,
   extendBrushStroke,
   forkBrushStroke,
+  strokeCoverageSource,
   strokePendingDirtyRect,
   strokeDirtyRect,
   type BrushOptions,
@@ -377,5 +388,44 @@ describe('non-destructively scaled layer brush geometry', () => {
     const sourceWidth = Math.max(...covered.map((point) => point.x)) - Math.min(...covered.map((point) => point.x)) + 1;
     const sourceHeight = Math.max(...covered.map((point) => point.y)) - Math.min(...covered.map((point) => point.y)) + 1;
     expect(Math.abs(sourceWidth * 2 - sourceHeight * 0.5)).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('deferred GPU dab tracking and tight subtile bounds', () => {
+  it('batches pending dabs, computes exact merged subtile rects, and lazily materializes identical CPU coverage', () => {
+    const eagerOpts = options({ size: 80, hardness: 45, flow: 60, spacing: 25, deferCpuRaster: false });
+    const deferredOpts = options({ size: 80, hardness: 45, flow: 60, spacing: 25, deferCpuRaster: true });
+    const eager = beginBrushStroke(600, 600, { x: 0, y: 0 }, { x: 100, y: 120, pressure: 1 }, eagerOpts, null, 0);
+    const deferred = beginBrushStroke(600, 600, { x: 0, y: 0 }, { x: 100, y: 120, pressure: 1 }, deferredOpts, null, 0);
+
+    expect(consumePendingStrokeDabs([deferred])).toHaveLength(1);
+    expect(consumePendingStrokeDabs([deferred])).toHaveLength(0);
+
+    extendBrushStroke(eager, { x: 240, y: 200, pressure: 0.7 }, eagerOpts, null);
+    extendBrushStroke(deferred, { x: 240, y: 200, pressure: 0.7 }, deferredOpts, null);
+
+    const movedBatch = consumePendingStrokeDabs([deferred]);
+    expect(movedBatch.length).toBeGreaterThan(2);
+    expect(allStrokeDabs([deferred]).length).toBe(1 + movedBatch.length);
+    expect(strokeDirtyRect(deferred)).toEqual(strokeDirtyRect(eager));
+
+    const fastTightRects = combinedStrokeTightTileRects([deferred]);
+    const eagerDirty = strokeDirtyRect(eager)!;
+    const eagerSource = strokeCoverageSource(eager);
+    const referenceTightRects = mergeContiguousTileRects(
+      tightenTileRectsByCoverage(
+        filterTileRectsByCoverage(
+          tileRectsForDirtyRect(eagerDirty, eager.width, eager.height, STROKE_HISTORY_SUBTILE_SIZE),
+          eagerSource,
+          eager.width,
+        ),
+        eagerSource,
+        eager.width,
+      ),
+    );
+    expect(fastTightRects).toEqual(referenceTightRects);
+
+    // Reading CPU coverage on the deferred stroke materializes exact matching float values.
+    expect(Array.from(deferred.coverage)).toEqual(Array.from(eager.coverage));
   });
 });
