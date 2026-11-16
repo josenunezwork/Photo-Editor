@@ -17,12 +17,49 @@ export interface SmudgeStrokeBounds {
   y1: number;
 }
 
+export type SmudgeRegionReader = (rect: { x: number; y: number; w: number; h: number }) => Uint8Array | null;
+
+const SMUDGE_TILE_SHIFT = 8;
+const SMUDGE_TILE_SIZE = 1 << SMUDGE_TILE_SHIFT;
+const SMUDGE_TILE_MASK = SMUDGE_TILE_SIZE - 1;
+const SMUDGE_TILE_BYTES = SMUDGE_TILE_SIZE * SMUDGE_TILE_SIZE * 4;
+const SMUDGE_LUT_SIZE = 4096;
+const SMUDGE_FAST_MIN_RADIUS = 8;
+
+const cachedSmudgeLuts = new Map<number, Float32Array>();
+
+function getSmudgeRadialLut(hardness: number, exponent: number): Float32Array {
+  const key = Math.round(hardness * 1e6);
+  let lut = cachedSmudgeLuts.get(key);
+  if (lut) {
+    return lut;
+  }
+  if (cachedSmudgeLuts.size >= 32) {
+    cachedSmudgeLuts.clear();
+  }
+  lut = new Float32Array(SMUDGE_LUT_SIZE + 1);
+  for (let i = 0; i < SMUDGE_LUT_SIZE; i += 1) {
+    const d = i / SMUDGE_LUT_SIZE;
+    const f = Math.min(1, Math.max(0, d ** exponent));
+    lut[i] = f < 0.5 ? 1 - 2 * f * f : 2 * (1 - f) * (1 - f);
+  }
+  lut[SMUDGE_LUT_SIZE] = 0;
+  cachedSmudgeLuts.set(key, lut);
+  return lut;
+}
+
 export interface SmudgeStroke {
   width: number;
   height: number;
   /** Null until the first dab actually writes a pixel. */
   bounds: SmudgeStrokeBounds | null;
+  /** Pixels modified since the last GPU region upload. */
+  pendingBounds?: SmudgeStrokeBounds | null;
   pixels: Uint8Array;
+  tiles?: Map<number, Uint8Array>;
+  tilesX?: number;
+  readRegion?: SmudgeRegionReader;
+  packScratch?: Uint8Array;
   accumulator: Float32Array;
   accumulatorSet: Uint8Array;
   accumulatorSize: number;
@@ -40,15 +77,28 @@ export function beginSmudgeStroke(
   sample: BrushSample,
   options: SmudgeOptions,
   selection: Selection | null,
+  readRegion?: SmudgeRegionReader,
 ): SmudgeStroke {
-  const output = new Uint8Array(width * height * 4);
-  for (let index = 0; index < output.length; index += 1) output[index] = pixels[index] ?? 0;
+  const useTiledBacking = typeof readRegion === 'function' && width > 0 && height > 0;
+  const output = useTiledBacking
+    ? new Uint8Array(0)
+    : pixels instanceof Uint8Array
+      ? pixels.slice()
+      : Uint8Array.from(pixels);
   const accumulatorSize = Math.max(3, Math.ceil(options.size) + 4);
   const stroke: SmudgeStroke = {
     width,
     height,
     bounds: null,
+    pendingBounds: null,
     pixels: output,
+    ...(useTiledBacking
+      ? {
+          tiles: new Map<number, Uint8Array>(),
+          tilesX: Math.max(1, Math.ceil(width / SMUDGE_TILE_SIZE)),
+          readRegion,
+        }
+      : {}),
     accumulator: new Float32Array(accumulatorSize * accumulatorSize * 4),
     accumulatorSet: new Uint8Array(accumulatorSize * accumulatorSize),
     accumulatorSize,
@@ -84,6 +134,36 @@ export function extendSmudgeStroke(stroke: SmudgeStroke, sample: BrushSample, op
   stroke.last = sample;
 }
 
+function getOrLoadSmudgeTile(stroke: SmudgeStroke, tx: number, ty: number): Uint8Array {
+  const tiles = stroke.tiles!;
+  const key = ty * stroke.tilesX! + tx;
+  let tile = tiles.get(key);
+  if (tile) {
+    return tile;
+  }
+  tile = new Uint8Array(SMUDGE_TILE_BYTES);
+  const x0 = tx << SMUDGE_TILE_SHIFT;
+  const y0 = ty << SMUDGE_TILE_SHIFT;
+  const rw = Math.min(SMUDGE_TILE_SIZE, stroke.width - x0);
+  const rh = Math.min(SMUDGE_TILE_SIZE, stroke.height - y0);
+  if (rw > 0 && rh > 0 && stroke.readRegion) {
+    const region = stroke.readRegion({ x: x0, y: y0, w: rw, h: rh });
+    if (region) {
+      if (rw === SMUDGE_TILE_SIZE) {
+        tile.set(region.subarray(0, rw * rh * 4));
+      } else {
+        const srcRowBytes = rw * 4;
+        const dstRowBytes = SMUDGE_TILE_SIZE * 4;
+        for (let row = 0; row < rh; row += 1) {
+          tile.set(region.subarray(row * srcRowBytes, (row + 1) * srcRowBytes), row * dstRowBytes);
+        }
+      }
+    }
+  }
+  tiles.set(key, tile);
+  return tile;
+}
+
 export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, options: SmudgeOptions): void {
   const pressure = Math.min(1, Math.max(0.05, sample.pressure || 1));
   const radius = Math.max(0.5, options.size * pressure * 0.5);
@@ -91,59 +171,178 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
   const radiusY = Math.max(0.5, radius * stroke.height / Math.max(1, stroke.geometry.size.h));
   const hardness = Math.min(1, Math.max(0, options.hardness / 100));
   const exponent = 1 - hardness < 4e-7 ? 1e6 : 0.4 / (1 - hardness);
+  const minRadius = Math.min(radiusX, radiusY);
+  const edge = 1 / Math.max(0.5, minRadius);
+  const useFastRadial = minRadius >= SMUDGE_FAST_MIN_RADIUS;
+  const lut = useFastRadial && exponent < 8 ? getSmudgeRadialLut(hardness, exponent) : null;
+  const innerOneDistSq = useFastRadial && exponent >= 8 ? Math.pow(0.5 / 65536, 2 / exponent) : -1;
+  const smallCoreDistSq = (1 / 64) * (1 / 64);
+  const invRadiusX = 1 / radiusX;
+  const invRadiusY = 1 / radiusY;
   const minX = Math.max(0, Math.floor(sample.x - radiusX - 1));
   const minY = Math.max(0, Math.floor(sample.y - radiusY - 1));
   const maxX = Math.min(stroke.width - 1, Math.ceil(sample.x + radiusX + 1));
   const maxY = Math.min(stroke.height - 1, Math.ceil(sample.y + radiusY + 1));
-  const gridCenter = (stroke.accumulatorSize - 1) * 0.5;
+  const accSize = stroke.accumulatorSize;
+  const gridCenter = (accSize - 1) * 0.5;
   const rate = Math.min(1, Math.max(0, options.rate / 100));
-  const cos = Math.cos(stroke.geometry.rotation);
-  const sin = Math.sin(stroke.geometry.rotation);
+  const oneMinusRate = 1 - rate;
+  const selection = stroke.selection;
+  const hasSelection = selection !== null;
+  const cos = hasSelection ? Math.cos(stroke.geometry.rotation) : 1;
+  const sin = hasSelection ? Math.sin(stroke.geometry.rotation) : 0;
+  const scaleX = stroke.geometry.size.w / Math.max(1, stroke.width);
+  const scaleY = stroke.geometry.size.h / Math.max(1, stroke.height);
+  const halfDisplayW = stroke.geometry.size.w * 0.5;
+  const halfDisplayH = stroke.geometry.size.h * 0.5;
+  const centerDocX = stroke.geometry.offset.x + halfDisplayW;
+  const centerDocY = stroke.geometry.offset.y + halfDisplayH;
+  const accumulator = stroke.accumulator;
+  const accumulatorSet = stroke.accumulatorSet;
+  const useTiles = stroke.tiles !== undefined;
+  const flatPixels = stroke.pixels;
+
+  let dabX0 = Infinity;
+  let dabY0 = Infinity;
+  let dabX1 = -1;
+  let dabY1 = -1;
 
   for (let y = minY; y <= maxY; y += 1) {
-    for (let x = minX; x <= maxX; x += 1) {
-      const nx = (x + 0.5 - sample.x) / radiusX;
-      const ny = (y + 0.5 - sample.y) / radiusY;
-      const distance = Math.hypot(nx, ny);
-      const edge = 1 / Math.max(0.5, Math.min(radiusX, radiusY));
-      if (distance >= 1 + edge) continue;
-      const f = Math.min(1, Math.max(0, distance ** exponent));
-      const mask = f < 0.5 ? 1 - 2 * f * f : 2 * (1 - f) * (1 - f);
+    const ny = (y + 0.5 - sample.y) * invRadiusY;
+    const nySq = ny * ny;
+    if (nySq >= 1) continue;
+    const gy = Math.round(gridCenter + ny * radius);
+    if (gy < 0 || gy >= accSize) continue;
+
+    const halfChord = Math.sqrt(1 - nySq) * radiusX;
+    const rowMinX = useFastRadial ? Math.max(minX, Math.ceil(sample.x - halfChord - 0.5)) : minX;
+    const rowMaxX = useFastRadial ? Math.min(maxX, Math.floor(sample.x + halfChord - 0.5)) : maxX;
+    if (rowMinX > rowMaxX) continue;
+
+    const gyRow = gy * accSize;
+    const scaledY = hasSelection ? (y + 0.5) * scaleY - halfDisplayH : 0;
+    const ty = y >>> SMUDGE_TILE_SHIFT;
+    const localRowBase = (y & SMUDGE_TILE_MASK) << SMUDGE_TILE_SHIFT;
+    const flatRowBase = y * stroke.width;
+    let cachedTx = -1;
+    let cachedTile: Uint8Array | null = null;
+    let rowWroteX0 = Infinity;
+    let rowWroteX1 = -1;
+
+    for (let x = rowMinX; x <= rowMaxX; x += 1) {
+      const nx = (x + 0.5 - sample.x) * invRadiusX;
+      const distSq = nx * nx + nySq;
+      if (distSq >= 1) continue;
+      const gx = Math.round(gridCenter + nx * radius);
+      if (gx < 0 || gx >= accSize) continue;
+
+      let mask: number;
+      if (!useFastRadial) {
+        const distance = Math.sqrt(distSq);
+        if (distance >= 1 + edge) continue;
+        const f = Math.min(1, Math.max(0, distance ** exponent));
+        mask = f < 0.5 ? 1 - 2 * f * f : 2 * (1 - f) * (1 - f);
+      } else if (distSq <= innerOneDistSq) {
+        mask = 1;
+      } else if (lut && distSq >= smallCoreDistSq) {
+        const scaled = Math.sqrt(distSq) * SMUDGE_LUT_SIZE;
+        const idx = scaled | 0;
+        const frac = scaled - idx;
+        const m0 = lut[idx]!;
+        mask = m0 + (lut[idx + 1]! - m0) * frac;
+      } else {
+        const distance = Math.sqrt(distSq);
+        const f = Math.min(1, Math.max(0, distance ** exponent));
+        mask = f < 0.5 ? 1 - 2 * f * f : 2 * (1 - f) * (1 - f);
+      }
       if (mask <= 0) continue;
 
-      const scaledX = (x + 0.5) * stroke.geometry.size.w / Math.max(1, stroke.width) - stroke.geometry.size.w * 0.5;
-      const scaledY = (y + 0.5) * stroke.geometry.size.h / Math.max(1, stroke.height) - stroke.geometry.size.h * 0.5;
-      const documentX = stroke.geometry.offset.x + stroke.geometry.size.w * 0.5 + scaledX * cos - scaledY * sin;
-      const documentY = stroke.geometry.offset.y + stroke.geometry.size.h * 0.5 + scaledX * sin + scaledY * cos;
-      const coverage = mask * selectionValueAt(stroke.selection, documentX, documentY);
-      if (coverage <= 0) continue;
+      let coverage = mask;
+      if (hasSelection) {
+        const scaledX = (x + 0.5) * scaleX - halfDisplayW;
+        const documentX = centerDocX + scaledX * cos - scaledY * sin;
+        const documentY = centerDocY + scaledX * sin + scaledY * cos;
+        coverage *= selectionValueAt(selection, documentX, documentY);
+        if (coverage <= 0) continue;
+      }
 
-      const gx = Math.round(gridCenter + nx * radius);
-      const gy = Math.round(gridCenter + ny * radius);
-      if (gx < 0 || gy < 0 || gx >= stroke.accumulatorSize || gy >= stroke.accumulatorSize) continue;
-      const accumulatorPixel = gy * stroke.accumulatorSize + gx;
-      const target = (y * stroke.width + x) * 4;
+      const accumulatorPixel = gyRow + gx;
       const accumulatorOffset = accumulatorPixel * 4;
-      for (let channel = 0; channel < 4; channel += 1) {
-        const canvas = stroke.pixels[target + channel] ?? 0;
-        const previous = stroke.accumulatorSet[accumulatorPixel]
-          ? stroke.accumulator[accumulatorOffset + channel] ?? canvas
-          : canvas;
-        const picked = rate * previous + (1 - rate) * canvas;
-        stroke.accumulator[accumulatorOffset + channel] = picked;
-        stroke.pixels[target + channel] = Math.round(canvas + (picked - canvas) * coverage);
-      }
-      stroke.accumulatorSet[accumulatorPixel] = 1;
-      const bounds = stroke.bounds;
+      const wasSet = accumulatorSet[accumulatorPixel] !== 0;
 
-      if (!bounds) {
-        stroke.bounds = { x0: x, y0: y, x1: x, y1: y };
+      if (useTiles) {
+        const tx = x >>> SMUDGE_TILE_SHIFT;
+        if (tx !== cachedTx) {
+          cachedTx = tx;
+          cachedTile = getOrLoadSmudgeTile(stroke, tx, ty);
+        }
+        const target = (localRowBase + (x & SMUDGE_TILE_MASK)) * 4;
+        const tile = cachedTile!;
+        const c0 = tile[target]!;
+        const c1 = tile[target + 1]!;
+        const c2 = tile[target + 2]!;
+        const c3 = tile[target + 3]!;
+        const p0 = wasSet ? rate * accumulator[accumulatorOffset]! + oneMinusRate * c0 : c0;
+        const p1 = wasSet ? rate * accumulator[accumulatorOffset + 1]! + oneMinusRate * c1 : c1;
+        const p2 = wasSet ? rate * accumulator[accumulatorOffset + 2]! + oneMinusRate * c2 : c2;
+        const p3 = wasSet ? rate * accumulator[accumulatorOffset + 3]! + oneMinusRate * c3 : c3;
+        accumulator[accumulatorOffset] = p0;
+        accumulator[accumulatorOffset + 1] = p1;
+        accumulator[accumulatorOffset + 2] = p2;
+        accumulator[accumulatorOffset + 3] = p3;
+        tile[target] = Math.round(c0 + (p0 - c0) * coverage);
+        tile[target + 1] = Math.round(c1 + (p1 - c1) * coverage);
+        tile[target + 2] = Math.round(c2 + (p2 - c2) * coverage);
+        tile[target + 3] = Math.round(c3 + (p3 - c3) * coverage);
       } else {
-        if (x < bounds.x0) bounds.x0 = x;
-        if (x > bounds.x1) bounds.x1 = x;
-        if (y < bounds.y0) bounds.y0 = y;
-        if (y > bounds.y1) bounds.y1 = y;
+        const target = (flatRowBase + x) * 4;
+        const c0 = flatPixels[target]!;
+        const c1 = flatPixels[target + 1]!;
+        const c2 = flatPixels[target + 2]!;
+        const c3 = flatPixels[target + 3]!;
+        const p0 = wasSet ? rate * accumulator[accumulatorOffset]! + oneMinusRate * c0 : c0;
+        const p1 = wasSet ? rate * accumulator[accumulatorOffset + 1]! + oneMinusRate * c1 : c1;
+        const p2 = wasSet ? rate * accumulator[accumulatorOffset + 2]! + oneMinusRate * c2 : c2;
+        const p3 = wasSet ? rate * accumulator[accumulatorOffset + 3]! + oneMinusRate * c3 : c3;
+        accumulator[accumulatorOffset] = p0;
+        accumulator[accumulatorOffset + 1] = p1;
+        accumulator[accumulatorOffset + 2] = p2;
+        accumulator[accumulatorOffset + 3] = p3;
+        flatPixels[target] = Math.round(c0 + (p0 - c0) * coverage);
+        flatPixels[target + 1] = Math.round(c1 + (p1 - c1) * coverage);
+        flatPixels[target + 2] = Math.round(c2 + (p2 - c2) * coverage);
+        flatPixels[target + 3] = Math.round(c3 + (p3 - c3) * coverage);
       }
+
+      accumulatorSet[accumulatorPixel] = 1;
+      if (rowWroteX0 === Infinity) rowWroteX0 = x;
+      rowWroteX1 = x;
+    }
+
+    if (rowWroteX1 >= 0) {
+      if (rowWroteX0 < dabX0) dabX0 = rowWroteX0;
+      if (rowWroteX1 > dabX1) dabX1 = rowWroteX1;
+      if (dabY0 === Infinity) dabY0 = y;
+      dabY1 = y;
+    }
+  }
+
+  if (dabY1 >= 0) {
+    if (!stroke.bounds) {
+      stroke.bounds = { x0: dabX0, y0: dabY0, x1: dabX1, y1: dabY1 };
+    } else {
+      if (dabX0 < stroke.bounds.x0) stroke.bounds.x0 = dabX0;
+      if (dabY0 < stroke.bounds.y0) stroke.bounds.y0 = dabY0;
+      if (dabX1 > stroke.bounds.x1) stroke.bounds.x1 = dabX1;
+      if (dabY1 > stroke.bounds.y1) stroke.bounds.y1 = dabY1;
+    }
+    if (!stroke.pendingBounds) {
+      stroke.pendingBounds = { x0: dabX0, y0: dabY0, x1: dabX1, y1: dabY1 };
+    } else {
+      if (dabX0 < stroke.pendingBounds.x0) stroke.pendingBounds.x0 = dabX0;
+      if (dabY0 < stroke.pendingBounds.y0) stroke.pendingBounds.y0 = dabY0;
+      if (dabX1 > stroke.pendingBounds.x1) stroke.pendingBounds.x1 = dabX1;
+      if (dabY1 > stroke.pendingBounds.y1) stroke.pendingBounds.y1 = dabY1;
     }
   }
 }
@@ -167,4 +366,101 @@ export function smudgeStrokeDirtyRect(stroke: SmudgeStroke): { x: number; y: num
   const y1 = Math.min(stroke.height - 1, bounds.y1);
 
   return x1 < x0 || y1 < y0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+function packSmudgeRect(stroke: SmudgeStroke, rect: { x: number; y: number; w: number; h: number }): Uint8Array {
+  const byteLength = rect.w * rect.h * 4;
+  if (!stroke.packScratch || stroke.packScratch.length < byteLength) {
+    stroke.packScratch = new Uint8Array(Math.max(byteLength, stroke.packScratch ? stroke.packScratch.length * 2 : byteLength));
+  }
+  const out = stroke.packScratch.subarray(0, byteLength);
+  if (!stroke.tiles) {
+    const rowBytes = rect.w * 4;
+    for (let row = 0; row < rect.h; row += 1) {
+      const srcOffset = ((rect.y + row) * stroke.width + rect.x) * 4;
+      out.set(stroke.pixels.subarray(srcOffset, srcOffset + rowBytes), row * rowBytes);
+    }
+    return out;
+  }
+  const rowBytes = rect.w * 4;
+  for (let row = 0; row < rect.h; row += 1) {
+    const y = rect.y + row;
+    const ty = y >>> SMUDGE_TILE_SHIFT;
+    const localYBase = ((y & SMUDGE_TILE_MASK) << SMUDGE_TILE_SHIFT) * 4;
+    const dstRowOffset = row * rowBytes;
+    let col = 0;
+    while (col < rect.w) {
+      const x = rect.x + col;
+      const tx = x >>> SMUDGE_TILE_SHIFT;
+      const localX = x & SMUDGE_TILE_MASK;
+      const span = Math.min(rect.w - col, SMUDGE_TILE_SIZE - localX);
+      const tile = getOrLoadSmudgeTile(stroke, tx, ty);
+      const srcOffset = localYBase + localX * 4;
+      out.set(tile.subarray(srcOffset, srcOffset + span * 4), dstRowOffset + col * 4);
+      col += span;
+    }
+  }
+  return out;
+}
+
+/**
+ * Consume and pack only the rectangle modified since the previous GPU upload.
+ * Replace-mode scissored draws write directly to the live layer texture, so
+ * earlier smudged regions remain intact without re-packing or re-uploading the
+ * cumulative bounding box on every frame.
+ */
+export function consumeSmudgePendingRegion(
+  stroke: SmudgeStroke,
+): { rect: { x: number; y: number; w: number; h: number }; pixels: Uint8Array } | null {
+  const pending = stroke.pendingBounds;
+  if (!pending || stroke.width <= 0 || stroke.height <= 0) {
+    return null;
+  }
+  stroke.pendingBounds = null;
+  const x0 = Math.max(0, pending.x0);
+  const y0 = Math.max(0, pending.y0);
+  const x1 = Math.min(stroke.width - 1, pending.x1);
+  const y1 = Math.min(stroke.height - 1, pending.y1);
+  if (x1 < x0 || y1 < y0) {
+    return null;
+  }
+  const rect = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  return { rect, pixels: packSmudgeRect(stroke, rect) };
+}
+
+/** Materializes a full-drawable RGBA8 buffer when the region seam is unavailable. */
+export function materializeSmudgePixels(stroke: SmudgeStroke): Uint8Array {
+  if (!stroke.tiles) {
+    return stroke.pixels;
+  }
+  if (stroke.pixels.length === stroke.width * stroke.height * 4) {
+    const dirty = smudgeStrokeDirtyRect(stroke);
+    if (dirty) {
+      const packed = packSmudgeRect(stroke, dirty);
+      const rowBytes = dirty.w * 4;
+      for (let row = 0; row < dirty.h; row += 1) {
+        const dst = ((dirty.y + row) * stroke.width + dirty.x) * 4;
+        stroke.pixels.set(packed.subarray(row * rowBytes, (row + 1) * rowBytes), dst);
+      }
+    }
+    return stroke.pixels;
+  }
+  const full = stroke.readRegion?.({ x: 0, y: 0, w: stroke.width, h: stroke.height });
+  const output = full ? full.slice() : new Uint8Array(stroke.width * stroke.height * 4);
+  for (const [key, tile] of stroke.tiles.entries()) {
+    const ty = Math.floor(key / stroke.tilesX!);
+    const tx = key - ty * stroke.tilesX!;
+    const x0 = tx << SMUDGE_TILE_SHIFT;
+    const y0 = ty << SMUDGE_TILE_SHIFT;
+    const rw = Math.min(SMUDGE_TILE_SIZE, stroke.width - x0);
+    const rh = Math.min(SMUDGE_TILE_SIZE, stroke.height - y0);
+    const srcRowBytes = rw * 4;
+    for (let row = 0; row < rh; row += 1) {
+      const srcOffset = row * SMUDGE_TILE_SIZE * 4;
+      const dstOffset = ((y0 + row) * stroke.width + x0) * 4;
+      output.set(tile.subarray(srcOffset, srcOffset + srcRowBytes), dstOffset);
+    }
+  }
+  stroke.pixels = output;
+  return output;
 }
