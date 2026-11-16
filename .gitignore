@@ -46,3 +46,6 @@ tests/fixtures/photos/*
 
 # Local cutout mask and full-resolution photograph review evidence.
 /.artifacts/cutoutholes/
+
+# Local healing review crops and receipts contain real photographs.
+/.artifacts/healfeel/

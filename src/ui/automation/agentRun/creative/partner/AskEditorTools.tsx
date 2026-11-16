@@ -13,10 +13,11 @@ export interface AskEditorToolsProps {
   readonly composerRef: RefObject<HTMLTextAreaElement>;
   readonly alternative: boolean;
   readonly spotRequestKey?: string;
+  readonly onSpotComplete?: () => void;
 }
 
 /** The human click invokes the same live menu closure as Search Commands. */
-export function AskEditorTools({ commands, getCommands, composerRef, alternative, spotRequestKey }: AskEditorToolsProps) {
+export function AskEditorTools({ commands, getCommands, composerRef, alternative, spotRequestKey, onSpotComplete }: AskEditorToolsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const documentId = useEditorStore(state => state.document?.id ?? null);
   const layerId = useEditorStore(state => state.activeLayerId);
@@ -29,6 +30,8 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
   const handledSpotRef = useRef<string | null>(null);
   const getCommandsRef = useRef(getCommands);
   getCommandsRef.current = getCommands;
+  const spotCompleteRef = useRef(onSpotComplete);
+  spotCompleteRef.current = onSpotComplete;
   useEffect(() => {
     if (!spotRequestKey || handledSpotRef.current === spotRequestKey) return;
     const command = getCommandsRef.current().find(entry => entry.id === 'tool:heal' || entry.id === 'tool.heal');
@@ -36,6 +39,7 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
     const release = armAskSpotHeal(command, kept => {
       setSpotReceipt(kept);
       setSpotArmed(false);
+      spotCompleteRef.current?.();
       composerRef.current?.focus({ preventScroll: true });
     }, () => setSpotArmed(false));
     if (!release) return;
@@ -63,7 +67,7 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
   };
   const uniqueCommands = commands.filter((command, index) =>
     commands.findIndex(other => other.title.trim().toLowerCase() === command.title.trim().toLowerCase()) === index);
-  if (uniqueCommands.length === 0 && !applied && !failed && !spotArmed) return null;
+  if (uniqueCommands.length === 0 && !applied && !failed && !spotArmed && !(spotReceipt && newestCommand === spotReceipt)) return null;
   return <div ref={rootRef} className="grid min-w-0 gap-2" data-ask-editor-tools="true">
     {spotArmed ? <p role="status" className="text-[12px] leading-5 text-primary">{ASK_COPY.clickSpot}</p> : uniqueCommands.length > 0 ? <>
       <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p>
@@ -80,7 +84,10 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
     {spotReceipt && newestCommand === spotReceipt ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary">
       {ASK_COPY.spotRepaired}
       <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
-        if (useEditorStore.getState().history.undoStack.at(-1) === spotReceipt) useEditorStore.getState().undo();
+        if (useEditorStore.getState().history.undoStack.at(-1) === spotReceipt) {
+          useEditorStore.getState().undo();
+          spotCompleteRef.current?.();
+        }
         setSpotReceipt(null);
         composerRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.undoKeep}</button>

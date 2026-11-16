@@ -167,16 +167,26 @@ it('arms a submitted spot request once across command-list rerenders and returns
   store().setActiveTool('move');
   const tool = command({ id: 'tool:heal', title: 'Healing Brush', run: vi.fn(() => store().setActiveTool('heal')) });
   const composerRef = createRef<HTMLTextAreaElement>();
-  const rendered = render(<><textarea ref={composerRef} aria-label="Ask" /><AskEditorTools commands={[tool]} getCommands={() => [tool]} composerRef={composerRef} alternative={false} spotRequestKey="submitted-spot" /></>);
+  const onSpotComplete = vi.fn();
+  const rendered = render(<><textarea ref={composerRef} aria-label="Ask" /><AskEditorTools commands={[tool]} getCommands={() => [tool]} composerRef={composerRef} alternative={false} onSpotComplete={onSpotComplete} spotRequestKey="submitted-spot" /></>);
   expect(screen.getByText(ASK_COPY.clickSpot)).toBeTruthy();
   expect(tool.run).toHaveBeenCalledOnce();
-  rendered.rerender(<><textarea ref={composerRef} aria-label="Ask" /><AskEditorTools commands={[tool]} getCommands={() => [tool]} composerRef={composerRef} alternative={false} spotRequestKey="submitted-spot" /></>);
+  rendered.rerender(<><textarea ref={composerRef} aria-label="Ask" /><AskEditorTools commands={[tool]} getCommands={() => [tool]} composerRef={composerRef} alternative={false} onSpotComplete={onSpotComplete} spotRequestKey="submitted-spot" /></>);
   await act(async () => {
     const history = store().history;
     useEditorStore.setState({ history: { ...history, undoStack: [{ label: 'Healing brush', do: () => {}, undo: () => {} }] } });
     await Promise.resolve();
   });
   expect(store().activeTool).toBe('move');
+  expect(onSpotComplete).toHaveBeenCalledOnce();
   expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Ask' }));
   expect(tool.run).toHaveBeenCalledOnce();
+});
+
+
+it('answers a local spot request without the optional engine status', () => {
+  const tool = command({ id: 'tool:heal', title: 'Healing Brush' });
+  render(experience([tool], { messages: [{ id: 'spot-request', role: 'user', text: 'clean up the dust' }], slots: { engineStatus: <p data-testid="engine-status" /> } }));
+  expect(screen.getByRole('button', { name: tool.title })).toBeTruthy();
+  expect(screen.queryByTestId('engine-status')).toBeNull();
 });
