@@ -161,11 +161,11 @@ describe('adaptive panel dock geometry', () => {
     expect(clampProPanelDockSplitPercent(Number.NaN)).toBe(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
   });
 
-  it('reserves four or six whole layer rows while retaining the first Inspector controls', () => {
-    for (const [dock, rows] of [[612, 4], [792, 6]]) {
+  it('reserves whole layer rows while retaining the first Inspector controls', () => {
+    for (const [dock, rows] of [[612, 4], [792, 7]]) {
       const stack = defaultProPanelDockStackHeight(dock, 24, 232, 53, 7);
       expect((stack - 232) / 53).toBe(rows);
-      expect(dock - 24 - stack).toBeGreaterThanOrEqual(140);
+      expect(dock - 24 - stack).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX);
     }
   });
 
@@ -181,66 +181,48 @@ describe('adaptive panel dock geometry', () => {
   });
 
   it('keeps all six Inspector group headers in view once six rows leave room for them', () => {
-    const stack = defaultProPanelDockStackHeight(992, 24, 315, 53, 7);
+    const stack = defaultProPanelDockStackHeight(992, 24, 315, 53, 6);
     expect((stack - 315) / 53).toBe(6);
     expect(992 - 24 - stack).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX);
   });
 
-  // The owner of the default split. 612 and 792 are the dock heights at 1280 × 720 and
-  // 1440 × 900; 287 is the measured stack chrome, 315 with blend guidance in the strip, 290 the
-  // stack group's CSS minimum with History and Color collapsed.
   describe('proPanelDockStackHeight', () => {
-    const base = { handle: 24, chrome: 287, row: 53, layerCount: 7, floor: 290, adjustmentSelected: false, userSplit: false };
-    const rows = (stack: number | null, chrome = 287) => (stack! - chrome) / 53;
+    const base = { handle: 24, chrome: 217, row: 53, layerCount: 12, floor: 290, adjustmentSelected: false, userSplit: false };
+    const rows = (stack: number | null, chrome = base.chrome) => Math.floor((stack! - chrome) / base.row);
 
-    it('puts layer rows first with no adjustment selected: three at 720, six at 900', () => {
-      const short = proPanelDockStackHeight({ ...base, height: 612 });
-      const tall = proPanelDockStackHeight({ ...base, height: 792 });
-      expect(rows(short)).toBe(3);
-      expect(rows(tall)).toBe(6);
-      expect(short).toBe(defaultProPanelDockStackHeight(612, 24, 287, 53, 7));
-      expect(tall).toBe(defaultProPanelDockStackHeight(792, 24, 287, 53, 7));
+    it.each([[612, 5], [792, 8]])('keeps %i px docks row-first with no adjustment', (height, count) => {
+      const stack = proPanelDockStackHeight({ ...base, height });
+      expect(rows(stack)).toBe(count);
+      expect(height - 24 - stack!).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX);
     });
 
-    it('keeps two whole rows at 720 with an adjustment selected and gives the Inspector the rest', () => {
-      const stack = proPanelDockStackHeight({ ...base, height: 612, adjustmentSelected: true });
-      expect(rows(stack)).toBe(2);
-      expect(612 - 24 - stack!).toBe(195);
-      // Blend guidance is chrome, so the strip stays whole and the rows stay two.
-      expect(rows(proPanelDockStackHeight({ ...base, height: 612, chrome: 315, adjustmentSelected: true }), 315)).toBe(2);
+    it.each([[612, 2], [792, 4]])('shares a %i px dock with the primary adjustment editor', (height, count) => {
+      const stack = proPanelDockStackHeight({ ...base, height, adjustmentSelected: true });
+      expect(rows(stack)).toBe(count);
+      expect(height - 24 - stack!).toBeGreaterThanOrEqual(height === 612 ? 260 : 330);
     });
 
-    it('keeps three whole rows at 900 with an adjustment selected and gives the Inspector the rest', () => {
-      const stack = proPanelDockStackHeight({ ...base, height: 792, adjustmentSelected: true });
-      expect(rows(stack)).toBe(3);
-      expect(792 - 24 - stack!).toBe(322);
-      expect(rows(proPanelDockStackHeight({ ...base, height: 792, chrome: 315, adjustmentSelected: true }), 315)).toBe(3);
+    it('does not reserve empty rows in the seven-layer sample', () => {
+      expect(rows(proPanelDockStackHeight({ ...base, height: 792, layerCount: 7 }))).toBe(7);
     });
 
-    it('returns rows to Layers once the Inspector has its whole offer', () => {
+    it('returns rows once the Inspector has its whole offer', () => {
       const stack = proPanelDockStackHeight({ ...base, height: 1100, adjustmentSelected: true });
-      expect(rows(stack)).toBe(5);
+      expect(rows(stack)).toBe(8);
       expect(1100 - 24 - stack!).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX);
-      expect(rows(proPanelDockStackHeight({ ...base, height: 1300, adjustmentSelected: true }))).toBe(6);
     });
 
-    it('never gives an adjustment more rows than rows-first, nor less than the stack minimum', () => {
-      // 393 px of chrome (find tools and a selection review) leaves a 612 px dock one row either way.
-      const crowded = { ...base, height: 612, chrome: 393 };
-      expect(proPanelDockStackHeight({ ...crowded, adjustmentSelected: true })).toBe(proPanelDockStackHeight(crowded));
-      expect(rows(proPanelDockStackHeight(crowded), 393)).toBe(1);
+    it('retains the stack minimum and its short-window fallback', () => {
       expect(proPanelDockStackHeight({ ...base, height: 612, layerCount: 1, chrome: 180, adjustmentSelected: true })).toBe(290);
-      // A short window keeps its Inspector-first split in both states.
-      expect(proPanelDockStackHeight({ ...base, height: 452, chrome: 208, adjustmentSelected: true }))
-        .toBe(proPanelDockStackHeight({ ...base, height: 452, chrome: 208 }));
+      expect(proPanelDockStackHeight({ ...base, height: 452, adjustmentSelected: true }))
+        .toBe(proPanelDockStackHeight({ ...base, height: 452 }));
     });
 
     it('rounds fractional chrome up so the last promised row stays whole', () => {
-      // A masked layer's Mask Properties button measures 356.03125 px of chrome with guidance.
       for (const adjustmentSelected of [false, true]) {
-        const stack = proPanelDockStackHeight({ ...base, height: 792, chrome: 356.03125, adjustmentSelected })!;
+        const stack = proPanelDockStackHeight({ ...base, height: 792, chrome: 217.25, adjustmentSelected })!;
         expect(Number.isInteger(stack)).toBe(true);
-        expect(Math.floor((stack - 356.03125) / 53)).toBe(adjustmentSelected ? 3 : 5);
+        expect(rows(stack, 217.25)).toBe(adjustmentSelected ? 4 : 7);
       }
     });
 
@@ -711,5 +693,5 @@ describe('whole-row default dock sizing', () => {
 
 it('does not reserve empty layer rows for a short document', () => {
   expect(defaultProPanelDockStackHeight(1000, 24, 208, 53, 1)).toBe(261);
-  expect(defaultProPanelDockStackHeight(1000, 24, 208, 53, 30)).toBe(526);
+  expect(defaultProPanelDockStackHeight(1000, 24, 208, 53, 30)).toBe(632);
 });

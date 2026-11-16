@@ -291,7 +291,8 @@ test.describe('menu bar row at 375 x 812', () => {
 });
 
 /** ADR 0112 fills ordinary fields and restores outlines under increased contrast. */
-test('the Pro dock keeps a panel header reachable', async ({ page }) => {
+test('the Pro dock keeps seven sample rows and a filling Inspector with a reachable header', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -304,6 +305,8 @@ test('the Pro dock keeps a panel header reachable', async ({ page }) => {
     .getByRole('row', { name: 'Hero glass card', exact: true })
     .click();
 
+  await expect.poll(() => page.locator('[data-layer-list-scroll]').evaluate(element => element.clientHeight)).toBe(7 * 53);
+  await expect(page.getByRole('searchbox', { name: 'Search layers' })).toHaveCount(0);
   const inspectorGroup = page.locator('[data-pro-dock-group="inspector"]');
   const positionSection = inspectorGroup.locator('[data-inspector-section="position"]');
   await expect(positionSection).toBeVisible();
@@ -319,6 +322,11 @@ test('the Pro dock keeps a panel header reachable', async ({ page }) => {
     box: element.clientHeight,
     content: element.scrollHeight,
   }));
+  expect(metrics.box).toBeGreaterThan(100);
+  await expect.poll(() => inspectorGroup.evaluate(group => {
+    const panel = group.querySelector('section')!;
+    return Math.abs(panel.getBoundingClientRect().height - group.clientHeight) < 2;
+  })).toBe(true);
   expect(
     metrics.content,
     'the Inspector panel should have a body long enough to scroll',

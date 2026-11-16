@@ -6553,6 +6553,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
+      const beforeSelectedLayerIds = [...get().selectedLayerIds];
+      const beforeEditTarget = get().activeEditTarget;
+      const beforeSelectedEffectId = get().selectedEffectId;
       const node = createAdjustmentNode(type);
       const label = getOpDefinition(type).label;
       const layer = createAdjustmentLayer({
@@ -6568,12 +6571,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const command: Command = {
         label: 'Add ' + label + ' adjustment layer',
         do: () => {
-          setDocumentFromCommand(after);
+          setDocumentFromCommand(after, undefined, beforeSelectedLayerIds.length > 1 ? [...beforeSelectedLayerIds, layer.id] : [layer.id]);
           set({ effectSoloTarget: null, selectedEffectId: node.id });
         },
         undo: () => {
-          setDocumentFromCommand(before);
-          set({ effectSoloTarget: null, selectedEffectId: null });
+          setDocumentFromCommand(before, undefined, beforeSelectedLayerIds, beforeEditTarget);
+          set({ effectSoloTarget: null, selectedEffectId: beforeSelectedEffectId });
         },
       };
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, true));

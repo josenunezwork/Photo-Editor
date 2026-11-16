@@ -7,6 +7,8 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   await page.setViewportSize({ width: 1280, height: 720 });
   await openFreshEditor(page);
   await openLayeredSample(page);
+  // Five visible rows need a longer stack to keep the hit target genuinely offscreen.
+  for (let index = 0; index < 5; index += 1) await page.getByRole('button', { name: 'Add raster layer', exact: true }).click();
   await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
   await settleRender(page);
@@ -96,19 +98,12 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   browserErrors.assertClean();
 });
 
-// Three, not four, at 1280 × 720: History and Color keep their headers in view
-// under Layers (74 px of a 612 px dock), and the Inspector keeps its header and a
-// control row. Four rows no longer fit beside both; six still do at 1440 × 900.
-//
-// A selected layer that carries an adjustment or effect hands rows to the Inspector
-// (`proPanelDockStackHeight`): Layers keeps two whole rows at 1280 × 720 and three at
-// 1440 × 900, its strip stays whole, and the adjustment's editor starts at the top of
-// the Inspector's own scroll region. These four sample layers carry one; the text
-// layer's effects are secondary to its text controls and do not.
+// Find stays in the header at every stack size. The sample has seven layers; a larger
+// document can use eight rows at 900 px. Selected adjustments keep two or four rows.
 const ADJUSTMENT_LAYERS = new Set(['Cinematic grade', 'Live design stack', 'Screen light blooms', 'Base gradient plate']);
 for (const { width, height, minimumRows, adjustmentRows } of [
-  { width: 1280, height: 720, minimumRows: 3, adjustmentRows: 2 },
-  { width: 1440, height: 900, minimumRows: 6, adjustmentRows: 3 },
+  { width: 1280, height: 720, minimumRows: 5, adjustmentRows: 2 },
+  { width: 1440, height: 900, minimumRows: 7, adjustmentRows: 4 },
 ]) {
   test(`Pro shows ${minimumRows} whole layer rows at ${width} × ${height} with guidance and Inspector`, async ({ page }) => {
     const browserErrors = collectBrowserErrors(page);
