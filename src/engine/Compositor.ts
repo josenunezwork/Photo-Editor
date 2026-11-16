@@ -2305,8 +2305,14 @@ export class Compositor {
 
   async prepareBoundedDocumentGeometry(): Promise<import('./boundedDocumentGeometry').BoundedDocumentGeometry> {
     const { BoundedDocumentGeometry } = await import('./boundedDocumentGeometry');
+    return this.createBoundedDocumentGeometry((gl, formats, resources) => new BoundedDocumentGeometry(gl, formats, resources));
+  }
+
+  createBoundedDocumentGeometry<T>(
+    factory: (gl: WebGL2RenderingContext, formats: GLTextureFormats, resources: ResourceManager) => T,
+  ): T {
     if (this.disposed || this.isContextLost()) throw new Error('The raster renderer is unavailable.');
-    return new BoundedDocumentGeometry(this.gl, this.formats, this.resources);
+    return factory(this.gl, this.formats, this.resources);
   }
 
   finishBoundedDocumentGeometry(plan: readonly AgentDocumentGeometryResourcePlanEntry[]): void {
