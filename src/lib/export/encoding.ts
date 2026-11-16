@@ -230,16 +230,16 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
-  if (options.format === 'png' && alpha && !scaling) {
+  if (options.format === 'png' && !scaling) {
     // Same seam as the project writers: a 2D canvas stores premultiplied 8-bit,
     // so round-tripping straight-alpha RGB through one quantizes it by alpha —
     // up to sixteen code values at alpha 8. Nothing is being resampled on this
     // path, so the canvas was pure loss. Resizing uses a linear-light,
     // alpha-aware resampler before this native-size writer.
-    const { encodeRgba8Png } = await import('./pngWriter');
+    const { encodeRgba8PngFast } = await import('./pngWriter');
 
     return finalizeBrowserExport(
-      new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png({ data: new Uint8Array(sourceData), height: pixels.height, width: pixels.width }))], { type: mimeType }),
+      await encodeRgba8PngFast({ data: sourceData, height: pixels.height, width: pixels.width }),
       options.format,
       metadata,
       options.resolution,
