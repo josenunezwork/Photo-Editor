@@ -1,3 +1,5 @@
+import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
+import { createSelectionFromMask } from '@/model/Selection';
 // @vitest-environment jsdom
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
@@ -33,6 +35,7 @@ type TestDropdownItem = {
   managesFocusOnClose?: boolean;
   onSelect?: () => unknown;
   shortcut?: string;
+  sideEffect?: string;
 };
 
 // Radix only mounts menu rows while the menu is open, and this stand-in
@@ -832,7 +835,7 @@ describe('menu information architecture', () => {
     expect(filter.some((item) => item.label === '-')).toBe(false);
   });
 
-  it('folds Image into 22 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
+  it('folds Image into 23 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
     renderMenusWithDocument();
 
     expect(capturedMenu('Image').map(menuRowShape)).toEqual([
@@ -850,6 +853,7 @@ describe('menu information architecture', () => {
       'Flip Vertical',
       'Rotate 90° CW',
       'Rotate 90° CCW',
+      'Rotate 180°',
       'Crop to Selection',
       'Flatten Image',
       '-',
@@ -1360,5 +1364,42 @@ describe('selection commands that can legitimately find nothing', () => {
     runSelectCommand('Luminosity');
 
     expect(showToast).not.toHaveBeenCalled();
+  });
+});
+
+describe('every mask gesture has a command', () => {
+  function maskRows(hasMask: boolean, locked = false) {
+    const layer = createRasterLayer({ id: 'mask-command-layer', name: 'Mask', width: 16, height: 12, hasMask, locked });
+    useEditorStore.setState({ document: createDocument({ name: 'Commands', width: 16, height: 12, layers: [layer], activeLayerId: layer.id }), hubOpen: false, maskClipboard: null });
+    render(<MenuBar />);
+    return capturedMenu('Layer').find(item => item.label === 'Masks')!.children!;
+  }
+  const newIds = ['mask-selection-add', 'mask-selection-subtract', 'mask-selection-intersect', 'mask-copy', 'mask-paste', 'mask-copy-to-layer', 'mask-feather', 'mask-density', 'mask-refine-selection'];
+
+  it('declares every new command and names the missing mask, clipboard, destination or selection', () => {
+    const rows = maskRows(false);
+    for (const id of newIds) {
+      const row = rows.find(row => row.commandId === 'editor.layer.' + id);
+      expect(row, id).toBeDefined(); expect(row?.disabled, id).toBe(true); expect(row?.disabledReason, id).toBeTruthy(); expect(row?.sideEffect, id).toBeTruthy();
+    }
+    expect(rows[0]?.label).toBe('Add Mask');
+    expect(rows[0]?.disabled).toBe(false);
+  });
+
+  it('enables the mask operations and keeps destination, selection and empty clipboard commands unavailable', () => {
+    const rows = maskRows(true);
+    for (const id of ['mask-selection-add', 'mask-selection-subtract', 'mask-selection-intersect', 'mask-copy', 'mask-feather', 'mask-density', 'invert-mask', 'show-mask-alone', 'toggle-layer-mask']) {
+      expect(rows.find(row => row.commandId === 'editor.layer.' + id)?.disabled, id).toBe(false);
+    }
+    expect(rows.find(row => row.commandId === 'editor.layer.mask-copy-to-layer')?.disabledReason).toBe(MASK_COMMAND_COPY.noDestination);
+    expect(rows.find(row => row.commandId === 'editor.layer.mask-refine-selection')?.disabledReason).toBe(MASK_COMMAND_COPY.noSelection);
+    expect(rows[0]?.disabled).toBe(true);
+  });
+
+  it('exposes Paste on a layer without a mask once coverage has been copied, and blocks locked destinations', () => {
+    const rows = maskRows(false, true);
+    expect(rows.find(row => row.commandId === 'editor.layer.mask-paste')?.disabledReason).toBe(MASK_COMMAND_COPY.locked);
+    act(() => useEditorStore.setState({ maskClipboard: { selection: createSelectionFromMask(1, 1, new Float32Array([1])), properties: undefined, enabled: true }, document: { ...useEditorStore.getState().document!, layers: useEditorStore.getState().document!.layers.map(layer => ({ ...layer, locked: false })) } }));
+    expect(capturedMenu('Layer').find(item => item.label === 'Masks')!.children!.find(row => row.commandId === 'editor.layer.mask-paste')?.disabled).toBe(false);
   });
 });
