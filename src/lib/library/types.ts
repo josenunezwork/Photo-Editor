@@ -34,6 +34,8 @@ export interface LibraryDocumentRef {
    */
   thumbnail: string | null;
   source: LibraryDocumentSource;
+  /** Local-only original file retained when a linked photo gets its first saved edit. */
+  originalHandle?: FileSystemFileHandle;
   addedAt: number;
   /**
    * Epoch ms this document was last opened from the Library. Bumped by

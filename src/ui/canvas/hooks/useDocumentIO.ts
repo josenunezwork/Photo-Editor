@@ -1,3 +1,4 @@
+import { recentLibraryHandle } from '@/lib/library/recentAssetView';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
@@ -3548,7 +3549,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     try {
       const asset = useLibraryStore.getState().getRecentAsset(entry.id);
-      const handle = asset?.handle;
+      const handle = asset?.handle ?? recentLibraryHandle(entry, useLibraryStore.getState().projects);
       let readCompleted = false;
       let rememberedAccessFailed = false;
 

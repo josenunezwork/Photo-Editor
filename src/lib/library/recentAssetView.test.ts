@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { RecentFileEntry } from '@/lib/recent/recent';
 
 import {
+  recentLibraryHandle,
   formatRecentRelativeTime,
   recentAssetHasHandle,
   recentAssetThumbnail,
@@ -77,4 +78,13 @@ describe('recentAssetHasHandle', () => {
     };
     expect(recentAssetHasHandle(withoutHandle, entry())).toBe(false);
   });
+});
+
+it('reuses a unique Library handle for an older recent entry without a side-table handle', () => {
+  const handle = { name: 'cat.png' } as FileSystemFileHandle;
+  const project = { id: 'p', documents: [{ title: 'cat', source: { kind: 'handle', handle } }] } as unknown as import('./types').LibraryProject;
+  expect(recentLibraryHandle(entry(), [project])).toBe(handle);
+  expect(recentLibraryHandle(entry({ kind: 'export' }), [project])).toBeUndefined();
+  expect(recentLibraryHandle(entry(), [project, { ...project, id: 'other' }])).toBeUndefined();
+  expect(recentLibraryHandle(entry(), [{ ...project, documents: [{ ...project.documents[0], source: { kind: 'snapshot', tileDocumentId: 'edit' }, originalHandle: handle }] }])).toBe(handle);
 });

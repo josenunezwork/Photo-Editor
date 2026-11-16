@@ -1,8 +1,10 @@
+import { useLibraryStore } from '@/state/libraryStore';
 import { History, Image as ImageIcon, FolderOpen } from 'lucide-react';
 
 import {
   formatRecentRelativeTime,
   recentAssetHasHandle,
+  recentLibraryHandle,
   recentAssetThumbnail,
 } from '@/lib/library/recentAssetView';
 import type { RecentAsset } from '@/lib/library/types';
@@ -46,6 +48,7 @@ export function RecentsSection({
   onOpenRecent,
   onOpenFilePicker,
 }: RecentsSectionProps) {
+  const projects = useLibraryStore(state => state.projects);
   if (recentPreview.length === 0) {
     return (
       <div className="grid h-full place-items-center p-4">
@@ -83,7 +86,7 @@ export function RecentsSection({
       <div className="mt-3 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 lg:grid-cols-4">
         {recentPreview.map((entry) => {
           const thumbnail = recentAssetThumbnail(recentAssets, entry);
-          const hasHandle = recentAssetHasHandle(recentAssets, entry);
+          const hasHandle = recentAssetHasHandle(recentAssets, entry) || !!recentLibraryHandle(entry, projects);
 
           return (
             <Tooltip content={hasHandle ? `Reopen ${entry.name}` : `Pick ${entry.name} again`} key={entry.id} side="top">

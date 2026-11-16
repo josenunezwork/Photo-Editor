@@ -294,6 +294,7 @@ export function projectMetadataBytes(project: LibraryProject): number {
     documents: project.documents.map((doc) => ({
       ...doc,
       source: doc.source.kind === 'handle' ? { kind: 'handle' } : doc.source,
+      originalHandle: undefined,
     })),
   };
 
@@ -2055,6 +2056,7 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     && typeof ref.addedAt === 'number'
     && Number.isFinite(ref.addedAt)
     && isLibraryDocumentSource(ref.source)
+    && (ref.originalHandle === undefined || isLibraryDocumentSource({ kind: 'handle', handle: ref.originalHandle }))
     // Optional IMP7 analytics fields: absent on v1 records, finite when present.
     && isOptionalFiniteNumber(ref.lastOpenedAt)
     && isOptionalFiniteNumber(ref.openCount)
