@@ -69,7 +69,7 @@ function retryAfter(response: Response): number {
 }
 
 /** Feature fallbacks share one 90-second deadline and two extra transport attempts; only paired status GETs enter this session. */
-export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: string; token: string }>, callerSignal: AbortSignal): Readonly<{
+export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: string; token: string }>, callerSignal: AbortSignal, onTransportFailure?: () => void): Readonly<{
   read: (features: string) => Promise<unknown>;
   assertActive: () => void;
   close: () => void;
@@ -113,6 +113,7 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
           else if (refusal?.code === 'routing-policy-changed' || refusal?.code === 'model-provider-unavailable') throw new GeneralImageModelTurnError(refusal.code);
           throw new Error('The local image worker refused the request.');
         } catch (error) {
+          if (!callerSignal.aborted && (transientTransport(error, reading) || error instanceof Error && error.name === 'TimeoutError')) onTransportFailure?.();
           assertActive();
           const retryable = busy || (response === null || response.ok) && transientTransport(error, reading);
           if (!retryable || retries >= 2) throw error;

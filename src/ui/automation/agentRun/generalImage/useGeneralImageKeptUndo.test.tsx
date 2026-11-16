@@ -90,3 +90,18 @@ it('retains a photo’s own Undo across paging and a keyed Ask host remount', ()
   act(() => { expect(returning.result.current.undo()).toBe(true); });
   expect(useEditorStore.getState().document!.layers.some(layer => layer.id === layerId)).toBe(false);
 });
+
+it('tracks Undo and Redo of a kept change that retains the existing layer', () => {
+  const { result } = renderHook(() => useGeneralImageKeptUndo());
+  const layerId = useEditorStore.getState().document!.activeLayerId!;
+  const before = result.current.before();
+  act(() => useEditorStore.getState().setLayerName(layerId, 'Kept change'));
+  act(() => { expect(result.current.admit(before, layerId)).toBe(true); });
+  expect(result.current.undone).toBe(false);
+  act(() => useEditorStore.getState().undo());
+  expect(useEditorStore.getState().document!.layers.some(layer => layer.id === layerId)).toBe(true);
+  expect(result.current.undone).toBe(true);
+  act(() => useEditorStore.getState().redo());
+  expect(result.current.undone).toBe(false);
+  expect(result.current.available).toBe(false);
+});

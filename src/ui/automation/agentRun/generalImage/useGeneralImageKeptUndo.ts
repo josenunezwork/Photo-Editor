@@ -30,6 +30,8 @@ function offerAvailable(offer: KeptUndoOffer, state: EditorState): boolean {
  */
 export function useGeneralImageKeptUndo(memory?: GeneralImageKeptUndoMemory) {
   const currentDocumentId = useEditorStore(state => state.document?.id);
+  const history = useEditorStore(state => state.history);
+  const [publication, setPublication] = useState<KeptUndoOffer | null>(null);
   const offerRef = useRef<KeptUndoOffer | null>(memory?.offer ?? null);
   const [offer, setOffer] = useState<KeptUndoOffer | null>(memory?.offer ?? null);
   const retire = useCallback(() => { offerRef.current = null; setOffer(null); if (memory) memory.offer = null; }, [memory]);
@@ -68,6 +70,7 @@ export function useGeneralImageKeptUndo(memory?: GeneralImageKeptUndoMemory) {
     const next: KeptUndoOffer = { documentId: state.document.id, layerId, command: new WeakRef(command) };
     if (!offerAvailable(next, state)) return false;
     offerRef.current = next;
+    setPublication(next);
     if (memory) memory.offer = next;
     setOffer(next);
     return true;
@@ -84,5 +87,7 @@ export function useGeneralImageKeptUndo(memory?: GeneralImageKeptUndoMemory) {
   }, [retire]);
 
   const available = offer !== null && currentDocumentId === offer.documentId && offerRef.current === offer && offerAvailable(offer, useEditorStore.getState());
-  return { available, before, admit, undo, retire };
+  const command = publication?.command.deref();
+  const undone = publication?.documentId === currentDocumentId && command !== undefined && history.redoStack.includes(command);
+  return { available, undone, before, admit, undo, retire };
 }

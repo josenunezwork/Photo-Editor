@@ -1,3 +1,4 @@
+import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 // @vitest-environment jsdom
 import { createRef } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -199,4 +200,11 @@ describe('GeneralImageSetup', () => {
       expect((screen.getByRole('checkbox', { name: COPY.imageServiceConsent }) as HTMLInputElement).disabled).toBe(true);
     });
   });
+});
+
+it('names missing model setup independently of engine reachability', () => {
+  const rendered = render(<GeneralImageSetup {...props()} worker={{ ...worker, providerReady: false }} />);
+  expect(rendered.container.querySelector('[data-general-image-engine-status]')?.getAttribute('data-general-image-engine-status')).toBe('model-missing');
+  expect(rendered.container.querySelector('[data-general-image-engine-status]')?.textContent).toContain(ENGINE_CONNECTION_COPY.modelMissing);
+  expect(screen.queryByText(COPY.workerUnavailable)).toBeNull();
 });

@@ -150,6 +150,8 @@ describe('returning to the Ask conversation', () => {
       fireEvent.click(screen.getByRole('button', { name: RESULT_COPY.undo }));
       expect(useEditorStore.getState().document!.layers.length).toBe(layers);
       expect(screen.queryByRole('button', { name: RESULT_COPY.undo })).toBeNull();
+      expect(notice.textContent).toContain(COPY.keptUndone);
+      expect(notice.textContent).not.toContain(RESULT_COPY.kept);
     } else {
       expect(useEditorStore.getState().document!.layers.length).toBe(layers);
       expect(screen.queryByRole('button', { name: RESULT_COPY.undo })).toBeNull();

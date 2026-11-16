@@ -1,3 +1,5 @@
+import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
+import { findLayerById } from '@/model/Layer';
 import { generalImageConnection } from './generalImageConnection';
 import { expectedEngineDurationLabel, recordEngineEstimate } from './generalImageEstimate';
 import { useEditorStore } from '@/state/editorStore';
@@ -15,7 +17,7 @@ import {
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GENERAL_IMAGE_COLLECTION_REVISION_COPY as REVISION_COPY } from './generalImageCollectionRevisionCopy';
-import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collectionIndividualRequestGoal } from './generalImageCollectionIndividualCopy';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './generalImageCollectionLearningCopy';
@@ -206,7 +208,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [launching, setLaunching] = useState(false);
   const launchStep = useRef<'capture' | 'start' | null>(null);
   const keptUndo = useGeneralImageKeptUndo();
-  const [undoneStep, setUndoneStep] = useState<number | null>(null);
   const initialCapture = sourceSeed?.capture ?? null;
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>(() => initialCapture ? [initialCapture.asset] : []);
   const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(() => initialCapture);
@@ -230,6 +231,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const startedWith = useRef<Readonly<Record<string, unknown>> | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
+  const editorDocument = useEditorStore(state => state.document);
+  const keptStep = state.view?.steps.at(-1);
+  const keptUndone = keptUndo.undone || state.view?.phase === 'published' && !!keptStep && editorDocument?.id === keptStep.binding.documentId && !findLayerById(editorDocument.layers, keptStep.layerId);
+
   const source = assets.find(asset => asset.role === 'source') ?? null;
   const currentReferenceIntake = useRef({ source, sourceCapture, assets, worker: state.worker, allowImageServices });
   currentReferenceIntake.current = { source, sourceCapture, assets, worker: state.worker, allowImageServices };
@@ -239,6 +244,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     ...(state.worker?.methodPreparedReference ? { methodPreparedReference: state.worker.methodPreparedReference } : {}),
     ...(state.worker?.methodRegionPreparation ? { methodRegionPreparation: state.worker.methodRegionPreparation } : {}),
     ...(state.worker?.regionCapabilities ? { supportsRegions: state.worker.regionCapabilities.length > 0 } : {}) }), [goal, assets, state.worker]);
+  const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
+  useEffect(() => {
+    if (!state.view?.taskId && state.worker && connection.phase === 'connected' && connection.worker?.workerId === state.worker.workerId
+      && (connection.worker.providerReady !== state.worker.providerReady || connection.worker.runtime !== state.worker.runtime)) void pair();
+  // Only a connection poll that changes readiness rechecks setup; pairing itself reads the current address and choices.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `pair` is redeclared on render and does not trigger a readiness change.
+  }, [connection, state.view?.taskId, state.worker]);
   const selected = selectedCandidate(state.view);
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
   const resultAdvice = selected ? selected.review === 'pending' ? RESULT_COPY.checkingDraft : selected.review === 'unreviewed' && selected.reviewRevision === null ? null : RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary)) : null;
@@ -276,7 +288,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const focusQuestionText = question?.text ?? null;
   const questionId = `${id}-question`;
   const costDisclosure = state.view && allowance !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, allowance, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null);
-  const startDisabledReason = useMemo(() => candidateCount === 3 && allowImageServices && state.worker?.imageService && !generalImageCandidateCostFits(3, state.worker.imageService.maxCostMicrosPerCall, maxCostMicros) ? CANDIDATE_COPY.insufficient : loadingAsset || pairing || starting ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : maxModelCostMicros < (selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall ? COPY.modelAllowanceRequired(generalImageModelMoney((selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall)) : null, [candidateCount, allowImageServices, maxCostMicros, goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, selectionMode, source, sourceCapture, starting, state.worker]);
+  const startDisabledReason = useMemo(() => candidateCount === 3 && allowImageServices && state.worker?.imageService && !generalImageCandidateCostFits(3, state.worker.imageService.maxCostMicrosPerCall, maxCostMicros) ? CANDIDATE_COPY.insufficient : loadingAsset || pairing || starting ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : state.worker && !state.worker.providerReady ? ENGINE_CONNECTION_COPY.modelMissing : !state.worker || state.worker.runtime !== 'ready' ? COPY.unavailable : maxModelCostMicros < (selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall ? COPY.modelAllowanceRequired(generalImageModelMoney((selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall)) : null, [candidateCount, allowImageServices, maxCostMicros, goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, selectionMode, source, sourceCapture, starting, state.worker]);
 
   useEffect(() => { if (sourceSeed) goalInput.current?.focus(); }, [sourceSeed]);
   useEffect(() => { setSelectedMethods([]); setSelectedFence(null); }, [projectId]);
@@ -315,8 +327,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     queueMicrotask(() => { if (!mounted.current && collectionHandoff?.kind === 'revise-version') collectionHandoff.session.dispose(); });
   }, [collectionHandoff]);
   useEffect(() => {
-    setLiveAnnouncement(semanticUpdate(state.view, state.error));
-  }, [state.error, state.view]);
+    setLiveAnnouncement(keptUndone ? COPY.keptUndone : semanticUpdate(state.view, state.error));
+  }, [state.error, state.view, keptUndone]);
   useEffect(() => {
     if (liveTaskId === null || liveDeadlineAt === null
       || ['published', 'stopped', 'expired', 'failed'].includes(livePhase) || announcedMinuteTask.current === liveTaskId) return;
@@ -501,7 +513,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         setAllowImageServices(false); setMaxCostMicros(0); setExpressNotice(COPY.expressImageServiceChanged); setCardActive(false);
       }
       setState({ controller: paired.controller, worker: paired.status, view: paired.controller.getSnapshot(),
-        error: paired.status.runtime === 'ready' && paired.status.providerReady ? null : COPY.unavailable });
+        error: paired.status.runtime === 'ready' ? null : COPY.unavailable });
       return true;
     } catch (error) {
       if (!request.signal.aborted && mounted.current) {
@@ -605,8 +617,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       const publication = await state.controller.keep(review);
       // MAGIC1 E4: Undo is offered only for the one command this Keep added, while it is the newest in History.
       if (mounted.current && publication?.status === 'published') {
-        setUndoneStep(null); keptUndo.admit(historyBefore, publication.layerId);
-        if (onComplete && !activeCollectionHandoff && !generalImageFollowups(state.controller)) onComplete({ outcome: 'kept', before: historyBefore, layerId: publication.layerId });
+        keptUndo.admit(historyBefore, publication.layerId);
+        if (onComplete && !activeCollectionHandoff ) onComplete({ outcome: 'kept', before: historyBefore, layerId: publication.layerId });
       }
     }
   }
@@ -619,8 +631,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     else { revokeCapture(); onClose(); }
   }
   function undoKeep() {
-    const step = state.view?.steps.length ?? null;
-    if (keptUndo.undo()) setUndoneStep(step);
+    keptUndo.undo();
   }
   /** A send button's press: the person's choice about previews, then the photo captured now and the request started. */
   function launch(share: boolean) {
@@ -819,7 +830,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   }, [cardActive, previewPhoto]);
   const settingUp = !state.view?.taskId && !expressActive;
   // The card's send buttons capture the photo themselves, so only other reasons hold them back.
-  const cardBlockedReason = startDisabledReason === COPY.noSource || startDisabledReason === COPY.preparingTask || startDisabledReason === COPY.unavailable ? null : startDisabledReason;
+  const cardBlockedReason = startDisabledReason === ENGINE_CONNECTION_COPY.modelMissing || startDisabledReason === COPY.noSource || startDisabledReason === COPY.preparingTask || startDisabledReason === COPY.unavailable ? null : startDisabledReason;
   function changePairingAddress(text: string) {
     pairingRequest.current?.abort();
     revokeCapture();
@@ -911,7 +922,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           <h3 id={`${id}-title`} className="min-w-0 truncate text-[13px] font-medium text-primary">{COPY.title}</h3>
-          <span className="sr-only shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary inline-flex">{GENERAL_IMAGE_STATUS_COPY[view ? generalImagePresentedPhase(view) : 'idle']}</span>
+          <span className="sr-only shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary inline-flex">{keptUndone ? COPY.keptUndone : view?.humanCandidates && view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) : GENERAL_IMAGE_STATUS_COPY[view ? generalImagePresentedPhase(view) : 'idle']}</span>
         </div>
         {onBackToCollection ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`} disabled={starting || !!view?.transitionPending} onClick={() => { revokeCapture(); onBackToCollection(); }}>{LEARNING_COPY.back}</button> : null}
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
@@ -943,7 +954,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {taskError && !view?.taskId ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
           {view?.taskId ? (
             <>
-              {followups && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase) ? <GeneralImageFollowups session={followups} /> : null}
+              {followups && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase) ? <GeneralImageFollowups keptUndone={keptUndone} session={followups} /> : null}
               {view.humanCandidates && selected ? <div className="hidden lg:block"><GeneralImageCandidateNotes cost={state.worker?.imageService?.maxCostMicrosPerCall} /></div> : null}
               {view.phase === 'needs-input' && question ? (
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
@@ -967,16 +978,20 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   </div>
                 </section>
               ) : null}
-              {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? CANDIDATE_COPY.choose : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary)}</p> : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) + ' · ' : ''}${CANDIDATE_COPY.choose}` : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary)}</p> : null}
+              {view.humanCandidates && view.humanCandidateBatch && view.humanCandidateBatch.ready < view.humanCandidateBatch.requested && !ACTIVE.has(view.phase) ? <div className="grid gap-1">
+                <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={!!view.transitionPending || !generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} onClick={() => void state.controller?.tryThreeMore?.()}>{CANDIDATE_COPY.retry}</button>
+                <p className="text-[11px] text-secondary">{state.worker?.imageService ? CANDIDATE_COPY.cost(state.worker.imageService.maxCostMicrosPerCall) : CANDIDATE_COPY.unknownCost}</p>
+              </div> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && areaScopedResult ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
               {resultAdvice && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
-                <p className="text-[13px] font-medium leading-5 text-primary">{undoneStep !== null && undoneStep === view.steps.length ? COPY.keptUndone : COPY.kept}</p>
-                {areaScopedResult && !(undoneStep !== null && undoneStep === view.steps.length) ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
-                {scaledRasterResult && !(undoneStep !== null && undoneStep === view.steps.length) ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
+                <p className="text-[13px] font-medium leading-5 text-primary">{keptUndone ? COPY.keptUndone : COPY.kept}</p>
+                {areaScopedResult && !(keptUndone) ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
+                {scaledRasterResult && !(keptUndone) ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
                 <div className="flex flex-wrap gap-2">
                   {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending} onClick={undoKeep}>{COPY.undoKeep}</button> : null}
                   {onEditCollection ? <button type="button" data-general-image-repeat="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending || !!view.imageVariantsPending || starting || pairing || loadingAsset}
@@ -1022,7 +1037,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {stageOnPhoto && selected && view.source ? <GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /> : null}
               <TaskRecovery view={view} selected={selected} error={taskError} controller={state.controller} canRetry={canRetry} />
               {view.phase === 'needs-input' ? <GeneralImageRequestContext view={view} /> : null}
-              <Outcome view={view} selected={selected} review={review} />
+              <Outcome view={view} keptUndone={keptUndone} selected={selected} review={review} />
               <GeneralImageProgressUsage view={view} allowanceMicros={allowance} onPaceChange={changePace} now={Date.now} />
           <section className="grid gap-1 border-t border-border py-2">
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
@@ -1181,7 +1196,8 @@ function isCurrentAccepted(candidate: GeneralImageCandidate, view: GeneralImageT
   return candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision && view.pendingDirection === null;
 }
 
-function Outcome({ view, selected, review }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; review: string | null }>) {
+function Outcome({ view, selected, review, keptUndone }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; review: string | null; keptUndone: boolean }>) {
+  if (keptUndone) return null;
   const current = selected && isCurrentAccepted(selected, view) ? selected.metRequirementIds.length : 0;
   const kept = view.steps.length;
   const open = view.requirements.filter(requirement => requirement.status === 'open' || requirement.status === 'declined').length;
@@ -1204,7 +1220,7 @@ function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView
 function semanticUpdate(view: GeneralImageTaskView | null, error: string | null): string {
   if (error) return error;
   if (!view) return '';
-  const status = view.phase === 'held' ? COPY.held : GENERAL_IMAGE_STATUS_COPY[generalImagePresentedPhase(view)];
+  const status = view.humanCandidates && view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) : view.phase === 'held' ? COPY.held : GENERAL_IMAGE_STATUS_COPY[generalImagePresentedPhase(view)];
   const selected = selectedCandidate(view);
   const selectedOutcome = selected && isCurrentAccepted(selected, view)
     ? COPY.currentRequirements(selected.metRequirementIds.length) : null;

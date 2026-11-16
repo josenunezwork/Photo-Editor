@@ -59,6 +59,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   moreWays: 'More Ways to Work',
   repeat: 'Do the Same to Other Photos',
   kept: 'Kept.',
+  refineKept: 'Refine This Result',
   keptUndone: 'Undone. Your photo is back as it was.',
   undoKeep: 'Undo',
   expressConnecting: 'Connecting to the engine…',

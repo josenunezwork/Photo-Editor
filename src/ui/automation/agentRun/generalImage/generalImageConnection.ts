@@ -1,7 +1,7 @@
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
-export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; working?: boolean }>;
+export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'found' | 'connected' | 'interrupted'; worker: GeneralImageWorkerStatus | null; working?: boolean }>;
 let current: EngineConnection = { phase: 'checking', worker: null };
 let challenge: string | null = null;
 let pending: Promise<void> | null = null;
@@ -37,6 +37,7 @@ async function probe(): Promise<void> {
 
 export const generalImageConnection = {
   get: () => current,
+  transportFailed() { publish({ phase: 'interrupted', worker: null, working: false }); },
   paired(worker: GeneralImageWorkerStatus) { publish({ phase: 'connected', worker }); },
   setWorking(working: boolean) { if (current.working !== working) publish({ ...current, working }); },
   subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },

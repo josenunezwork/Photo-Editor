@@ -2089,7 +2089,7 @@ export function createGeneralImageTaskController(
           for (const candidate of view.candidates) { workingInputs.forget(candidate.id); candidatePrograms.delete(candidate.id); candidateLedgerShapes.delete(candidate.id); candidateEffectiveMasks.delete(candidate.id); }
           set({ candidates: [], selectedCandidateId: null, incumbentCandidateId: null, partialPreview: null });
         }
-        set({ phase: 'experimenting', humanCandidates: humanOptions, imageVariantsPending: true, imageCostMicros: assignmentReserved, activeRequirementIds: Object.freeze(claimed) });
+        set({ phase: 'experimenting', humanCandidates: humanOptions, humanCandidateBatch: undefined, imageVariantsPending: true, imageCostMicros: assignmentReserved, activeRequirementIds: Object.freeze(claimed) });
         journal('plan', VARIANTS_COPY.admitted(count, count * ceiling, humanOptions ? 0 : count * refreshed.expertReviewCeilingMicros, humanOptions ? 0 : refreshed.selectorCeilingMicros));
         variantBatch.active = true;
         let outcome: Awaited<ReturnType<typeof runGeneralImageVariants>>;
@@ -2164,7 +2164,10 @@ export function createGeneralImageTaskController(
         }
         if (!current() || outcome.kind === 'stale') { feedback = VARIANTS_COPY.stale; continue; }
         settleCycle();
-        if (outcome.kind === 'human') { running = false; set({ phase: 'partial', terminalReason: 'planner-complete', summary: outcome.summary, question: null }); recordTask('partial'); return; }
+        if (outcome.kind === 'human') {
+          const phase = outcome.ready === outcome.requested ? 'ready' : 'partial';
+          running = false; set({ phase, humanCandidateBatch: { requested: outcome.requested, ready: outcome.ready }, terminalReason: 'planner-complete', summary: outcome.summary, question: null }); recordTask(phase); return;
+        }
         const choice = outcome.kind === 'selected' ? outcome.candidate : null;
         const selected = choice ? view.candidates.find(candidate => candidate.id === choice.id && candidate.pixels === choice.pixels) ?? null : null;
         if (!selected || !workingInputs.available(selected, context)) { const summary = outcome.kind === 'selected' ? VARIANTS_COPY.partial : outcome.summary; running = false; set({ phase: 'partial', terminalReason: 'variants-partial', summary, question: null }); settleWithMinorDelivery(summary); recordTask('partial'); return; }

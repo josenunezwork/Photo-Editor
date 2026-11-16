@@ -196,3 +196,19 @@ describe('human image candidates', () => {
   });
 
 });
+
+it.each([2, 3])('records the settled option count and distinguishes complete batches (%s)', async ready => {
+  const f = fixture();
+  const original = vi.mocked(f.worker.imageVariants!).getMockImplementation()!;
+  vi.mocked(f.worker.imageVariants!).mockImplementation(async (request, signal, onOutcome) => {
+    const result = await original(request, signal);
+    const outcomes = result.outcomes.map((arm, index) => index < ready ? arm : { kind: 'failed' as const, receipt: arm.receipt, failure: { code: 'image-service-failed' as const, kind: 'unknown' as const, dispatch: arm.receipt.dispatch } });
+    for (const arm of outcomes) await onOutcome?.(arm);
+    return { ...result, outcomes };
+  });
+  try {
+    await f.controller.start(f.input);
+    expect(f.controller.getSnapshot().humanCandidateBatch).toEqual({ requested: 3, ready });
+    expect(f.controller.getSnapshot().phase).toBe(ready === 3 ? 'ready' : 'partial');
+  } finally { f.controller.dispose(); }
+});

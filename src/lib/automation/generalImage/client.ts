@@ -55,7 +55,15 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function createTransport(pairingUri: string) {
+function createTransport(pairingUri: string, onTransportFailure?: () => void) {
+  async function connectedFetch(url: string, init: RequestInit): Promise<Response> {
+    try { return await fetch(url, init); }
+    catch (error) { if (!init.signal?.aborted || init.signal.reason?.name === 'TimeoutError') onTransportFailure?.(); throw error; }
+  }
+  async function readPart(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal) {
+    try { return await reader.read(); }
+    catch (error) { if (!signal.aborted || signal.reason?.name === 'TimeoutError') onTransportFailure?.(); throw error; }
+  }
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
@@ -86,7 +94,7 @@ function createTransport(pairingUri: string) {
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
     const headers = { Authorization: `Bearer ${pairing!.token}`, ...(payload === null ? {} : { 'Content-Type': 'application/json' }) };
     for (let attempt = 0; ; attempt += 1) {
-      const response = await fetch(`${pairing!.origin}/v1/${path}`, {
+      const response = await connectedFetch(`${pairing!.origin}/v1/${path}`, {
         method: payload === null ? 'GET' : 'POST',
         headers, body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store',
         signal: requestSignal,
@@ -102,7 +110,7 @@ function createTransport(pairingUri: string) {
       let size = 0; let content = ''; let value: unknown;
       try {
         for (;;) {
-          const part = await reader.read();
+          const part = await readPart(reader, requestSignal);
           if (part.done) break;
           size += part.value.byteLength;
           if (size > maxResponseBytes) throw new Error('The image worker response exceeds the limit.');
@@ -139,7 +147,7 @@ function createTransport(pairingUri: string) {
     const headers = { Authorization: `Bearer ${pairing!.token}`, 'Content-Type': 'application/json', Accept: 'application/x-ndjson, application/json' };
     const maxStreamBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 1);
     for (let attempt = 0; ; attempt += 1) {
-      const response = await fetch(`${pairing!.origin}/v1/${path}`, {
+      const response = await connectedFetch(`${pairing!.origin}/v1/${path}`, {
         method: 'POST', headers, body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: requestSignal,
       });
       const contentType = (response.headers.get('Content-Type') ?? '').toLowerCase();
@@ -154,7 +162,7 @@ function createTransport(pairingUri: string) {
         let size = 0; let content = ''; let value: unknown;
         try {
           for (;;) {
-            const part = await reader.read();
+            const part = await readPart(reader, requestSignal);
             if (part.done) break;
             size += part.value.byteLength;
             if (size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
@@ -191,7 +199,7 @@ function createTransport(pairingUri: string) {
       };
       try {
         for (;;) {
-          const part = await reader.read();
+          const part = await readPart(reader, requestSignal);
           if (part.done) break;
           size += part.value.byteLength;
           if (size > maxStreamBytes) throw new Error('The image worker response exceeds the limit.');
@@ -221,12 +229,12 @@ function createTransport(pairingUri: string) {
     if (value === null) throw new Error(GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE);
     return value;
   }
-  return { request, requestImageEdit, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal) };
+  return { request, requestImageEdit, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal, onTransportFailure) };
 }
 
 /** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */
-export function createGeneralImageWorkerClient(pairingUri: string): GeneralImageWorkerPort {
-  const { request, requestImageEdit, admitted, sendable, statusRequest } = createTransport(pairingUri);
+export function createGeneralImageWorkerClient(pairingUri: string, onTransportFailure?: () => void): GeneralImageWorkerPort {
+  const { request, requestImageEdit, admitted, sendable, statusRequest } = createTransport(pairingUri, onTransportFailure);
   return {
     ...createGeneralImageDiagnosticCandidateClient(request),
     ...createGeneralImageNativeAdjustmentClient(request),

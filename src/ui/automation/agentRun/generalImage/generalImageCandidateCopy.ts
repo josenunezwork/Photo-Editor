@@ -8,6 +8,12 @@ export const GENERAL_IMAGE_CANDIDATE_COPY = {
   option: (number: number) => `Option ${String(number)}`,
   keys: 'Hover to compare. Use ← / → or 1–3 to choose.',
   tryMore: 'Try 3 more',
+  ready: (ready: number, requested: number) => {
+    const words = (count: number) => ['Zero', 'One', 'Two', 'Three'][count] ?? String(count);
+    const missing = requested - ready;
+    return missing === 0 ? `${words(ready)} options ready` : `${words(ready)} of ${words(requested).toLowerCase()} ready — ${words(missing).toLowerCase()} could not be made`;
+  },
+  retry: 'Retry Three Options',
   choose: 'Choose the option you like, then Keep.',
   insufficient: 'Three options exceed the remaining image spending limit. Choose one option or change the limit.',
   unavailable: 'Three options are unavailable with this worker or request. Choose one option to continue.',

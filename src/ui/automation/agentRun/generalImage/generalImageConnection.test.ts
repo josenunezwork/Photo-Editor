@@ -27,3 +27,16 @@ it('reports an absent worker and drops an expired connection without assuming co
   await connection.discover();
   expect(connection.get().phase).toBe('absent');
 });
+
+it('qualifies a failed transport immediately and confirms recovery through polling', async () => {
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  setup.offer('c'.repeat(64));
+  await connection.discover();
+  expect(connection.get().phase).toBe('connected');
+  connection.transportFailed();
+  expect(connection.get()).toMatchObject({ phase: 'interrupted', worker: null, working: false });
+  expect(setup.getOffer()).not.toBeNull();
+  await connection.discover();
+  expect(connection.get().phase).toBe('connected');
+});

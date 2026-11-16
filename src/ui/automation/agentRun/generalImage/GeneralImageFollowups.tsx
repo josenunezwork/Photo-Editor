@@ -3,7 +3,7 @@ import type { GeneralImageFollowups as Followups } from '@/automationRuntime/gen
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
-export function GeneralImageFollowups({ session }: Readonly<{ session: Followups }>) {
+export function GeneralImageFollowups({ session, keptUndone = false }: Readonly<{ session: Followups; keptUndone?: boolean }>) {
   const state = session.snapshot();
   if (!state.count) return null;
   const contextual = /red|colo[u]?r|tint/iu.test(state.goal) ? COPY.red : /move|left|right|position/iu.test(state.goal) ? COPY.left : COPY.smaller;
@@ -22,6 +22,6 @@ export function GeneralImageFollowups({ session }: Readonly<{ session: Followups
       {chips.map(text => <button key={text} type="button" className={`${ASK_CONTROL_CLASS} h-9 min-h-9 whitespace-nowrap px-2 py-1`} disabled={state.busy} onClick={() => void session.send(text)}>{text}</button>)}
     </div>
     <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingCostMicros, 'left'))}</p>
-    {state.notice ? <p role="status" className="text-[12px] leading-5 text-primary">{state.notice}</p> : null}
+    {state.notice && !keptUndone ? <p role="status" className="text-[12px] leading-5 text-primary">{state.notice}</p> : null}
   </section>;
 }
