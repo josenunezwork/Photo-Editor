@@ -30,6 +30,7 @@ export const CURVE_ENDPOINT_DELETE_LABEL = `${CURVE_POINT_DELETE_LABEL} · ${CUR
 export const CURVE_EDIT_COPY = {
   editor: 'Curve editor',
   channel: 'Curve channel',
+  rgb: 'RGB',
   add: 'Add point',
   resetChannel: 'Reset channel',
   presets: 'Curve preset',

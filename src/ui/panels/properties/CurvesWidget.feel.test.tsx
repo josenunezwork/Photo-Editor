@@ -179,6 +179,23 @@ describe('photographic curve gestures', () => {
     expect(h.curves()).toEqual(h.original); expect(h.history()).toBe(0);
     expect(document.activeElement).toBe(button);
   });
+  it('resets all channels with the Reset preset as one command', async () => {
+    const h = fixture(); h.add();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.channel }));
+    await user.click(screen.getByRole('option', { name: 'Red' }));
+    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets }));
+    await user.click(screen.getByRole('option', { name: 'Contrast' }));
+    const before = h.curves();
+    const historyBefore = h.history();
+    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets }));
+    await user.click(screen.getByRole('option', { name: 'Reset' }));
+    for (const points of Object.values(h.curves())) {
+      expect(points.map(({ x, y }) => ({ x, y }))).toEqual([{ x: 0, y: 0 }, { x: 1, y: 1 }]);
+    }
+    expect(h.history()).toBe(historyBefore + 1);
+    act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(before);
+  });
   it('resets only the active channel', () => {
     const h = fixture(); h.add();
     fireEvent.click(screen.getByRole('button', { name: CURVE_EDIT_COPY.resetChannel }));

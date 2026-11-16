@@ -135,15 +135,15 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   };
 
   return (
-    <div className="space-y-3 rounded border border-border bg-canvas p-2" data-automation-workspace-host="true" onKeyDownCapture={event => {
+    <div className="space-y-3 rounded border border-border bg-panel p-2" data-automation-workspace-host="true" onKeyDownCapture={event => {
       if (!(event.target instanceof Element && event.target.closest('[data-curve-photo-picker]'))) editing.editorKeyDown(event);
     }}>
       <div className="grid grid-cols-[72px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Channel</span>
         <Select
-          label="Curve channel"
+          label={CURVE_EDIT_COPY.channel}
           onChange={(next) => editing.changeChannel(next as CurveChannel)}
-          options={TONE_CHANNELS.map((entry) => ({ value: entry, label: CHANNEL_LABELS[entry] }))}
+          options={TONE_CHANNELS.map((entry) => ({ value: entry, label: entry === 'value' ? CURVE_EDIT_COPY.rgb : CHANNEL_LABELS[entry] }))}
           value={channel}
         />
       </div>
@@ -151,7 +151,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         options={[{ value: 'choose', label: CURVE_EDIT_COPY.presetPlaceholder, disabled: true }, ...CURVE_PRESETS.map(({ value, label }) => ({ value, label }))]}
         onChange={value => {
           const preset = CURVE_PRESETS.find(entry => entry.value === value);
-          if (preset) editing.updatePoints(() => preset.points, null);
+          if (preset) editing.updatePoints(() => preset.points, null, preset.value === 'reset');
         }} />
       <button ref={pickerButton} type="button" aria-pressed={picking}
         disabled={!input.sample || !input.layer}
@@ -232,9 +232,9 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           />;
         })}
       </svg>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <button
-          className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+          className="focus-ring h-7 whitespace-nowrap rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
           disabled={points.length >= 64}
           onClick={addKeyboardPoint}
           type="button"
@@ -242,13 +242,13 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           {CURVE_EDIT_COPY.add}
         </button>
         <button
-          className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring h-7 whitespace-nowrap rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={() => editing.updatePoints(identityPoints, null)}
           type="button"
         >
           {CURVE_EDIT_COPY.resetChannel}
         </button>
-        <div aria-atomic="true" aria-live="polite" className="numeric flex h-7 items-center justify-end rounded border border-border bg-input px-2 text-[11px] text-muted" role="status">
+        <div aria-atomic="true" aria-live="polite" className="numeric col-span-2 text-right text-[11px] text-muted" role="status">
           {curvePointCount(points.length)}
         </div>
       </div>
