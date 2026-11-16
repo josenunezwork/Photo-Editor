@@ -792,6 +792,7 @@ export function AskExperience(props: AskExperienceProps) {
           engineStarters={engineStarters} engineEstimate={slots?.engineEstimate} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton}
           renderBackgroundStarter={backgroundStarterButton} />
       </div> : null}
+      <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
       <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null} text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
         areaControls={hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}

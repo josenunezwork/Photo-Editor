@@ -7,6 +7,7 @@ export function GeneralImageFollowups({ session, keptUndone = false }: Readonly<
   const state = session.snapshot();
   if (!state.count) return null;
   const contextual = /red|colo[u]?r|tint/iu.test(state.goal) ? COPY.red : /move|left|right|position/iu.test(state.goal) ? COPY.left : COPY.smaller;
+  const notice = keptUndone && state.notice === COPY.kept ? null : state.notice;
   const chips = [contextual, COPY.less, COPY.retry, COPY.undo];
   return <section data-general-image-followups="true" aria-label={COPY.followup} className="grid gap-2 border-t border-border pt-2">
     <div role="group" aria-label={COPY.steps} className="flex items-center gap-1 overflow-x-auto pb-1">
@@ -22,6 +23,6 @@ export function GeneralImageFollowups({ session, keptUndone = false }: Readonly<
       {chips.map(text => <button key={text} type="button" className={`${ASK_CONTROL_CLASS} h-9 min-h-9 whitespace-nowrap px-2 py-1`} disabled={state.busy} onClick={() => void session.send(text)}>{text}</button>)}
     </div>
     <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingCostMicros, 'left'))}</p>
-    {state.notice && !keptUndone ? <p role="status" className="text-[12px] leading-5 text-primary">{state.notice}</p> : null}
+    {notice ? <p role="status" className="text-[12px] leading-5 text-primary">{notice}</p> : null}
   </section>;
 }

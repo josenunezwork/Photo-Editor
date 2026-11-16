@@ -67,10 +67,16 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const editorDocument = useEditorStore(state => state.document);
   const completionUndone = completion?.outcome === 'kept' && (keptUndo.undone || !findLayerById(editorDocument?.layers ?? [], completion.layerId));
   useEffect(() => {
-    if (completion && !hostVisible) completionNotice.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [completion, hostVisible]);
+    if (!completion || hostVisible) return;
+    const target = askRoot.current?.querySelector<HTMLElement>('[data-ask-engine-receipt]');
+    if (target && target !== conversation) setConversation(target);
+    completionNotice.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [completion, completionUndone, conversation, hostVisible]);
   useEffect(() => {
-    if (Host && hostVisible) firstStep(task.current, revealAddress)?.focus();
+    if (Host && hostVisible) {
+      const target = firstStep(task.current, revealAddress);
+      target?.focus({ preventScroll: target.matches('[data-general-image-send-card]') });
+    }
     else if (restoreFocus.current) { (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus(); restoreFocus.current = false; }
   // Only a newly mounted host moves focus; `revealAddress` is set in the same gesture that mounts it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -130,10 +136,12 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   </section></> : null}</>;
 }
 
-/** Where focus lands in a newly opened task: the address when asked for, else the request box when shown, else the first control. */
+/** A new task focuses its address when requested, then its send card, request box or first available control. */
 function firstStep(root: HTMLElement | null, address: boolean): HTMLElement | null {
   if (!root) return null;
   if (address) { const field = root.querySelector<HTMLInputElement>('[data-general-image-address] input'); if (field) return field; }
+  const card = root.querySelector<HTMLElement>('[data-general-image-send-card]');
+  if (card) return card;
   const box = [...root.querySelectorAll<HTMLTextAreaElement>('textarea')].find(element => !element.closest('[hidden]'));
   return box ?? root.querySelector<HTMLElement>('[data-general-image-body="true"] button:not(:disabled)');
 }

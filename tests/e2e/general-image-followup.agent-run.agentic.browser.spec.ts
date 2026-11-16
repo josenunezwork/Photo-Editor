@@ -44,6 +44,12 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }])
     await expect(followups.getByRole('button', { name: FOLLOWUP.step(1), exact: true })).toHaveAttribute('aria-pressed', 'true');
     await page.screenshot({ path: testInfo.outputPath(`followup-${String(size.width)}x${String(size.height)}.png`) });
     await page.getByRole('button', { name: COPY.keep, exact: true }).click();
+    const receipt = page.locator('[data-general-image-completion="kept"]');
+    await expect(receipt).toBeVisible();
+    await expect(panel).toBeHidden();
+    await expect(page.locator('[data-ask-composer]')).toBeFocused();
+    await expect(page.locator('[data-ask-composer]')).toHaveValue('');
+    await receipt.getByRole('button', { name: COPY.refineKept, exact: true }).click();
     await expect(panel.locator('[data-general-image-kept]')).toBeVisible();
     expect((await status(page)).undo).toBe(before.undo + 1);
     await panel.locator('[data-general-image-kept-undo]').click();

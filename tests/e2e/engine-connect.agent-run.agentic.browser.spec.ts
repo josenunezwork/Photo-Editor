@@ -87,14 +87,19 @@ test('reveals the command on setup and retains engine starting points and a type
   // Optional engine setup sits under More Options while Ask works on the device.
   await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await host.getByRole('button', { name: COPY.showSetup, exact: true }).click();
-  await expect(host.getByRole('button', { name: COPY.copy })).toContainText(COPY.command);
+  await expect(host.locator('[data-engine-setup] code').nth(0)).toHaveText(/^cd '.+' && npm run engine$/);
+  await expect(host.locator('[data-engine-setup] code').nth(1)).toHaveText(/^cd '.+' && npm run engine:doctor$/);
   await host.getByRole('button', { name: ASK_ENGINE_STARTERS[1]!.label, exact: true }).click();
   const composer = host.locator('[data-ask-composer]');
   await expect(composer).toHaveValue(ASK_ENGINE_STARTERS[1]!.text);
   await composer.press('Enter');
-  // The request gets its own reply and one way to connect; the setup strip stays out of the conversation.
+  // Choosing an engine starter exposes setup beside the request, without sending it.
   await expect(host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true })).toBeVisible();
-  await expect(host.locator('[data-engine-connection="absent"]')).toBeHidden();
+  await expect(host.locator('[data-engine-connection="absent"]')).toBeVisible();
   await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
   await expect(page.locator('[data-general-image-task]')).toHaveCount(0);
+  await host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true }).click();
+  await expect(host.locator('[data-engine-setup]')).toBeVisible();
+  await expect(composer).toHaveValue(ASK_ENGINE_STARTERS[1]!.text);
+  await expect(host.getByText(ASK_COPY.staleDraft, { exact: true })).toHaveCount(0);
 });

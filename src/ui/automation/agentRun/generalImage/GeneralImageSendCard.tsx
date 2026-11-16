@@ -35,7 +35,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
   const disabled = !connected || sending || blockedReason !== null;
   const estimate = engineEstimate(worker);
   const routing = generalImageRoutingSummary(worker);
-  return <section aria-label={COPY.region} data-general-image-send-card="true" className="grid gap-3 rounded border border-border bg-panel-raised p-3 animate-pop-in">
+  return <section tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid gap-3 rounded border border-border bg-panel-raised p-3 animate-pop-in">
     <p data-general-image-request="ask" className="break-words text-[13px] leading-5 text-primary">{SETUP_COPY.requestQuote(goal)}</p>
     <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2">
       {photoUrl ? <img data-general-image-send-photo="true" src={photoUrl} alt={COPY.photoAlt} className="h-14 w-20 rounded border border-border object-contain" />
