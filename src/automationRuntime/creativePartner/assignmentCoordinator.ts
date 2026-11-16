@@ -650,7 +650,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       if (alreadySatisfiedReply) {
         answerWithoutChange(alreadySatisfiedReply, null, state.view.currentDraft ? previousBrief : undefined); return;
       }
-      if (hint) { answerWithoutChange(hint, unmetReason); return; }
+      if (hint) {
+        const preserveBrief = creativeAssignmentFollowUpV1(input.text) !== null ? previousBrief : undefined;
+        answerWithoutChange(hint, unmetReason, preserveBrief);
+        return;
+      }
       // MAGIC1 L2 items 2 and 4: on the device, a typed request that leaves the graph exactly as it was
       // never reaches propose, where re-rendering the unchanged draft raised a "no change" decision in
       // front of Keep. Either none of it could be done, or what was understood would not move the draft

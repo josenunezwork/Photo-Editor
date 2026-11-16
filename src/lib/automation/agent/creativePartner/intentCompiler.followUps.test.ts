@@ -328,7 +328,12 @@ describe('follow-up phrasing families in intentCompiler', () => {
       await settle(view.viewRevision);
     };
 
+    await say('not that much');
+    expect(coordinator.client.getView().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noLastChange);
+    expect(coordinator.client.getView().brief).toBeNull();
+
     await say('Make it warmer');
+    expect(coordinator.client.getView().brief?.clauses.some(clause => clause.wording === 'not that much')).toBe(false);
     await say('More contrast');
     const curView = coordinator.client.getView();
     coordinator.host.notify({
