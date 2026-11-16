@@ -7,6 +7,7 @@ import { captureAgentMutationCheckpoint, type AgentMutationCheckpoint } from '@/
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate, type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CreativeAssignmentCompilerPortV1, CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerResourceOwnerV1 } from './creativePartnerNativePorts';
 
 export type CreativePartnerNativeKeepResultV1 =
@@ -89,7 +90,7 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
             && built.document.selection === p.anchor.document.selection ? {
             maximumFingerprintBytes: EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES + p.anchor.document.selection.data.byteLength,
           } : {}),
-          label: 'Keep Creative Partner Draft', executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
+          label: creativeAssignmentHistoryLabelV1(p.draft.graph), executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
           signal: p.signal, assertActive: active,
           async withPublication(action) {
             let reentered = false;

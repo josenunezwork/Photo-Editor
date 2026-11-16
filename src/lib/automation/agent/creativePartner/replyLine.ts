@@ -469,3 +469,22 @@ export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmen
     default: return null;
   }
 }
+
+/** Concise plain-words History label for a kept Ask draft. */
+export function creativeAssignmentHistoryLabelV1(graph: CreativeAssignmentGraphV1): string {
+  const parsed = parseCreativeAssignmentGraphV1(graph);
+  if (!parsed) return 'Ask: photo adjustment';
+  const empty: CreativeAssignmentGraphV1 = {
+    version: parsed.version,
+    sourceDigest: parsed.sourceDigest,
+    operations: [],
+    regions: [],
+    protection: null,
+  };
+  const changes = creativeAssignmentFieldChangesV1(empty, parsed);
+  const words = phrases(changes, false).map((item) => item.words);
+  if (words.length > 0) return `Ask: ${words.slice(0, 3).join(', ')}`;
+  if (parsed.operations.some((op) => op.kind === 'color-range')) return 'Ask: color adjustment';
+  if (parsed.operations.some((op) => op.kind === 'split-tone')) return 'Ask: split tone';
+  return 'Ask: photo adjustment';
+}
