@@ -1,0 +1,54 @@
+import { useEffect, useState, type KeyboardEvent } from 'react';
+
+import { NumberInput, type NumberInputProps } from '@/ui/primitives/NumberInput';
+
+interface Props extends Omit<NumberInputProps, 'value' | 'onChange' | 'onCommit'> {
+  value: number;
+  onCommit: (value: number) => void;
+}
+
+/** Display rounding never writes back into the exact document geometry. */
+export function LayerTransformNumberInput({ value, onCommit, onFocus, ...props }: Props) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = Math.round(value * 10) / 10;
+  useEffect(() => { setDraft(null); }, [value, props.disabled]);
+  const settle = (input: HTMLInputElement) => {
+    const text = input.value.trim();
+    const next = Number(text);
+    setDraft(null);
+    if (draft !== null && text !== '' && Number.isFinite(next) && next !== shown
+      && (props.min === undefined || next >= Number(props.min))) onCommit(next);
+  };
+  const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.currentTarget.blur();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.currentTarget.value = String(shown);
+      event.currentTarget.blur();
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      const current = draft === null ? value : Number(draft);
+      if (!Number.isFinite(current)) return;
+      const next = current + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1);
+      setDraft(String(props.min === undefined ? next : Math.max(Number(props.min), next)));
+    }
+  };
+  return (
+    <div className="min-w-0 [&>label]:gap-1 [&>label>span]:min-w-0">
+      <NumberInput
+        {...props}
+        className="!px-1"
+        data-draft-active={draft === null ? undefined : 'true'}
+        onBlur={(event) => settle(event.currentTarget)}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onFocus={onFocus}
+        onKeyDown={keyDown}
+        step="any"
+        value={draft ?? shown}
+      />
+    </div>
+  );
+}
