@@ -3389,6 +3389,10 @@ export function CanvasView() {
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
         invalidateEffectCaches: (nodeIds) => compositor.invalidateEffectCaches(nodeIds),
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
+        captureCurveInput: (layerId, nodeId) => {
+          const currentDocument = useEditorStore.getState().document;
+          return currentDocument ? compositor.captureCurveInput(currentDocument, layerId, nodeId) : null;
+        },
         captureCompositeSample: (maxEdge) => {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument

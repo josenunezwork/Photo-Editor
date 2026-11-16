@@ -169,6 +169,12 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     if (!finish()) return false;
     const points = update(normalizedPoints(current.current[channel]));
     if (!points) return false;
+    const before = normalizedPoints(current.current[channel]);
+    const next = normalizedPoints(points);
+    if (before.length === next.length && before.every((point, index) => point.x === next[index]!.x && point.y === next[index]!.y)) {
+      setSelectedPointId(selected);
+      return true;
+    }
     const edit = open('discrete', null);
     if (!preview(edit, points)) {
       // Admission before Begin owns no native work and must not block a correction.
@@ -195,15 +201,37 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     edit.pointerId = pointerId;
     return true;
   };
+  const addPointer = (point: CurveControlPoint, pointerId: number): string | null => {
+    if (!finish()) return null;
+    const id = `curve-point-${crypto.randomUUID()}`;
+    const edit = open('pointer', id);
+    edit.pointerId = pointerId;
+    if (!preview(edit, [...normalizedPoints(edit.curves[channel]), { ...point, id }])) {
+      if (!edit.handle) clear();
+      return null;
+    }
+    setSelectedPointId(id);
+    return id;
+  };
+  const removePointer = (pointerId: number): boolean => {
+    const edit = session.current;
+    if (edit?.mode !== 'pointer' || edit.pointerId !== pointerId) return false;
+    const points = normalizedPoints(edit.curves[channel]);
+    // Endpoints anchor the domain; only interior points can leave the graph.
+    if (edit.pointId === points[0]?.id || edit.pointId === points.at(-1)?.id) return false;
+    if (!preview(edit, points.filter(point => point.id !== edit.pointId))) return false;
+    setSelectedPointId(null);
+    return true;
+  };
   const movePointer = (pointerId: number, point: CurveControlPoint) => {
     const edit = session.current;
     if (edit?.mode === 'pointer' && edit.pointerId === pointerId) patch(edit, point);
   };
-  const finishPointer = (pointerId: number) => {
+  const finishPointer = (pointerId: number, cancel = false) => {
     const edit = session.current;
     if (edit?.mode === 'pointer' && edit.pointerId === pointerId) {
       edit.pointerId = undefined;
-      finish();
+      finish(cancel);
     }
   };
   const pointKeyDown = (event: KeyboardEvent<SVGCircleElement>, id: string) => {
@@ -228,7 +256,7 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     }
     edit.keys.add(event.key);
     const point = normalizedPoints(edit.curves[channel]).find(entry => entry.id === id);
-    if (point) patch(edit, curveMovement(event.key, point, event.shiftKey ? 0.05 : 0.01)!);
+    if (point) patch(edit, curveMovement(event.key, point, event.shiftKey ? 10 / 255 : 1 / 255)!);
   };
   const pointKeyUp = (event: KeyboardEvent<SVGCircleElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -340,7 +368,7 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
   const selectedIndex = points.findIndex(point => point.id === selectedPointId);
   return {
     channel, points, selectedIndex, selectedPoint: points[selectedIndex] ?? null, feedback,
-    changeChannel, selectPoint, addPoint, deletePoint, updatePoints, startPointer, movePointer,
+    changeChannel, selectPoint, addPoint, deletePoint, updatePoints, startPointer, addPointer, removePointer, movePointer,
     finishPointer, pointKeyDown, pointKeyUp, editorKeyDown, numericProps,
     finishPoint: (id: string) => {
       const edit = session.current;

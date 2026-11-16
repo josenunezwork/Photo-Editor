@@ -29,11 +29,19 @@ export const CURVE_ENDPOINT_DELETE_LABEL = `${CURVE_POINT_DELETE_LABEL} · ${CUR
 
 export const CURVE_EDIT_COPY = {
   editor: 'Curve editor',
+  channel: 'Curve channel',
+  add: 'Add point',
+  resetChannel: 'Reset channel',
+  presets: 'Curve preset',
+  presetPlaceholder: 'Choose a preset…',
+  picker: 'Adjust on photo',
+  pickerHelp: 'Click a tone on the photo, then drag up to lighten or down to darken. Escape cancels. Use the curve points and Input and Output fields for keyboard editing.',
+  inputHistogram: 'Tones entering this curve',
   input: 'Input',
   output: 'Output',
   inputLabel: 'Curve point input',
   outputLabel: 'Curve point output',
-  help: 'Input and Output range from 0 to 1. Hold arrows on a point to move it; Escape cancels.',
+  help: 'Click to add. Drag off the graph, double-click or Delete to remove. Arrows move 1/255; Shift moves 10. Tab visits points. Escape cancels.',
   pointHelp: 'Select this point, then edit its labelled Input and Output fields below. Arrow keys move it; Enter or Space selects it. Escape cancels a move.',
   limit: 'Point limit reached. Delete an interior point, or press Escape to cancel this edit.',
   invalid: 'This curve cannot be applied. Correct the coordinate or press Escape to cancel the edit.',
@@ -48,3 +56,11 @@ export function curvePointCount(count: number): string {
 export function curvePointLabel(index: number, input: string, output: string): string {
   return `Curve point ${index + 1}, input ${input}, output ${output}`;
 }
+
+export const CURVE_PRESETS = [
+  { value: 'contrast', label: 'Contrast', points: [{ x: 0, y: 0 }, { x: 0.25, y: 0.18 }, { x: 0.75, y: 0.82 }, { x: 1, y: 1 }] },
+  { value: 'lighten', label: 'Lighten', points: [{ x: 0, y: 0 }, { x: 0.5, y: 0.65 }, { x: 1, y: 1 }] },
+  { value: 'darken', label: 'Darken', points: [{ x: 0, y: 0 }, { x: 0.5, y: 0.35 }, { x: 1, y: 1 }] },
+  { value: 'fade', label: 'Fade', points: [{ x: 0, y: 0.12 }, { x: 0.5, y: 0.53 }, { x: 1, y: 0.94 }] },
+  { value: 'reset', label: 'Reset', points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] },
+];
