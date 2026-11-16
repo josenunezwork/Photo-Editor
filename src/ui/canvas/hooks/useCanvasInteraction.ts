@@ -295,6 +295,9 @@ const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set
   toolsInFamily('quick-mask-paused'),
 );
 
+/** Tools whose dabs the GPU evaluates once `Compositor.loadGpuPaint` has fetched the evaluator. */
+const GPU_DAB_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge']);
+
 /**
  * Every tool that writes a layer's pixels. A Smart Object refuses all of them, which is the entire
  * contract the marker buys — transforms, adjustments, masks, styles, opacity, and blend mode are
@@ -303,9 +306,6 @@ const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set
  * The refusal is deliberately at the gesture, not in `getDrawableTarget`: returning no target would
  * refuse silently, and Photoshop tells you why and offers the way out.
  */
-/** Tools whose dabs the GPU evaluates once `Compositor.loadGpuPaint` has fetched the evaluator. */
-const GPU_DAB_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge']);
-
 const SMART_OBJECT_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
   ...QUICK_MASK_REFUSED_TOOLS,
   'brush',

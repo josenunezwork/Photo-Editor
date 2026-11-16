@@ -119,7 +119,11 @@ export const ENTRY_GZIP_BUDGET_BYTES = 320 * KB;
 // async readback, undo spill and feature calculations from the 694.34 kB baseline.
 // Install precache still charges the offline editor splits; only agent-exclusive
 // implementations join the already reviewed Agent on-demand family.
-export const BOOT_GZIP_BUDGET_BYTES = 680 * KB;
+// ADR 0145: the synchronous stroke path for 24–50 MP brushing (tile commits, stroke backups,
+// dab batching, the CPU dab rasteriser) must be resident before the first stroke, so the
+// boot fence moves to 695 kB (measured 689.49 kB on Node 24.20.0). The GPU dab evaluator
+// is first-use (`gpu-paint-lazy/`); nothing dormant joined boot.
+export const BOOT_GZIP_BUDGET_BYTES = 695 * KB;
 // Install cost includes all service-worker JavaScript, even deferred editor surfaces.
 // Moving bytes between families does not exempt them from their source-shape, privacy or
 // first-use requirements. The 1220 -> 1460 kB attribution: docs/plan/18-bundle-fence-history.md § 6.
@@ -130,7 +134,9 @@ export const BOOT_GZIP_BUDGET_BYTES = 680 * KB;
 // After the move install precache measures 1416.60 kB, below the accepted
 // <= 1425 kB target, with a 1460 kB ceiling.
 // Entry and boot ceilings stay fixed; PSD bytes are charged to first use below.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1460 * KB;
+// ADR 0145: install precache moves to 1495 kB (measured 1485.33 kB): the same stroke code,
+// look photo analysis that menu looks need with Ask closed, and small first-use dialogs.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1495 * KB;
 // Ask is fetched on first open, so its aggregate does not add startup or
 // install-precache bytes. At the planning session's measured 374.7 kB gzip,
 // the 375 kB ceiling encourages shorter code instead of better on-device work.
