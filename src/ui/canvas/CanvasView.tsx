@@ -1,3 +1,4 @@
+import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
@@ -6805,19 +6806,7 @@ export function CanvasView() {
       try {
         // Yield until after the opened photo presents its first frame so thumbnail
         // readback never competes with shader warmup or first composite paint.
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            resolve();
-          };
-          const timer = window.setTimeout(finish, 40);
-          window.requestAnimationFrame(() => {
-            window.clearTimeout(timer);
-            finish();
-          });
-        });
+        await afterImagePaint();
         if (token && !isCurrentRecentCapture(captureLedger, id, token)) return;
         const snapshot = await snapshotComposite({
           expectedDocument,

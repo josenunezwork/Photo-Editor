@@ -9,6 +9,7 @@ import { createRasterSourceProvenance } from './sourceProvenance';
 import { declaresNoColorTransform } from './srgbSource';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { PNG_SIGNATURE } from './encodedDimensions';
+import { afterImagePaint } from './afterImagePaint';
 import { decodeImageInWorker } from './decodeWorkerClient';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 
@@ -48,23 +49,6 @@ export interface OpenedFullResolutionImage {
 const PROGRESSIVE_PREVIEW_MAX_EDGE = 2_048;
 const warmedOpens = new WeakMap<File, Promise<OpenedImage>>();
 
-interface BrowserImageDecoderInstance {
-  decode(): Promise<{ image: VideoFrame }>;
-  close(): void;
-}
-
-interface BrowserImageDecoderConstructor {
-  new (init: {
-    data: ReadableStream<Uint8Array>;
-    type: string;
-    desiredWidth: number;
-    desiredHeight: number;
-    colorSpaceConversion?: 'default' | 'none';
-    preferAnimation?: boolean;
-  }): BrowserImageDecoderInstance;
-  isTypeSupported?(type: string): Promise<boolean>;
-}
-
 /**
  * The result of {@link probePlacedImageSourceSize}, bound to the exact `File`
  * it was measured from. `width`/`height` are the fitted source size admission
@@ -90,7 +74,7 @@ export interface OpenImageOptions {
    */
   probe?: PlacedImageProbe;
   /**
-   * Uploads a screen-resolution preview first for large JPEGs/WebPs and resolves
+   * Uploads a screen-resolution preview first for large JPEGs, WebPs and PNGs and resolves
    * `fullResolutionReady` after the next paint so the editor opens without blocking on full decode.
    */
   progressive?: boolean;
@@ -357,18 +341,6 @@ function normalizeBitmapToSrgbSurface(bitmap: ImageBitmap, width: number, height
   return canvas;
 }
 
-function drawCanvasSourceToSrgbSurface(source: CanvasImageSource, width: number, height: number): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d', { alpha: true, colorSpace: 'srgb' });
-  if (!context) {
-    throw new Error('An sRGB decode surface is unavailable in this browser.');
-  }
-  context.drawImage(source, 0, 0, width, height);
-  return canvas;
-}
-
 function progressiveDecoderMime(file: File): string | null {
   const lower = file.name.toLowerCase();
   if (file.type === 'image/jpeg' || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
@@ -380,38 +352,6 @@ function progressiveDecoderMime(file: File): string | null {
 async function decodePreviewSurface(file: File, width: number, height: number): Promise<TexImageSource> {
   const workerSurface = await decodeImageInWorker({ file, width, height, resized: true, preview: true });
   if (workerSurface) return workerSurface.bitmap;
-  const Decoder = (globalThis as { ImageDecoder?: BrowserImageDecoderConstructor }).ImageDecoder;
-  const mime = progressiveDecoderMime(file);
-  if (typeof Decoder === 'function' && typeof document !== 'undefined' && typeof file.stream === 'function' && mime) {
-    try {
-      const supported = typeof Decoder.isTypeSupported === 'function'
-        ? await Decoder.isTypeSupported(mime)
-        : true;
-      if (supported) {
-        const decoder = new Decoder({
-          data: file.stream(),
-          type: mime,
-          desiredWidth: width,
-          desiredHeight: height,
-          colorSpaceConversion: 'default',
-          preferAnimation: false,
-        });
-        try {
-          const { image } = await decoder.decode();
-          try {
-            return drawCanvasSourceToSrgbSurface(image, width, height);
-          } finally {
-            image.close();
-          }
-        } finally {
-          decoder.close();
-        }
-      }
-    } catch {
-      // Fall back to createImageBitmap when a stream cannot be DCT-scaled by ImageDecoder.
-    }
-  }
-
   const decoded = await createImageBitmap(file, {
     colorSpaceConversion: 'default',
     imageOrientation: 'from-image',
@@ -421,22 +361,6 @@ async function decodePreviewSurface(file: File, width: number, height: number): 
     resizeQuality: 'low',
   });
   return normalizeBitmapToSrgbSurface(decoded, width, height);
-}
-
-function yieldUntilAfterNextPaint(): Promise<void> {
-  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
-    return new Promise((resolve) => setTimeout(resolve, 0));
-  }
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      window.setTimeout(resolve, 0);
-    };
-    window.requestAnimationFrame(finish);
-    window.setTimeout(finish, 50);
-  });
 }
 
 export async function decodeToDocument(
@@ -506,7 +430,7 @@ export async function decodeToDocument(
 
       const fullResolutionReady: Promise<OpenedFullResolutionImage | null> = (async () => {
         try {
-          await yieldUntilAfterNextPaint();
+          await afterImagePaint();
           const fullBitmap = await decodeFullResolutionBitmap(file, target, sourceBytes);
           return {
             layerId: layer.id,
