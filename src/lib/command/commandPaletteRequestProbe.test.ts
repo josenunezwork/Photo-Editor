@@ -16,6 +16,7 @@ describe('MAGIC2 P1: the palette asks the on-device planner', () => {
     ['golden hour', CREATIVE_ASSIGNMENT_STEPS_V1.goldenHour.label],
     ['noir', CREATIVE_ASSIGNMENT_STEPS_V1.noir.label],
     ['pastel', CREATIVE_ASSIGNMENT_STEPS_V1.pastel.label],
+    ['make it look like film', CREATIVE_ASSIGNMENT_STEPS_V1.film.label],
   ])('serves %j with the planner reply %j', (text, reply) => {
     expect(probe(text)).toEqual({ served: true, text: text.trim(), reply });
   });
@@ -24,7 +25,7 @@ describe('MAGIC2 P1: the palette asks the on-device planner', () => {
     'enhance', 'auto enhance', 'auto', 'auto fix', 'fix it', 'fix this photo', 'make it better', 'improve it', 'improve this photo',
     'fix the lighting', 'fix the exposure', 'fix the colors', 'fix the white balance', 'remove the color cast', 'balance the colors', 'make it look professional',
     'remove the background', 'blur the background', 'select the subject', 'marketplace', 'straighten', 'levels',
-    'make it look like a quiet autumn morning', 'make it look like film', 'less', 'undo that', 'warmer and remove the background', '',
+    'make it look like a quiet autumn morning', 'vintage film look', 'less', 'undo that', 'warmer and remove the background', '',
   ])('does not present %j as served', (text) => {
     expect(probe(text)).toEqual({ served: false, text: text.trim() });
   });
