@@ -13,6 +13,17 @@ import {
   type SelectionBlockSummary,
 } from '@/model/selectionBlockSummary';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Limits and Boundary Types                     — Segment, raster and time budgets plus the raster-state and boundary union types.
+//   2. Large-Selection Coverage and Animated Outline — Block-accelerated screen coverage, edge extraction, and the animated raster ants.
+//   3. Contour Chaining                              — Directed cell edges chained into moveTo/lineTo contour ops.
+//   4. Boundary Builders                             — Incremental advance plus raster, reduced-grid, and zoomed path boundaries.
+//   5. Selection Boundary and Marching Ants          — Per-Selection contour cache, boundary selection, and drawMarchingAnts.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Limits and Boundary Types ─────────────────────────────────────────────
+
 const MAX_SELECTION_BOUNDARY_SEGMENTS = 200_000;
 const MAX_REDUCED_PREVIEW_BOUNDARY_SEGMENTS = 40_000;
 const MAX_SELECTION_BOUNDARY_RASTER_PIXELS = 4_000_000;
@@ -70,7 +81,7 @@ export type SelectionBoundary =
     readonly state: AnimatedSelectionRasterState;
   };
 
-// Large-selection coverage and animated outline ──────────────────────
+// ── 2. Large-Selection Coverage and Animated Outline ─────────────────────────
 
 function createPath2D(): Path2D {
   if (typeof Path2D === 'function') {
@@ -488,6 +499,8 @@ function paintAnimatedRasterPhase(state: AnimatedSelectionRasterState, phase: nu
   }
 }
 
+// ── 3. Contour Chaining ──────────────────────────────────────────────────────
+
 /**
  * Advances an incrementally built selection boundary by at most `budgetMs` on a
  * single animation frame. Returns `true` when new outline data was produced so
@@ -753,6 +766,8 @@ function emitContourOpsToPath(
     }
   }
 }
+
+// ── 4. Boundary Builders ─────────────────────────────────────────────────────
 
 export function advanceSelectionBoundary(
   boundary: SelectionBoundary,
@@ -1276,12 +1291,12 @@ function rasterSelectionBoundary(
   return { canvas: raster, drawHeight, drawWidth, kind: 'raster' };
 }
 
+// ── 5. Selection Boundary and Marching Ants ──────────────────────────────────
+
 // Document-space contour operations cached per immutable Selection so pan and zoom
 // project chained contour vertices instead of rescanning every mask pixel.
 // Each vertex entry occupies 3 Int32 slots: [op, x, y] where op 0 is moveTo and op 1 is lineTo.
 const selectionEdgeSegmentsCache = new WeakMap<Selection, Int32Array | 'exceeds-segment-budget'>();
-
-// Selection boundary and marching ants ───────────────────────────────
 
 function extractSelectionEdgeSegments(selection: Selection): Int32Array | 'exceeds-segment-budget' {
   const cached = selectionEdgeSegmentsCache.get(selection);

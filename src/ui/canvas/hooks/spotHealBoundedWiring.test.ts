@@ -41,7 +41,7 @@ describe('bounded Spot Heal wiring', () => {
 
   it('blocks document transitions and competing raster operations during healing', () => {
     expect(canvasSource).toContain('|| healStrokeRef.current !== null');
-    expect(canvasSource.match(/healStrokeRef.current\?\.layerId === layerId/g)).toHaveLength(5);
+    expect(canvasSource.match(/healStrokeRef.current\?\.layerId === layerId/g)).toHaveLength(6);
     expect(canvasSource).toContain('healStrokeRef.current?.cancel()');
   });
 

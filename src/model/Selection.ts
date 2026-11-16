@@ -12,6 +12,17 @@ import {
   SELECTION_BLOCK_OUTSIDE,
 } from './selectionBlockSummary';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Types and Construction      — Mask, bounds and shape types; ids, clones, value lookup, and full/empty/mask constructors.
+//   2. Bounds and Boolean Combines — Bounds scans and window clamps feed the replace/add/subtract/intersect combines and invert.
+//   3. Shape Rasterization         — Rectangle, ellipse and polygon rasterizers, antialiased by supersampling.
+//   4. Feather and Morphology      — Gaussian feather, grow/shrink/border via van Herk morphology, chunked convolution.
+//   5. Retained Buffer Accounting  — Retained-byte figures history uses to budget selection masks.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Types and Construction ────────────────────────────────────────────────
+
 export { clamp01 };
 
 export type SelectionCombineMode = 'replace' | 'add' | 'subtract' | 'intersect';
@@ -162,6 +173,8 @@ export function createEmptySelection(width: number, height: number): Selection {
   attachUniformSelectionBlockSummary(selection, SELECTION_BLOCK_OUTSIDE);
   return selection;
 }
+
+// ── 2. Bounds and Boolean Combines ───────────────────────────────────────────
 
 function boundsInWindow(
   width: number,
@@ -552,6 +565,8 @@ export function invertSelection(selection: Selection | null, width: number, heig
   ensureSelectionBlockSummary(inverted);
   return inverted;
 }
+
+// ── 3. Shape Rasterization ───────────────────────────────────────────────────
 
 export function rasterizeRectangle(
   rect: RectShape,
@@ -945,6 +960,8 @@ export function rasterizePolygon(
   ensureSelectionBlockSummary(selection);
   return selection;
 }
+
+// ── 4. Feather and Morphology ────────────────────────────────────────────────
 
 export function featherSelection(selection: Selection, radius: number, edgeLock = true): Selection {
   const sigma = Math.max(0, radius) / 3.5;
@@ -1582,6 +1599,8 @@ function convolveVerticalWindow(
     : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
   return { data: result, bounds };
 }
+
+// ── 5. Retained Buffer Accounting ────────────────────────────────────────────
 
 /**
  * Retained-byte accounting for selection masks.
