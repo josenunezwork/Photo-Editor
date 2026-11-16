@@ -376,6 +376,19 @@ export function useToolGeometryDraft() {
       || (composition?.input.deref() === event.currentTarget && composition.phase !== 'ended')) return;
     if (event.key.length === 1 || event.key === 'Backspace' || event.key === 'Delete'
       || event.key === 'ArrowUp' || event.key === 'ArrowDown') beginFreshInput(event);
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      const field = (Object.keys(inputs) as Field[]).find((name) => inputs[name].current === event.currentTarget);
+      if (!field) return;
+      const draft = arm(field, event.currentTarget);
+      if (!draft) return;
+      const value = Number(event.currentTarget.value);
+      if (!Number.isFinite(value)) return;
+      draft.text = String(value + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1));
+      setView({ field, text: draft.text, notice: null });
+      return;
+    }
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || (event.key !== 'Enter' && event.key !== 'Escape')) return;
     event.preventDefault();

@@ -1,6 +1,5 @@
 import { useEditorStore } from '@/state/editorStore';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import * as Popover from '@radix-ui/react-popover';
 import { LayerTransformFields } from './LayerTransformFields';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { geometryControlMeta } from '@/lib/shell/toolStatus';
@@ -62,22 +61,13 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
               aria-label={angleMeta.ariaLabel}
               disabled={disabled}
               label="°"
-              step={0.1}
+              step={1}
               tooltip={angleMeta.tooltip}
             />
           </div>
         </div>
       ) : null}
-      {tool === 'transform' && layer ? (
-        <Popover.Root>
-          <Popover.Trigger className="focus-ring h-7 shrink-0 rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover">{transformGeometryCopy.numbers}</Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content aria-label={transformGeometryCopy.numbers} className="z-50 w-[300px] rounded border border-border bg-panel p-3 shadow-xl" sideOffset={6}>
-              <LayerTransformFields key={layer.id} layer={layer} showMode={false} />
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-      ) : null}
+      {tool === 'transform' && layer ? <LayerTransformFields key={layer.id} layer={layer} inline /> : null}
       <span aria-atomic="true" className="sr-only" id={workflow.noticeId} role="status">{workflow.notice}</span>
       {workflow.notice ? (
         <span className="max-w-[240px] truncate text-[11px] text-secondary" title={workflow.notice}>
