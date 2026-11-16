@@ -245,11 +245,15 @@ export function useLayerBlendModeWorkflow(actions: CanvasActions | null, filterK
     retire(visit, confirmed ? '' : current(owner, after) ? COPY.refused : COPY.uncertain);
   };
 
+  // The canvas authority publishes a fresh identity whenever its tab state changes (a tab thumbnail
+  // refresh, a memory label), so keying on it closed an open menu by itself. Only a replaced preview
+  // port — the canvas that owns the visit — or a changed filter retires ownership.
+  const previewPort = actions?.previewLayerBlendMode ?? null;
   useLayoutEffect(() => {
     const visit = visitRef.current;
     if (visit) retire(visit);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a replaced registry or filter visit retires ownership; render callback identity is irrelevant.
-  }, [actions, filterKey]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a replaced preview port or filter visit retires ownership; render callback identity is irrelevant.
+  }, [previewPort, filterKey]);
   useLayoutEffect(() => () => {
     const visit = visitRef.current;
     visitRef.current = null;

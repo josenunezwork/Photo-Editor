@@ -601,9 +601,12 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
     // would duplicate thumbnail requests.
   }, [currentIndex, documentId, entries, requestThumbnail, thumbnailCache]);
 
+  // Keyed on the preview port, not the canvas authority: the authority takes a new identity on every
+  // tab-state change, which cleared a hovered History preview by itself.
+  const previewHistorySnapshot = actions?.previewHistorySnapshot;
   useEffect(() => () => {
-    actions?.previewHistorySnapshot(null);
-  }, [actions]);
+    previewHistorySnapshot?.(null);
+  }, [previewHistorySnapshot]);
 
   useEffect(() => {
     snapshotWorkflow.close();

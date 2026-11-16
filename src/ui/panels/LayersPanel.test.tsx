@@ -1388,6 +1388,25 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(lastHistoryLabel()).toBe('Move layer to bottom');
   });
 
+  it('keeps an open blend menu when the canvas authority republishes with the same preview port', async () => {
+    installStandardDocument();
+    const user = userEvent.setup();
+    const previewLayerBlendMode = vi.fn(() => true);
+    const tree = (actions: Partial<CanvasActions>) => (
+      <CanvasActionsProvider>
+        <ActionsRegistrar actions={actions as CanvasActions}><TooltipProvider><LayersPanel /></TooltipProvider></ActionsRegistrar>
+      </CanvasActionsProvider>
+    );
+    const view = render(tree({ previewLayerBlendMode }));
+
+    await user.click(screen.getByRole('combobox', { name: 'Blend mode for layer Hero Glow' }));
+    expect(await screen.findByRole('option', { name: 'Screen' })).toBeTruthy();
+    // A tab thumbnail or memory label refresh publishes a fresh authority object around the same ports.
+    view.rerender(tree({ previewLayerBlendMode }));
+    expect(screen.getByRole('option', { name: 'Screen' })).toBeTruthy();
+    expect(previewLayerBlendMode).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'end' }));
+  });
+
   it('dispatches the footer mask menu to the active layer', async () => {
     const { base } = installStandardDocument();
     useEditorStore.getState().setLayerSelection([base.id], base.id);
