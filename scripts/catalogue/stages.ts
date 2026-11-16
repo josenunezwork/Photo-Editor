@@ -195,17 +195,19 @@ export const builtinStages: StageRegistry = {
         }
 
         const rawBytes = await readFile(source);
-        let browserDecoder: Awaited<ReturnType<typeof startBrowserColorDecoder>> | null = null;
+        // Declared through `as` so the closure's assignment is not narrowed away to `null`.
+        let browserDecoder = null as Awaited<ReturnType<typeof startBrowserColorDecoder>> | null;
         try {
-          const decoded = await decodeSourceSrgb(rawBytes, basename(source), async () => {
+          const decoded = await decodeSourceSrgb(rawBytes, async () => {
             browserDecoder ??= await startBrowserColorDecoder();
             return browserDecoder;
           });
-          if ('error' in decoded) throw new StageFailure('tone', decoded.error, null);
-          const pixels = decoded.rgba.slice();
+          if (!decoded.ok) throw new StageFailure('tone', decoded.reason, null);
+          const { source: image } = decoded;
+          const pixels = image.rgba.slice();
           applyToneChannelLutsInPlace(pixels, buildToneChannelLuts(adj));
           const tonedPath = join(context.directory, 'toned-source.png');
-          await writeFile(tonedPath, encodeRgba8Png({ width: decoded.width, height: decoded.height, data: pixels }), { flag: 'wx' });
+          await writeFile(tonedPath, encodeRgba8Png({ width: image.width, height: image.height, data: pixels }), { flag: 'wx' });
           return tonedPath;
         } finally {
           await browserDecoder?.close();

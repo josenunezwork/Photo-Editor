@@ -226,7 +226,8 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
   const sam31 = ownsSam && args.sam === 'sam31' && args.sam31 ? new Sam31Runner(args.sam31) : undefined;
   let samPorts: SegmenterPorts = deps.samPorts ?? {};
   const samLock = serialLock();
-  let colorDecoderPromise: Promise<BrowserColorDecoder> | null = null;
+  // Declared through `as` so the closure's assignment is not narrowed away to `null`.
+  let colorDecoderPromise = null as Promise<BrowserColorDecoder> | null;
   const getBrowserDecoder = () => (colorDecoderPromise ??= startBrowserColorDecoder());
   const toolRevisions: Record<string, string> = { cli: MARKETPLACE_BATCH_CLI_REVISION, decoder: 'jpeg-js 0.4.4 + pngjs 7 + icc-srgb', jpegEncoder: 'jpeg-js 0.4.4 (4:4:4)', pngEncoder: 'encodeRgba8Png' };
   const works: (ImageWork | undefined)[] = new Array(files.length);
