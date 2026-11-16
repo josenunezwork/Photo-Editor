@@ -1,9 +1,12 @@
+import { matchColor } from '@/lib/matchColor';
 import { WHOLE_LAYER_FILTERS, type WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
 import type {
+  WholeLayerFilterJobIdentity,
+  WholeLayerFilterRunRequest,
   WholeLayerFilterWorkerFailure,
-  WholeLayerFilterWorkerRequest,
   WholeLayerFilterWorkerResponse,
+  WholeLayerMatchColorRequest,
 } from './wholeLayerFilterWorkerProtocol';
 
 /**
@@ -32,10 +35,18 @@ interface WholeLayerFilterWorkerScope {
 
 const scope = globalThis as unknown as WholeLayerFilterWorkerScope;
 
-function isRunRequest(value: unknown): value is WholeLayerFilterWorkerRequest {
+function hasValidIdentity(identity: Partial<WholeLayerFilterJobIdentity> | undefined): identity is WholeLayerFilterJobIdentity {
+  return typeof identity === 'object' && identity !== null
+    && Number.isInteger(identity.requestId)
+    && Number.isInteger(identity.generation)
+    && typeof identity.documentId === 'string'
+    && typeof identity.layerId === 'string'
+    && Number.isInteger(identity.revision);
+}
+
+function isRunRequest(value: unknown): value is WholeLayerFilterRunRequest {
   if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Partial<WholeLayerFilterWorkerRequest>;
-  const identity = candidate.identity;
+  const candidate = value as Partial<WholeLayerFilterRunRequest>;
   return candidate.kind === 'run'
     && typeof candidate.method === 'string'
     && typeof candidate.params === 'object' && candidate.params !== null
@@ -43,14 +54,59 @@ function isRunRequest(value: unknown): value is WholeLayerFilterWorkerRequest {
     && Number.isInteger(candidate.height) && (candidate.height ?? 0) > 0
     && candidate.pixels instanceof ArrayBuffer
     && candidate.pixels.byteLength === (candidate.width ?? 0) * (candidate.height ?? 0) * 4
-    && typeof identity === 'object' && identity !== null
-    && Number.isInteger(identity.requestId)
-    && Number.isInteger(identity.generation);
+    && hasValidIdentity(candidate.identity);
+}
+
+function isMatchColorRequest(value: unknown): value is WholeLayerMatchColorRequest {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Partial<WholeLayerMatchColorRequest>;
+  return candidate.kind === 'match-color'
+    && Number.isInteger(candidate.width) && (candidate.width ?? 0) > 0
+    && Number.isInteger(candidate.height) && (candidate.height ?? 0) > 0
+    && candidate.pixels instanceof ArrayBuffer
+    && candidate.pixels.byteLength === (candidate.width ?? 0) * (candidate.height ?? 0) * 4
+    && Number.isInteger(candidate.referenceWidth) && (candidate.referenceWidth ?? 0) > 0
+    && Number.isInteger(candidate.referenceHeight) && (candidate.referenceHeight ?? 0) > 0
+    && candidate.referencePixels instanceof ArrayBuffer
+    && candidate.referencePixels.byteLength === (candidate.referenceWidth ?? 0) * (candidate.referenceHeight ?? 0) * 4
+    && hasValidIdentity(candidate.identity);
 }
 
 scope.addEventListener('message', (event: MessageEvent) => {
-  const request: unknown = event.data;
-  if (!isRunRequest(request)) return;
+  const raw: unknown = event.data;
+  if (isMatchColorRequest(raw)) {
+    const fail = (reason: WholeLayerFilterWorkerFailure['reason']): void => {
+      scope.postMessage({ kind: 'failed', identity: raw.identity, reason }, []);
+    };
+    let result;
+    try {
+      result = matchColor(
+        { width: raw.width, height: raw.height, data: new Uint8ClampedArray(raw.pixels) },
+        { width: raw.referenceWidth, height: raw.referenceHeight, data: new Uint8ClampedArray(raw.referencePixels) },
+      );
+    } catch {
+      fail('kernel-threw');
+      return;
+    }
+    if (result.width !== raw.width
+      || result.height !== raw.height
+      || result.data.byteLength !== raw.width * raw.height * 4) {
+      fail('bad-output');
+      return;
+    }
+    const pixels = result.data.buffer instanceof ArrayBuffer && result.data.byteOffset === 0
+      && result.data.byteLength === result.data.buffer.byteLength
+      ? result.data.buffer
+      : result.data.slice().buffer;
+    scope.postMessage(
+      { kind: 'ok', identity: raw.identity, width: result.width, height: result.height, pixels },
+      [pixels],
+    );
+    return;
+  }
+
+  if (!isRunRequest(raw)) return;
+  const request = raw;
 
   const fail = (reason: WholeLayerFilterWorkerFailure['reason']): void => {
     scope.postMessage({ kind: 'failed', identity: request.identity, reason }, []);

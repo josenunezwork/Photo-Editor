@@ -134,6 +134,31 @@ describe('WholeLayerFilterWorkerHost identity', () => {
     expect(Object.keys(message).sort())
       .toEqual(['height', 'identity', 'kind', 'method', 'params', 'pixels', 'width']);
   });
+
+  it('transfers both target and reference buffers for match-color jobs', async () => {
+    const { host, created } = makeHost();
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+    const pixels = new Uint8ClampedArray(2 * 2 * 4);
+    const referencePixels = new Uint8ClampedArray(3 * 2 * 4);
+    const targetBuf = pixels.buffer;
+    const refBuf = referencePixels.buffer;
+    const settled = host.runMatchColor({
+      identity,
+      width: 2,
+      height: 2,
+      pixels,
+      referenceWidth: 3,
+      referenceHeight: 2,
+      referencePixels,
+    });
+
+    const [post] = created()[0].posted;
+    expect(post.transfer).toEqual([targetBuf, refBuf]);
+    const message = post.message as Record<string, unknown>;
+    expect(message.kind).toBe('match-color');
+    created()[0].deliver(okReply(identity, 2, 2));
+    await expect(settled).resolves.toMatchObject({ kind: 'ok', width: 2, height: 2 });
+  });
 });
 
 describe('WholeLayerFilterWorkerHost cancellation', () => {

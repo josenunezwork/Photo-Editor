@@ -1000,6 +1000,71 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
+  /**
+   * Synchronous checked sibling of {@link uploadPixelsToLayer}: converts `pixels`
+   * into the native linear RGBA16F layer texture and verifies on the GPU that
+   * every texel round-trips through `linear_to_srgb` to the exact uploaded RGBA8
+   * byte before `temp` is destroyed.
+   */
+  uploadAndVerifyPixelsToLayerChecked(layerId: string, width: number, height: number, pixels: Uint8Array): boolean {
+    if (this.disposed || this.isContextLost() || width <= 0 || height <= 0 || pixels.byteLength !== width * height * 4) {
+      return false;
+    }
+    this.previewTargetSizes.delete(layerId);
+    const destination = this.resources.ensureLayerTexture(layerId, width, height);
+    const temp = new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    try {
+      temp.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+      this.withGlState(() => {
+        this.gl.disable(this.gl.SCISSOR_TEST);
+        const target = new Framebuffer(this.gl, destination, false);
+        try {
+          target.bind();
+          this.gl.clearColor(0, 0, 0, 0);
+          this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+          this.convertProgram.use();
+          temp.bind(0);
+          this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          this.quad.drawFullscreen(this.convertProgram);
+        } finally {
+          target.destroy();
+        }
+      });
+      this.bumpLayerSourceRevision(layerId);
+      const installed = this.resources.getTexture(layerId);
+      if (this.gl.isContextLost() || !installed || installed !== destination
+        || installed.width !== width || installed.height !== height) {
+        return false;
+      }
+      return this.readback
+        ? this.readback.verifyInstalledMatchesUploadRgba8Sync(installed, temp, width, height)
+        : this.textureMatchesRgba8(installed, width, height, pixels);
+    } catch {
+      return false;
+    } finally {
+      temp.destroy();
+    }
+  }
+
+  /**
+   * Exhaustive GPU bit-exact check that `layerId`'s native storage matches `backupId`.
+   */
+  verifyLayerMatchesBackupBitExact(layerId: string, backupId: string): boolean {
+    if (this.disposed || this.isContextLost()) return false;
+    const layer = this.resources.getTexture(layerId);
+    const backup = this.resources.getTexture(backupId);
+    if (!layer || !backup) return false;
+    return this.textureStorageMatches(layer, backup);
+  }
+
   private ensureLiquifyTexture(width: number, height: number): Texture {
     const existing = this.liquifyTexture;
 

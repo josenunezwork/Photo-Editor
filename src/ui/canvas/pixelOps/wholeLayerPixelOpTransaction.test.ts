@@ -38,6 +38,36 @@ describe('whole-layer pixel operation transaction', () => {
     expect(wholeLayerPixelOpReadbackMatches(expected, { ...expected, data: Uint8Array.from([3, 5, 7, 254]) })).toBe(false);
     expect(wholeLayerPixelOpReadbackMatches(expected, { ...expected, width: 2 })).toBe(false);
     expect(wholeLayerPixelOpReadbackMatches(expected, null)).toBe(false);
+
+    const backing = new Uint8Array(24);
+    for (let i = 0; i < backing.length; i += 1) backing[i] = (i * 37) & 0xff;
+    const unalignedA = { width: 2, height: 2, data: backing.subarray(1, 17) };
+    const unalignedB = { width: 2, height: 2, data: backing.slice(1, 17) };
+    expect(wholeLayerPixelOpReadbackMatches(unalignedA, unalignedB)).toBe(true);
+    const tailChanged = backing.slice(1, 17);
+    tailChanged[15] ^= 1;
+    expect(wholeLayerPixelOpReadbackMatches(unalignedA, { width: 2, height: 2, data: tailChanged })).toBe(false);
+  });
+
+  it('uses GPU-side uploadAndVerify and verifyRollback hooks without falling back to full CPU readback', () => {
+    const calls: string[] = [];
+    expect(commitWholeLayerPixelOpTransaction(transaction({
+      upload: () => { calls.push('cpu-upload'); },
+      readback: () => { calls.push('cpu-readback'); return expected; },
+      uploadAndVerify: () => { calls.push('gpu-upload-verify'); return true; },
+      verifyRollback: () => { calls.push('gpu-verify-rollback'); return true; },
+    }))).toEqual(witness);
+    expect(calls).toEqual(['gpu-upload-verify']);
+
+    const rollbackCalls: string[] = [];
+    expect(() => commitWholeLayerPixelOpTransaction(transaction({
+      readback: () => { rollbackCalls.push('cpu-readback'); return original; },
+      uploadAndVerify: () => { rollbackCalls.push('gpu-upload-verify'); return false; },
+      restoreLayer: () => { rollbackCalls.push('restore'); return true; },
+      verifyRollback: () => { rollbackCalls.push('gpu-verify-rollback'); return true; },
+      disposeBackup: (id) => { rollbackCalls.push(`dispose:${id}`); },
+    }))).toThrow('readback did not match');
+    expect(rollbackCalls).toEqual(['gpu-upload-verify', 'restore', 'gpu-verify-rollback', 'dispose:backup']);
   });
 
   it('returns only the commit witness and leaves successful snapshots history-owned', () => {

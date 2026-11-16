@@ -23,6 +23,9 @@ export interface Stats {
 }
 
 const EPS = 1e-4;
+const SQRT3 = Math.sqrt(3);
+const SQRT6 = Math.sqrt(6);
+const SQRT2 = Math.sqrt(2);
 
 /** Float64 bytes the cached statistics strategy needs per pixel (one lαβ triple). */
 const STATS_SCRATCH_BYTES_PER_PIXEL = 24;
@@ -45,45 +48,9 @@ const STATS_SCRATCH_BYTES_PER_PIXEL = 24;
  */
 const MAX_STATS_SCRATCH_BYTES = 64 * 1024 * 1024;
 
-/** sRGB byte triple → lαβ. */
-function rgbToLab3(r: number, g: number, b: number): [number, number, number] {
-  const R = r / 255;
-  const G = g / 255;
-  const B = b / 255;
-  // RGB → LMS (Reinhard's matrix).
-  const L = 0.3811 * R + 0.5783 * G + 0.0402 * B;
-  const M = 0.1967 * R + 0.7244 * G + 0.0782 * B;
-  const S = 0.0241 * R + 0.1288 * G + 0.8444 * B;
-  // log (guard against log(0)).
-  const lL = Math.log10(L + EPS);
-  const lM = Math.log10(M + EPS);
-  const lS = Math.log10(S + EPS);
-  // LMS(log) → lαβ.
-  const l = (lL + lM + lS) / Math.sqrt(3);
-  const a = (lL + lM - 2 * lS) / Math.sqrt(6);
-  const bb = (lL - lM) / Math.sqrt(2);
-  return [l, a, bb];
-}
-
-/** lαβ → sRGB byte triple. */
-function lab3ToRgb(l: number, a: number, bb: number): [number, number, number] {
-  // lαβ → LMS(log) (inverse matrix).
-  const lL = l / Math.sqrt(3) + a / Math.sqrt(6) + bb / Math.sqrt(2);
-  const lM = l / Math.sqrt(3) + a / Math.sqrt(6) - bb / Math.sqrt(2);
-  const lS = l / Math.sqrt(3) - (2 * a) / Math.sqrt(6);
-  // exp.
-  const L = 10 ** lL - EPS;
-  const M = 10 ** lM - EPS;
-  const S = 10 ** lS - EPS;
-  // LMS → RGB (inverse of Reinhard's matrix).
-  const R = 4.4679 * L - 3.5873 * M + 0.1193 * S;
-  const G = -1.2186 * L + 2.3809 * M - 0.1624 * S;
-  const B = 0.0497 * L - 0.2439 * M + 1.2045 * S;
-  const clamp = (v: number) => {
-    const x = Math.round(v * 255);
-    return x < 0 ? 0 : x > 255 ? 255 : x;
-  };
-  return [clamp(R), clamp(G), clamp(B)];
+function clampByte(v: number): number {
+  const x = Math.round(v * 255);
+  return x < 0 ? 0 : x > 255 ? 255 : x;
 }
 
 /**
@@ -98,11 +65,21 @@ function cachedLabStats(data: Uint8ClampedArray, n: number): Stats {
   let sa = 0;
   let sb = 0;
   for (let i = 0; i < n; i += 1) {
-    const [l, a, b] = rgbToLab3(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
-    lab[i * 3] = l;
-    lab[i * 3 + 1] = a;
-    lab[i * 3 + 2] = b;
-    const w = data[i * 4 + 3] / 255;
+    const o = i * 4;
+    const R = data[o] / 255;
+    const G = data[o + 1] / 255;
+    const B = data[o + 2] / 255;
+    const lL = Math.log10(0.3811 * R + 0.5783 * G + 0.0402 * B + EPS);
+    const lM = Math.log10(0.1967 * R + 0.7244 * G + 0.0782 * B + EPS);
+    const lS = Math.log10(0.0241 * R + 0.1288 * G + 0.8444 * B + EPS);
+    const l = (lL + lM + lS) / SQRT3;
+    const a = (lL + lM - 2 * lS) / SQRT6;
+    const b = (lL - lM) / SQRT2;
+    const lo = i * 3;
+    lab[lo] = l;
+    lab[lo + 1] = a;
+    lab[lo + 2] = b;
+    const w = data[o + 3] / 255;
     wsum += w;
     sl += l * w;
     sa += a * w;
@@ -130,9 +107,12 @@ function cachedLabStats(data: Uint8ClampedArray, n: number): Stats {
   let vb = 0;
   for (let i = 0; i < n; i += 1) {
     const w = unweighted ? 1 : data[i * 4 + 3] / 255;
-    vl += w * (lab[i * 3] - ml) ** 2;
-    va += w * (lab[i * 3 + 1] - ma) ** 2;
-    vb += w * (lab[i * 3 + 2] - mb) ** 2;
+    const dl = lab[i * 3] - ml;
+    const da = lab[i * 3 + 1] - ma;
+    const db = lab[i * 3 + 2] - mb;
+    vl += w * (dl ** 2);
+    va += w * (da ** 2);
+    vb += w * (db ** 2);
   }
   return {
     mean: [ml, ma, mb],
@@ -143,10 +123,10 @@ function cachedLabStats(data: Uint8ClampedArray, n: number): Stats {
 /**
  * Streamed strategy: O(1) scratch. Identical accumulations in identical order to
  * {@link cachedLabStats}; the variance pass re-derives each lαβ triple from the
- * same bytes (`rgbToLab3` is pure, so the value is bit-identical to the one the
+ * same bytes (pure scalar math, so the value is bit-identical to the one the
  * cache would have returned). The unweighted sums are accumulated alongside the
  * weighted ones in the first pass so the fully-transparent fallback costs no
- * extra `rgbToLab3` work.
+ * extra colour-space conversion work.
  */
 function streamedLabStats(data: Uint8ClampedArray, n: number): Stats {
   let wsum = 0;
@@ -157,8 +137,17 @@ function streamedLabStats(data: Uint8ClampedArray, n: number): Stats {
   let ua = 0;
   let ub = 0;
   for (let i = 0; i < n; i += 1) {
-    const [l, a, b] = rgbToLab3(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
-    const w = data[i * 4 + 3] / 255;
+    const o = i * 4;
+    const R = data[o] / 255;
+    const G = data[o + 1] / 255;
+    const B = data[o + 2] / 255;
+    const lL = Math.log10(0.3811 * R + 0.5783 * G + 0.0402 * B + EPS);
+    const lM = Math.log10(0.1967 * R + 0.7244 * G + 0.0782 * B + EPS);
+    const lS = Math.log10(0.0241 * R + 0.1288 * G + 0.8444 * B + EPS);
+    const l = (lL + lM + lS) / SQRT3;
+    const a = (lL + lM - 2 * lS) / SQRT6;
+    const b = (lL - lM) / SQRT2;
+    const w = data[o + 3] / 255;
     wsum += w;
     sl += l * w;
     sa += a * w;
@@ -183,11 +172,20 @@ function streamedLabStats(data: Uint8ClampedArray, n: number): Stats {
   let va = 0;
   let vb = 0;
   for (let i = 0; i < n; i += 1) {
-    const [l, a, b] = rgbToLab3(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
-    const w = unweighted ? 1 : data[i * 4 + 3] / 255;
-    vl += w * (l - ml) ** 2;
-    va += w * (a - ma) ** 2;
-    vb += w * (b - mb) ** 2;
+    const o = i * 4;
+    const R = data[o] / 255;
+    const G = data[o + 1] / 255;
+    const B = data[o + 2] / 255;
+    const lL = Math.log10(0.3811 * R + 0.5783 * G + 0.0402 * B + EPS);
+    const lM = Math.log10(0.1967 * R + 0.7244 * G + 0.0782 * B + EPS);
+    const lS = Math.log10(0.0241 * R + 0.1288 * G + 0.8444 * B + EPS);
+    const l = (lL + lM + lS) / SQRT3;
+    const a = (lL + lM - 2 * lS) / SQRT6;
+    const b = (lL - lM) / SQRT2;
+    const w = unweighted ? 1 : data[o + 3] / 255;
+    vl += w * ((l - ml) ** 2);
+    va += w * ((a - ma) ** 2);
+    vb += w * ((b - mb) ** 2);
   }
   return {
     mean: [ml, ma, mb],
@@ -230,29 +228,51 @@ export function matchColor(
   maxStatsScratchBytes: number = MAX_STATS_SCRATCH_BYTES,
 ): ColorImage {
   const { width, height, data } = target;
-  const out: ColorImage = { width, height, data: new Uint8ClampedArray(data) };
+  const outData = new Uint8ClampedArray(data);
+  const out: ColorImage = { width, height, data: outData };
   if (width < 1 || height < 1) return out;
 
   const src = labStats(data, width, height, maxStatsScratchBytes);
   const ref = labStats(reference.data, reference.width, reference.height, maxStatsScratchBytes);
 
   // Per-channel scale = σ_ref/σ_src (1 when the source channel is flat).
-  const scale: [number, number, number] = [
-    src.std[0] > EPS ? ref.std[0] / src.std[0] : 1,
-    src.std[1] > EPS ? ref.std[1] / src.std[1] : 1,
-    src.std[2] > EPS ? ref.std[2] / src.std[2] : 1,
-  ];
+  const scale0 = src.std[0] > EPS ? ref.std[0] / src.std[0] : 1;
+  const scale1 = src.std[1] > EPS ? ref.std[1] / src.std[1] : 1;
+  const scale2 = src.std[2] > EPS ? ref.std[2] / src.std[2] : 1;
+  const srcMean0 = src.mean[0];
+  const srcMean1 = src.mean[1];
+  const srcMean2 = src.mean[2];
+  const refMean0 = ref.mean[0];
+  const refMean1 = ref.mean[1];
+  const refMean2 = ref.mean[2];
 
-  for (let i = 0; i < width * height; i += 1) {
-    const [l, a, b] = rgbToLab3(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
-    const nl = (l - src.mean[0]) * scale[0] + ref.mean[0];
-    const na = (a - src.mean[1]) * scale[1] + ref.mean[1];
-    const nb = (b - src.mean[2]) * scale[2] + ref.mean[2];
-    const [r, g, bl] = lab3ToRgb(nl, na, nb);
-    out.data[i * 4] = r;
-    out.data[i * 4 + 1] = g;
-    out.data[i * 4 + 2] = bl;
-    // alpha (out.data[i*4+3]) already copied from target.
+  const pixelCount = width * height;
+  for (let i = 0; i < pixelCount; i += 1) {
+    const o = i * 4;
+    const R0 = data[o] / 255;
+    const G0 = data[o + 1] / 255;
+    const B0 = data[o + 2] / 255;
+    const lL0 = Math.log10(0.3811 * R0 + 0.5783 * G0 + 0.0402 * B0 + EPS);
+    const lM0 = Math.log10(0.1967 * R0 + 0.7244 * G0 + 0.0782 * B0 + EPS);
+    const lS0 = Math.log10(0.0241 * R0 + 0.1288 * G0 + 0.8444 * B0 + EPS);
+    const l = (lL0 + lM0 + lS0) / SQRT3;
+    const a = (lL0 + lM0 - 2 * lS0) / SQRT6;
+    const b = (lL0 - lM0) / SQRT2;
+
+    const nl = (l - srcMean0) * scale0 + refMean0;
+    const na = (a - srcMean1) * scale1 + refMean1;
+    const nb = (b - srcMean2) * scale2 + refMean2;
+
+    const lL = nl / SQRT3 + na / SQRT6 + nb / SQRT2;
+    const lM = nl / SQRT3 + na / SQRT6 - nb / SQRT2;
+    const lS = nl / SQRT3 - (2 * na) / SQRT6;
+    const L = 10 ** lL - EPS;
+    const M = 10 ** lM - EPS;
+    const S = 10 ** lS - EPS;
+    outData[o] = clampByte(4.4679 * L - 3.5873 * M + 0.1193 * S);
+    outData[o + 1] = clampByte(-1.2186 * L + 2.3809 * M - 0.1624 * S);
+    outData[o + 2] = clampByte(0.0497 * L - 0.2439 * M + 1.2045 * S);
+    // alpha (outData[o + 3]) already copied from target.
   }
 
   return out;

@@ -41,7 +41,7 @@ export interface WholeLayerFilterJobIdentity {
   readonly revision: number;
 }
 
-export interface WholeLayerFilterWorkerRequest {
+export interface WholeLayerFilterRunRequest {
   readonly kind: 'run';
   readonly identity: WholeLayerFilterJobIdentity;
   /** A key of `WHOLE_LAYER_FILTERS`. Resolved against the registry inside the worker. */
@@ -52,6 +52,23 @@ export interface WholeLayerFilterWorkerRequest {
   /** A dedicated copy's buffer, transferred. The caller retains the original readback. */
   readonly pixels: ArrayBuffer;
 }
+
+export interface WholeLayerMatchColorRequest {
+  readonly kind: 'match-color';
+  readonly identity: WholeLayerFilterJobIdentity;
+  readonly width: number;
+  readonly height: number;
+  /** Target copy buffer, transferred. */
+  readonly pixels: ArrayBuffer;
+  readonly referenceWidth: number;
+  readonly referenceHeight: number;
+  /** Reference copy buffer, transferred. */
+  readonly referencePixels: ArrayBuffer;
+}
+
+export type WholeLayerFilterWorkerRequest =
+  | WholeLayerFilterRunRequest
+  | WholeLayerMatchColorRequest;
 
 export interface WholeLayerFilterWorkerSuccess {
   readonly kind: 'ok';
