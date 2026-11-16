@@ -629,7 +629,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setError(null);
     launchStep.current = 'capture';
     setLaunching(true);
-    void capturePhoto(selectionChoice);
+    setLoadingAsset(true);
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => { if (mounted.current && launchStep.current === 'capture') void capturePhoto(selectionChoice); }, 0);
+    });
   }
   /** MAGIC1 E3: the same request again with previews shared, by this click; the choice is kept for the tab like any other. */
   function letModelSee() {
@@ -923,6 +926,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {settingUp && expressNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
+          {(launching || expressActive) && !view?.taskId ? <p role="status" data-general-image-preparing="true" className="text-[13px] leading-5 text-primary">{GENERAL_IMAGE_STATUS_COPY.planning}</p> : null}
           {settingUp && cardActive ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
             imageServiceDisclosure={allowImageServices && state.worker?.imageService ? `${SETUP_COPY.imageServiceConsentMeaning(generalImageServiceName(state.worker)!)} ${costDisclosure}` : null}
             sending={launching || starting || loadingAsset} blockedReason={cardBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}

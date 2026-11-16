@@ -1,10 +1,11 @@
+import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import { Compositor } from '@/engine/Compositor';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels, encodeGeneralImagePixelsAsync } from '@/lib/automation/generalImage/pixels';
 import {
   compositeAreaEditPatch,
   downsampleAreaSourceRgba,
@@ -298,6 +299,32 @@ export function renderGeneralImageScaledPreview(
   });
 }
 
+const pendingScaledPreviews = new WeakMap<GeneralImageSourceBinding, { width: number; height: number; rgbaBase64: string; result: Promise<ReturnType<typeof renderScaledPreviewWithPlan>> }>();
+
+/** The live draft uses the same exact composition and Keep plan without occupying the UI thread. */
+export async function renderGeneralImageScaledPreviewAsync(
+  binding: GeneralImageSourceBinding,
+  pixels: GeneralImagePixels,
+): Promise<Readonly<{ previewRgba: Uint8Array; width: number; height: number }> | null> {
+  const { canPreparePixelsInWorker, preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
+  if (!canPreparePixelsInWorker()) return renderGeneralImageScaledPreview(binding, pixels);
+  const scaled = scaledCaptures.get(binding);
+  if (!scaled || pixels.width !== scaled.plan.requestWidth || pixels.height !== scaled.plan.requestHeight) return null;
+  const candidate = decodeGeneralImagePixels(pixels);
+  if (!candidate) return null;
+  const cached = scaledChangePlans.get(binding);
+  if (cached && sameRgbaBytesFast(cached.denseCandidate, candidate)) return { previewRgba: cached.previewRgba, width: scaled.previewWidth, height: scaled.previewHeight };
+  let pending = pendingScaledPreviews.get(binding);
+  if (!pending || pending.width !== pixels.width || pending.height !== pixels.height || pending.rgbaBase64 !== pixels.rgbaBase64) {
+    pending = { width: pixels.width, height: pixels.height, rgbaBase64: pixels.rgbaBase64, result: preparePixelsInWorker({ kind: 'scaled', base: scaled.previewBaseRgba, width: scaled.previewWidth, height: scaled.previewHeight, source: scaled.requestSourceRgba, candidate, requestWidth: pixels.width, requestHeight: pixels.height }) };
+    pendingScaledPreviews.set(binding, pending);
+  }
+  const rendered = await pending.result;
+  if (!rendered || scaledCaptures.get(binding) !== scaled) return null;
+  scaledChangePlans.set(binding, Object.freeze({ denseCandidate: candidate, previewRgba: rendered.previewRgba, changeWeights: rendered.changePlan.changeWeights, detailWeights: rendered.changePlan.detailWeights, activeWorkingBounds: rendered.changePlan.activeWorkingBounds }));
+  return { previewRgba: rendered.previewRgba, width: scaled.previewWidth, height: scaled.previewHeight };
+}
+
 function createDocumentRectReader(compositor: Compositor, document: Document) {
   let fallbackFull: { width: number; height: number; data: Uint8Array } | null = null;
   return (rect: AreaEditRect): Uint8Array => {
@@ -580,6 +607,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     witness: NonNullable<ReturnType<Compositor['captureDocumentResourceWitness']>>;
   }>>();
   let currentSource: SourceRecord | null = null;
+  let preparedWholePhoto: { key: string; capture: GeneralImageCapture } | null = null;
   const resourceWitnessFor = (document: Document, compositor: Compositor): NonNullable<ReturnType<Compositor['captureDocumentResourceWitness']>> | null => {
     const retained = resourceWitnesses.get(document);
     if (retained?.compositor === compositor && compositor.documentResourceWitnessMatches(retained.witness)) return retained.witness;
@@ -793,6 +821,14 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       const sourceKey = sourceKeyFor(before, compositor, generation);
       if (!sourceKey || currentSource === null) return null;
       const captureRecord = currentSource;
+      const reusable = selectionMode === 'ignore' && explicitMask === null && options?.areaEdit === false;
+      const preparationKey = JSON.stringify([sourceKey, options?.providerTarget ?? null]);
+      if (reusable && preparedWholePhoto?.key === preparationKey) return preparedWholePhoto.capture;
+      const rememberCapture = (capture: GeneralImageCapture): GeneralImageCapture => {
+        if (reusable) preparedWholePhoto = { key: preparationKey, capture };
+        return capture;
+      };
+
       const inheritedArea = options?.areaEdit === undefined && !options?.areaMask
         && (options?.selection === undefined || options.selection === 'ignore')
         ? publishedAreaContinuity.get(sourceKey) ?? null
@@ -888,8 +924,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             plan.requestWidth,
             plan.requestHeight,
           );
-          const pixels = encodeGeneralImagePixels(plan.requestWidth, plan.requestHeight, requestSourceRgba);
-          const selectionMask = encodeGeneralImagePixels(plan.requestWidth, plan.requestHeight, requestMaskRgba);
+          const pixels = await encodeGeneralImagePixelsAsync(plan.requestWidth, plan.requestHeight, requestSourceRgba);
+          const selectionMask = await encodeGeneralImagePixelsAsync(plan.requestWidth, plan.requestHeight, requestMaskRgba);
           if (!pixels || !selectionMask || !generalImageSignalIsLive(signal)
             || environment.compositor() !== compositor
             || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
@@ -952,10 +988,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             ]
           : [{ width: scalePlan.requestWidth, height: scalePlan.requestHeight }];
 
-        const readRect = createDocumentRectReader(compositor, source);
+        const readRect = createDocumentRectReaderAsync(compositor, source, signal);
         let downsampled: readonly Uint8Array[] | null = null;
         try {
           downsampled = await downsampleWholePhotoStripsAsync({
+            stripRows: 256,
             srcWidth: source.width,
             srcHeight: source.height,
             targets,
@@ -981,7 +1018,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
 
         const requestSourceRgba = downsampled[0]!;
         const previewBaseRgba = needsSeparatePreview ? downsampled[1]! : requestSourceRgba.slice();
-        const pixels = encodeGeneralImagePixels(scalePlan.requestWidth, scalePlan.requestHeight, requestSourceRgba);
+        const pixels = await encodeGeneralImagePixelsAsync(scalePlan.requestWidth, scalePlan.requestHeight, requestSourceRgba);
         if (
           !pixels
           || !generalImageSignalIsLive(signal)
@@ -1007,7 +1044,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             scalePlan.requestWidth,
             scalePlan.requestHeight,
           );
-          selectionMask = encodeGeneralImagePixels(scalePlan.requestWidth, scalePlan.requestHeight, maskRgba);
+          selectionMask = await encodeGeneralImagePixelsAsync(scalePlan.requestWidth, scalePlan.requestHeight, maskRgba);
           if (!selectionMask) return null;
         }
 
@@ -1020,13 +1057,13 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           previewHeight,
         }));
         rememberPublishedScaledContinuity(sourceKey, scalePlan);
-        return Object.freeze({
+        return rememberCapture(Object.freeze({
           binding,
           sourceKey,
           asset: Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels }),
           ...(selectionMask ? { selectionMask: Object.freeze({ id: 'selection', name: selectionMode === 'protected' ? 'Protected selection complement' : 'Current selection', role: 'mask' as const, ...selectionMask }) } : {}),
           scaledPhoto: scalePlan,
-        });
+        }));
       }
 
       if (!generalImageDimensionsAreAdmissible(source.width, source.height)) return null;
@@ -1043,7 +1080,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         || !capture || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
         || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())
         || (selection !== null && useEditorStore.getState().document?.selection !== selection)) return null;
-      const pixels = encodeGeneralImagePixels(raw.width, raw.height, raw.data);
+      const pixels = await encodeGeneralImagePixelsAsync(raw.width, raw.height, raw.data);
       if (!pixels || !generalImageSignalIsLive(signal) || environment.compositor() !== compositor
         || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
         || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())
@@ -1060,12 +1097,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         selectionMask = encodeGeneralImagePixels(source.width, source.height, mask);
         if (!selectionMask) return null;
       }
-      return Object.freeze({
+      return rememberCapture(Object.freeze({
         binding,
         sourceKey,
         asset: Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels }),
         ...(selectionMask ? { selectionMask: Object.freeze({ id: 'selection', name: selectionMode === 'protected' ? 'Protected selection complement' : 'Current selection', role: 'mask' as const, ...selectionMask }) } : {}),
-      });
+      }));
     },
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
     publish: async ({ binding, pixels, name, form, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
@@ -1454,7 +1491,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             || !generalImageSignalIsLive(signal)) throw new Error('stage-stale');
           witnessed = witnesses as readonly NonNullable<ReturnType<Compositor['captureLayerResourceWitness']>>[];
           const raw = readPixelOnlyDocumentOutput('general-image-capture', draft, (document) => compositor.readCompositePixelsSrgb(document));
-          const pixels = encodeGeneralImagePixels(raw.width, raw.height, raw.data);
+          const pixels = await encodeGeneralImagePixelsAsync(raw.width, raw.height, raw.data);
           if (!pixels || raw.width !== source.width || raw.height !== source.height
             || !previewRespectsProtection(source, pixels, protectionMask)
             || !generalImageSignalIsLive(signal)

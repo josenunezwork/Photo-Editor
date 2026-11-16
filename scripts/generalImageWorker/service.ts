@@ -1,3 +1,4 @@
+import { decodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 // 1. Contracts and request helpers — worker interfaces and bounded input helpers
@@ -122,11 +123,13 @@ function local(address: string | undefined): boolean { return address === HOST |
 function send(response: ServerResponse, status: number, value: unknown, origin?: string): void {
   if (response.destroyed || response.writableEnded) return;
   if (response.headersSent) { response.end(); return; }
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': IMAGE_PACKET_HEADER, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
   response.end(JSON.stringify(value));
 }
-async function readBody(request: IncomingMessage, maximum: number, signal: AbortSignal): Promise<unknown> {
-  if (request.headers['content-type'] !== 'application/json') throw new Error('invalid-content-type');
+async function readBody(request: IncomingMessage, maximum: number, signal: AbortSignal, imageCache: ImagePacketCache): Promise<unknown> {
+  const binary = request.headers['content-type'] === IMAGE_PACKET_TYPE;
+  if (!binary && request.headers['content-type']?.startsWith('application/vnd.gimpshop.image-packet')) throw new Error('image-transport-mismatch');
+  if (!binary && request.headers['content-type'] !== 'application/json') throw new Error('invalid-content-type');
   const declared = request.headers['content-length'];
   if (declared !== undefined && (!/^\d+$/.test(declared) || Number(declared) > maximum)) throw new Error('body-too-large');
   const chunks: Buffer[] = []; let size = 0;
@@ -140,7 +143,8 @@ async function readBody(request: IncomingMessage, maximum: number, signal: Abort
       size += chunk.length; if (size > maximum) throw new Error('body-too-large'); chunks.push(chunk);
     }
     if (signal.aborted) throw new Error('cancelled');
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+    const bytes = Buffer.concat(chunks);
+    return binary ? await decodeImagePacket(bytes, imageCache) : JSON.parse(bytes.toString('utf8')) as unknown;
   } finally { clearTimeout(timer); signal.removeEventListener('abort', stop); }
 }
 
@@ -447,6 +451,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     return{version:GENERAL_IMAGE_METHOD_SUPPORT_SET_SCHEMA,executionRevision:GENERAL_IMAGE_METHOD_SUPPORT_SET_REVISION,ready:source.ready,models:source.models};
   };
   const pairing = createEnginePairing();
+  const imageCache = new ImagePacketCache();
   const server = createServer((request, response) => {
     void handle(request, response).catch(() => send(response, 500, { code: 'worker-failed' }, origin));
   });
@@ -554,7 +559,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (beforeDeadline()) send(response, 200, deliveryGateStatus(options.sam31), origin);
         return;
       }
-      let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
+      let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
       if (!beforeDeadline()) throw new Error('cancelled');
       if (path === '/v1/sam/prewarm') {
         const parsed = parseGeneralImagePhotoWarmupRequest(value);
@@ -1478,6 +1483,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }, Math.max(1, granted.expires - Date.now()));
       }
     } catch (error) {
+      if (error instanceof Error && error.message === 'image-transport-mismatch') { send(response, 415, { code: 'image-transport-mismatch' }, origin); return; }
+      if (error instanceof Error && error.message === 'invalid-image-packet') { send(response, 400, { code: 'invalid-image-packet' }, origin); return; }
+      if (error instanceof Error && error.message === 'image-cache-miss') { send(response, 409, { code: 'image-cache-miss' }, origin); return; }
       if(error instanceof GeneralImageSchedulerBusyError){send(response,429,{code:'busy'},origin);return;}
       if (error instanceof SamCleanupUncertainError) {
         closing = true;
@@ -1520,6 +1528,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     pairUri: `http://${HOST}:${port}#${token}`, token,
     listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof SamCleanupUncertainError){quarantine();}});resolve(); }); }),
     async close() {
+      imageCache.clear();
       closing = true;
       prewarmShutdown.abort();
       clearInterval(expirySweep);

@@ -1,9 +1,10 @@
+import { generalImageBase64Alphabet } from './base64Shape';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { measureGeneralImageDetailRetention } from './detailRetention';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
 
-const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const validBase64 = new Map<string, number>();
 const ASYNC_PIXEL_YIELD_BYTES = 262_144;
 const ASYNC_SLICE_BUDGET_MS = 6;
 
@@ -44,18 +45,29 @@ export function bytesToBase64(bytes: Uint8Array): string {
 
 export function decodeGeneralImageBytes(value: string, expectedLength: number): Uint8Array | null {
   if (!Number.isSafeInteger(expectedLength) || expectedLength < 1 || expectedLength > GENERAL_IMAGE_LIMITS.maxPixels * 4
-    || typeof value !== 'string' || value.length !== Math.ceil(expectedLength / 3) * 4 || !BASE64.test(value)) return null;
+    || typeof value !== 'string' || value.length !== Math.ceil(expectedLength / 3) * 4 || (!validBase64.has(value) && !generalImageBase64Alphabet(value))) return null;
   try {
     const fromBase64 = nativeFromBase64();
     if (typeof fromBase64 === 'function') {
       // Strict chunk handling rejects nonzero padding bits, so the canonical-form guard below needs no btoa round trip here.
       const bytes = fromBase64.call(Uint8Array, value, { lastChunkHandling: 'strict' });
-      return bytes.length === expectedLength ? bytes : null;
+      if (bytes.length !== expectedLength) return null;
+      rememberValidBase64(value, expectedLength);
+      return bytes;
     }
     const binary = atob(value);
     if (binary.length !== expectedLength || btoa(binary) !== value) return null;
-    return Uint8Array.from(binary, character => character.charCodeAt(0));
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    rememberValidBase64(value, expectedLength);
+    return bytes;
   } catch { return null; }
+}
+
+/** Canonical immutable strings can skip the alphabet scan; decoded arrays are always fresh and caller-owned. */
+function rememberValidBase64(value: string, length: number): void {
+  validBase64.set(value, length);
+  while (validBase64.size > 2) validBase64.delete(validBase64.keys().next().value!);
 }
 
 export function decodeGeneralImagePixels(pixels: GeneralImagePixels): Uint8Array | null {
@@ -243,11 +255,33 @@ const previewMemo = new WeakMap<GeneralImagePixels, Readonly<{
   width: number; height: number; dataUrl: string;
 }>>();
 
+const pendingPreviews = new WeakMap<GeneralImagePixels, { width: number; height: number; rgbaBase64: string; ready: Promise<GeneralImagePreview> }>();
+
 /** Preview downsampling has no publication authority; native candidates retain their original bytes. */
 export async function createGeneralImagePreview(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role']): Promise<GeneralImagePreview> {
   const cached = previewMemo.get(pixels);
   if (cached && cached.sourceWidth === pixels.width && cached.sourceHeight === pixels.height && cached.rgbaBase64 === pixels.rgbaBase64) {
     return { assetId, role, width: cached.width, height: cached.height, dataUrl: cached.dataUrl };
+  }
+  const pending = pendingPreviews.get(pixels);
+  if (pending && pending.width === pixels.width && pending.height === pixels.height && pending.rgbaBase64 === pixels.rgbaBase64) {
+    return { ...await pending.ready, assetId, role };
+  }
+  if (typeof window !== 'undefined' && typeof Worker !== 'undefined' && (generalImageByteLength(pixels.width, pixels.height) ?? 0) > ASYNC_PIXEL_YIELD_BYTES) {
+    const { canPreparePixelsInWorker, preparePixelsInWorker } = await import('./pixelPreparationClient');
+    if (canPreparePixelsInWorker()) {
+      const existing = pendingPreviews.get(pixels);
+      if (existing && existing.width === pixels.width && existing.height === pixels.height && existing.rgbaBase64 === pixels.rgbaBase64) return { ...await existing.ready, assetId, role };
+      const snapshot = { width: pixels.width, height: pixels.height, rgbaBase64: pixels.rgbaBase64 };
+      const ready = preparePixelsInWorker({ kind: 'preview', pixels: snapshot, assetId, role });
+      const held = { ...snapshot, ready };
+      pendingPreviews.set(pixels, held);
+      let result: GeneralImagePreview;
+      try { result = await ready; }
+      finally { if (pendingPreviews.get(pixels) === held) pendingPreviews.delete(pixels); }
+      previewMemo.set(pixels, { sourceWidth: snapshot.width, sourceHeight: snapshot.height, rgbaBase64: snapshot.rgbaBase64, width: result.width, height: result.height, dataUrl: result.dataUrl });
+      return result;
+    }
   }
   const shouldYield = (generalImageByteLength(pixels.width, pixels.height) ?? 0) > ASYNC_PIXEL_YIELD_BYTES;
   let sliceStart = shouldYield ? performance.now() : 0;
@@ -322,7 +356,11 @@ export async function createGeneralImagePreviewCrop(pixels: GeneralImagePixels, 
   const memo = previewCropMemo.get(pixels);
   const cached = memo?.get(key);
   if (cached) return copyPreviewCrop(cached);
-  const preview = renderGeneralImagePreviewCrop(pixels, assetId, role, rect);
+  let preview: GeneralImagePreview;
+  if (typeof window !== 'undefined' && typeof Worker !== 'undefined' && (generalImageByteLength(pixels.width, pixels.height) ?? 0) > ASYNC_PIXEL_YIELD_BYTES) {
+    const { preparePixelsInWorker } = await import('./pixelPreparationClient');
+    preview = await preparePixelsInWorker({ kind: 'preview', pixels, assetId, role, rect });
+  } else preview = renderGeneralImagePreviewCrop(pixels, assetId, role, rect);
   const entries = memo ?? new Map<string, GeneralImagePreview>();
   if (!memo) previewCropMemo.set(pixels, entries);
   entries.set(key, preview);
@@ -455,4 +493,22 @@ export function formatGeneralImageVerifiedFactsFeedback(facts: GeneralImageVerif
       : `outsidePermissionPreserved=false (${facts.outsidePermissionMismatchPixels} mismatched, maxOutsidePermissionDelta=${facts.maxOutsidePermissionDelta})`;
   const detail = facts.detailTilesMeasured === undefined ? '' : `; detailRetainedPercent=${facts.detailRetainedPercent} across ${facts.detailTilesMeasured} changed textured tiles (${facts.detailLossTiles} below 60% of source fine detail)`;
   return `Verified harness facts: ${dims}; ${alpha}; ${outside}${detail}.`;
+}
+
+/** Encoding stays local and retains every straight-alpha byte. */
+export async function encodeGeneralImagePixelsAsync(width: number, height: number, rgba: Uint8Array): Promise<GeneralImagePixels | null> {
+  if (generalImageByteLength(width, height) !== rgba.length) return null;
+  if (typeof window !== 'undefined' && typeof Worker !== 'undefined' && rgba.length > ASYNC_PIXEL_YIELD_BYTES) {
+    const { canPreparePixelsInWorker, preparePixelsInWorker } = await import('./pixelPreparationClient');
+    if (canPreparePixelsInWorker()) return preparePixelsInWorker({ kind: 'encode', width, height, rgba });
+  }
+  return encodeGeneralImagePixels(width, height, rgba);
+}
+
+/** PNG encoding does not pass straight-alpha pixels through a premultiplied canvas. */
+export async function encodeGeneralImagePng(width: number, height: number, rgba: Uint8Array): Promise<Uint8Array> {
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') return encodeRgba8Png({ width, height, data: rgba });
+  const { canPreparePixelsInWorker, preparePixelsInWorker } = await import('./pixelPreparationClient');
+  if (canPreparePixelsInWorker()) return preparePixelsInWorker({ kind: 'png', width, height, rgba });
+  return encodeRgba8Png({ width, height, data: rgba });
 }

@@ -1280,49 +1280,73 @@ export async function downsampleWholePhotoStripsAsync(options: {
   readonly srcWidth: number;
   readonly srcHeight: number;
   readonly targets: readonly DownsampleTargetSpec[];
-  readonly readStrip: (stripY: number, stripHeight: number) => Uint8Array;
+  readonly readStrip: (stripY: number, stripHeight: number) => Uint8Array | Promise<Uint8Array>;
   readonly signal: AbortSignal;
   readonly stripRows?: number;
 }): Promise<readonly Uint8Array[] | null> {
-  const { srcWidth, srcHeight, targets, readStrip, signal, stripRows = DEFAULT_STRIP_ROWS } = options;
-  if (signal.aborted || targets.length === 0) return null;
+  const preparationStart = performance.now();
+  try {
+    const { srcWidth, srcHeight, targets, readStrip, signal, stripRows = DEFAULT_STRIP_ROWS } = options;
+    if (signal.aborted || targets.length === 0) return null;
 
-  const worker = tryCreateInlineWorker(signal);
-  if (worker) {
-    try {
-      await worker.request({ kind: 'initDownsample', srcWidth, srcHeight, targets });
-      for (let stripY = 0; stripY < srcHeight; stripY += stripRows) {
+    const pool = tryCreateInlineWorkerPool(signal);
+    if (pool) {
+      try {
+        const groups = targets.length > 1 ? [targets.slice(0, 1), targets.slice(1)] : [targets];
+        const workers = groups.map(() => pool.spawn());
+        if (workers.some(worker => !worker)) throw new Error('Downsample worker unavailable.');
+        const active = workers as InlineWorkerHandle[];
+        await Promise.all(active.map((worker, index) => worker.request({ kind: 'initDownsample', srcWidth, srcHeight, targets: groups[index]! })));
+        const read = async (stripY: number) => {
+          const readStart = performance.now();
+          const strip = await readStrip(stripY, Math.min(stripRows, srcHeight - stripY));
+          if (import.meta.env.DEV) performance.measure('general-image:capture-read', { start: readStart, end: performance.now() });
+          return strip;
+        };
+        let next = read(0);
+        for (let stripY = 0; stripY < srcHeight; stripY += stripRows) {
+          if (signal.aborted) return null;
+          const strip = await next;
+          const stripHeight = Math.min(stripRows, srcHeight - stripY);
+          const work = active.map(worker => {
+            const owned = toTransferableArrayBuffer(strip);
+            return worker.request({ kind: 'pushDownsampleStrip', stripY, stripHeight, buffer: owned }, [owned]);
+          });
+          // One read ahead overlaps GPU transfer with the two independent target accumulators; row order stays exact.
+          if (stripY + stripHeight < srcHeight) { next = read(stripY + stripHeight); void next.catch(() => undefined); }
+          await Promise.all(work);
+        }
+        const done = await Promise.all(active.map(worker => worker.request({ kind: 'finishDownsample' })));
+        if (done.some(result => result.kind !== 'downsampleDone')) return null;
+        return done.flatMap(result => result.kind === 'downsampleDone' ? result.buffers.map(buf => new Uint8Array(buf)) : []);
+      } catch {
         if (signal.aborted) return null;
-        const stripHeight = Math.min(stripRows, srcHeight - stripY);
-        const strip = readStrip(stripY, stripHeight);
-        const owned = toTransferableArrayBuffer(strip);
-        await worker.request({ kind: 'pushDownsampleStrip', stripY, stripHeight, buffer: owned }, [owned]);
+        // Fall through to async chunked main-thread execution if the browser blocked blob workers.
+      } finally {
+        pool.disposeAll();
       }
-      const done = await worker.request({ kind: 'finishDownsample' });
-      if (done.kind !== 'downsampleDone') return null;
-      return done.buffers.map(buf => new Uint8Array(buf));
-    } catch {
-      if (signal.aborted) return null;
-      // Fall through to async chunked main-thread execution if the browser blocked blob workers.
-    } finally {
-      worker.dispose();
     }
-  }
 
-  const downsamplers = targets.map(target => createWholePhotoStripDownsampler(srcWidth, srcHeight, target.width, target.height));
-  let sliceStart = performance.now();
-  for (let stripY = 0; stripY < srcHeight; stripY += stripRows) {
+    const downsamplers = targets.map(target => createWholePhotoStripDownsampler(srcWidth, srcHeight, target.width, target.height));
+    let sliceStart = performance.now();
+    for (let stripY = 0; stripY < srcHeight; stripY += stripRows) {
+      if (signal.aborted) return null;
+      const stripHeight = Math.min(stripRows, srcHeight - stripY);
+      const strip = await readStrip(stripY, stripHeight);
+      for (const ds of downsamplers) ds.pushStrip(strip, stripY, stripHeight);
+      if (performance.now() - sliceStart >= 8 && stripY + stripHeight < srcHeight) {
+        await yieldToEventLoop();
+        sliceStart = performance.now();
+      }
+    }
     if (signal.aborted) return null;
-    const stripHeight = Math.min(stripRows, srcHeight - stripY);
-    const strip = readStrip(stripY, stripHeight);
-    for (const ds of downsamplers) ds.pushStrip(strip, stripY, stripHeight);
-    if (performance.now() - sliceStart >= 8 && stripY + stripHeight < srcHeight) {
-      await yieldToEventLoop();
-      sliceStart = performance.now();
+    return downsamplers.map(ds => ds.finish());
+  } finally {
+    if (import.meta.env.DEV) {
+      performance.clearMeasures('general-image:capture-downsample');
+      performance.measure('general-image:capture-downsample', { start: preparationStart, end: performance.now() });
     }
   }
-  if (signal.aborted) return null;
-  return downsamplers.map(ds => ds.finish());
 }
 
 // ── 4. Parallel Strip Composition Coordinator ─────────────────────────────────

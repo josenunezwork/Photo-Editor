@@ -182,7 +182,7 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
 
     expect(workspace.querySelector('[data-general-image-area-preserved="true"]')).toBeNull();
 
-    const img = screen.getByAltText(COPY.resultAlt);
+    const img = await screen.findByAltText(COPY.resultAlt);
     expect(img.style.left).not.toBe('');
     expect(img.style.width).not.toBe('100%');
     expect(img.style.clipPath).toBe('inset(0 0 0 0%)');

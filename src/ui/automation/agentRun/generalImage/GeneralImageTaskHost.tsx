@@ -39,6 +39,13 @@ export interface GeneralImageTaskHostProps {
 
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
 export function GeneralImageTaskHost({ initialGoal, express = false, revealAddress = false, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice }: GeneralImageTaskHostProps) {
+  useEffect(() => {
+    // Loading the optional local encoder here keeps module startup out of the person's Send gesture.
+    void import('@/lib/automation/generalImage/pixelPreparationClient').then(({ canPreparePixelsInWorker, preparePixelsInWorker }) => {
+      if (canPreparePixelsInWorker()) return preparePixelsInWorker({ kind: 'encode', width: 1, height: 1, rgba: new Uint8Array(4) });
+      return null;
+    }).catch(() => { /* Capture still reports preparation failures through the task panel. */ });
+  }, []);
   const [handoff, setHandoff] = useState<GeneralImageCollectionHandoff | null>(null);
   const [learningPairingAddress, setLearningPairingAddress] = useState('');
   const [methodLibraryRefreshToken, setMethodLibraryRefreshToken] = useState(0);

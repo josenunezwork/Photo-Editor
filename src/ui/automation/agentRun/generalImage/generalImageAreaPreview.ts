@@ -1,6 +1,7 @@
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { useEffect, useMemo, useState } from 'react';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { encodeGeneralImagePng } from '@/lib/automation/generalImage/pixels';
 import {
   downsampleAreaSourceRgba,
   type AreaEditCropPlan,
@@ -11,7 +12,7 @@ import type { WholePhotoScalePlan } from '@/lib/automation/generalImage/wholePho
 import {
   getGeneralImageKeepProgress,
   renderGeneralImageAreaPreviewPatch,
-  renderGeneralImageScaledPreview,
+  renderGeneralImageScaledPreviewAsync,
   subscribeGeneralImageKeepProgress,
 } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 
@@ -156,16 +157,17 @@ export function useGeneralImageAreaPreview(
   const areaEdit = sourceCapture?.areaEdit ?? null;
   const binding = sourceCapture?.binding ?? null;
   const areaScoped = Boolean(areaEdit || sourceCapture?.selectionMask);
-  const [patchUrl, setPatchUrl] = useState<string | null>(null);
+  const [loadedPatch, setLoadedPatch] = useState<{ binding: typeof binding; pixels: GeneralImagePixels; url: string } | null>(null);
+  const patchUrl = loadedPatch?.binding === binding && loadedPatch.pixels === pixels ? loadedPatch.url : null;
 
   useEffect(() => {
     if (!areaEdit || !binding || !pixels) {
-      setPatchUrl(null);
+      setLoadedPatch(null);
       return undefined;
     }
     const rendered = renderGeneralImageAreaPreviewPatch(binding, pixels, 'replacement');
     if (!rendered) {
-      setPatchUrl(null);
+      setLoadedPatch(null);
       return undefined;
     }
     const previewPatch = scaleAreaPreviewPatch(
@@ -173,11 +175,21 @@ export function useGeneralImageAreaPreview(
       rendered.plan.cropRect.width,
       rendered.plan.cropRect.height,
     );
-    const png = encodeRgba8Png(previewPatch);
-    const nextUrl = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }));
-    setPatchUrl(nextUrl);
+    if (previewPatch.data.length <= 262_144) {
+      const url = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(previewPatch))], { type: 'image/png' }));
+      setLoadedPatch({ binding, pixels, url });
+      return () => URL.revokeObjectURL(url);
+    }
+    let current = true;
+    let nextUrl: string | null = null;
+    void encodeGeneralImagePng(previewPatch.width, previewPatch.height, previewPatch.data).then(png => {
+      if (!current) return;
+      nextUrl = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }));
+      setLoadedPatch({ binding, pixels, url: nextUrl });
+    }, () => { if (current) setLoadedPatch(null); });
     return () => {
-      URL.revokeObjectURL(nextUrl);
+      current = false;
+      if (nextUrl) URL.revokeObjectURL(nextUrl);
     };
   }, [areaEdit, binding, pixels]);
 
@@ -228,6 +240,7 @@ export function generalImageScaledRegionFrame(
 export interface GeneralImageScaledPreviewState {
   readonly scaledPhoto: WholePhotoScalePlan | null;
   readonly previewUrl: string | null;
+  readonly unavailable: boolean;
 }
 
 /** Renders the live difference-feathered screen-stage preview over a scaled whole photo before Keep. */
@@ -237,33 +250,36 @@ export function useGeneralImageScaledPreview(
 ): GeneralImageScaledPreviewState {
   const scaledPhoto = sourceCapture?.scaledPhoto?.downscaled ? sourceCapture.scaledPhoto : null;
   const binding = sourceCapture?.binding ?? null;
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [loadedPreview, setLoadedPreview] = useState<{ binding: typeof binding; pixels: GeneralImagePixels; url: string | null } | null>(null);
+  const loaded = loadedPreview?.binding === binding && loadedPreview.pixels === pixels ? loadedPreview : null;
+  const previewUrl = loaded?.url ?? null;
 
   useEffect(() => {
     if (!scaledPhoto || !binding || !pixels) {
-      setPreviewUrl(null);
+      setLoadedPreview(null);
       return undefined;
     }
-    const rendered = renderGeneralImageScaledPreview(binding, pixels, 'replacement');
-    if (!rendered) {
-      setPreviewUrl(null);
-      return undefined;
-    }
-    const png = encodeRgba8Png({
-      data: rendered.previewRgba,
-      width: rendered.width,
-      height: rendered.height,
-    });
-    const nextUrl = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }));
-    setPreviewUrl(nextUrl);
+    let current = true;
+    let nextUrl: string | null = null;
+    void renderGeneralImageScaledPreviewAsync(binding, pixels).then(rendered => {
+      if (!current || !rendered) return null;
+      return encodeGeneralImagePng(rendered.width, rendered.height, rendered.previewRgba);
+    }).then(png => {
+      if (!png) { if (current) setLoadedPreview({ binding, pixels, url: null }); return; }
+      if (!current) return;
+      nextUrl = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }));
+      setLoadedPreview({ binding, pixels, url: nextUrl });
+    }, () => { if (current) setLoadedPreview({ binding, pixels, url: null }); });
     return () => {
-      URL.revokeObjectURL(nextUrl);
+      current = false;
+      if (nextUrl) URL.revokeObjectURL(nextUrl);
     };
   }, [binding, pixels, scaledPhoto]);
 
   return {
     scaledPhoto,
     previewUrl,
+    unavailable: loaded !== null && loaded.url === null,
   };
 }
 

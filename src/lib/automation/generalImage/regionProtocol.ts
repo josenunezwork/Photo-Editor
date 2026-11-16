@@ -1,3 +1,4 @@
+import { generalImageBase64Alphabet } from './base64Shape';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { GeneralImageRegionDerivation, GeneralImageRegionDetectionUnion, GeneralImageRegionOperation, GeneralImageRegionPrompt, GeneralImageRegionReference, GeneralImageRegionResource } from './regionTypes';
 
@@ -8,7 +9,6 @@ export const GENERAL_IMAGE_REGION_MAX_TEXT_DETECTIONS = 12;
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MODEL_ID = /^[A-Za-z0-9._-]{1,80}$/;
 const SHA = /^[a-f0-9]{64}$/;
-const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const REFERENCE_KEYS = ['id', 'taskId', 'intentEpoch', 'sourceAssetId', 'sourceSha256', 'maskSha256', 'width', 'height', 'provenance', 'modelId', 'checkpointSha256', 'version', 'bounds', 'coverage', 'score', 'scoreKind', 'parentIds', 'overlayPreviewId'] as const;
 const point = (value: unknown): readonly [number, number] | null => {
   const values = readDenseDataArray(value, 2);
@@ -67,7 +67,7 @@ export function parseGeneralImageRegionOperation(value: unknown): GeneralImageRe
 }
 
 function byteLength(value: string): number | null {
-  if (!BASE64.test(value) || value.length % 4 !== 0) return null;
+  if (!generalImageBase64Alphabet(value) || value.length % 4 !== 0) return null;
   const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
   return value.length / 4 * 3 - padding;
 }

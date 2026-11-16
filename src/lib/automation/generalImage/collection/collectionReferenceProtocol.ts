@@ -1,3 +1,4 @@
+import { generalImageBase64Alphabet } from '@/lib/automation/generalImage/base64Shape';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord, type ExactDataRecord } from '@/lib/automation/core/exactData';
@@ -67,10 +68,10 @@ export function projectGeneralImageCollectionReferenceWitness(policy:GeneralImag
 }
 function validPngBase64(value: unknown, expectedBytes: number): value is string {
   return typeof value === 'string' && value.length === Math.ceil(expectedBytes / 3) * 4 && value.length <= Math.ceil(LIMIT.pngBytes / 3) * 4
-    && value.startsWith('iVBORw0KGgo') && /^[A-Za-z0-9+/]+={0,2}$/.test(value);
+    && value.startsWith('iVBORw0KGgo') && generalImageBase64Alphabet(value);
 }
 export function decodeGeneralImageCollectionReferencePng(value: unknown): Uint8Array | null {
-  if (typeof value !== 'string' || value.length < 44 || value.length > Math.ceil(LIMIT.pngBytes / 3) * 4 || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
+  if (typeof value !== 'string' || value.length < 44 || value.length > Math.ceil(LIMIT.pngBytes / 3) * 4 || value.length % 4 !== 0 || !generalImageBase64Alphabet(value)) return null;
   try {
     const binary = atob(value);
     if (binary.length < 33 || binary.length > LIMIT.pngBytes || btoa(binary) !== value) return null;

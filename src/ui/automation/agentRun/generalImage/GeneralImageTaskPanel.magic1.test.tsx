@@ -6,7 +6,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { GeneralImageTaskPanel, type GeneralImageTaskPanelProps } from './GeneralImageTaskPanel';
-import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_FAILURE_HELP_COPY } from './generalImageFailureHelp';
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
@@ -47,6 +47,20 @@ beforeEach(() => { vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); generalImageSessionSetup.clear(); window.history.replaceState(null, '', '/'); act(() => useEditorStore.setState({ document: null })); });
 
 describe('MAGIC1 E1: one card, then none', () => {
+  it('shows Planning immediately while the sent photo is still being captured', async () => {
+    offer();
+    const { controller } = liveController();
+    const capture = vi.fn(() => new Promise<never>(() => {}));
+    panel({ pairWorker: async () => ({ controller, status: worker }), captureCurrentPhoto: capture });
+    const button = await screen.findByRole('button', { name: CARD.sendWithPhoto });
+    await waitFor(() => expect(button).not.toHaveProperty('disabled', true));
+    fireEvent.click(button);
+    expect(document.querySelector('[data-general-image-preparing]')?.textContent).toBe(GENERAL_IMAGE_STATUS_COPY.planning);
+    expect(controller.start).not.toHaveBeenCalled();
+    await waitFor(() => expect(capture).toHaveBeenCalled());
+    expect(controller.start).not.toHaveBeenCalled();
+  });
+
   it('answers words from Ask with one card in place of the form, and captures nothing until a send button', async () => {
     offer();
     const { controller } = liveController();
