@@ -1576,8 +1576,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(screen.getByRole('menuitem', { name: 'Disable mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('menuitem', { name: 'Apply mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('menuitem', { name: 'Delete mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getAllByText('Make a selection first')).toHaveLength(2);
-    expect(screen.getAllByText('Add a layer mask first')).toHaveLength(3);
+    expect(screen.getAllByText('Make a selection first')).toHaveLength(3);
+    expect(screen.getAllByText('Add a layer mask first')).toHaveLength(15);
   });
 
   it('keeps path-to-selection available while a locked vector layer explains why rasterize is blocked', async () => {

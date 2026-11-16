@@ -605,3 +605,22 @@ describe('whole-photo and brush blur requests', () => {
     expect(commandPaletteToolTitle('brush', 'Brush')).toBe('Brush');
   });
 });
+
+
+describe('mask requests follow the active layer', () => {
+  const titles = ['Add Mask', 'Hide All', 'Reveal Selection', 'Hide Selection', 'Show Mask Alone', 'Invert Mask', 'Disable Layer Mask', 'Mask to Selection', 'Copy Mask to Layer', 'Paste Mask'];
+  function commands(hasMask: boolean): PaletteCommand[] {
+    return titles.map((title, index) => ({ ...makeCommand(title, 'Layer', commandAliasKeywords(title)),
+      enabled: index < 4 ? !hasMask : hasMask }));
+  }
+  it('offers Add Mask first without a mask and View, Invert and Disable with one', () => {
+    expect(rankPaletteCommands(commands(false), 'mask', 1)[0]?.command.title).toBe('Add Mask');
+    expect(rankPaletteCommands(commands(true), 'mask', 3).map(match => match.command.title)).toEqual(['Show Mask Alone', 'Invert Mask', 'Disable Layer Mask']);
+  });
+  it.each([
+    ['invert the mask', 'Invert Mask'], ['hide the mask', 'Disable Layer Mask'],
+    ['turn the mask into a selection', 'Mask to Selection'], ['copy the mask to this layer', 'Copy Mask to Layer'],
+  ])('routes %s to %s', (query, title) => {
+    expect(rankPaletteCommands(commands(true), query, 1)[0]?.command.title).toBe(title);
+  });
+});

@@ -166,3 +166,19 @@ it('keeps an unavailable exact Undo offer ahead of incidental runnable history c
   expect(askEditorCommands([summary, undo], 'undo')[0]).toBe(undo);
   expect(askEditorCommands([summary, undo], 'undo')[0]?.enabled).toBe(false);
 });
+
+
+describe('Ask mask commands', () => {
+  const titles = ['Add Mask', 'Hide All', 'Reveal Selection', 'Hide Selection', 'Show Mask Alone', 'Invert Mask', 'Disable Layer Mask', 'Mask to Selection', 'Copy Mask to Layer'];
+  const masked = titles.map((title, index) => ({ id: title, title, group: 'Layer', enabled: index >= 4, run: () => {} }));
+  it('offers enabled mask inspection and editing before unavailable creation commands', () => {
+    expect(askEditorCommands(masked, 'mask').map(command => command.title)).toEqual(['Show Mask Alone', 'Invert Mask', 'Disable Layer Mask']);
+    expect(askEditorCommands(masked.map(command => ({ ...command, enabled: !command.enabled })), 'mask')[0]?.title).toBe('Add Mask');
+  });
+  it.each([
+    ['invert the mask', 'Invert Mask'], ['hide the mask', 'Disable Layer Mask'],
+    ['turn the mask into a selection', 'Mask to Selection'], ['copy the mask to this layer', 'Copy Mask to Layer'],
+  ])('offers %s without executing it', (words, title) => {
+    expect(askEditorCommands(masked, words)[0]?.title).toBe(title);
+  });
+});
