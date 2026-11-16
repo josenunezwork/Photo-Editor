@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 
-import { RulerOverlay, selectionBoundary } from './overlayPainters';
+import { RulerOverlay } from './overlayPainters';
+import { selectionBoundary } from './selectionOutline';
 
 afterEach(() => {
   cleanup();

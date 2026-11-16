@@ -183,6 +183,7 @@ export function documentTabSessionCapacityError(
   tabs: readonly DocumentTabSession[],
   sessionBytes: number,
   replacingTabId: string,
+  options?: { readonly maxTabBytes?: number },
 ): string | null {
   if (!Number.isSafeInteger(sessionBytes) || sessionBytes < 0 || sessionBytes === Number.MAX_SAFE_INTEGER) {
     return 'The document tab has an invalid memory estimate.';
@@ -190,8 +191,11 @@ export function documentTabSessionCapacityError(
 
   // Tab residency is backed by local pages. A fixed RAM estimate cannot say
   // whether a device can retain another document; the page write proves that.
+  // `maxTabBytes` (recovery and saved-project restore) is therefore inert while
+  // no byte limit is enforced here.
   void tabs;
   void replacingTabId;
+  void options;
   return null;
 }
 

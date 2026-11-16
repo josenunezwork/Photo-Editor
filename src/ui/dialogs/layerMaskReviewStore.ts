@@ -6,6 +6,7 @@ import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { commandPublishedForDocument, useEditorStore, type ActiveEditTarget, type LayerResourceBridge } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, RADIX_FOCUS_GUARD_SELECTOR } from '@/lib/shell/focusLayer';
+import type { ShowNotification } from '@/lib/platform/notifications';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { LAYER_MASK_REVIEW_COPY as COPY } from './layerMaskReviewCopy';
 
@@ -174,12 +175,12 @@ export function bindLayerMaskReviewContent(visit: object, content: HTMLElement |
   if (content && openingIntent?.visit === visit) openingIntent.content = new WeakRef(content);
 }
 
-export function focusLayerMaskReviewCancel(visit: object, cancel: HTMLButtonElement | null): void {
+export function focusLayerMaskReviewAction(visit: object, button: HTMLButtonElement | null): void {
   const intent = openingIntent;
-  if (!intent?.admitted || !intent.focusPending || !cancel?.isConnected
-    || !intent.content?.deref()?.contains(cancel) || !admitLayerMaskReviewPresentation(visit)) return;
+  if (!intent?.admitted || !intent.focusPending || !button?.isConnected
+    || !intent.content?.deref()?.contains(button) || !admitLayerMaskReviewPresentation(visit)) return;
   intent.focusPending = false;
-  cancel.focus({ preventScroll: true });
+  button.focus({ preventScroll: true });
 }
 
 export function ownsLayerMaskReviewMenuClose(target: EventTarget | null): boolean {
@@ -288,10 +289,50 @@ function factsFor(document: Document, layer: Layer): MaskFacts {
     dependents,
     base: base ? pathFor(document, base) : null };
 }
-export function requestLayerMaskReview(operation: Operation, layerId: string, origin?: MaskReviewOrigin): void {
-  const opener = globalThis.document.querySelector<HTMLElement>('[aria-expanded="true"][aria-haspopup]') ?? globalThis.document.activeElement;
-  // This host owns focus return; do not leave the menu wrapper's slot for another dialog.
-  rememberDialogOpener(null);
+export function hasLayerMaskConsequences(facts: MaskFacts): boolean {
+  return facts.effects > 0 || facts.styles > 0 || facts.kind === 'group' || !!facts.base || facts.dependents > 0;
+}
+
+function executeSimpleLayerMaskOperation(
+  operation: Operation,
+  layerId: string,
+  before: Context,
+  showToast?: ShowNotification,
+): void {
+  const source = before.document;
+  if (!source) return;
+  const epoch = before.documentReplacementEpoch;
+  const label = operation === 'apply' ? 'Apply layer mask' : 'Delete layer mask';
+  if (operation === 'apply') before.applyLayerMask(layerId);
+  else before.deleteLayerMask(layerId);
+  const after = useEditorStore.getState();
+  const newest = after.history.undoStack.at(-1);
+  const publishedDocument = after.document;
+  const published = publishedDocument !== null
+    && publishedDocument !== source
+    && after.documentReplacementEpoch === epoch
+    && maskPostimage(source, publishedDocument, layerId)
+    && newest !== undefined
+    && newest.label === label
+    && !before.history.undoStack.includes(newest)
+    && !before.history.redoStack.includes(newest)
+    && commandPublishedForDocument(publishedDocument) === newest;
+  if (!published) return;
+  showToast?.(operation === 'apply' ? COPY.applied : COPY.deleted, 'success', {
+    label: COPY.undoAction,
+    run: () => {
+      const live = useEditorStore.getState();
+      if (live.document === publishedDocument && live.documentReplacementEpoch === epoch && !live.hubOpen
+        && live.history.undoStack.at(-1) === newest && !live.effectDraft && !live.opacityDraft
+        && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
+        && !live.studioPublicationTransitionQuarantine) {
+        live.undo();
+      }
+    },
+  });
+}
+
+export function requestLayerMaskReview(operation: Operation, layerId: string, origin?: MaskReviewOrigin, showToast?: ShowNotification): void {
   const state = useEditorStore.getState(), document = state.document;
   const matches = document?.layers.filter((layer) => layer.id === layerId);
   const layer = matches?.length === 1 ? matches[0] : null;
@@ -299,10 +340,18 @@ export function requestLayerMaskReview(operation: Operation, layerId: string, or
     || state.hubOpen || state.zenMode || (operation === 'apply' && layer.type !== 'raster') || dispatchGuard) return;
   closeLayerMaskReview();
   if (useLayerMaskReviewStore.getState().review) return;
+  const facts = factsFor(document, layer);
+  if (!hasLayerMaskConsequences(facts)) {
+    executeSimpleLayerMaskOperation(operation, layerId, state, showToast);
+    return;
+  }
+  const opener = globalThis.document.querySelector<HTMLElement>('[aria-expanded="true"][aria-haspopup]') ?? globalThis.document.activeElement;
+  // This host owns focus return; do not leave the menu wrapper's slot for another dialog.
+  rememberDialogOpener(null);
   const claim = capture(state);
   if (!claim || !current(claim, useEditorStore.getState())) return;
   const visit = {};
-  const review: LayerMaskReview = { visit, documentId: document.id, layerId, operation, facts: factsFor(document, layer),
+  const review: LayerMaskReview = { visit, documentId: document.id, layerId, operation, facts,
     origin: origin ?? { opener: opener instanceof HTMLElement && opener !== globalThis.document.body
       && opener !== globalThis.document.documentElement ? new WeakRef(opener) : null, panel: null, query: null, color: null, filterKey: null },
     phase: 'review', message: null };

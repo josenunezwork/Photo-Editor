@@ -6,7 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 
 type Pixels = Pick<
   SaveTiledRecoverySessionOptions,
-  'readLayerPixels' | 'readMaskPixels' | 'readLayerPixelRevision' | 'readMaskPixelRevision'
+  'readLayerPixels' | 'readMaskPixels' | 'readLayerPixelRevision' | 'readMaskPixelRevision' | 'transferReadbackBuffers'
 > & {
   prepareDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
   releaseDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;

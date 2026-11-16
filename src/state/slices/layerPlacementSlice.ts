@@ -19,7 +19,7 @@ import {
 } from '@/lib/layer/layerAlign';
 import { layerMovedToOffset, layerRotatedTo, layerSizedTo, layerTransformSize, layerQuadFromCorners, layerQuadFittedTo } from '@/lib/layer/layerQuad';
 import { updateLayer, type Document } from '@/model/Document';
-import { findLayerById, layerSourceSize } from '@/model/Layer';
+import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
 import { DEG_TO_RAD, layerRotateCommandLabel } from '@/state/layerStateHelpers';
 
@@ -45,7 +45,7 @@ export interface LayerPlacementSlicePorts<State extends LayerPlacementSliceState
   get: () => State;
   /**
    * The store's history-commit core, narrowed to the label + pure document map shape
-   * every placement action uses (guideSlice's precedent). None of the nine passes a
+   * every placement action uses (guideSlice's precedent). No action passes a
    * resource hook, a backup list or coalescing options, so the port is two parameters.
    */
   commitDocumentChange(label: string, buildNext: (document: Document) => Document): void;
@@ -53,6 +53,15 @@ export interface LayerPlacementSlicePorts<State extends LayerPlacementSliceState
 
 export function createLayerPlacementSlice<State extends LayerPlacementSliceState>(ports: LayerPlacementSlicePorts<State>): LayerPlacementSlice {
   const { get, commitDocumentChange } = ports;
+
+  const commitTransform = (label: string, layerId: string, transform: (layer: Layer) => Layer) => {
+    const document = get().document;
+    const layer = findLayerById(document?.layers, layerId);
+    if (!document || !layer || layer.type !== 'raster' || layer.locked) return;
+    const next = transform(layer);
+    if (next === layer) return;
+    commitDocumentChange(label, (current) => current === document ? updateLayer(current, layerId, () => next) : current);
+  };
 
   return {
     setLayerOffset: (layerId, offset) => {
@@ -65,15 +74,8 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
         y: Math.round(offset.y),
       };
 
-      commitDocumentChange('Move layer', (document) => {
-        const layer = findLayerById(document.layers, layerId);
-
-        if (!layer || layer.type !== 'raster' || layer.locked || layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y) {
-          return document;
-        }
-
-        return updateLayer(document, layerId, (current) => layerMovedToOffset(current, nextOffset));
-      });
+      commitTransform('Move layer', layerId, (layer) => layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y
+        ? layer : layerMovedToOffset(layer, nextOffset));
     },
     alignLayer: (layerId, kind, target = 'canvas') => {
       const label = target === 'selection' ? SELECTION_LAYER_ALIGN_LABELS[kind] : LAYER_ALIGN_LABELS[kind];
@@ -259,25 +261,20 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
     },
     setLayerSize: (layerId, size) => {
       if (!Number.isFinite(size.w) || !Number.isFinite(size.h) || size.w < 1 || size.h < 1) return;
-      commitDocumentChange('Resize layer', (document) => {
-        const layer = findLayerById(document.layers, layerId);
-        if (!layer || layer.type !== 'raster' || layer.locked) return document;
+      commitTransform('Resize layer', layerId, (layer) => {
         const current = layerTransformSize(layer);
-        if (Math.abs(current.w - size.w) < 1e-6 && Math.abs(current.h - size.h) < 1e-6) return document;
-        const next = layerSizedTo(layer, size);
-        return next === layer ? document : updateLayer(document, layerId, () => next);
+        if (Math.abs(current.w - size.w) < 1e-6 && Math.abs(current.h - size.h) < 1e-6) return layer;
+        return layerSizedTo(layer, size);
       });
     },
     setLayerCorner: (layerId, index, point) => {
       if (!Number.isInteger(index) || index < 0 || index > 3 || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
-      commitDocumentChange('Distort layer', (document) => {
-        const layer = findLayerById(document.layers, layerId);
-        if (!layer || layer.type !== 'raster' || layer.locked) return document;
+      commitTransform('Distort layer', layerId, (layer) => {
         const corners = layerDocumentCorners(layer);
         const old = corners[index]!;
-        if (old.x === point.x && old.y === point.y) return document;
+        if (old.x === point.x && old.y === point.y) return layer;
         const quad = layerQuadFromCorners(corners.map((corner, i) => i === index ? point : corner));
-        return quad ? updateLayer(document, layerId, (current) => ({ ...current, quad })) : document;
+        return quad ? { ...layer, quad } : layer;
       });
     },
     setLayerRotation: (layerId, rotation) => {
@@ -285,15 +282,8 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
         return;
       }
 
-      commitDocumentChange('Rotate layer', (document) => {
-        const layer = findLayerById(document.layers, layerId);
-
-        if (!layer || layer.type !== 'raster' || layer.locked || Math.abs(layer.rotation - rotation) < 1e-6) {
-          return document;
-        }
-
-        return updateLayer(document, layerId, (current) => layerRotatedTo(current, rotation));
-      });
+      commitTransform('Rotate layer', layerId, (layer) => Math.abs(layer.rotation - rotation) < 1e-6
+        ? layer : layerRotatedTo(layer, rotation));
     },
   };
 }

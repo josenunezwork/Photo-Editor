@@ -42,11 +42,11 @@ const top = (query: string, count = 8) => rankPaletteCommands(corpus, query, cou
 
 const ORDINARY_QUERIES = [
   'blur', 'levels', 'export', 'crop', 'curves', 'new layer', 'gaussian', 'sharpen', 'hue', 'rotate',
-  'flip', 'mask', 'text', 'undo', 'save', 'select all', 'invert', 'resize', 'contrast', 'duplicate',
+  'flip', 'text', 'undo', 'save', 'select all', 'invert', 'resize', 'contrast', 'duplicate',
 ] as const;
 
 describe('MAGIC2 P2: ordinary command searches rank as before', () => {
-  it('ranks twenty ordinary searches exactly as before the request aliases', () => {
+  it('ranks ordinary searches exactly as before the request aliases', () => {
     expect(Object.fromEntries(ORDINARY_QUERIES.map((query) => [query, top(query)]))).toMatchInlineSnapshot(`
       {
         "blur": [
@@ -122,16 +122,6 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
           "Image > Auto Levels",
           "Layer > New Levels Adjustment Layer",
           "Image > Posterize",
-        ],
-        "mask": [
-          "Layer > Reveal All",
-          "Layer > Hide All",
-          "Layer > Reveal Selection",
-          "Layer > Hide Selection",
-          "Layer > Mask to Selection",
-          "Layer > Invert Mask",
-          "Layer > Unlink Mask",
-          "Layer > Create Clipping Mask",
         ],
         "new layer": [
           "Layer > New Layer",
@@ -223,13 +213,14 @@ describe('MAGIC2 P2: request phrases find the command first', () => {
   it('keeps the image adjustment first for invert and finds the mask commands by their own words', () => {
     expect(top('invert', 1)).toEqual(['Image > Invert']);
     expect(top('invert mask', 1)).toEqual(['Layer > Invert Mask']);
-    // The creation rows are titled Reveal/Hide; the noun and the old "add ... mask" wording list all four first.
-    const createRows = ['Layer > Reveal All', 'Layer > Hide All', 'Layer > Reveal Selection', 'Layer > Hide Selection'];
-    expect(top('mask', 5)).toContain('Layer > Reveal All');
+    // Creation keeps its command id when its visible title changes to Add Mask.
+    const addMask = 'Layer > ' + corpus.find(command => command.id === 'editor.layer.add-white-layer-mask')!.title;
+    const createRows = [addMask, 'Layer > Hide All', 'Layer > Reveal Selection', 'Layer > Hide Selection'];
+    expect(top('mask', 5)).toContain(addMask);
     expect(top('mask', 4)).toEqual(createRows);
     expect(top('add mask', 4)).toEqual(createRows);
     expect(top('layer mask', 4)).toEqual(createRows);
-    expect(top('add layer mask')).toEqual(['Layer > Reveal All', 'Layer > Hide All']);
+    expect(top('add layer mask')).toEqual([addMask, 'Layer > Hide All']);
   });
 });
 

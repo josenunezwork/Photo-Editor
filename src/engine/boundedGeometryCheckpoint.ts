@@ -1,6 +1,10 @@
 import type { RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { float32ToHalfBits } from './documentGeometryResources';
+// The tile codec and spill store are the one on-disk Undo format; they still live beside the
+// tile history that first used them. Importing them here is deliberate until they move under src/lib.
+// eslint-disable-next-line no-restricted-imports
 import { loadRegionTileCodec, type RegionTileCodec } from '@/ui/canvas/pixelOps/regionTileCodec';
+// eslint-disable-next-line no-restricted-imports
 import { createRegionTileSpillId, deleteRegionTileSpillRecord, readRegionTileSpillRecord, writeRegionTileSpillRecord } from '@/ui/canvas/pixelOps/regionTileSpillStore';
 import type { CommandSpillController } from '@/state/history';
 

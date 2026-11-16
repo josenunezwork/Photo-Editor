@@ -1,5 +1,4 @@
 import { layerTransformSize } from '@/lib/layer/layerQuad';
-import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
@@ -113,8 +112,6 @@ import {
 } from '@/lib/shell/panelDock';
 import {
   layerPositionDisabledReason,
-  layerRotationDegrees,
-  layerRotationRadians,
   pixelLayerFitDisabledReason,
   propertiesPanelEmptyState,
   type PropertiesPanelEmptyAction,
@@ -1612,7 +1609,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
         <dd className="break-all font-mono text-secondary">{provenance.original.type}</dd>
         <dt className="text-muted">File size</dt>
         <dd className="text-secondary" title={exactByteSize}>
-          {sourceByteSizeLabel(provenance.original.byteSize)} · {exactByteSize}
+          {sourceByteSizeLabel(provenance.original.byteSize)}
         </dd>
         <dt className="text-muted">Modified</dt>
         <dd className="text-secondary">{modified}</dd>
@@ -1655,7 +1652,6 @@ function LayerPositionSection({
   const cropLayerToBounds = useEditorStore((state) => state.cropLayerToBounds);
   const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
   const setLayerOffset = useEditorStore((state) => state.setLayerOffset);
-  const setLayerRotation = useEditorStore((state) => state.setLayerRotation);
   const [handoffFormat, setHandoffFormat] = useState<LayerClipboardFormat>('css');
   const [nudgeStep, setNudgeStep] = useState<1 | 10>(1);
   const canvasDisabledReason = layerPositionDisabledReason(layer, 'canvas', hasSelection);
@@ -1677,20 +1673,6 @@ function LayerPositionSection({
     } catch (error) {
       actions?.showToast(clipboardErrorMessage(error, handoffPayload.errorMessage), 'error');
     }
-  };
-  const updateOffset = (axis: 'x' | 'y', value: number) => {
-    if (!Number.isFinite(value)) {
-      return;
-    }
-
-    setLayerOffset(layer.id, { ...layer.offset, [axis]: value });
-  };
-  const updateRotation = (degrees: number) => {
-    if (!Number.isFinite(degrees)) {
-      return;
-    }
-
-    setLayerRotation(layer.id, layerRotationRadians(degrees));
   };
   const nudgeLayer = (dx: number, dy: number) => {
     setLayerOffset(layer.id, { x: layer.offset.x + dx, y: layer.offset.y + dy });
@@ -1748,53 +1730,7 @@ function LayerPositionSection({
 
   return (
     <div className="space-y-2 p-3">
-      {layer.quad ? (
-        <div className="flex items-center justify-between gap-2 rounded border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-secondary">
-          <span>{transformGeometryCopy.perspectiveActive}</span>
-          <TooltipButton
-            className="focus-ring inline-flex h-6 shrink-0 items-center justify-center rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            disabled={canvasDisabled}
-            label="Reset layer transform"
-            onClick={() => resetLayerTransform(layer.id)}
-            tooltip={canvasDisabledReason ?? 'Clear the perspective and reset the layer transform'}
-          >
-            Reset
-          </TooltipButton>
-        </div>
-      ) : null}
-      <div className="grid grid-cols-3 gap-2">
-        <DraftNumberInput
-          disabled={canvasDisabled}
-          disabledTooltip={canvasDisabledReason}
-          label="X"
-          max={99999}
-          min={-99999}
-          onCommit={(value) => updateOffset('x', value)}
-          step={1}
-          value={Math.round(layer.offset.x)}
-        />
-        <DraftNumberInput
-          disabled={canvasDisabled}
-          disabledTooltip={canvasDisabledReason}
-          label="Y"
-          max={99999}
-          min={-99999}
-          onCommit={(value) => updateOffset('y', value)}
-          step={1}
-          value={Math.round(layer.offset.y)}
-        />
-        <DraftNumberInput
-          aria-label="Layer rotation degrees"
-          disabled={canvasDisabled}
-          disabledTooltip={canvasDisabledReason}
-          label="Deg"
-          onCommit={(value) => updateRotation(value)}
-          step={0.1}
-          tooltip="Rotate layer in degrees"
-          value={layerRotationDegrees(layer.rotation)}
-        />
-      </div>
-      <LayerTransformFields key={layer.id} layer={layer} />
+      <LayerTransformFields key={layer.id} layer={layer} showPosition />
       <div className="grid grid-cols-[auto_1fr] items-center gap-2">
         <ToggleGroup
           coarse="floor"

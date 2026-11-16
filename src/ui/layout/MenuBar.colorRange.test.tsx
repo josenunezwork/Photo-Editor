@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { colorRangeSelectionFromPixels } from '@/ui/dialogs/colorRangeSelection';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -103,7 +104,7 @@ vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({
 import { MenuBar } from './MenuBar';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { colorRangeSelectionFromPixels, useColorRangeDialogStore } from '@/ui/dialogs/colorRangeDialogStore';
+import { useColorRangeDialogStore } from '@/ui/dialogs/colorRangeDialogStore';
 import { combineSelections, createFullSelection } from '@/model/Selection';
 
 // The dialog group is lazy since IMP19 Lane F (`menuBarDialogs` barrel).
@@ -157,13 +158,39 @@ async function openColorRange() {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   render(<MenuBar />);
   await user.click(screen.getByRole('button', { name: 'Color Range…' }));
-  // Settle the lazy dialog-group mount (IMP19 Lane F) before assertions.
-  await act(async () => {});
+  // Settle the dialog's first-use module before asserting the host props.
+  await act(async () => { await import('@/ui/dialogs/ColorRangeDialogHost'); });
 
   return { previewSelectionOverlay, sampleMergedPixels, showToast, user };
 }
 
 describe('Select ▸ Color Range', () => {
+  it('does not publish Color Range when the document changes during the calculation import', async () => {
+    const sampleMergedPixels = vi.fn(() => splitPixels(16, 8));
+    canvasActionsMock.current = { previewSelectionOverlay: vi.fn(), sampleMergedPixels, showToast: vi.fn() };
+    const original = createBlankDocument(16, 8, 'Original');
+    const replacement = createBlankDocument(16, 8, 'Replacement');
+    useEditorStore.setState({ document: original, hubOpen: false });
+    const view = render(<MenuBar />);
+    const history = useEditorStore.getState().history;
+    const prepared = prepareEditorCommandExecution(registry.commands, { id: 'editor.select.color-range', parameters: {
+      antialias: false, color: '#ffffff', criterion: 'green', feather: 0, mode: 'replace', threshold: 20,
+    } });
+    expect(prepared.errors).toEqual([]);
+    let pending: unknown;
+    act(() => {
+      pending = prepared.command!.run(prepared.parameters ?? undefined);
+      useEditorStore.setState({ document: replacement });
+    });
+    await act(async () => {
+      await expect(pending).resolves.toMatchObject({ status: 'no-op' });
+    });
+    expect(sampleMergedPixels).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(replacement);
+    expect(useEditorStore.getState().history).toBe(history);
+    view.unmount();
+  });
+
   it.each(['replace', 'add', 'subtract', 'intersect'] as const)('runs the registered command with non-default parameters and mode %s without a dialog', async (mode) => {
     const pixels = splitPixels(16, 8);
     canvasActionsMock.current = { previewSelectionOverlay: vi.fn(), sampleMergedPixels: () => pixels, showToast: vi.fn() };

@@ -1223,6 +1223,9 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   applyLayerMask: (layerId: string) => void;
   setLayerMaskProperties: (layerId: string, properties: MaskProperties) => void;
   toggleLayerMaskLinked: (layerId: string) => void;
+  maskClipboard: { selection: Selection; properties: Layer['maskProperties']; enabled: boolean } | null;
+  copyLayerMaskToClipboard: (sourceId: string) => void;
+  pasteLayerMask: (targetId: string, snapshot?: NonNullable<EditorState['maskClipboard']>) => void;
   copyLayerMask: (sourceId: string, targetId: string) => void;
   /**
    * Menu selection commands report empty coverage; an explicit combine mode
@@ -3337,6 +3340,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     activeEditTarget: null,
     vectorSelection: null,
     resourceBridge: null,
+    maskClipboard: null,
     acquireDocumentTransition: () => {
       // A transition baseline must be a settled, complete session rather than
       // a subscriber-observed midpoint of an undo/redo or command publish.
@@ -6983,27 +6987,49 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       runDocumentCommand('Link layer mask', document => updateLayer(document, layerId, layer =>
         layer.hasMask ? { ...layer, maskLinked: !layer.maskLinked } : layer));
     },
-    copyLayerMask: (sourceId, targetId) => {
+    copyLayerMaskToClipboard: (sourceId) => {
       const before = get().document;
       const source = findLayerById(before?.layers, sourceId);
-      const target = findLayerById(before?.layers, targetId);
       const bridge = get().resourceBridge;
-      if (!before || !source?.hasMask || !target || target.locked || sourceId === targetId || !bridge?.readMaskPixels) return;
+      if (!before || !source?.hasMask || !bridge?.readMaskPixels) return;
       const pixels = bridge.readMaskPixels(source);
       if (!pixels) return;
       const data = new Float32Array(pixels.width * pixels.height);
       for (let i = 0; i < data.length; i += 1) data[i] = (pixels.data[i * 4] ?? 0) / 255;
       const selection = sourceSelectionToDocument(createSelectionFromMask(pixels.width, pixels.height, data), maskGeometry(source), before);
+      if (get().document !== before || get().resourceBridge !== bridge) return;
+      set({ maskClipboard: { selection, properties: source.maskProperties ? { ...source.maskProperties, offset: undefined } : undefined, enabled: source.maskEnabled } });
+    },
+    copyLayerMask: (sourceId, targetId) => {
+      if (sourceId === targetId) return;
+      const before = get().document;
+      const source = findLayerById(before?.layers, sourceId);
+      const bridge = get().resourceBridge;
+      if (!before || !source?.hasMask || !bridge?.readMaskPixels) return;
+      const pixels = bridge.readMaskPixels(source);
+      if (!pixels) return;
+      const data = new Float32Array(pixels.width * pixels.height);
+      for (let i = 0; i < data.length; i += 1) data[i] = (pixels.data[i * 4] ?? 0) / 255;
+      const selection = sourceSelectionToDocument(createSelectionFromMask(pixels.width, pixels.height, data), maskGeometry(source), before);
+      if (get().document !== before || get().resourceBridge !== bridge) return;
+      get().pasteLayerMask(targetId, { selection, properties: source.maskProperties ? { ...source.maskProperties, offset: undefined } : undefined, enabled: source.maskEnabled });
+    },
+    pasteLayerMask: (targetId, snapshot = get().maskClipboard ?? undefined) => {
+      const before = get().document;
+      const target = findLayerById(before?.layers, targetId);
+      const bridge = get().resourceBridge;
+      if (!before || !snapshot || !target || target.locked || !bridge?.readMaskPixels) return;
+      const selection = snapshot.selection;
       const mapped = documentSelectionToSource(selection, target);
       const previous = target.hasMask ? bridge.readMaskPixels(target) : null;
       if (target.hasMask && !previous) return;
       const previousData = previous ? new Float32Array(previous.width * previous.height) : null;
       if (previous && previousData) for (let i = 0; i < previousData.length; i += 1) previousData[i] = (previous.data[i * 4] ?? 0) / 255;
       if (get().document !== before || get().resourceBridge !== bridge) return;
-      const after = updateLayer(before, targetId, layer => ({ ...layer, hasMask: true, maskEnabled: source.maskEnabled, maskLinked: true,
-        maskProperties: source.maskProperties ? { ...source.maskProperties, offset: undefined } : undefined }));
+      const after = updateLayer(before, targetId, layer => ({ ...layer, hasMask: true, maskEnabled: snapshot.enabled, maskLinked: true,
+        maskProperties: snapshot.properties ? { ...snapshot.properties } : undefined }));
       if (!admitDocumentGrowthOrWarn(before, after)) return;
-      runDocumentCommand('Copy layer mask', () => after, () => {
+      runDocumentCommand(snapshot === get().maskClipboard ? 'Paste layer mask' : 'Copy layer mask', () => after, () => {
         const live = get().resourceBridge;
         if (!live) throw new Error('The canvas backing store is unavailable for mask copy.');
         try {

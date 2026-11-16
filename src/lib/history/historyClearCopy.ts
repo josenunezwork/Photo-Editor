@@ -1,3 +1,4 @@
+import { formatBytes } from '@/lib/document/documentStats';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const HISTORY_CLEAR_COPY = {
@@ -5,7 +6,7 @@ export const HISTORY_CLEAR_COPY = {
   cancel: 'Cancel',
   close: 'Close',
   refresh: 'Review Current History',
-  body: 'Free memory used by past edits. Your current image stays as it is, but you will lose these Undo and Redo steps and any snapshots saved in this history. Clearing cannot be undone.',
+  body: 'You will not be able to undo earlier edits in this document.',
   accounting: 'This is the memory recorded for past edits. The amount actually freed may differ.',
   empty: 'There is no undo or redo history to clear.',
   stale: 'The document or timeline changed. Review current history before clearing it.',
@@ -29,5 +30,5 @@ export function historyClearCounts(undo: number, redo: number): string {
 }
 
 export function historyClearRetainedBytes(bytes: number): string {
-  return 'Memory used by past edits: ' + (Math.max(0, bytes) / (1024 * 1024)).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' MB';
+  return `about ${formatBytes(Math.max(0, bytes))} of Undo history`;
 }

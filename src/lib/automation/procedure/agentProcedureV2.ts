@@ -4,7 +4,7 @@
  * enter this import boundary.
  */
 import { canonicalStableJson } from '@/lib/automation/agent/agentProtocolJson';
-import { parseAgentImageInspectionRequestV1 } from '@/lib/automation/agent/agentImageInspection';
+import { parseAgentImageInspectionRequestV1 } from '@/lib/automation/agent/agentImageInspectionProtocol';
 import { AGENT_LAYER_BLEND_MODE_IDS, parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
 
 export const AGENT_PROCEDURE_V2_VERSION = 'agent-procedure-v2' as const;

@@ -690,6 +690,11 @@
             "disabledReason": "Open or create a document first"
           },
           {
+            "label": "Rotate 180°",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
             "label": "Crop to Selection",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -3104,6 +3109,11 @@
             "disabledReason": "Open or create a document first"
           },
           {
+            "label": "Rotate 180°",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
             "label": "Crop to Selection",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -5484,6 +5494,10 @@
           },
           {
             "label": "Rotate 90° CCW",
+            "disabled": false
+          },
+          {
+            "label": "Rotate 180°",
             "disabled": false
           },
           {

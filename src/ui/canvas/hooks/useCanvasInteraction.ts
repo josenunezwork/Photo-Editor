@@ -1,3 +1,4 @@
+import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Command } from '@/state/history';
 import { paintForegroundColor } from '@/state/slices/workspaceSlice';
@@ -103,17 +104,11 @@ import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from
 import { beginSmudgeStroke, extendSmudgeStroke, smudgeStrokeDirtyRect, type SmudgeOptions } from '@/tools/paint/smudge';
 import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
-  computeWandSelection,
-  createWandPreviewScheduler,
-  fuzzySelect,
-  selectByColor,
-  wandSamplePoint,
-  type WandPreviewRequest,
-  type WandPreviewScheduler,
   type WandSelectOptions,
 } from '@/tools/select/fuzzy';
 import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
-import { computeReducedWandPreview } from '@/tools/select/wandReducedPreview';
+import { createWandPreviewScheduler, wandSamplePoint, type WandPreviewRequest, type WandPreviewScheduler } from '@/tools/select/wandPreviewScheduler';
+import { loadWandSelectionMath, wandSelectionMathIfLoaded } from '@/tools/select/wandSelectionMathLoader';
 import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import {
   DEFAULT_DECIMATION_TOLERANCE,
@@ -431,6 +426,9 @@ function createLayerSessionMachine<
     plan: LayerSessionFinishPlan,
   ): void => {
     if (plan.kind === 'discard' || plan.plan.status === 'no-op') {
+      if (plan.kind === 'discard' && (session as { wholeDrawableRewrite?: boolean }).wholeDrawableRewrite) {
+        ports.restoreTarget(target, session.backupId);
+      }
       useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
       sessionRef.current = null;
       return;
@@ -579,7 +577,11 @@ function applyScopedRasterFrame(
  * because the scoped one is rect-packed. Heal never takes the scoped path: its
  * membrane solve indexes the result with the full `stroke.width` stride.
  */
-function applyCloneFrame(ports: CloneContinuePorts, session: CloneSession, target: DrawableTarget): void {
+function applyCloneFrame(
+  ports: Pick<CloneContinuePorts, 'applyImage' | 'applyImageRegion' | 'restoreTarget' | 'toolOptions'>,
+  session: CloneSession,
+  target: DrawableTarget,
+): void {
   const opacity = ports.toolOptions.brushOpacity / 100;
   const rect = session.mode === 'heal' ? null : strokeDirtyRect(session.stroke);
 
@@ -592,6 +594,7 @@ function applyCloneFrame(ports: CloneContinuePorts, session: CloneSession, targe
     }
   }
 
+  session.wholeDrawableRewrite = true;
   if (session.sourceSnapshot) {
     const source = session.sourceSnapshot.readRegion({ x: 0, y: 0, w: session.sourceSnapshot.width, h: session.sourceSnapshot.height });
     if (!source) throw new Error('Could not read the Clone source.');
@@ -607,11 +610,11 @@ function applyCloneFrame(ports: CloneContinuePorts, session: CloneSession, targe
 interface CloneBeginPorts {
   readonly applyImage: ApplyImagePort;
   readonly applyImageRegion: ApplyImageRegionPort;
-  readonly restoreTarget: RestoreTargetPort;
   readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
   readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly copyTarget: CopyTargetPort;
+  readonly restoreTarget: RestoreTargetPort;
   readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   readonly toolOptions: EditorState['toolOptions'];
 }
@@ -755,7 +758,6 @@ const cloneSessionMachine = createLayerSessionMachine<
       size: { ...target.layer.size },
       sourceSize: { ...target.layer.sourceSize },
     };
-    const outputPixels = new Uint8Array(0);
     const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
     const session: CloneSession = {
       pointerId: event.pointerId,
@@ -768,7 +770,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       sourceSnapshot,
       sourcePixels,
       destPixels: null,
-      outputPixels,
+      outputPixels: new Uint8Array(0),
       sampleOffset,
       sampleSpace,
       layerGeometry,
@@ -779,7 +781,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       kind: 'session',
       target,
       session,
-      apply: () => applyCloneFrame({ ...ports, document: currentDocument }, session, target),
+      apply: () => applyCloneFrame(ports, session, target),
     };
   },
   motion: {
@@ -799,7 +801,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     session.sourceSnapshot?.dispose();
     if (ports.toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) return { kind: 'discard' };
     const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
-    const dirtyRect = strokeDirtyRect(session.stroke);
+    const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
     const plan = dirtyRect
       ? ports.planTileHistory(
           target,
@@ -890,16 +892,11 @@ const convolveSessionMachine = createLayerSessionMachine<
     if (!strokeHasCoverage(session.stroke)) return { kind: 'discard' };
     const label = ports.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
     const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
+    // Scoped replace uploads the entire rectangular dirtyRect from 8-bit pixels,
+    // including zero-coverage corner tiles, so every tile intersecting dirtyRect
+    // must participate in the before/after diff.
     const plan = dirtyRect
-      ? ports.planTileHistory(
-          target,
-          session.backupId,
-          filterTileRectsByCoverage(
-            tileRectsForDirtyRect(dirtyRect, target.width, target.height),
-            strokeCoverageSource(session.stroke),
-            target.width,
-          ),
-        )
+      ? ports.planTileHistory(target, session.backupId, regionTileRects(dirtyRect, target.width, target.height))
       : ({ status: 'unavailable' } as const);
     return { kind: 'history', label, finalIdPrefix: 'convolve-final', plan, options: { consumesFreshCanvas: true } };
   },
@@ -963,6 +960,7 @@ const smudgeSessionMachine = createLayerSessionMachine<
     },
   },
   planFinish: (ports, session, target) => {
+    if (!session.wholeDrawableRewrite && !smudgeStrokeDirtyRect(session.stroke)) return { kind: 'discard' };
     const dirtyRect = session.wholeDrawableRewrite ? null : smudgeStrokeDirtyRect(session.stroke);
     const plan = ports.planTileHistory(
       target,
@@ -1624,7 +1622,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       // A move that did not stamp any new coverage has no GPU work unless a
       // style/identity change above selected the permanent footprint.
-      if (combinedStrokeDirtyRect(strokes)) {
+      if (combinedStrokeDirtyRect(strokes) || !restoreForFallback) {
         return;
       }
 
@@ -2485,11 +2483,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       return cloneSessionMachine.begin(
         cloneRef, getDrawableTarget,
-        { applyImage, applyImageRegion, restoreTarget, cloneAlignedOffsetRef, cloneSourceRef, compositorRef, copyTarget, showToast, toolOptions },
+        { applyImage, applyImageRegion, cloneAlignedOffsetRef, cloneSourceRef, compositorRef, copyTarget, restoreTarget, showToast, toolOptions },
         event, docPoint, mode,
       );
     },
-    [applyBoundedSpotHeal, applyImage, applyImageRegion, restoreTarget, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, showToast, toolOptions],
+    [applyBoundedSpotHeal, applyImage, applyImageRegion, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, restoreTarget, showToast, toolOptions],
   );
 
   const continueClone = useCallback(
@@ -2531,7 +2529,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    */
   const applyImageReplaceScoped = useCallback(
     (target: DrawableTarget, sourceId: string, rect: PixelRegionRect | null, pixels: Uint8Array): boolean => {
-      if (rect && applyImageRegion(target, sourceId, rect, imagePixelsRegion(pixels, target.width, rect), 1, true)) {
+      if (!rect) {
+        return true;
+      }
+
+      if (applyImageRegion(target, sourceId, rect, imagePixelsRegion(pixels, target.width, rect), 1, true)) {
         return true;
       }
 
@@ -2616,6 +2618,31 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [],
   );
 
+  const selectionMathLoadEpochRef = useRef(0);
+  const selectionMathLoadFinishRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    selectionMathLoadEpochRef.current += 1;
+    selectionMathLoadFinishRef.current?.();
+  }, []);
+  const deferSelectionMath = useCallback((retry: () => void): boolean => {
+    if (wandSelectionMathIfLoaded()) return false;
+    const expectedDocument = useEditorStore.getState().document;
+    const epoch = ++selectionMathLoadEpochRef.current;
+    selectionMathLoadFinishRef.current?.();
+    const overlay: { finish?: () => void } = {};
+    const cleanup = () => {
+      if (selectionMathLoadFinishRef.current !== cleanup) return;
+      selectionMathLoadFinishRef.current = null;
+      overlay.finish?.();
+    };
+    overlay.finish = beginWandBusyOverlay?.(() => { selectionMathLoadEpochRef.current += 1; cleanup(); });
+    selectionMathLoadFinishRef.current = cleanup;
+    void loadWandSelectionMath().then(() => {
+      if (selectionMathLoadEpochRef.current === epoch && useEditorStore.getState().document === expectedDocument) retry();
+    }).catch((error: unknown) => showToast(errorMessage(error, selectionLoadFailure), 'error')).finally(cleanup);
+    return true;
+  }, [beginWandBusyOverlay, showToast]);
+
   const beginLiquify = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => liquifySessionMachine.begin(
       liquifyRef, getDrawableTarget,
@@ -2651,7 +2678,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const runBucketFill = useCallback(
-    (docPoint: LocalPoint) => {
+    function fill(docPoint: LocalPoint) {
+      if (deferSelectionMath(() => fill(docPoint))) return;
+      const { fuzzySelect, selectByColor } = wandSelectionMathIfLoaded()!;
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const target = getDrawableTarget();
@@ -2728,7 +2757,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
-    [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, compositorRef, copyTarget, getDrawableTarget, getSelectionSourceCache, planTileHistory, restoreTarget, toolOptions],
+    [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, compositorRef, copyTarget, deferSelectionMath, getDrawableTarget, getSelectionSourceCache, planTileHistory, restoreTarget, toolOptions],
   );
 
   /**
@@ -2802,7 +2831,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return null;
       }
 
-      const rawSelection = computeWandSelection(sourcePixels, sample.x, sample.y, wandOptions);
+      const rawSelection = wandSelectionMathIfLoaded()!.computeWandSelection(sourcePixels, sample.x, sample.y, wandOptions);
       const mapped = sample.source === 'document'
         ? rawSelection
         : sourceSelectionToDocumentOwned(
@@ -2823,12 +2852,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const computeWandPreviewAt = useCallback(
-    (
+    async (
       docPoint: LocalPoint,
-    ):
-      | { exact: boolean; selection: Selection; sourceKey: string }
-      | null
-      | Promise<{ exact: boolean; selection: Selection; sourceKey: string } | null> => {
+    ): Promise<{ exact: boolean; selection: Selection; sourceKey: string } | null> => {
+      const { computeReducedWandPreview } = await loadWandSelectionMath();
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const layer = activeRasterLayer(currentDocument);
@@ -3093,7 +3120,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [activeTool, clearWandPreview, document, requestWandPreview, toolOptions.wandPreview]);
 
   const runWandSelect = useCallback(
-    (docPoint: LocalPoint) => {
+    function select(docPoint: LocalPoint) {
+      if (deferSelectionMath(() => select(docPoint))) return;
+      const { computeReducedWandPreview } = wandSelectionMathIfLoaded()!;
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const layer = activeRasterLayer(currentDocument);
@@ -3339,6 +3368,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       compositorRef,
       computeExactWandSelectionFromSource,
       getSelectionSourceCache,
+      deferSelectionMath,
       previewSelectionOverlay,
       resolveWandWorkerHost,
       toolOptions.selectionMode,
@@ -5806,6 +5836,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && zoomRegionGesture?.cancel()) {
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === 'Escape' && selectionMathLoadFinishRef.current) {
+        clearWandPreview();
+        selectionMathLoadEpochRef.current += 1;
+        selectionMathLoadFinishRef.current();
         event.preventDefault();
         return;
       }

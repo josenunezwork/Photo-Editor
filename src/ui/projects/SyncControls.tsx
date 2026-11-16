@@ -77,7 +77,7 @@ interface DisabledCloudActionProps extends Omit<ComponentPropsWithoutRef<'span'>
   role?: 'button' | 'switch';
 }
 
-const DisabledCloudAction = forwardRef<HTMLSpanElement, DisabledCloudActionProps>(function DisabledCloudAction({
+const DisabledCloudAction = /* @__PURE__ */ forwardRef<HTMLSpanElement, DisabledCloudActionProps>(function DisabledCloudAction({
   ariaChecked,
   ariaLabel,
   children,
@@ -146,7 +146,11 @@ export function SyncBadge({ state, label, title }: { state: SyncState; label: st
  * for backup-enabled projects (plain "Local only" cards stay clean, per the
  * brief). Presentational-only so it is valid inside the card's `<button>`.
  */
-export function ProjectCardSyncBadge({ project }: { project: LibraryProject }) {
+export function ProjectCardSyncBadge(props: Parameters<typeof HostedProjectCardSyncBadge>[0]) {
+  return import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedProjectCardSyncBadge {...props} /> : null;
+}
+
+function HostedProjectCardSyncBadge({ project }: { project: LibraryProject }) {
   const hosted = useHostedAccess();
   const busyLabel = useLibraryStore((state) => state.syncBusy[project.id]);
   const authorityEnabled = useLibraryStore((state) => (
@@ -170,6 +174,10 @@ export function ProjectCardSyncBadge({ project }: { project: LibraryProject }) {
  * the sync seam. Hosted-only; disabled (with a tooltip) when no backend is wired.
  */
 export function BrowserRefreshButton() {
+  return import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedBrowserRefreshButton /> : null;
+}
+
+function HostedBrowserRefreshButton() {
   const hosted = useHostedAccess();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -220,7 +228,11 @@ export function BrowserRefreshButton() {
  * Hosted-only. The delete confirm is a Radix dialog; it reports its open state up
  * so the browser overlay's Esc-to-close handler stands down while it is showing.
  */
-export function RemoteProjectActions({
+export function RemoteProjectActions(props: Parameters<typeof HostedRemoteProjectActions>[0]) {
+  return import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedRemoteProjectActions {...props} /> : null;
+}
+
+function HostedRemoteProjectActions({
   remote,
   onDialogOpenChange,
 }: {
@@ -332,7 +344,12 @@ export function RemoteProjectActions({
 }
 
 /** Source-aware entry into the owned review; opening never starts a download. */
-export function PlaceholderDownloadButton({ projectId, documentId, title, source, busy, onRecover }: {
+export function PlaceholderDownloadButton(props: Parameters<typeof HostedPlaceholderDownloadButton>[0]) {
+  if (import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true') return <HostedPlaceholderDownloadButton {...props} />;
+  return props.source.reason === 'remote-handle' ? <span className="text-[11px] text-secondary">{RECOVERY_COPY.remoteHandle}</span> : null;
+}
+
+function HostedPlaceholderDownloadButton({ projectId, documentId, title, source, busy, onRecover }: {
   projectId: string;
   documentId: string;
   title: string;
@@ -366,7 +383,11 @@ export function PlaceholderDownloadButton({ projectId, documentId, title, source
  * note. Hosted-only. The disable-flow dialog reports its open state up so the
  * overlay Esc-guard stands down while it is showing.
  */
-export function CloudBackupSection({
+export function CloudBackupSection(props: Parameters<typeof HostedCloudBackupSection>[0]) {
+  return import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedCloudBackupSection {...props} /> : null;
+}
+
+function HostedCloudBackupSection({
   project,
   onDialogOpenChange,
 }: {

@@ -10,9 +10,9 @@ export const GUIDE_WORKFLOW_COPY = {
   unavailable: 'The reviewed guide list is no longer available. Its selected draft is retained. Choose Review Current Guides.',
   choose: 'Choose a guide to edit its position.',
   addHorizontal: 'Add Horizontal Guide', addVertical: 'Add Vertical Guide',
-  rulerHint: 'You can also drag a guide from the rulers.', diagnostics: 'Diagnostics',
+  rulerHint: 'Or drag from a ruler',
   added: 'Guide added at the centre. Enter a position to move it.',
-  positionX: 'X position in pixels', positionY: 'Y position in pixels', identity: 'Guide identity',
+  positionX: 'X position in pixels', positionY: 'Y position in pixels',
   move: 'Move Guide', delete: 'Delete This Guide…', confirmDelete: 'Confirm Delete This Guide', cancelDelete: 'Cancel Deletion',
   locate: 'Locate on Canvas', show: 'Show Guides', hidden: 'Guides are hidden. Choose Show Guides before locating a guide.',
   review: 'Review Current Guides', close: 'Close',
@@ -28,9 +28,13 @@ export const GUIDE_WORKFLOW_COPY = {
   draft: 'Typing and choosing a guide do not edit the document.',
 } as const;
 
+export function formatGuidePosition(position: number): string {
+  return Number.isInteger(position) ? position.toString() : position.toFixed(1);
+}
+
 export function guideRowText(row: GuideRow): string {
-  return '#' + row.ordinal.toString() + ' · ' + (row.orientation === 'vertical' ? GUIDE_WORKFLOW_COPY.vertical + ' · X ' : GUIDE_WORKFLOW_COPY.horizontal + ' · Y ')
-    + (Number.isInteger(row.position) ? row.position.toString() : row.position.toFixed(1)) + ' px';
+  const label = row.orientation === 'vertical' ? GUIDE_WORKFLOW_COPY.vertical : GUIDE_WORKFLOW_COPY.horizontal;
+  return `${label} ${row.ordinal.toString()} · ${formatGuidePosition(row.position)} px`;
 }
 export function guideInventoryText(total: number, page: number, pages: number): string {
   return countNoun(total, 'guide') + ' · Page ' + (page + 1).toString() + ' of ' + pages.toString();

@@ -99,6 +99,8 @@ export interface CloneSession {
   layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize' | 'quad'>;
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+  /** See {@link ConvolveSession.wholeDrawableRewrite}. */
+  wholeDrawableRewrite?: boolean;
 }
 
 export interface ConvolveSession {

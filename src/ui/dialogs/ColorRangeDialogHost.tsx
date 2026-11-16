@@ -1,3 +1,4 @@
+import { colorRangeSelectionFromPixels } from './colorRangeSelection';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
@@ -9,7 +10,6 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialog';
 import { COLOR_RANGE_SAMPLE_ERROR } from './colorRangeDialogCopy';
 import {
-  colorRangeSelectionFromPixels,
   useColorRangeDialogStore,
 } from '@/ui/dialogs/colorRangeDialogStore';
 

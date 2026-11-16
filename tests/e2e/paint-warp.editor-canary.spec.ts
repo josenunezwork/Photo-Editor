@@ -381,6 +381,131 @@ test('tonal and effect brushes dispatch from real shortcuts, change pixels, and 
   browserErrors.assertClean();
 });
 
+test('overlapping smudge and pencil strokes undo and redo bit-exact through tile history', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  // 768x768 keeps a four-tile (256px) footprint under the half-drawable tile-history
+  // budget while tonalBrushPsdPixels exercises zero-alpha, semi-transparent, and opaque texels.
+  const pixels = tonalBrushPsdPixels(768, 768);
+  const psd: Psd = {
+    children: [{ imageData: pixels, name: 'Smudge pencil overlap' }],
+    height: pixels.height,
+    imageData: pixels,
+    width: pixels.width,
+  };
+  const psdPath = testInfo.outputPath('smudge-pencil-overlap.psd');
+  await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
+  await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('smudge-pencil-overlap');
+  await expect.poll(async () => {
+    const box = await page.locator('#canvas-workspace').boundingBox();
+    return Boolean(box && box.width > 200 && box.height > 200);
+  }).toBe(true);
+  await settleRender(page);
+
+  const captureHalfFloatDigest = () => page.evaluate(async () => {
+    const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const state = useEditorStore.getState();
+    const doc = state.document;
+    const layerId = doc?.activeLayerId;
+    const tile = doc && layerId
+      ? state.resourceBridge?.captureDrawableTiles?.(
+          layerId,
+          'layer',
+          layerId,
+          [{ x: 0, y: 0, width: doc.width, height: doc.height }],
+          { preferHalfFloat: true },
+        )[0]
+      : undefined;
+    if (!tile) throw new Error('Active layer tile snapshot is unavailable.');
+    const bytes = new Uint8Array(tile.data.buffer, tile.data.byteOffset, tile.data.byteLength);
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < bytes.length; i += 1) {
+      h1 = Math.imul(h1 ^ bytes[i]!, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ ((bytes[i]! + (i & 0xff)) & 0xff), 0x85ebca6b) >>> 0;
+    }
+    return `${tile.storage}:${bytes.byteLength}:${h1.toString(16).padStart(8, '0')}:${h2.toString(16).padStart(8, '0')}`;
+  });
+
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const before = await canvasArtifact(page, testInfo, 'smudge-pencil-before');
+  const digestBefore = await captureHalfFloatDigest();
+  const undoBefore = (await getStatus(page)).history.undoCount;
+
+  await page.keyboard.press('u');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('smudge');
+  const smudgeStart = await documentPointOnScreen(page, 18, 240);
+  const smudgeEnd = await documentPointOnScreen(page, 286, 276);
+  await page.mouse.move(smudgeStart.x, smudgeStart.y);
+  await page.mouse.down();
+  await page.mouse.move(smudgeEnd.x, smudgeEnd.y, { steps: 14 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const afterSmudge = await canvasArtifact(page, testInfo, 'smudge-pencil-after-smudge');
+  const digestAfterSmudge = await captureHalfFloatDigest();
+  expect(digestAfterSmudge).not.toBe(digestBefore);
+  expect(afterSmudge.hash).not.toBe(before.hash);
+
+  await page.keyboard.press('n');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('pencil');
+  const pencilStart = await documentPointOnScreen(page, 14, 276);
+  const pencilEnd = await documentPointOnScreen(page, 284, 236);
+  await page.mouse.move(pencilStart.x, pencilStart.y);
+  await page.mouse.down();
+  await page.mouse.move(pencilEnd.x, pencilEnd.y, { steps: 14 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const afterPencil = await canvasArtifact(page, testInfo, 'smudge-pencil-after-pencil');
+  const digestAfterPencil = await captureHalfFloatDigest();
+  expect(digestAfterPencil).not.toBe(digestAfterSmudge);
+  expect(afterPencil.hash).not.toBe(afterSmudge.hash);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 1,
+    undoCount: undoBefore + 1,
+  });
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestAfterSmudge);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-undo-1'), afterSmudge);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 2,
+    undoCount: undoBefore,
+  });
+  await expect(page.getByText(/Raster history restore refused/)).toHaveCount(0);
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestBefore);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-undo-2'), before);
+
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 1,
+    undoCount: undoBefore + 1,
+  });
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestAfterSmudge);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-redo-1'), afterSmudge);
+
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 0,
+    undoCount: undoBefore + 2,
+  });
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestAfterPencil);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-redo-2'), afterPencil);
+
+  browserErrors.assertClean();
+});
+
 test('transform corner and edge drags warp a layer non-destructively and undo exactly', async ({ page }, testInfo) => {
   // Regression spec for an IMP47-found data-loss defect (real-input only —
   // unit suites cannot see it): a quad drag published per-frame previews

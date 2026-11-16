@@ -73,11 +73,29 @@ export function selectionMatches(selection: GuideSelection, document: Document):
 }
 
 export function parseGuideCoordinate(text: string, selection: GuideRow, bounds: { width: number; height: number }): number | null {
+  if (text.length > 64) return null;
   const trimmed = text.trim();
-  if (text.length > 64 || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return null;
+  const max = guideAxisLength(selection.orientation, bounds);
+  if (/^cent(?:er|re)$/i.test(trimmed)) return max / 2;
+  const percentMatch = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*%$/.exec(trimmed);
+  if (percentMatch) {
+    const percent = Number(percentMatch[1]);
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100) return null;
+    const value = (percent / 100) * max;
+    return Number.isFinite(value) ? (Object.is(value, -0) ? 0 : value) : null;
+  }
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return null;
   const value = Number(trimmed);
-  return Number.isFinite(value) && value >= 0 && value <= guideAxisLength(selection.orientation, bounds)
+  return Number.isFinite(value) && value >= 0 && value <= max
     ? (Object.is(value, -0) ? 0 : value) : null;
+}
+
+export function nudgeGuideCoordinate(text: string, selection: GuideRow, bounds: { width: number; height: number }, delta: number): number | null {
+  const current = parseGuideCoordinate(text, selection, bounds);
+  if (current === null) return null;
+  const max = guideAxisLength(selection.orientation, bounds);
+  const nudged = Math.min(max, Math.max(0, Math.round((current + delta) * 1e9) / 1e9));
+  return Object.is(nudged, -0) ? 0 : nudged;
 }
 
 function sameOtherDocumentFields(before: Document, after: Document): boolean {

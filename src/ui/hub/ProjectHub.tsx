@@ -1,3 +1,4 @@
+import { ProjectsLoading } from './ProjectsLoading';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import {
   Suspense,
@@ -221,6 +222,7 @@ export function ProjectHub(props: ProjectHubProps) {
   } = props;
 
   const hydrated = useLibraryStore((state) => state.hydrated);
+  const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
   const projects = useLibraryStore((state) => state.projects);
   const projectCount = projects.length;
@@ -962,7 +964,7 @@ export function ProjectHub(props: ProjectHubProps) {
                   <AgentReviewInboxPanel />
                 </Suspense>
               ) : (
-                projectsSlot
+                hubAdaptiveLandingPending && hydrationStatus !== 'error' ? <ProjectsLoading /> : projectsSlot
               )}
             </div>
           ) : hubSection === 'recents' ? (

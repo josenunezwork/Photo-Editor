@@ -574,8 +574,17 @@ const paintCoverageFragmentShader = [
   '  return vec3(value.r < factor ? 0.0 : (value.r - factor) / (1.0 - factor), value.g < factor ? 0.0 : (value.g - factor) / (1.0 - factor), value.b < factor ? 0.0 : (value.b - factor) / (1.0 - factor));',
   '}',
   'void main() {',
-  '  vec4 dst = texture(uSource, vUv);',
-  '  float cov = texture(uCoverage, vec2(vUv.x, 1.0 - vUv.y)).r * clamp(uOpacity, 0.0, 1.0);',
+  '  ivec2 fragPx = ivec2(gl_FragCoord.xy);',
+  '  ivec2 texSize = textureSize(uSource, 0);',
+  '  vec4 dst = texelFetch(uSource, fragPx, 0);',
+  // Exact texel lookup and zero-coverage early exit keep uncovered pixels inside a
+  // scissored or whole-drawable pass bit-identical to the backup texture, so tightened
+  // stroke undo tiles never miss bilinear coverage bleed or zero-alpha srcOver rounding.
+  '  float cov = texelFetch(uCoverage, ivec2(fragPx.x, texSize.y - 1 - fragPx.y), 0).r * clamp(uOpacity, 0.0, 1.0);',
+  '  if (cov <= 0.0) {',
+  '    outColor = dst;',
+  '    return;',
+  '  }',
   '  if (uMode == 1) {',
   '    outColor = vec4(dst.rgb, dst.a * (1.0 - cov));',
   '  } else if (uMode == 2) {',
@@ -595,9 +604,14 @@ const paintCoverageFragmentShader = [
   '  }',
   // Channel restriction (IMP51). Deliberately NOT gl.colorMask: the caller draws into a POOLED
   // framebuffer and then copies the whole thing back over the destination, so masked components
-  // would be written from pool garbage rather than preserved. Mixing back toward `dst` — which is
-  // the real source texture — is exact, local, and leaks no GL state into later draws.
-  '  outColor = mix(dst, outColor, uChannelWrite);',
+  // would be written from pool garbage rather than preserved. Selecting `dst` directly for
+  // disabled components is exact, local, and leaks no GL state into later draws.
+  '  outColor = vec4(',
+  '    uChannelWrite.r > 0.5 ? outColor.r : dst.r,',
+  '    uChannelWrite.g > 0.5 ? outColor.g : dst.g,',
+  '    uChannelWrite.b > 0.5 ? outColor.b : dst.b,',
+  '    uChannelWrite.a > 0.5 ? outColor.a : dst.a',
+  '  );',
   '}',
 ].join('\n');
 
@@ -608,10 +622,9 @@ const paintImageFragmentShader = [
   'in vec2 vUv;',
   'uniform sampler2D uSource;',
   'uniform sampler2D uPaint;',
-  // The regional path allocates paint at the exact dirty-rectangle size rather
-  // than a document-sized staging texture. Values are normalized, top-left
-  // origin: x, y, width, height.
-  'uniform vec4 uPaintRect;',
+  // Integer top-left origin of the uploaded paint sub-rectangle in drawable space.
+  'uniform int uPaintOriginX;',
+  'uniform int uPaintOriginY;',
   'uniform float uOpacity;',
   'uniform int uMode;',
   'out vec4 outColor;',
@@ -624,16 +637,28 @@ const paintImageFragmentShader = [
   '  return vec4(rgb, outA);',
   '}',
   'void main() {',
-  '  vec4 dst = texture(uSource, vUv);',
-  '  vec2 paintUv = vec2((vUv.x - uPaintRect.x) / uPaintRect.z, (1.0 - vUv.y - uPaintRect.y) / uPaintRect.w);',
-  '  vec4 paint = texture(uPaint, paintUv);',
+  '  ivec2 fragPx = ivec2(gl_FragCoord.xy);',
+  '  int targetHeight = textureSize(uSource, 0).y;',
+  '  vec4 dst = texelFetch(uSource, fragPx, 0);',
+  '  ivec2 paintPx = ivec2(fragPx.x - uPaintOriginX, (targetHeight - 1 - fragPx.y) - uPaintOriginY);',
+  '  vec4 paint = texelFetch(uPaint, paintPx, 0);',
   '  if (uMode == 3) {',
   '    outColor = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
   '  } else if (uMode == 2) {',
-  '    float value = mix(dst.r, dot(paint.rgb, vec3(0.2126, 0.7152, 0.0722)), paint.a * clamp(uOpacity, 0.0, 1.0));',
+  '    float alpha = paint.a * clamp(uOpacity, 0.0, 1.0);',
+  '    if (alpha <= 0.0) {',
+  '      outColor = dst;',
+  '      return;',
+  '    }',
+  '    float value = mix(dst.r, dot(paint.rgb, vec3(0.2126, 0.7152, 0.0722)), alpha);',
   '    outColor = vec4(vec3(value), 1.0);',
   '  } else {',
-  '    outColor = srcOver(dst, paint, clamp(uOpacity, 0.0, 1.0));',
+  '    float alpha = clamp(uOpacity, 0.0, 1.0);',
+  '    if (paint.a * alpha <= 0.0) {',
+  '      outColor = dst;',
+  '      return;',
+  '    }',
+  '    outColor = srcOver(dst, paint, alpha);',
   '  }',
   '}',
 ].join('\n');
@@ -646,12 +671,15 @@ const replaceImageFragmentShader = [
   'precision highp sampler2D;',
   'in vec2 vUv;',
   'uniform sampler2D uPaint;',
-  'uniform vec4 uPaintRect;',
+  'uniform int uPaintOriginX;',
+  'uniform int uPaintOriginY;',
+  'uniform int uTargetHeight;',
   'out vec4 outColor;',
   colorManagementGLSL,
   'void main() {',
-  '  vec2 paintUv = vec2((vUv.x - uPaintRect.x) / uPaintRect.z, (1.0 - vUv.y - uPaintRect.y) / uPaintRect.w);',
-  '  vec4 paint = texture(uPaint, paintUv);',
+  '  ivec2 fragPx = ivec2(gl_FragCoord.xy);',
+  '  ivec2 paintPx = ivec2(fragPx.x - uPaintOriginX, (uTargetHeight - 1 - fragPx.y) - uPaintOriginY);',
+  '  vec4 paint = texelFetch(uPaint, paintPx, 0);',
   '  outColor = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
   '}',
 ].join('\n');
@@ -3596,7 +3624,7 @@ export class Compositor {
       internalFormat: this.gl.RGBA8,
       format: this.gl.RGBA,
       type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.LINEAR,
+      filter: this.gl.NEAREST,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     coverageTexture.uploadPixels(coverage, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
@@ -3672,7 +3700,7 @@ export class Compositor {
         internalFormat: this.gl.RGBA8,
         format: this.gl.RGBA,
         type: this.gl.UNSIGNED_BYTE,
-        filter: this.gl.LINEAR,
+        filter: this.gl.NEAREST,
         wrap: this.gl.CLAMP_TO_EDGE,
       });
       this.coverageStrokeTexture = coverageTexture;
@@ -3730,7 +3758,7 @@ export class Compositor {
       internalFormat: this.gl.RGBA8,
       format: this.gl.RGBA,
       type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.LINEAR,
+      filter: this.gl.NEAREST,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     paintTexture.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
@@ -3742,13 +3770,16 @@ export class Compositor {
     if (replace) {
       paintTexture.bind(0);
       program.setUniform('uPaint', { kind: 'sampler2D', value: 0 });
-      program.setUniform('uPaintRect', [0, 0, 1, 1]);
+      program.setUniform('uPaintOriginX', { kind: 'int', value: 0 });
+      program.setUniform('uPaintOriginY', { kind: 'int', value: 0 });
+      program.setUniform('uTargetHeight', { kind: 'int', value: height });
     } else {
       destination.bind(0);
       paintTexture.bind(1);
       program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       program.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
-      program.setUniform('uPaintRect', [0, 0, 1, 1]);
+      program.setUniform('uPaintOriginX', { kind: 'int', value: 0 });
+      program.setUniform('uPaintOriginY', { kind: 'int', value: 0 });
       program.setUniform('uOpacity', opacity);
       program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : 0 });
     }
@@ -3820,7 +3851,7 @@ export class Compositor {
         internalFormat: this.gl.RGBA8,
         format: this.gl.RGBA,
         type: this.gl.UNSIGNED_BYTE,
-        filter: this.gl.LINEAR,
+        filter: this.gl.NEAREST,
         wrap: this.gl.CLAMP_TO_EDGE,
       });
       this.imageRegionTexture = paintTexture;
@@ -3830,9 +3861,8 @@ export class Compositor {
 
     paintTexture.uploadPixels(pixels.subarray(0, rw * rh * 4), this.gl.RGBA, this.gl.UNSIGNED_BYTE);
 
-    // The paint shader samples the paint texture flipped vertically
-    // (1.0 - vUv.y), so a row uploaded at top-left `ry` lands at framebuffer
-    // rows measured from the top → the scissor origin (bottom-left) flips Y.
+    // Top-left row `ry` lands at framebuffer rows measured from the top, so the
+    // bottom-left scissor origin flips Y.
     const scissorY = height - (ry + rh);
 
     this.withGlState(() => {
@@ -3846,13 +3876,16 @@ export class Compositor {
         if (replace) {
           paintTexture.bind(0);
           program.setUniform('uPaint', { kind: 'sampler2D', value: 0 });
-          program.setUniform('uPaintRect', [rx / width, ry / height, rw / width, rh / height]);
+          program.setUniform('uPaintOriginX', { kind: 'int', value: rx });
+          program.setUniform('uPaintOriginY', { kind: 'int', value: ry });
+          program.setUniform('uTargetHeight', { kind: 'int', value: height });
         } else {
           source!.bind(0);
           paintTexture.bind(1);
           program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
           program.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
-          program.setUniform('uPaintRect', [rx / width, ry / height, rw / width, rh / height]);
+          program.setUniform('uPaintOriginX', { kind: 'int', value: rx });
+          program.setUniform('uPaintOriginY', { kind: 'int', value: ry });
           program.setUniform('uOpacity', opacity);
           program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : 0 });
         }
@@ -4059,6 +4092,20 @@ export class Compositor {
     }
 
     return this.readTextureSrgb(texture, texture.width, texture.height, true);
+  }
+
+  async readMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal): Promise<ReadbackPixels | null> {
+    if (signal?.aborted || this.disposed || this.isContextLost() || !layer.hasMask) {
+      return null;
+    }
+
+    const texture = this.resources.getMask(layer.id);
+
+    if (!texture) {
+      return null;
+    }
+
+    return this.readback.readTextureSrgbAsync(texture, texture.width, texture.height, true, signal);
   }
 
   /**
@@ -5167,7 +5214,14 @@ export class Compositor {
       this.compositeProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
     }
 
-    this.quad.drawFullscreen(this.compositeProgram);
+    try {
+      this.quad.drawFullscreen(this.compositeProgram);
+    } finally {
+      if (transformed) {
+        layerTexture.setFilter(this.gl.NEAREST);
+        mask?.setFilter(this.gl.NEAREST);
+      }
+    }
     return true;
   }
 
