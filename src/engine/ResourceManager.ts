@@ -15,10 +15,12 @@ import {
 } from './gl/rawTextureSnapshot';
 import { Texture } from './gl/texture';
 import {
+  beginAsyncRawTextureTilePairCapture,
   captureRawTextureTilePair,
   captureRawTextureTiles,
   rawTextureTilesEqual,
   restoreRawTextureTiles,
+  type AsyncRawTextureTilePairCapture,
   type CaptureRawTextureTilesOptions,
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
@@ -356,6 +358,33 @@ export class ResourceManager {
       throw new Error('Cannot capture raster history tiles from a missing drawable.');
     }
     return captureRawTextureTilePair(
+      this.gl,
+      beforeTex,
+      afterTex,
+      kind === 'mask' ? 'resource-mask' : 'resource-color',
+      rects,
+      options,
+    );
+  }
+
+  beginCaptureDrawableTilePairAsync(
+    layerId: string,
+    kind: 'layer' | 'mask',
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): AsyncRawTextureTilePairCapture | null {
+    const beforeTex = kind === 'mask' && beforeSourceId === layerId
+      ? this.getMask(layerId)
+      : this.getTexture(beforeSourceId);
+    const afterTex = kind === 'mask' && afterSourceId === layerId
+      ? this.getMask(layerId)
+      : this.getTexture(afterSourceId);
+    if (!beforeTex || !afterTex) {
+      return null;
+    }
+    return beginAsyncRawTextureTilePairCapture(
       this.gl,
       beforeTex,
       afterTex,

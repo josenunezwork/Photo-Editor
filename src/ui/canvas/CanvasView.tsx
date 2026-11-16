@@ -1639,9 +1639,23 @@ export function CanvasView() {
   const dirtyRef = useRef(true);
   const pendingPaintFlushRef = useRef<(() => void) | null>(null);
   const renderNowRef = useRef<((nowMs: number) => void) | null>(null);
+  const lastPresentAtRef = useRef(0);
+  const presentPaintFrameNow = useCallback(() => {
+    if (dirtyRef.current || pendingPaintFlushRef.current) {
+      renderNowRef.current?.(performance.now());
+    }
+  }, []);
   const schedulePaintFrameFlush = useCallback((flush: () => void) => {
+    const now = performance.now();
+    if (renderNowRef.current && now - lastPresentAtRef.current >= 7) {
+      pendingPaintFlushRef.current = null;
+      flush();
+      if (dirtyRef.current) {
+        renderNowRef.current(now);
+      }
+      return;
+    }
     pendingPaintFlushRef.current = flush;
-    dirtyRef.current = true;
   }, []);
   // Committed-selection quick-mask tint, cached per (selection identity,
   // viewport, canvas size) and refreshed in place while a stroke is live.
@@ -3358,6 +3372,8 @@ export function CanvasView() {
         captureDrawableTiles: (layerId, kind, sourceId, rects, options) => compositor.captureDrawableTiles(layerId, kind, sourceId, rects, options),
         captureDrawableTilePair: (layerId, kind, beforeId, afterId, rects, options) =>
           compositor.captureDrawableTilePair(layerId, kind, beforeId, afterId, rects, options),
+        beginCaptureDrawableTilePairAsync: (layerId, kind, beforeId, afterId, rects, options) =>
+          compositor.beginCaptureDrawableTilePairAsync(layerId, kind, beforeId, afterId, rects, options),
         restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
         restoreDrawableTilesChecked: (layerId, kind, desired, expectedCurrent) => compositor.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent),
         flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),
@@ -3683,6 +3699,7 @@ export function CanvasView() {
           }
 
           dirtyRef.current = false;
+          lastPresentAtRef.current = performance.now();
           if (
             latest.document
             && !useEditorStore.getState().hubOpen
@@ -9702,6 +9719,7 @@ export function CanvasView() {
     inlineTextEdit,
     moveGuide,
     openImageInDocumentTab,
+    presentPaintFrameNow,
     previewDocument,
     previewSelectionOverlay,
     recordPickedColor,

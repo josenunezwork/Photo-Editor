@@ -106,6 +106,8 @@ export interface CloneSession {
     pendingFrameFlush: boolean;
     dirtyRef: { current: boolean };
     scheduleFrameFlush?: (flush: () => void) => void;
+    presentNow?: () => void;
+    pendingAsyncCommitRef?: { current: { settleSync: () => void; cancel: () => void } | null };
     isActive: () => boolean;
   } | null;
 }

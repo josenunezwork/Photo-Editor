@@ -16,6 +16,8 @@ import type { Compositor } from '@/engine/Compositor';
 import {
   filterTileRectsByCoverage,
   mergeContiguousTileRects,
+  pruneIdenticalRawTextureTilePairs,
+  rawTextureTilesByteLength,
   STROKE_HISTORY_SUBTILE_SIZE,
   tightenTileRectsByCoverage,
   tileRectsForDirtyRect,
@@ -177,6 +179,8 @@ import {
   imagePixelsRegion,
   planRegionTileHistoryFromRects,
   regionTileRects,
+  regionTilesAreCheaper,
+  tileRectsArea,
   type PixelRegionRect,
   type RegionTileDiff,
   type RegionTileHistoryPlan,
@@ -318,9 +322,16 @@ interface CoalescedDocSample {
   readonly pressure: number;
 }
 
+interface PendingAsyncTileCommit {
+  settleSync: () => void;
+  cancel: () => void;
+}
+
 interface PaintFrameFlushPort {
   readonly dirtyRef: MutableRefObject<boolean>;
   readonly schedulePaintFrameFlush?: (flush: () => void) => void;
+  readonly presentPaintFrameNow?: () => void;
+  readonly pendingAsyncCommitRef: MutableRefObject<PendingAsyncTileCommit | null>;
 }
 
 const coalescedDocSamples = new WeakMap<PointerEvent<HTMLElement>, readonly CoalescedDocSample[]>();
@@ -399,6 +410,7 @@ function flushGpuCloneSession(
     return true;
   }
   gpu.pendingFrameFlush = false;
+  const wasFlushedOnce = gpu.flushedOnce;
   const bridge = useEditorStore.getState().resourceBridge;
   if (!bridge?.applyGpuCloneDabs) {
     return false;
@@ -407,6 +419,9 @@ function flushGpuCloneSession(
   const dabs = consumePendingStrokeDabs([session.stroke]);
   if (!rect || dabs.length === 0) {
     session.outputPixels = strokeHasCoverage(session.stroke) ? GPU_CLONE_VISIBLE_SENTINEL : GPU_CLONE_EMPTY_SENTINEL;
+    if (forceSync && wasFlushedOnce) {
+      gpu.presentNow?.();
+    }
     return true;
   }
   const applied = bridge.applyGpuCloneDabs(
@@ -417,7 +432,7 @@ function flushGpuCloneSession(
     target.height,
     rect,
     dabs,
-    !gpu.flushedOnce,
+    !wasFlushedOnce,
     opacity,
     gpu.sampleMerged,
     session.sampleOffset,
@@ -430,7 +445,142 @@ function flushGpuCloneSession(
   clearPendingStrokeBounds([session.stroke]);
   gpu.dirtyRef.current = true;
   session.outputPixels = strokeHasCoverage(session.stroke) ? GPU_CLONE_VISIBLE_SENTINEL : GPU_CLONE_EMPTY_SENTINEL;
+  if (forceSync && wasFlushedOnce) {
+    gpu.presentNow?.();
+  }
   return true;
+}
+
+const ASYNC_TILE_COMMIT_MIN_AREA = 200_000;
+
+function tryScheduleAsyncLayerTileCommit<Witness>(
+  pendingRef: MutableRefObject<PendingAsyncTileCommit | null>,
+  target: DrawableTarget,
+  backupId: string,
+  rects: readonly TileCaptureRect[],
+  label: string,
+  commitRegionTileCommand: (
+    label: string,
+    target: DrawableTarget,
+    diff: RegionTileDiff,
+    options?: CompletedResourceCommandOptions,
+  ) => Witness,
+  options: CompletedResourceCommandOptions | undefined,
+  disposeBackupOnStart: boolean,
+  onBeforeStart?: () => void,
+  onSettled?: (witness: Witness | null) => void,
+): boolean {
+  if (
+    target.kind !== 'layer'
+    || rects.length === 0
+    || tileRectsArea(rects) < ASYNC_TILE_COMMIT_MIN_AREA
+    || !regionTilesAreCheaper(rects, target.width, target.height)
+  ) {
+    return false;
+  }
+  const bridge = useEditorStore.getState().resourceBridge;
+  if (!bridge?.beginCaptureDrawableTilePairAsync || !bridge.restoreDrawableTilesChecked) {
+    return false;
+  }
+  pendingRef.current?.settleSync();
+  const capture = bridge.beginCaptureDrawableTilePairAsync(
+    target.layer.id,
+    'layer',
+    backupId,
+    target.layer.id,
+    rects,
+    { preferHalfFloat: true },
+  );
+  if (!capture) {
+    return false;
+  }
+  onBeforeStart?.();
+  if (disposeBackupOnStart) {
+    bridge.disposeBackup(backupId);
+  }
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let done = false;
+  const finishNow = () => {
+    if (done) return;
+    done = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (pendingRef.current === entry) {
+      pendingRef.current = null;
+    }
+    const { before, after } = capture.finishSync();
+    if (
+      before.length !== rects.length
+      || after.length !== rects.length
+      || before.some((tile, index) => tile.storage !== after[index]?.storage || tile.role !== after[index]?.role)
+    ) {
+      onSettled?.(null);
+      return;
+    }
+    const pruned = pruneIdenticalRawTextureTilePairs(before, after);
+    if (pruned.before.length === 0) {
+      onSettled?.(null);
+      return;
+    }
+    const diff: RegionTileDiff = {
+      before: pruned.before,
+      after: pruned.after,
+      bytes: rawTextureTilesByteLength(pruned.before) + rawTextureTilesByteLength(pruned.after),
+    };
+    const witness = commitRegionTileCommand(label, target, diff, options);
+    onSettled?.(witness);
+  };
+  const cancel = () => {
+    if (done) return;
+    done = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (pendingRef.current === entry) {
+      pendingRef.current = null;
+    }
+    capture.cancel();
+    onSettled?.(null);
+  };
+  const poll = () => {
+    timer = null;
+    if (done) return;
+    if (capture.pollReady()) {
+      finishNow();
+    } else {
+      timer = setTimeout(poll, 2);
+    }
+  };
+  const entry: PendingAsyncTileCommit = { settleSync: finishNow, cancel };
+  pendingRef.current = entry;
+  timer = setTimeout(poll, 2);
+  return true;
+}
+
+function tryScheduleCloneAsyncCommit(
+  ports: CloneFinishPorts,
+  session: CloneSession,
+  target: DrawableTarget,
+  label: string,
+): boolean {
+  const pendingRef = session.gpuClone?.pendingAsyncCommitRef;
+  const rects = combinedStrokeTightTileRects([session.stroke]);
+  if (!pendingRef || !rects) {
+    return false;
+  }
+  return tryScheduleAsyncLayerTileCommit(
+    pendingRef as MutableRefObject<PendingAsyncTileCommit | null>,
+    target,
+    session.backupId,
+    rects,
+    label,
+    ports.commitRegionTileCommand,
+    { consumesFreshCanvas: true },
+    false,
+  );
 }
 
 function brushOptionsForRasterEffect(toolOptions: EditorState['toolOptions']): BrushOptions {
@@ -875,12 +1025,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     );
     ports.cloneAlignedOffsetRef.current = nextAlignedOffset;
     const sampleSpace = ports.toolOptions.cloneSampleMerged ? 'document' as const : 'layer' as const;
-    const layerGeometry = {
-      offset: { ...target.layer.offset },
-      rotation: target.layer.rotation,
-      size: { ...target.layer.size },
-      sourceSize: { ...target.layer.sourceSize },
-    };
+    const layerGeometry = { offset: { ...target.layer.offset }, rotation: target.layer.rotation, size: { ...target.layer.size }, sourceSize: { ...target.layer.sourceSize } };
     const outputPixels = gpuSource ? GPU_CLONE_EMPTY_SENTINEL : clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
     const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
     const session: CloneSession = {
@@ -899,7 +1044,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       layerGeometry,
       smoother: createSmoother(initialSample),
       lastRaw: initialSample,
-      gpuClone: gpuSource && ports.paintFrameFlushPortRef ? { strokeKey: backupId, sampleMerged: ports.toolOptions.cloneSampleMerged, flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, isActive: () => _sessionRef.current === session } : null,
+      gpuClone: gpuSource && ports.paintFrameFlushPortRef ? { strokeKey: backupId, sampleMerged: ports.toolOptions.cloneSampleMerged, flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, presentNow: ports.paintFrameFlushPortRef.current.presentPaintFrameNow, pendingAsyncCommitRef: ports.paintFrameFlushPortRef.current.pendingAsyncCommitRef, isActive: () => _sessionRef.current === session } : null,
     };
     return {
       kind: 'session',
@@ -925,6 +1070,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     if (session.gpuClone) flushGpuCloneSession(session, target, ports.toolOptions.brushOpacity / 100, true);
     if (ports.toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) return { kind: 'discard' };
     const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
+    if (session.gpuClone && tryScheduleCloneAsyncCommit(ports, session, target, label)) return { kind: 'discard' };
     const dirtyRect = strokeDirtyRect(session.stroke);
     const plan = dirtyRect
       ? ports.planTileHistory(
@@ -1215,6 +1361,7 @@ export interface CanvasInteractionPorts {
   readonly resolveWandWorkerHost?: () => Promise<WandSelectWorkerHost | null>;
   readonly beginWandBusyOverlay?: (onCancel: () => void) => () => void;
   readonly previewSelectionOverlay?: (selection: Selection | null) => void;
+  readonly presentPaintFrameNow?: () => void;
   readonly schedulePaintFrameFlush?: (flush: () => void) => void;
 }
 
@@ -1388,6 +1535,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     inlineTextEdit,
     moveGuide,
     openImageInDocumentTab,
+    presentPaintFrameNow,
     previewDocument,
     previewSelectionOverlay,
     recordPickedColor,
@@ -1418,8 +1566,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    */
   const circleItRingRef = useRef<CircleItRingPortV1 | undefined>(circleItRing);
   circleItRingRef.current = circleItRing;
-  const paintFrameFlushPortRef = useRef<PaintFrameFlushPort>({ dirtyRef, schedulePaintFrameFlush });
-  paintFrameFlushPortRef.current = { dirtyRef, schedulePaintFrameFlush };
+  const pendingAsyncCommitRef = useRef<PendingAsyncTileCommit | null>(null);
+  const paintFrameFlushPortRef = useRef<PaintFrameFlushPort>({
+    dirtyRef,
+    schedulePaintFrameFlush,
+    presentPaintFrameNow,
+    pendingAsyncCommitRef,
+  });
+  paintFrameFlushPortRef.current = {
+    dirtyRef,
+    schedulePaintFrameFlush,
+    presentPaintFrameNow,
+    pendingAsyncCommitRef,
+  };
+  useEffect(() => () => {
+    pendingAsyncCommitRef.current?.settleSync();
+  }, [document?.id]);
   // UI/runtime identity belongs here rather than in the reusable paint model.
   const brushFlushStateRef = useRef(new WeakMap<BrushStroke, BrushFlushState>());
   const initialBrushChannelsRef = useRef(useEditorStore.getState().channelTarget);
@@ -2212,6 +2374,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           session.gpuStrokeKey,
         );
       }
+      paintFrameFlushPortRef.current.presentPaintFrameNow?.();
 
       if (toolOptions.brushOpacity <= 0 || !strokeHasCoverage(session.stroke)) {
         useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
@@ -2261,6 +2424,32 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               target.width,
             ));
         })();
+        if (
+          tryScheduleAsyncLayerTileCommit(
+            pendingAsyncCommitRef,
+            target,
+            backupId,
+            rects,
+            label,
+            commitRegionTileCommand,
+            {
+              consumesFreshCanvas: target.kind === 'layer' && eraserLeavesVisibleContent,
+              coalesceKey: `brush-gesture:${backupId}`,
+            },
+            true,
+            () => {
+              strokeRef.current = null;
+            },
+            (witness) => {
+              if (witness) {
+                straightPaintGesture?.publishing(pointerId);
+              }
+              straightPaintGesture?.settle(pointerId, witness, endpoint);
+            },
+          )
+        ) {
+          return;
+        }
         const plan = planTileHistory(target, backupId, rects);
 
         if (plan.status === 'no-op') {
@@ -4561,6 +4750,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    pendingAsyncCommitRef.current?.settleSync();
     zoomRegionGesture?.preparePointer(event.pointerId);
     if (tabOperationBusyRef.current) {
       straightPaintGesture?.retire();
@@ -5449,6 +5639,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (continueLiquify(event, docPoint)) {
       event.preventDefault();
       return;
+    }
+
+    if (
+      event.buttons === 0
+      && compositorRef.current?.warmStrokeBackup
+      && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'dodgeBurn' || activeTool === 'sponge')
+    ) {
+      const hoverTarget = getDrawableTarget();
+      if (hoverTarget?.kind === 'layer') {
+        compositorRef.current.warmStrokeBackup(hoverTarget.layer.id);
+      }
     }
 
     const move = moveRef.current;

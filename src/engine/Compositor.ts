@@ -80,6 +80,7 @@ import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/
 import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 import {
   releaseCachedTileAtlas,
+  type AsyncRawTextureTilePairCapture,
   type CaptureRawTextureTilesOptions,
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
@@ -2632,6 +2633,22 @@ export class Compositor {
     return this.resources.captureDrawableTilePair(layerId, kind, beforeSourceId, afterSourceId, rects, options);
   }
 
+  beginCaptureDrawableTilePairAsync(
+    layerId: string,
+    kind: DrawableKind,
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): AsyncRawTextureTilePairCapture | null {
+    if (kind === 'layer') {
+      this.materializeLayerPreviewTexture(layerId);
+      this.ensureLazyBackupForRead(beforeSourceId, rects);
+      this.ensureLazyBackupForRead(afterSourceId, rects);
+    }
+    return this.resources.beginCaptureDrawableTilePairAsync(layerId, kind, beforeSourceId, afterSourceId, rects, options);
+  }
+
   restoreDrawableTiles(layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]): void {
     this.resources.restoreDrawableTiles(layerId, kind, tiles);
     this.bumpLayerSourceRevision(layerId);
@@ -3693,6 +3710,79 @@ export class Compositor {
     } catch {
       if (!existing) this.disposeLayerResource(targetId);
       return false;
+    }
+  }
+
+  /**
+   * Pre-warms GPU paint programs and the single-slot recycled stroke backup
+   * texture during pointer hover so the first stroke on a newly opened 24–50 MP
+   * layer pays neither shader link nor ANGLE robust-resource zero-fill at pointer-down.
+   */
+  warmStrokeBackup(sourceId: string): void {
+    if (this.disposed || this.isContextLost()) {
+      return;
+    }
+    this.ensureGpuPaintPrograms();
+    if (this.lazyLayerBackups && this.lazyLayerBackups.size > 0) {
+      return;
+    }
+    const source = this.resources.getTexture(sourceId);
+    const maybeGl = this.gl as Partial<WebGL2RenderingContext>;
+    if (
+      !source
+      || typeof maybeGl.blitFramebuffer !== 'function'
+      || typeof this.resources.takeLayerTexture !== 'function'
+    ) {
+      return;
+    }
+    const existing = this.recycledBackupTexture;
+    if (
+      existing
+      && existing.width === source.width
+      && existing.height === source.height
+      && existing.internalFormat === source.internalFormat
+      && existing.format === source.format
+      && existing.type === source.type
+    ) {
+      return;
+    }
+    const warmId = '__warm_stroke_backup__';
+    try {
+      this.resources.createLayerTexture(warmId, source.width, source.height);
+      const tex = this.resources.takeLayerTexture(warmId);
+      if (!tex) return;
+      this.recycledBackupTexture?.destroy();
+      this.recycledBackupTexture = tex;
+      const gl = this.gl;
+      const prevReadFbo = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      const prevDrawFbo = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      const prevScissor = gl.isEnabled(gl.SCISSOR_TEST);
+      const readFbo = gl.createFramebuffer();
+      const drawFbo = gl.createFramebuffer();
+      try {
+        if (readFbo && drawFbo) {
+          if (prevScissor) gl.disable(gl.SCISSOR_TEST);
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo);
+          gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, source.handle, 0);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo);
+          gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.handle, 0);
+          if (
+            gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+            && gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+          ) {
+            gl.blitFramebuffer(0, 0, 1, 1, 0, 0, 1, 1, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+            gl.flush();
+          }
+        }
+      } finally {
+        if (prevScissor) gl.enable(gl.SCISSOR_TEST);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevReadFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDrawFbo);
+        if (readFbo) gl.deleteFramebuffer(readFbo);
+        if (drawFbo) gl.deleteFramebuffer(drawFbo);
+      }
+    } catch {
+      this.resources.dispose(warmId);
     }
   }
 

@@ -270,22 +270,26 @@ async function qualifyBrushCommitParity(page: Page) {
       );
       const clonePreview = Uint8Array.from(renderer.readLayerPixelsSrgb(cloneLayer)!.data);
       const cloneTightRects = brushMod.combinedStrokeTightTileRects([cloneStroke])!;
-      const clonePlan = historyMod.planRegionTileHistoryFromRects(
-        {
-          captureTiles: (srcId, rects) => renderer.captureDrawableTiles(cloneLayer.id, 'layer', srcId, rects, { preferHalfFloat: true }),
-          captureTilePair: (beforeId, afterId, rects) => renderer.captureDrawableTilePair(cloneLayer.id, 'layer', beforeId, afterId, rects, { preferHalfFloat: true }),
-        },
+      const asyncCapture = renderer.beginCaptureDrawableTilePairAsync(
+        cloneLayer.id,
+        'layer',
         'clone-backup',
         cloneLayer.id,
         cloneTightRects,
-        width,
-        height,
+        { preferHalfFloat: true },
       );
-      if (clonePlan.status !== 'tiles') throw new Error(`Expected clone tiles plan, got ${clonePlan.status}`);
+      if (!asyncCapture) throw new Error('Expected async PBO tile pair capture on WebGL2');
+      // Disposing the backup immediately after starting async capture must remain safe.
       renderer.disposeBackupResource('clone-backup');
+      while (!asyncCapture.pollReady()) {
+        await new Promise((r) => setTimeout(r, 1));
+      }
+      const asyncPair = asyncCapture.finishSync();
       const cloneCommitted = Uint8Array.from(renderer.readLayerPixelsSrgb(cloneLayer)!.data);
-      renderer.restoreDrawableTilesChecked(cloneLayer.id, 'layer', clonePlan.diff.before, clonePlan.diff.after);
+      renderer.restoreDrawableTilesChecked(cloneLayer.id, 'layer', asyncPair.before, asyncPair.after);
       const cloneUndone = Uint8Array.from(renderer.readLayerPixelsSrgb(cloneLayer)!.data);
+      renderer.restoreDrawableTilesChecked(cloneLayer.id, 'layer', asyncPair.after, asyncPair.before);
+      const cloneRedone = Uint8Array.from(renderer.readLayerPixelsSrgb(cloneLayer)!.data);
       renderer.disposeLayerResource(cloneLayer.id);
 
       const glError = gl.getError();
@@ -295,9 +299,11 @@ async function qualifyBrushCommitParity(page: Page) {
         ramp: { monotonicViolations, maxAdjacentStep },
         clone: {
           applied: cloneApplied,
+          halfFloatStorage: asyncPair.before[0]?.storage,
           changed: !bytesEqual(cloneCommitted, cloneOrig),
           previewEqualsCommitted: bytesEqual(clonePreview, cloneCommitted),
           undoEqualsOriginal: bytesEqual(cloneUndone, cloneOrig),
+          redoEqualsCommitted: bytesEqual(cloneRedone, cloneCommitted),
         },
         glError,
       };
@@ -339,11 +345,13 @@ describe('GPU brush and clone commit parity', () => {
         expect(result.ramp.monotonicViolations).toBe(0);
         expect(result.ramp.maxAdjacentStep).toBeLessThanOrEqual(3);
 
-        // GPU Clone Stamp preview === commit + exact Undo
+        // GPU Clone Stamp preview === commit + async PBO half-float Undo/Redo
         expect(result.clone.applied).toBe(true);
+        expect(result.clone.halfFloatStorage).toBe('rgba16f-half');
         expect(result.clone.changed).toBe(true);
         expect(result.clone.previewEqualsCommitted).toBe(true);
         expect(result.clone.undoEqualsOriginal).toBe(true);
+        expect(result.clone.redoEqualsCommitted).toBe(true);
       } finally {
         await page.close();
       }

@@ -517,6 +517,18 @@ export interface LayerResourceBridge {
       readonly size: { readonly w: number; readonly h: number };
     },
   ) => boolean;
+  beginCaptureDrawableTilePairAsync?: (
+    layerId: string,
+    kind: DrawableKind,
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ) => {
+    pollReady: () => boolean;
+    finishSync: () => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
+    cancel: () => void;
+  } | null;
 }
 
 /** Allocate transparent GPU resources for the raster layers in a newly created blank document. */
