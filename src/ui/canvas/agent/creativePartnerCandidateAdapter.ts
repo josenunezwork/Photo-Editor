@@ -839,7 +839,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async adoptLocalSubjectBackground(input, signal) {
       const attempt = parseCreativeAssignmentAttemptV1(input.attempt);
       if (!attempt || attempt.origin !== 'local' || !same(attempt.source, source) || signal.aborted || !anchorCurrent()) return refused('stale-attempt');
-      const admittedTargets: readonly DraftScopeRegionTargetV1[] = ['subject', 'background', 'sky', 'non-sky', 'left', 'right', 'top', 'bottom'];
+      const admittedTargets: readonly DraftScopeRegionTargetV1[] = ['subject', 'background', 'face', 'sky', 'non-sky', 'left', 'right', 'top', 'bottom'];
       if (!admittedTargets.includes(input.target)
         || !regionMaskIsAdmittedV1(input.alpha8, sourceDocument.width, sourceDocument.height, Number.MAX_SAFE_INTEGER)) return refused('invalid-input');
       if (masks.size >= 8) {

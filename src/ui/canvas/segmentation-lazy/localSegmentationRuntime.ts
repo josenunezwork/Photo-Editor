@@ -12,6 +12,7 @@ import {
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
+import { deriveFaceConfidenceGridFromLogitsV1, type FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 
 interface Disposable { delete(): void; }
 /** `data()` is the LiteRT host-memory readback API. `toTypedArray()` is not
@@ -219,6 +220,34 @@ export class LocalSegmentationRuntime {
         }
       }
       return Object.freeze(derived);
+    });
+  }
+
+  /** Derives both subject selection candidate and feathered face confidence grid from one inference pass. */
+  async segmentSubjectAndFace(input: {
+    readonly binding: LocalSegmentationSourceBinding;
+    readonly rgba: Uint8Array;
+    readonly threshold?: number;
+    readonly signal?: AbortSignal;
+  }): Promise<{ readonly subject: LocalSegmentationSelectionCandidate | null; readonly face: FaceConfidenceGridV1 | null }> {
+    return this.withLogits(input, async (logits, preprocess, backend) => {
+      throwIfAborted(input.signal);
+      let subject: LocalSegmentationSelectionCandidate | null = null;
+      try {
+        subject = await createLocalSegmentationSelectionCandidate({
+          binding: input.binding,
+          kind: 'subject',
+          threshold: input.threshold ?? 0.55,
+          backend,
+          preprocess,
+          logits,
+          rgba: input.rgba,
+        });
+      } catch (error) {
+        if (error instanceof LocalSegmentationCancelledError) throw error;
+      }
+      const face = deriveFaceConfidenceGridFromLogitsV1(logits, preprocess);
+      return resultDto({ subject, face });
     });
   }
 

@@ -19,7 +19,7 @@ import {
  * surface that shows a draft must say the same thing about it. Copy lives in this table only.
  */
 const TARGET_LABEL: Readonly<Record<DraftScopeRegionTargetV1, string>> = Object.freeze({
-  subject: 'Subject', background: 'Background', sky: 'Sky', 'non-sky': 'Except the sky,',
+  subject: 'Subject', background: 'Background', face: 'Face', sky: 'Sky', 'non-sky': 'Except the sky,',
   left: 'Left side', right: 'Right side', top: 'Top half', bottom: 'Bottom half',
 });
 
@@ -42,6 +42,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nearestTextFrame: 'Ask adjusts photo tone and colour; use the Text tool or Canvas Size in the menu for captions or borders.',
   nearestResize: 'Ask edits the look of the photo; use Image Size or Export in the File and Image menus to resize.',
   noSkyFound: 'I couldn’t find a sky in this photo; try “Only the background” or Mark Area.',
+  noFaceFound: 'I couldn’t find a clear face here — drag once over the face on the photo, then ask again.',
   inspectedNone: 'Nothing is changed on the photo yet; try “Make it warmer” or “More contrast”.',
   inspected: (details: string) => `Changed so far: ${details}.`,
   undone: (wording: string) => `Took back “${wording}”`,
@@ -392,6 +393,9 @@ const hintOf = (reason: HintReason, text: string): CreativeAssignmentReplyV1 => 
  */
 export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Readonly<{ support: CreativeAssignmentSupportV1; wording?: string }>[]): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  if (unserved.some(clause => clause.support === 'needs-target' && typeof clause.wording === 'string' && /\bfaces?\b/iu.test(clause.wording))) {
+    return hintOf('needs-area', copy.noFaceFound);
+  }
   if (unserved.some(clause => clause.support === 'needs-target')) return hintOf('needs-area', copy.needsArea);
   if (unserved.some(clause => clause.support === 'needs-clarification')) return hintOf('unclear', copy.unclear);
   const nearest = unserved.map(clause => clause.wording ? nearestCapabilityCopy(clause.wording) : null).find(Boolean);

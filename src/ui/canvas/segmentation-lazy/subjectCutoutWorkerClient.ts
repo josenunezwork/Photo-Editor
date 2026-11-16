@@ -1,13 +1,14 @@
 import workerUrl from './subjectCutout.worker?worker&url';
+import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { SubjectCutoutSource, computeSubjectCutout } from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
 type SubjectCutoutResult = Awaited<ReturnType<typeof computeSubjectCutout>>;
 
 export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & ({ kind: 'warm' } | { kind: 'cutout'; source: SubjectCutoutSource });
-export type SubjectCutoutWorkerResponse = { id: number } & ({ ok: true; result: SubjectCutoutResult } | { ok: false; error: string });
+export type SubjectCutoutWorkerResponse = { id: number } & ({ ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null } | { ok: false; error: string });
 
 let worker: Worker | null = null;
 let serial = 0;
-const pending = new Map<number, { resolve: (result: SubjectCutoutResult) => void; reject: (error: Error) => void; cleanup: () => void }>();
+const pending = new Map<number, { resolve: (result: SubjectCutoutResult) => void; reject: (error: Error) => void; cleanup: () => void; onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void }>();
 
 function stop(error: Error): void {
   worker?.terminate(); worker = null;
@@ -16,7 +17,11 @@ function stop(error: Error): void {
 }
 
 /** No pixels leave the page: the worker only loads bundled same-origin model assets. */
-export function runSubjectCutoutWorker(source: SubjectCutoutSource | null, signal: AbortSignal): Promise<SubjectCutoutResult> {
+export function runSubjectCutoutWorker(
+  source: SubjectCutoutSource | null,
+  signal: AbortSignal,
+  onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void,
+): Promise<SubjectCutoutResult> {
   signal.throwIfAborted();
   if (!worker) {
     // LiteRT uses importScripts. Vite serves ESM in development, so import that module inside a classic worker.
@@ -32,7 +37,10 @@ export function runSubjectCutoutWorker(source: SubjectCutoutSource | null, signa
       const request = pending.get(data.id);
       if (!request) return;
       pending.delete(data.id); request.cleanup();
-      if (data.ok) request.resolve(data.result);
+      if (data.ok) {
+        request.onFaceGrid?.(data.faceGrid ?? data.result?.faceGrid ?? null);
+        request.resolve(data.result);
+      }
       else request.reject(new Error(data.error));
     };
     const created = worker;
@@ -48,7 +56,7 @@ export function runSubjectCutoutWorker(source: SubjectCutoutSource | null, signa
       if (pending.size === 0) { target.terminate(); if (worker === target) worker = null; }
       else target.postMessage({ kind: 'cancel', id });
     };
-    pending.set(id, { resolve, reject, cleanup: () => signal.removeEventListener('abort', abort) });
+    pending.set(id, { resolve, reject, cleanup: () => signal.removeEventListener('abort', abort), onFaceGrid });
     signal.addEventListener('abort', abort, { once: true });
     const wasmUrl = new URL('litert-wasm/', document.baseURI).toString();
     const request: SubjectCutoutWorkerRequest = source ? { id, wasmUrl, kind: 'cutout',

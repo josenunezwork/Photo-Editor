@@ -4,6 +4,8 @@ import {
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
 import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
@@ -465,11 +467,38 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const baseGraph = keptGraph()?.draft.graph ?? null;
       let targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1> | null = null;
+      const readDraggedAreaAlpha8 = (width: number, height: number): Uint8Array | null => {
+        const activeArea = bound ? resolveActiveAskArea(bound.document) : null;
+        if (!activeArea?.hasArea || !activeArea.featheredMask || activeArea.featheredMask.length !== width * height) return null;
+        const out = new Uint8Array(width * height);
+        let hasEditable = false, hasProtected = false;
+        for (let i = 0; i < out.length; i += 1) {
+          const byte = Math.round(Math.max(0, Math.min(1, activeArea.featheredMask[i]!)) * 255);
+          out[i] = byte;
+          if (byte > 0) hasEditable = true;
+          else hasProtected = true;
+        }
+        return hasEditable && hasProtected ? out : null;
+      };
+      const faceNeedsAreaInterpretation = () => {
+        const clauseId = `intent-${request.attempt.intentRevision}-0`;
+        const brief = parseCreativeAssignmentBriefV1({
+          ...request.brief,
+          clauses: [...request.brief.clauses, {
+            clauseId, wording: request.text, required: true, acceptanceMethod: 'human',
+            operation: null, scope: { kind: 'whole-photo' }, support: 'needs-target',
+            assessment: 'unserved', dependsOn: [], conflictsWith: [],
+          }],
+        });
+        return brief
+          ? { code: 'interpreted' as const, graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
+          : refused('capacity');
+      };
       if (draftScope && native && hasUnkeptDraftOperationsV1(request.graph, baseGraph)) {
         const adapter = native;
-        // Naming the background, the subject or the whole photo is the person's own area choice and
+        // Naming the background, the subject, the face or the whole photo is the person's own area choice and
         // replaces the automatic protection; any other area (a side, the sky) is narrowed by it instead.
-        const explicitArea = draftScope === 'whole-photo' || draftScope === 'subject' || draftScope === 'background';
+        const explicitArea = draftScope === 'whole-photo' || draftScope === 'subject' || draftScope === 'background' || draftScope === 'face';
         const protection = lightBackgroundRegion && !automaticProtectionOff && !explicitArea ? lightBackgroundMask : null;
         const withinProtection = (alpha8: Uint8Array | null, width: number, height: number): Uint8Array | null => {
           if (!alpha8 || !protection) return alpha8;
@@ -481,11 +510,38 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         };
         let region: CreativeAssignmentRegionV1 | null = null;
         if (draftScope !== 'whole-photo') {
-          region = protectedScopeRegions.has(draftScope) === (protection !== null) ? subjectBackgroundRegions.get(draftScope) ?? null : null;
+          const draggedFace = draftScope === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
+          const draggedDigest = draggedFace ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, draggedFace) : null;
+          region = protectedScopeRegions.has(draftScope) === (protection !== null)
+            && (!draggedDigest || subjectBackgroundRegions.get('face')?.maskDigest === draggedDigest)
+            ? subjectBackgroundRegions.get(draftScope) ?? null : null;
           if (!region) {
             subjectBackgroundRegions.delete(draftScope);
             if (protection) protectedScopeRegions.add(draftScope); else protectedScopeRegions.delete(draftScope);
-            if (draftScope === 'subject' || draftScope === 'background') {
+            if (draftScope === 'face') {
+              const preparation = await loadSubjectBackground();
+              const rawFace = draggedFace ?? await preparation.resolve('face', signal);
+              if (!rawFace) {
+                if (signal.aborted) return refused('cancelled');
+                return preparation.getFailure() ? refused('unsupported') : faceNeedsAreaInterpretation();
+              }
+              const alpha8 = withinProtection(rawFace, request.attempt.source.width, request.attempt.source.height);
+              if (!alpha8) return refused('unsupported');
+              if (native !== adapter || !environmentCurrent()) return refused('stale-source');
+              const admitted = await adapter.adoptLocalSubjectBackground({
+                attempt: request.attempt,
+                target: 'face',
+                alpha8,
+                forKeep: draggedFace
+                  ? async () => bound ? withinProtection(draggedFace, bound.document.width, bound.document.height) : null
+                  : async keepSignal => {
+                      const full = await preparation.forKeep('face', keepSignal);
+                      return bound ? withinProtection(full, bound.document.width, bound.document.height) : full;
+                    },
+              }, signal);
+              if (admitted.code !== 'accepted') return admitted;
+              region = admitted.region; subjectBackgroundRegions.set('face', region);
+            } else if (draftScope === 'subject' || draftScope === 'background') {
               const preparation = await loadSubjectBackground();
               const alpha8 = await preparation.resolve(draftScope, signal);
               if (!alpha8) return refused(signal.aborted ? 'cancelled' : 'unsupported');
@@ -560,12 +616,26 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const preparation = await loadSubjectBackground();
         const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1 }[] = [];
         for (const target of targets) {
+          const draggedFace = target.target === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
+          const draggedDigest = draggedFace ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, draggedFace) : null;
           let region = subjectBackgroundRegions.get(target.target);
+          if (draggedDigest && region?.maskDigest !== draggedDigest) region = undefined;
           if (!region) {
-            const alpha8 = await preparation.resolve(target.target, signal);
-            if (!alpha8) return refused(signal.aborted ? 'cancelled' : 'unsupported');
+            const alpha8 = draggedFace ?? await preparation.resolve(target.target, signal);
+            if (!alpha8) {
+              if (signal.aborted) return refused('cancelled');
+              if (target.target === 'face' && !preparation.getFailure()) return faceNeedsAreaInterpretation();
+              return refused('unsupported');
+            }
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
-            const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: target.target, alpha8, forKeep: keepSignal => preparation.forKeep(target.target, keepSignal) }, signal);
+            const admitted = await adapter.adoptLocalSubjectBackground({
+              attempt: request.attempt,
+              target: target.target,
+              alpha8,
+              forKeep: draggedFace
+                ? async () => draggedFace
+                : keepSignal => preparation.forKeep(target.target, keepSignal),
+            }, signal);
             if (admitted.code !== 'accepted') return admitted;
             region = admitted.region; subjectBackgroundRegions.set(target.target, region);
           }

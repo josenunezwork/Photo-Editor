@@ -17,5 +17,5 @@ export async function computeSubjectCutout(pixels: SubjectCutoutSource, signal: 
   if (!options?.retainRuntime || typeof window === 'undefined' || typeof Worker === 'undefined') return computeLocal(pixels, signal, onInference, options);
   const { runSubjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
   onInference();
-  return runSubjectCutoutWorker(pixels, signal);
+  return runSubjectCutoutWorker(pixels, signal, options?.onFaceGrid);
 }

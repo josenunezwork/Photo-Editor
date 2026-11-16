@@ -2,7 +2,7 @@ import { subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapabili
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 
-export type SubjectBackgroundTarget = 'subject' | 'background';
+export type SubjectBackgroundTarget = 'subject' | 'background' | 'face';
 export interface SubjectBackgroundRequest {
   readonly target: SubjectBackgroundTarget;
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
@@ -18,14 +18,44 @@ export function readSubjectBackgroundRequest(
   if (origin !== 'local' || typeof wording !== 'string' || wording.length > 2000) return null;
   const text = wording.toLowerCase().trim().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ')
     .replace(/^please /u, '').replace(/ please$/u, '');
-  const personSubject = '(?:(?:the )?(?:subject|person|people|face|portrait)|them)';
+  const personSubject = '(?:(?:the )?(?:subject|person|people|portrait)|them)';
   const productSubject = '(?:the )?(?:product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag)';
   const sceneSubject = '(?:the )?(?:dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
   const subject = `(?:${personSubject}|${productSubject}|${sceneSubject})`;
-  const bareSubjectNoun = '(?:subject|person|people|face|portrait|product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag|dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
+  const bareSubjectNoun = '(?:subject|person|people|portrait|product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag|dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
+  const facePhrase = '(?:(?:just|only) )?(?:the )?faces?(?: only)?';
   const background = '(?:the )?background';
   const at = (target: SubjectBackgroundTarget, operations: readonly CreativeAssignmentOperationValueV1[]): SubjectBackgroundRequest =>
     Object.freeze({ target, operations: Object.freeze(operations.map(operation => Object.freeze(operation))) });
+  const faceStepScale = /\b(?:slightly|a little|a bit)\b/u.test(text) ? 0.6 : /\b(?:a lot|much|strong)\b/u.test(text) ? 1.5 : 1;
+  const trimmedFace = text.replace(/ (?:slightly|a little|a bit|a lot|much|strong)$/u, '');
+  if (new RegExp(`^(?:(?:just |only )?(?:brighten|lighten) ${facePhrase}|make ${facePhrase} (?:a little |a bit |slightly )?(?:brighter|lighter)|(?:a little |a bit |slightly )?(?:brighter|lighter) (?:on )?${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'exposure', exposureMilliEv: Math.round(350 * faceStepScale) }])]);
+  }
+  if (new RegExp(`^(?:(?:just |only )?(?:darken|dim) ${facePhrase}|make ${facePhrase} (?:a little |a bit |slightly )?(?:darker|dimmer)|(?:a little |a bit |slightly )?(?:darker|dimmer) (?:on )?${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'exposure', exposureMilliEv: -Math.round(300 * faceStepScale) }])]);
+  }
+  if (new RegExp(`^(?:(?:just |only )?(?:warm up|warm) ${facePhrase}|make ${facePhrase} (?:a little |a bit |slightly )?warmer|(?:a little |a bit |slightly )?warmer (?:on )?${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'temperature', temperaturePermille: Math.round(280 * faceStepScale), tintPermille: 0 }])]);
+  }
+  if (new RegExp(`^(?:(?:just |only )?(?:cool down|cool) ${facePhrase}|make ${facePhrase} (?:a little |a bit |slightly )?cooler|(?:a little |a bit |slightly )?cooler (?:on )?${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'temperature', temperaturePermille: -Math.round(280 * faceStepScale), tintPermille: 0 }])]);
+  }
+  if (new RegExp(`^(?:(?:more|increase|add) contrast (?:on|to|in) ${facePhrase}|make ${facePhrase} more contrasty)$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [
+      { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: Math.round(160 * faceStepScale) },
+      { kind: 'shadows-highlights', shadowsPermille: Math.round(120 * faceStepScale), highlightsPermille: 0 },
+    ])]);
+  }
+  if (new RegExp(`^(?:(?:lift|open(?: up)?|brighten) (?:the )?shadows (?:on|in) ${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'shadows-highlights', shadowsPermille: Math.round(280 * faceStepScale), highlightsPermille: 0 }])]);
+  }
+  if (new RegExp(`^(?:(?:just |only )?(?:soften|smooth) ${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'clarity', amountPermille: -Math.round(220 * faceStepScale), radiusPixels: 24 }])]);
+  }
+  if (new RegExp(`^(?:(?:just |only )?sharpen ${facePhrase})$`, 'u').test(trimmedFace)) {
+    return Object.freeze([at('face', [{ kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: Math.round(450 * faceStepScale), thresholdPermille: 10 }])]);
+  }
   if (/^(?:(?:blur|soften) (?:the )?background(?: a lot| strong)?|(?:blur|soften) (?:the )?background (?:slightly|a little|a bit))$/u.test(text)) {
     const hasSize = Boolean(size && Number.isFinite(size.width) && Number.isFinite(size.height));
     const base = hasSize ? Math.max(3000, Math.min(16000, Math.round(Math.min(size!.width, size!.height) / Math.max(size!.width, size!.height) * 1500 * 8))) : 8000;
@@ -59,7 +89,7 @@ export function readSubjectBackgroundRequest(
   if (new RegExp(`^(?:(?:brighten|lighten) ${subject}|make ${subject} (?:brighter|lighter)|(?:brighter|lighter) (?:the )?${bareSubjectNoun})$`, 'u').test(text)) {
     return Object.freeze([at('subject', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
   }
-  if (/^(?:(?:warm up|warm) (?:the )?skin(?: tones)?|make (?:the )?skin(?: tones)? warmer|warmer skin(?: tones)?|warmer face)$/u.test(text)) {
+  if (/^(?:(?:warm up|warm) (?:the )?skin(?: tones)?|make (?:the )?skin(?: tones)? warmer|warmer skin(?: tones)?)$/u.test(text)) {
     return Object.freeze([at('subject', [{ kind: 'temperature', temperaturePermille: 280, tintPermille: 0 }])]);
   }
   if (new RegExp(`^(?:(?:warm up|warm) ${subject}|make ${subject} warmer)$`, 'u').test(text)) {

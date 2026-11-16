@@ -176,6 +176,8 @@ describe('computed subject and background replies', () => {
     ['blur the background', { kind: 'gaussian-blur', stdDevMilliPixels: 3800 }, 'Background blurred, 3.8 px'],
     ['darken the background', { kind: 'exposure', exposureMilliEv: -350 }, 'Background darker, −0.35 EV'],
     ['brighten the subject', { kind: 'exposure', exposureMilliEv: 350 }, 'Subject brighter, +0.35 EV'],
+    ['brighten the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Face brighter, +0.35 EV'],
+    ['brighten just the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Face brighter, +0.35 EV'],
     ['colour pop', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }, 'Background black and white'],
   ] satisfies readonly (readonly [string, CreativeAssignmentOperationValueV1, string])[])('names the computed target for %s', (text, operation, expected) => {
     expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: regional(operation) })?.text).toBe(expected);

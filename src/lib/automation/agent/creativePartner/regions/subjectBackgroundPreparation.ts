@@ -3,6 +3,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/
 import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
 import { regionMaskIsAdmittedV1, regionGridIsAdmittedV1, regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import type { SubjectBackgroundTarget } from './subjectBackgroundRequest';
+import { upsampleFaceConfidenceGridAlpha8V1, type FaceConfidenceGridV1 } from './faceRegionMask';
 import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
 
 export type SubjectBackgroundStatus = 'idle' | 'preparing' | 'ready' | 'no-subject' | 'too-large' | 'unsupported' | 'translucent' | 'unavailable';
@@ -18,10 +19,11 @@ export interface SubjectBackgroundSource {
   readonly publicationEpoch?: number;
 }
 export interface SubjectBackgroundCutoutResult {
-  readonly alpha: Uint8Array;
+  readonly alpha: Uint8Array | null;
   readonly method?: 'portrait' | 'plain-background';
   readonly seedAlpha?: Uint8Array;
   readonly details?: CutoutDetailMask;
+  readonly faceGrid?: FaceConfidenceGridV1 | null;
 }
 export interface SubjectBackgroundPreparationPorts {
   read(): SubjectBackgroundSource | null;
@@ -50,6 +52,7 @@ type CachedCutoutVersion =
       readonly seed: Uint8Array | null;
       readonly seedGrid: SubjectCutoutGrid | null;
       readonly details: CutoutDetailMask | null;
+      readonly faceGrid: FaceConfidenceGridV1 | null;
       readonly backgroundFeatureless: boolean;
       expandedSubjectMask: Uint8Array | null;
       fullSubjectMask: Uint8Array | null;
@@ -59,6 +62,7 @@ type CachedCutoutVersion =
       readonly width: number;
       readonly height: number;
       readonly status: 'no-subject' | 'translucent';
+      readonly faceGrid?: FaceConfidenceGridV1 | null;
     };
 
 const MAX_CACHED_VERSIONS_PER_SCOPE = 8;
@@ -134,6 +138,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let seed: Uint8Array | null = null;
   let seedGrid: SubjectCutoutGrid | null = null;
   let details: CutoutDetailMask | null = null;
+  let faceGrid: FaceConfidenceGridV1 | null = null;
   let fullMask: Uint8Array | null = null;
   let fullPending: Promise<void> | null = null;
   let backgroundFeatureless = false;
@@ -147,7 +152,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       : a.identity === b.identity && a.revision === b.revision);
 
   function invalidate() {
-    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; seed = null; seedGrid = null; fullMask = null; fullPending = null; pending = null; backgroundFeatureless = false; status = 'idle';
+    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; seed = null; seedGrid = null; fullMask = null; fullPending = null; pending = null; backgroundFeatureless = false; status = 'idle';
   }
 
   function prepare() {
@@ -170,6 +175,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     const cached = current.versionKey !== undefined ? readVersionCache(scope, current.versionKey) : null;
     if (cached && cached.width === current.width && cached.height === current.height) {
       if (cached.kind === 'absent') {
+        faceGrid = cached.faceGrid ?? null;
         status = cached.status;
         pending = Promise.resolve();
         return;
@@ -178,6 +184,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       backgroundFeatureless = cached.backgroundFeatureless;
       working = { width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha };
       details = cached.details;
+      faceGrid = cached.faceGrid;
       seed = cached.seed;
       seedGrid = cached.seedGrid;
       fullMask = cached.fullSubjectMask;
@@ -214,10 +221,11 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         const result = rawOutcome instanceof Uint8Array ? rawOutcome : rawOutcome?.alpha ?? null;
         const cutoutMethod = rawOutcome instanceof Uint8Array ? undefined : rawOutcome?.method;
         details = rawOutcome instanceof Uint8Array ? null : rawOutcome?.details ?? null;
+        faceGrid = rawOutcome instanceof Uint8Array ? null : rawOutcome?.faceGrid ?? null;
         const rawSeed = rawOutcome instanceof Uint8Array ? undefined : rawOutcome?.seedAlpha;
         if (!result || !regionMaskIsAdmittedV1(result, workingSource.width, workingSource.height)) {
           status = 'no-subject';
-          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, status: 'no-subject' });
+          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, status: 'no-subject', faceGrid });
           return;
         }
         let alpha: Uint8Array;
@@ -232,7 +240,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
         if (!regionMaskIsAdmittedV1(alpha, workingSource.width, workingSource.height)) {
           status = 'no-subject';
-          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, status: 'no-subject' });
+          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, status: 'no-subject', faceGrid });
           return;
         }
         working = { width: workingSource.width, height: workingSource.height, alpha };
@@ -267,6 +275,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             seed,
             seedGrid,
             details,
+            faceGrid,
             backgroundFeatureless,
             expandedSubjectMask: fullMask ? null : mask,
             fullSubjectMask: fullMask,
@@ -282,6 +291,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     prepare,
     invalidate,
     getStatus(): SubjectBackgroundStatus { if (!matches(source, ports.read())) invalidate(); return status; },
+    hasFace(): boolean { if (!matches(source, ports.read())) invalidate(); return faceGrid !== null; },
     isBackgroundFeatureless(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && backgroundFeatureless; },
     peekWorking(): WorkingSubjectCutout | null {
       if (disposed) return null;
@@ -310,14 +320,20 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       return { width: working.width, height: working.height, alpha: working.alpha, backgroundFeatureless };
     },
     async get(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal): Promise<Uint8Array | null> {
-      if (disposed || origin !== 'local' || signal.aborted || target !== 'subject' && target !== 'background') return null;
+      if (disposed || origin !== 'local' || signal.aborted || target !== 'subject' && target !== 'background' && target !== 'face') return null;
       prepare();
       const held = pending, expected = source;
       let cancel: () => void = () => undefined;
       const cancelled = new Promise<void>(resolve => { cancel = resolve; signal.addEventListener('abort', cancel, { once: true }); });
       try { await Promise.race([held, cancelled]); }
       finally { signal.removeEventListener('abort', cancel); }
-      if (signal.aborted || disposed || !matches(expected, source) || !matches(source, ports.read()) || status !== 'ready' || !working || !source) return null;
+      if (signal.aborted || disposed || !matches(expected, source) || !matches(source, ports.read()) || !source) return null;
+      if (target === 'face') {
+        if (!faceGrid) return null;
+        const faceMask = upsampleFaceConfidenceGridAlpha8V1(faceGrid, source.width, source.height);
+        return faceMask && regionMaskIsAdmittedV1(faceMask, source.width, source.height, Number.MAX_SAFE_INTEGER) ? faceMask : null;
+      }
+      if (status !== 'ready' || !working) return null;
       if (!mask) {
         mask = expandWorkingMask(working.alpha, working.width, working.height, source.width, source.height);
         if (source.versionKey !== undefined) {
@@ -332,9 +348,15 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       return target === 'subject' ? mask.slice() : regionComplementMaskV1(mask);
     },
     async forKeep(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal): Promise<Uint8Array | null> {
-      if (disposed || origin !== 'local' || signal.aborted || target !== 'subject' && target !== 'background') return null;
+      if (disposed || origin !== 'local' || signal.aborted || target !== 'subject' && target !== 'background' && target !== 'face') return null;
       const expected = source;
-      if (!expected || !matches(expected, ports.read()) || status !== 'ready' || !controller) return null;
+      if (!expected || !matches(expected, ports.read())) return null;
+      if (target === 'face') {
+        if (!faceGrid) return null;
+        const faceMask = upsampleFaceConfidenceGridAlpha8V1(faceGrid, expected.width, expected.height);
+        return faceMask && regionMaskIsAdmittedV1(faceMask, expected.width, expected.height, Number.MAX_SAFE_INTEGER) ? faceMask : null;
+      }
+      if (status !== 'ready' || !controller) return null;
       if (!fullMask && seed && seedGrid && !fullPending) {
         const heldSeed = seed.slice(), grid = seedGrid, abort = controller;
         fullPending = new Promise<void>(resolve => setTimeout(resolve, 0)).then(async () => {

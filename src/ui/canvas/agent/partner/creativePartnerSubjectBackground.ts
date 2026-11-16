@@ -1,4 +1,5 @@
 import { createSubjectBackgroundPreparation, type SubjectBackgroundPreparationPorts } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
+import type { SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { CreativePartnerRegionReviewV1, CreativePartnerSubjectBackgroundControls } from './creativePartnerCanvasTypes';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
 
@@ -16,7 +17,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
   let failure: string | null = null;
   const admitted = () => ports.isAdmitted ? ports.isAdmitted() : ports.read() !== null;
   const refused = <T extends keyof typeof SUBJECT_BACKGROUND_REFUSAL_COPY>(reason: T) => ({ code: 'refused' as const, reason, message: SUBJECT_BACKGROUND_REFUSAL_COPY[reason] });
-  async function resolve(target: 'subject' | 'background', signal: AbortSignal) {
+  async function resolve(target: SubjectBackgroundTarget, signal: AbortSignal) {
     failure = null;
     if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
     const source = ports.read();
@@ -27,6 +28,11 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     }
     if (!mask) {
       const status = cache.getStatus();
+      // When no face is found on an otherwise valid photo, leave `failure` clear so Ask's conversation
+      // hint can ask for one drag over the face instead of printing a generic subject refusal banner.
+      if (target === 'face' && status !== 'translucent' && status !== 'too-large' && status !== 'unavailable' && source.sourceTier !== 'S4') {
+        return null;
+      }
       failure = status === 'no-subject' || status === 'too-large' || status === 'unavailable'
         ? SUBJECT_BACKGROUND_REFUSAL_COPY[status]
         : source.sourceTier === 'S4' ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered
@@ -63,8 +69,9 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     peekWorking: () => (!disposed && ports.isLocal() ? cache.peekWorking() : null),
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
     getStatus: () => cache.getStatus(),
+    hasFace: () => cache.hasFace(),
     isBackgroundFeatureless: () => cache.isBackgroundFeatureless(),
-    forKeep: (target: 'subject' | 'background', signal: AbortSignal) => cache.forKeep(target, 'local', signal),
+    forKeep: (target: SubjectBackgroundTarget, signal: AbortSignal) => cache.forKeep(target, 'local', signal),
     clearFailure: () => { failure = null; },
     getFailure: () => failure,
     invalidate() { failure = null; cache.invalidate(); },
