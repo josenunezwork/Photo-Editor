@@ -124,7 +124,10 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
                 result = { source: live, sample: cached.sample, whole: cached.whole, selected: cached.selected };
                 regions.set(result, cached.regions);
               } else {
-                const sample = live.renderer.captureCompositeSample(live.document, PHOTO_STATISTICS_MAX_EDGE);
+                const sample = typeof live.renderer.captureCompositeSampleAsync === 'function'
+                  ? await live.renderer.captureCompositeSampleAsync(live.document, PHOTO_STATISTICS_MAX_EDGE)
+                  : live.renderer.captureCompositeSample(live.document, PHOTO_STATISTICS_MAX_EDGE);
+                if (!sample || token !== generation) return;
                 const selection = live.document.selection;
                 let coverage: Uint8Array | undefined;
                 if (selection) {

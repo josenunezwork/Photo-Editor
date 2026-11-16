@@ -176,3 +176,30 @@ it('samples a reduced copy of a 48 MP photo and reuses the cached analysis per d
   await mutatedPending;
   expect(capture).toHaveBeenCalledTimes(3);
 });
+
+it('prefers captureCompositeSampleAsync over synchronous captureCompositeSample when available on the renderer', async () => {
+  const doc = createBlankDocument(4000, 3000, 'AsyncSample');
+  const captureSync = vi.fn(() => {
+    throw new Error('synchronous captureCompositeSample must not run when captureCompositeSampleAsync is available');
+  });
+  const captureAsync = vi.fn(async (_target: unknown, maxEdge?: number) => {
+    expect(maxEdge).toBe(PHOTO_STATISTICS_MAX_EDGE);
+    return {
+      width: 256,
+      height: 192,
+      data: Uint8Array.from({ length: 256 * 192 * 4 }, (_, index) => (index % 4 === 3 ? 255 : 140)),
+    };
+  });
+  const renderer = {
+    captureCompositeSample: captureSync,
+    captureCompositeSampleAsync: captureAsync,
+  } as unknown as Compositor;
+
+  const cache = createCreativePartnerPhotoStatistics(() => ({ document: doc, renderer }));
+  const pending = cache.get(new AbortController().signal);
+  await vi.runAllTimersAsync();
+  const result = await pending;
+  expect(result?.whole?.sampleCount).toBe(256 * 192);
+  expect(captureAsync).toHaveBeenCalledTimes(1);
+  expect(captureSync).not.toHaveBeenCalled();
+});

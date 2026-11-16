@@ -1177,6 +1177,25 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         ports.markDirty();
         return sample;
       },
+      capturePreviewAsync: async (source, signal) => {
+        const env = activeSubjectEnv(source.identity);
+        if (!env) return null;
+        if (typeof env.renderer.captureCompositeSampleAsync !== 'function') {
+          const sample = env.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(env.document), 1500);
+          env.renderer.warmSubjectCutoutGpuRefiner?.();
+          ports.markDirty();
+          return sample;
+        }
+        const sample = await env.renderer.captureCompositeSampleAsync(
+          creativePartnerDocumentWithoutSelectionV1(env.document),
+          1500,
+          signal,
+        );
+        if (!sample || signal.aborted) return null;
+        env.renderer.warmSubjectCutoutGpuRefiner?.();
+        ports.markDirty();
+        return sample;
+      },
       refineFullFromSource: async (source, seed, grid, signal) => {
         if (signal.aborted) return null;
         const env = activeSubjectEnv(source.identity);

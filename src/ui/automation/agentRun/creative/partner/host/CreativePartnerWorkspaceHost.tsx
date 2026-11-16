@@ -59,7 +59,7 @@ import { TasteDecisionCard } from '@/ui/automation/agentRun/creative/partner/tas
 import { TasteComparisonLauncher, tasteComparisonBindingMatchesView } from '@/ui/automation/agentRun/creative/partner/taste/TasteComparisonLauncher';
 import { ReviewedAreasLauncher } from '@/ui/automation/agentRun/creative/partner/regions/ReviewedAreasLauncher';
 import { GeneralImageTaskEntry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
-import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixels } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
+import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixelsAsync } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
@@ -196,14 +196,23 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
     // After paint and after edits settle, so neither opening Ask nor a Keep is held up by the readback, and the
     // picture is of the photo as it is now (a live run showed the pre-Keep photo after a Keep).
     let timer: number | undefined;
+    const abort = new AbortController();
     const schedulePreviewRead = (delayMs: number) => {
       timer = window.setTimeout(() => {
+        if (abort.signal.aborted) return;
         if (isAskUserTyping()) { schedulePreviewRead(180); return; }
-        setPhotoPreviewUrl(createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actionsRef.current?.sampleMergedPixels, 480), 480));
+        void (async () => {
+          const sampled = await sampleAskPhotoPreviewPixelsAsync(actionsRef.current?.sampleMergedPixels, 480, abort.signal);
+          if (abort.signal.aborted) return;
+          setPhotoPreviewUrl(createAskPhotoPreviewUrl(sampled, 480));
+        })();
       }, delayMs);
     };
     schedulePreviewRead(300);
-    return () => window.clearTimeout(timer);
+    return () => {
+      abort.abort();
+      window.clearTimeout(timer);
+    };
   }, [active, preparationEnabled, currentDocumentId, currentDocumentRevision]);
   const showEditorPanels = useAgentWorkspaceStore(state => state.showEditorPanels);
   const returnToWorkspace = useAgentWorkspaceStore(state => state.returnToWorkspace);

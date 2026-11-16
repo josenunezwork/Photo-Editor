@@ -699,7 +699,18 @@ function yieldAfterFirstTilesPaint(signal: AbortSignal): Promise<boolean> {
 
 type SampledLook = AskStarterThumbnailItemV1 & AskStarterDifference & { url: string };
 
-function sampleBackgroundStarterLooks(
+async function sampleStarterVariant(
+  sampler: DraftThumbnailSampler,
+  variant: Document,
+  signal: AbortSignal,
+): Promise<ReadbackPixels | null> {
+  if (typeof sampler.sampleAsync === 'function') {
+    return sampler.sampleAsync(variant, signal);
+  }
+  return sampler.sample(variant);
+}
+
+async function sampleBackgroundStarterLooks(
   document: Document,
   sampler: DraftThumbnailSampler,
   subjectStarters: readonly AskStarterThumbnailItemV1[],
@@ -708,7 +719,8 @@ function sampleBackgroundStarterLooks(
   encode: (pixels: ReadbackPixels) => string | null,
   stillCurrent: () => boolean,
   onNullLook: (text: string) => void,
-): SampledLook[] {
+  signal: AbortSignal,
+): Promise<SampledLook[]> {
   if (typeof sampler.setMask !== 'function') {
     for (const starter of subjectStarters) onNullLook(starter.text);
     return [];
@@ -733,12 +745,13 @@ function sampleBackgroundStarterLooks(
       continue;
     }
     sampler.setMask(compiled.maskLayerId, bgMask);
-    let lookPixels: ReadbackPixels;
+    let lookPixels: ReadbackPixels | null;
     try {
-      lookPixels = sampler.sample(compiled.document);
+      lookPixels = await sampleStarterVariant(sampler, compiled.document, signal);
     } finally {
       sampler.setMask(compiled.maskLayerId, null);
     }
+    if (!lookPixels || !stillCurrent()) return sampled;
     const crop = chooseAskStarterCrop(plainPixels, lookPixels);
     const lookUrl = crop ? encode(splitAskStarterPixels(plainPixels, lookPixels, crop)) : null;
     if (!stillCurrent()) return sampled;
@@ -803,7 +816,8 @@ export async function renderAskStarterThumbnailsBatchV1(
       }
     }
     let sliceStart = performance.now();
-    plainPixels = sampler.sample(input.source.document);
+    plainPixels = await sampleStarterVariant(sampler, input.source.document, input.signal);
+    if (!plainPixels || !stillCurrent()) return;
     if (shouldYieldAskSlice(sliceStart, { budgetMs: 6, typingBudgetMs: 3 })) {
       if (!(await yieldToMain(input.signal)) || !stillCurrent()) return;
       sliceStart = performance.now();
@@ -875,9 +889,10 @@ export async function renderAskStarterThumbnailsBatchV1(
           sampler.setMask(protectedLook.maskLayerId, Float32Array.from(expandLightBackgroundMask(protectedMask, sampler.width, sampler.height, input.source.document.selection), value => value / 255));
         }
       }
-      let lookPixels: ReadbackPixels;
-      try { lookPixels = sampler.sample(protectedLook?.document ?? compiled); }
+      let lookPixels: ReadbackPixels | null;
+      try { lookPixels = await sampleStarterVariant(sampler, protectedLook?.document ?? compiled, input.signal); }
       finally { if (protectedLook) sampler.setMask!(protectedLook.maskLayerId, null); }
+      if (!lookPixels || !stillCurrent()) return;
       if (shouldYieldAskSlice(sliceStart, { budgetMs: 8, typingBudgetMs: 4 })) {
         if (!(await yieldToMain(input.signal)) || !stillCurrent()) return;
         sliceStart = performance.now();
@@ -900,8 +915,8 @@ export async function renderAskStarterThumbnailsBatchV1(
     if (cachedCutout) {
       cachedCutoutHandled = true;
       input.onSubjectStatus?.('ready');
-      const subjectLooks = sampleBackgroundStarterLooks(
-        input.source.document, sampler, subjectStarters, cachedCutout, plainPixels, encode, stillCurrent, onNullLook,
+      const subjectLooks = await sampleBackgroundStarterLooks(
+        input.source.document, sampler, subjectStarters, cachedCutout, plainPixels, encode, stillCurrent, onNullLook, input.signal,
       );
       if (!stillCurrent()) return;
       for (const look of subjectLooks) {
@@ -939,8 +954,8 @@ export async function renderAskStarterThumbnailsBatchV1(
   const bgSampler = input.source.renderer.createDraftThumbnailSampler(input.source.document, longEdge);
   if (!bgSampler) return;
   try {
-    const subjectLooks = sampleBackgroundStarterLooks(
-      input.source.document, bgSampler, subjectStarters, cutout, plainPixels, encode, stillCurrent, onNullLook,
+    const subjectLooks = await sampleBackgroundStarterLooks(
+      input.source.document, bgSampler, subjectStarters, cutout, plainPixels, encode, stillCurrent, onNullLook, input.signal,
     );
     if (!stillCurrent() || subjectLooks.length === 0) return;
     for (const look of subjectLooks) {

@@ -24,11 +24,21 @@ export async function readTextureSrgbAsync(
     height: number,
     maskOnly: boolean,
     signal?: AbortSignal,
+    linearDownsample = false,
   ): Promise<ReadbackPixels | null> {
     if (signal?.aborted) return null;
     const byteLength = checkedRgba8BufferByteLength(width, height, 'Readback image');
     const gl = ports.gl;
     if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
+      const exactFallback = width === texture.width && height === texture.height;
+      if (linearDownsample && !exactFallback) {
+        texture.setFilter(gl.LINEAR);
+        try {
+          return ports.readTextureSrgb(texture, width, height, maskOnly);
+        } finally {
+          texture.setFilter(gl.NEAREST);
+        }
+      }
       return ports.readTextureSrgb(texture, width, height, maskOnly);
     }
 
@@ -71,7 +81,12 @@ export async function readTextureSrgbAsync(
             }
           } else {
             target.bind();
-            ports.renderThumbnail(texture, maskOnly, false);
+            if (linearDownsample) texture.setFilter(gl.LINEAR);
+            try {
+              ports.renderThumbnail(texture, maskOnly, false);
+            } finally {
+              if (linearDownsample) texture.setFilter(gl.NEAREST);
+            }
             const pbo = gl.createBuffer();
             if (!pbo) throw new Error('Unable to create PIXEL_PACK_BUFFER.');
             pbos.push({ pbo, byteOffset: 0, byteLength });

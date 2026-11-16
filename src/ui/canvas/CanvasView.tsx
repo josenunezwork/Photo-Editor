@@ -3455,6 +3455,16 @@ export function CanvasView() {
             )
             : null;
         },
+        captureCompositeSampleAsync: async (maxEdge, signal) => {
+          const currentDocument = useEditorStore.getState().document;
+          return currentDocument
+            ? readPixelOnlyDocumentOutput(
+              'editor-composite-readback',
+              currentDocument,
+              (target) => compositor.captureCompositeSampleAsync(target, maxEdge, signal),
+            )
+            : null;
+        },
         getPerfStats: () => compositor.getPerfStats(),
         runBenchmark: (iterations) => {
           const currentDocument = useEditorStore.getState().document;

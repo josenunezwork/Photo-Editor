@@ -27,6 +27,7 @@ export interface SubjectBackgroundPreparationPorts {
   read(): SubjectBackgroundSource | null;
   capture(source: SubjectBackgroundSource): Uint8Array | null;
   capturePreview?(source: SubjectBackgroundSource): { width: number; height: number; data: Uint8Array } | null;
+  capturePreviewAsync?(source: SubjectBackgroundSource, signal: AbortSignal): Promise<{ width: number; height: number; data: Uint8Array } | null>;
   refineFull?(width: number, height: number, rgba: Uint8Array, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
   refineFullFromSource?(source: SubjectBackgroundSource, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
   cutout(source: SubjectBackgroundSource, rgba: Uint8Array, signal: AbortSignal): Promise<Uint8Array | SubjectBackgroundCutoutResult | null>;
@@ -161,10 +162,11 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     invalidate();
     source = { ...current };
     const large = !regionGridIsAdmittedV1(current.width, current.height);
+    const hasCapturePreview = Boolean(ports.capturePreview || ports.capturePreviewAsync);
     const dimensionsValid = Number.isSafeInteger(current.width) && Number.isSafeInteger(current.height) && current.width > 0 && current.height > 0
       && Number.isSafeInteger(current.width * current.height);
-    if (!dimensionsValid || (large && !ports.capturePreview)) { status = 'too-large'; return; }
-    if (current.sourceTier === 'S4' || (current.sourceTier === 'S1' && !ports.capturePreview)) { status = 'unsupported'; return; }
+    if (!dimensionsValid || (large && !hasCapturePreview)) { status = 'too-large'; return; }
+    if (current.sourceTier === 'S4' || (current.sourceTier === 'S1' && !hasCapturePreview)) { status = 'unsupported'; return; }
 
     const scope = current.cacheScope ?? instanceScope;
     const cached = current.versionKey !== undefined ? readVersionCache(scope, current.versionKey) : null;
@@ -192,7 +194,12 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     pending = new Promise<void>(resolve => setTimeout(resolve, 0)).then(async () => {
       try {
         if (!isCurrent()) return;
-        const preview = (large || held.sourceTier === 'S1') && ports.capturePreview ? ports.capturePreview(held) : null;
+        const preview = (large || held.sourceTier === 'S1')
+          ? (ports.capturePreviewAsync
+            ? await ports.capturePreviewAsync(held, abort.signal)
+            : ports.capturePreview ? ports.capturePreview(held) : null)
+          : null;
+        if (!isCurrent()) return;
         if ((large || held.sourceTier === 'S1') && !preview) { if (isCurrent()) status = 'unsupported'; return; }
         const workingSource = preview ? { ...held, width: preview.width, height: preview.height } : held;
         const rgba = preview ? preview.data : ports.capture(held);
