@@ -4086,17 +4086,28 @@ export class Compositor {
     document: Document,
     rect: { x: number; y: number; w: number; h: number },
     signal?: AbortSignal,
+    regions?: readonly { x: number; y: number; w: number; h: number }[],
   ): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost()) return null;
-    const composite = this.composite(document);
-    return this.readback.readTextureRegionSrgbAsync(
-      composite.texture,
+    const direct = this.directSingleLayerSampleTexture(document);
+    const texture = direct?.width === document.width && direct.height === document.height
+      ? direct : this.composite(document).texture;
+    const pixels = await this.readback.readTextureRegionSrgbAsync(
+      texture,
       document.width,
       document.height,
       rect,
       false,
       signal,
+      regions,
     );
+    if (pixels && texture === direct) {
+      // Normal compositing over clear removes hidden RGB at zero alpha; direct reads must match it.
+      for (let index = 0; index < pixels.data.length; index += 4) {
+        if (pixels.data[index + 3] === 0) pixels.data.fill(0, index, index + 3);
+      }
+    }
+    return pixels;
   }
 
   /**

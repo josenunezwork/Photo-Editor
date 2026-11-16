@@ -5770,6 +5770,7 @@ export function CanvasView() {
   const {
     copyCompositeToClipboard,
     deepColorExportAvailable,
+    readExportPreviewPixels,
     discardPreparedExport,
     downloadPreparedExport,
     exportComposite,
@@ -9611,6 +9612,7 @@ export function CanvasView() {
       exportComposite,
       exportCompositeWithMetadata,
       deepColorExportAvailable,
+      readExportPreviewPixels,
       prepareReviewedExport,
       downloadPreparedExport,
       discardPreparedExport,

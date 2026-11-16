@@ -41,7 +41,17 @@ export interface CompositeExportPorts {
   readonly reviewedExportSourceFitsBound: (width: number, height: number, maxPixels: number) => boolean;
 }
 
+export interface ExportPreviewPixelsRequest {
+  document: EditorDocument;
+  revision: number;
+  signal: AbortSignal;
+  scope: import('@/ui/canvas/CanvasActionsContext').ExportScope;
+  rects?: readonly { x: number; y: number; w: number; h: number }[];
+  rect?: { x: number; y: number; w: number; h: number };
+}
+
 export interface CompositeExportActions {
+  readonly readExportPreviewPixels: (request: ExportPreviewPixelsRequest) => Promise<import('@/lib/export/encode').PixelBuffer | null>;
   readonly runCompositeExport: (request: InteractiveExportRequest) => Promise<void>;
   readonly exportComposite: (request: ExportRequest) => Promise<void>;
   readonly exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<ExportDeliveryOutcome>;
@@ -84,6 +94,33 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
       runCompositeExport: async request => {
         const capturedRequest = captureRequest(request);
         return (await load()).runCompositeExport(capturedRequest);
+      },
+      readExportPreviewPixels: async ({ document, revision, signal, scope, rect, rects }) => {
+        const isCurrent = () => !signal.aborted && useEditorStore.getState().document === document && document.revision === revision;
+        const compositor = compositorRef.current;
+        if (!compositor || !isCurrent()) return null;
+        const { awaitPendingFullResolutionUpgrade } = await import('@/lib/shell/hubOpenTransition');
+        await awaitPendingFullResolutionUpgrade(document.id);
+        if (!isCurrent()) return null;
+        if (rects) {
+          if (scope !== 'document' || rects.length < 1 || rects.length > 64) return null;
+          const columns = Math.ceil(Math.sqrt(rects.length));
+          const bounds = { x: 0, y: 0, w: columns * rects[0]!.w, h: Math.ceil(rects.length / columns) * rects[0]!.h };
+          const { readPixelOnlyDocumentOutput } = await import('@/lib/pixelOutput');
+          const pixels = await readPixelOnlyDocumentOutput('export', document, target => compositor.readCompositeRegionPixelsSrgbAsync(target, bounds, signal, rects));
+          return isCurrent() ? pixels : null;
+        }
+        if (rect) {
+          if (scope !== 'document' || ![rect.x, rect.y, rect.w, rect.h].every(Number.isSafeInteger)
+            || rect.x < 0 || rect.y < 0 || rect.w < 1 || rect.h < 1
+            || rect.x + rect.w > document.width || rect.y + rect.h > document.height) return null;
+          const { readPixelOnlyDocumentOutput } = await import('@/lib/pixelOutput');
+          const pixels = await readPixelOnlyDocumentOutput('export', document, target => compositor.readCompositeRegionPixelsSrgbAsync(target, rect, signal));
+          return isCurrent() ? pixels : null;
+        }
+        const { scopedExportPixelsAsync } = await import('@/ui/canvas/snapshot/exportRegions');
+        const pixels = await scopedExportPixelsAsync(compositor, document, scope, isCurrent);
+        return isCurrent() ? pixels : null;
       },
       exportComposite,
       exportCompositeWithMetadata: async request => {
