@@ -945,9 +945,9 @@ export function workerOutputFileName(kind: WorkerOutputFileKind): string {
   return `${WORKER_ON_DEMAND_OUTPUT_ROOT}/[name]-[hash].${kind === 'asset' ? '[ext]' : 'js'}`;
 }
 
-/** Ask alone constructs its preparation worker; editor workers keep their own aggregate. */
+/** Ask and the image engine construct these workers; editor workers keep their own aggregate. */
 export function workerEntryFileName(chunk: { readonly name: string }): string {
-  return chunk.name === 'askPreparation.worker'
+  return ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker'].includes(chunk.name)
     ? 'agent-lazy/[name]-[hash].js'
     : workerOutputFileName('entry');
 }

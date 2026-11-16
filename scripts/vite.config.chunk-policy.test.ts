@@ -205,6 +205,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/node_modules/react/index.js')).toBeUndefined();
   });
 
+  it('keeps synchronous snapshot tab identity installed outside the optional dialog', () => {
+    expect(manualChunkForPinnedSource('/project/src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts')).toBe('snapshot-open-identity');
+    expect(emittedChunkFileName('snapshot-open-identity')).toBe('assets/[name]-[hash].js');
+    expect(manualChunkForPinnedSource('/project/src/ui/projects/snapshot-open-lazy/ProjectSnapshotOpenDialog.tsx')).toBe('library-snapshot-open');
+  });
+
   it('keeps selection and inspection calculations out of the boot co-location set', () => {
     for (const path of [
       'src/tools/select/fuzzy.ts',
@@ -801,6 +807,7 @@ describe('manualChunks dispatches every source pin through the shared resolver',
 });
 
 const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
+  'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts': ['snapshot-open-identity', 'library-snapshot-open'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-run'],
@@ -1160,6 +1167,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
 ] as const;
 
 const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
+  { chunk: 'snapshot-open-identity', match: 'exact', path: 'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/sizePack.worker.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/contract.ts' },
@@ -1423,7 +1431,10 @@ describe('vite.config.ts worker-build output route', () => {
     // assets/ and joins the install precache — silently, with every byte
     // fence green. Reading the real config object is what closes that gap.
     expect(workerOutput.entryFileNames).toBe(workerEntryFileName);
-    expect(workerEntryFileName({ name: 'askPreparation.worker' })).toBe('agent-lazy/[name]-[hash].js');
+    for (const name of ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker']) {
+      expect(workerEntryFileName({ name })).toBe('agent-lazy/[name]-[hash].js');
+      expect(workerEntryFileName({ name: `${name}-other` })).toBe(workerOutputFileName('entry'));
+    }
     expect(workerEntryFileName({ name: 'wholeLayerFilter.worker' })).toBe(workerOutputFileName('entry'));
     expect(workerEntryFileName({ name: 'askPreparation.worker-other' })).toBe(workerOutputFileName('entry'));
     expect(workerOutput.chunkFileNames).toBe(workerOutputFileName('chunk'));
