@@ -2,7 +2,7 @@ import type {
   RecoveryPixelEncodeInputKind,
   RecoveryPixelResourceCompression,
   RecoveryPixelResourceFormat,
-} from './recoveryResourceCodec';
+} from './recoveryResourceHash';
 
 export type RecoveryResourceWorkerRequest =
   | {
