@@ -2618,6 +2618,31 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [],
   );
 
+  const selectionMathLoadEpochRef = useRef(0);
+  const selectionMathLoadFinishRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    selectionMathLoadEpochRef.current += 1;
+    selectionMathLoadFinishRef.current?.();
+  }, []);
+  const deferSelectionMath = useCallback((retry: () => void): boolean => {
+    if (wandSelectionMathIfLoaded()) return false;
+    const expectedDocument = useEditorStore.getState().document;
+    const epoch = ++selectionMathLoadEpochRef.current;
+    selectionMathLoadFinishRef.current?.();
+    let finish: (() => void) | undefined;
+    const cleanup = () => {
+      if (selectionMathLoadFinishRef.current !== cleanup) return;
+      selectionMathLoadFinishRef.current = null;
+      finish?.();
+    };
+    finish = beginWandBusyOverlay?.(() => { selectionMathLoadEpochRef.current += 1; cleanup(); });
+    selectionMathLoadFinishRef.current = cleanup;
+    void loadWandSelectionMath().then(() => {
+      if (selectionMathLoadEpochRef.current === epoch && useEditorStore.getState().document === expectedDocument) retry();
+    }).catch((error: unknown) => showToast(errorMessage(error, selectionLoadFailure), 'error')).finally(cleanup);
+    return true;
+  }, [beginWandBusyOverlay, showToast]);
+
   const beginLiquify = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => liquifySessionMachine.begin(
       liquifyRef, getDrawableTarget,
@@ -2651,31 +2676,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ?? (fallbackSelectionSourceCacheRef.current ??= new SelectionSourceCache()),
     [selectionSourceCacheRef],
   );
-
-  const selectionMathLoadEpochRef = useRef(0);
-  const selectionMathLoadFinishRef = useRef<(() => void) | null>(null);
-  useEffect(() => () => {
-    selectionMathLoadEpochRef.current += 1;
-    selectionMathLoadFinishRef.current?.();
-  }, []);
-  const deferSelectionMath = useCallback((retry: () => void): boolean => {
-    if (wandSelectionMathIfLoaded()) return false;
-    const expectedDocument = useEditorStore.getState().document;
-    const epoch = ++selectionMathLoadEpochRef.current;
-    selectionMathLoadFinishRef.current?.();
-    let finish: (() => void) | undefined;
-    const cleanup = () => {
-      if (selectionMathLoadFinishRef.current !== cleanup) return;
-      selectionMathLoadFinishRef.current = null;
-      finish?.();
-    };
-    finish = beginWandBusyOverlay?.(() => { selectionMathLoadEpochRef.current += 1; cleanup(); });
-    selectionMathLoadFinishRef.current = cleanup;
-    void loadWandSelectionMath().then(() => {
-      if (selectionMathLoadEpochRef.current === epoch && useEditorStore.getState().document === expectedDocument) retry();
-    }).catch((error: unknown) => showToast(errorMessage(error, selectionLoadFailure), 'error')).finally(cleanup);
-    return true;
-  }, [beginWandBusyOverlay, showToast]);
 
   const runBucketFill = useCallback(
     function fill(docPoint: LocalPoint) {
