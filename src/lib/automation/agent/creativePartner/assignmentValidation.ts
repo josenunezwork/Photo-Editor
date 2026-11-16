@@ -113,8 +113,10 @@ const OP_ORDER = Object.keys(OP_PARAMS);
 function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PARAMS): boolean {
   if (!isExactDataRecord(value) || typeof value.kind !== 'string' || !Object.prototype.hasOwnProperty.call(ranges, value.kind)) return false;
   const params = ranges[value.kind]!;
-  return fields(value, ['kind', ...params.map(([key]) => key), ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), value.kind === 'invert' ? 'enabled' : '')
+  return fields(value, ['kind', ...params.map(([key]) => key), ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), value.kind === 'invert' ? 'enabled' : value.kind === 'vignette' && ranges === OP_PARAMS ? 'centerXPermille centerYPermille radiusXPermille radiusYPermille' : '')
     && (value.kind !== 'invert' || value.enabled === undefined || typeof value.enabled === 'boolean')
+    && (value.kind !== 'vignette' || !Object.hasOwn(value, 'centerXPermille') && !Object.hasOwn(value, 'centerYPermille') && !Object.hasOwn(value, 'radiusXPermille') && !Object.hasOwn(value, 'radiusYPermille')
+      || integer(value.centerXPermille, 0, 1000) && integer(value.centerYPermille, 0, 1000) && integer(value.radiusXPermille, 1, 2000) && integer(value.radiusYPermille, 1, 2000))
     && params.every(([key, min, max]) => integer(value[key], min, max)) && (!scoped || id(value.instanceId) && scope(value.scope));
 }
 function region(value: unknown): boolean {

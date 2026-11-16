@@ -1,4 +1,5 @@
-import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
+import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
@@ -640,11 +641,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         interpreted = wholeFrame.includingBackground && !wholeFrame.text && region
           ? { ...unmasked, code: 'interpreted', submittedClauseIds: unmasked.brief.clauses.map(clause => clause.clauseId) }
           : interpretCreativeAssignmentLocallyV1({ ...unmasked, text: wholeFrame.text, conversation,
-            photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
+            photoStatistics: sample ? sample.source.document.selection ? sample.selected : analyseLookPhoto(sample.sample, sample.whole, subjectBackground?.peekWorking()) : null,
             regionPhotoStatistics: regionStatistics,
             hasMarkedTarget: Boolean(sample?.source.document.selection) });
         if (interpreted.code === 'interpreted') {
-          if (!automaticProtectionOff && !wholeFrame.includingBackground && !lightBackgroundRegion && sample
+          if (!automaticProtectionOff && !wholeFrame.includingBackground && !lookRequestsMood(request.text) && !lightBackgroundRegion && sample
             && request.scope.kind === 'whole-photo' && adapter
             && request.graph.regions.length === 0
             && interpreted.graph.operations.some(operation => operation.scope.kind === 'whole-photo')
@@ -1327,7 +1328,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (publishing || currentRegion || preparingReview) return refused('busy');
       const sample = !automaticProtectionOff ? photoStatistics.peek() : null;
       const reference = sample ? analyseLightBackground(sample.sample) : null;
-      const lightMask = sample && reference ? lightBackgroundSubjectMask(sample.sample, reference, subjectBackground?.peekWorking()) : null;
+      const lightMask = sample && reference && !graph.operations.some(operation => operation.kind === 'vignette') ? lightBackgroundSubjectMask(sample.sample, reference, subjectBackground?.peekWorking()) : null;
       if (!native && controller.client.getView().currentDraft === null) {
         return starterAudition.show(graph, options?.presentation ?? { visualLabel: COPY.draftPreview, announceShown: '', announceCleared: '' }, lightMask);
       }

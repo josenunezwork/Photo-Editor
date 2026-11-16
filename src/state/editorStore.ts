@@ -5799,6 +5799,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const nodes = instantiateOpPresetNodes(
         captured,
         opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
+        get().resourceBridge?.captureCompositeSample(256),
       );
       if (nodes.length === 0) return;
 

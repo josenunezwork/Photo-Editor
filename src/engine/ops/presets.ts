@@ -1,3 +1,6 @@
+import { analyseLookPhoto, subjectVignettePlacement } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
+import { analysePhotoStatistics, safeTemperaturePermille, safeTintPermille, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { defaultCurveMap } from '@/engine/ops/registry';
 import { createAdjustmentNode, hasOp } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
@@ -81,7 +84,9 @@ export function opPresetInstanceKey(
 }
 
 /** Materialize a validated preset stack with deterministic ids and procedural seeds. */
-export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string): AdjustmentNode[] {
+export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string, sample?: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }> | null): AdjustmentNode[] {
+  const statistics = sample ? analyseLookPhoto(sample, analysePhotoStatistics(sample.data, undefined, sample)) : null;
+  const builtin = OP_PRESETS.some(entry => entry.id === preset.id && JSON.stringify(entry.nodes) === JSON.stringify(preset.nodes));
   return preset.nodes
     .filter(isSupportedOpPresetNode)
     .map((entry, index) => {
@@ -109,16 +114,52 @@ export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string):
         params.seed = stablePresetHash(nodeKey + ':seed') % 10000;
       }
 
+      const adapted = builtin && statistics ? adaptLookNode(node.type, params, statistics) : { type: node.type, params };
       return {
         ...node,
+        ...adapted,
         enabled: typeof entry.enabled === 'boolean' ? entry.enabled : node.enabled,
         id: stablePresetNodeId(nodeKey),
         opacity: (typeof entryOpacity === 'number' && Number.isFinite(entryOpacity)
           ? Math.min(1, Math.max(0, entryOpacity))
           : (node.opacity ?? 1)) * legacyGradientMix,
-        params,
+        params: adapted.params,
       };
     });
+}
+
+/** Native looks compress their contrast endpoints instead of throwing away skin and sky detail. */
+function adaptLookNode(type: AdjustmentOpType, params: AdjustmentNode['params'], statistics: PhotoStatistics): Pick<AdjustmentNode, 'type' | 'params'> {
+  if (type === 'vignette') {
+    const placement = statistics.subjectBounds ? subjectVignettePlacement(statistics.subjectBounds) : null;
+    return { type, params: { ...params, midpoint: .38, roundness: 1, feather: .55,
+      ...(placement ? { centerX: placement.centerXPermille / 1000, centerY: placement.centerYPermille / 1000,
+        radiusX: placement.radiusXPermille / 1000, radiusY: placement.radiusYPermille / 1000 } : {}) } };
+  }
+  if (type === 'brightness-contrast' && Number(params.contrast) > 0) {
+    const contrast = Math.min(.28, Number(params.contrast));
+    const lift = (statistics.darkFraction ?? 0) > .5 ? .025 : 0;
+    return { type: 'curves', params: { space: 'perceptual', curves: { ...defaultCurveMap(), value: [
+      { x: 0, y: .012 }, { x: .22, y: .22 - contrast * .15 + lift },
+      { x: .5, y: .5 + lift }, { x: .78, y: .78 + contrast * .15 }, { x: 1, y: .988 },
+    ] } } };
+  }
+  if (type === 'clarity' && Number(params.amount) > 0) {
+    return { type, params: { ...params, amount: Math.min(Number(params.amount), statistics.medianLuminance < .06 ? .08 : .16) } };
+  }
+  if (type === 'color-temperature') {
+    const tint = safeTintPermille(statistics, Math.round(Number(params.tint ?? 0) * 1000));
+    const temperature = safeTemperaturePermille(statistics, Math.round(Number(params.temperature ?? 0) * 1000), tint);
+    return { type, params: { ...params, tint: tint / 1000, temperature: temperature / 1000 } };
+  }
+  if (type === 'vibrance') {
+    const vibrance = Number(params.vibrance ?? 0), saturation = Number(params.saturation ?? 0);
+    const total = Math.max(0, vibrance) + Math.max(0, saturation);
+    const scale = total > 0 ? Math.min(1, (statistics.safeVibrancePermille ?? 1000) / 1000 / total) : 1;
+    return { type, params: { ...params, vibrance: vibrance > 0 ? vibrance * scale : vibrance,
+      saturation: saturation > 0 ? saturation * scale : saturation } };
+  }
+  return { type, params };
 }
 
 export function validOpPresetNodeCount(preset: Pick<OpPreset, 'nodes'>): number {
