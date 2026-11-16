@@ -1661,6 +1661,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   let activeHistoryTransaction: Command | null = null;
   let activeHistoryReplay: ActiveHistoryReplay | null = null;
   let activeCommandDocumentPublication: CommandDocumentPublicationAttempt | null = null;
+  let historyJumpDepth = 0;
   const historyTransactionSentinel: Command = { label: 'History transition', do: () => undefined, undo: () => undefined };
   let documentReplacementEpoch = 0;
   let activeDocumentTransition: {
@@ -4739,7 +4740,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           } finally {
             activeHistoryTransaction = null;
           }
+          if (historyJumpDepth === 0) {
+            if (historyJumpDepth === 0) {
           try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
+        }
+          }
       }
     },
     redo: () => {
@@ -4908,7 +4913,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         } finally {
           activeHistoryTransaction = null;
         }
-        try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
+        if (historyJumpDepth === 0) {
+          try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
+        }
       }
     },
     jumpToHistory: (entryIndex) => {
@@ -4920,6 +4927,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // as ordinary Undo/Redo. Holding a stale local history while command
       // closures notify subscribers can otherwise double-apply an inverse or
       // overwrite a subscriber's follow-up command at the final set().
+      historyJumpDepth += 1;
+      try {
       while (get().history.undoStack.length > targetUndoLength) {
         const currentUndo = get().history.undoStack;
         const nextToUndo = currentUndo[currentUndo.length - 1];
@@ -4952,6 +4961,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         get().redo();
         if (get().history === before) {
           break;
+        }
+      }
+      } finally {
+        historyJumpDepth -= 1;
+        if (historyJumpDepth === 0) {
+          try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
         }
       }
     },
@@ -5824,6 +5839,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }));
 
       const command: Command = {
+        icon: 'adjustment',
         label: 'Add ' + label,
         do: () => {
           setDocumentFromCommand(after);

@@ -29,7 +29,9 @@ export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptio
     return { innerRadius: null, outerRadius };
   }
 
-  const hardness = Math.min(100, Math.max(0, options.brushHardness));
+  const hardness = activeTool === 'heal'
+    ? Math.max(options.healAutomatic ? 80 : 0, Math.min(95, options.brushHardness))
+    : Math.min(100, Math.max(0, options.brushHardness));
 
   if (hardness <= 0 || hardness >= 100) {
     return { innerRadius: null, outerRadius };

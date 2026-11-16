@@ -104,7 +104,7 @@ import { convolveStroke } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
-import { healRegion } from '@/tools/paint/heal';
+import { blendHealChannel, healRegion } from '@/tools/paint/heal';
 import { findSpotHealSource, spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
@@ -1704,6 +1704,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    * an undo target.
    */
   const vectorNudgeRunRef = useRef<{ key: string; undoDocument: EditorDocument } | null>(null);
+  const layerNudgeRunRef = useRef<{ key: string; layerId: string; kind: 'layer' | 'mask'; undoDocument: EditorDocument } | null>(null);
   const wandPreviewPointerInsideRef = useRef(false);
   const wandToleranceScrubActiveRef = useRef(false);
   const wandPreviewCacheRef = useRef<CachedWandPreview | null>(null);
@@ -2848,8 +2849,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         h: searchPad * 2 + 1,
       };
       const sourceSize = sampleMerged ? { w: currentDocument.width, h: currentDocument.height } : { w: target.width, h: target.height };
-      if (searchRect.x < 0 || searchRect.y < 0 || searchRect.x + searchRect.w > sourceSize.w || searchRect.y + searchRect.h > sourceSize.h
-        || searchRect.w * searchRect.h > SPOT_HEAL_MAX_REGION_PIXELS) {
+      const right = Math.min(sourceSize.w, searchRect.x + searchRect.w);
+      const bottom = Math.min(sourceSize.h, searchRect.y + searchRect.h);
+      searchRect.x = Math.max(0, searchRect.x);
+      searchRect.y = Math.max(0, searchRect.y);
+      searchRect.w = right - searchRect.x;
+      searchRect.h = bottom - searchRect.y;
+      if (searchRect.w <= 0 || searchRect.h <= 0 || searchRect.w * searchRect.h > SPOT_HEAL_MAX_REGION_PIXELS) {
         showToast('Healing spot is too close to an edge for its bounded source search.', 'info');
         return false;
       }
@@ -2902,7 +2908,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return false;
     }
     const coverage = new Float32Array(targetRect.w * targetRect.h);
-    const hard = Math.max(0, Math.min(1, toolOptions.brushHardness / 100));
+    const hard = Math.max(toolOptions.healAutomatic ? 0.8 : 0, Math.min(0.95, toolOptions.brushHardness / 100));
     for (let y = 0; y < targetRect.h; y += 1) for (let x = 0; x < targetRect.w; x += 1) {
       const dx = targetRect.x + x + 0.5 - targetCenter.x;
       const dy = targetRect.y + y + 0.5 - targetCenter.y;
@@ -2913,7 +2919,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const holes = new Uint8Array(coverage.length);
     for (let i = 0; i < holes.length; i += 1) holes[i] = coverage[i]! > 0 ? 1 : 0;
-    const healed = healRegion(source.data, original.data, holes, targetRect.w, targetRect.h, { cap: 64 });
+    const healed = healRegion(source.data, original.data, holes, targetRect.w, targetRect.h, { linearLight: true });
     const expectedData = new Uint8Array(original.data);
     let changed = false;
     for (let i = 0; i < coverage.length; i += 1) {
@@ -2921,7 +2927,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (weight <= 0) continue;
       for (let c = 0; c < 3; c += 1) {
         const before = original.data[i * 4 + c] ?? 0;
-        const value = Math.round(before + ((healed[i * 4 + c] ?? before) - before) * weight);
+        const value = blendHealChannel(before, healed[i * 4 + c] ?? before, weight);
         expectedData[i * 4 + c] = value;
         if (value !== before) changed = true;
       }
@@ -6673,8 +6679,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer, useEditorStore.getState().activeEditTarget?.kind === 'mask' ? layer.id : undefined), dx, dy, useEditorStore.getState().activeEditTarget?.kind === 'mask' ? layer.id : undefined);
-        commitDocumentChange(layer.type === 'group' ? 'Nudge group' : 'Nudge layer', currentDocument, after);
+        const editKind = useEditorStore.getState().activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
+        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer, editKind === 'mask' ? layer.id : undefined), dx, dy, editKind === 'mask' ? layer.id : undefined);
+        const topKey = useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey ?? null;
+        let run = layerNudgeRunRef.current;
+
+        if (!run || run.key !== topKey || run.layerId !== layer.id || run.kind !== editKind) {
+          run = { key: createId('layer-nudge'), layerId: layer.id, kind: editKind, undoDocument: currentDocument };
+          layerNudgeRunRef.current = run;
+        }
+
+        commitDocumentChange(
+          layer.type === 'group' ? 'Nudge group' : 'Nudge layer',
+          currentDocument,
+          after,
+          { coalesceKey: run.key, undoDocument: run.undoDocument },
+        );
         event.preventDefault();
       }
     };

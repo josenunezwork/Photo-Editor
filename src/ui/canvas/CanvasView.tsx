@@ -44,6 +44,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
+import { CloneCursorPreview } from './overlay/cloneCursorPreview';
 import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
 import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
 // Type-only: a value import would pull the inspector's perceptual-analysis code into the boot chunk.
@@ -1472,6 +1473,7 @@ export function CanvasView() {
   } | null>(null);
   const transientComparisonCheckpointShowingRef = useRef(false);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
+  const cloneCursorPreviewRef = useRef(new CloneCursorPreview());
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
   const comparisonDividerPointerIdRef = useRef<number | null>(null);
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -4834,6 +4836,17 @@ export function CanvasView() {
 
             if (sourceIsValid) {
               const preview = toScreen(previewSource);
+              const diameter = Math.max(1, Math.round(metrics.outerRadius * 2 / viewport.zoom));
+              const sampleCenter = toolOptions.cloneSampleMerged ? previewSource : documentToSourcePoint(layer, previewSource);
+              const sampleSize = toolOptions.cloneSampleMerged ? { w: document.width, h: document.height } : layer.sourceSize;
+              const sampleRect = { x: Math.floor(sampleCenter.x - diameter / 2), y: Math.floor(sampleCenter.y - diameter / 2), w: diameter, h: diameter };
+              if (sampleRect.x >= 0 && sampleRect.y >= 0 && sampleRect.x + diameter <= sampleSize.w && sampleRect.y + diameter <= sampleSize.h) {
+                const key = `${document.id}:${document.revision}:${layer.id}:${toolOptions.cloneSampleMerged}:${sampleRect.x}:${sampleRect.y}:${diameter}`;
+                cloneCursorPreviewRef.current.draw(context, key, () => toolOptions.cloneSampleMerged
+                  ? compositorRef.current?.readCompositeRegionPixelsSrgb(document, sampleRect) ?? null
+                  : compositorRef.current?.readLayerRegionPixelsSrgb(layer, sampleRect) ?? null,
+                cursor.x, cursor.y, metrics.outerRadius);
+              }
 
               if (Math.hypot(preview.x - cursor.x, preview.y - cursor.y) > 2) {
                 context.setLineDash([4, 4]);

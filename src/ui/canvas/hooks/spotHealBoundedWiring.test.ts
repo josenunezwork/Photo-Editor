@@ -45,13 +45,13 @@ describe('bounded Spot Heal wiring', () => {
     expect(canvasSource).toContain('healStrokeRef.current?.cancel()');
   });
 
-  it('keeps automatic source selection to a 32px brush footprint', () => {
+  it('keeps automatic source selection to a 96px brush footprint', () => {
     expect(boundedSpot).toContain('healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true) / 2');
     // The refusal above the cliff is the copy module's, not a second sentence
-    // written here: the constant is what states the 32 px boundary, and it has
+    // written here: the constant is what states the 96 px boundary, and it has
     // to state a route a device without an Alt key can take.
     expect(boundedSpot).toContain('toolOptionsBarCopy.healCheckedSourceRefusal');
-    expect(toolOptionsBarCopy.healCheckedSourceRefusal).toContain('32 px');
+    expect(toolOptionsBarCopy.healCheckedSourceRefusal).toContain('96 px');
     expect(toolOptionsBarCopy.healCheckedSourceRefusal).toContain(toolOptionsBarCopy.cloneSourceArm);
   });
 });

@@ -50,3 +50,6 @@ tests/fixtures/photos/*
 
 # Private photograph look review evidence.
 /.artifacts/cinevignette/
+
+# Local healing review crops and receipts contain real photographs.
+/.artifacts/healfeel/
