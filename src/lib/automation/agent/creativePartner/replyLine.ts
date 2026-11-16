@@ -18,6 +18,9 @@ import {
  */
 export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   scoped: (target: 'subject' | 'background', description: string) => `${target === 'subject' ? 'Subject' : 'Background'} ${lower(description)}`,
+  backgroundWhitened: 'Cleaner and whiter',
+  subjectStandOut: 'Brought out with more contrast and colour',
+  subjectPopped: 'Brought out the subject and dimmed the background',
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
@@ -220,6 +223,24 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   if (target && changes.length === 1 && changes[0]!.field === 'saturationPermille' && changes[0]!.to === -1000) {
     return reply(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label!);
+  }
+  if (!follow && target === 'background' && requests?.length === 1
+    && changes.some(change => change.field === 'exposureMilliEv' && change.to > change.from)
+    && changes.some(change => change.field === 'saturationPermille' && change.to < change.from)) {
+    return reply(copy.backgroundWhitened);
+  }
+  if (!follow && target === 'subject' && requests?.length === 1
+    && changes.some(change => change.field === 'contrastPermille' && change.to > change.from)
+    && changes.some(change => change.field === 'vibrancePermille' && change.to > change.from)
+    && changes.some(change => change.field === 'shadowsPermille' && change.to > change.from)) {
+    return reply(copy.subjectStandOut);
+  }
+  const changedRegionIds = [...new Set(changes.flatMap(change => change.scope.kind === 'region' ? [change.scope.regionId] : []))];
+  if (!follow && requests?.length === 2 && changedRegionIds.length === 2
+    && changedRegionIds.every(id => after.regions.find(regionItem => regionItem.regionId === id)?.provenance === 'local-match')
+    && changes.some(change => change.field === 'exposureMilliEv' && change.to < change.from)
+    && changes.some(change => (change.field === 'contrastPermille' || change.field === 'vibrancePermille') && change.to > change.from)) {
+    return reply(copy.subjectPopped);
   }
   const toggle = changes.find(change => change.kind === 'invert');
   if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);

@@ -9,6 +9,7 @@ import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creative
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
+import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
@@ -432,9 +433,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     async interpret(request, signal) {
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
-      const targets = readSubjectBackgroundRequest(request.text, request.attempt.origin);
+      let targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
       if (targets && native) {
+        let studioLightBackground = false;
+        if (targets.length > 1 && request.attempt.origin === 'local') {
+          const sample = await photoStatistics.get(signal);
+          if (signal.aborted) return refused('cancelled');
+          studioLightBackground = sample?.whole ? isStudioLightBackground(sample.whole) : false;
+          if (studioLightBackground) {
+            targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, { studioLightBackground: true }) ?? targets;
+          }
+        }
         const adapter = native;
         const preparation = await loadSubjectBackground();
         let preResolvedBackground: Uint8Array | null = null;
@@ -478,7 +488,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           bindings.push({ target: target.target, region });
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
-        interpreted = interpretSubjectBackgroundRequestV1({ ...request, subjectBackgroundCapability: adapter.getSubjectBackgroundCapability() }, bindings);
+        interpreted = interpretSubjectBackgroundRequestV1({
+          ...request,
+          subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
+          studioLightBackground,
+        }, bindings);
       } else {
         const sample = request.attempt.origin === 'local' ? await photoStatistics.get(signal) : null;
         if (signal.aborted) return refused('cancelled');
