@@ -19,7 +19,7 @@ export function GeneralImageConnectionStatus({ working, onConnected, active = tr
   const phase = working ? 'working' : state.phase;
   return <div data-engine-connection={phase} className="grid gap-1 px-3 py-1 text-[11px] leading-4 text-secondary">
     <p role="status" className="flex items-center gap-1.5"><span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${phase === 'connected' || phase === 'working' ? 'bg-ask' : 'bg-muted'}`} />
-      {phase === 'working' ? COPY.working : phase === 'connected' ? COPY.connected : phase === 'found' ? COPY.found : phase === 'checking' ? COPY.checking : COPY.absent}</p>
+      {state.worker?.workerId === 'replay-engine' ? COPY.replay : phase === 'capacity' ? COPY.capacity : phase === 'working' ? COPY.working : phase === 'connected' ? COPY.connected : phase === 'found' ? COPY.found : phase === 'checking' ? COPY.checking : COPY.absent}</p>
     {phase === 'found' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={connecting} onClick={() => {
       setConnecting(true);
       void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') onConnected(); }).finally(() => setConnecting(false));

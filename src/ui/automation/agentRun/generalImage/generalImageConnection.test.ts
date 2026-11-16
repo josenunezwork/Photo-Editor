@@ -27,3 +27,12 @@ it('reports an absent worker and drops an expired connection without assuming co
   await connection.discover();
   expect(connection.get().phase).toBe('absent');
 });
+
+it.each([403, 409])('maps HTTP %s pairing exhaustion to a present engine with too many connections', async status => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/discover')
+    ? new Response(JSON.stringify({ version: 'engine-connect-v1', challenge: 'b'.repeat(64) }))
+    : new Response(JSON.stringify({ code: status === 409 ? 'pairing-capacity' : 'forbidden' }), { status })));
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  await connection.connect();
+  expect(connection.get().phase).toBe('capacity');
+});
