@@ -3,6 +3,8 @@ import {
   KEYBOARD_SHORTCUT_SECTIONS,
   SHORTCUTS,
   TOOL_SHORTCUTS,
+  adjacentLayerId,
+  applyOpacityKey,
   ariaKeyShortcut,
   brushKeyAdjustment,
   brushSizeStep,
@@ -888,5 +890,68 @@ describe('brushKeyAdjustment', () => {
     expect(SHORTCUTS.brushSizeUp).toBe(']');
     expect(SHORTCUTS.brushHardnessDown).toBe('Shift+[');
     expect(SHORTCUTS.brushHardnessUp).toBe('Shift+]');
+  });
+});
+
+describe('applyOpacityKey', () => {
+  const makeDoc = (activeLayerId = 'layer-1') => ({
+    id: 'doc-1',
+    activeLayerId,
+    layers: [
+      { id: 'layer-1', name: 'Layer 1', type: 'raster', opacity: 1, visible: true, blendMode: 'normal', effects: [], offset: { x: 0, y: 0 }, sourceSize: { w: 10, h: 10 }, locked: false, hasMask: false },
+      { id: 'layer-2', name: 'Layer 2', type: 'raster', opacity: 1, visible: true, blendMode: 'normal', effects: [], offset: { x: 0, y: 0 }, sourceSize: { w: 10, h: 10 }, locked: false, hasMask: false },
+    ],
+  }) as unknown as Parameters<typeof adjacentLayerId>[0];
+
+  it('sets active paint tool brushOpacity when a paint-dab tool other than smudge is active', () => {
+    const setLayerOpacity = vi.fn();
+    const updateToolOptions = vi.fn();
+
+    expect(applyOpacityKey({ activeTool: 'brush', document: makeDoc(), setLayerOpacity, updateToolOptions }, 4)).toBe(true);
+    expect(updateToolOptions).toHaveBeenCalledWith({ brushOpacity: 40 });
+    expect(setLayerOpacity).not.toHaveBeenCalled();
+
+    expect(applyOpacityKey({ activeTool: 'eraser', document: makeDoc(), setLayerOpacity, updateToolOptions }, 0)).toBe(true);
+    expect(updateToolOptions).toHaveBeenCalledWith({ brushOpacity: 100 });
+  });
+
+  it('sets fillOpacity when bucket or gradient is active', () => {
+    const setLayerOpacity = vi.fn();
+    const updateToolOptions = vi.fn();
+
+    expect(applyOpacityKey({ activeTool: 'gradient', document: makeDoc(), setLayerOpacity, updateToolOptions }, 7)).toBe(true);
+    expect(updateToolOptions).toHaveBeenCalledWith({ fillOpacity: 70 });
+    expect(setLayerOpacity).not.toHaveBeenCalled();
+  });
+
+  it('sets active layer opacity when a non-paint tool or smudge is active', () => {
+    const setLayerOpacity = vi.fn();
+    const updateToolOptions = vi.fn();
+
+    expect(applyOpacityKey({ activeTool: 'move', document: makeDoc('layer-2'), setLayerOpacity, updateToolOptions }, 3)).toBe(true);
+    expect(setLayerOpacity).toHaveBeenCalledWith('layer-2', 0.3);
+    expect(updateToolOptions).not.toHaveBeenCalled();
+
+    expect(applyOpacityKey({ activeTool: 'smudge', document: makeDoc('layer-1'), setLayerOpacity, updateToolOptions }, 0)).toBe(true);
+    expect(setLayerOpacity).toHaveBeenCalledWith('layer-1', 1);
+  });
+});
+
+describe('adjacentLayerId', () => {
+  const doc = {
+    id: 'doc-1',
+    activeLayerId: 'layer-2',
+    layers: [
+      { id: 'layer-1' },
+      { id: 'layer-2' },
+      { id: 'layer-3' },
+    ],
+  } as unknown as Parameters<typeof adjacentLayerId>[0];
+
+  it('returns the layer below (-1) or above (+1) in stack order', () => {
+    expect(adjacentLayerId(doc, -1)).toBe('layer-1');
+    expect(adjacentLayerId(doc, 1)).toBe('layer-3');
+    expect(adjacentLayerId({ ...doc, activeLayerId: 'layer-1' }, -1)).toBeNull();
+    expect(adjacentLayerId({ ...doc, activeLayerId: 'layer-3' }, 1)).toBeNull();
   });
 });

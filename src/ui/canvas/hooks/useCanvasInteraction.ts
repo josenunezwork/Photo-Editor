@@ -165,6 +165,7 @@ import {
   type DrawableTarget,
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSample';
+import { eraseCoverageForTarget } from '@/ui/canvas/overlay/overlayPainters';
 import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 // The clone/heal source sentences are shared with the Tool Options control that
 // arms the gesture, so they live in that surface's copy module — a leaf with no
@@ -1847,8 +1848,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const applyCoverage = useCallback(
-    (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100, effect?: PaintCoverageEffect) => {
-      const fg = hexToRgba(foregroundColor);
+    (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100, effect?: PaintCoverageEffect, colorHex = foregroundColor) => {
+      const fg = hexToRgba(colorHex);
       const maskValue = lumaSrgb(fg);
       const color = target.kind === 'mask'
         ? [maskValue, maskValue, maskValue, 1] as const
@@ -6559,6 +6560,64 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction) {
+        const currentDocument = useEditorStore.getState().document;
+        const command = event.metaKey || event.ctrlKey;
+        const target = currentDocument ? getDrawableTarget() : null;
+
+        if (currentDocument && target && !target.layer.locked) {
+          const isClear = !event.altKey && !command && Boolean(currentDocument.selection?.bounds);
+          const isForegroundFill = event.altKey && !command;
+          const isBackgroundFill = command && !event.altKey;
+
+          if (isClear || isForegroundFill || isBackgroundFill) {
+            const coverage = eraseCoverageForTarget(target, currentDocument.selection);
+            const dirtyRect = coverageBytesDirtyRect(coverage, target.width, target.height);
+
+            if (dirtyRect) {
+              const label = isClear
+                ? 'Clear selection'
+                : isForegroundFill
+                  ? 'Fill with foreground color'
+                  : 'Fill with background color';
+              const backupId = createId('keyfill-backup');
+              copyTarget(target, backupId);
+              applyCoverage(
+                target,
+                coverage,
+                isClear,
+                'normal',
+                1,
+                undefined,
+                isBackgroundFill ? backgroundColor : foregroundColor,
+              );
+              const plan = planTileHistory(target, backupId, regionTileRects(dirtyRect, target.width, target.height));
+
+              if (plan.status === 'no-op') {
+                useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+              } else if (plan.status === 'tiles') {
+                commitRegionTileCommand(label, target, plan.diff, { consumesFreshCanvas: !isClear && target.kind === 'layer' });
+                useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+              } else {
+                const finalId = createId('keyfill-final');
+                copyTarget(target, finalId);
+                commitCompletedResourceCommand(
+                  label,
+                  () => restoreTarget(target, finalId),
+                  () => restoreTarget(target, backupId),
+                  [finalId, backupId],
+                  fullLayerHistoryBytes(target.width, target.height),
+                  { consumesFreshCanvas: !isClear && target.kind === 'layer' },
+                );
+              }
+            }
+
+            event.preventDefault();
+            return;
+          }
+        }
+      }
+
       if (
         activeTool === 'directSelect'
         && interaction?.type !== 'vectorEdit'
@@ -6634,7 +6693,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
+  }, [activeTool, applyCoverage, applySelection, backgroundColor, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, foregroundColor, getDrawableTarget, interaction, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
