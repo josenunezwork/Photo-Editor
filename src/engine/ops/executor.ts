@@ -144,6 +144,21 @@ export class OpExecutor {
    * unchanged upstream nodes.
    */
   private readonly prefixCache = new Map<string, PrefixCacheEntry>();
+  /**
+   * Single-slot intermediate blur checkpoint for composite spatial ops so
+   * dragging non-radius sliders skips recomputing the unchanged Gaussian blur.
+   */
+  private cachedIntermediateBlur: {
+    layerId: string;
+    baseKey: string;
+    blurKey: string;
+    framebuffer: Framebuffer;
+  } | null = null;
+  private activeEffectInputContext: {
+    layerId: string;
+    baseKey: string;
+    upstreamHash: string;
+  } | null = null;
   private readonly lutCache = new Map<string, LutCacheEntry>();
   /** Per-node Curve/Gradient LUTs are tiny but may be produced by long edit sessions. */
   private static readonly MAX_RETAINED_LUTS = 128;
@@ -316,6 +331,8 @@ export class OpExecutor {
     // headroom reserved here still holds when the entry lands below.
     const recycled = this.evictLayerCache(layerId, bytes, cached ? null : source);
     let result: EffectResult;
+    const previousInputContext = this.activeEffectInputContext;
+    this.activeEffectInputContext = { layerId, baseKey, upstreamHash: '' };
 
     try {
       result = this.prefixCache && enabled.length >= 2
@@ -336,6 +353,8 @@ export class OpExecutor {
       // framebuffer it handed back: nothing else references it any more.
       recycled?.destroy();
       throw error;
+    } finally {
+      this.activeEffectInputContext = previousInputContext ?? null;
     }
 
     const framebuffer = cached?.framebuffer ?? recycled ?? this.createFramebuffer(source.width, source.height);
@@ -388,6 +407,9 @@ export class OpExecutor {
           targetPrefixLen = diffIdx;
         }
         if (targetPrefixLen > startIdx) {
+          if (this.activeEffectInputContext) {
+            this.activeEffectInputContext.upstreamHash = nodeHashes.slice(0, startIdx).join('|');
+          }
           const midResult = this.applyEffects(
             prefixEntry.framebuffer.texture,
             enabled.slice(startIdx, targetPrefixLen),
@@ -406,11 +428,17 @@ export class OpExecutor {
               framebuffer: nextFb,
               bytes,
             });
+            if (this.activeEffectInputContext) {
+              this.activeEffectInputContext.upstreamHash = nodeHashes.slice(0, targetPrefixLen).join('|');
+            }
             return this.applyEffects(nextFb.texture, enabled.slice(targetPrefixLen), source.width, source.height, selectionClip, samplingMask);
           } finally {
             this.release(midResult);
           }
         }
+      }
+      if (this.activeEffectInputContext) {
+        this.activeEffectInputContext.upstreamHash = nodeHashes.slice(0, startIdx).join('|');
       }
       return this.applyEffects(
         prefixEntry.framebuffer.texture,
@@ -435,9 +463,15 @@ export class OpExecutor {
     }
 
     if (splitIdx <= 0) {
+      if (this.activeEffectInputContext) {
+        this.activeEffectInputContext.upstreamHash = '';
+      }
       return this.applyEffects(source, enabled, source.width, source.height, selectionClip, samplingMask);
     }
 
+    if (this.activeEffectInputContext) {
+      this.activeEffectInputContext.upstreamHash = '';
+    }
     const prefixResult = this.applyEffects(
       source,
       enabled.slice(0, splitIdx),
@@ -463,6 +497,9 @@ export class OpExecutor {
     }
 
     const savedPrefix = this.prefixCache.get(layerId)!;
+    if (this.activeEffectInputContext) {
+      this.activeEffectInputContext.upstreamHash = nodeHashes.slice(0, splitIdx).join('|');
+    }
     return this.applyEffects(
       savedPrefix.framebuffer.texture,
       enabled.slice(splitIdx),
@@ -575,10 +612,15 @@ export class OpExecutor {
   applyEffects(source: Texture, effects: AdjustmentNode[], width: number, height: number, selectionClip: SelectionClip | null = null, samplingMask: Texture | null = null): EffectResult {
     let current = source;
     let owned: Framebuffer | null = null;
+    const ctx = this.activeEffectInputContext ?? null;
+    let upstreamHash = ctx ? ctx.upstreamHash : '';
 
     for (const effect of effects) {
       if (!effect.enabled) {
         continue;
+      }
+      if (ctx) {
+        ctx.upstreamHash = upstreamHash;
       }
 
       const opacity = Math.min(1, Math.max(0, effect.opacity ?? 1));
@@ -606,6 +648,11 @@ export class OpExecutor {
 
       owned = next;
       current = next.texture;
+      if (ctx) {
+        const effectHash = `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${stableParamHash(effect.params)}`;
+        upstreamHash = upstreamHash ? `${upstreamHash}|${effectHash}` : effectHash;
+        ctx.upstreamHash = upstreamHash;
+      }
     }
 
     return { texture: current, framebuffer: owned };
@@ -667,6 +714,11 @@ export class OpExecutor {
    * context teardown) — a plain content edit wants `markLayerStale`.
    */
   invalidateLayer(layerId: string): void {
+    if (this.cachedIntermediateBlur?.layerId === layerId) {
+      this.cachedIntermediateBlur.framebuffer.destroy();
+      this.cachedIntermediateBlur = null;
+    }
+
     const prefix = this.prefixCache?.get(layerId);
     if (prefix) {
       prefix.framebuffer.destroy();
@@ -697,6 +749,11 @@ export class OpExecutor {
    * `setSize` if the source dimensions moved), and overwrites it in place.
    */
   markLayerStale(layerId: string): void {
+    if (this.cachedIntermediateBlur?.layerId === layerId) {
+      this.cachedIntermediateBlur.baseKey = '';
+      this.cachedIntermediateBlur.blurKey = '';
+    }
+
     const prefix = this.prefixCache?.get(layerId);
     if (prefix) {
       prefix.baseKey = '';
@@ -730,6 +787,11 @@ export class OpExecutor {
   }
 
   invalidateAll(): void {
+    if (this.cachedIntermediateBlur) {
+      this.cachedIntermediateBlur.framebuffer.destroy();
+      this.cachedIntermediateBlur = null;
+    }
+
     if (this.prefixCache) {
       for (const prefix of this.prefixCache.values()) {
         prefix.framebuffer.destroy();
@@ -1275,21 +1337,75 @@ export class OpExecutor {
     }
   }
 
+  private withIntermediateBlur<T>(
+    subKey: string,
+    width: number,
+    height: number,
+    compute: () => Framebuffer,
+    consume: (blurredTexture: Texture) => T,
+  ): T {
+    const ctx = this.activeEffectInputContext ?? null;
+    if (!ctx) {
+      const blurred = compute();
+      try {
+        return consume(blurred.texture);
+      } finally {
+        this.pool.release(blurred);
+      }
+    }
+
+    const fullBlurKey = `${ctx.layerId}:${ctx.baseKey}:${ctx.upstreamHash}:${String(width)}x${String(height)}:${subKey}`;
+    const existing = this.cachedIntermediateBlur;
+    if (
+      existing
+      && existing.blurKey === fullBlurKey
+      && existing.baseKey !== ''
+      && existing.framebuffer.texture.width === width
+      && existing.framebuffer.texture.height === height
+    ) {
+      return consume(existing.framebuffer.texture);
+    }
+
+    const blurred = compute();
+    try {
+      const cacheFb = existing?.framebuffer ?? this.createFramebuffer(width, height);
+      if (cacheFb.texture.width !== width || cacheFb.texture.height !== height) {
+        cacheFb.setSize(width, height);
+      }
+      this.copyInto(blurred.texture, cacheFb);
+      this.cachedIntermediateBlur = {
+        layerId: ctx.layerId,
+        baseKey: ctx.baseKey,
+        blurKey: fullBlurKey,
+        framebuffer: cacheFb,
+      };
+    } finally {
+      this.pool.release(blurred);
+    }
+    return consume(this.cachedIntermediateBlur.framebuffer.texture);
+  }
+
   private applyUnsharp(source: Texture, width: number, height: number, stdDev: number, scale: number, threshold: number): Framebuffer {
-    const blurred = this.applyGaussianBlur(source, width, height, stdDev, stdDev);
-    const target = this.pool.acquire(width, height);
-    const program = this.program('unsharp', unsharpFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    blurred.texture.bind(1);
-    program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
-    program.setUniform('uScale', scale);
-    program.setUniform('uThreshold', threshold);
-    this.quad.drawFullscreen(program);
-    this.pool.release(blurred);
-    return target;
+    return this.withIntermediateBlur(
+      `gauss:${String(stdDev)}`,
+      width,
+      height,
+      () => this.applyGaussianBlur(source, width, height, stdDev, stdDev),
+      (blurredTexture) => {
+        const target = this.pool.acquire(width, height);
+        const program = this.program('unsharp', unsharpFragmentShader);
+        target.bind();
+        program.use();
+        source.bind(0);
+        blurredTexture.bind(1);
+        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+        program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+        program.setUniform('uScale', scale);
+        program.setUniform('uThreshold', threshold);
+        this.quad.drawFullscreen(program);
+        return target;
+      },
+    );
   }
 
   private applyPixelize(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
@@ -1733,30 +1849,39 @@ export class OpExecutor {
     const strength = numberParam(node, 'strength', 0.7);
     const threshold = numberParam(node, 'threshold', 0.4);
 
-    const bright = this.pool.acquire(width, height);
-    const brightProgram = this.program('bright-pass', brightPassFragmentShader);
-    bright.bind();
-    brightProgram.use();
-    source.bind(0);
-    brightProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    brightProgram.setUniform('uThreshold', threshold);
-    this.quad.drawFullscreen(brightProgram);
-
-    const blurred = this.applyGaussianBlur(bright.texture, width, height, radius, radius);
-    this.pool.release(bright);
-
-    const target = this.pool.acquire(width, height);
-    const compositeProgram = this.program('glow-composite', glowCompositeFragmentShader);
-    target.bind();
-    compositeProgram.use();
-    source.bind(0);
-    blurred.texture.bind(1);
-    compositeProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-    compositeProgram.setUniform('uGlow', { kind: 'sampler2D', value: 1 });
-    compositeProgram.setUniform('uStrength', strength);
-    this.quad.drawFullscreen(compositeProgram);
-    this.pool.release(blurred);
-    return target;
+    return this.withIntermediateBlur(
+      `glow:${String(threshold)}:${String(radius)}`,
+      width,
+      height,
+      () => {
+        const bright = this.pool.acquire(width, height);
+        try {
+          const brightProgram = this.program('bright-pass', brightPassFragmentShader);
+          bright.bind();
+          brightProgram.use();
+          source.bind(0);
+          brightProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          brightProgram.setUniform('uThreshold', threshold);
+          this.quad.drawFullscreen(brightProgram);
+          return this.applyGaussianBlur(bright.texture, width, height, radius, radius);
+        } finally {
+          this.pool.release(bright);
+        }
+      },
+      (blurredTexture) => {
+        const target = this.pool.acquire(width, height);
+        const compositeProgram = this.program('glow-composite', glowCompositeFragmentShader);
+        target.bind();
+        compositeProgram.use();
+        source.bind(0);
+        blurredTexture.bind(1);
+        compositeProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+        compositeProgram.setUniform('uGlow', { kind: 'sampler2D', value: 1 });
+        compositeProgram.setUniform('uStrength', strength);
+        this.quad.drawFullscreen(compositeProgram);
+        return target;
+      },
+    );
   }
 
   private applyDistort(
@@ -1921,43 +2046,56 @@ export class OpExecutor {
     const highlights = Math.max(-1, Math.min(1, numberParam(node, 'highlights', 0)));
     if (shadows === 0 && highlights === 0) return this.copyToTemp(source, width, height);
     const radius = shadowsHighlightsRadius(node, width, height);
-    const blurred = this.applyGaussianBlur(source, width, height, radius, radius);
-    let target: Framebuffer | null = null;
-    try {
-      target = this.pool.acquire(width, height);
-      const program = this.program('shadows-highlights', shadowsHighlightsFragmentShader);
-      target.bind();
-      program.use();
-      source.bind(0);
-      blurred.texture.bind(1);
-      program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-      program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
-      program.setUniform('uShadows', shadows);
-      program.setUniform('uHighlights', highlights);
-      this.quad.drawFullscreen(program);
-      return target;
-    } catch (error) {
-      if (target) this.pool.release(target);
-      throw error;
-    } finally { this.pool.release(blurred); }
+    return this.withIntermediateBlur(
+      `gauss:${String(radius)}`,
+      width,
+      height,
+      () => this.applyGaussianBlur(source, width, height, radius, radius),
+      (blurredTexture) => {
+        let target: Framebuffer | null = null;
+        try {
+          target = this.pool.acquire(width, height);
+          const program = this.program('shadows-highlights', shadowsHighlightsFragmentShader);
+          target.bind();
+          program.use();
+          source.bind(0);
+          blurredTexture.bind(1);
+          program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+          program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+          program.setUniform('uShadows', shadows);
+          program.setUniform('uHighlights', highlights);
+          this.quad.drawFullscreen(program);
+          return target;
+        } catch (error) {
+          if (target) this.pool.release(target);
+          throw error;
+        }
+      },
+    );
   }
 
   private applyClarity(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
     const amount = numberParam(node, 'amount', 0.3);
     const radius = Math.max(1, numberParam(node, 'radius', 40));
-    const blurred = this.applyGaussianBlur(source, width, height, radius, radius);
-    const target = this.pool.acquire(width, height);
-    const program = this.program('clarity', clarityFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    blurred.texture.bind(1);
-    program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
-    program.setUniform('uAmount', amount);
-    this.quad.drawFullscreen(program);
-    this.pool.release(blurred);
-    return target;
+    return this.withIntermediateBlur(
+      `gauss:${String(radius)}`,
+      width,
+      height,
+      () => this.applyGaussianBlur(source, width, height, radius, radius),
+      (blurredTexture) => {
+        const target = this.pool.acquire(width, height);
+        const program = this.program('clarity', clarityFragmentShader);
+        target.bind();
+        program.use();
+        source.bind(0);
+        blurredTexture.bind(1);
+        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+        program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+        program.setUniform('uAmount', amount);
+        this.quad.drawFullscreen(program);
+        return target;
+      },
+    );
   }
 
   private applySplitToning(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
@@ -2079,24 +2217,30 @@ export class OpExecutor {
       return this.copyToTemp(source, width, height);
     }
 
-    const blurred = this.applyGaussianBlur(source, width, height, blur, blur);
-    const target = this.pool.acquire(width, height);
-    const program = this.program('tilt-shift', tiltShiftCompositeFragmentShader);
-    const frame = this.docCoordFrame;
-    target.bind();
-    program.use();
-    source.bind(0);
-    blurred.texture.bind(1);
-    program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
-    program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
-    program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
-    program.setUniform('uCenter', numberParam(node, 'center', 0.5));
-    program.setUniform('uWidth', numberParam(node, 'width', 0.22));
-    program.setUniform('uOrient', { kind: 'int', value: stringParam(node, 'orientation', 'horizontal') === 'vertical' ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    this.pool.release(blurred);
-    return target;
+    return this.withIntermediateBlur(
+      `gauss:${String(blur)}`,
+      width,
+      height,
+      () => this.applyGaussianBlur(source, width, height, blur, blur),
+      (blurredTexture) => {
+        const target = this.pool.acquire(width, height);
+        const program = this.program('tilt-shift', tiltShiftCompositeFragmentShader);
+        const frame = this.docCoordFrame;
+        target.bind();
+        program.use();
+        source.bind(0);
+        blurredTexture.bind(1);
+        program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
+        program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+        program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
+        program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
+        program.setUniform('uCenter', numberParam(node, 'center', 0.5));
+        program.setUniform('uWidth', numberParam(node, 'width', 0.22));
+        program.setUniform('uOrient', { kind: 'int', value: stringParam(node, 'orientation', 'horizontal') === 'vertical' ? 1 : 0 });
+        this.quad.drawFullscreen(program);
+        return target;
+      },
+    );
   }
 
   private applyScanlines(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {

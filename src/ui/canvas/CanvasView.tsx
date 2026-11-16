@@ -3470,7 +3470,8 @@ export function CanvasView() {
             ? readPixelOnlyDocumentOutput(
               'editor-composite-readback',
               currentDocument,
-              (target) => compositor.captureCompositeSample(target, maxEdge),
+              (target) => compositor.captureMatchingDraftPreviewSample(target, maxEdge)
+                ?? compositor.captureCompositeSample(target, maxEdge),
             )
             : null;
         },
@@ -7146,7 +7147,7 @@ export function CanvasView() {
   // busy label, yields two frames so the overlay actually renders, then runs the op.
   // A timeout fallback guarantees the op still runs if rAF is paused (backgrounded
   // tab), where the invisible spinner does not matter.
-  const deferHeavyWork = useCallback((label: string, work: () => void): Promise<void> => new Promise((resolve, reject) => {
+  const deferHeavyWork = useCallback((label: string, work: () => void | Promise<void>): Promise<void> => new Promise((resolve, reject) => {
     setBusyLabel(label);
 
     const pending = {
@@ -7185,14 +7186,29 @@ export function CanvasView() {
       pending.settled = true;
       cancelTimers();
 
+      let asyncWork: void | Promise<void>;
       try {
-        work();
-        resolve();
+        asyncWork = work();
       } catch (error) {
         reject(error);
-      } finally {
         finishBusyState();
+        return;
       }
+      if (asyncWork && typeof asyncWork.then === 'function') {
+        asyncWork.then(
+          () => {
+            resolve();
+            finishBusyState();
+          },
+          (error: unknown) => {
+            reject(error);
+            finishBusyState();
+          },
+        );
+        return;
+      }
+      resolve();
+      finishBusyState();
     };
 
     deferHeavyWorkRef.current.add(pending);
@@ -8092,13 +8108,20 @@ export function CanvasView() {
         original: null,
       };
 
+      const readbackAbort = new AbortController();
+      const abortReadback = () => { readbackAbort.abort(); };
+      options?.signal?.addEventListener('abort', abortReadback, { once: true });
+
       // The busy label is registered here, around the whole asynchronous job, so it survives the
       // worker round trip; `deferHeavyWork` below pushes and pops its own entry underneath it.
       // `reject` is what the teardown effect calls, so unmount terminates the worker.
       const busyEntry = {
         firstFrame: null as number | null,
         label,
-        reject: () => { workerHost.cancel('The filter was cancelled because the editor view closed.'); },
+        reject: () => {
+          readbackAbort.abort();
+          workerHost.cancel('The filter was cancelled because the editor view closed.');
+        },
         resolve: () => { /* settled by this function's own control flow */ },
         secondFrame: null as number | null,
         settled: false,
@@ -8107,13 +8130,16 @@ export function CanvasView() {
       deferHeavyWorkRef.current.add(busyEntry);
       setBusyLabel(label);
       setCancellableBusyWork({
-        cancel: () => { workerHost.cancel('The filter was cancelled.'); },
+        cancel: () => {
+          readbackAbort.abort();
+          workerHost.cancel('The filter was cancelled.');
+        },
         label,
         owner: busyEntry,
       });
 
       try {
-        await deferHeavyWork(label, () => {
+        await deferHeavyWork(label, async () => {
           // This is deliberately the first work after the two-frame yield. Do
           // not move a GPU readback, CPU process, or resource allocation above
           // this exact identity/revision fence.
@@ -8146,8 +8172,15 @@ export function CanvasView() {
 
           // Re-check immediately before the first expensive GPU→CPU readback.
           assertCanvasMutationActive(options);
-          const sourcePixels = compositor.readLayerPixelsSrgb(liveLayer);
+          const sourcePixels = liveLayer.size.w * liveLayer.size.h > 262_144
+            ? await compositor.readLayerPixelsSrgbAsync(liveLayer, readbackAbort.signal)
+            : compositor.readLayerPixelsSrgb(liveLayer);
           if (!sourcePixels) {
+            if (readbackAbort.signal.aborted && !options?.signal?.aborted) {
+              cancelledBeforeAdmission = true;
+              return;
+            }
+            assertCanvasMutationActive(options);
             noOpReason = 'Could not read the active layer.';
             return;
           }
@@ -8198,88 +8231,121 @@ export function CanvasView() {
           return canvasActionNoOp(reason, revisionBefore);
         }
         const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
-
-        // ── THE PUBLICATION FENCE ────────────────────────────────────────────────────────────────
-        // Everything from here to the transaction is one synchronous run. No await, no yield, no
-        // allocation that could trigger one. The store's resource-only commit cannot reject a
-        // stale result after the GPU has been written, so this is the only thing standing between
-        // a superseded computation and the wrong layer's pixels.
-        assertCanvasMutationActive(options);
-        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-        const mutationState = useEditorStore.getState();
-        const mutationDocument = mutationState.document;
-        const mutationLayer = activeRasterLayer(mutationDocument);
-        if (workerHost.generation !== identity.generation) {
-          const reason = 'The filter was cancelled.';
-          showToast(reason, 'info');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-        if (compositorRef.current !== compositor
-          || compositor.isContextLost()
-          || mutationState.resourceBridge !== resourceBridge
-          || mutationDocument !== currentDocument
-          || mutationDocument.revision !== currentDocument.revision
-          || !mutationLayer
-          || mutationLayer.id !== layer.id
-          || hasActiveRasterEditSession(mutationLayer.id)) {
-          const reason = 'The active document changed before the operation could be applied.';
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-
         const backupId = createId('op-backup');
         const finalId = createId('op-final');
-        let commitWitness: DocumentCommitWitness;
-        try {
-          commitWitness = commitWholeLayerPixelOpTransaction({
+        const preparedUpload = output.byteLength > 1_048_576
+          && await compositor.prepareWholeLayerPixelsAsync(
             backupId,
             finalId,
-            layerId: layer.id,
-            expectedDocumentId: currentDocument.id,
-            expectedRevision: currentDocument.revision + 1,
-            original: sourcePixels,
-            expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
-            copyLayer: copyLayerChecked,
-            upload: () => compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output),
-            readback: () => compositor.readLayerPixelsSrgb(layer),
-            restoreLayer: restoreLayerChecked,
-            disposeBackup: resourceBridge.disposeBackup,
-            commit: () => commitCompletedResourceCommand(
-              label,
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-              [finalId, backupId],
-              fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
-              options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
-            ),
-          });
-        } catch (error) {
-          if (error instanceof WholeLayerPixelOpIntegrityError) throw error;
-          const reason = 'Could not apply the whole-layer operation.';
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
+            sourcePixels.width,
+            sourcePixels.height,
+            output,
+            readbackAbort.signal,
+          );
+        let historyOwnsSnapshots = false;
 
-        const publishedState = useEditorStore.getState();
-        const published = publishedState.document;
-        const publishedCommand = commandPublishedForDocument(published);
-        const publication = {
-          witness: commitWitness,
-          published,
-          publishedCommand,
-          topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
-        };
-        if (!wholeLayerPixelOpPublicationIsExact(publication)) {
-          const reason = 'Could not confirm the whole-layer operation publication.';
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-        try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
+        try {
+          // ── THE PUBLICATION FENCE ────────────────────────────────────────────────────────────────
+          // Everything from here to the transaction is one synchronous run. No await, no yield, no
+          // allocation that could trigger one. The store's resource-only commit cannot reject a
+          // stale result after the GPU has been written, so this is the only thing standing between
+          // a superseded computation and the wrong layer's pixels.
+          assertCanvasMutationActive(options);
+          useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+          const mutationState = useEditorStore.getState();
+          const mutationDocument = mutationState.document;
+          const mutationLayer = activeRasterLayer(mutationDocument);
+          if (workerHost.generation !== identity.generation) {
+            const reason = 'The filter was cancelled.';
+            showToast(reason, 'info');
+            return canvasActionNoOp(reason, revisionBefore);
+          }
+          if (compositorRef.current !== compositor
+            || compositor.isContextLost()
+            || mutationState.resourceBridge !== resourceBridge
+            || mutationDocument !== currentDocument
+            || mutationDocument.revision !== currentDocument.revision
+            || !mutationLayer
+            || mutationLayer.id !== layer.id
+            || hasActiveRasterEditSession(mutationLayer.id)) {
+            const reason = 'The active document changed before the operation could be applied.';
+            showToast(reason, 'error');
+            return canvasActionNoOp(reason, revisionBefore);
+          }
 
-        showToast(successMsg, 'success');
-        dirtyRef.current = true;
-        return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
+          let commitWitness: DocumentCommitWitness;
+          try {
+            commitWitness = commitWholeLayerPixelOpTransaction({
+              backupId,
+              finalId,
+              layerId: layer.id,
+              expectedDocumentId: currentDocument.id,
+              expectedRevision: currentDocument.revision + 1,
+              original: sourcePixels,
+              expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
+              copyLayer: (sourceId, targetId) => (
+                preparedUpload && sourceId === layer.id && targetId === finalId
+                  ? compositor.verifyLayerMatchesBackupBitExact(layer.id, finalId)
+                  : copyLayerChecked(sourceId, targetId)
+              ),
+              upload: () => compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output),
+              readback: () => compositor.readLayerPixelsSrgb(layer),
+              uploadAndVerify: () => preparedUpload
+                ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, finalId, sourcePixels.width, sourcePixels.height)
+                : compositor.uploadAndVerifyPixelsToLayerChecked(layer.id, sourcePixels.width, sourcePixels.height, output),
+              verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),
+              restoreLayer: restoreLayerChecked,
+              disposeBackup: resourceBridge.disposeBackup,
+              commit: () => {
+                const witness = commitCompletedResourceCommand(
+                  label,
+                  () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+                  () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+                  [finalId, backupId],
+                  fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
+                  options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
+                );
+                if (witness) historyOwnsSnapshots = true;
+                return witness;
+              },
+            });
+          } catch (error) {
+            if (error instanceof WholeLayerPixelOpIntegrityError) {
+              historyOwnsSnapshots = true;
+              throw error;
+            }
+            const reason = 'Could not apply the whole-layer operation.';
+            showToast(reason, 'error');
+            return canvasActionNoOp(reason, revisionBefore);
+          }
+
+          const publishedState = useEditorStore.getState();
+          const published = publishedState.document;
+          const publishedCommand = commandPublishedForDocument(published);
+          const publication = {
+            witness: commitWitness,
+            published,
+            publishedCommand,
+            topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
+          };
+          if (!wholeLayerPixelOpPublicationIsExact(publication)) {
+            const reason = 'Could not confirm the whole-layer operation publication.';
+            showToast(reason, 'error');
+            return canvasActionNoOp(reason, revisionBefore);
+          }
+          try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
+
+          showToast(successMsg, 'success');
+          dirtyRef.current = true;
+          return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
+        } finally {
+          if (preparedUpload && !historyOwnsSnapshots) {
+            try { resourceBridge.disposeBackup(finalId); } catch { /* best-effort cleanup */ }
+            try { resourceBridge.disposeBackup(backupId); } catch { /* best-effort cleanup */ }
+          }
+        }
       } finally {
+        options?.signal?.removeEventListener('abort', abortReadback);
         busyEntry.settled = true;
         deferHeavyWorkRef.current.delete(busyEntry);
         const remaining = Array.from(deferHeavyWorkRef.current);
@@ -8300,8 +8366,10 @@ export function CanvasView() {
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
     const layer = activeRasterLayer(currentDocument);
     const revisionBefore = currentDocument?.revision ?? null;
+    const copyLayerChecked = resourceBridge?.copyLayerChecked;
+    const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
 
-    if (!compositor || !currentDocument || !resourceBridge || !layer) {
+    if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
       const reason = 'Select an unlocked raster layer to match.';
       showToast(reason, 'error');
       return canvasActionNoOp(reason, revisionBefore);
@@ -8323,44 +8391,296 @@ export function CanvasView() {
       return canvasActionNoOp(reason, revisionBefore);
     }
 
-    const { matchColor } = await import('@/lib/matchColor');
-    if (useEditorStore.getState().document !== currentDocument || sourceDocumentEditIsActive()) return canvasActionNoOp(featureLoadDocumentChanged, revisionBefore);
-    options?.mutationAuthority?.assertActive();
+    assertCanvasMutationActive(options);
     useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-    const targetPixels = compositor.readLayerPixelsSrgb(layer);
-    const refPixels = compositor.readLayerPixelsSrgb(reference);
-    if (!targetPixels || !refPixels) {
-      const reason = 'Could not read the layers.';
-      showToast(reason, 'error');
+
+    let host = wholeLayerWorkerHostRef.current;
+    if (!host) {
+      try {
+        const { createWholeLayerFilterWorkerHost } = await import('./pixelOps/wholeLayerFilterWorkerFactory');
+        host = createWholeLayerFilterWorkerHost();
+      } catch {
+        const reason = 'Could not start the background filter worker.';
+        showToast(reason, 'error');
+        return canvasActionNoOp(reason, revisionBefore);
+      }
+      if (wholeLayerWorkerClosedRef.current) {
+        host.dispose();
+        return canvasActionNoOp(featureLoadDocumentChanged, revisionBefore);
+      }
+      wholeLayerWorkerHostRef.current ??= host;
+      host = wholeLayerWorkerHostRef.current;
+    }
+    if (useEditorStore.getState().document !== currentDocument || sourceDocumentEditIsActive()) {
+      return canvasActionNoOp(featureLoadDocumentChanged, revisionBefore);
+    }
+    const workerHost = host;
+    if (workerHost.busy) {
+      const reason = 'Another whole-layer operation is already running.';
+      showToast(reason, 'info');
+      return canvasActionNoOp(reason, revisionBefore);
+    }
+    if (contentAwareScaleOperationRef.current) {
+      const reason = contentAwareScaleAlreadyRunningMessage;
+      showToast(reason, 'info');
       return canvasActionNoOp(reason, revisionBefore);
     }
 
-    const result = matchColor(
-      { width: targetPixels.width, height: targetPixels.height, data: new Uint8ClampedArray(targetPixels.data.buffer.slice(0)) },
-      // reference is only read, never mutated — a clamped view avoids a copy.
-      { width: refPixels.width, height: refPixels.height, data: new Uint8ClampedArray(refPixels.data.buffer, refPixels.data.byteOffset, refPixels.data.length) },
-    );
-    const output = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
+    const label = 'Match color';
+    const referenceLayer = reference;
+    const identity = workerHost.nextIdentity(currentDocument.id, layer.id, currentDocument.revision);
+    const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId
+      || healStrokeRef.current?.layerId === layerId
+      || cloneRef.current?.layerId === layerId
+      || liquifyRef.current?.layerId === layerId;
 
-    const backupId = createId('match-backup');
-    const finalId = createId('match-final');
-    options?.mutationAuthority?.assertActive();
-    useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-    resourceBridge.copyLayer(layer.id, backupId);
-    compositor.uploadPixelsToLayer(layer.id, targetPixels.width, targetPixels.height, output);
-    dirtyRef.current = true;
-    resourceBridge.copyLayer(layer.id, finalId);
-    commitCompletedResourceCommand(
-      'Match color',
-      () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-      () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-      [finalId, backupId],
-      fullLayerHistoryBytes(targetPixels.width, targetPixels.height),
-      options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
-    );
-    showToast(`Matched colour to ${reference.name}`, 'success');
-    return canvasActionApplied('Match color', revisionBefore);
-  }, [commitCompletedResourceCommand, showToast, sourceDocumentEditIsActive]);
+    let noOpReason: string | null = null;
+    let cancelledBeforeAdmission = false;
+    const staged: {
+      original: ReadbackPixels | null;
+      targetCopy: Uint8ClampedArray | null;
+      refCopy: Uint8ClampedArray | null;
+      refWidth: number;
+      refHeight: number;
+    } = {
+      original: null,
+      targetCopy: null,
+      refCopy: null,
+      refWidth: 0,
+      refHeight: 0,
+    };
+
+    const readbackAbort = new AbortController();
+    const abortReadback = () => { readbackAbort.abort(); };
+    options?.signal?.addEventListener('abort', abortReadback, { once: true });
+
+    const busyEntry = {
+      firstFrame: null as number | null,
+      label,
+      reject: () => {
+        readbackAbort.abort();
+        workerHost.cancel('Match color was cancelled because the editor view closed.');
+      },
+      resolve: () => { /* settled by this function's own control flow */ },
+      secondFrame: null as number | null,
+      settled: false,
+      timer: null as number | null,
+    };
+    deferHeavyWorkRef.current.add(busyEntry);
+    setBusyLabel(label);
+    setCancellableBusyWork({
+      cancel: () => {
+        readbackAbort.abort();
+        workerHost.cancel('Match color was cancelled.');
+      },
+      label,
+      owner: busyEntry,
+    });
+
+    try {
+      await deferHeavyWork(label, async () => {
+        assertCanvasMutationActive(options);
+        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+        if (workerHost.generation !== identity.generation) {
+          cancelledBeforeAdmission = true;
+          return;
+        }
+        const liveState = useEditorStore.getState();
+        const liveDocument = liveState.document;
+        const liveLayer = activeRasterLayer(liveDocument);
+        const liveRef = liveDocument?.layers.find((cand) => cand.id === referenceLayer.id && cand.type === 'raster') ?? null;
+        if (compositorRef.current !== compositor
+          || liveState.resourceBridge !== resourceBridge
+          || liveDocument !== currentDocument
+          || liveDocument.revision !== currentDocument.revision
+          || !liveLayer
+          || liveLayer.id !== layer.id
+          || !liveRef
+          || hasActiveRasterEditSession(liveLayer.id)
+          || hasActiveRasterEditSession(liveRef.id)) {
+          noOpReason = 'The active document changed before the operation could begin.';
+          return;
+        }
+
+        assertCanvasMutationActive(options);
+        const targetPixels = liveLayer.size.w * liveLayer.size.h > 262_144
+          ? await compositor.readLayerPixelsSrgbAsync(liveLayer, readbackAbort.signal)
+          : compositor.readLayerPixelsSrgb(liveLayer);
+        const refPixels = targetPixels
+          ? (liveRef.size.w * liveRef.size.h > 262_144
+            ? await compositor.readLayerPixelsSrgbAsync(liveRef, readbackAbort.signal)
+            : compositor.readLayerPixelsSrgb(liveRef))
+          : null;
+        if (!targetPixels || !refPixels) {
+          if (readbackAbort.signal.aborted && !options?.signal?.aborted) {
+            cancelledBeforeAdmission = true;
+            return;
+          }
+          assertCanvasMutationActive(options);
+          noOpReason = 'Could not read the layers.';
+          return;
+        }
+        staged.original = targetPixels;
+        staged.targetCopy = new Uint8ClampedArray(targetPixels.data.buffer.slice(0));
+        staged.refCopy = new Uint8ClampedArray(refPixels.data.buffer.slice(0));
+        staged.refWidth = refPixels.width;
+        staged.refHeight = refPixels.height;
+      });
+
+      if (cancelledBeforeAdmission) {
+        const reason = 'Match color was cancelled.';
+        showToast(reason, 'info');
+        return canvasActionNoOp(reason, revisionBefore);
+      }
+
+      const targetPixels = staged.original;
+      const targetCopy = staged.targetCopy;
+      const refCopy = staged.refCopy;
+      if (noOpReason || !targetPixels || !targetCopy || !refCopy) {
+        const reason = noOpReason ?? 'Could not read the layers.';
+        showToast(reason, 'error');
+        return canvasActionNoOp(reason, revisionBefore);
+      }
+
+      const outcome = await workerHost.runMatchColor({
+        identity,
+        width: targetPixels.width,
+        height: targetPixels.height,
+        pixels: targetCopy,
+        referenceWidth: staged.refWidth,
+        referenceHeight: staged.refHeight,
+        referencePixels: refCopy,
+      }, options?.signal);
+
+      if (outcome.kind !== 'ok') {
+        showToast(outcome.reason, outcome.kind === 'cancelled' ? 'info' : 'error');
+        return canvasActionNoOp(outcome.reason, revisionBefore);
+      }
+      if (outcome.width !== targetPixels.width
+        || outcome.height !== targetPixels.height
+        || outcome.data.byteLength !== targetPixels.data.byteLength) {
+        const reason = 'Could not verify the whole-layer operation output.';
+        showToast(reason, 'error');
+        return canvasActionNoOp(reason, revisionBefore);
+      }
+      const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
+      const backupId = createId('match-backup');
+      const finalId = createId('match-final');
+      const preparedUpload = output.byteLength > 1_048_576
+        && await compositor.prepareWholeLayerPixelsAsync(
+          backupId,
+          finalId,
+          targetPixels.width,
+          targetPixels.height,
+          output,
+          readbackAbort.signal,
+        );
+      let historyOwnsSnapshots = false;
+
+      try {
+        assertCanvasMutationActive(options);
+        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+        const mutationState = useEditorStore.getState();
+        const mutationDocument = mutationState.document;
+        const mutationLayer = activeRasterLayer(mutationDocument);
+        if (workerHost.generation !== identity.generation) {
+          const reason = 'Match color was cancelled.';
+          showToast(reason, 'info');
+          return canvasActionNoOp(reason, revisionBefore);
+        }
+        if (compositorRef.current !== compositor
+          || compositor.isContextLost()
+          || mutationState.resourceBridge !== resourceBridge
+          || mutationDocument !== currentDocument
+          || mutationDocument.revision !== currentDocument.revision
+          || !mutationLayer
+          || mutationLayer.id !== layer.id
+          || hasActiveRasterEditSession(mutationLayer.id)) {
+          const reason = 'The active document changed before the operation could be applied.';
+          showToast(reason, 'error');
+          return canvasActionNoOp(reason, revisionBefore);
+        }
+
+        let commitWitness: DocumentCommitWitness;
+        try {
+          commitWitness = commitWholeLayerPixelOpTransaction({
+            backupId,
+            finalId,
+            layerId: layer.id,
+            expectedDocumentId: currentDocument.id,
+            expectedRevision: currentDocument.revision + 1,
+            original: targetPixels,
+            expected: { width: targetPixels.width, height: targetPixels.height, data: output },
+            copyLayer: (sourceId, targetId) => (
+              preparedUpload && sourceId === layer.id && targetId === finalId
+                ? compositor.verifyLayerMatchesBackupBitExact(layer.id, finalId)
+                : copyLayerChecked(sourceId, targetId)
+            ),
+            upload: () => compositor.uploadPixelsToLayer(layer.id, targetPixels.width, targetPixels.height, output),
+            readback: () => compositor.readLayerPixelsSrgb(layer),
+            uploadAndVerify: () => preparedUpload
+              ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, finalId, targetPixels.width, targetPixels.height)
+              : compositor.uploadAndVerifyPixelsToLayerChecked(layer.id, targetPixels.width, targetPixels.height, output),
+            verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),
+            restoreLayer: restoreLayerChecked,
+            disposeBackup: resourceBridge.disposeBackup,
+            commit: () => {
+              const witness = commitCompletedResourceCommand(
+                label,
+                () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+                () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+                [finalId, backupId],
+                fullLayerHistoryBytes(targetPixels.width, targetPixels.height),
+                options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
+              );
+              if (witness) historyOwnsSnapshots = true;
+              return witness;
+            },
+          });
+        } catch (error) {
+          if (error instanceof WholeLayerPixelOpIntegrityError) {
+            historyOwnsSnapshots = true;
+            throw error;
+          }
+          const reason = 'Could not apply Match Color.';
+          showToast(reason, 'error');
+          return canvasActionNoOp(reason, revisionBefore);
+        }
+
+        const publishedState = useEditorStore.getState();
+        const published = publishedState.document;
+        const publishedCommand = commandPublishedForDocument(published);
+        const publication = {
+          witness: commitWitness,
+          published,
+          publishedCommand,
+          topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
+        };
+        if (!wholeLayerPixelOpPublicationIsExact(publication)) {
+          const reason = 'Could not confirm the Match Color publication.';
+          showToast(reason, 'error');
+          return canvasActionNoOp(reason, revisionBefore);
+        }
+        try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
+
+        dirtyRef.current = true;
+        showToast(`Matched colour to ${referenceLayer.name}`, 'success');
+        return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
+      } finally {
+        if (preparedUpload && !historyOwnsSnapshots) {
+          try { resourceBridge.disposeBackup(finalId); } catch { /* best-effort cleanup */ }
+          try { resourceBridge.disposeBackup(backupId); } catch { /* best-effort cleanup */ }
+        }
+      }
+    } finally {
+      options?.signal?.removeEventListener('abort', abortReadback);
+      busyEntry.settled = true;
+      deferHeavyWorkRef.current.delete(busyEntry);
+      const remaining = Array.from(deferHeavyWorkRef.current);
+      setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
+      setCancellableBusyWork((current) => current?.owner === busyEntry ? null : current);
+    }
+  }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, healStrokeRef, liquifyRef, showToast, sourceDocumentEditIsActive, strokeRef]);
 
   const pasteImageFromClipboard = useCallback(async () => {
     try {
@@ -8973,6 +9293,16 @@ export function CanvasView() {
       : null;
   }, []);
 
+  const sampleActiveLayerPixels = useCallback((maxEdge = 640) => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    const layer = activeRasterLayer(currentDocument);
+    if (!compositor || !layer) {
+      return null;
+    }
+    return compositor.readLayerSampleSrgb(layer, maxEdge);
+  }, []);
+
   const resolveWandWorkerHost = useCallback(async (): Promise<WandSelectWorkerHost | null> => {
     const existing = wandWorkerHostRef.current;
     if (existing) {
@@ -9086,6 +9416,8 @@ export function CanvasView() {
 
   const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
     () => !!latestRef.current.document && !tabTransitionRef.current && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
+      && deferHeavyWorkRef.current.size === 0 && !wholeLayerWorkerHostRef.current?.busy && contentAwareScaleOperationRef.current === null
+      && !globalThis.document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)
       && canvasInteractionState.panRef.current === null && pinchRef.current === null
       && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
     beginWandBusyOverlay);
@@ -9847,6 +10179,7 @@ export function CanvasView() {
       awaitDisplayedTransientFrame,
       inspectDisplayedTransientFrame,
       sampleMergedPixels,
+      sampleActiveLayerPixels,
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
       openSamSelection,

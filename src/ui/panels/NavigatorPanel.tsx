@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent as 
 import { Copy, Layers3, Maximize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
+import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import {
   navigatorCenterPan,
@@ -204,11 +205,25 @@ export function NavigatorPanel() {
     draw();
   }, [bridge, documentId, documentEpoch, draw]);
 
-  // Re-sample the composite thumbnail when the document changes.
+  // Re-sample the composite thumbnail when a committed document revision settles.
   useEffect(() => {
     if (!bridge || !documentId) {
       thumbnailRef.current = null;
       draw();
+      return undefined;
+    }
+
+    // Transient preview ticks stamp negative revisions on every pointer move; hold
+    // an existing thumbnail for the same document incarnation so dragging an effect
+    // slider does not stall the GL context on a per-frame composite readback.
+    const existing = thumbnailRef.current;
+    if (
+      revision !== null
+      && isTransientRenderRevision(revision)
+      && existing?.documentId === documentId
+      && existing.epoch === documentEpoch
+      && existing.bridge === bridge
+    ) {
       return undefined;
     }
 

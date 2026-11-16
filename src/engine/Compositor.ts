@@ -1018,6 +1018,208 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
+  /**
+   * Synchronous checked sibling of {@link uploadPixelsToLayer}: converts `pixels`
+   * into the native linear RGBA16F layer texture and verifies on the GPU that
+   * every texel round-trips through `linear_to_srgb` to the exact uploaded RGBA8
+   * byte before `temp` is destroyed.
+   */
+  uploadAndVerifyPixelsToLayerChecked(layerId: string, width: number, height: number, pixels: Uint8Array): boolean {
+    if (this.disposed || this.isContextLost() || width <= 0 || height <= 0 || pixels.byteLength !== width * height * 4) {
+      return false;
+    }
+    this.previewTargetSizes.delete(layerId);
+    const destination = this.resources.ensureLayerTexture(layerId, width, height);
+    const temp = new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    try {
+      temp.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+      this.withGlState(() => {
+        this.gl.disable(this.gl.SCISSOR_TEST);
+        const target = new Framebuffer(this.gl, destination, false);
+        try {
+          target.bind();
+          this.gl.clearColor(0, 0, 0, 0);
+          this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+          this.convertProgram.use();
+          temp.bind(0);
+          this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          this.quad.drawFullscreen(this.convertProgram);
+        } finally {
+          target.destroy();
+        }
+      });
+      this.bumpLayerSourceRevision(layerId);
+      const installed = this.resources.getTexture(layerId);
+      if (this.gl.isContextLost() || !installed || installed !== destination
+        || installed.width !== width || installed.height !== height) {
+        return false;
+      }
+      return this.readback
+        ? this.readback.verifyInstalledMatchesUploadRgba8Sync(installed, temp, width, height)
+        : this.textureMatchesRgba8(installed, width, height, pixels);
+    } catch {
+      return false;
+    } finally {
+      temp.destroy();
+    }
+  }
+
+  /**
+   * Stages a whole-layer RGBA8 output buffer directly into `finalId`'s native
+   * linear RGBA16F texture across short async row bands, verifies its
+   * `linear_to_srgb` round-trip asynchronously via PBO + fenceSync, and
+   * pre-allocates `backupId` before the synchronous publication fence so the
+   * atomic commit turn performs zero VRAM allocations and no redundant final
+   * texture copy on 24–50 MP layers.
+   */
+  async prepareWholeLayerPixelsAsync(
+    backupId: string,
+    finalId: string,
+    width: number,
+    height: number,
+    pixels: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    if (signal?.aborted || this.disposed || this.isContextLost()
+      || width <= 0 || height <= 0 || pixels.byteLength !== width * height * 4) {
+      return false;
+    }
+    const upload = new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    let succeeded = false;
+    try {
+      const bandRows = Math.max(1, Math.floor((8 * 1024 * 1024) / (width * 4)));
+      let sliceStart = performance.now();
+      for (let y = 0; y < height; y += bandRows) {
+        if (signal?.aborted || this.disposed || this.isContextLost()) {
+          return false;
+        }
+        const bandH = Math.min(bandRows, height - y);
+        const startByte = y * width * 4;
+        const endByte = (y + bandH) * width * 4;
+        upload.uploadSubPixels(0, y, width, bandH, pixels.subarray(startByte, endByte), this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+        if (this.gl.getError() !== this.gl.NO_ERROR) {
+          return false;
+        }
+        if (y + bandH < height && performance.now() - sliceStart >= 6) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          sliceStart = performance.now();
+        }
+      }
+
+      if (signal?.aborted || this.disposed || this.isContextLost()) {
+        return false;
+      }
+
+      const finalTexture = this.resources.ensureLayerTexture(finalId, width, height);
+      this.withGlState(() => {
+        this.gl.disable(this.gl.SCISSOR_TEST);
+        const target = new Framebuffer(this.gl, finalTexture, false);
+        try {
+          target.bind();
+          this.gl.clearColor(0, 0, 0, 0);
+          this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+          this.convertProgram.use();
+          upload.bind(0);
+          this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          this.quad.drawFullscreen(this.convertProgram);
+          if (this.gl.getError() !== this.gl.NO_ERROR) {
+            throw new Error('conversion-failed');
+          }
+        } finally {
+          target.destroy();
+        }
+      });
+      this.bumpLayerSourceRevision(finalId);
+
+      const verified = typeof this.gl.fenceSync === 'function' && typeof this.gl.getBufferSubData === 'function'
+        ? await this.readback.verifyTextureMatchesUploadRgba8Async(finalTexture, upload, width, height, signal)
+        : this.readback.verifyInstalledMatchesUploadRgba8Sync(finalTexture, upload, width, height);
+      if (!verified || signal?.aborted || this.disposed || this.isContextLost()) {
+        return false;
+      }
+
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (signal?.aborted || this.disposed || this.isContextLost()) {
+        return false;
+      }
+      this.resources.ensureLayerTexture(backupId, width, height);
+      this.gl.flush();
+
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (signal?.aborted || this.disposed || this.isContextLost()) {
+        return false;
+      }
+      succeeded = true;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      upload.destroy();
+      if (!succeeded) {
+        this.disposeLayerResource(finalId);
+        this.disposeLayerResource(backupId);
+      }
+    }
+  }
+
+  /**
+   * Installs a pre-converted, already round-trip-verified `finalId` snapshot
+   * from {@link prepareWholeLayerPixelsAsync} into `layerId` via a checked
+   * GPU-to-GPU copy inside the synchronous publication fence.
+   */
+  installPreparedWholeLayerPixelsChecked(
+    layerId: string,
+    finalId: string,
+    width: number,
+    height: number,
+  ): boolean {
+    if (this.disposed || this.isContextLost()) {
+      return false;
+    }
+    const preparedTexture = this.resources.getTexture(finalId);
+    if (!preparedTexture || preparedTexture.width !== width || preparedTexture.height !== height) {
+      return false;
+    }
+    this.previewTargetSizes.delete(layerId);
+    const destination = this.resources.ensureLayerTexture(layerId, width, height);
+    if (!this.copyTextureChecked(preparedTexture, destination, true)) {
+      return false;
+    }
+    this.bumpLayerSourceRevision(layerId);
+    const installed = this.resources.getTexture(layerId);
+    return !this.gl.isContextLost()
+      && installed === destination
+      && installed.width === width
+      && installed.height === height;
+  }
+
+  /**
+   * Exhaustive GPU bit-exact check that `layerId`'s native storage matches `backupId`.
+   */
+  verifyLayerMatchesBackupBitExact(layerId: string, backupId: string): boolean {
+    if (this.disposed || this.isContextLost()) return false;
+    const layer = this.resources.getTexture(layerId);
+    const backup = this.resources.getTexture(backupId);
+    if (!layer || !backup) return false;
+    return this.textureStorageMatches(layer, backup);
+  }
+
   private ensureLiquifyTexture(width: number, height: number): Texture {
     const existing = this.liquifyTexture;
 
@@ -1288,6 +1490,25 @@ export class Compositor {
     this.askDraftWindow = null;
     this.askDraftDocument = null;
     this.askDraftSourceDocument = null;
+  }
+
+  /**
+   * Reuses an already-rendered full-frame draft composite when a UI panel requests
+   * a small composite sample (<= draft edge) on the initial preview frame before
+   * the full-resolution settle timer runs.
+   */
+  captureMatchingDraftPreviewSample(document: Document, maxEdge = 256): ReadbackPixels | null {
+    const draft = this.askDraftDocument;
+    const child = this.askDraftRenderer;
+    if (!draft || !child || this.askDraftSourceDocument !== document || this.askDraftWindow?.cropped) {
+      return null;
+    }
+    const draftEdge = Math.max(draft.width, draft.height);
+    const fullEdge = Math.max(document.width, document.height);
+    if (draftEdge < Math.min(maxEdge, fullEdge)) {
+      return null;
+    }
+    return child.captureCompositeSample(draft, maxEdge);
   }
 
   captureDraftPreviewSample(maxEdge: number, rect?: Readonly<{ x: number; y: number; width: number; height: number }>): ReadbackPixels {
@@ -4276,6 +4497,51 @@ export class Compositor {
 
     const sourceSize = layerSourceSize(layer);
     return this.readTextureSrgb(texture, sourceSize.w, sourceSize.h, false);
+  }
+
+  /**
+   * Downsampled sRGB readback of a raster layer for interactive dialog previews.
+   * Uses linear texture filtering on the GPU so sampling a 24–50 MP layer at
+   * <= 640 px reads back under 1 MB in a couple of milliseconds.
+   */
+  readLayerSampleSrgb(
+    layer: Layer,
+    maxEdge = 640,
+  ): { pixels: ReadbackPixels; sourceWidth: number; sourceHeight: number } | null {
+    if (this.disposed || this.isContextLost() || layer.type !== 'raster') {
+      return null;
+    }
+    const texture = this.resources.getTexture(layer.id);
+    if (!texture) {
+      return null;
+    }
+    const sourceSize = layerSourceSize(layer);
+    const sourceWidth = sourceSize.w;
+    const sourceHeight = sourceSize.h;
+    if (sourceWidth <= 0 || sourceHeight <= 0) {
+      return null;
+    }
+    const clampedEdge = Math.max(1, Math.min(Math.floor(maxEdge), Math.max(sourceWidth, sourceHeight)));
+    const scale = Math.min(1, clampedEdge / Math.max(sourceWidth, sourceHeight));
+    const width = Math.max(1, Math.round(sourceWidth * scale));
+    const height = Math.max(1, Math.round(sourceHeight * scale));
+    if (width === texture.width && height === texture.height) {
+      return {
+        pixels: this.readTextureSrgb(texture, width, height, false),
+        sourceWidth,
+        sourceHeight,
+      };
+    }
+    try {
+      texture.setFilter(this.gl.LINEAR);
+      return {
+        pixels: this.readTextureSrgb(texture, width, height, false),
+        sourceWidth,
+        sourceHeight,
+      };
+    } finally {
+      texture.setFilter(this.gl.NEAREST);
+    }
   }
 
   async readLayerPixelsSrgbAsync(layer: Layer, signal?: AbortSignal): Promise<ReadbackPixels | null> {

@@ -1,62 +1,16 @@
-import { matchReduceFragmentShader } from './CompositorReadback';
+import { matchReduceFragmentShader, rgba8MatchFragmentShader } from './CompositorReadback';
 import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
 import type { FullscreenQuad } from './gl/quad';
 import type { Texture } from './gl/texture';
 import { waitGpuFenceAsync } from './gl/waitGpuFence';
-import { colorManagementGLSL, fullscreenVertexShader } from './shaders/common';
+import { fullscreenVertexShader } from './shaders/common';
 
 interface VerificationPorts {
   gl: WebGL2RenderingContext;
   quad: FullscreenQuad;
   withGlState<T>(operation: () => T): T;
 }
-
-// Exhaustive GPU texel-by-texel round-trip verification for async checked layer
-// and mask installs. Each output fragment inspects an 8x8 block of source texels
-// so Keep never stalls on a document-sized synchronous CPU readPixels + byte scan.
-const rgba8MatchFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-uniform sampler2D uInstalled;
-uniform sampler2D uUpload;
-uniform vec2 uSize;
-uniform int uMaskAlpha8;
-out vec4 outColor;
-${colorManagementGLSL}
-void main() {
-  ivec2 size = ivec2(uSize);
-  ivec2 base = ivec2(gl_FragCoord.xy) * 8;
-  float ok = 1.0;
-  for (int dy = 0; dy < 8; dy += 1) {
-    int y = base.y + dy;
-    if (y >= size.y) continue;
-    int installedY = size.y - 1 - y;
-    for (int dx = 0; dx < 8; dx += 1) {
-      int x = base.x + dx;
-      if (x >= size.x) continue;
-      if (uMaskAlpha8 == 1) {
-        float exp255 = floor(texelFetch(uUpload, ivec2(x, y), 0).r * 255.0 + 0.5);
-        vec4 act255 = floor(texelFetch(uInstalled, ivec2(x, installedY), 0) * 255.0 + 0.5);
-        vec4 diff = abs(act255 - vec4(exp255, exp255, exp255, 255.0));
-        if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
-          ok = 0.0;
-        }
-      } else {
-        vec4 expected = texelFetch(uUpload, ivec2(x, y), 0);
-        vec4 actualLin = texelFetch(uInstalled, ivec2(x, installedY), 0);
-        vec4 actualSrgb = vec4(linear_to_srgb(clamp(actualLin.rgb, 0.0, 1.0)), clamp(actualLin.a, 0.0, 1.0));
-        vec4 exp255 = floor(expected * 255.0 + 0.5);
-        vec4 diff = abs(actualSrgb * 255.0 - exp255);
-        if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
-          ok = 0.0;
-        }
-      }
-    }
-  }
-  outColor = vec4(ok, ok, ok, 1.0);
-}
-`;
 
 export class TextureUploadVerifier {
   private rgba8MatchProgram: Program | null = null;

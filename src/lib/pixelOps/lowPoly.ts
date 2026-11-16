@@ -64,9 +64,56 @@ function inCircumcircle(p: Point, a: Point, b: Point, c: Point): boolean {
   return area > 0 ? det > 0 : det < 0;
 }
 
+interface ActiveTriangle {
+  a: number;
+  b: number;
+  c: number;
+  cx: number;
+  cy: number;
+  r2: number;
+  rightX: number;
+  degenerate: boolean;
+}
+
+function makeActiveTriangle(pts: Point[], a: number, b: number, c: number): ActiveTriangle {
+  const pa = pts[a];
+  const pb = pts[b];
+  const pc = pts[c];
+  const ax = pa.x;
+  const ay = pa.y;
+  const bx = pb.x - ax;
+  const by = pb.y - ay;
+  const cx = pc.x - ax;
+  const cy = pc.y - ay;
+  const d = 2 * (bx * cy - by * cx);
+  if (Math.abs(d) < 1e-12) {
+    return { a, b, c, cx: 0, cy: 0, r2: 0, rightX: Infinity, degenerate: true };
+  }
+  const b2 = bx * bx + by * by;
+  const c2 = cx * cx + cy * cy;
+  const ux = (cy * b2 - by * c2) / d;
+  const uy = (bx * c2 - cx * b2) / d;
+  const r2 = ux * ux + uy * uy;
+  const r = Math.sqrt(r2);
+  const centerX = ax + ux;
+  const centerY = ay + uy;
+  return {
+    a,
+    b,
+    c,
+    cx: centerX,
+    cy: centerY,
+    r2,
+    // Small relative margin keeps cocircular boundary tests conservative before retiring.
+    rightX: centerX + r * (1 + 1e-7) + 1e-9,
+    degenerate: false,
+  };
+}
+
 /**
- * Bowyer–Watson Delaunay triangulation of a point set. Returns triangles as
- * triples of indices into `points` (super-triangle vertices removed).
+ * Bowyer–Watson Delaunay triangulation of a point set, sweeping points in
+ * ascending x order so triangles whose circumcircles lie strictly behind the
+ * sweep line retire immediately instead of being re-tested against every later point.
  */
 export function delaunay(points: Point[]): Triangle[] {
   const n = points.length;
@@ -77,7 +124,8 @@ export function delaunay(points: Point[]): Triangle[] {
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const p of points) {
+  for (let i = 0; i < n; i += 1) {
+    const p = points[i];
     if (p.x < minX) minX = p.x;
     if (p.y < minY) minY = p.y;
     if (p.x > maxX) maxX = p.x;
@@ -95,49 +143,91 @@ export function delaunay(points: Point[]): Triangle[] {
   const s1 = pts.push({ x: midX, y: midY + dmax }) - 1;
   const s2 = pts.push({ x: midX + dmax, y: midY - dmax }) - 1;
 
-  let triangles: Triangle[] = [[s0, s1, s2]];
+  const order = Array.from({ length: n }, (_, i) => i);
+  order.sort((i, j) => pts[i].x - pts[j].x || pts[i].y - pts[j].y || i - j);
 
-  for (let ip = 0; ip < n; ip += 1) {
+  const active: ActiveTriangle[] = [makeActiveTriangle(pts, s0, s1, s2)];
+  const completed: Triangle[] = [];
+  const edgeA: number[] = [];
+  const edgeB: number[] = [];
+
+  for (let step = 0; step < n; step += 1) {
+    const ip = order[step];
     const p = pts[ip];
-    const bad: Triangle[] = [];
-    for (const t of triangles) {
-      if (inCircumcircle(p, pts[t[0]], pts[t[1]], pts[t[2]])) bad.push(t);
-    }
+    const px = p.x;
+    const py = p.y;
+    edgeA.length = 0;
+    edgeB.length = 0;
 
-    // Boundary of the cavity = edges that belong to exactly one bad triangle.
-    const edgeCount = new Map<string, number>();
-    const edgeKey = (a: number, b: number) => (a < b ? `${a}_${b}` : `${b}_${a}`);
-    for (const t of bad) {
-      const e = [
-        [t[0], t[1]],
-        [t[1], t[2]],
-        [t[2], t[0]],
-      ];
-      for (const [a, b] of e) {
-        const k = edgeKey(a, b);
-        edgeCount.set(k, (edgeCount.get(k) ?? 0) + 1);
-      }
-    }
-
-    const badSet = new Set(bad);
-    triangles = triangles.filter((t) => !badSet.has(t));
-
-    for (const t of bad) {
-      const e: Array<[number, number]> = [
-        [t[0], t[1]],
-        [t[1], t[2]],
-        [t[2], t[0]],
-      ];
-      for (const [a, b] of e) {
-        if (edgeCount.get(edgeKey(a, b)) === 1) {
-          triangles.push([a, b, ip]);
+    let i = 0;
+    while (i < active.length) {
+      const t = active[i];
+      if (!t.degenerate && t.rightX < px) {
+        if (t.a < n && t.b < n && t.c < n) {
+          completed.push([t.a, t.b, t.c]);
         }
+        const last = active.pop()!;
+        if (i < active.length) active[i] = last;
+        continue;
+      }
+
+      let inside: boolean;
+      if (t.degenerate) {
+        inside = inCircumcircle(p, pts[t.a], pts[t.b], pts[t.c]);
+      } else {
+        const ddx = px - t.cx;
+        const ddy = py - t.cy;
+        const dist2 = ddx * ddx + ddy * ddy;
+        const tol = t.r2 * 1e-9 + 1e-12;
+        if (dist2 < t.r2 - tol) {
+          inside = true;
+        } else if (dist2 > t.r2 + tol) {
+          inside = false;
+        } else {
+          inside = inCircumcircle(p, pts[t.a], pts[t.b], pts[t.c]);
+        }
+      }
+
+      if (inside) {
+        edgeA.push(t.a, t.b, t.c);
+        edgeB.push(t.b, t.c, t.a);
+        const last = active.pop()!;
+        if (i < active.length) active[i] = last;
+        continue;
+      }
+      i += 1;
+    }
+
+    // Boundary of the cavity = undirected edges appearing exactly once among removed triangles.
+    const edgeCount = edgeA.length;
+    for (let e = 0; e < edgeCount; e += 1) {
+      const a = edgeA[e];
+      if (a < 0) continue;
+      const b = edgeB[e];
+      let shared = false;
+      for (let f = e + 1; f < edgeCount; f += 1) {
+        const fa = edgeA[f];
+        if (fa < 0) continue;
+        const fb = edgeB[f];
+        if ((a === fa && b === fb) || (a === fb && b === fa)) {
+          edgeA[f] = -1;
+          shared = true;
+        }
+      }
+      if (!shared) {
+        active.push(makeActiveTriangle(pts, a, b, ip));
       }
     }
   }
 
-  // Drop any triangle touching a super-triangle vertex.
-  return triangles.filter((t) => t[0] < n && t[1] < n && t[2] < n);
+  for (let i = 0; i < active.length; i += 1) {
+    const t = active[i];
+    if (t.a < n && t.b < n && t.c < n) {
+      completed.push([t.a, t.b, t.c]);
+    }
+  }
+
+  return completed;
 }
 
 /** Build the seed points: a jittered grid + image corners + edge-weighted points. */
