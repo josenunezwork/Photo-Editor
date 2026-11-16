@@ -192,18 +192,27 @@ test('WebGL replacement preserves cold set photos and their independent Undo', a
     const probe = window as typeof window & { checkpointCaptures?: number; checkpointDone?: boolean; releaseCheckpointVisit?: () => void; restoreCheckpointProbe?: () => void; queueCheckpointVisit?: () => Promise<() => void> };
     const signature = ResourceManager.prototype.pagedResourceSignature;
     const capture = Compositor.prototype.captureResidentResourceSnapshot;
+    // Autosave captures through the non-blocking sibling when the renderer offers it; count either entry.
+    const captureAsync = Compositor.prototype.captureResidentResourceSnapshotAsync;
     const owner: { renderer?: InstanceType<typeof Compositor> } = {};
     ResourceManager.prototype.pagedResourceSignature = function () { return `${signature.call(this)}:probe`; };
     Compositor.prototype.captureResidentResourceSnapshot = function (maxBytes: number) {
       owner.renderer = this; probe.checkpointCaptures = (probe.checkpointCaptures ?? 0) + 1;
       return capture.call(this, maxBytes);
     };
+    Compositor.prototype.captureResidentResourceSnapshotAsync = function (maxBytes: number, signal?: AbortSignal) {
+      owner.renderer = this; probe.checkpointCaptures = (probe.checkpointCaptures ?? 0) + 1;
+      return captureAsync.call(this, maxBytes, signal);
+    };
     await flushRecoveryCheckpoint();
     ResourceManager.prototype.pagedResourceSignature = signature;
     if (!owner.renderer) throw new Error('The resident checkpoint did not capture.');
     probe.releaseCheckpointVisit = await acquireDocumentResourceVisit(owner.renderer);
     probe.checkpointCaptures = 0; probe.checkpointDone = false;
-    probe.restoreCheckpointProbe = () => { Compositor.prototype.captureResidentResourceSnapshot = capture; };
+    probe.restoreCheckpointProbe = () => {
+      Compositor.prototype.captureResidentResourceSnapshot = capture;
+      Compositor.prototype.captureResidentResourceSnapshotAsync = captureAsync;
+    };
     probe.queueCheckpointVisit = () => acquireDocumentResourceVisit(owner.renderer!);
     void flushRecoveryCheckpoint().then(() => { probe.checkpointDone = true; });
   });
