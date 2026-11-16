@@ -148,6 +148,7 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
         ],
         "rotate": [
           "Image > Rotate 90° CW",
+          "Image > Rotate 180°",
           "Image > Rotate 90° CCW",
           "Layer > Rotate Layer 90° CCW",
           "Layer > Rotate Layer 90° CW",

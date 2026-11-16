@@ -377,7 +377,8 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'prepare image sizes': ['resize for instagram', 'resize for facebook', 'resize for web', 'resize for email'],
   'export for web': ['export as jpeg', 'export as jpg', 'export as png', 'export as webp', 'save as jpeg', 'download as jpg'],
   'rotate 90° ccw': ['rotate left'],
-  'rotate 90° cw': ['rotate right', 'turn it'],
+  // Bare "rotate" keeps meaning the quarter turn now that the shorter-titled Rotate 180° sits beside it.
+  'rotate 90° cw': ['rotate right', 'turn it', 'rotate'],
   'rotate layer 90° ccw': ['rotate left'],
   'rotate layer 90° cw': ['rotate right', 'turn it'],
   'add text layer': ['add text', 'write on it'],
