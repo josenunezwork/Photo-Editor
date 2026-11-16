@@ -20,3 +20,13 @@ export function duplicateLayerNameDraft(layers: readonly LayerNameCandidate[], l
 
   return name;
 }
+
+export const PASTED_IMAGE_NAME = 'Pasted Image';
+
+export function pastedImageName(layers: readonly Pick<LayerNameCandidate, 'name'>[]): string {
+  const names = new Set(layers.map((layer) => layer.name));
+  let name = PASTED_IMAGE_NAME;
+  let index = 2;
+  while (names.has(name)) name = `${PASTED_IMAGE_NAME} ${index++}`;
+  return name;
+}

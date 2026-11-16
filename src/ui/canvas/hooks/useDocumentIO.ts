@@ -1,3 +1,4 @@
+import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { namedLayeredExportWarnings } from '@/lib/project/layeredExportWorkflow';
@@ -676,6 +677,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const layers = [...currentDocument.layers];
       layers.splice(insertIndex, 0, {
         ...layer,
+        name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
         offset: {
           x: Math.round((currentDocument.width - layer.size.w) * 0.5),
           y: Math.round((currentDocument.height - layer.size.h) * 0.5),
