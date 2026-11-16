@@ -53,8 +53,8 @@ export function askPhotoReuseRequest(text: string): 'previous' | 'all' | null {
 function waitForAskPhotoDraft(session: CreativePartnerCanvasSessionV1, signal: AbortSignal, current: () => boolean): Promise<boolean> {
   return new Promise<boolean>(resolve => {
     let unsubscribe = () => {};
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const finish = (success: boolean) => { unsubscribe(); clearTimeout(timer); signal.removeEventListener('abort', cancel); resolve(success); };
+    const timeout: { id?: ReturnType<typeof setTimeout> } = {};
+    const finish = (success: boolean) => { unsubscribe(); clearTimeout(timeout.id); signal.removeEventListener('abort', cancel); resolve(success); };
     const cancel = () => finish(false);
     const inspect = () => {
       if (!current()) { finish(false); return; }
@@ -64,7 +64,7 @@ function waitForAskPhotoDraft(session: CreativePartnerCanvasSessionV1, signal: A
     };
     unsubscribe = session.client.subscribe(inspect);
     signal.addEventListener('abort', cancel, { once: true });
-    timer = setTimeout(cancel, 120_000);
+    timeout.id = setTimeout(cancel, 120_000);
     inspect();
   });
 }

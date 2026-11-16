@@ -1316,22 +1316,6 @@ export interface BrushKeyAdjustment {
   kind: 'hardness' | 'size';
 }
 
-/**
- * Resolve a bracket press into a brush adjustment, or `null` when the key is not
- * a bracket at all.
- *
- * `Shift+[` and `Shift+]` are published by the cheat sheet and by both manual
- * pages, and until now they could never fire: on every standard layout
- * Shift+BracketLeft emits `event.key === '{'`, so a handler keyed on the produced
- * CHARACTER never entered the branch that reads `shiftKey`. The physical key is
- * therefore read first — the same code-not-key idiom this file already uses for
- * `Quote` and `Backslash` — and the character stays as the fallback so layouts
- * that put the brackets on some other physical key keep the size path.
- *
- * Exported beside {@link clampBrushSize} and {@link brushSizeStep} for the same
- * reason: the handler lives inside `useGlobalKeymap`, which only MenuBar mounts,
- * so these three functions are the whole testable keyboard brush path.
- */
 /** Resolve `[` / `]` (physical key or character) to `-1` / `1`, or `null` for non-bracket keys. */
 export function bracketDirection(event: Pick<KeyboardEvent, 'code' | 'key'>): -1 | 1 | null {
   if (event.code === 'BracketLeft' || event.key === '[') {
@@ -1390,6 +1374,22 @@ export function applyOpacityKey(
   return true;
 }
 
+/**
+ * Resolve a bracket press into a brush adjustment, or `null` when the key is not
+ * a bracket at all.
+ *
+ * `Shift+[` and `Shift+]` are published by the cheat sheet and by both manual
+ * pages, and until now they could never fire: on every standard layout
+ * Shift+BracketLeft emits `event.key === '{'`, so a handler keyed on the produced
+ * CHARACTER never entered the branch that reads `shiftKey`. The physical key is
+ * therefore read first — the same code-not-key idiom this file already uses for
+ * `Quote` and `Backslash` — and the character stays as the fallback so layouts
+ * that put the brackets on some other physical key keep the size path.
+ *
+ * Exported beside {@link clampBrushSize} and {@link brushSizeStep} for the same
+ * reason: the handler lives inside `useGlobalKeymap`, which only MenuBar mounts,
+ * so these three functions are the whole testable keyboard brush path.
+ */
 export function brushKeyAdjustment(
   event: Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey'>,
 ): BrushKeyAdjustment | null {

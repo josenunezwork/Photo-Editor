@@ -1045,7 +1045,7 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     graph.operations.length > 0 && graph.operations.every(op => op.scope.kind === 'region' && op.scope.regionId === regionId);
 
   it.each(['convert to black and white', 'warmer', 'matte fade'])('keeps "%s" off the light background, through a strength follow-up too', async look => {
-    const { f, adopted, original, follow } = await protectedDraft(look);
+    const { f, adopted, original } = await protectedDraft(look);
     expect(inRegion(original, 'area-0')).toBe(true);
     expect(adopted).toHaveLength(1);
     expect(adopted[0]!.alpha8[0]).toBe(0);

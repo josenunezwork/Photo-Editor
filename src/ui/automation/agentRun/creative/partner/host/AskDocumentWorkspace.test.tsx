@@ -31,7 +31,7 @@ function fixture() {
     useEffect(() => value.register({ prepare: async requests => {
       value.conversation.pending = [...requests]; value.conversation.sequence = [...requests]; value.conversation.generation++;
       return prepared();
-    }, keep }), [value.conversation]);
+    }, keep }), [value]);
     return <>{value.batchControls}</>;
   }
   render(<AskDocumentWorkspace>{value => <CurrentPhoto key={useEditorStore.getState().document?.id} value={value} />}</AskDocumentWorkspace>);
