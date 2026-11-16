@@ -103,15 +103,21 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
         <h3 className="text-[11px] text-muted" id="project-save-attempt">{COPY.latestAttempt}</h3>
         <div role="status" aria-live="polite" aria-atomic="true" className="space-y-1">
           {!attempt ? <p>{COPY.noAttempt}</p> : <>
-            <p className="break-words font-medium">{attempt.destination.fileName}</p>
-            <p>{attempt.pending ? COPY.pending : COPY.result(attempt)}</p>
-            <p>{COPY.destination(attempt.destination)}</p>
-            {attempt.outcome ? <>
-              <p className="break-words">{COPY.delivery(attempt.outcome)}</p>
-              {attempt.outcome.editorCompletion === 'needs-review' ? <p>{COPY.needsReview}</p> : null}
-            </> : !attempt.pending ? <p>{attempt.nativeResult === true ? COPY.completeWithoutReceipt : COPY.missingReceipt}</p> : null}
-            {!attempt.pending ? <p>{attempt.outcome?.delivery === 'on-disk' && attempt.outcome.editorCompletion === 'complete'
-              ? COPY.continueEditing : attempt.outcome?.delivery === 'download-requested' ? COPY.browserCaveat : COPY.nextStep}</p> : null}
+            <p className="break-words font-medium">{attempt.outcome?.fileName ?? attempt.destination.fileName}</p>
+            <p>{attempt.pending ? COPY.pending : COPY.where(attempt.outcome, attempt.destination)}</p>
+            {!attempt.pending && attempt.outcome?.savedAt !== undefined ? <p className="text-secondary">{COPY.when(attempt.outcome.savedAt)}</p> : null}
+            {!attempt.pending && attempt.outcome?.byteSize !== undefined ? <p className="text-secondary">{COPY.size(attempt.outcome.byteSize)}</p> : null}
+            {!attempt.pending && !attempt.outcome ? <>
+              <p>{attempt.nativeResult === true ? COPY.completeWithoutReceipt : COPY.missingReceipt}</p>
+              <p>{COPY.nextStep}</p>
+            </> : null}
+            {!attempt.pending && attempt.outcome?.editorCompletion === 'needs-review' ? <>
+              <p>{COPY.needsReview}</p>
+              <p>{COPY.nextStep}</p>
+            </> : null}
+            {!attempt.pending && attempt.outcome && attempt.outcome.editorCompletion === 'complete' && attempt.outcome.delivery !== 'on-disk' ? (
+              <p>{COPY.browserCaveat}</p>
+            ) : null}
           </>}
         </div>
       </section>
@@ -119,6 +125,8 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
       <details className="rounded border border-border bg-input p-3">
         <summary className="focus-ring cursor-pointer rounded">{COPY.diagnostics}</summary>
         <div className="mt-3 space-y-3 text-secondary">
+          {attempt && !attempt.pending ? <p>{COPY.result(attempt)}</p> : null}
+          {attempt?.outcome ? <p className="break-words">{COPY.delivery(attempt.outcome)}</p> : null}
           <section aria-labelledby="project-save-next" className="space-y-1">
             <h3 className="text-[11px] text-muted" id="project-save-next">{COPY.nextSave}</h3>
             {destination ? <>
