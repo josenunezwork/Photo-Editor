@@ -3690,7 +3690,7 @@ export function MenuBar() {
       });
     }
 
-    paletteCommands.push(...cropPresetCommands(actions?.startCropPreview, hasDocument));
+    paletteCommands.push(...cropPresetCommands(actions?.startCropPreview, hasDocument, commandAliasKeywords ?? undefined));
 
     for (const option of pickerPaletteOptions) {
       paletteCommands.push({

@@ -3,8 +3,10 @@ import { useEditorStore } from '@/state/editorStore';
 import { useCropSession } from '@/tools/cropSession';
 import { CROP_PRESETS, STRAIGHTEN_TOOL_COMMAND_TITLE } from '@/tools/cropPresets';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
-import { commandAliasKeywords } from './commandAliases';
 import type { PaletteCommand } from './commandPaletteCore';
+
+/** The command-alias lookup, which callers load on first palette use; the alias tables stay out of boot. */
+type AliasKeywords = (title: string) => string | undefined;
 
 type StartPreview = (source: 'canvas' | 'selection', opener?: HTMLElement, reset?: boolean, drawHorizon?: boolean) => boolean;
 
@@ -26,7 +28,11 @@ export function selectStraightenTool(start: StartPreview | undefined, opener?: H
   return start('canvas', opener, true, true);
 }
 
-export function cropPresetCommands(start: StartPreview | undefined, hasDocument = !!useEditorStore.getState().document): PaletteCommand[] {
+export function cropPresetCommands(
+  start: StartPreview | undefined,
+  hasDocument = !!useEditorStore.getState().document,
+  aliasKeywords?: AliasKeywords,
+): PaletteCommand[] {
   const enabled = hasDocument && !!start;
   const presets: PaletteCommand[] = CROP_PRESETS.filter(preset => preset.value !== 'free').map(preset => ({
     id: `tool-options:crop:${preset.id}`,
@@ -41,7 +47,7 @@ export function cropPresetCommands(start: StartPreview | undefined, hasDocument 
     id: 'tool-options:crop:straighten',
     title: STRAIGHTEN_TOOL_COMMAND_TITLE,
     group: 'Tool Options',
-    keywords: commandAliasKeywords(STRAIGHTEN_TOOL_COMMAND_TITLE),
+    keywords: aliasKeywords?.(STRAIGHTEN_TOOL_COMMAND_TITLE),
     managesFocusOnClose: true,
     enabled,
     ...(enabled ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
