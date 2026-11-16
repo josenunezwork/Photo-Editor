@@ -14,17 +14,18 @@ interface PanelProps {
   onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
   headerButtonRef?: Ref<HTMLButtonElement>;
   children: ReactNode;
+  workingHeight?: number;
 }
 
-export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, children, scrollGroup }: PanelProps) {
+export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, children, scrollGroup, workingHeight }: PanelProps) {
   const contentId = useId();
   // Inspector fills its group before the specialist panels that follow in the group scroll.
   const expandedClassName = title === 'Layers' ? 'min-h-[216px] flex-[2]'
-    : title === 'Inspector' ? 'h-full shrink-0' : 'min-h-[84px] flex-1';
+    : title === 'Inspector' ? 'h-full shrink-0' : workingHeight ? 'shrink-0' : 'min-h-[84px] flex-1';
   const layoutClassName = scrollGroup ? ' flex flex-col ' + (collapsed ? 'shrink-0' : expandedClassName) : '';
 
   return (
-    <section className={'min-h-0 min-w-0 w-full overflow-clip graphite-panel rounded-panel border-b border-strong bg-panel' + layoutClassName}>
+    <section className={'min-h-0 min-w-0 w-full overflow-clip graphite-panel rounded-panel border-b border-strong bg-panel' + layoutClassName} style={scrollGroup && !collapsed && workingHeight ? { height: workingHeight } : undefined}>
       <PanelHeader
         badge={badge}
         collapsed={collapsed}

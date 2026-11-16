@@ -593,7 +593,7 @@ function ColorPanelBody() {
   );
 
   return (
-    <div className="space-y-3 p-3">
+    <div className={essentials ? "space-y-3 p-3" : "space-y-1 p-1"}>
       <div className="grid grid-cols-[72px_1fr] gap-3">
         <div className="relative h-16 rounded border border-border bg-input">
           <Tooltip content={toolbarColorTooltip('background', backgroundColor)} side="bottom">
@@ -690,7 +690,7 @@ function ColorPanelBody() {
         </div>
       </div>
 
-      <div className="text-[10px] uppercase tracking-normal text-muted">{activeColorName}</div>
+      <div className="text-[10px] uppercase tracking-normal text-muted" hidden={!essentials}>{activeColorName}</div>
       <div
         className={clsx(
           'grid items-center gap-2 text-[11px] text-secondary',
@@ -1254,7 +1254,7 @@ function ColorSpectrumControl({
       <Tooltip content={saturationValueMeta.tooltip} side="bottom">
         <button
           aria-label={saturationValueMeta.ariaLabel}
-          className="focus-ring relative h-10 w-full cursor-crosshair overflow-hidden rounded border border-strong touch-none"
+          className="focus-ring relative h-[clamp(24px,calc(17.78vh-104px),56px)] w-full cursor-crosshair overflow-hidden rounded border border-strong touch-none"
           onKeyDown={adjustSaturationValueWithKeyboard}
           onPointerDown={beginSaturationValueDrag}
           onPointerMove={updateCapturedSaturationValueDrag}

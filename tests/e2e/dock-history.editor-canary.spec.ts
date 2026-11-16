@@ -70,8 +70,20 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
       await expectCurrentVisible(page);
       await page.getByRole('button', { name: /^Expand Color panel/ }).click();
       const spectrum = page.getByRole('group', { name: 'Color spectrum with saturation, value, and hue controls' });
-      await spectrum.scrollIntoViewIfNeeded();
       await expect(spectrum).toBeVisible();
+      expect(await page.getByRole('button', { name: /^Expand History panel/ }).evaluate(element => element.closest('section')!.getBoundingClientRect().height)).toBe(37);
+      for (const control of [spectrum, page.locator('#color-panel-active-hex'),
+        page.getByRole('spinbutton', { name: 'Foreground blue channel', exact: true })]) {
+        await expect.poll(() => control.evaluate(element => {
+          const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          return box.top >= viewport.top && box.bottom <= viewport.bottom;
+        })).toBe(true);
+      }
+      await expect(page.getByRole('region', { name: 'History', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: /^Expand History panel/ }).click();
+      await expectCurrentVisible(page);
+      await page.getByRole('button', { name: /^Expand Color panel/ }).click();
       const layers = page.getByRole('region', { name: 'Layers', exact: true });
       await expect(layers).toBeInViewport();
       await expect.poll(() => page.locator('[data-layer-list-scroll]').evaluate(element => element.clientHeight)).toBeGreaterThanOrEqual(53);
@@ -80,14 +92,18 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
       const before = Number(await separator.getAttribute('aria-valuenow'));
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 60, { steps: 6 });
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 40, { steps: 6 });
       await page.mouse.up();
       const saved = await separator.getAttribute('aria-valuenow');
-      expect(Number(saved)).toBeGreaterThan(before);
+      expect(Number(saved)).toBeLessThan(before);
       await expect.poll(() => page.locator('[data-pro-dock-group="inspector"]').evaluate(group => {
         const panel = group.querySelector('section')!;
         return Math.abs(panel.getBoundingClientRect().height - group.clientHeight) < 2;
       })).toBe(true);
+      const placedHeight = await page.locator('[data-pro-dock-group="stack"]').evaluate(element => element.clientHeight);
+      await page.getByRole('button', { name: /^Collapse Color panel/ }).click();
+      await page.getByRole('button', { name: /^Expand Color panel/ }).click();
+      expect(await page.locator('[data-pro-dock-group="stack"]').evaluate(element => element.clientHeight)).toBe(placedHeight);
       expect(await page.evaluate(() => localStorage.getItem('gimpshop:proPanelDockSplit'))).toBe(saved);
       await page.getByRole('button', { name: /Current workspace: Pro/ }).click();
       await page.getByRole('button', { name: /Current workspace: Essentials/ }).click();
@@ -120,13 +136,37 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
         await expect.poll(() => list.evaluate(element => element.clientHeight)).toBe((height === 720 ? 2 : 4) * 53);
         await expect(page.locator('[data-layer-id][aria-selected="true"]')).toBeInViewport({ ratio: 1 });
         const primary = type === 'Levels' ? page.locator('[data-levels-fields] > div').nth(height === 720 ? 0 : 1)
-          : page.getByRole('group', { name: CURVE_EDIT_COPY.editor, exact: true });
-        if (type === 'Curves' && height === 720) continue;
+          : page.locator('[data-tone-primary="curves"]');
         await expect.poll(() => primary.evaluate(element => {
           const box = element.getBoundingClientRect();
           const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
           return box.top >= viewport.top && box.bottom <= viewport.bottom;
         })).toBe(true);
+      }
+    });
+
+    test('primary filter controls fit without scrolling', async ({ page }) => {
+      await openPhoto(page);
+      for (let index = 0; index < 4; index += 1) await page.getByRole('button', { name: 'Add raster layer', exact: true }).click();
+      await page.getByRole('button', { name: /Current workspace: Essentials/ }).click();
+      for (const [menu, category, effect, controls] of [
+        ['Filter', 'Blur', 'Gaussian Blur', ['Size X', 'Size Y']],
+        ['Filter', 'Sharpen', 'Unsharp Mask', ['Radius', 'Amount', 'Threshold']],
+        ['Image', 'Color', 'Hue-Saturation', ['Hue ranges Master', 'Saturation ranges Master', 'Lightness ranges Master']],
+      ] as const) {
+        await page.getByRole('button', { name: menu, exact: true }).click();
+        await page.getByRole('menuitem', { name: new RegExp('^' + category) }).first().hover();
+        await page.getByRole('menuitem', { name: new RegExp('^' + effect) }).click();
+        const editor = page.locator('[data-effect-editor]');
+        for (const name of controls) {
+          for (const control of [editor.getByRole('slider', { name, exact: true }), editor.getByRole('spinbutton', { name: name + ' value', exact: true })]) {
+            await expect.poll(() => control.evaluate(element => {
+              const box = element.getBoundingClientRect();
+              const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
+              return box.top >= viewport.top && box.bottom <= viewport.bottom;
+            })).toBe(true);
+          }
+        }
       }
     });
 
