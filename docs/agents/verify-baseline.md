@@ -140,7 +140,7 @@ Quiet-machine scheduling trials (Node 24.20.0, fixed source workers, two browser
 The accepted Ask/census pair saves about 95.6 seconds against the 311.00-second serial control.
 It uses two Ask workers and the existing two-at-a-time census, with separate ports. That earlier
 unit/default overlap trial did not qualify the change: its single trial was red on an adjacent
-documentation comment and was not three passing trials. ADR 0130 records the later bounded
+documentation comment and was not three passing trials. ADR 0142 records the later bounded
 controller design; its red qualification measurements and limits appear below. `--fail-fast` runs everything
 serially so its early-exit contract remains literal.
 

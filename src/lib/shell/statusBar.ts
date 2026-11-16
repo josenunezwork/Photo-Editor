@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from './firstRunEmptyCopy';
 import { layerRowMetaText, layerRowMetaTooltip, layerTypeLabel } from '@/lib/layer/layerMeta';
 import { quadTransform } from '@/lib/layer/layerQuad';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
@@ -6,7 +7,7 @@ import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
 import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import type { PickedColorReadout, ToolOptionsState } from '@/model/EditorValueTypes';
-import { colorSettingsSummary, type DocumentColorSettings } from '@/lib/image/colorProfile';
+import { colorSettingsSummary, type DocumentColorSettings } from '@/lib/image/documentColorSettings';
 import { dimensionText, gridText } from './copyFormat';
 
 export interface StatusBarMeta {
@@ -239,7 +240,7 @@ export function statusBarSelectionMeta(selection: Selection | null | undefined):
     return {
       ariaLabel: 'No active selection',
       label: 'No selection',
-      tooltip: 'No active selection mask',
+      tooltip: FIRST_RUN_EMPTY_COPY.selectionHint,
     };
   }
 

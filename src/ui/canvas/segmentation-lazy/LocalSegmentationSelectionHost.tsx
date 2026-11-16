@@ -1,3 +1,4 @@
+export { createCanvasSubjectSelection } from './subjectSelectionCanvas';
 import { useEffect, useRef, useState } from 'react';
 
 import { sha256Bytes } from '@/lib/automation/core/digest';

@@ -105,9 +105,24 @@ export const TEST_GROUPS = [
   },
   {
     id: 'default-browser', kind: 'browser', always: true,
-    reason: 'Desktop, narrow and hosted editor journeys protect every landing.',
+    reason: 'Desktop and narrow editor journeys protect every landing.',
     testPrefixes: [], testFiles: [], sourcePaths: [],
-    command: 'test:e2e', projects: [],
+    command: 'test:e2e', projects: ['chromium-desktop', 'chromium-narrow'],
+  },
+  {
+    id: 'hosted-browser', kind: 'browser', always: false,
+    reason: 'Hosted admission and browser journeys run when hosted code, tests or imported contracts change.',
+    testPrefixes: [], testFiles: [],
+    sourcePaths: [
+      'src/lib/hosted/', 'src/ui/hosted/', 'supabase/', '.env.hosted.example',
+      'src/lib/automation/provider/hostedAgentTurnCore', 'src/lib/automation/provider/hostedAgentTransport',
+      'src/lib/automation/provider/hostedAgentTurnLimits',
+      'scripts/check-hosted-readiness', 'scripts/configure-hosted-runtime', 'scripts/inspect-hosted-dist',
+      'scripts/smoke-hosted-deployment', 'scripts/smoke-hosted-functions',
+      'tests/e2e/hosted-access.spec.ts', 'tests/e2e/hosted-erase-context.spec.ts', 'tests/e2e/hosted-projects-sync.spec.ts',
+      '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml',
+    ],
+    command: 'test:e2e', projects: ['chromium-hosted'],
   },
   {
     id: 'ask-engine', kind: 'browser', always: true,
@@ -302,10 +317,12 @@ export function browserWorkers(maximum, environment = process.env) {
 /** @param {string[]} groups */
 export function testSteps(groups) {
   const unit = groups.filter(id => TEST_GROUPS.some(group => group.id === id && group.kind === 'unit'));
+  const browser = TEST_GROUPS.filter(group => groups.includes(group.id) && group.command === 'test:e2e');
   const agent = TEST_GROUPS.filter(group => groups.includes(group.id) && group.command === 'test:e2e:agent-run');
   return [
     ...(unit.length ? [{ name: unit.join('+'), command: NPM, args: ['run', 'test:parallel'], env: { GATE_UNIT_GROUPS: unit.join(',') } }] : []),
-    ...(groups.includes('default-browser') ? [{ name: 'default-browser', command: NPM, args: ['run', 'test:e2e'], env: {} }] : []),
+    ...(browser.length ? [{ name: browser.map(group => group.id).join('+'), command: NPM,
+      args: ['run', 'test:e2e', '--', ...browser.flatMap(group => group.projects.map(project => `--project=${project}`))], env: {} }] : []),
     ...(agent.length ? [{ name: agent.map(group => group.id).join('+'), command: NPM,
       args: ['run', 'test:e2e:agent-run', '--', ...agent.flatMap(group => group.projects.map(project => `--project=${project}`))], env: {} }] : []),
   ];
@@ -384,22 +401,24 @@ export function discoverUnitFiles(groups, base) {
 
 /** @param {string} scope @param {{related: boolean, selected: number, total: number, proven?: boolean}} units @param {string[]} ran */
 export function scopeLine(scope, units, ran) {
-  const browsers = [['default-browser', 'default'], ['ask-engine', 'ask']].filter(([id]) => ran.includes(id)).map(([, label]) => label);
+  const browsers = [['default-browser', 'default'], ['hosted-browser', 'hosted'], ['ask-engine', 'ask']].filter(([id]) => ran.includes(id)).map(([, label]) => label);
   return `scope=${scope} unit=${units.proven === false ? 'unproven' : units.related ? `related(${units.selected}/${units.total} files)+guards` : `all(${units.selected}/${units.total} files)`} browser=${browsers.join(',') || 'none'}${ran.includes('ui-census') ? ' census' : ''}${ran.includes('bundle-budget') ? ' bundle' : ''}`;
 }
 
-/** The build follows typecheck so their incremental cache writers cannot race.
+/** Keep verify intact; expose each check with the selected landing scope.
+ * The build follows typecheck so their incremental cache writers cannot race.
  * Other source checks retain their order while the independent build releases its readers.
- * @param {boolean} [parallel]
+ * @param {{full: boolean, selected?: string[], parallel?: boolean}} [options]
  */
-export function staticSteps(parallel = false) {
+export function staticSteps(options = { full: true }) {
   const scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts;
   return scripts.verify.split(' && ').map((/** @type {string} */ command) => {
     const match = /^npm run ([\w:-]+)$/.exec(command);
     if (!match) throw new Error(`Unsupported verify step: ${command}`);
-    return { name: match[1], command: NPM, args: ['run', match[1]], env: {},
-      ...(parallel && match[1] === 'build' ? { after: ['typecheck'] } : { serialGroup: 'static' }) };
-  });
+    return { name: match[1], command: NPM, args: ['run', match[1], ...(match[1] === 'docs:check' && !options.full ? ['--', '--landing'] : [])],
+      env: match[1] === 'docs:check' ? { GATE_SCOPE: options.full ? 'full' : 'scoped' } : {},
+      ...(options.parallel && match[1] === 'build' ? { after: ['typecheck'] } : { serialGroup: 'static' }) };
+  }).filter(step => step.name !== 'hosted:check' || options.full || options.selected?.includes('hosted-browser'));
 }
 
 /** @param {string} output @param {number} code */
@@ -540,16 +559,18 @@ export async function main(argv = process.argv.slice(2)) {
   if (['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'UPDATE_EDITOR_STORE_SURFACE'].some(key => process.env[key] === '1') || process.env.VITE_NODE_DEBUG_DUMP) throw new Error('The gate requires read-only unit execution without pin updates or Vite debug dumps.');
   if (!options.plan) {
     const processes = spawnSync('ps', ['-eo', 'pid=,ppid=,command='], { encoding: 'utf8' });
-    if (processes.status !== 0 && !options.allowConcurrent) throw new Error('Cannot inspect active jobs. Retry or explicitly use --allow-concurrent.');
+    if (processes.status !== 0 && options.checkJobs) throw new Error('Cannot inspect active jobs.');
     const conflicts = competingJobs(processes.stdout ?? '', process.pid);
-    if (conflicts.length && !options.allowConcurrent) throw new Error(`Another gate/test job is active; wait for it to finish or explicitly use --allow-concurrent:\n${conflicts.map(row => `${row.pid} ${row.command}`).join('\n')}`);
-    if (conflicts.length) console.warn('Concurrency override: timings do not represent quiet-machine performance.');
+    if (conflicts.length && options.checkJobs) throw new Error(`Another gate/test job is active:\n${conflicts.map(row => `${row.pid} ${row.command}`).join('\n')}`);
+    if (processes.status !== 0) console.warn('Warning: cannot inspect active jobs; timings may include contention.');
+    else if (conflicts.length) console.warn(`Warning: ${conflicts.length} competing gate/test job(s); timings may include contention (use --check-jobs for strict admission).`);
     if (options.checkJobs) { console.log('No competing gate/test jobs.'); return; }
   }
   const files = listFiles();
   assertClassified(files);
   const dependencies = new Map(TEST_GROUPS.filter(group => !group.always).map(group => {
-    const seeds = files.filter(file => group.sourcePaths.some(path => matches(file, path)));
+    const candidates = group.id === 'hosted-browser' ? [...files, ...listFiles(ROOT, 'src'), ...listFiles(ROOT, 'tests/e2e')] : files;
+    const seeds = candidates.filter(file => group.sourcePaths.some(path => matches(file, path)));
     return [group.id, importedFiles(seeds)];
   }));
   const changed = changedFiles();
@@ -610,19 +631,21 @@ export async function main(argv = process.argv.slice(2)) {
   const shards = unitGroupsSelected.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), loadUnitDurations(ROOT)) : [];
   const parallelUnits = capacity.parallel && shards.some(shard => shard.id !== 'all');
   console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process} reports=${reportRoot}`);
+  const checks = options.only ? [] : staticSteps({ full: options.full, selected, parallel: parallelUnits });
+  // Hosted journeys share the editor browser command, so the step may be named for one or both groups.
+  const editorBrowser = testSteps(selected).find(step => step.args[1] === 'test:e2e')?.name;
   const unitSteps = shards.map(shard => ({
     name: `unit:${shard.id}`, command: NPM,
     args: ['run', 'test:parallel', '--', '--no-cache', '--reporter=default', '--reporter=json', `--outputFile=${resolve(reportRoot, `${shard.id}.json`)}`],
     env: { GATE_UNIT_GROUPS: unitGroupsSelected.join(','), GATE_UNIT_FILES: JSON.stringify(shard.files), GATE_SCOPE: options.full ? 'full' : 'scoped' },
     unitFiles: shard.files, unitReport: resolve(reportRoot, `${shard.id}.json`),
-    after: !parallelUnits && !options.only ? [staticSteps().at(-1).name] : parallelUnits && shard.browser ? [...(selected.includes('default-browser') ? ['default-browser'] : []), ...(!options.only ? ['chunk-evaluation'] : []), ...shards.filter(row => !row.browser).map(row => `unit:${row.id}`)] : [],
+    after: !parallelUnits && !options.only ? [checks.at(-1).name] : parallelUnits && shard.browser ? [...(editorBrowser ? [editorBrowser] : []), ...(!options.only ? ['chunk-evaluation'] : []), ...shards.filter(row => !row.browser).map(row => `unit:${row.id}`)] : [],
     browser: shard.browser && parallelUnits,
   }));
-  const checks = options.only ? [] : staticSteps(parallelUnits);
   const browserSteps = testSteps(selected).filter(step => step.env.GATE_UNIT_GROUPS === undefined).map(step => ({
     ...step,
-    after: step.name === 'default-browser' ? [...(checks.some(check => check.name === 'build') ? ['build'] : []), ...(!parallelUnits ? unitSteps.map(row => row.name) : [])]
-      : [...(selected.includes('default-browser') ? ['default-browser'] : []), ...unitSteps.filter(row => !row.browser).map(row => row.name)],
+    after: step.name === editorBrowser ? [...(checks.some(check => check.name === 'build') ? ['build'] : []), ...(!parallelUnits ? unitSteps.map(row => row.name) : [])]
+      : [...(editorBrowser ? [editorBrowser] : []), ...unitSteps.filter(row => !row.browser).map(row => row.name)],
     env: step.name === 'ask-engine' ? { ...step.env, E2E_WORKERS: process.env.E2E_WORKERS || '2' } : step.env,
   }));
   const buildChecks = !options.only ? [
@@ -632,12 +655,12 @@ export async function main(argv = process.argv.slice(2)) {
   const steps = [
     ...checks,
     ...unitSteps.filter(step => !step.browser),
-    ...browserSteps.filter(step => step.name === 'default-browser'),
+    ...browserSteps.filter(step => step.name === editorBrowser),
     ...buildChecks,
     ...unitSteps.filter(step => step.browser),
-    ...browserSteps.filter(step => step.name !== 'default-browser'),
-    ...(!options.only ? [{ name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', process.env.E2E_PORT_BASE ? String(Number(process.env.E2E_PORT_BASE) + 18) : '10900'], env: {},
-      after: [...(selected.includes('default-browser') ? ['default-browser'] : []), ...unitSteps.filter(row => !row.browser).map(row => row.name)] }] : []),
+    ...browserSteps.filter(step => step.name !== editorBrowser),
+    ...(!options.only ? [{ name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', process.env.E2E_PORT_BASE ? String(Number(process.env.E2E_PORT_BASE) + 18) : '10900', ...(!options.full ? ['--desktop-only'] : [])], env: {},
+      after: [...(editorBrowser ? [editorBrowser] : []), ...unitSteps.filter(row => !row.browser).map(row => row.name)] }] : []),
   ].map(step => ({ ...step, overlapGroup: 'landing' }));
   const rest = options.failFast && discoveryFailures.length ? { results: [], skipped: [] } : await runSteps(steps, options.failFast);
   const shardResults = rest.results.filter(result => unitSteps.some(step => step.name === result.name));

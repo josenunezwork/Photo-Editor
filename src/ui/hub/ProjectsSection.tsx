@@ -657,7 +657,7 @@ export function ProjectsSection() {
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 sm:px-10">
           <div className="mx-auto flex min-h-full max-w-[1100px] flex-col">
-          <HubPhotoEntry onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
+          <HubPhotoEntry prominent={!hasNothing} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
           {/* Grid-scoped toolbar: renders only over the grid (never above
               ProjectDetail) and only when the library is non-empty — the empty
               state carries its own create CTA, so the toolbar is suppressed there. */}
@@ -777,20 +777,21 @@ export function ProjectsSection() {
                   data-projects-empty="true"
                 >
                   <FolderKanban aria-hidden="true" className="mx-auto h-8 w-8 text-muted" />
-                  <p className="mt-3 text-[13px] font-medium text-primary">No projects yet</p>
+                  <p className="mt-3 text-[13px] font-medium text-primary">{PROJECTS_SECTION_COPY.emptyTitle}</p>
                   <p className="mt-1 text-[12px] text-secondary">
                     {persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
                   </p>
                   <button
                     aria-busy={creation.pending}
-                    className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+                    className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
                     data-project-create-first="true"
                     disabled={creation.busy}
+                    title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
                     onClick={event => creation.begin(event.currentTarget)}
                     type="button"
                   >
                     <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                    {creation.pending ? PROJECT_CREATE_COPY.creating : 'Create your first project'}
+                    {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirst}
                   </button>
                 </div>
               </div>

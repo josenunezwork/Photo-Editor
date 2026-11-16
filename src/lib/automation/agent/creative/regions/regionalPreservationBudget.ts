@@ -1,5 +1,6 @@
 /** ADR 0076 first-production CPU evidence envelope; GPU/History admission is separate. */
-export const CREATIVE_MAX_SOURCE_PIXELS_V1 = 3_000_000;
+import { SUBJECT_WORKING_MAX_PIXELS } from '@/lib/selection/subjectMask';
+export const CREATIVE_MAX_SOURCE_PIXELS_V1 = SUBJECT_WORKING_MAX_PIXELS;
 export const CREATIVE_MAX_PROOF_BYTES_V1 = 512 * 1024 * 1024;
 
 /**

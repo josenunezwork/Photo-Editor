@@ -646,7 +646,8 @@ describe('recent file clearing', () => {
     try {
       render(<MenuBar />);
       await user.click(screen.getByRole('button', { name: 'Open Recent…' }));
-      await user.click(screen.getByRole('button', { name: 'Clear recent files' }));
+      // The dialog mounts through a lazy import, so its control arrives a tick after the menu click.
+      await user.click(await screen.findByRole('button', { name: 'Clear recent files' }));
       expect(screen.getByRole('alertdialog').textContent).toContain('Clear Recent Files');
 
       await user.click(screen.getByRole('button', { name: 'Clear Recent' }));
@@ -676,7 +677,7 @@ describe('recent file clearing', () => {
     try {
       render(<MenuBar />);
       await user.click(screen.getByRole('button', { name: 'Open Recent…' }));
-      await user.click(screen.getByRole('button', { name: 'Clear recent files' }));
+      await user.click(await screen.findByRole('button', { name: 'Clear recent files' }));
       const clearButton = screen.getByRole('button', { name: 'Clear Recent' });
 
       await user.click(clearButton);

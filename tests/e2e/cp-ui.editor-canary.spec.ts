@@ -594,7 +594,9 @@ for (const screen of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }
         };
         await settled();
         const before = await getStatus(page);
-        await submitPublicAsk(page, ASK_STARTERS.find(starter => starter.id === 'warmer')!.text);
+        // The starting row is chosen per photo (ADR 0126), so the request is typed rather than read from a tile that may not be shown.
+        await host.locator('[data-ask-composer]').fill(ASK_STARTERS.find(starter => starter.id === 'warmer')!.text);
+        await host.locator('form button[type="submit"]').click();
         const bar = page.locator('[data-ask-draft-bar="true"]');
         await expect(bar.locator('[data-ask-keep="bar"]')).toBeEnabled();
         await settled();

@@ -88,15 +88,15 @@ void main() {
 `;
 
 // Exhaustive GPU texel-by-texel round-trip verification for async checked layer
-// installs. Each output fragment inspects an 8x8 block of source texels through
-// the canonical linear_to_srgb path so Keep never stalls on a document-sized
-// synchronous CPU readPixels + byte scan.
+// and mask installs. Each output fragment inspects an 8x8 block of source texels
+// so Keep never stalls on a document-sized synchronous CPU readPixels + byte scan.
 const rgba8MatchFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D uInstalled;
 uniform sampler2D uUpload;
 uniform vec2 uSize;
+uniform int uMaskAlpha8;
 out vec4 outColor;
 ${colorManagementGLSL}
 void main() {
@@ -110,13 +110,22 @@ void main() {
     for (int dx = 0; dx < 8; dx += 1) {
       int x = base.x + dx;
       if (x >= size.x) continue;
-      vec4 expected = texelFetch(uUpload, ivec2(x, y), 0);
-      vec4 actualLin = texelFetch(uInstalled, ivec2(x, installedY), 0);
-      vec4 actualSrgb = vec4(linear_to_srgb(clamp(actualLin.rgb, 0.0, 1.0)), clamp(actualLin.a, 0.0, 1.0));
-      vec4 exp255 = floor(expected * 255.0 + 0.5);
-      vec4 diff = abs(actualSrgb * 255.0 - exp255);
-      if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
-        ok = 0.0;
+      if (uMaskAlpha8 == 1) {
+        float exp255 = floor(texelFetch(uUpload, ivec2(x, y), 0).r * 255.0 + 0.5);
+        vec4 act255 = floor(texelFetch(uInstalled, ivec2(x, installedY), 0) * 255.0 + 0.5);
+        vec4 diff = abs(act255 - vec4(exp255, exp255, exp255, 255.0));
+        if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
+          ok = 0.0;
+        }
+      } else {
+        vec4 expected = texelFetch(uUpload, ivec2(x, y), 0);
+        vec4 actualLin = texelFetch(uInstalled, ivec2(x, installedY), 0);
+        vec4 actualSrgb = vec4(linear_to_srgb(clamp(actualLin.rgb, 0.0, 1.0)), clamp(actualLin.a, 0.0, 1.0));
+        vec4 exp255 = floor(expected * 255.0 + 0.5);
+        vec4 diff = abs(actualSrgb * 255.0 - exp255);
+        if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
+          ok = 0.0;
+        }
       }
     }
   }
@@ -141,6 +150,38 @@ void main() {
       int x = base.x + dx;
       if (x >= size.x) continue;
       ok = min(ok, texelFetch(uSource, ivec2(x, y), 0).r);
+    }
+  }
+  outColor = vec4(ok, ok, ok, 1.0);
+}
+`;
+
+// Compares native texel bit-patterns directly on the GPU so checked stroke
+// backups neither stall on multi-hundred-MB float readbacks nor trip the
+// CPU recovery-snapshot byte ceiling on high-megapixel drawables.
+const nativeBitExactMatchFragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D uSource;
+uniform sampler2D uDestination;
+uniform vec2 uSize;
+out vec4 outColor;
+void main() {
+  ivec2 size = ivec2(uSize);
+  ivec2 base = ivec2(gl_FragCoord.xy) * 8;
+  float ok = 1.0;
+  for (int dy = 0; dy < 8; dy += 1) {
+    int y = base.y + dy;
+    if (y >= size.y) continue;
+    for (int dx = 0; dx < 8; dx += 1) {
+      int x = base.x + dx;
+      if (x >= size.x) continue;
+      uvec4 a = floatBitsToUint(texelFetch(uSource, ivec2(x, y), 0));
+      uvec4 b = floatBitsToUint(texelFetch(uDestination, ivec2(x, y), 0));
+      if (any(notEqual(a, b))) {
+        ok = 0.0;
+      }
     }
   }
   outColor = vec4(ok, ok, ok, 1.0);
@@ -179,6 +220,7 @@ export class CompositorReadback {
   private readonly pixelSampleProgram: Program;
   private readonly regionSampleProgram: Program;
   private rgba8MatchProgram: Program | null = null;
+  private nativeBitExactMatchProgram: Program | null = null;
   private matchReduceProgram: Program | null = null;
 
   constructor(
@@ -196,6 +238,8 @@ export class CompositorReadback {
     this.regionSampleProgram.destroy();
     this.rgba8MatchProgram?.destroy();
     this.rgba8MatchProgram = null;
+    this.nativeBitExactMatchProgram?.destroy();
+    this.nativeBitExactMatchProgram = null;
     this.matchReduceProgram?.destroy();
     this.matchReduceProgram = null;
   }
@@ -360,6 +404,32 @@ export class CompositorReadback {
     height: number,
     signal?: AbortSignal,
   ): Promise<boolean> {
+    return this.verifyInstalledMatchesUploadAsync(installed, upload, width, height, false, signal);
+  }
+
+  /**
+   * Exhaustively checks on the GPU that every texel of the bottom-up RGBA8 `installed`
+   * mask equals `(v, v, v, 255)` for the corresponding top-down R8 `upload` alpha8 byte,
+   * reusing the same 8x8 validity pyramid and PBO + fenceSync readback.
+   */
+  async verifyMaskMatchesUploadAlpha8Async(
+    installed: Texture,
+    upload: Texture,
+    width: number,
+    height: number,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    return this.verifyInstalledMatchesUploadAsync(installed, upload, width, height, true, signal);
+  }
+
+  private async verifyInstalledMatchesUploadAsync(
+    installed: Texture,
+    upload: Texture,
+    width: number,
+    height: number,
+    maskAlpha8: boolean,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
     const gl = this.gl;
     if (signal?.aborted || gl.isContextLost()
       || installed.width !== width || installed.height !== height
@@ -394,6 +464,7 @@ export class CompositorReadback {
           this.rgba8MatchProgram.setUniform('uInstalled', { kind: 'sampler2D', value: 0 });
           this.rgba8MatchProgram.setUniform('uUpload', { kind: 'sampler2D', value: 1 });
           this.rgba8MatchProgram.setUniform('uSize', [width, height]);
+          this.rgba8MatchProgram.setUniform('uMaskAlpha8', { kind: 'int', value: maskAlpha8 ? 1 : 0 });
           this.quad.drawFullscreen(this.rgba8MatchProgram);
 
           while (curW > 64 || curH > 64) {
@@ -464,6 +535,108 @@ export class CompositorReadback {
       if (pbo) {
         try { gl.deleteBuffer(pbo); } catch { /* Ignore cleanup on lost context. */ }
       }
+    }
+  }
+
+  /**
+   * Exhaustive GPU bit-exact comparison for native texture copies. Each fragment
+   * compares an 8x8 block of texels via `floatBitsToUint`, then reduces the pass
+   * pyramid down to at most 64x64 RGBA8 before reading back at most 16 KB.
+   */
+  verifyTexturesMatchBitExact(source: Texture, destination: Texture): boolean {
+    const gl = this.gl;
+    if (gl.isContextLost()
+      || source.width !== destination.width
+      || source.height !== destination.height
+      || source.internalFormat !== destination.internalFormat
+      || source.format !== destination.format
+      || source.type !== destination.type
+      || source.width <= 0
+      || source.height <= 0) {
+      return false;
+    }
+    try {
+      return this.withGlState(() => {
+        if (gl.getError() !== gl.NO_ERROR) return false;
+        gl.disable(gl.SCISSOR_TEST);
+        gl.activeTexture(gl.TEXTURE1);
+        const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+        const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+        const prevPackAlign = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+        const prevPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
+        const prevPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
+        const prevPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
+        const targets: Framebuffer[] = [];
+        try {
+          this.nativeBitExactMatchProgram ??= new Program(
+            gl,
+            fullscreenVertexShader,
+            nativeBitExactMatchFragmentShader,
+          );
+          let curW = Math.max(1, Math.ceil(source.width / 8));
+          let curH = Math.max(1, Math.ceil(source.height / 8));
+          let current = Framebuffer.create(gl, {
+            width: curW, height: curH, internalFormat: gl.RGBA8, format: gl.RGBA,
+            type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
+          });
+          targets.push(current);
+          current.bind();
+          this.nativeBitExactMatchProgram.use();
+          source.bind(0);
+          destination.bind(1);
+          this.nativeBitExactMatchProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          this.nativeBitExactMatchProgram.setUniform('uDestination', { kind: 'sampler2D', value: 1 });
+          this.nativeBitExactMatchProgram.setUniform('uSize', [source.width, source.height]);
+          this.quad.drawFullscreen(this.nativeBitExactMatchProgram);
+
+          while (curW > 64 || curH > 64) {
+            this.matchReduceProgram ??= new Program(gl, fullscreenVertexShader, matchReduceFragmentShader);
+            const nextW = Math.max(1, Math.ceil(curW / 8));
+            const nextH = Math.max(1, Math.ceil(curH / 8));
+            const next = Framebuffer.create(gl, {
+              width: nextW, height: nextH, internalFormat: gl.RGBA8, format: gl.RGBA,
+              type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
+            });
+            targets.push(next);
+            next.bind();
+            this.matchReduceProgram.use();
+            current.texture.bind(0);
+            this.matchReduceProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+            this.matchReduceProgram.setUniform('uSize', [curW, curH]);
+            this.quad.drawFullscreen(this.matchReduceProgram);
+            current = next;
+            curW = nextW;
+            curH = nextH;
+          }
+
+          const reduced = new Uint8Array(curW * curH * 4);
+          current.bind();
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+          gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+          gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
+          gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
+          gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
+          gl.readPixels(0, 0, curW, curH, gl.RGBA, gl.UNSIGNED_BYTE, reduced);
+          if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+            return false;
+          }
+          for (let i = 0; i < reduced.length; i += 4) {
+            if (reduced[i] !== 255) return false;
+          }
+          return true;
+        } finally {
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
+          gl.pixelStorei(gl.PACK_ALIGNMENT, prevPackAlign);
+          gl.pixelStorei(gl.PACK_ROW_LENGTH, prevPackRowLength);
+          gl.pixelStorei(gl.PACK_SKIP_ROWS, prevPackSkipRows);
+          gl.pixelStorei(gl.PACK_SKIP_PIXELS, prevPackSkipPixels);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, prevTex1);
+          for (const t of targets) t.destroy();
+        }
+      });
+    } catch {
+      return false;
     }
   }
 

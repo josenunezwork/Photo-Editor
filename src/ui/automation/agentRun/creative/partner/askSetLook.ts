@@ -81,6 +81,7 @@ export interface AskSetRunPorts {
   readonly switchTo: (id: string) => Promise<void>;
   readonly current: () => Document | null;
   readonly commit: (name: string, before: Document, after: Document) => boolean;
+  readonly onStart?: (index: number, target: AskSetTarget) => void;
   readonly onProgress: (outcomes: readonly AskSetOutcome[]) => void;
 }
 
@@ -89,6 +90,7 @@ export async function applyAskSet(look: KeptAskLook, targets: readonly AskSetTar
   const outcomes: AskSetOutcome[] = [];
   for (const target of targets) {
     const start = performance.now();
+    ports.onStart?.(outcomes.length + 1, target);
     let reason: string | null = signal.aborted ? ASK_SET_COPY.stopped : target.reason ?? null;
     if (!reason && !target.preview) reason = ASK_SET_COPY.previewFailed;
     if (!reason && target.preview) {
@@ -98,7 +100,7 @@ export async function applyAskSet(look: KeptAskLook, targets: readonly AskSetTar
         else if (ports.current() !== target.preview.before) reason = ASK_SET_COPY.changed;
         else if (target.preview.before === target.preview.after) reason = ASK_SET_COPY.noChange;
         else if (!ports.commit(look.name, target.preview.before, target.preview.after)) reason = ASK_SET_COPY.publicationFailed;
-      } catch { reason = ASK_SET_COPY.publicationFailed; }
+      } catch (error) { reason = error instanceof Error && [ASK_SET_COPY.missing, ASK_SET_COPY.loadFailed].includes(error.message) ? error.message : ASK_SET_COPY.publicationFailed; }
     }
     outcomes.push({ id: target.id, name: target.name, applied: reason === null, reason, milliseconds: performance.now() - start });
     ports.onProgress([...outcomes]);

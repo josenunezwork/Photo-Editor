@@ -998,11 +998,16 @@ export interface Layer {
   colorLabel: LayerColorLabel;
 }
 
+/** Keeps a new caption readable at fit zoom, with familiar six-pixel size increments. */
+export function startingTextFontSize(width: number, height: number): number {
+  return Math.max(24, Math.min(400, Math.round(Math.min(width, height) * 0.05 / 6) * 6));
+}
+
 export function createTextContent(width: number, height: number): TextContent {
   return {
     content: 'New text',
     fontFamily: 'Inter, system-ui, sans-serif',
-    fontSize: Math.max(24, Math.round(height / 9)),
+    fontSize: startingTextFontSize(width, height),
     color: '#ffffff',
     align: 'left',
     bold: true,

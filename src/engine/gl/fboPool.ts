@@ -179,6 +179,22 @@ export class FboPool {
     this.idleSinceMs = nowMs;
   }
 
+  /**
+   * Destroys every idle framebuffer now, whatever its age or size. For an owner
+   * that has finished a unit of work and keeps the pool only so its next unit
+   * can start without rebuilding the compositor around it: {@link retireIdle}
+   * waits for a quiet period on the caller's clock and then only trims to the
+   * byte bound, so it frees nothing at the moment such an owner goes idle.
+   * Leased framebuffers are untouched.
+   */
+  releaseIdle(): void {
+    if (this.disposed) return;
+    for (const framebuffer of this.available) framebuffer.destroy();
+    this.available.clear();
+    this.pool.clear();
+    this.idleSinceMs = null;
+  }
+
   /** On-demand allocation accounting; no handles escape and no per-frame scan is added. */
   allocationStats(): Readonly<{ acquired: number; idle: number; acquiredBytes: number; idleBytes: number; estimatedTextureBytes: number }> {
     let acquiredBytes = 0;

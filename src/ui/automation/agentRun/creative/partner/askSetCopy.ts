@@ -10,7 +10,7 @@ export const ASK_SET_COPY = {
   unsupported: 'This look uses a selected area. Apply a whole-photo look to use it on a set.',
   changed: 'The photo changed after its preview. Open this sheet again to review it.',
   missing: 'This photo is no longer open.', locked: 'Unlock the photo and clear its selection first.',
-  previewFailed: 'This device could not preview the photo.', publicationFailed: 'The photo could not be changed safely.',
+  previewFailed: 'This device could not preview the photo.', loadFailed: 'This device could not load the photo.', publicationFailed: 'The photo could not be changed safely.',
   capacity: 'The photo could not be opened. The open-photo or device memory limit may have been reached.',
   stopped: 'Stopped before applying this photo.', noChange: 'Its tone already matches; there is no change to apply.',
   recipeMeaning: 'Recipes keep the saved settings on the active layer; matching stays in this sheet. Command-line runs on this device can use the recipe ID.',
@@ -18,6 +18,6 @@ export const ASK_SET_COPY = {
   recipe: 'Save as recipe', recipeName: 'Recipe name', recipeSaved: 'Recipe saved on this device.', recipeFailed: 'The recipe could not be saved on this device.',
   lookLabel: 'Look',
   preparing: 'Preparing previews…', ready: 'Ready to review',
-  progress: (done: number, total: number) => `${done} of ${countNoun(total, 'photo')} processed`,
+  progress: (done: number, total: number, name?: string) => `${done} of ${total}${name ? `: ${name}` : ''}`,
   summary: (applied: number, skipped: number) => `${countNoun(applied, 'photo')} changed; ${countNoun(skipped, 'photo')} skipped.`,
 };

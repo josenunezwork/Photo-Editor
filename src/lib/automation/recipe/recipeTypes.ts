@@ -1,3 +1,5 @@
+import type { ExportPreset, ExportResize } from '@/lib/export/exportOptions';
+import type { ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
 /**
  * Recipe, step, parameter and task-pack types, plus the photo-action table the
  * `AutomationPhotoActionId` union is derived from.
@@ -38,6 +40,9 @@ export interface AutomationTextLayerStep {
 }
 
 export interface AutomationExportStep {
+  resize?: ExportResize;
+  preset?: ExportPreset;
+  metadataPolicy?: ExportMetadataPolicy;
   background?: AutomationExportBackground;
   fileSuffix: string;
   format: ExportFormat;

@@ -4,7 +4,7 @@ import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgro
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, type Document } from '@/model/Document';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
@@ -752,4 +752,201 @@ it('waits for environment and raster WebGL texture upload before rendering start
     onLook: vi.fn(),
   });
   expect(createSampler).toHaveBeenCalledOnce();
+});
+
+it('computes a 24 MP subject cutout once during idle starter thumbnails and reuses it on click without recomputing', async () => {
+  const f = fixture(6000, 4000);
+  const s1Source = { ...f.adapter.getSource(), sourceTier: 'S1' as const };
+  f.adapter.getSource = () => s1Source;
+
+  const previewW = 60;
+  const previewH = 40;
+  const previewRgba = new Uint8Array(previewW * previewH * 4);
+  const previewAlpha = new Uint8Array(previewW * previewH);
+  for (let y = 0; y < previewH; y += 1) {
+    for (let x = 0; x < previewW; x += 1) {
+      const i = y * previewW + x;
+      const isSubject = x >= 20 && x < 40 && y >= 10 && y < 30;
+      previewAlpha[i] = isSubject ? 255 : 0;
+      const bgVal = (x + y) % 2 === 0 ? 180 : 80;
+      previewRgba.set(isSubject ? [210, 150, 120, 255] : [bgVal, bgVal, bgVal, 255], i * 4);
+    }
+  }
+
+  let activeMask: Float32Array | null = null;
+  const captureCompositeSample = vi.fn(() => ({ width: previewW, height: previewH, data: previewRgba }));
+  f.environment.renderer = {
+    captureCompositeSample,
+    deepColorReadbackSupported: () => false,
+    getSourceRevision: () => 1,
+    resources: { getTexture: () => ({}), getMaskGeneration: () => 0 },
+    createDraftThumbnailSampler: () => ({
+      scale: 30 / 6000,
+      width: 30,
+      height: 20,
+      sample: (variant: Document) => {
+        const out = new Uint8Array(30 * 20 * 4);
+        for (let y = 0; y < 20; y += 1) {
+          for (let x = 0; x < 30; x += 1) {
+            const idx = (y * 30 + x) * 4;
+            const checker = (x + y) % 2 === 0 ? 180 : 80;
+            const cov = variant.layers.length > 1 && activeMask ? activeMask[y * 30 + x]! : 0;
+            const effectType = variant.layers[1]?.effects[0]?.type;
+            const bgTarget = effectType === 'gaussian-blur' ? 130 : Math.max(0, checker - 50);
+            const level = variant.layers.length > 1
+              ? Math.round(checker * (1 - cov) + bgTarget * cov)
+              : variant.layers[0]!.effects.length > 0 ? Math.min(255, checker + 20) : checker;
+            out.set([level, level, level, 255], idx);
+          }
+        }
+        return { width: 30, height: 20, data: out };
+      },
+      setMask: (_layerId: string, mask: Float32Array | null) => { activeMask = mask; },
+      dispose: () => { activeMask = null; },
+    }),
+  } as unknown as Compositor;
+
+  subjectCutout.compute.mockResolvedValue({ alpha: previewAlpha, method: 'portrait' });
+  let capability: SubjectBackgroundCapabilityV1 | undefined;
+  vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+    const region = {
+      regionId: 'typed-24mp-bg',
+      acceptanceId: 'typed-24mp-acceptance',
+      source: attempt.source,
+      referenceBranchId: 'typed-24mp-branch',
+      referenceFrameId: 'typed-24mp-frame',
+      width: 6000,
+      height: 4000,
+      mapping: 'identity-v1' as const,
+      maskGeneration: 0,
+      maskDigest: reviewedSelectionAlpha8DigestV1(6000, 4000, alpha8)!,
+      provenance: 'local-match' as const,
+      polarity: 'edit-inside' as const,
+    };
+    capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+    return { code: 'accepted', region, capability: capability! };
+  });
+  f.adapter.getSubjectBackgroundCapability = () => capability;
+
+  const origCreateElement = globalThis.document?.createElement?.bind(globalThis.document);
+  const rankedSnapshots: (readonly string[])[] = [];
+  const looks = new Map<string, string | null>();
+  // Provide minimal 2D canvas encoding when running in Node Vitest without jsdom canvas pixels.
+  if (!origCreateElement) {
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({ putImageData: () => undefined }),
+        toDataURL: () => 'data:image/jpeg;base64,thumb',
+      }),
+    });
+    vi.stubGlobal('ImageData', class {
+      constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+    });
+  }
+
+  try {
+    await f.session.renderStarterThumbnails!({
+      starters: [{ text: 'Make it warmer', group: 'fixes' }],
+      subjectStarters: [
+        { text: 'Blur the background', group: 'background' },
+        { text: 'Darken the background', group: 'background' },
+      ],
+      dpr: 1,
+      signal: new AbortController().signal,
+      onPlain: () => undefined,
+      onRanked: texts => rankedSnapshots.push(texts),
+      onLook: (text, url) => { looks.set(text, url); },
+    });
+
+    expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
+    expect(rankedSnapshots.at(-1)).toContain('Darken the background');
+    expect(looks.get('Darken the background')).toBeTruthy();
+    expect(f.session.subjectBackground!.getFailure?.() ?? null).toBeNull();
+
+    // Clicking the background tile admits the source and drafts immediately without recomputing the cutout.
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
+    expect(
+      f.session.client.dispatch({
+        type: 'submit',
+        text: 'Darken the background',
+        context: f.session.client.getView().inputContext,
+      }).code,
+    ).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
+    expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
+    expect(captureCompositeSample).toHaveBeenCalledTimes(1);
+  } finally {
+    if (!origCreateElement) {
+      vi.unstubAllGlobals();
+    }
+  }
+});
+
+it('omits background tiles silently with no failure when idle cutout finds no clear subject', async () => {
+  const f = fixture(4000, 3000);
+  const s1Source = { ...f.adapter.getSource(), sourceTier: 'S1' as const };
+  f.adapter.getSource = () => s1Source;
+  const flatRgba = new Uint8Array(40 * 30 * 4).fill(140);
+  for (let i = 3; i < flatRgba.length; i += 4) flatRgba[i] = 255;
+
+  f.environment.renderer = {
+    captureCompositeSample: () => ({ width: 40, height: 30, data: flatRgba }),
+    deepColorReadbackSupported: () => false,
+    getSourceRevision: () => 1,
+    resources: { getTexture: () => ({}), getMaskGeneration: () => 0 },
+    createDraftThumbnailSampler: () => ({
+      scale: 40 / 4000,
+      width: 40,
+      height: 30,
+      sample: (variant: Document) => {
+        const level = variant.layers[0]!.effects.length > 0 ? 170 : 140;
+        const out = new Uint8Array(40 * 30 * 4).fill(level);
+        for (let i = 3; i < out.length; i += 4) out[i] = 255;
+        return { width: 40, height: 30, data: out };
+      },
+      setMask: () => undefined,
+      dispose: () => undefined,
+    }),
+  } as unknown as Compositor;
+  subjectCutout.compute.mockResolvedValue({ alpha: new Uint8Array(40 * 30).fill(0), method: 'portrait' });
+
+  const origDoc = globalThis.document;
+  if (!origDoc) {
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({ putImageData: () => undefined }),
+        toDataURL: () => 'data:image/jpeg;base64,thumb',
+      }),
+    });
+    vi.stubGlobal('ImageData', class {
+      constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+    });
+  }
+  try {
+    const rankedSnapshots: (readonly string[])[] = [];
+    const looks = new Map<string, string | null>();
+    const beforeStore = useEditorStore.getState();
+    await f.session.renderStarterThumbnails!({
+      starters: [{ text: 'Make it warmer', group: 'fixes' }],
+      subjectStarters: [{ text: 'Blur the background', group: 'background' }],
+      dpr: 1,
+      signal: new AbortController().signal,
+      onRanked: texts => rankedSnapshots.push(texts),
+      onLook: (text, url) => { looks.set(text, url); },
+    });
+    expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
+    expect(rankedSnapshots).toEqual([['Make it warmer']]);
+    expect(looks.get('Blur the background')).toBeNull();
+    expect(f.session.subjectBackground!.getFailure?.() ?? null).toBeNull();
+    expect(useEditorStore.getState().document).toBe(beforeStore.document);
+    expect(useEditorStore.getState().history).toBe(beforeStore.history);
+  } finally {
+    if (!origDoc) {
+      vi.unstubAllGlobals();
+    }
+  }
 });

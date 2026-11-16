@@ -13,6 +13,10 @@ import {
 } from './appearance';
 
 describe('normalizeAppearance', () => {
+  it('follows the system for a new or invalid preference', () => {
+    expect(DEFAULT_APPEARANCE.theme).toBe('system');
+    expect(normalizeAppearance({ theme: 'invalid' }).theme).toBe('system');
+  });
   it('falls back to defaults for non-object input', () => {
     expect(normalizeAppearance(null)).toEqual(DEFAULT_APPEARANCE);
     expect(normalizeAppearance('nope')).toEqual(DEFAULT_APPEARANCE);
@@ -23,7 +27,7 @@ describe('normalizeAppearance', () => {
   });
 
   it('rejects an invalid theme but normalizes a shorthand accent', () => {
-    expect(normalizeAppearance({ theme: 'sepia', accent: '#abc' })).toEqual({ theme: 'dark', accent: '#aabbcc' });
+    expect(normalizeAppearance({ theme: 'sepia', accent: '#abc' })).toEqual({ theme: 'system', accent: '#aabbcc' });
   });
 
   it('falls back the accent when it is not a valid hex', () => {

@@ -27,10 +27,12 @@ function validExpectedDurationMs(value: unknown): value is number {
 }
 
 let samples: Sample[] = [];
-try {
-  const stored: unknown = JSON.parse(sessionStorage.getItem(ENGINE_ESTIMATE_STORAGE_KEY) ?? '[]');
-  if (Array.isArray(stored)) samples = stored.filter(validSample).slice(-MAX_SAMPLES);
-} catch { /* An unavailable store leaves estimates in memory. */ }
+if (__AGENTIC_PROVIDERS__) {
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(ENGINE_ESTIMATE_STORAGE_KEY) ?? '[]');
+    if (Array.isArray(stored)) samples = stored.filter(validSample).slice(-MAX_SAMPLES);
+  } catch { /* An unavailable store leaves estimates in memory. */ }
+}
 const recorded = new Set<string>();
 const identity = (worker: EstimateWorker) => `${worker.provider}/${worker.model}/${worker.imageService?.model ?? ''}`;
 

@@ -9,6 +9,7 @@ import {
 } from '@/lib/export/workspace';
 import { DraftNumberInput, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import type { ExportQueueAction, ExportQueueDraft, ExportQueueRow } from './exportWorkspaceModel';
+import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportQueueEditLabel, exportQueueIncludeLabel, exportQueueRemoveLabel, exportQueueSuffixLabel, exportUnavailableDimensionLabel } from './exportWorkspaceCopy';
 
 const FOCUS_SURFACE_SELECTOR = '[data-gimpshop-focus-layer="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -153,6 +154,11 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           onCommit={(value) => { if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
           value={Math.round((activeTarget?.scale ?? 1) * 10_000) / 100}
         />
+        {dimensionsAvailable ? <DraftNumberInput
+          disabled={deepColor} disabledTooltip={COPY.deepNative} label={EXPORT_FLOW_COPY.longEdge}
+          max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={Math.max(dimensions.width!, dimensions.height!)}
+          onCommit={(value) => { if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: value / Math.max(source.width, source.height) }); }}
+        /> : null}
         <div className="grid grid-cols-2 gap-1">
           {dimensionsAvailable ? <>
             <DraftNumberInput
@@ -171,6 +177,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           </>}
         </div>
       </div> : null}
+      {showDimensions ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FLOW_COPY.resampler}</p> : null}
       {showDimensions && !dimensionsAvailable ? <p className="text-[10px] leading-4 text-secondary" id="export-dimensions-unavailable">{source.unavailableReason}</p> : null}
       {simple ? null : <><p className="text-[10px] leading-4 text-muted">{deepColor ? COPY.deepQueue : COPY.linkedDimensions}</p>
       <div className="flex flex-wrap gap-1">

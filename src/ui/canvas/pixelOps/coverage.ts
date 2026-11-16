@@ -4,7 +4,7 @@ import type { RectShape, Selection } from '@/model/Selection';
 import type { RgbaColor } from '@/lib/color/color';
 import { coverageToTextureBytes } from '@/tools/paint/brush';
 import { layerDocumentBounds, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
-import { resampleBilinear, type CarveImage } from '@/lib/seamCarving';
+import { resampleBilinear, type CarveImage } from '@/lib/bilinearResample';
 import type { ToastTone } from '@/ui/canvas/CanvasActionsContext';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 

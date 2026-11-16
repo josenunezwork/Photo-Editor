@@ -14,7 +14,30 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Added
+- Appearance follows the system for new installations, with remembered System, Light and Dark choices in View → Appearance. Light chrome uses neutral greys and a dark grey canvas surround.
+- Empty Recents opens the photo picker directly. Commands that need a selected area explain the M shortcut and drag gesture. Empty projects give Add Photos the primary action.
+
+- First-run photo entry and empty projects have one prominent next action. Empty layer, Inspector and History panels explain their purpose and offer a way to begin; an empty project can add photos directly. Selection help explains how to mark an area.
+
+- Ask without a photo leads with Open Photo; looks and engine setup appear after opening a photo. Unavailable send explains why on hover and keyboard focus; the request example stays still and More Options no longer repeats the introduction.
+
+- Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
+
 ### Changed
+- **Panning, zooming and brushing large photographs stay smooth at display frame rate.** Working on 12–48 MP photographs with adjustment layers keeps pan, zoom, brush, eraser and healing gestures fluid without stroke-start pauses, mid-gesture autosave stalls, or full-layer readbacks, while preserving identical composite pixels and exact one-step Undo.
+- Select > Subject and Select > Background apply a normal, undoable selection in one click, including on large photographs, using the same cached local cutout as Ask. Selection tool options offer both actions with add, subtract and intersect modifiers; no photo leaves the device.
+- **Background changes in Ask preview as real before/after starting tiles at any photo size.** When an open photo has a clear subject, Ask prepares the subject cutout once in idle time after the first starting tiles paint, ranks **Blur background**, **Darken background**, and **Colour pop** alongside the whole-photo starters (showing at most one background tile in the primary row and any others under **More Starting Points**), reuses that cutout immediately on click without recomputing it, and silently omits background tiles on photos with no clear subject.
+- Opening Ask downloads less JavaScript by removing the unused predecessor creative-session workspace and Autopilot output runtime; the other-photo review and recipe saver load when you choose Apply to Other Photos.
+- **Keeping on-device Ask background and area edits on 12–50 MP photographs stays fast and responsive.** Local **Keep** verifies full-size layer masks on the GPU instead of reading tens of megabytes back to the main thread, keeping the editor responsive with identical full-resolution pixels, one History step, and exact **Undo**.
+- Background edits recognize sharply enclosed patches of the measured studio backdrop, preserve small attached high-contrast subject details, and retain those details at full size when kept. Ambiguous white areas remain protected.
+- Applying a kept Ask look to a large set pages inactive photo sources to this device, shows the current photo and count, and keeps each completed photo independently undoable without raising the session memory limit.
+- **Opening a photo from the Project Hub feels instant, even at 12–48 MP.** Hovering or pressing a photo or sample starts preparing the editor right away, the Hub’s preview carries directly onto the canvas without an empty flash or layout jump, and large photographs appear at screen resolution first before swapping seamlessly to full detail while tools are ready to use.
+- Editing Gradient Map stops preserves the photograph beneath the color ramp, including on the first preview.
+- Adjustment drags preview at display resolution and settle at full resolution on release; opening their recovery controls no longer moves the sliders. Double-click a parameter label to reset it, scrub its numeric field, or type a value; Levels endpoints now have numeric entry. Hold `\\` to compare all effects, or `Shift+\\` to compare the selected adjustment. [Measurements and acceptance limits](docs/plan/24-adjustment-feel-measurements.md).
+- Crop adds session custom ratios and orientation, a live straighten slider, a horizon-line gesture and local Auto suggestions, with empty-corner protection by default and one-step Undo. Double-click also applies the crop.
+- Export prepares large photos in a worker, measures the full encoded file up to 64 MP, offers a 100% preview, long-edge sizing, For Web and Full Quality presets, and remembers settings per format. Metadata choices explain what is kept; batch recipes accept the same resize and preset options. Resizing now preserves soft transparency in linear light.
+- **Cinematic and Moody in Ask shape high-range photos with tone curves instead of flat washes.** Cinematic pairs a filmic shoulder-and-toe tone curve with teal-and-amber split toning and selective desaturation, and Moody pairs a brooding tone curve with selective desaturation and a gentle vignette, giving sunsets, backlit portraits, bright-windowed rooms and flat scenes alike distinct character without clipping skies or crushing shadows.
 - Ask chooses a stable row of visibly different starting points for each photo, balancing quick fixes, moods and finishing touches; similar and already-satisfied looks disappear. Background choices stay beside the row when supported, and more starting points open on demand.
 - Project edit and open times read naturally within their sentences, including “Edited just now”.
 - **Keeping an image-engine edit on a large photograph stays responsive.** Full-size Keep overlaps async GPU strip readbacks across parallel workers, verifies installed layer pixels on the GPU instead of reading the full layer back to the main thread, and shows `"Applying full-size edit…"` with live progress on the photo whenever Keep takes longer than 300 ms, preserving identical full-resolution pixels, one History step, and exact Undo.
@@ -24,6 +47,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Ask moods protect bright skies, studio sweeps and dark interiors.** Cinematic, Moody and Noir adapt their contrast and exposure to the photo’s highlight and shadow headroom so skies, sunlit faces and off-white paper stay unbleached and dim shadows keep detail unless stark contrast or darkness is explicitly asked for.
 
 ### Added
+
+- Local catalogue consistency reports measure product sets, show numerical outliers and contact sheets, and feed a second command for deterministic white-background, framing and bounded tone corrections without overwriting originals or using a provider.
 
 - Apply a kept on-device Ask look to other open photos, with per-photo previews, Same Settings or measured tone matching, Stop, independent Undo, and a named local recipe.
 - Ask finds a running local image engine with one Connect button, shows its status beside the composer and estimates time before sending. First-send sharing choices and spending limits stay visible.

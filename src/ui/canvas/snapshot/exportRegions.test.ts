@@ -7,6 +7,7 @@ import { createSelectionFromMask, type Selection } from '@/model/Selection';
 
 import {
   scopedExportPixels,
+  scopedExportPixelsAsync,
   scopedExportPixels16,
   selectedLayerPixelsToClipboardBuffer,
 } from './exportRegions';
@@ -437,5 +438,31 @@ describe('active-layer export scope', () => {
       .toThrowError('Select a layer before exporting the active layer.');
     expect(() => scopedExportPixels16(compositor, adjustmentDocument, 'active-layer'))
       .toThrowError('Adjustment layers need a backdrop and cannot be exported as standalone pixels.');
+  });
+});
+
+describe('asynchronous export readback', () => {
+  it('assembles strips in order without a synchronous full-frame read', async () => {
+    const document = createDocument({ name: 'Export', width: 1024, height: 600, dpi: 72, layers: [] });
+    const starts: number[] = [];
+    const compositor = {
+      readCompositeRegionPixelsSrgbAsync: async (_document: EditorDocument, rect: { y: number; w: number; h: number }) => {
+        starts.push(rect.y);
+        return { width: rect.w, height: rect.h, data: new Uint8Array(rect.w * rect.h * 4).fill(rect.y / 256 + 1) };
+      },
+    } as unknown as Compositor;
+    const result = await scopedExportPixelsAsync(compositor, document, 'document', () => true);
+    expect(starts).toEqual([0, 256, 512]);
+    expect([result.data[0], result.data[1024 * 256 * 4], result.data[1024 * 512 * 4]]).toEqual([1, 2, 3]);
+  });
+
+  it('refuses a source that changes between strips', async () => {
+    const document = createDocument({ name: 'Export', width: 1024, height: 600, dpi: 72, layers: [] });
+    let current = true;
+    const compositor = { readCompositeRegionPixelsSrgbAsync: async () => {
+      current = false;
+      return { width: 1024, height: 256, data: new Uint8Array(1024 * 256 * 4) };
+    } } as unknown as Compositor;
+    await expect(scopedExportPixelsAsync(compositor, document, 'document', () => current)).rejects.toThrow('photo changed');
   });
 });

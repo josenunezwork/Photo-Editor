@@ -4,7 +4,7 @@ import type { ResourceManager } from '@/engine/ResourceManager';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, probePlacedImageSourceSize } from './open';
+import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, probePlacedImageSourceSize, warmImageOpen } from './open';
 
 /** Real pixel payload: the production exact decoder now runs in the density test. */
 function minimalPng(): Uint8Array {
@@ -313,5 +313,81 @@ describe('colour-profile notice on open', () => {
   it('says in one plain sentence that a wider-gamut photo was converted', () => {
     expect(imageColorProfileWarning({ source: 'embedded', name: 'Display P3' })).toBe('This photo’s colours (Display P3) were converted to sRGB for editing.');
     expect(imageColorProfileWarning({ source: 'embedded', name: 'Adobe RGB (1998)' })).toContain('Adobe RGB (1998)');
+  });
+});
+
+describe('hover warmup and progressive document open', () => {
+  function jpegWithDimensions(width: number, height: number): Uint8Array {
+    const bytes = new Uint8Array(15);
+    const view = new DataView(bytes.buffer);
+    bytes[0] = 0xff;
+    bytes[1] = 0xd8;
+    bytes[2] = 0xff;
+    bytes[3] = 0xc0;
+    view.setUint16(4, 9, false);
+    bytes[6] = 8;
+    view.setUint16(7, height, false);
+    view.setUint16(9, width, false);
+    bytes[11] = 3;
+    bytes[13] = 0xff;
+    bytes[14] = 0xda;
+    return bytes;
+  }
+
+  it('consumes a warmed file open once without decoding a second time', async () => {
+    const bitmap = { width: 640, height: 400 };
+    const createBitmap = vi.fn(async () => bitmap);
+    vi.stubGlobal('createImageBitmap', createBitmap);
+
+    const file = new File([uint8ArrayToArrayBuffer(jpegWithDimensions(640, 400))], 'sample.jpg', {
+      type: 'image/jpeg',
+    });
+    warmImageOpen(file);
+    warmImageOpen(file);
+
+    const upload = vi.fn();
+    const opened = await decodeToDocument(file, resourcesStub(), upload, { maxTextureSize: 16_384 });
+    expect(opened.document.width).toBe(640);
+    expect(opened.document.height).toBe(400);
+    expect(createBitmap).toHaveBeenCalledTimes(1);
+    expect(upload).toHaveBeenCalledWith(expect.any(String), bitmap);
+  });
+
+  it('publishes a 2048px preview at full document geometry first and resolves full resolution afterwards', async () => {
+    const previewBitmap = { width: 2048, height: 1536, close: vi.fn() };
+    const fullBitmap = { width: 8000, height: 6000, close: vi.fn() };
+    const createBitmap = vi.fn()
+      .mockResolvedValueOnce(previewBitmap)
+      .mockResolvedValueOnce(fullBitmap);
+    vi.stubGlobal('createImageBitmap', createBitmap);
+
+    const file = new File([uint8ArrayToArrayBuffer(jpegWithDimensions(8000, 6000))], 'mountain.jpg', {
+      type: 'image/jpeg',
+    });
+    const uploadFull = vi.fn();
+    const uploadPreview = vi.fn();
+    const result = await decodeToDocument(file, resourcesStub(), uploadFull, {
+      maxTextureSize: 16_384,
+      progressive: true,
+      uploadPreviewToLayer: uploadPreview,
+    });
+
+    expect(result.document.width).toBe(8000);
+    expect(result.document.height).toBe(6000);
+    expect(uploadPreview).toHaveBeenCalledWith(result.document.layers[0]!.id, previewBitmap, 8000, 6000);
+    expect(uploadFull).not.toHaveBeenCalled();
+    expect(createBitmap).toHaveBeenCalledTimes(1);
+    expect(createBitmap).toHaveBeenNthCalledWith(1, file, expect.objectContaining({
+      resizeWidth: 2048,
+      resizeHeight: 1536,
+      resizeQuality: 'low',
+    }));
+
+    const full = await result.fullResolutionReady;
+    expect(full).not.toBeNull();
+    expect(full?.width).toBe(8000);
+    expect(full?.height).toBe(6000);
+    expect(full?.bitmap).toBe(fullBitmap);
+    expect(createBitmap).toHaveBeenCalledTimes(2);
   });
 });

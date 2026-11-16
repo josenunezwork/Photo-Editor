@@ -109,7 +109,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/history/historySummary.ts',
   'src/lib/history/historyVisuals.ts',
   'src/lib/homography.ts',
-  'src/lib/image/colorProfile.ts',
+  'src/lib/image/documentColorSettings.ts',
   'src/lib/image/encodedDimensions.ts',
   'src/lib/layer/layerAlign.ts',
   'src/lib/layer/layerAlignment.ts',
@@ -147,7 +147,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/recent/recent.ts',
   'src/lib/recent/recentColors.ts',
   'src/lib/retainedBufferBytes.ts',
-  'src/lib/seamCarving.ts',
+  'src/lib/bilinearResample.ts',
   'src/lib/selection/savedSelectionCopy.ts',
   'src/lib/shell/agentWorkspaceLayout.ts',
   'src/lib/shell/annotations.ts',
@@ -273,6 +273,7 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
   'agent-reviewed-areas',
   'agent-ask-draft',
+  'agent-ask-set',
   'agent-image-task',
   // Shared tool-name and limit constants remain their own initialization leaf
   // behind the existing Agent Run first-use boundary.
@@ -492,6 +493,53 @@ export const AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 export const AGENT_LOOK_ON_DEMAND_CHUNK_NAMES = Object.freeze(['agent-look'] as const);
 
 export const EDITOR_COACH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['editor-coach'] as const);
+
+/** The export dialog's emitted exclusive graph loads only when Export opens. */
+export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
+  'src/lib/export/summary.ts',
+  'src/lib/export/workspace.ts',
+  'src/lib/export/exportDeliveryPreset.ts',
+  'src/ui/dialogs/exportBatchCopy.ts',
+  'src/ui/dialogs/exportDeepColorCopy.ts',
+  'src/ui/dialogs/exportPreviewCopy.ts',
+  'src/ui/dialogs/ExportOptionsDisclosure.tsx',
+  'src/ui/dialogs/exportFlowCopy.ts',
+  'src/ui/dialogs/exportWorkspaceCopy.ts',
+  'src/ui/dialogs/ExportQueuePanel.tsx',
+  'src/ui/dialogs/exportPresetInventoryCopy.ts',
+  'src/ui/dialogs/ExportPresetDeliverySummary.tsx',
+  'src/ui/dialogs/ExportPresetPanel.tsx',
+  'src/ui/dialogs/exportFormatSetCopy.ts',
+  'src/ui/dialogs/exportSourceReviewCopy.ts',
+  'src/ui/dialogs/exportByteLimitCopy.ts',
+  'src/ui/dialogs/exportRemainingRevisionCopy.ts',
+  'src/ui/dialogs/ExportRunManifest.tsx',
+  'src/ui/dialogs/exportByteLimitModel.ts',
+  'src/ui/dialogs/ExportByteLimitPanel.tsx',
+  'src/ui/dialogs/exportFormatSetModel.ts',
+  'src/ui/dialogs/ExportFormatSetPanel.tsx',
+  'src/ui/dialogs/exportWorkspaceModel.ts',
+  'src/ui/dialogs/exportRemainingRevisionModel.ts',
+  'src/lib/export/exportPresetInventory.ts',
+  'src/ui/dialogs/useExportPresetInventory.ts',
+  'src/ui/dialogs/exportEncodingComparisonOwner.tsx',
+  'src/ui/dialogs/exportEncodingComparisonOwnerCopy.ts',
+  'src/ui/dialogs/ExportWidthSetOwner.tsx',
+  'src/ui/dialogs/exportWidthSetOwnerCopy.ts',
+  'src/ui/dialogs/exportDeliveryReceiptOwnerCopy.ts',
+  'src/ui/dialogs/ExportDeliveryReceiptOwner.tsx',
+  'src/ui/dialogs/exportCompletionCopy.ts',
+  'src/ui/dialogs/exportMoreOptions.ts',
+  'src/lib/export/exportFlowSettings.ts',
+  'src/ui/dialogs/ExportDialog.tsx',
+  'src/ui/dialogs/useExportDeliveryReceipt.ts',
+  'src/ui/dialogs/exportDeliveryReceiptModel.ts',
+  'src/ui/dialogs/useExportSourceReview.ts',
+  'src/ui/dialogs/exportScopeCopy.ts',
+] as const);
+
+/** Independent first-use chunks share accounting, never a static implementation bundle. */
+export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'export-dialog'] as const);
 
 export const TEXT_FORMAT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['text-format'] as const);
 

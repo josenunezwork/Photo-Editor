@@ -9,7 +9,7 @@ export const BOOKMARK_RETURN_REVIEW_COPY = {
   redo: 'Redo',
   already: 'This named state is already current. No commands need to be replayed.',
   stale: 'History or the named state changed. Review current History before returning.',
-  missing: 'This named state is no longer available. Choose another snapshot to review.',
+  missing: 'This named state is no longer available. Choose another bookmark to review.',
   refresh: 'Review Current History',
   submit: 'Return to This State',
   previous: 'Previous Commands',

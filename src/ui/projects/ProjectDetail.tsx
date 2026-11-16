@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
@@ -44,6 +45,7 @@ import type {
   LibraryProject,
 } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
+import { setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { getProjectSyncBackend, projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -179,8 +181,8 @@ const DOCUMENT_SORT_OPTIONS: { value: DocumentSortOrder; label: string }[] = [
   { value: 'title', label: 'Title' },
 ];
 
-export const EMPTY_PROJECT_PRIMARY_MESSAGE = 'Add Files, Add Folder, or drop supported images here.';
-export const EMPTY_PROJECT_SECONDARY_MESSAGE = 'You can also use Add Current Document.';
+export const EMPTY_PROJECT_PRIMARY_MESSAGE = FIRST_RUN_EMPTY_COPY.projectEmptyTitle;
+export const EMPTY_PROJECT_SECONDARY_MESSAGE = FIRST_RUN_EMPTY_COPY.projectEmptyBody;
 export const AUTOMATE_PROJECT_INGEST_BUSY_REASON = 'Finish adding files before automating this project.';
 export const PROJECT_AUTOMATION_LAUNCH_LABEL = 'AI & Automation';
 export const PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME = 'Open AI and automation for this project';
@@ -792,7 +794,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     }
     const attempt = documentOpenWorkflow.begin(requestedProject, ref);
     if (!attempt) return;
+    warmEditorEntry();
+    const hadTransitionFrame = Boolean(ref.thumbnail);
+    if (ref.thumbnail) {
+      setHubOpenTransitionFrame({ src: ref.thumbnail, width: 0, height: 0 });
+    }
     setWorking(true);
+    let didOpen = false;
     try {
       if (!actions.canAddDocumentTab) {
         if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openTabLimit)) {
@@ -821,18 +829,22 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           }
           return;
         }
-        const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true });
+        const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true });
         if (!opened.opened) {
           documentOpenWorkflow.report(attempt, 'not-opened');
           return;
         }
       }
+      didOpen = true;
       void touchProjectOpened(requestedProject.id, ref.id);
       documentOpenWorkflow.opened(attempt);
     } catch (error) {
       const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openDocumentFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
     } finally {
+      if (!didOpen && hadTransitionFrame) {
+        setHubOpenTransitionFrame(null);
+      }
       if (documentOpenWorkflow.finish(attempt)) setWorking(false);
     }
   };
@@ -1409,7 +1421,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           </Tooltip>
         ) : null}
         <button type="button" aria-expanded={contextOpen} aria-controls="project-context-return"
-          className="focus-ring inline-flex h-8 shrink-0 items-center rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
+          className={`focus-ring inline-flex h-8 shrink-0 items-center rounded border px-3 text-[12px] font-semibold transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${project.documents.length > 0 ? 'border-action-border bg-action text-white hover:bg-action-hover' : 'border-border bg-panel-raised text-primary hover:bg-hover'}`}
           onClick={() => setContextOpen(open => !open)}>{PROJECT_CONTEXT_RETURN_COPY.title}</button>
         <ProjectOptionsMenu
           actions={projectOptionActions}
@@ -1669,6 +1681,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         >
           <p>{EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
           <p className="mt-1 text-[11px]">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
+          <button type="button" aria-disabled={ingestBusy} title={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : undefined}
+            className="focus-ring mt-3 inline-flex h-8 items-center rounded bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover aria-disabled:opacity-50"
+            onClick={() => { if (!ingestBusy) void handleAddFiles(); }}>{FIRST_RUN_EMPTY_COPY.addPhotos}</button>
         </div>
       ) : visibleDocuments.length === 0 ? (
         <div className="mt-2 rounded border border-dashed border-border bg-input px-3 py-4 text-[12px] text-secondary" data-doc-filter-empty="true">

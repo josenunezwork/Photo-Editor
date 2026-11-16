@@ -122,7 +122,12 @@ describe('Ask controlled continuity and admission', () => {
 
   it('offers a sample beside Open Photo when there is no photo, and not once there is one', () => {
     const onTrySample = vi.fn();
-    const view = render(<AskExperience {...props({ view: noSource(), onOpenPhoto: vi.fn(), onTrySample })} />);
+    const onOpenPhoto = vi.fn();
+    const view = render(<AskExperience {...props({ view: noSource(), onOpenPhoto, onTrySample, slots: { engineStatus: <p>Engine setup</p> } })} />);
+    expect(screen.queryByText('Engine setup')).toBeNull();
+    expect(document.querySelector('[data-ask-starters]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openPhoto }));
+    expect(onOpenPhoto).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.trySample }));
     expect(onTrySample).toHaveBeenCalledTimes(1);
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onOpenPhoto: vi.fn(), onTrySample })} />);
@@ -322,7 +327,7 @@ describe('Ask controlled continuity and admission', () => {
     // The photo name stays for assistive technology; the photo itself is on the canvas beside the column.
     expect(screen.getByText('Portrait').className).toContain('sr-only');
     expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
-    // Exactly one disclosure, below the box, holding the switcher, involvement, the primer and the older workspace.
+    // Exactly one disclosure, below the box, holding the switcher, involvement and the older workspace.
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
     expect(document.querySelectorAll('details')).toHaveLength(2);
     expect(options.querySelector('summary')?.textContent).toBe(ASK_COPY.moreOptions);
@@ -330,8 +335,6 @@ describe('Ask controlled continuity and admission', () => {
     expect(options.closest('[data-ask-composer-band="true"]')).not.toBeNull();
     expect(screen.getByRole('textbox').compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(options).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
-    expect(within(options).getByText(ASK_COPY.conversationEmptyBody)).toBeTruthy();
-    expect(within(options).getByText(ASK_COPY.conversationEmptyExample)).toBeTruthy();
     expect(within(options).getByRole('region', { name: 'Older workspace' })).toBeTruthy();
     expect(within(options).getByText('Advanced Ask')).toBeTruthy();
     expect(screen.getAllByText('Agent Run offer')).toHaveLength(1);
@@ -353,7 +356,7 @@ describe('Ask controlled continuity and admission', () => {
     fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[0]!.label }));
     expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[0]!.text, context: view.inputContext });
     expect(onDraftChange).not.toHaveBeenCalled();
-    expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
+    expect(screen.getByText(ASK_COPY.readyNext).className).toContain('sr-only');
   });
 
   it('shows the engine entry once More Options is open or a request the quick edits cannot serve was sent, without remounting it', () => {
@@ -774,7 +777,7 @@ describe('Ask after a request (UX10)', () => {
     // One visible status sentence: the refusal; the stage line is kept for assistive technology only.
     expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['needs-clarification']);
     expect(screen.getByRole('status').className).not.toContain('sr-only');
-    expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
+    expect(screen.getByText(ASK_COPY.readyNext).className).toContain('sr-only');
   });
 
   it('shows the stage line when nothing outranks it', () => {
@@ -1051,8 +1054,18 @@ it('drafts subject requests on click but never auditions or prepares them on hov
   const onInput = vi.fn();
   const audition = vi.fn();
   const onKeep = vi.fn();
+  const ranked = [
+    ASK_SUBJECT_STARTERS[0]!.text,
+    ASK_STARTERS[0]!.text,
+    ASK_STARTERS[4]!.text,
+    ASK_SUBJECT_STARTERS[1]!.text,
+    ASK_SUBJECT_STARTERS[2]!.text,
+  ];
+  const looks = Object.fromEntries(ranked.map(text => [text, `data:image/jpeg;base64,${encodeURIComponent(text)}`]));
   render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), subjectBackgroundEligible: true,
-    onInput, onKeep, photo: { audition, endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn() } })} />);
+    onInput, onKeep, photo: { audition, endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(),
+      starterThumbnails: { plainUrl: 'data:image/jpeg;base64,plain', looks, ranked } } })} />);
+  fireEvent.click(screen.getByText(ASK_COPY.moreMoods));
   vi.useFakeTimers();
   try {
     for (const starter of ASK_SUBJECT_STARTERS) {
@@ -1098,7 +1111,7 @@ it('keeps returning starting points below a balanced conversation without repeat
   expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
 });
 
-it('shows decorative live look thumbnails on starting points when a photo is open, and today pills when no photo is open', () => {
+it('shows decorative live look thumbnails on starting points when a photo is open, and a photo entry without unavailable looks when no photo is open', () => {
   const emptyWithPhoto = creativeAssignmentViewFixtureV1({ brief: null });
   const onInput = vi.fn();
   const mounted = render(
@@ -1149,8 +1162,9 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   fireEvent.click(goldenHour);
   expect(onInput).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'submit', text: 'golden hour' }));
 
-  // With no photo open, Ask shows plain pills and zero thumbnail tiles.
+  // Photo entry takes precedence over looks that cannot yet be previewed.
   mounted.rerender(<AskExperience {...props({ view: noSource(), canAdmitCurrentPhoto: false })} />);
   expect(document.querySelector('[data-ask-starter-tile]')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Golden hour' }).querySelector('[data-ask-starter-thumb]')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Golden hour' })).toBeNull();
+  expect(document.querySelector('[data-ask-starters]')).toBeNull();
 });

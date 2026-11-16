@@ -21,6 +21,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const [preparing, setPreparing] = useState(true);
   const [preparedKey, setPreparedKey] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [processing, setProcessing] = useState<{ index: number; name: string } | null>(null);
   const [outcomes, setOutcomes] = useState<readonly AskSetOutcome[] | null>(null);
   const [refresh, setRefresh] = useState(0);
   const preparationKey = `${mode}:${refresh}`;
@@ -52,6 +53,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
     setSelected(current => reconcileAskSetSelection(ids, known, current));
     setTargets(documents.map(item => ({ ...item, preview: null })));
     void (async () => {
+      try { await actionsRef.current.prepareAskSetPaging?.(); } catch { /* Ordinary tab admission remains in force when local scratch storage is unavailable. */ }
       for (const item of documents) {
         if (abort.signal.aborted) return;
         let target: AskSetTarget;
@@ -79,9 +81,11 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
         switchTo: async id => {
           if (!useDocumentTabsStore.getState().tabs.some(tab => tab.id === id)) throw new Error(COPY.missing);
           await actionsRef.current.switchDocumentTab(id);
+          if (useDocumentTabsStore.getState().activeTabId !== id) throw new Error(COPY.loadFailed);
         },
         current: () => useEditorStore.getState().document,
         commit: (name, before, after) => !!useEditorStore.getState().commitDocumentChange(name, before, after),
+        onStart: (index, target) => setProcessing({ index, name: target.name }),
         onProgress: setOutcomes,
       });
       setOutcomes(result);
@@ -112,7 +116,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const skipped = outcomes?.filter(item => !item.applied) ?? [];
   return <Dialog open title={COPY.title} description={COPY.description} onOpenChange={open => { if (!open && !busyRef.current) onClose(); }} dismissable={!running && !adding}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
-      <p role="status" className="mr-auto text-[12px] text-secondary">{running ? COPY.progress(outcomes?.length ?? 0, selected.size)
+      <p role="status" className="mr-auto text-[12px] text-secondary">{running ? COPY.progress(processing?.index ?? 0, selected.size, processing?.name)
         : outcomes ? COPY.summary(applied, skipped.length) : !ready ? COPY.preparing : COPY.ready}</p>
       {running ? <button className={ASK_CONTROL_CLASS} onClick={() => run.current?.abort()}>{COPY.stop}</button>
         : outcomes ? <button className={ASK_CONTROL_CLASS} onClick={onClose}>{COPY.close}</button>
