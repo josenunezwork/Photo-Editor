@@ -150,9 +150,21 @@ describe('bounded local assignment interpretation', () => {
     // The per-submission budget itself is unchanged in both directions.
     expect(interpretCreativeAssignmentLocallyV1(withCarried(8, Array(9).fill('warm it').join(' and '))))
       .toEqual({ code: 'refused', reason: 'clause-budget' });
-    // Carried clauses are bounded too — over their own budget the request is refused, never
-    // served by quietly dropping the oldest thing the person still wants.
-    expect(interpretCreativeAssignmentLocallyV1(withCarried(9, 'Warm it'))).toEqual({ code: 'refused', reason: 'clause-budget' });
+    // Carried clauses consolidate into the brief ceiling rather than refusing later turns of a long conversation.
+    expect(interpret(withCarried(9, 'Warm it')).brief.clauses.at(-1)).toMatchObject({ wording: 'Warm it', support: 'executable' });
+    const overCarried = interpret(withCarried(16, 'Warm it'));
+    expect(overCarried.brief.clauses).toHaveLength(16);
+    expect(overCarried.brief.clauses.at(-1)).toMatchObject({ wording: 'Warm it', support: 'executable' });
+    // A single request with nine distinct changes applies the fitting prefix and names what was left out.
+    const nineDistinct = [
+      'make it warmer', 'brighten it', 'add a little clarity', 'increase contrast',
+      'boost vibrance', 'make it sharper', 'add film grain', 'add a vignette', 'blur it slightly',
+    ];
+    const partialOverBudget = interpret(request(nineDistinct.join(' and ')));
+    expect(partialOverBudget.clauseBudgetExceeded).toBe(true);
+    expect(partialOverBudget.appliedWordings).toEqual(nineDistinct.slice(0, 8));
+    expect(partialOverBudget.overflowWordings).toEqual(['blur it slightly']);
+    expect(partialOverBudget.graph.operations).toHaveLength(8);
     // R112: what this submission asked for is stated where that budget is spent, so it is bounded
     // by the budget itself — never by the brief's sixteen-clause list.
     expect(result.submittedClauseIds).toEqual([result.brief.clauses.at(-1)!.clauseId]);

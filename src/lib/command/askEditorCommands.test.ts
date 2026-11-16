@@ -110,6 +110,10 @@ const phrases: ReadonlyArray<readonly [string, string | null]> = [
   ['hello', null], ['what can you do', null], ['remove the car', null], ['remove the person', 'Subject'], ['delete the sky', null], ['warmer', null], ['golden hour', null],
   ['noir', null], ['cooler', null], ['cinematic', null], ['vintage', null],
   ['moody', null], ['dreamy', null], ['more dramatic', null], ['soft and romantic', null],
+  ['fix this', null], ['fix that', null], ['fix the photo', null], ['make this better', null],
+  ['improve it', null], ['make it look good', null],
+  ['clean it up for my shop', null], ['clean this up for the store', null],
+  ['clean this up for the listing', null], ['clean this up for the website', null],
 ];
 
 describe('everyday tool requests', () => {

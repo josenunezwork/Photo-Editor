@@ -160,7 +160,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'proof-unavailable': 'The exact draft has not finished checking. Keep is unavailable.',
   capacity: 'This photo or draft exceeds the currently supported resource limit.',
   // R110: the clause budget is not a resource limit, and the answer to it is not the same answer.
-  'clause-budget': 'This asks for more changes than one request can carry. Send it in smaller parts, or withdraw a part you no longer need.',
+  'clause-budget': 'This asks for more changes than one request can carry. Send the rest in a follow-up.',
   cancelled: 'The action was cancelled. Your request is retained.',
   busy: 'Wait for this step to finish, then try again.',
   'permission-required': 'Review what will be shared before using a model.',

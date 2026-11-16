@@ -803,5 +803,41 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
       expect(moodyCinematic.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
       expect(describeCreativeAssignmentDraftReplyV1({ text: 'more moody and cinematic', before: EMPTY, after: moodyCinematic.graph })?.text).toBe('Moodier and cinematic feel');
     }
+
+    // Shop and listing cleanup phrasings compile to the exact same Cleaner recipe as "clean it up".
+    const baselineClean = run('clean it up');
+    for (const phrase of [
+      'clean this up',
+      'clean it up for my shop',
+      'clean this up for the store',
+      'clean this up for the listing',
+      'clean this up for the website',
+      'clean up the photo for my online shop',
+    ]) {
+      const cleaned = run(phrase);
+      expect(cleaned.graph.operations, phrase).toEqual(baselineClean.graph.operations);
+      expect(describeCreativeAssignmentDraftReplyV1({ text: phrase, before: EMPTY, after: cleaned.graph })?.text, phrase).toBe('Cleaner');
+    }
+
+    // Automatic correction phrasings compile identically to "fix it".
+    const baselineFix = interpretCreativeAssignmentLocallyV1({ ...request('fix it'), photoStatistics: skyLandscapeStats });
+    expect(baselineFix.code).toBe('interpreted');
+    if (baselineFix.code === 'interpreted') {
+      for (const phrase of [
+        'fix this',
+        'fix that',
+        'fix the photo',
+        'make this better',
+        'improve it',
+        'make it look good',
+        'make it look professional',
+      ]) {
+        const fixed = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: skyLandscapeStats });
+        expect(fixed.code, phrase).toBe('interpreted');
+        if (fixed.code === 'interpreted') {
+          expect(fixed.graph.operations, phrase).toEqual(baselineFix.graph.operations);
+        }
+      }
+    }
   });
 });

@@ -13,6 +13,8 @@
  * titles do not collide.
  */
 
+import { stripConversationalEdgesV1 } from './requestNormalizer';
+
 function normalizeTitle(title: string): string {
   return title.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -411,10 +413,9 @@ export function commandWordsWithoutArticles(query: string): string {
   return normalizeTitle(query).replace(/\b(?:the|a|an)\b/gu, ' ').replace(/\s+/gu, ' ').trim();
 }
 
+/** Conversational edges ("now", "please", "can you"…) come off through Ask's one shared normaliser, then articles. */
 export function normalizeCommandPhrase(query: string): string {
-  return commandWordsWithoutArticles(normalizeTitle(query)
-    .replace(/^(?:please |can you |could you )+/u, '')
-    .replace(/ please$/u, '')
+  return commandWordsWithoutArticles(stripConversationalEdgesV1(query)
     .replace(/\b(?:it|this|that|(?:my|this|the) (?:photo|image|picture)) /gu, '')
     .replace(/ (?:it|this|that|(?:my|this|the) (?:photo|image|picture))$/u, '')
   );

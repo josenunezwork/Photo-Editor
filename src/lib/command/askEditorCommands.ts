@@ -2,26 +2,44 @@ import { isSpotHealRequest } from './spotHealRequest';
 import { commandAliasKeywords, commandPhraseRank, commandWordsWithoutArticles } from './commandAliases';
 import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
+import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
 const normalized = (words: string): string => words.trim().toLowerCase().replace(/\s+/g, ' ');
 
-/** Exact command names ignore articles; other requests retain Search Commands’ specific offers. */
+const ASK_OWNED_WHOLE_REQUEST_RE = new RegExp(
+  [
+    '^(?:warmer|cooler|golden hour|noir|cinematic|vintage|moody|dreamy)$',
+    '^(?:enhance|auto enhance|auto|auto fix)$',
+    '^(?:enhance|fix|improve) (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot))$',
+    '^make (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)) (?:better|look (?:good|better|great|nice|professional))$',
+    '^(?:clean (?:(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)) )?up|clean up(?: (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)))?)(?: for .+)?$',
+  ].join('|'),
+  'u',
+);
+
+/**
+ * Exact command names ignore articles; other requests retain Search Commands’ specific offers. Conversational edges
+ * ("now", "please", "can you"…) come off once, through the shared normaliser, before either reading.
+ */
 export function askEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
-  const withoutArticles = commandWordsWithoutArticles(words);
+  const spoken = stripConversationalEdgesV1(words);
+  // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, with or without their articles.
+  if (!spoken || ASK_OWNED_WHOLE_REQUEST_RE.test(spoken)) return [];
+  const withoutArticles = commandWordsWithoutArticles(spoken);
   if (commands.some(command => normalized(command.title) === withoutArticles)) return matchAskEditorCommands(commands, withoutArticles);
-  const offered = matchAskEditorCommands(commands, words);
+  const offered = matchAskEditorCommands(commands, spoken);
   if (offered.length > 0) return offered;
-  return withoutArticles !== normalized(words) ? matchAskEditorCommands(commands, withoutArticles) : [];
+  return withoutArticles !== spoken ? matchAskEditorCommands(commands, withoutArticles) : [];
 }
 
 function matchAskEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const query = normalized(words);
   if (isSpotHealRequest(words)) return commands.filter(command => command.id === 'tool:heal' || command.id === 'tool.heal').slice(0, 1);
-  // Mood requests belong to the draft, and printing has no registered editor command.
-  if (!query || /^(?:warmer|cooler|golden hour|noir|cinematic|vintage|moody|dreamy)$/.test(query)) return [];
+  // Printing has no registered editor command.
+  if (!query || ASK_OWNED_WHOLE_REQUEST_RE.test(query)) return [];
   if (query === 'print' && !commands.some(command => normalized(command.title) === query)) return [];
-  const matches = rankPaletteCommands(commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) })), words, commands.length);
+  const matches = rankPaletteCommands(commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) })), query, commands.length);
   const alias = matches[0]?.matchHint;
   const exactAlias = alias?.kind === 'keyword' && normalized(alias.label) === query;
   const explicitPhrase = matches[0] && commandPhraseRank(matches[0].command.title, query) !== null;

@@ -36,12 +36,12 @@ import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/a
 import { readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import {
-  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
+  creativeAssignmentClauseBudgetOverflowV1, creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
   creativeAssignmentSubmittedClauseIdsV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
   type CreativeAssignmentConversationV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
-  describeAlreadySatisfiedReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
+  describeAlreadySatisfiedReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentClauseBudgetHintV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
   describeCreativeAssignmentHintV1, describeCreativeAssignmentInspectionV1, describeCreativeAssignmentUnchangedHintV1, retainedReplyTargetV1,
 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
@@ -591,7 +591,15 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           return Object.freeze({ ...clause, operation, assessment: 'unattempted' as const });
         })) }) } : await options.stages.interpret(request, signal);
       if (!await boundary(attempt)) return;
-      if (interpreted.code === 'refused') { stageRefused(interpreted.reason); return; }
+      if (interpreted.code === 'refused') {
+        if (interpreted.reason === 'clause-budget' && talk && attempt.origin === 'local') {
+          const priorText = state.view.currentDraft !== null && state.view.reply?.kind === 'draft' ? state.view.reply.text : null;
+          answerWithoutChange(describeCreativeAssignmentClauseBudgetHintV1(priorText), 'clause-budget');
+          return;
+        }
+        stageRefused(interpreted.reason); return;
+      }
+      const clauseBudgetOverflow = creativeAssignmentClauseBudgetOverflowV1(interpreted);
       const brief = parseCreativeAssignmentBriefV1(interpreted.brief);
       const interpretedGraph = parseCreativeAssignmentGraphV1(interpreted.graph);
       if (!brief || !interpretedGraph || brief.assignmentId !== attempt.assignmentId
@@ -644,7 +652,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       if (alreadySatisfiedReply) {
         answerWithoutChange(alreadySatisfiedReply, null, state.view.currentDraft ? previousBrief : undefined); return;
       }
-      if (hint) { answerWithoutChange(hint, unmetReason); return; }
+      if (hint) {
+        const preserveBrief = creativeAssignmentFollowUpV1(input.text) !== null ? previousBrief : undefined;
+        answerWithoutChange(hint, unmetReason, preserveBrief);
+        return;
+      }
       // MAGIC1 L2 items 2 and 4: on the device, a typed request that leaves the graph exactly as it was
       // never reaches propose, where re-rendering the unchanged draft raised a "no change" decision in
       // front of Keep. Either none of it could be done, or what was understood would not move the draft
@@ -939,7 +951,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           }
           // MAGIC1 L2 item 2: a partly understood request names what it skipped.
           const skipped = ownClauses.filter((clause) => clause.support !== 'executable').map((clause) => clause.wording);
-          reply = describeCreativeAssignmentDraftReplyV1({ text: input.text, before: startGraph, after: settledGraph, skipped, requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion });
+          reply = describeCreativeAssignmentDraftReplyV1({
+            text: input.text, before: startGraph, after: settledGraph, skipped,
+            ...(clauseBudgetOverflow ? { overflow: clauseBudgetOverflow } : {}),
+            requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion,
+          });
         }
       } else if (mode.kind === 'strength') {
         const step = unkeptStep();
@@ -959,11 +975,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             attempt, branchIds: Object.freeze([selected.draft.branchId]), clauseIds: finalEvaluation.clauseIds, delegatedResolutionAllowed: false })
             : completeness.status === 'partial' && unresolved.length > 0 ? Object.freeze({ decisionId: `${attempt.attemptId}:partial`, kind: 'partial' as const,
               attempt: selected.attempt, branchIds: Object.freeze([selected.draft.branchId]), clauseIds: unresolved, delegatedResolutionAllowed: false }) : null;
-      update({ refusal: terminalRefusal, brief: assessedBrief, currentDraft: selected.draft, displayedFrame: selected.frame,
+      const settledRefusal = terminalRefusal ?? (clauseBudgetOverflow ? 'clause-budget' : null);
+      update({ refusal: settledRefusal, brief: assessedBrief, currentDraft: selected.draft, displayedFrame: selected.frame,
         retainedDrafts: Object.freeze([...retained.values()].map((item) => item.draft)), decision, execution: decision ? 'awaiting-choice' : 'idle',
         presentation: presentationDismissed ? 'live-document' : 'exact-draft', publication: 'none', publicationReview: null,
         inputContext: Object.freeze({ ...context(), parentBranchId: selected.draft.branchId, decisionId: decision?.decisionId ?? null }),
-        announcement: announce(decision?.kind === 'partial' || terminalRefusal ? 'partial' : decision ? 'choice-required' : 'draft-ready'),
+        announcement: announce(decision?.kind === 'partial' || settledRefusal ? 'partial' : decision ? 'choice-required' : 'draft-ready'),
         reply, strength: strengthView() }, { graph: selected.draft.graph });
       if (presentationDismissed && current(attempt)) options.stages.dismissPreview();
 

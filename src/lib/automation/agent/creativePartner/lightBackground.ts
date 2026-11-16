@@ -1,3 +1,4 @@
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentBriefV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1 } from './assignmentTypes';
 
 export interface LightBackgroundSample {
@@ -117,7 +118,9 @@ export function lookRequestsMood(text: string): boolean {
 
 export function readWholeFrameLook(text: string): Readonly<{ text: string; includingBackground: boolean }> {
   const includingBackground = /\b(?:including (?:the )?background|(?:on|across) the (?:whole|entire) (?:photo|frame))\b/iu.test(text);
-  return { includingBackground, text: includingBackground ? text.replace(/[,;]?\s*\b(?:including (?:the )?background|(?:on|across) the (?:whole|entire) (?:photo|frame))\b/giu, '').trim() : text };
+  if (!includingBackground) return { includingBackground: false, text };
+  const stripped = text.replace(/[,;]?\s*\b(?:including (?:the )?background|(?:on|across) the (?:whole|entire) (?:photo|frame))\b/giu, '').trim();
+  return { includingBackground: true, text: stripConversationalEdgesV1(stripped).length > 0 ? stripped : '' };
 }
 
 const WHOLE_PHOTO_ONLY_KINDS = new Set(['crop', 'straighten', 'denoise']);

@@ -81,6 +81,25 @@ describe('follow-up phrasing families in intentCompiler', () => {
     ['dial it back', 320],
     ['dial it back a bit', 400],
     ['ease off a bit', 400],
+    ['not that much', 320],
+    ['not quite that much', 320],
+    ['tone it down', 320],
+    ['tone this down', 320],
+    ['ease off', 320],
+    ['ease off it', 320],
+    ['less of that', 320],
+    ['a bit less of that', 400],
+    ['bit much', 320],
+    ['a bit much', 320],
+    ["it's a bit much", 320],
+    ["that's too much", 320],
+    ['go further', 720],
+    ['go a bit further', 600],
+    ['push it', 720],
+    ['push that', 720],
+    ['push it a bit', 600],
+    ['make it way more', 960],
+    ['give me a lot more', 960],
     ['push it further', 720],
     ['crank it up', 960],
     ['subtler', 320],
@@ -116,6 +135,15 @@ describe('follow-up phrasing families in intentCompiler', () => {
     const less = interpret(request('a bit less', film.graph, film.result.brief, 2, film.conversation));
     expect(less.graph.operations.map(op => op.kind)).toEqual(kinds);
     expect(less.graph.operations).not.toEqual(film.graph.operations);
+  });
+
+  it('repeated reductions stop at the pre-change baseline rather than inverting the direction', () => {
+    const first = after('Make it warmer');
+    let cur = first.graph;
+    for (const step of ['not that much', 'tone it down', 'ease off', 'dial it back', 'too much']) {
+      cur = interpret(request(step, cur, first.result.brief, 2, first.conversation)).graph;
+    }
+    expect(temperature(cur)).toBe(0);
   });
 
   it('compositional continuation family preserves the active draft without leaving unserved anaphoric clauses', () => {
@@ -300,7 +328,12 @@ describe('follow-up phrasing families in intentCompiler', () => {
       await settle(view.viewRevision);
     };
 
+    await say('not that much');
+    expect(coordinator.client.getView().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noLastChange);
+    expect(coordinator.client.getView().brief).toBeNull();
+
     await say('Make it warmer');
+    expect(coordinator.client.getView().brief?.clauses.some(clause => clause.wording === 'not that much')).toBe(false);
     await say('More contrast');
     const curView = coordinator.client.getView();
     coordinator.host.notify({

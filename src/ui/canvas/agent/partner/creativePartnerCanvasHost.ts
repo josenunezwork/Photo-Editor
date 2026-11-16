@@ -1,5 +1,6 @@
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
 import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
@@ -559,13 +560,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               const alpha8 = withinProtection(sky, request.attempt.source.width, request.attempt.source.height);
               if (!sky) {
                 const clauseId = `intent-${request.attempt.intentRevision}-0`;
-                const brief = parseCreativeAssignmentBriefV1({
-                  ...request.brief,
+                const consolidated = consolidateCreativeAssignmentClausesV1({
                   clauses: [...request.brief.clauses, {
                     clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical',
                     operation: null, scope: { kind: 'whole-photo' }, support: 'already-satisfied',
                     assessment: 'unattempted', dependsOn: [], conflictsWith: [],
                   }],
+                  operations: request.graph.operations,
+                  submittedIds: new Set([clauseId]),
+                });
+                const brief = parseCreativeAssignmentBriefV1({
+                  ...request.brief,
+                  clauses: consolidated,
                 });
                 return brief
                   ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
@@ -626,13 +632,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           if (native !== adapter || !environmentCurrent()) return refused('stale-source');
           if (preparation.isBackgroundFeatureless()) {
             const clauseId = `intent-${request.attempt.intentRevision}-0`;
-            const brief = parseCreativeAssignmentBriefV1({
-              ...request.brief,
+            const consolidated = consolidateCreativeAssignmentClausesV1({
               clauses: [...request.brief.clauses, {
                 clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical',
                 operation: null, scope: { kind: 'whole-photo' }, support: 'already-satisfied',
                 assessment: 'unattempted', dependsOn: [], conflictsWith: [],
               }],
+              operations: request.graph.operations,
+              submittedIds: new Set([clauseId]),
+            });
+            const brief = parseCreativeAssignmentBriefV1({
+              ...request.brief,
+              clauses: consolidated,
             });
             return brief
               ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
@@ -832,13 +843,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
       }
       if (interpreted.code !== 'interpreted') return interpreted;
+      const budgetInfo = 'clauseBudgetExceeded' in interpreted && interpreted.clauseBudgetExceeded === true
+        ? {
+          clauseBudgetExceeded: true as const,
+          appliedWordings: interpreted.appliedWordings,
+          overflowWordings: interpreted.overflowWordings,
+        }
+        : {};
       const contextual = applyCreativeAssignmentContextV1({ ...request, brief: interpreted.brief, graph: interpreted.graph });
       if (contextual.code !== 'interpreted' || !heldProtection) return contextual.code === 'interpreted'
-        ? { ...contextual, submittedClauseIds: interpreted.submittedClauseIds } : contextual;
+        ? { ...contextual, submittedClauseIds: interpreted.submittedClauseIds, ...budgetInfo } : contextual;
       // CP0 §3: the constraint is ongoing, so it is re-applied to every later correction
       // — a global update that cannot carry it is refused rather than quietly dropping it.
       const composed = applyCreativePartnerProtectionV1({ graph: contextual.graph, protection: heldProtection.binding });
-      return composed.code === 'composed' ? { ...contextual, graph: composed.graph, submittedClauseIds: interpreted.submittedClauseIds }
+      return composed.code === 'composed' ? { ...contextual, graph: composed.graph, submittedClauseIds: interpreted.submittedClauseIds, ...budgetInfo }
         : refused(CREATIVE_PARTNER_PROTECTION_BLOCK_REFUSAL_V1[composed.reason]);
     },
     async propose(request, signal) {

@@ -4,6 +4,7 @@ import type {
   CreativeAssignmentScopeV1,
   CreativeAssignmentSourceV1,
 } from './assignmentTypes';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 
 export interface CreativeAssignmentSubjectBoundsV1 {
   readonly x: number;
@@ -232,16 +233,9 @@ export function placeCropRectForSubjectV1(
   return cropOperationFromRectV1(source, { x, y, w, h }, aspectWidth, aspectHeight);
 }
 
-const EDGE_STRIP_RE = /^(?:(?:and|also|then|but|so|now|ok|okay|please|can you|could you|would you|will you|i want|i would like|i'd like|let's|lets|just|with)\s+)+|(?:\s+(?:please|thanks|thank you|thx|too|as well))+$/giu;
-
+/** Crop, straighten and denoise readings share Ask's one conversational edge normaliser. */
 function cleanClause(wording: string): string {
-  let text = wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim().replace(/^[\s,.!?;:]+|[\s,.!?;:]+$/gu, '');
-  for (let i = 0; i < 4; i += 1) {
-    const next = text.replace(EDGE_STRIP_RE, '').replace(/^[\s,.!?;:]+|[\s,.!?;:]+$/gu, '');
-    if (next === text) break;
-    text = next;
-  }
-  return text;
+  return stripConversationalEdgesV1(wording);
 }
 
 const KNOWN_RATIOS = new Set(['1:1', '4:5', '5:4', '16:9', '9:16', '3:2', '2:3', '4:3', '3:4', '21:9']);
