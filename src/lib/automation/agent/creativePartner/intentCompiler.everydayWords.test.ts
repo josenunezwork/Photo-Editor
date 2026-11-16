@@ -27,15 +27,26 @@ const cases = [
   [['less blue', 'too cold', 'warm tones'], ['temperature.temperaturePermille:1']],
   [['tint it green'], ['temperature.tintPermille:-1']],
   [['pink tint', 'more magenta', 'less green'], ['temperature.tintPermille:1']],
-  [['golden hour', 'sunset glow'], ['exposure.exposureMilliEv:1', 'temperature.temperaturePermille:1', 'temperature.tintPermille:1', 'vibrance.vibrancePermille:1']],
+  [['golden hour', 'sunset glow', 'golden sunset look'], ['exposure.exposureMilliEv:1', 'temperature.temperaturePermille:1', 'temperature.tintPermille:1', 'vibrance.vibrancePermille:1']],
   [['make it look like winter'], ['exposure.exposureMilliEv:1', 'temperature.temperaturePermille:-1', 'vibrance.saturationPermille:-1']],
   [['autumn tones'], ['temperature.temperaturePermille:1', 'vibrance.vibrancePermille:1']],
   [['pastel'], ['brightness-contrast.brightnessPermille:1', 'brightness-contrast.contrastPermille:-1', 'vibrance.saturationPermille:-1']],
   [['night look'], ['exposure.exposureMilliEv:-1', 'temperature.temperaturePermille:-1', 'vibrance.saturationPermille:-1']],
-  [['high key'], ['exposure.exposureMilliEv:1', 'brightness-contrast.contrastPermille:-1']],
+  [['high key', 'make it feel airy and bright'], ['exposure.exposureMilliEv:1', 'brightness-contrast.contrastPermille:-1']],
   [['low key'], ['exposure.exposureMilliEv:-1', 'brightness-contrast.contrastPermille:1']],
   [['noir', 'bw high contrast', 'high contrast black and white'], ['brightness-contrast.contrastPermille:1', 'vibrance.saturationPermille:-1']],
-  [['crisper', 'crisp'], ['sharpen.scalePermille:1']],
+  [['convert to black and white'], ['vibrance.saturationPermille:-1']],
+  [['faded vintage look'], ['brightness-contrast.brightnessPermille:1', 'brightness-contrast.contrastPermille:-1', 'temperature.temperaturePermille:1', 'vibrance.saturationPermille:-1']],
+  [['make it look like film', 'analog film'], [
+    'curves.blackPermille:1', 'curves.toePermille:-1', 'curves.midPermille:1', 'curves.shoulderPermille:1', 'curves.whitePermille:-1',
+    'temperature.temperaturePermille:1', 'vibrance.vibrancePermille:1', 'vibrance.saturationPermille:-1',
+    'vignette.vignettePermille:-1', 'film-grain.grainPermille:1',
+  ]],
+  [['make it look more appetizing'], ['brightness-contrast.contrastPermille:1', 'vibrance.vibrancePermille:1', 'clarity.amountPermille:1', 'shadows-highlights.shadowsPermille:1']],
+  [['less harsh shadows', 'brighten the dark areas'], ['shadows-highlights.shadowsPermille:1']],
+  [['bring out the clouds', 'tone down the glare'], ['shadows-highlights.highlightsPermille:-1']],
+  [['brighten the room'], ['exposure.exposureMilliEv:1']],
+  [['crisper', 'crisp', 'sharpen the details', 'make the fur sharper'], ['sharpen.scalePermille:1']],
   [['punchier'], ['brightness-contrast.contrastPermille:1', 'vibrance.vibrancePermille:1']],
   [['more colour', 'more color'], ['vibrance.saturationPermille:1']],
   [['colourful', 'vivid'], ['vibrance.vibrancePermille:1', 'vibrance.saturationPermille:1']],
@@ -45,7 +56,7 @@ const refused = [
   'dehaze', 'noise', 'duotone', 'neon',
   'crop', 'rotate', 'straighten', 'flip', 'remove a person', 'whiten teeth', 'smooth skin', 'blur the background',
   'enhance', 'fix the lighting', 'auto', 'make it better', 'kodak', 'polaroid',
-  'make it look like film', 'vintage film look', 'pastel sky',
+  'vintage film look', 'pastel sky',
   'warm sunset', 'dramatic', 'cool cinematic', 'not warmer', 'too matte', 'way too faded', 'a bit too matte',
 ];
 function request(text: string, graph = EMPTY, origin: 'local' | 'model' = 'local') {
@@ -773,6 +784,23 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
       const rendered = renderSynthetic(skyLandscapeRgba, brighterSky.graph.operations);
       expect(Math.max(rendered[0]!, rendered[1]!, rendered[2]!)).toBeLessThan(255);
       expect(rendered[25 * 40 * 4 + 1]! - skyLandscapeRgba[25 * 40 * 4 + 1]!).toBeGreaterThanOrEqual(12);
+    }
+
+    // Airy and bright on a lamp-lit interior lifts midtones and shadows instead of stopping at +0.04 EV.
+    const airyInterior = interpretCreativeAssignmentLocallyV1({ ...request('make it feel airy and bright'), photoStatistics: skyLandscapeStats });
+    expect(airyInterior.code).toBe('interpreted');
+    if (airyInterior.code === 'interpreted') {
+      const bc = airyInterior.graph.operations.find(op => op.kind === 'brightness-contrast');
+      expect(bc?.kind === 'brightness-contrast' && bc.brightnessPermille).toBeGreaterThanOrEqual(180);
+      expect(describeCreativeAssignmentDraftReplyV1({ text: 'make it feel airy and bright', before: EMPTY, after: airyInterior.graph })?.text).toBe('High key');
+    }
+
+    // Combining moody and cinematic merges compatible S-curves and names both recipes.
+    const moodyCinematic = interpretCreativeAssignmentLocallyV1({ ...request('more moody and cinematic'), photoStatistics: skyLandscapeStats });
+    expect(moodyCinematic.code).toBe('interpreted');
+    if (moodyCinematic.code === 'interpreted') {
+      expect(moodyCinematic.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+      expect(describeCreativeAssignmentDraftReplyV1({ text: 'more moody and cinematic', before: EMPTY, after: moodyCinematic.graph })?.text).toBe('Moodier and cinematic feel');
     }
   });
 });

@@ -24,3 +24,5 @@ export function busyWorkAnnouncement(label: string): string {
 export function cancelBusyWorkLabel(label: string): string {
   return 'Cancel ' + label;
 }
+
+export const isolatedImageWorkMessage = 'Working on your image. Editing is temporarily unavailable.';

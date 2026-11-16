@@ -1008,7 +1008,7 @@ it('leaves an entirely white photo alone when there is no subject for a look to 
 
 describe('Ask follow-ups on an automatically protected light background', () => {
   /** A 60 × 40 white product shot with a green subject at x 20..39, y 10..29, drafted as a protected "cinematic". */
-  async function protectedDraft() {
+  async function protectedDraft(look = 'cinematic') {
     const f = fixture(60, 40);
     const data = new Uint8Array(60 * 40 * 4).fill(255);
     for (let y = 10; y < 30; y++) for (let x = 20; x < 40; x++) data.set([90, 130, 60, 255], (y * 60 + x) * 4);
@@ -1027,7 +1027,7 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     });
     f.adapter.getSubjectBackgroundCapability = () => capability;
     await f.session.admitSource(f.document);
-    f.session.client.dispatch({ type: 'submit', text: 'cinematic', context: f.session.client.getView().inputContext });
+    f.session.client.dispatch({ type: 'submit', text: look, context: f.session.client.getView().inputContext });
     await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const graph = () => f.session.client.getView().currentDraft!.graph;
     const original = graph();
@@ -1043,6 +1043,24 @@ describe('Ask follow-ups on an automatically protected light background', () => 
   }
   const inRegion = (graph: CreativeAssignmentGraphV1, regionId: string) =>
     graph.operations.length > 0 && graph.operations.every(op => op.scope.kind === 'region' && op.scope.regionId === regionId);
+
+  it.each(['make it look like film', 'faded vintage look', 'convert to black and white'])('keeps "%s" off the light background, through a strength follow-up too', async look => {
+    const { f, adopted, original, follow } = await protectedDraft(look);
+    expect(inRegion(original, 'area-0')).toBe(true);
+    expect(adopted).toHaveLength(1);
+    expect(adopted[0]!.alpha8[0]).toBe(0);
+    expect(adopted[0]!.alpha8[20 * 60 + 30]).toBe(255);
+    if (look === 'make it look like film') {
+      expect(original.operations.map(op => op.kind)).toEqual(expect.arrayContaining(['curves', 'film-grain', 'vignette']));
+      const less = await follow('a bit less');
+      expect(inRegion(less, 'area-0')).toBe(true);
+      expect(less.operations.map(op => op.kind)).toEqual(original.operations.map(op => op.kind));
+      expect(less.operations).not.toEqual(original.operations);
+      expect(adopted).toHaveLength(1);
+    }
+    expect(subjectCutout.compute).not.toHaveBeenCalled();
+    expect(f.adapter.keep).not.toHaveBeenCalled();
+  });
 
   it('steers the protected draft by strength and leaves the background protected', async () => {
     const { f, adopted, original, follow } = await protectedDraft();

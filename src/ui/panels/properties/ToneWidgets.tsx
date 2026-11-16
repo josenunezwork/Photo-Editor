@@ -153,19 +153,6 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           value={channel}
         />
       </div>
-      <Select label={CURVE_EDIT_COPY.presets} value="choose"
-        options={[{ value: 'choose', label: CURVE_EDIT_COPY.presetPlaceholder, disabled: true }, ...CURVE_PRESETS.map(({ value, label }) => ({ value, label }))]}
-        onChange={value => {
-          const preset = CURVE_PRESETS.find(entry => entry.value === value);
-          if (preset) editing.updatePoints(() => preset.points, null, preset.value === 'reset');
-        }} />
-      <button ref={pickerButton} type="button" aria-pressed={picking}
-        disabled={!input.sample || !input.layer}
-        className="focus-ring h-7 w-full rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover disabled:opacity-50"
-        onClick={() => setPicking(value => !value)}>{CURVE_EDIT_COPY.picker}</button>
-      {picking && input.sample && input.layer ? <CurvePhotoPicker curves={curves} editing={editing}
-        layer={input.layer} sample={input.sample} linear={input.layer.effects.find(node => node.id === nodeId)?.params.space === 'linear'}
-        onClose={() => { setPicking(false); pickerButton.current?.focus(); }} /> : null}
       <svg
         className="h-[178px] w-full touch-none rounded border border-border bg-input"
         preserveAspectRatio="none"
@@ -238,6 +225,19 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           />;
         })}
       </svg>
+      <Select label={CURVE_EDIT_COPY.presets} value="choose"
+        options={[{ value: 'choose', label: CURVE_EDIT_COPY.presetPlaceholder, disabled: true }, ...CURVE_PRESETS.map(({ value, label }) => ({ value, label }))]}
+        onChange={value => {
+          const preset = CURVE_PRESETS.find(entry => entry.value === value);
+          if (preset) editing.updatePoints(() => preset.points, null, preset.value === 'reset');
+        }} />
+      <button ref={pickerButton} type="button" aria-pressed={picking}
+        disabled={!input.sample || !input.layer}
+        className="focus-ring h-7 w-full rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover disabled:opacity-50"
+        onClick={() => setPicking(value => !value)}>{CURVE_EDIT_COPY.picker}</button>
+      {picking && input.sample && input.layer ? <CurvePhotoPicker curves={curves} editing={editing}
+        layer={input.layer} sample={input.sample} linear={input.layer.effects.find(node => node.id === nodeId)?.params.space === 'linear'}
+        onClose={() => { setPicking(false); pickerButton.current?.focus(); }} /> : null}
       <div className="grid grid-cols-2 gap-2">
         <button
           className="focus-ring h-7 whitespace-nowrap rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"

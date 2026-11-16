@@ -1,3 +1,4 @@
+import { dimensionText } from '@/lib/shell/copyFormat';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 
 export const geometryEditNotReadyMessage = 'The document is not ready for a geometry change.';
@@ -42,5 +43,25 @@ export function geometryEditHistoryLabel(operation: DocumentGeometryOperation): 
     case 'flip-vertical': return 'Flip Vertical';
     case 'rotate-90-cw': return 'Rotate 90° CW';
     case 'rotate-90-ccw': return 'Rotate 90° CCW';
+    case 'rotate-180': return geometryEditRotate180Label;
   }
+}
+
+export function geometryEditProgressMessage(operation: DocumentGeometryOperation, percent: number): string {
+  return `${geometryEditHistoryLabel(operation)} · ${percent}%`;
+}
+export function geometryEditCancelledMessage(operation: DocumentGeometryOperation): string {
+  return `${geometryEditHistoryLabel(operation)} cancelled. Nothing changed.`;
+}
+export function geometryEditMemoryMessage(predicted: string, budget: string): string {
+  return `This change needs about ${predicted}, above this device’s ${budget} working memory limit. Choose a smaller size or fewer layers.`;
+}
+
+export const geometryEditRotate180Label = 'Rotate 180°';
+
+export const geometryEditProgressTitle = 'Changing Image';
+
+export const geometryEditRestoringMessage = 'Restoring the original image';
+export function geometryEditAllocationMessage(width: number, height: number): string {
+  return `This GPU cannot allocate a ${dimensionText(width, height)} layer at full precision. Choose a smaller size.`;
 }

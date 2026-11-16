@@ -109,3 +109,27 @@ describe('command chords inside the Layers treegrid', () => {
     expect(undo).not.toHaveBeenCalled();
   });
 });
+
+describe('mask inspection shortcut routing', () => {
+  it('toggles rubylith from the focused mask row without starting the effects peek', async () => {
+    const { createDocument } = await import('@/model/Document');
+    const { createRasterLayer } = await import('@/model/Layer');
+    const { useMaskViewStore } = await import('@/lib/layer/maskViewStore');
+    const layer = createRasterLayer({ id: 'mask-target', name: 'Mask', width: 2, height: 2 });
+    layer.hasMask = true;
+    const document = createDocument({ name: 'Mask', width: 2, height: 2, layers: [layer], activeLayerId: layer.id });
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.setState({ hubOpen: false, activeEditTarget: { kind: 'mask', layerId: layer.id } });
+    useMaskViewStore.setState({ mode: null, documentId: null, layerId: null });
+    render(<Harness dialogs={makeDialogs()} />);
+    const before = useEditorStore.getState().history;
+    fireEvent.keyDown(screen.getByTestId('layer-row'), { key: '\\', code: 'Backslash' });
+    expect(useMaskViewStore.getState().mode).toBe('overlay');
+    expect(useEditorStore.getState().compareEffectsPeek).toBe(false);
+    fireEvent.keyUp(screen.getByTestId('layer-row'), { key: '\\', code: 'Backslash' });
+    expect(useMaskViewStore.getState().mode).toBe('overlay');
+    fireEvent.keyDown(screen.getByTestId('layer-row'), { key: '\\', code: 'Backslash' });
+    expect(useMaskViewStore.getState().mode).toBeNull();
+    expect(useEditorStore.getState().history).toBe(before);
+  });
+});

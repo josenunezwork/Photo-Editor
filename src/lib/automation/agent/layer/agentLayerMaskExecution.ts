@@ -66,7 +66,7 @@ export async function executeAgentManageLayerMaskV1(input: unknown, options: Exe
       allocationAttempted = true;
       bridge.createMask(layer, maskFill);
       if (useEditorStore.getState().resourceBridge !== bridge) throw new Error('The canvas backing store changed while creating the agent mask.');
-      if (sourceSelection) bridge.uploadMask(layer.id, sourceSelection.width, sourceSelection.height, sourceSelection.data);
+      if (sourceSelection) (bridge.uploadMaskTopDown ?? bridge.uploadMask)(layer.id, sourceSelection.width, sourceSelection.height, sourceSelection.data);
       if (useEditorStore.getState().resourceBridge !== bridge) throw new Error('The canvas backing store changed while uploading the agent mask.');
     } catch (error) {
       if (allocationAttempted) {

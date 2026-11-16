@@ -14,6 +14,7 @@ import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creative
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
+import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
@@ -47,6 +48,15 @@ import { askStarterModelKey, askStarterPhotoContentKey, renderAskStarterThumbnai
 import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1,
   CreativePartnerRegionReviewV1, CreativePartnerSelectedAreaControlsV1, CreativePartnerSelectedAreaViewV1, CreativePartnerSourceRefusalDetailV1,
   CreativePartnerStarterThumbnailsJobV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
+
+function yieldForLargePhotoPaint(pixels: number): Promise<void> {
+  if (pixels < 5_000_000 || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+    return Promise.resolve();
+  }
+  return new Promise(resolve => {
+    window.requestAnimationFrame(() => { window.setTimeout(resolve, 0); });
+  });
+}
 
 /**
  * One settled progressive display: the actual full-resolution displayed pixels are
@@ -446,12 +456,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     async interpret(request, signal) {
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
+      await yieldForLargePhotoPaint(request.attempt.source.width * request.attempt.source.height);
+      if (signal.aborted) return refused('cancelled');
       // Statistics are read once, and only by the routes that use them (sky relocation, plain wording).
       let sampling: ReturnType<typeof photoStatistics.get> | null = null;
       const readSample = () => request.attempt.origin === 'local' ? sampling ??= photoStatistics.get(signal) : null;
       const draftScope = readDraftScopeFollowUpV1(request.text, request.attempt.origin);
       const baseGraph = keptGraph()?.draft.graph ?? null;
-      const targets = readSubjectBackgroundRequest(request.text, request.attempt.origin);
+      let targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1> | null = null;
       if (draftScope && native && hasUnkeptDraftOperationsV1(request.graph, baseGraph)) {
         const adapter = native;
@@ -535,6 +547,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
       }
       if (!interpreted && targets && native) {
+        let studioLightBackground = false;
+        if (targets.length > 1 && request.attempt.origin === 'local') {
+          const sample = await readSample();
+          if (signal.aborted) return refused('cancelled');
+          studioLightBackground = sample?.whole ? isStudioLightBackground(sample.whole) : false;
+          if (studioLightBackground) {
+            targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, { studioLightBackground: true }) ?? targets;
+          }
+        }
         const adapter = native;
         const preparation = await loadSubjectBackground();
         let preResolvedBackground: Uint8Array | null = null;
@@ -578,7 +599,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           bindings.push({ target: target.target, region });
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
-        interpreted = interpretSubjectBackgroundRequestV1({ ...request, subjectBackgroundCapability: adapter.getSubjectBackgroundCapability() }, bindings);
+        interpreted = interpretSubjectBackgroundRequestV1({
+          ...request,
+          subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
+          studioLightBackground,
+        }, bindings);
       } else if (!interpreted) {
         const sample = await readSample();
         if (signal.aborted) return refused('cancelled');
@@ -616,7 +641,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ? { ...unmasked, code: 'interpreted', submittedClauseIds: unmasked.brief.clauses.map(clause => clause.clauseId) }
           : interpretCreativeAssignmentLocallyV1({ ...unmasked, text: wholeFrame.text, conversation,
             photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
-            regionPhotoStatistics: regionStatistics });
+            regionPhotoStatistics: regionStatistics,
+            hasMarkedTarget: Boolean(sample?.source.document.selection) });
         if (interpreted.code === 'interpreted') {
           if (!automaticProtectionOff && !wholeFrame.includingBackground && !lightBackgroundRegion && sample
             && request.scope.kind === 'whole-photo' && adapter
@@ -668,6 +694,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         subjectBackgroundCapability: native?.getSubjectBackgroundCapability(), attemptOrigin: request.attempt.origin });
       if (support.support !== 'executable') return refused(support.support === 'needs-target' ? 'needs-target' : 'unsupported');
       if (!context.register(request)) return refused('stale-context');
+      await yieldForLargePhotoPaint(request.attempt.source.width * request.attempt.source.height);
+      if (signal.aborted || !native || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
       const result = await native.native.prepare(request.attempt, request.draft, signal);
       if (result.code === 'draft-ready') registerFrame(request.attempt, result.frame);
       return result;
@@ -1212,6 +1240,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         await inFlightPreparation;
       }
       if (!next && !disposed && sequence === admission) {
+        await yieldForLargePhotoPaint((expectedDocument?.width ?? 0) * (expectedDocument?.height ?? 0));
+        if (disposed || sequence !== admission) return refused('stale-source');
         next = await createCreativePartnerCandidateAdapterV1(adapterDependencies(expectedDocument, () => { recovering = true; }));
       }
       if (disposed || sequence !== admission) { next?.dispose(); return refused('stale-source'); }

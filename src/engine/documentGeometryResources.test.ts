@@ -98,3 +98,14 @@ describe('manual document geometry resources', () => {
     expect(() => planDocumentGeometryResources(altered)).toThrow('share one texture shape');
   });
 });
+
+it('rotates native pixels 180 degrees without exchanging width and height', () => {
+  const document = createDocument({ name: 'Rectangle', width: 3, height: 2, layers: [createRasterLayer({ id: 'raster', name: 'Raster', width: 3, height: 2 })] });
+  const plan = planDocumentGeometry(document, { kind: 'rotate-180' });
+  if (plan.kind !== 'planned') throw new Error('Expected plan.');
+  const work = planDocumentGeometryResources(plan);
+  const raw = snapshot(3, 2, Array.from({ length: 24 }, (_, index) => index / 32));
+  const after = transformDocumentGeometryResourceBundle(work, bundle(work, raw), 4096);
+  expect(after.entries[0]!.source).toMatchObject({ width: 3, height: 2 });
+  expect(Array.from(after.entries[0]!.source!.data)).toEqual([20, 21, 22, 23, 16, 17, 18, 19, 12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3].map(value => value / 32));
+});

@@ -452,7 +452,7 @@ describe('shortcut search helpers', () => {
     ]);
 
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'peek').flatMap((section) => section.rows)).toEqual([
-      { action: 'Hold to peek before effects', shortcut: SHORTCUTS.peekBeforeEffects },
+      { action: 'Mask overlay when targeting a mask; hold to peek before effects on pixels', shortcut: SHORTCUTS.peekBeforeEffects },
       { action: 'Hold to peek without the selected adjustment', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
     ]);
 

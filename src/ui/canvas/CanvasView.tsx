@@ -1,4 +1,6 @@
 import { solveLaplaceFill } from '@/lib/poisson';
+import { useMaskViewStore } from '@/lib/layer/maskViewStore';
+import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
@@ -107,7 +109,7 @@ import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from 
 import {
   AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
   autosaveProtectionMeta,
-  autosaveProtectionSnapshot,
+  autosaveProtectionForTab,
   subscribeAutosaveProtection,
 } from '@/lib/platform/autosaveStatus';
 import {
@@ -204,12 +206,16 @@ import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from 
 import { estimateAgentCanvasCapability } from '@/lib/automation/agent/execution/agentCanvasCapability';
 import {
   appendActiveNotification,
+  conditionNotificationPolicy,
+  operationNotificationPolicy,
+  retireNotificationCondition,
   appendNotificationHistory,
   notificationAutoDismissDelay,
   snapshotNotificationDetails,
   type EditorNotification,
   type NotificationDetail,
   type NotificationLifetime,
+  type NotificationPolicy,
 } from '@/lib/platform/notifications';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
@@ -1730,6 +1736,7 @@ export function CanvasView() {
     pagedSignature: string;
     snapshot: ResourceManagerSnapshot;
   } | null>(null);
+  useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
     effectDraft: useEditorStore.getState().effectDraft,
@@ -3375,10 +3382,12 @@ export function CanvasView() {
         copyMask: (layerId, targetId) => compositor.copyMaskTexture(layerId, targetId),
         restoreMask: (sourceId, layerId) => compositor.restoreMaskTexture(sourceId, layerId),
         replaceMask: (sourceId, layerId) => compositor.replaceMaskTexture(sourceId, layerId),
+        uploadMaskTopDown: (layerId, width, height, data) => compositor.resources.uploadMaskDataTopDown(layerId, width, height, data),
         uploadMask: (layerId, width, height, data) => compositor.resources.uploadMaskData(layerId, width, height, data),
+        readEffectiveMaskPixels: (layer) => compositor.readEffectiveMaskPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-        applyMask: (layerId) => compositor.applyMaskToLayer(layerId),
+        applyMask: (layerId) => compositor.applyMaskToLayer(layerId, useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)),
         applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
         applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
@@ -3567,6 +3576,7 @@ export function CanvasView() {
             );
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
+            compositor.setMaskView(useMaskViewStore.getState());
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
             const checkpoint = transientComparisonCheckpointShowingRef.current
@@ -4870,10 +4880,11 @@ export function CanvasView() {
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
+  type ThumbnailWitness = { resource: LayerResourceResidencyWitnessV1; layerId: string; maskKey: string };
   const [thumbnailRefreshNonce, setThumbnailRefreshNonce] = useState(0);
   const layerThumbnailRetentionRef = useRef<{
     documentId: string | null;
-    entries: Map<string, RetainedLayerThumbnail<LayerResourceResidencyWitnessV1>>;
+    entries: Map<string, RetainedLayerThumbnail<ThumbnailWitness>>;
     published: Record<string, LayerThumbnail> | null;
   }>({ documentId: null, entries: new Map(), published: null });
 
@@ -4919,8 +4930,10 @@ export function CanvasView() {
       // residency proof (texture and mask identity + their storage-mutation
       // generations + the layer source revision + the mask generation) decides
       // which sources actually moved; anything it cannot prove is re-read.
+      const maskKey = (layer: Layer) => JSON.stringify(layer.hasMask ? [layer.maskProperties,
+        layer.type !== 'raster' || layer.maskProperties?.offset ? [layer.offset, layer.size, layer.rotation, layer.quad] : null] : null);
       void import('@/engine/layerThumbnailRetention').then(({ retainLayerThumbnailsAsync }) => (
-        controller.signal.aborted || useEditorStore.getState().document !== current || compositorRef.current !== compositor ? null : retainLayerThumbnailsAsync<LayerResourceResidencyWitnessV1>(
+        controller.signal.aborted || useEditorStore.getState().document !== current || compositorRef.current !== compositor ? null : retainLayerThumbnailsAsync<ThumbnailWitness>(
         current.layers.map((layer) => layer.id),
         retention.entries,
         {
@@ -4932,9 +4945,13 @@ export function CanvasView() {
             }
 
             const sourceSize = layerSourceSize(layer);
-            return compositor.captureLayerResourceWitness(layerId, sourceSize.w, sourceSize.h);
+            const resource = compositor.captureLayerResourceWitness(layerId, sourceSize.w, sourceSize.h);
+            return resource ? { resource, layerId, maskKey: maskKey(layer) } : null;
           },
-          witnessCurrent: (witness) => compositor.layerResourceWitnessMatches(witness),
+          witnessCurrent: (witness) => {
+            const layer = layersById.get(witness.layerId);
+            return Boolean(layer && maskKey(layer) === witness.maskKey && compositor.layerResourceWitnessMatches(witness.resource));
+          },
           captureImage: async (layerId) => {
             const layer = layersById.get(layerId);
 
@@ -4982,10 +4999,13 @@ export function CanvasView() {
     zoomReadoutControllerRef.current?.(zoom);
   }, []);
 
-  const showToast = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction, details?: readonly NotificationDetail[], lifetime?: NotificationLifetime) => {
+  const showToast = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction, details?: readonly NotificationDetail[], policy?: NotificationLifetime | NotificationPolicy) => {
     toastIdRef.current += 1;
     const id = toastIdRef.current;
-    const notification: EditorNotification = { action, createdAt: Date.now(), id, message, tone, lifetime, ...(details?.length ? { details: snapshotNotificationDetails(details) } : {}) };
+    const documentId = document?.id ?? null;
+    const resolvedPolicy = typeof policy === 'string' ? conditionNotificationPolicy(documentId, policy)
+      : policy ?? operationNotificationPolicy(documentId, tone);
+    const notification: EditorNotification = { action, createdAt: Date.now(), id, message, tone, ...resolvedPolicy, ...(details?.length ? { details: snapshotNotificationDetails(details) } : {}) };
     // Mirror error-tone toasts into the local diagnostic ring buffer so an
     // exported bug report counts surfaced failures as well as uncaught throws.
     // Display text can name private files; only a fixed code enters diagnostics.
@@ -4995,14 +5015,14 @@ export function CanvasView() {
     }
     setToasts((current) => appendActiveNotification(current, notification));
     setNotificationHistory((current) => appendNotificationHistory(current, notification));
-    const delay = notificationAutoDismissDelay(tone);
+    const delay = notificationAutoDismissDelay(notification.ending);
 
     if (delay !== null) {
       window.setTimeout(() => {
         setToasts((current) => current.filter((toast) => toast.id !== id));
       }, delay);
     }
-  }, []);
+  }, [document?.id]);
   useEffect(() => {
     if (selectionOutlineFailed) showToast(selectionOutlineLoadFailure, 'error', { label: selectionRetryLabel, run: retrySelectionOutline });
   }, [retrySelectionOutline, selectionOutlineFailed, showToast]);
@@ -5012,11 +5032,12 @@ export function CanvasView() {
   inlineTextToastRef.current = showInlineTextToast;
 
   useNotificationLifetimes({
+    documentId: document?.id ?? null,
     inlineTextDraft: inlineTextEdit !== null,
     inlineTextDraftLocked: inlineTextEdit !== null && findLayerById(document?.layers, inlineTextEdit.layerId)?.locked === true,
     annotationPlacement: annotationPlacementActive,
     pixelProvenancePlacement: pixelProvenancePlacementActive,
-  }, setToasts);
+  }, setToasts, toasts);
 
   const beginAnnotationPlacement = useCallback(() => {
     if (!useEditorStore.getState().document) {
@@ -5122,46 +5143,39 @@ export function CanvasView() {
     dismissDocumentByteAdmissionWarning();
   }, [dismissDocumentByteAdmissionWarning, documentByteAdmissionWarning, showToast]);
 
-  /*
-    The one condition where the user's work is genuinely unprotected.
-
-    The status-bar chip states it in two words and parks the consequence and the
-    remedy in a hover tooltip on an unfocusable span — which a phone cannot
-    hover and a keyboard cannot reach — and nothing entered Recent
-    notifications, so there was nothing to review later either. This raises the
-    tooltip's own sentence, not a second one: the chip is the persistent state,
-    this is the one-time announcement, and `'error'` is required because an
-    error toast does not auto-dismiss and stays in the notification history.
-
-    The store republishes only on a real transition, so a sibling ref keyed on
-    the code is all the de-duplication a one-shot consumer needs.
-  */
-  const autosaveProtection = useSyncExternalStore(subscribeAutosaveProtection, autosaveProtectionSnapshot, autosaveProtectionSnapshot);
+  // Recovery outcomes belong to tabs; an inactive tab cannot warn over this photo.
+  const readActiveProtection = useCallback(() => autosaveProtectionForTab(activeDocumentTabId), [activeDocumentTabId]);
+  const autosaveProtection = useSyncExternalStore(subscribeAutosaveProtection, readActiveProtection, readActiveProtection);
   const autosaveSaveProjectActionRef = useRef<() => void>(() => undefined);
-  const autosaveProtectionToastedRef = useRef<string | null>(null);
+  const autosaveProtectionToastedRef = useRef(new Map<string, string>());
   useEffect(() => {
-    if (autosaveProtection.code === 'protected') {
+    const documentId = document?.id ?? null;
+    const protection = autosaveProtection;
+    if (documentId === null || protection.code === 'protected') {
+      if (documentId !== null) setToasts((current) => retireNotificationCondition(current, 'autosave-protection', { kind: 'document', documentId }));
       // Protection returning is not news the user has to act on: the chip
       // disappearing says it, and the store already recorded the diagnostic.
-      autosaveProtectionToastedRef.current = null;
+      if (documentId !== null) autosaveProtectionToastedRef.current.delete(documentId);
       return;
     }
 
-    if (autosaveProtection.code === autosaveProtectionToastedRef.current) {
+    if (protection.code === autosaveProtectionToastedRef.current.get(documentId)) {
       return;
     }
 
-    autosaveProtectionToastedRef.current = autosaveProtection.code;
-    showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? '', 'error', {
+    autosaveProtectionToastedRef.current.set(documentId, protection.code);
+    setToasts((current) => retireNotificationCondition(current, 'autosave-protection', { kind: 'document', documentId }));
+    showToast(autosaveProtectionMeta(protection)?.tooltip ?? '', 'error', {
       label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
       run: () => {
         autosaveSaveProjectActionRef.current();
       },
-    });
-  }, [autosaveProtection, showToast]);
+    }, undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
+  }, [activeDocumentTabId, autosaveProtection, document?.id, showToast]);
 
   const clearNotificationHistory = useCallback(() => {
     setNotificationHistory([]);
+    setToasts([]);
   }, []);
 
   const openNewDocumentSetup = useCallback(() => {
@@ -5399,6 +5413,7 @@ export function CanvasView() {
    * cancelled is in flight. Every other `deferHeavyWork` caller runs a synchronous kernel on this
    * thread and genuinely cannot be interrupted, so offering them a button would be a lie.
    */
+  const [geometryBusyWork, setGeometryBusyWork] = useState<GeometryProgressWork | null>(null);
   const [cancellableBusyWork, setCancellableBusyWork] = useState<{ cancel: () => void; label: string; owner: object } | null>(null);
   const cancelContentAwareScale = useCallback((controller: AbortController): void => {
     if (contentAwareScaleOperationRef.current !== controller) return;
@@ -8293,6 +8308,26 @@ export function CanvasView() {
         }
         planned = planResult;
         work = resourceModule.planDocumentGeometryResources(planned);
+        // Large photos stream exact native Undo tiles to local storage instead of retaining full float32 bundles.
+        if (Math.max(beforeDocument.width * beforeDocument.height, planned.outputSize.w * planned.outputSize.h) > 1_000_000
+          || [...work.beforePlan, ...work.afterPlan].reduce((pixels, entry) => pixels + entry.width * entry.height * (Number(entry.source) + Number(entry.mask)), 0) > 1_000_000) {
+          if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize
+            || work.afterPlan.some(entry => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
+            showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'error');
+            return;
+          }
+          const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
+          await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, currentRuntime: () => compositorRef.current,
+            isEditing: sourceDocumentEditIsActive,
+            pauseRendering: paused => {
+              renderHaltedRef.current = paused || runtime.isContextLost() || !!useEditorStore.getState().automationIsolationQuarantine;
+              if (!paused) dirtyRef.current = true;
+            },
+            busy: (label, cancel) => {
+              setGeometryBusyWork(label ? { label, cancel } : null);
+            }, toast: showToast });
+          return;
+        }
         accounting = resourceModule.estimateDocumentGeometryResourceByteAccounting(work, renderPrecision, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
       } catch {
         showToast(geometryEditResourceLimitMessage, 'error');
@@ -8490,13 +8525,21 @@ export function CanvasView() {
         const state = useEditorStore.getState();
         if (publicationStarted || state.document !== beforeDocument || state.history !== initial.history) {
           quarantine();
-          showToast(geometryEditRecoveryRequiredMessage(operation), 'error');
+          showToast(geometryEditRecoveryRequiredMessage(operation), 'error', undefined, undefined, {
+            subject: { kind: 'document', documentId: beforeDocument.id }, ending: { kind: 'dismissed' },
+          });
           return;
         }
         const restored = rollback();
         if (beforeBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(beforeBundle);
         if (afterBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(afterBundle);
-        if (!restored) { quarantine(); showToast(geometryEditRecoveryRequiredMessage(operation), 'error'); return; }
+        if (!restored) {
+          quarantine();
+          showToast(geometryEditRecoveryRequiredMessage(operation), 'error', undefined, undefined, {
+            subject: { kind: 'document', documentId: beforeDocument.id }, ending: { kind: 'dismissed' },
+          });
+          return;
+        }
         try { if (!released) release(current); } catch { quarantine(); }
         showToast(geometryEditFailedMessage(operation), 'error');
       }
@@ -10768,6 +10811,7 @@ export function CanvasView() {
         deletion={recoveryReview.deletion} onReviewDeletion={recoveryReview.reviewDeletion}
         onLeaveDeletion={recoveryReview.leaveDeletion} onConfirmDeletion={recoveryReview.confirmDeletion}
         onReviewAllDeletion={recoveryReview.reviewAllDeletion} /></Suspense> : null}
+      {geometryBusyWork ? <GeometryProgressDialog work={geometryBusyWork} /> : null}
       {busyLabel ? (
         <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center">
           <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
@@ -10825,6 +10869,7 @@ export function CanvasView() {
       */}
       {notificationCenterMounted ? <Suspense fallback={null}><NotificationCenterLazy
         active={toasts}
+        activeDocumentId={document?.id ?? null}
         history={notificationHistory}
         onClearHistory={clearNotificationHistory}
         onDismiss={dismissNotification}

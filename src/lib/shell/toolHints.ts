@@ -1,3 +1,4 @@
+import { transformGeometryCopy } from './transformGeometryCopy';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
@@ -28,6 +29,7 @@ export interface ToolHintContext {
    * caller that has not been taught about it keeps its exact hint.
    */
   quickMaskActive?: boolean;
+  transformMode?: 'scale' | 'distort';
 }
 
 export interface ToolTooltipMeta {
@@ -177,7 +179,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to transform.';
     }
 
-    return 'Drag handles to scale or outside to rotate; release applies, Undo reverts.';
+    return context.transformMode === 'distort' ? transformGeometryCopy.distortHint : transformGeometryCopy.scaleHint;
   }
 
   if (activeTool === 'magneticLasso') {
