@@ -8,7 +8,7 @@ import { LAYER_DUPLICATE_COPY } from '@/ui/dialogs/layerDuplicateCopy';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, documentsSharePublishedLineage, useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import type { LayerDuplicateOutcome, LayerDuplicateSettlementInspector } from '@/ui/dialogs/layerDuplicateReviewModel';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
@@ -280,7 +280,12 @@ export function useLayerDuplicateWorkflow() {
   const announceCopy = useCallback((before: LayerDuplicateLiveState, after: LayerDuplicateLiveState) => {
     const command = after.history.undoStack.at(-1);
     const copy = activeLayerOf(after.document);
-    if (!copy || !command || before.document === after.document || before.history.undoStack.includes(command)) return;
+    if (!copy || !command || !before.document || !after.document || before.document === after.document
+      || before.document.id !== after.document.id || before.documentReplacementEpoch !== after.documentReplacementEpoch
+      || before.history.undoStack.includes(command) || before.history.redoStack.includes(command)
+      || command.label !== 'Duplicate layer' || commandPublishedForDocument(after.document) !== command
+      || !documentsSharePublishedLineage(before.document, after.document)
+      || before.document.layers.some((layer) => layer.id === copy.id)) return;
     const document = after.document;
     const epoch = after.documentReplacementEpoch;
     actions?.showToast(LAYER_DUPLICATE_COPY.created(copy.name), 'success', {

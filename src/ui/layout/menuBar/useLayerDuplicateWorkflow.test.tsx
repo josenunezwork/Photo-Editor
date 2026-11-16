@@ -44,6 +44,10 @@ describe('manual layer duplication', () => {
     expect(useEditorStore.getState().activeEditTarget?.layerId).toBe(useEditorStore.getState().activeLayerId);
     act(() => toastUndo().run());
     expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().activeEditTarget?.layerId).toBe(document.activeLayerId);
+    act(() => useEditorStore.getState().redo());
+    expect(useEditorStore.getState().activeEditTarget?.layerId).toBe(useEditorStore.getState().activeLayerId);
+    act(() => useEditorStore.getState().undo());
     act(() => { result.current.begin(); result.current.begin(); });
     expect(useEditorStore.getState().document?.layers.at(-1)?.name).toBe('Product copy 2');
   });
@@ -61,6 +65,20 @@ describe('manual layer duplication', () => {
     const other = useEditorStore.getState().document;
     act(() => latestUndo.run());
     expect(useEditorStore.getState().document).toBe(other);
+  });
+
+  it('does not offer Undo for a document replaced during dispatch', () => {
+    const { result } = setup();
+    const native = useEditorStore.getState().duplicateActiveLayer;
+    const otherLayer = createRasterLayer({ name: 'Other', width: 8, height: 8 });
+    const other = createDocument({ name: 'Other', width: 8, height: 8, layers: [otherLayer], activeLayerId: otherLayer.id });
+    useEditorStore.setState({ duplicateActiveLayer: (options, includeSelection) => {
+      native(options, includeSelection);
+      useEditorStore.setState({ document: other, activeLayerId: otherLayer.id });
+    } });
+    try { act(() => result.current.begin()); }
+    finally { useEditorStore.setState({ duplicateActiveLayer: native }); }
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('routes panel and shortcut requests through the same immediate action', () => {
