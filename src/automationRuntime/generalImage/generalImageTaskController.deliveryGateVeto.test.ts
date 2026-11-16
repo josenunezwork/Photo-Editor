@@ -144,7 +144,7 @@ describe('opt-in host identity veto across delivery paths', () => {
   it('does not accept an old-direction review when steering occurs during the gate wait', async () => {
     let resolve!: (value: GeneralImageDeliveryGateResult) => void;
     const f = fixture({ planner: (_r, index) => index === 1 ? edit : finish, gate: () => new Promise(done => { resolve = done; }) });
-    await f.gateStarted;
+    await Promise.all([f.gateStarted, f.criticStarted]);
     expect(f.contexts).toHaveLength(1); expect(f.controller.steer('Keep the color and change only the background.')).toBe('queued');
     resolve(PASS); await f.start;
     expect(f.controller.getSnapshot().candidates[0]!.review).not.toBe('accepted');
