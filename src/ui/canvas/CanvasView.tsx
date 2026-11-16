@@ -8144,9 +8144,18 @@ export function CanvasView() {
           return canvasActionNoOp(reason, revisionBefore);
         }
         const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
+        const backupId = createId('op-backup');
+        const finalId = createId('op-final');
         const preparedUpload = output.byteLength > 1_048_576
-          ? await compositor.prepareWholeLayerPixelsAsync(sourcePixels.width, sourcePixels.height, output, readbackAbort.signal)
-          : null;
+          && await compositor.prepareWholeLayerPixelsAsync(
+            backupId,
+            finalId,
+            sourcePixels.width,
+            sourcePixels.height,
+            output,
+            readbackAbort.signal,
+          );
+        let historyOwnsSnapshots = false;
 
         try {
           // ── THE PUBLICATION FENCE ────────────────────────────────────────────────────────────────
@@ -8177,8 +8186,6 @@ export function CanvasView() {
             return canvasActionNoOp(reason, revisionBefore);
           }
 
-          const backupId = createId('op-backup');
-          const finalId = createId('op-final');
           let commitWitness: DocumentCommitWitness;
           try {
             commitWitness = commitWholeLayerPixelOpTransaction({
@@ -8189,26 +8196,37 @@ export function CanvasView() {
               expectedRevision: currentDocument.revision + 1,
               original: sourcePixels,
               expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
-              copyLayer: copyLayerChecked,
+              copyLayer: (sourceId, targetId) => (
+                preparedUpload && sourceId === layer.id && targetId === finalId
+                  ? compositor.verifyLayerMatchesBackupBitExact(layer.id, finalId)
+                  : copyLayerChecked(sourceId, targetId)
+              ),
               upload: () => compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output),
               readback: () => compositor.readLayerPixelsSrgb(layer),
               uploadAndVerify: () => preparedUpload
-                ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, sourcePixels.width, sourcePixels.height, preparedUpload.texture)
+                ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, finalId, sourcePixels.width, sourcePixels.height)
                 : compositor.uploadAndVerifyPixelsToLayerChecked(layer.id, sourcePixels.width, sourcePixels.height, output),
               verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),
               restoreLayer: restoreLayerChecked,
               disposeBackup: resourceBridge.disposeBackup,
-              commit: () => commitCompletedResourceCommand(
-                label,
-                () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-                () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-                [finalId, backupId],
-                fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
-                options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
-              ),
+              commit: () => {
+                const witness = commitCompletedResourceCommand(
+                  label,
+                  () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+                  () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+                  [finalId, backupId],
+                  fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
+                  options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
+                );
+                if (witness) historyOwnsSnapshots = true;
+                return witness;
+              },
             });
           } catch (error) {
-            if (error instanceof WholeLayerPixelOpIntegrityError) throw error;
+            if (error instanceof WholeLayerPixelOpIntegrityError) {
+              historyOwnsSnapshots = true;
+              throw error;
+            }
             const reason = 'Could not apply the whole-layer operation.';
             showToast(reason, 'error');
             return canvasActionNoOp(reason, revisionBefore);
@@ -8234,7 +8252,10 @@ export function CanvasView() {
           dirtyRef.current = true;
           return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
         } finally {
-          preparedUpload?.dispose();
+          if (preparedUpload && !historyOwnsSnapshots) {
+            try { resourceBridge.disposeBackup(finalId); } catch { /* best-effort cleanup */ }
+            try { resourceBridge.disposeBackup(backupId); } catch { /* best-effort cleanup */ }
+          }
         }
       } finally {
         options?.signal?.removeEventListener('abort', abortReadback);
@@ -8456,9 +8477,18 @@ export function CanvasView() {
         return canvasActionNoOp(reason, revisionBefore);
       }
       const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
+      const backupId = createId('match-backup');
+      const finalId = createId('match-final');
       const preparedUpload = output.byteLength > 1_048_576
-        ? await compositor.prepareWholeLayerPixelsAsync(targetPixels.width, targetPixels.height, output, readbackAbort.signal)
-        : null;
+        && await compositor.prepareWholeLayerPixelsAsync(
+          backupId,
+          finalId,
+          targetPixels.width,
+          targetPixels.height,
+          output,
+          readbackAbort.signal,
+        );
+      let historyOwnsSnapshots = false;
 
       try {
         assertCanvasMutationActive(options);
@@ -8484,8 +8514,6 @@ export function CanvasView() {
           return canvasActionNoOp(reason, revisionBefore);
         }
 
-        const backupId = createId('match-backup');
-        const finalId = createId('match-final');
         let commitWitness: DocumentCommitWitness;
         try {
           commitWitness = commitWholeLayerPixelOpTransaction({
@@ -8496,26 +8524,37 @@ export function CanvasView() {
             expectedRevision: currentDocument.revision + 1,
             original: targetPixels,
             expected: { width: targetPixels.width, height: targetPixels.height, data: output },
-            copyLayer: copyLayerChecked,
+            copyLayer: (sourceId, targetId) => (
+              preparedUpload && sourceId === layer.id && targetId === finalId
+                ? compositor.verifyLayerMatchesBackupBitExact(layer.id, finalId)
+                : copyLayerChecked(sourceId, targetId)
+            ),
             upload: () => compositor.uploadPixelsToLayer(layer.id, targetPixels.width, targetPixels.height, output),
             readback: () => compositor.readLayerPixelsSrgb(layer),
             uploadAndVerify: () => preparedUpload
-              ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, targetPixels.width, targetPixels.height, preparedUpload.texture)
+              ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, finalId, targetPixels.width, targetPixels.height)
               : compositor.uploadAndVerifyPixelsToLayerChecked(layer.id, targetPixels.width, targetPixels.height, output),
             verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),
             restoreLayer: restoreLayerChecked,
             disposeBackup: resourceBridge.disposeBackup,
-            commit: () => commitCompletedResourceCommand(
-              label,
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-              [finalId, backupId],
-              fullLayerHistoryBytes(targetPixels.width, targetPixels.height),
-              options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
-            ),
+            commit: () => {
+              const witness = commitCompletedResourceCommand(
+                label,
+                () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+                () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+                [finalId, backupId],
+                fullLayerHistoryBytes(targetPixels.width, targetPixels.height),
+                options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
+              );
+              if (witness) historyOwnsSnapshots = true;
+              return witness;
+            },
           });
         } catch (error) {
-          if (error instanceof WholeLayerPixelOpIntegrityError) throw error;
+          if (error instanceof WholeLayerPixelOpIntegrityError) {
+            historyOwnsSnapshots = true;
+            throw error;
+          }
           const reason = 'Could not apply Match Color.';
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
@@ -8541,7 +8580,10 @@ export function CanvasView() {
         showToast(`Matched colour to ${referenceLayer.name}`, 'success');
         return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
       } finally {
-        preparedUpload?.dispose();
+        if (preparedUpload && !historyOwnsSnapshots) {
+          try { resourceBridge.disposeBackup(finalId); } catch { /* best-effort cleanup */ }
+          try { resourceBridge.disposeBackup(backupId); } catch { /* best-effort cleanup */ }
+        }
       }
     } finally {
       options?.signal?.removeEventListener('abort', abortReadback);

@@ -38,7 +38,7 @@ export async function readTextureSrgbAsync(
       const exactSize = width === texture.width && height === texture.height;
       const rowBytes = width * 4;
       const maxStripRows = exactSize
-        ? Math.max(1, Math.min(height, Math.floor(33_554_432 / Math.max(4, rowBytes))))
+        ? Math.max(1, Math.min(height, Math.floor(8_388_608 / Math.max(4, rowBytes))))
         : height;
 
       ports.withGlState(() => {
@@ -117,7 +117,7 @@ export async function readTextureSrgbAsync(
         }
 
         const now = typeof performance !== 'undefined' ? performance.now() : 0;
-        if (index + 1 < pbos.length && now - sliceStart > 24) {
+        if (index + 1 < pbos.length && now - sliceStart >= 8) {
           await new Promise<void>((resolve) => setTimeout(resolve, 0));
           if (signal?.aborted || gl.isContextLost()) {
             return null;
@@ -128,6 +128,12 @@ export async function readTextureSrgbAsync(
 
       if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
         return null;
+      }
+      if (byteLength > 4_194_304) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        if (signal?.aborted || gl.isContextLost()) {
+          return null;
+        }
       }
       return { width, height, data };
     } catch {

@@ -1055,20 +1055,24 @@ export class Compositor {
   }
 
   /**
-   * Stages a whole-layer RGBA8 output buffer into a verified linear RGBA16F
-   * scratch texture across short async row bands before a synchronous
-   * publication fence, keeping every main-thread slice well under 100 ms on
-   * 24–50 MP layers without mutating any live document resource.
+   * Stages a whole-layer RGBA8 output buffer directly into `finalId`'s native
+   * linear RGBA16F texture across short async row bands, verifies its
+   * `linear_to_srgb` round-trip asynchronously via PBO + fenceSync, and
+   * pre-allocates `backupId` before the synchronous publication fence so the
+   * atomic commit turn performs zero VRAM allocations and no redundant final
+   * texture copy on 24–50 MP layers.
    */
   async prepareWholeLayerPixelsAsync(
+    backupId: string,
+    finalId: string,
     width: number,
     height: number,
     pixels: Uint8Array,
     signal?: AbortSignal,
-  ): Promise<{ readonly texture: Texture; dispose: () => void } | null> {
+  ): Promise<boolean> {
     if (signal?.aborted || this.disposed || this.isContextLost()
       || width <= 0 || height <= 0 || pixels.byteLength !== width * height * 4) {
-      return null;
+      return false;
     }
     const upload = new Texture(this.gl, {
       width,
@@ -1079,20 +1083,20 @@ export class Compositor {
       filter: this.gl.NEAREST,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    let converted: Texture | null = null;
+    let succeeded = false;
     try {
       const bandRows = Math.max(1, Math.floor((8 * 1024 * 1024) / (width * 4)));
       let sliceStart = performance.now();
       for (let y = 0; y < height; y += bandRows) {
         if (signal?.aborted || this.disposed || this.isContextLost()) {
-          return null;
+          return false;
         }
         const bandH = Math.min(bandRows, height - y);
         const startByte = y * width * 4;
         const endByte = (y + bandH) * width * 4;
         upload.uploadSubPixels(0, y, width, bandH, pixels.subarray(startByte, endByte), this.gl.RGBA, this.gl.UNSIGNED_BYTE);
         if (this.gl.getError() !== this.gl.NO_ERROR) {
-          return null;
+          return false;
         }
         if (y + bandH < height && performance.now() - sliceStart >= 6) {
           await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -1101,21 +1105,13 @@ export class Compositor {
       }
 
       if (signal?.aborted || this.disposed || this.isContextLost()) {
-        return null;
+        return false;
       }
 
-      converted = new Texture(this.gl, {
-        width,
-        height,
-        internalFormat: this.formats.internalFormat,
-        format: this.formats.format,
-        type: this.formats.type,
-        filter: this.gl.NEAREST,
-        wrap: this.gl.CLAMP_TO_EDGE,
-      });
+      const finalTexture = this.resources.ensureLayerTexture(finalId, width, height);
       this.withGlState(() => {
         this.gl.disable(this.gl.SCISSOR_TEST);
-        const target = new Framebuffer(this.gl, converted!, false);
+        const target = new Framebuffer(this.gl, finalTexture, false);
         try {
           target.bind();
           this.gl.clearColor(0, 0, 0, 0);
@@ -1131,47 +1127,55 @@ export class Compositor {
           target.destroy();
         }
       });
+      this.bumpLayerSourceRevision(finalId);
 
       const verified = typeof this.gl.fenceSync === 'function' && typeof this.gl.getBufferSubData === 'function'
-        ? await this.readback.verifyTextureMatchesUploadRgba8Async(converted, upload, width, height, signal)
-        : this.readback.verifyInstalledMatchesUploadRgba8Sync(converted, upload, width, height);
+        ? await this.readback.verifyTextureMatchesUploadRgba8Async(finalTexture, upload, width, height, signal)
+        : this.readback.verifyInstalledMatchesUploadRgba8Sync(finalTexture, upload, width, height);
       if (!verified || signal?.aborted || this.disposed || this.isContextLost()) {
-        converted.destroy();
-        converted = null;
-        return null;
+        return false;
       }
-      const ready = converted;
-      converted = null;
-      let released = false;
-      return {
-        texture: ready,
-        dispose: () => {
-          if (released) return;
-          released = true;
-          ready.destroy();
-        },
-      };
+
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (signal?.aborted || this.disposed || this.isContextLost()) {
+        return false;
+      }
+      this.resources.ensureLayerTexture(backupId, width, height);
+      this.gl.flush();
+
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (signal?.aborted || this.disposed || this.isContextLost()) {
+        return false;
+      }
+      succeeded = true;
+      return true;
     } catch {
-      converted?.destroy();
-      return null;
+      return false;
     } finally {
       upload.destroy();
+      if (!succeeded) {
+        this.disposeLayerResource(finalId);
+        this.disposeLayerResource(backupId);
+      }
     }
   }
 
   /**
-   * Installs a pre-converted, already round-trip-verified native RGBA16F
-   * texture from {@link prepareWholeLayerPixelsAsync} into `layerId` via a
-   * fast GPU-to-GPU checked copy inside the synchronous publication fence.
+   * Installs a pre-converted, already round-trip-verified `finalId` snapshot
+   * from {@link prepareWholeLayerPixelsAsync} into `layerId` via a checked
+   * GPU-to-GPU copy inside the synchronous publication fence.
    */
   installPreparedWholeLayerPixelsChecked(
     layerId: string,
+    finalId: string,
     width: number,
     height: number,
-    preparedTexture: Texture,
   ): boolean {
-    if (this.disposed || this.isContextLost()
-      || preparedTexture.width !== width || preparedTexture.height !== height) {
+    if (this.disposed || this.isContextLost()) {
+      return false;
+    }
+    const preparedTexture = this.resources.getTexture(finalId);
+    if (!preparedTexture || preparedTexture.width !== width || preparedTexture.height !== height) {
       return false;
     }
     this.previewTargetSizes.delete(layerId);
