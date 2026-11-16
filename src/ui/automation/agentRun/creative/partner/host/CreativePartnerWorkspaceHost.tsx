@@ -1,4 +1,5 @@
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
+import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
@@ -1210,6 +1211,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         </> : null}
       </div> : null}
       {documentWorkspace.batchControls}
+      <AskProjectSave actions={actions} active={active} />
       <AskExperience subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,

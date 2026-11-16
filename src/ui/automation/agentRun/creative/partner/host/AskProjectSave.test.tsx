@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
+import type { LibraryProject } from '@/lib/library/types';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { AskProjectSave } from './AskProjectSave';
+import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
+
+const mocks = vi.hoisted(() => ({ assess: vi.fn(), save: vi.fn() }));
+vi.mock('@/lib/library/projectDocuments', () => ({ assessProjectSnapshotCapacity: mocks.assess }));
+vi.mock('@/ui/projects/saveProjectEdit', () => ({ saveProjectEdit: mocks.save }));
+const actions = {} as CanvasActions;
+const document = createBlankDocument(4000, 3000, 'Photo');
+const handle = { kind: 'file', name: 'photo.jpg' } as FileSystemFileHandle;
+const project: LibraryProject = { id: 'project', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [{ id: 'photo', title: 'Photo', width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 1, revisionAtAdd: 0, source: { kind: 'handle', handle } }] };
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.assess.mockResolvedValue({ decision: 'save-requested' });
+  mocks.save.mockResolvedValue(project.documents[0]);
+  useEditorStore.setState({ document, hubOpen: false });
+  useLibraryStore.setState({ projects: [project] });
+  rememberProjectDocumentLink(document.id, { projectId: project.id, refId: 'photo' });
+});
+afterEach(() => { cleanup(); clearProjectDocumentLinks(); useLibraryStore.setState({ projects: [] }); useEditorStore.setState({ document: null }); });
+
+it('saves the exact kept document through the project save path only after the person chooses Save', async () => {
+  render(<AskProjectSave actions={actions} active />);
+  expect(mocks.assess).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  await screen.findByText(PROJECT_LINKED_COPY.saved);
+  expect(mocks.save).toHaveBeenCalledWith('project', project.documents[0], document, actions, 'editable', { assertMaySave: expect.any(Function) });
+  const fence = mocks.save.mock.calls[0]![5].assertMaySave as () => boolean;
+  expect(fence()).toBe(true);
+  act(() => useEditorStore.setState({ hubOpen: true }));
+  expect(fence()).toBe(false);
+});
+
+it('offers the same Save to Project control for a saved snapshot photo', () => {
+  useLibraryStore.setState({ projects: [{ ...project, documents: [{ ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'head', fidelity: 'editable' } }] }] });
+  render(<AskProjectSave actions={actions} active />);
+  expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
+});
+
+it('fences publication after leaving Ask', async () => {
+  let finish!: () => void;
+  mocks.save.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
+  const view = render(<AskProjectSave actions={actions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+  const fence = mocks.save.mock.calls[0]![5].assertMaySave as () => boolean;
+  view.rerender(<AskProjectSave actions={actions} active={false} />);
+  expect(fence()).toBe(false);
+  await act(async () => finish());
+});
+
+it('reports a full version shelf from the shared path', async () => {
+  mocks.save.mockRejectedValue(new Error(PROJECT_LINKED_COPY.full));
+  render(<AskProjectSave actions={actions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  await screen.findByText(PROJECT_LINKED_COPY.full);
+});
+
+it('reports a moved photo or project from the shared path', async () => {
+  mocks.save.mockRejectedValue(new Error(PROJECT_LINKED_COPY.changed));
+  render(<AskProjectSave actions={actions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  await screen.findByText(PROJECT_LINKED_COPY.changed);
+});
+
+it('does not silently flatten a photo to fit storage', async () => {
+  mocks.assess.mockResolvedValue({ decision: 'offer-flattened' });
+  render(<AskProjectSave actions={actions} active />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  await screen.findByText(COPY.editableRequired);
+  expect(mocks.save).not.toHaveBeenCalled();
+});

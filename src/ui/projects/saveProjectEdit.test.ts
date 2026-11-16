@@ -67,4 +67,15 @@ describe('save a project photo edit', () => {
     expect(saved.versions).toHaveLength(1); expect(saved.versions?.[0].tileDocumentId).toBe('old-head');
     expect(saved.thumbnail).toBe(thumbnail);
   });
+  it('keeps the project display name when a renamed photo saves a version', async () => {
+    ref.title = 'Hero shot'; ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' }; await saveProject(project);
+    const saved = await saveProjectEdit(project.id, ref, document, actions);
+    expect(saved.title).toBe('Hero shot');
+  });
+  it('refuses publication when the caller fence closes during capture', async () => {
+    let open = true;
+    actions.captureLibrarySnapshot = vi.fn(async () => { open = false; return { tileDocumentId: 'stale-edit', fidelity: 'editable' as const, estimatedBytes: 16 }; });
+    await expect(saveProjectEdit(project.id, ref, document, actions, 'editable', { assertMaySave: () => open })).rejects.toThrow(COPY.changed);
+    expect((await loadProject(project.id))?.documents[0].source.kind).toBe('handle');
+  });
 });
