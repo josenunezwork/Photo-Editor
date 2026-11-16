@@ -1,6 +1,8 @@
 import { generalImageMoney } from './generalImageMoney';
 
 export const ENGINE_CONNECTION_COPY = Object.freeze({
+  capacity: 'The engine has too many connections; restart it',
+  replay: 'Replay engine — no real generation',
   connected: 'Image engine connected',
   working: 'Image engine working…',
   absent: 'Image engine not connected',

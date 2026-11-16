@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { createRef } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -199,4 +200,9 @@ describe('GeneralImageSetup', () => {
       expect((screen.getByRole('checkbox', { name: COPY.imageServiceConsent }) as HTMLInputElement).disabled).toBe(true);
     });
   });
+});
+
+it('labels the replay engine explicitly in setup', () => {
+  render(<GeneralImageSetup {...props()} worker={{ ...worker, workerId: 'replay-engine' }} />);
+  expect(screen.getByText(ENGINE_CONNECTION_COPY.replay)).toBeTruthy();
 });

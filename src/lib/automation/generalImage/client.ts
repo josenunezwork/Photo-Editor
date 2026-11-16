@@ -1,6 +1,6 @@
 import { parseGeneralImagePhotoWarmupRequest, parseGeneralImagePhotoWarmupResult } from './photoWarmup';
 import { createGeneralImageStatusRequest } from './statusRequest';
-import { GeneralImageWorkerHttpError } from './errors';
+import { GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
 import { parseGeneralImageImageVariantOutcome, parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from './imageVariantProtocol';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
@@ -282,8 +282,12 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     },
     async activateWorkingInput(input, signal) { const sent = sendable(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
     async propose(input, signal) {
-      const sent = input.imageVariants !== undefined || input.modelCallCapacity !== undefined || input.originalReference !== undefined || input.originalReferenceAdmission !== undefined || input.originalReferenceEligible !== undefined || input.diagnosticCandidate !== undefined || input.diagnosticCandidateSelection !== undefined || input.diagnosticCandidateTarget !== undefined || input.diagnosticCandidates !== undefined || input.currentRegionInput !== undefined || input.localRepairInput !== undefined || input.repairReviewVersion !== undefined || input.repairInput !== undefined || input.qualityEvidence !== undefined ? sendable(parseGeneralImageModelRequest(input)) : input;
-      if (sent.qualityEvidence && !await verifyGeneralImageQualityReviewContext(sent.qualityEvidence, sent.previews, sent.qualityEvidence, () => !signal.aborted)) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      let sent: typeof input;
+      try { sent = input.imageVariants !== undefined || input.modelCallCapacity !== undefined || input.originalReference !== undefined || input.originalReferenceAdmission !== undefined || input.originalReferenceEligible !== undefined || input.diagnosticCandidate !== undefined || input.diagnosticCandidateSelection !== undefined || input.diagnosticCandidateTarget !== undefined || input.diagnosticCandidates !== undefined || input.currentRegionInput !== undefined || input.localRepairInput !== undefined || input.repairReviewVersion !== undefined || input.repairInput !== undefined || input.qualityEvidence !== undefined ? sendable(parseGeneralImageModelRequest(input)) : input; } catch { throw new GeneralImageUnsentModelRequestError(); }
+      try {
+        if (sent.qualityEvidence && !await verifyGeneralImageQualityReviewContext(sent.qualityEvidence, sent.previews, sent.qualityEvidence, () => !signal.aborted)) throw new GeneralImageUnsentModelRequestError();
+        if (new TextEncoder().encode(JSON.stringify(sent)).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new GeneralImageUnsentModelRequestError();
+      } catch { throw new GeneralImageUnsentModelRequestError(); }
       let wire: unknown;
       try { wire = await request('turn', sent, signal); }
       catch (error) { if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-model-receipt'); throw error; }

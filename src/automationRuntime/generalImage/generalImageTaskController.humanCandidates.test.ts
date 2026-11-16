@@ -1,3 +1,5 @@
+import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_VARIANTS_COPY } from './generalImageVariantsCopy';
 import { describe, expect, it, vi } from 'vitest';
 import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
@@ -195,4 +197,44 @@ describe('human image candidates', () => {
     } finally { controller.dispose(); }
   });
 
+});
+
+it.each([false, true])('omits image variants when image sharing is disabled (previews %s)', async sharePreviews => {
+  const f = fixture();
+  vi.mocked(f.worker.propose).mockImplementation(async request => {
+    return generalImageTestTurn(request, { kind: 'question', question: 'What edit would you like?', options: [] });
+  });
+  try {
+    await f.controller.start({ ...f.input, sharePreviews, maxImageCostMicros: 0 });
+    expect(f.worker.propose).toHaveBeenCalledOnce();
+    const request = vi.mocked(f.worker.propose).mock.calls[0]![0];
+    expect(request.imageServicesAllowed).toBe(false);
+    expect(request.imageVariants).toBeUndefined();
+    expect(parseGeneralImageModelRequest(request)).not.toBeNull();
+    expect(f.worker.imageVariants).not.toHaveBeenCalled();
+  } finally { f.controller.dispose(); }
+});
+it('releases the model allowance and call count after a local validation refusal', async () => {
+  const f = fixture();
+  vi.mocked(f.worker.propose).mockRejectedValue(new GeneralImageUnsentModelRequestError());
+  try {
+    await f.controller.start(f.input);
+    expect(f.worker.propose).toHaveBeenCalledOnce();
+    expect(f.controller.getSnapshot()).toMatchObject({ modelCalls: 0, modelCostMicros: 0, modelReceipts: [] });
+  } finally { f.controller.dispose(); }
+});
+
+it('settles a human batch to its computed price bounds', async () => {
+  const f = fixture(), original = vi.mocked(f.worker.imageVariants!).getMockImplementation()!;
+  vi.mocked(f.worker.imageVariants!).mockImplementation(async (request, signal, onOutcome) => {
+    const result = await original(request, signal);
+    const outcomes = result.outcomes.map(arm => arm.kind === 'candidate' ? { ...arm, receipt: { ...arm.receipt, reservedMicros: 40_000, retainedMicros: 40_000 }, result: { ...arm.result, chargedMicros: 40_000 } } : arm);
+    for (const arm of outcomes) await onOutcome?.(arm);
+    return { ...result, outcomes };
+  });
+  try {
+    await f.controller.start(f.input);
+    expect(f.controller.getSnapshot().imageCostMicros).toBe(120_000);
+    expect(f.controller.getSnapshot().candidates).toHaveLength(3);
+  } finally { f.controller.dispose(); }
 });
