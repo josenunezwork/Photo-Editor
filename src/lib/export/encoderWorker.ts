@@ -5,9 +5,11 @@ export type EncoderRequest = {
   pixels?: PixelBuffer;
   blob?: Blob;
   options: EncodeOptions;
+  previewMaxEdge?: number;
+  sample?: import('./previewEstimate').ExportPreviewSample;
   deep?: { pixels: PixelBuffer16; options: DeepEncodeOptions };
 };
-export type EncoderResponse = { id: number; blob: Blob } | { id: number; error: string };
+export type EncoderResponse = { id: number; blob: Blob; estimate?: number; thumbnail?: boolean; thumbnailPending?: boolean } | { id: number; error: string };
 
 let worker: Worker | null = null;
 let nextId = 0;
@@ -95,5 +97,30 @@ function send(request: Omit<EncoderRequest, 'id'>, transfer: Transferable[] = []
     pending.set(id, { resolve, reject });
     try { active.postMessage({ ...request, id }, transfer); }
     catch (error) { pending.delete(id); reject(error); }
+  });
+}
+
+/** Each preview owns its encoder so cancellation stops CPU work as well as publication. */
+export function encodePreviewInWorker(
+  input: import('./previewEstimate').ExportPreviewSample | PixelBuffer,
+  options: EncodeOptions, signal: AbortSignal, onThumbnail?: (blob: Blob) => void,
+): Promise<{ blob: Blob; estimate?: number }> {
+  if (signal.aborted) return Promise.reject(new Error('Preview canceled.'));
+  const active = sampleWorker && samples.size === 0 ? sampleWorker
+    : new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
+  if (active === sampleWorker) sampleWorker = null;
+  return new Promise((resolve, reject) => {
+    const stop = () => { active.onmessage = null; active.onerror = null; active.terminate(); signal.removeEventListener('abort', abort); };
+    const abort = () => { stop(); reject(new Error('Preview canceled.')); };
+    signal.addEventListener('abort', abort, { once: true });
+    active.onmessage = ({ data }: MessageEvent<EncoderResponse>) => {
+      if ('error' in data) { stop(); reject(new Error(data.error)); }
+      else if (data.thumbnail) { onThumbnail?.(data.blob); stop(); }
+      else { if (!data.thumbnailPending) stop(); resolve(data); }
+    };
+    active.onerror = () => { stop(); reject(new Error('The preview could not be prepared.')); };
+    const sample = 'visible' in input ? input : undefined;
+    try { active.postMessage({ id: 1, options, ...(sample ? { sample } : { pixels: input as PixelBuffer, ...(onThumbnail ? { previewMaxEdge: Math.max(input.width, input.height) <= 2048 ? Math.max(input.width, input.height) : 960 } : {}) }) } satisfies EncoderRequest); }
+    catch (error) { stop(); reject(error); }
   });
 }

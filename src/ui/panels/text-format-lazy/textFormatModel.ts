@@ -8,6 +8,7 @@ export const TEXT_FORMAT_NUMBERS = {
 } as const;
 export type TextFormatNumber = keyof typeof TEXT_FORMAT_NUMBERS;
 export interface TextFormatDraft {
+  readonly color: string | null;
   readonly fontFamily: string | null;
   readonly fontSize: string | null;
   readonly fontWeight: string | null;
@@ -17,7 +18,7 @@ export interface TextFormatDraft {
   readonly defaults: boolean;
 }
 export const EMPTY_TEXT_FORMAT_DRAFT: TextFormatDraft = {
-  fontFamily: null, fontSize: null, fontWeight: null, fontStretch: null, letterSpacing: null, italic: null, defaults: false,
+  color: null, fontFamily: null, fontSize: null, fontWeight: null, fontStretch: null, letterSpacing: null, italic: null, defaults: false,
 };
 
 export function textFormatChange(draft: TextFormatDraft): TextRunFormatChange | 'invalid' | 'empty' {
@@ -26,6 +27,10 @@ export function textFormatChange(draft: TextFormatDraft): TextRunFormatChange | 
   if (draft.fontFamily !== null) {
     if (!draft.fontFamily.trim()) return 'invalid';
     style.fontFamily = draft.fontFamily;
+  }
+  if (draft.color !== null) {
+    if (!/^#[0-9a-f]{6}$/i.test(draft.color)) return 'invalid';
+    style.color = draft.color;
   }
   if (draft.italic !== null) style.italic = draft.italic;
   for (const field of Object.keys(TEXT_FORMAT_NUMBERS) as TextFormatNumber[]) {

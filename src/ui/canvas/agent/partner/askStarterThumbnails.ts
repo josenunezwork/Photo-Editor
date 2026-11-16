@@ -19,6 +19,7 @@ import type {
   CreativeAssignmentSourceV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { issueSubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
+import type { SubjectBackgroundStatus } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import {
   isBackgroundBlurOnlyRequestV1,
   readSubjectBackgroundRequest,
@@ -64,6 +65,7 @@ export interface RenderAskStarterThumbnailsBatchInputV1 {
   readonly subjectStarters?: readonly AskStarterThumbnailItemV1[];
   readonly peekSubjectCutout?: () => AskStarterWorkingCutoutV1 | null;
   readonly prepareSubjectCutout?: (signal: AbortSignal) => Promise<AskStarterWorkingCutoutV1 | null>;
+  readonly getSubjectStatus?: () => SubjectBackgroundStatus | null;
   readonly dpr?: number;
   readonly sliceSize?: number;
   readonly peekPhotoStatistics?: () => PhotoStatistics | null;
@@ -73,6 +75,7 @@ export interface RenderAskStarterThumbnailsBatchInputV1 {
   readonly onPlain?: (plainUrl: string) => void;
   readonly onLook: (starterText: string, url: string | null) => void;
   readonly onRanked?: (texts: readonly string[]) => void;
+  readonly onSubjectStatus?: (status: 'ready' | 'no-subject' | 'unavailable') => void;
 }
 
 const SELECTION_NEUTRAL_COMPILER = createCreativePartnerSelectionNeutralCompilerV1(CREATIVE_ASSIGNMENT_COMPILER_V1);
@@ -857,11 +860,15 @@ export async function renderAskStarterThumbnailsBatchV1(
     const cachedCutout = subjectStarters.length > 0 ? input.peekSubjectCutout?.() ?? null : null;
     if (cachedCutout) {
       cachedCutoutHandled = true;
+      input.onSubjectStatus?.('ready');
       const subjectLooks = sampleBackgroundStarterLooks(
         input.source.document, sampler, subjectStarters, cachedCutout, plainPixels, encode, stillCurrent, onNullLook,
       );
       if (!stillCurrent()) return;
-      looks.push(...subjectLooks);
+      for (const look of subjectLooks) {
+        if (!stillCurrent()) return;
+        input.onLook(look.text, look.url);
+      }
     }
 
     publishRanked(looks);
@@ -873,12 +880,22 @@ export async function renderAskStarterThumbnailsBatchV1(
     return;
   }
   if (!(await yieldAfterFirstTilesPaint(input.signal)) || !stillCurrent()) return;
-  const cutout = await input.prepareSubjectCutout(input.signal);
+  let cutout: AskStarterWorkingCutoutV1 | null = null;
+  let cutoutFailed = false;
+  try {
+    cutout = await input.prepareSubjectCutout(input.signal);
+  } catch {
+    cutoutFailed = true;
+  }
   if (!stillCurrent()) return;
   if (!cutout) {
+    const rawStatus = cutoutFailed ? 'unavailable' : (input.getSubjectStatus?.() ?? null);
+    const status = rawStatus === 'unavailable' || cutoutFailed ? 'unavailable' : 'no-subject';
+    input.onSubjectStatus?.(status);
     for (const starter of subjectStarters) onNullLook(starter.text);
     return;
   }
+  input.onSubjectStatus?.('ready');
 
   const bgSampler = input.source.renderer.createDraftThumbnailSampler(input.source.document, longEdge);
   if (!bgSampler) return;
@@ -887,7 +904,10 @@ export async function renderAskStarterThumbnailsBatchV1(
       input.source.document, bgSampler, subjectStarters, cutout, plainPixels, encode, stillCurrent, onNullLook,
     );
     if (!stillCurrent() || subjectLooks.length === 0) return;
-    publishRanked([...looks, ...subjectLooks]);
+    for (const look of subjectLooks) {
+      if (!stillCurrent()) return;
+      input.onLook(look.text, look.url);
+    }
   } finally {
     bgSampler.dispose();
   }

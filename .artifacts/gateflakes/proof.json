@@ -1,0 +1,1261 @@
+{
+  "baselineCommit": "7866b0488cbdad798f02f131dc4cea73ad68ece9",
+  "testedCommit": "d3336e661b78a78158b3c8b3d8cb9a602991c776",
+  "node": "v24.22.1",
+  "typecheck": {
+    "command": "npm run typecheck",
+    "exitCode": 0
+  },
+  "invocations": 65,
+  "passingTestExecutions": 1274,
+  "scope": "Complete files except scripts/ai-treatment-run.test.ts, filtered to the two modified tests.",
+  "beforeSingleSamples": [
+    {
+      "file": "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts",
+      "seconds": 21.253595959045924,
+      "code": 0
+    },
+    {
+      "file": "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts",
+      "seconds": 1.34450533404015,
+      "code": 0
+    },
+    {
+      "file": "scripts/generalImageWorker/collectionBroker.test.ts",
+      "seconds": 1.3439399580238387,
+      "code": 0
+    },
+    {
+      "file": "scripts/ai-treatment-run.test.ts",
+      "seconds": 2.408854000037536,
+      "code": 0
+    },
+    {
+      "file": "scripts/campaignEditions/core/workflow.test.ts",
+      "seconds": 27.562307665939443,
+      "code": 0
+    }
+  ],
+  "afterSummary": [
+    {
+      "name": "scale",
+      "mode": "alone",
+      "runs": 10,
+      "passes": 10,
+      "median_seconds": 8.510213125031441,
+      "min_seconds": 6.960560499923304,
+      "max_seconds": 19.063446957967244
+    },
+    {
+      "name": "scale",
+      "mode": "load",
+      "runs": 3,
+      "passes": 3,
+      "median_seconds": 17.440836125053465,
+      "min_seconds": 9.529380167019553,
+      "max_seconds": 17.850499416934326
+    },
+    {
+      "name": "delivery",
+      "mode": "alone",
+      "runs": 10,
+      "passes": 10,
+      "median_seconds": 2.8548803959274665,
+      "min_seconds": 2.076072958065197,
+      "max_seconds": 7.099939957959577
+    },
+    {
+      "name": "delivery",
+      "mode": "load",
+      "runs": 3,
+      "passes": 3,
+      "median_seconds": 3.391025000018999,
+      "min_seconds": 2.1985346250003204,
+      "max_seconds": 4.385140790953301
+    },
+    {
+      "name": "collection",
+      "mode": "alone",
+      "runs": 10,
+      "passes": 10,
+      "median_seconds": 4.073550625005737,
+      "min_seconds": 1.774855750030838,
+      "max_seconds": 7.521037208032794
+    },
+    {
+      "name": "collection",
+      "mode": "load",
+      "runs": 3,
+      "passes": 3,
+      "median_seconds": 4.745776375057176,
+      "min_seconds": 2.1152903330512345,
+      "max_seconds": 5.456735000014305
+    },
+    {
+      "name": "runner",
+      "mode": "alone",
+      "runs": 10,
+      "passes": 10,
+      "median_seconds": 4.029973104014061,
+      "min_seconds": 2.335626667016186,
+      "max_seconds": 6.852151041966863
+    },
+    {
+      "name": "runner",
+      "mode": "load",
+      "runs": 3,
+      "passes": 3,
+      "median_seconds": 4.104127750033513,
+      "min_seconds": 3.7248832079349086,
+      "max_seconds": 4.817439542035572
+    },
+    {
+      "name": "campaign",
+      "mode": "alone",
+      "runs": 10,
+      "passes": 10,
+      "median_seconds": 28.872068229480647,
+      "min_seconds": 19.730142332962714,
+      "max_seconds": 62.520249834051356
+    },
+    {
+      "name": "campaign",
+      "mode": "load",
+      "runs": 3,
+      "passes": 3,
+      "median_seconds": 54.432951124967076,
+      "min_seconds": 41.37255633401219,
+      "max_seconds": 55.90754633396864
+    }
+  ],
+  "criticalCaseSummary": [
+    {
+      "case": "full-size async Keep pixel oracle",
+      "mode": "alone",
+      "median_seconds": 2.332,
+      "min_seconds": 1.939,
+      "max_seconds": 6.347
+    },
+    {
+      "case": "full-size async Keep pixel oracle",
+      "mode": "load",
+      "median_seconds": 5.027,
+      "min_seconds": 2.651,
+      "max_seconds": 5.151
+    }
+  ],
+  "load": {
+    "command": "yes > /dev/null",
+    "processCount": 12,
+    "pids": [
+      18775,
+      18776,
+      18777,
+      18778,
+      18779,
+      18780,
+      18781,
+      18782,
+      18784,
+      18785,
+      18788,
+      18789
+    ],
+    "terminatedAndReaped": true,
+    "pidsAbsentAtVerification": true
+  },
+  "sourceSha256": {
+    "scripts/ai-treatment-run.test.ts": "facf1185fa34c542ce4516226c09a5d7adc9737eaf534f91bca847e924a77ef1",
+    "scripts/campaignEditions/core/workflow.test.ts": "01cf77d556fc37b7d738d90b58c556ac7569dee8cf6bc4b52144f50b933de50b",
+    "scripts/generalImageWorker/collectionBroker.test.ts": "59cf83a1d08a1452423b3ec6eec097d52e0ddc5d9bda7600760cc60162951804",
+    "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts": "75c54b003ca8f87f614f5b507a242102b43f3eb5443085a503a62cf9c2c71fdd",
+    "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts": "1e85cc363cc5fb5926d5834a37b8bfa48d224dc38a85959c057657485a08cd53"
+  },
+  "interpretation": "Single baseline samples and after repetitions share Node and commands but machine contention varies substantially; no full-gate speedup is claimed.",
+  "initialFailure": "Initial repetitions of the first native-byte-comparison change timed out in the unchanged neighboring 24 MP capture test at 30 seconds. The final tree bounds the capture to 12 MP, uses supported 1K working canvases for render oracles, and tiles identical source bytes. All final repetitions pass.",
+  "baselineReproduction": "The initial baseline alone samples and the initial load samples of delivery/collection passed; their reported intermittent failures did not reproduce in those samples.",
+  "guardMutation": {
+    "change": "Disable navigation violation marker in scripts/ai-treatment-run.ts",
+    "expectedTestExitCode": 1,
+    "actualTestExitCode": 1,
+    "productionSourceRestored": true
+  },
+  "slowFileAudit": {
+    "source": "Copied Vitest results cache, deduplicated by test file using maximum cached duration. verify-baseline.md has no slowest-ten list. This is not a fresh corpus ranking.",
+    "files": [
+      {
+        "file": "scripts/campaignEditions/core/reuse.test.ts",
+        "duration": 200086.36879100002,
+        "failed": false,
+        "audit": "No wall-clock readiness waits or concurrent-order assumptions. Source is already 16x16; output PNG sizes implement the channel contract."
+      },
+      {
+        "file": "scripts/marketplaceBatch/batch.test.ts",
+        "duration": 157820.314417,
+        "failed": false,
+        "audit": "No wall-clock readiness waits or concurrent-order assumptions. Explicit 2200px Walmart boundary and exported image fixtures exercise real batch encoding."
+      },
+      {
+        "file": "src/ui/canvas/agent/creativePartnerCandidateAdapter.parity.browser.test.ts",
+        "duration": 117216.935375,
+        "failed": false,
+        "audit": "No wall-clock readiness waits or concurrent-order assumptions. Large fixtures prove 3MP frozen protection and capacity boundaries."
+      },
+      {
+        "file": "scripts/campaignLocations/workflow.test.ts",
+        "duration": 86263.271041,
+        "failed": false,
+        "audit": "No wall-clock readiness waits or concurrent-order assumptions. PNGs have the exact channel sizes required by the release verifier."
+      },
+      {
+        "file": "src/lib/automation/agent/creativePartner/finishingRegions.parity.browser.test.ts",
+        "duration": 85882.659167,
+        "failed": false,
+        "audit": "No wall-clock readiness waits or concurrent-order assumptions. Small and 3MP fixtures cover finishing behavior on both rendering paths."
+      },
+      {
+        "file": "scripts/campaignEditions/core/workflow.test.ts",
+        "duration": 83413.57416599999,
+        "failed": false,
+        "audit": "Reduced mocked drawing source from 1000x1000 to 16x16; exact output channel sizes and publication assertions stay intact."
+      },
+      {
+        "file": "scripts/ai-treatment-run.test.ts",
+        "duration": 79845.992417,
+        "failed": false,
+        "audit": "Replaced real sleeps with virtual startup timers and blocked-navigation request completion."
+      },
+      {
+        "file": "scripts/webDelivery/workflow.process.test.ts",
+        "duration": 69431.551542,
+        "failed": false,
+        "audit": "No wall-clock readiness waits or concurrent-order assumptions. Decoded-pixel rejection fixtures alter headers rather than allocate oversized frames."
+      },
+      {
+        "file": "src/ui/canvas/agent/generalImage/generalImageNativeAdjustment.parity.browser.test.ts",
+        "duration": 57622.149666,
+        "failed": false,
+        "audit": "No wall-clock readiness waits or concurrent-order assumptions. Scenario fixtures qualify native compositing."
+      },
+      {
+        "file": "src/ui/canvas/agent/cp11ExistingGraph.parity.browser.test.ts",
+        "duration": 57567.679375,
+        "failed": false,
+        "audit": "Only Promise.all is independent module imports. 3MP fixtures qualify full-size native graph behavior; byte extraction is already optimized."
+      }
+    ]
+  },
+  "notRun": [
+    "lint",
+    "pins",
+    "build",
+    "gate",
+    "verify:quick",
+    "whole unit corpus",
+    "tests/e2e specs",
+    "unchanged tests in scripts/ai-treatment-run.test.ts"
+  ],
+  "runs": [
+    {
+      "mode": "alone",
+      "iteration": 1,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 18.97295079100877,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-01-scale.log",
+      "logSha256": "f12bbb8132e1217a603510ec2f6b416e36bd511d60c559c9305c2c3f1361e89e"
+    },
+    {
+      "mode": "alone",
+      "iteration": 1,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 3.5427083749091253,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-01-delivery.log",
+      "logSha256": "198372ac70c4b3b23a927185528e9448445e37bfb7eee53d003f6b9e7762594d"
+    },
+    {
+      "mode": "alone",
+      "iteration": 1,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 5.362260041991249,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-01-collection.log",
+      "logSha256": "5503d695be68b19a359bcfd7477a00aa8c9511f4f1f5b2c2ea7fe49ca13766b4"
+    },
+    {
+      "mode": "alone",
+      "iteration": 1,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 5.11797870893497,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-01-runner.log",
+      "logSha256": "40bf6dd3a744b474257b8f966bd26fe247169a4c0df6e69d6e7feb04fb734b5b"
+    },
+    {
+      "mode": "alone",
+      "iteration": 1,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 60.581752000027336,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-01-campaign.log",
+      "logSha256": "11616e79e23787dd6b9ad9b1cb28bc15ec6088a98f7bad4d97c397d12eb88881"
+    },
+    {
+      "mode": "alone",
+      "iteration": 2,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 19.063446957967244,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-02-scale.log",
+      "logSha256": "1d886ea426d8a61ea8c7d779bc73accc87e9beffceffccb96df6dc17e21745f0"
+    },
+    {
+      "mode": "alone",
+      "iteration": 2,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 7.099939957959577,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-02-delivery.log",
+      "logSha256": "2f44f2a6d347792b59b324aac83d7e793d11fc18cbe0dca79e070a7abcb585a2"
+    },
+    {
+      "mode": "alone",
+      "iteration": 2,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 6.48984637495596,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-02-collection.log",
+      "logSha256": "039dd47baef87ee0772ebe7f8765b0813f270816cc298dcd7577f69a3a8faa53"
+    },
+    {
+      "mode": "alone",
+      "iteration": 2,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 5.044983916101046,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-02-runner.log",
+      "logSha256": "649b234e0940b020b54b4839389e4de73f15cd63913416269f2f3cb8d4a2eac7"
+    },
+    {
+      "mode": "alone",
+      "iteration": 2,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 62.520249834051356,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-02-campaign.log",
+      "logSha256": "c3cd4c3e3e85688375da0cc3b00bdebb0cc3f26cf9af871b5154058e618bdf93"
+    },
+    {
+      "mode": "alone",
+      "iteration": 3,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 14.68681112502236,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-03-scale.log",
+      "logSha256": "c4dddb7aab39381c557aaafc403cb946a2f3a3baf0bd1eccd20949846cac3d3d"
+    },
+    {
+      "mode": "alone",
+      "iteration": 3,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 4.414653665968217,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-03-delivery.log",
+      "logSha256": "4cc1f34f7d6dbe6d7bcb8ceae17b263330a43331af4b972e596a879cdbbb5d44"
+    },
+    {
+      "mode": "alone",
+      "iteration": 3,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 7.521037208032794,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-03-collection.log",
+      "logSha256": "bf7823e6d4670c8bd045afef66ee0260542f8795e8a2b9033763000f5dd3d341"
+    },
+    {
+      "mode": "alone",
+      "iteration": 3,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 6.852151041966863,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-03-runner.log",
+      "logSha256": "b007d14a2d8b1873faee29cfb78cd35474aadc944484696799e6318e22f8c651"
+    },
+    {
+      "mode": "alone",
+      "iteration": 3,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 45.202630958054215,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-03-campaign.log",
+      "logSha256": "0c03d60b4d434c6c901920c9af9b101c496acf67fef90f4b6ec6849a58f586af"
+    },
+    {
+      "mode": "alone",
+      "iteration": 4,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 8.60690433299169,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-04-scale.log",
+      "logSha256": "e5914ce77ca5a01255a891bc6a5ee5fd6747a74f3ab8001ed45a6091fddd7664"
+    },
+    {
+      "mode": "alone",
+      "iteration": 4,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 2.5071709590265527,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-04-delivery.log",
+      "logSha256": "bf206efb75cd553fccfdfc6c82140617a7f356840d17513e6b31f820d7a39301"
+    },
+    {
+      "mode": "alone",
+      "iteration": 4,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 4.218759458977729,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-04-collection.log",
+      "logSha256": "f09c8a5f40a87cdee10da156057a347abf116578ff6fabaeecc1a8f6f7dfc231"
+    },
+    {
+      "mode": "alone",
+      "iteration": 4,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 3.7710864580003545,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-04-runner.log",
+      "logSha256": "e7b30f23c06ffd650d07678ba285e61d6ee7f693537a2e2e95634f3d02fd97f6"
+    },
+    {
+      "mode": "alone",
+      "iteration": 4,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 27.117210541968234,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-04-campaign.log",
+      "logSha256": "93aef0deb374cef88b9ef8ee0cb327192a08b5a45edd93d76e5a3290e5e11f25"
+    },
+    {
+      "mode": "alone",
+      "iteration": 5,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 7.355760416015983,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-05-scale.log",
+      "logSha256": "c3c7cd3eb0f082fed24cb0ee7ab474a8399f1288439daa2eb41db1d2f24947c4"
+    },
+    {
+      "mode": "alone",
+      "iteration": 5,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 3.468417542055249,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-05-delivery.log",
+      "logSha256": "43e1f178b6180aeb12e882b8d00b3f9725baf2515a17ac9a3c88f2e60cf8acd0"
+    },
+    {
+      "mode": "alone",
+      "iteration": 5,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 4.084211417008191,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-05-collection.log",
+      "logSha256": "8ecaa960624e909eab93036932d1e624d7790e115f12d79f2fec485691e3a849"
+    },
+    {
+      "mode": "alone",
+      "iteration": 5,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 4.6865104590542614,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-05-runner.log",
+      "logSha256": "530f5053800b89a9ca3b3ec89b67e3d076226d9981d66f5b4ce5b6608a43c462"
+    },
+    {
+      "mode": "alone",
+      "iteration": 5,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 30.62692591699306,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-05-campaign.log",
+      "logSha256": "828bc1eb474bb4af933873d5e0537e3c4707af2b948211de472c0ad8f3998c8a"
+    },
+    {
+      "mode": "alone",
+      "iteration": 6,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 8.179134167032316,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-06-scale.log",
+      "logSha256": "0bc94385aba83c6c4ee9234d05b82064847b3250dec85cc9c93bece771628d08"
+    },
+    {
+      "mode": "alone",
+      "iteration": 6,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 2.076072958065197,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-06-delivery.log",
+      "logSha256": "ccd4bea6adeff40c88e3500cd583f7536b2b4e9e1017e0fe4f1a9b2670d32729"
+    },
+    {
+      "mode": "alone",
+      "iteration": 6,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 4.0628898330032825,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-06-collection.log",
+      "logSha256": "9ea96e7ab5e517351ab40a0ef8fd35224cc5d44ce36dfe5bb29d6c025a8de889"
+    },
+    {
+      "mode": "alone",
+      "iteration": 6,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 4.288859750027768,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-06-runner.log",
+      "logSha256": "ebc3df5914fbe3cdf7b4b36ef0edfc152003eefcd9d091028b5c1d651328002c"
+    },
+    {
+      "mode": "alone",
+      "iteration": 6,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 40.120141249964945,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-06-campaign.log",
+      "logSha256": "2f7e9e22ccac7899a4450622e498e22933d6287da786222759fc3047c4107b0e"
+    },
+    {
+      "mode": "alone",
+      "iteration": 7,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 11.057316957972944,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-07-scale.log",
+      "logSha256": "9e26f55a66665e7791981a2d9d53dc026caf962dfe914b4719db5c8005c9e755"
+    },
+    {
+      "mode": "alone",
+      "iteration": 7,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 2.516099042026326,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-07-delivery.log",
+      "logSha256": "d0220dbbb69b4026bccbf8aaed17951a7aaf5ab611e1c03c1fd897f372d75eec"
+    },
+    {
+      "mode": "alone",
+      "iteration": 7,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 2.8584714169846848,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-07-collection.log",
+      "logSha256": "56ce583fdb6c2ad83de503564f88e9bc5d9dac46e21d0643fee08e9b1282d9aa"
+    },
+    {
+      "mode": "alone",
+      "iteration": 7,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 3.1567466660635546,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-07-runner.log",
+      "logSha256": "bcabfebacee75befbb3f5b2c7aab41f54d5eade3d9fb86e19e7fa5f10da2ff3e"
+    },
+    {
+      "mode": "alone",
+      "iteration": 7,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 19.95303179207258,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-07-campaign.log",
+      "logSha256": "0dde5be48151bc35f6a1aaeb63e19c53ce68861593cc6cb9b6eebdce0fb31752"
+    },
+    {
+      "mode": "alone",
+      "iteration": 8,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 7.9688637079671025,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-08-scale.log",
+      "logSha256": "5c20a09a97d0e62eac8661a4a0cdd30c0934d0a56fb961bd25cd21e418acec73"
+    },
+    {
+      "mode": "alone",
+      "iteration": 8,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 2.831703499890864,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-08-delivery.log",
+      "logSha256": "4fec90fab81511dfd741f3078c9c1168d5549295e07340ab2186b3dc303ffe59"
+    },
+    {
+      "mode": "alone",
+      "iteration": 8,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 2.446204916923307,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-08-collection.log",
+      "logSha256": "4fbd6dce6248d4e7c2b41a869f7dc704dbe4803d333a42594e7d87ef6c6ca713"
+    },
+    {
+      "mode": "alone",
+      "iteration": 8,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 3.1026584999635816,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-08-runner.log",
+      "logSha256": "843c0c4a4f3a2d24a95e5730808eed13f991f9d1f62bdb2b6cc12cc11341bba8"
+    },
+    {
+      "mode": "alone",
+      "iteration": 8,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 23.1873536669882,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-08-campaign.log",
+      "logSha256": "18996a4067dc4e84c8b3e391496194dfd607065c3bdb838639dcbb0312617f51"
+    },
+    {
+      "mode": "alone",
+      "iteration": 9,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 6.960560499923304,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-09-scale.log",
+      "logSha256": "e0fa4546a6dba21ff82617e980816de02be01ca1a610a163f81c0a11523a4d62"
+    },
+    {
+      "mode": "alone",
+      "iteration": 9,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 2.2253721660235897,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-09-delivery.log",
+      "logSha256": "eb170744c096bf880c55cb1ea852b95eb9f22cb446300f2d8052540ec8b02026"
+    },
+    {
+      "mode": "alone",
+      "iteration": 9,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 1.774855750030838,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-09-collection.log",
+      "logSha256": "061cd2ce4d08d21262f53467288423001ca6c35b185843c74fdc0e921e876048"
+    },
+    {
+      "mode": "alone",
+      "iteration": 9,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 2.335626667016186,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-09-runner.log",
+      "logSha256": "bd656585aa3468dac9f46eb95aa6e883a6f8610c9f199d368102537652b07eab"
+    },
+    {
+      "mode": "alone",
+      "iteration": 9,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 20.40642899996601,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-09-campaign.log",
+      "logSha256": "b5c12622f3ca5d7853c063b2b3301b84fa9e57cb507fb92841ff4a0d88c37124"
+    },
+    {
+      "mode": "alone",
+      "iteration": 10,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 8.413521917071193,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-10-scale.log",
+      "logSha256": "fa00ae9819f08866962c80edf8b08a7f21cf6c434f0d4b79ee34aae46b4427e0"
+    },
+    {
+      "mode": "alone",
+      "iteration": 10,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 2.878057291964069,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-10-delivery.log",
+      "logSha256": "bba1b6bda71ba80fee600d642685a8edea770b56958556acede88d8166824422"
+    },
+    {
+      "mode": "alone",
+      "iteration": 10,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 2.9240283749531955,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-10-collection.log",
+      "logSha256": "a3cc964712d646cd89413355fe1b6c63f845e60c400e38f4992d2458b7c676f7"
+    },
+    {
+      "mode": "alone",
+      "iteration": 10,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 3.2629050840623677,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-10-runner.log",
+      "logSha256": "390db0c30de09f3e29e47739d52eab24a666acdc0f654b79e9c8d7a8e0d27199"
+    },
+    {
+      "mode": "alone",
+      "iteration": 10,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 19.730142332962714,
+      "code": 0,
+      "log": ".artifacts/gateflakes/alone-10-campaign.log",
+      "logSha256": "4fa9c53c7a3bc5f750b2f36957468c3bf6463268efdd0e1053dbebef82788bd3"
+    },
+    {
+      "mode": "load",
+      "iteration": 1,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 9.529380167019553,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-01-scale.log",
+      "logSha256": "17fae356c3fba58f91beb4fe2a6376e166b18cf7809937df911c00309b6f358f"
+    },
+    {
+      "mode": "load",
+      "iteration": 1,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 2.1985346250003204,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-01-delivery.log",
+      "logSha256": "d50c035539b14ee9d4cc2f94038d1a3c9da9a4ee145f92bb0098e1588a07f6e9"
+    },
+    {
+      "mode": "load",
+      "iteration": 1,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 2.1152903330512345,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-01-collection.log",
+      "logSha256": "804d60f4c1322dd7d28ca532bf27cee3dfdee7c01d1145d49840bc5140e8da47"
+    },
+    {
+      "mode": "load",
+      "iteration": 1,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 3.7248832079349086,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-01-runner.log",
+      "logSha256": "d4fc34a9dddf875fa07d07e1cdee16e03668f318c21a608d5633b720a8f65a66"
+    },
+    {
+      "mode": "load",
+      "iteration": 1,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 54.432951124967076,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-01-campaign.log",
+      "logSha256": "4c2d89a1b836175237ab18bf6de34102f180401e0f065b926076b2ef24897d55"
+    },
+    {
+      "mode": "load",
+      "iteration": 2,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 17.850499416934326,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-02-scale.log",
+      "logSha256": "422cfae2a1c102f2030ab3cd6aa2cc0de0bd82ce01a83a7bc6f6f1b360c1b981"
+    },
+    {
+      "mode": "load",
+      "iteration": 2,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 4.385140790953301,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-02-delivery.log",
+      "logSha256": "5aae1fc3a4b85b9ce311d1fbdedb58d4d0145581ce307326a864fdb0dad10f30"
+    },
+    {
+      "mode": "load",
+      "iteration": 2,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 5.456735000014305,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-02-collection.log",
+      "logSha256": "732422222442e2f08f6a94a5ed302c1debc265db97e0a823de5efee854964cde"
+    },
+    {
+      "mode": "load",
+      "iteration": 2,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 4.817439542035572,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-02-runner.log",
+      "logSha256": "baca80ae236bf5b42c406b29ccc70140df5076d34354c8fdb9eb613797a6a976"
+    },
+    {
+      "mode": "load",
+      "iteration": 2,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 55.90754633396864,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-02-campaign.log",
+      "logSha256": "0e825459c6cfc2723c7129f9a773ac38918dca5e33e716d11f6a023f85e4428a"
+    },
+    {
+      "mode": "load",
+      "iteration": 3,
+      "name": "scale",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/canvas/agent/generalImage/generalImageCanvasHost.wholePhotoScale.test.ts"
+      ],
+      "seconds": 17.440836125053465,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-03-scale.log",
+      "logSha256": "d279d6ca7089f2acca5ca7d2c2ff216f324ef1c8829acfe49fc96218d4e46116"
+    },
+    {
+      "mode": "load",
+      "iteration": 3,
+      "name": "delivery",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts"
+      ],
+      "seconds": 3.391025000018999,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-03-delivery.log",
+      "logSha256": "bb2c9b4fa1b6a7ea1189929eee15dee4f7d80c274b175d072ab192ace6a60237"
+    },
+    {
+      "mode": "load",
+      "iteration": 3,
+      "name": "collection",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/generalImageWorker/collectionBroker.test.ts"
+      ],
+      "seconds": 4.745776375057176,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-03-collection.log",
+      "logSha256": "3ef2884a485511cf15d5f638de50a21364235f10449e376198b41bdb5a7c19ec"
+    },
+    {
+      "mode": "load",
+      "iteration": 3,
+      "name": "runner",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/ai-treatment-run.test.ts",
+        "-t",
+        "escalates a hung startup child|poisons a pixel-bearing page"
+      ],
+      "seconds": 4.104127750033513,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-03-runner.log",
+      "logSha256": "f730968c425d069b699be48614462da6cc4c73cdecc8f3d88936fe6a9e5adec8"
+    },
+    {
+      "mode": "load",
+      "iteration": 3,
+      "name": "campaign",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "scripts/campaignEditions/core/workflow.test.ts"
+      ],
+      "seconds": 41.37255633401219,
+      "code": 0,
+      "log": ".artifacts/gateflakes/load-03-campaign.log",
+      "logSha256": "557b7408584c2bdf476c0a16eadb7c1fcf00908394ab8fb296012ba2d1623e04"
+    }
+  ]
+}

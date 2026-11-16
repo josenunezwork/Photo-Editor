@@ -90,7 +90,7 @@ function normalizeExportFileName(name: string, format: ExportRequest['format']):
   return canonicalExportFileName(sanitizeFileName(name.trim().replace(/\.(?:png|jpe?g|webp|avif|tiff?)$/i, '')), format);
 }
 
-export function createCompositeExportActions(ports: CompositeExportPorts): Omit<CompositeExportActions, 'deepColorExportAvailable' | 'discardPreparedExport' | 'exportComposite' | 'quickExportPng'> {
+export function createCompositeExportActions(ports: CompositeExportPorts): Omit<CompositeExportActions, 'deepColorExportAvailable' | 'discardPreparedExport' | 'readExportPreviewPixels' | 'exportComposite' | 'quickExportPng'> {
   const {
     compositeSnapshotIdentityMatches,
     compositorRef,

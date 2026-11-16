@@ -226,7 +226,7 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
     : scope.kind === 'whole-photo' ? profile.wholePhotoOperations : profile.localOperations;
   const privateRegion = scope.kind === 'region' && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, graph.regions.find(region => region.regionId === scope.regionId));
   const privateOperation = privateRegion && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind);
-  if ((!operations.includes(operation.kind) && !privateOperation) || operation.kind === 'temperature' && operation.tintPermille !== 0 && (!privateRegion && scope.kind === 'region' || profile.profileId === 'w1-local-v1')) return 'guided';
+  if ((!operations.includes(operation.kind) && !privateOperation) || (!privateRegion && operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1'))) return 'guided';
   if (scope.kind === 'region' && !graph.regions.some(region => region.regionId === scope.regionId && region.polarity === 'edit-inside')) return 'needs-target';
   return 'executable';
 }

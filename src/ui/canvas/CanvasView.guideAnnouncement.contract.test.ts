@@ -82,7 +82,9 @@ describe('lost crash protection reaches the user', () => {
     // `'error'` is load-bearing: an error toast does not auto-dismiss and it
     // stays in Recent notifications, so the condition can be reviewed later.
     expect(effect).toContain("'error'");
-    expect(effect).toContain("showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? '', 'error');");
+    expect(effect).toContain('showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? \'\', \'error\', {');
+    expect(effect).toContain('label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL');
+    expect(effect).toContain('autosaveSaveProjectActionRef.current()');
 
     // The 'protected' branch clears the ref and returns before any toast: the
     // chip disappearing is the signal, and the store records the diagnostic.

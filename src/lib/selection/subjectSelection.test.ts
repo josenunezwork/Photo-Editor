@@ -97,3 +97,27 @@ describe('one-click local subject selection', () => {
     expect(subjectSelectionMode({ shiftKey: true, altKey: true }, 'replace')).toBe('intersect');
   });
 });
+
+it('idle preparation shares the working cutout without publishing and a later click reuses it', async () => {
+  const f = fixture(), service = createSubjectSelection(f.ports);
+  await service.warmPhoto(new AbortController().signal);
+  expect(f.publish).not.toHaveBeenCalled(); expect(f.cutout).toHaveBeenCalledOnce();
+  await service.select('subject', 'replace');
+  expect(f.publish).toHaveBeenCalledOnce(); expect(f.cutout).toHaveBeenCalledOnce(); service.dispose();
+});
+
+it('cancels an unfinished click immediately and never publishes its eventual inference', async () => {
+  const f = fixture(), abort = new AbortController(); let finish!: (alpha: typeof f.alpha) => void;
+  f.cutout.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const service = createSubjectSelection(f.ports), pending = service.select('subject', 'replace', abort.signal);
+  await vi.waitFor(() => expect(f.cutout).toHaveBeenCalledOnce());
+  abort.abort();
+  let settled = false;
+  void pending.then(() => { settled = true; });
+  await vi.waitFor(() => expect(settled).toBe(true), { timeout: 300 });
+  await expect(pending).resolves.toMatchObject({ status: 'no-op' });
+  finish(f.alpha); await Promise.resolve();
+  expect(f.publish).not.toHaveBeenCalled();
+  await expect(service.select('subject', 'replace')).resolves.toEqual({ status: 'applied' });
+  expect(f.cutout).toHaveBeenCalledTimes(2); service.dispose();
+});

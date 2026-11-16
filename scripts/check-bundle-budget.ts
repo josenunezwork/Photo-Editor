@@ -585,6 +585,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'content-aware-scale-',
   'image-codecs-',
   'export-dialog-',
+  'wand-select-host-',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -641,6 +642,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'editor-coach-lazy/',
   'content-aware-scale-lazy/',
   'export-dialog-lazy/',
+  'wand-select-host-lazy/',
   'text-format-lazy/',
   'color-comparison-lazy/',
   'library-organization-lazy/',
@@ -761,6 +763,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'editor-coach-lazy',
   'content-aware-scale-lazy',
   'export-dialog-lazy',
+  'wand-select-host-lazy',
   'text-format-lazy',
   'color-comparison-lazy',
   'library-organization-lazy',

@@ -44,7 +44,16 @@ import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interac
 import { selectionValue, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { gridText } from '@/lib/shell/copyFormat';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Vector, picker and guide painters             — Document-space geometry and labels for paths, anchors, picker readouts and guides.
+//   2. Ruler chrome                                  — Two strip canvases paint ticks so pan and zoom touch no DOM tick nodes.
+//   3. Large-selection coverage and animated outline — Screen-grid coverage and an incremental raster keep multi-megapixel marching ants off the per-pixel path.
+//   4. Selection boundary and marching ants          — Cached document-space edges, boundary reuse and the final outline draw.
+// Search for "── N." to jump.
+
 const RULER_TOP_HEIGHT = 24;
+// ── 1. Vector, picker and guide painters ──────────────────────────────────
+
 export const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
 
 export interface OverlayPolyline {
@@ -290,6 +299,8 @@ export function guidePositionAnnouncement(guide: Guide): string {
 const RULER_LEFT_WIDTH = 28;
 const RULER_FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
 
+// ── 2. Ruler chrome ───────────────────────────────────────────────────────
+
 export function RulerOverlay({
   canvasHeight,
   canvasWidth,
@@ -464,6 +475,8 @@ export type SelectionBoundary =
     readonly kind: 'animated-raster';
     readonly state: AnimatedSelectionRasterState;
   };
+
+// ── 3. Large-selection coverage and animated outline ──────────────────────
 
 function createPath2D(): Path2D {
   if (typeof Path2D === 'function') {
@@ -1436,6 +1449,8 @@ function rasterSelectionBoundary(
 //   2: right edge    (sx + zoom, sy) -> (sx + zoom, sy + zoom)
 //   3: bottom edge   (sx, sy + zoom) -> (sx + zoom, sy + zoom)
 const selectionEdgeSegmentsCache = new WeakMap<Selection, Int32Array | 'exceeds-segment-budget'>();
+
+// ── 4. Selection boundary and marching ants ───────────────────────────────
 
 function extractSelectionEdgeSegments(selection: Selection): Int32Array | 'exceeds-segment-budget' {
   const cached = selectionEdgeSegmentsCache.get(selection);

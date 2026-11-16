@@ -8,7 +8,7 @@ import { createBlankDocument, type Document } from '@/model/Document';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
-import type { CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, CreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerCandidateAdapterV1, CreativePartnerCandidateAdapterDependenciesV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import type { ProjectContextTicketV1 } from '@/lib/library/creativeContinuityDb';
 import { creativeAssignmentSourceFixtureV1, projectContextMaterialFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -1003,4 +1003,112 @@ it('leaves an entirely white photo alone when there is no subject for a look to 
   expect(f.session.client.getView().currentDraft).toBeNull();
   expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
   expect(f.adapter.keep).not.toHaveBeenCalled();
+});
+
+describe('Ask follow-ups on an automatically protected light background', () => {
+  /** A 60 × 40 white product shot with a green subject at x 20..39, y 10..29, drafted as a protected "cinematic". */
+  async function protectedDraft() {
+    const f = fixture(60, 40);
+    const data = new Uint8Array(60 * 40 * 4).fill(255);
+    for (let y = 10; y < 30; y++) for (let x = 20; x < 40; x++) data.set([90, 130, 60, 255], (y * 60 + x) * 4);
+    f.environment.renderer = { captureCompositeSample: () => ({ width: 60, height: 40, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+    const adopted: { target: string; alpha8: Uint8Array; forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null>; region: CreativeAssignmentRegionV1 }[] = [];
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, target, alpha8, forKeep }) => {
+      const n = adopted.length;
+      const region = { regionId: `area-${n}`, acceptanceId: `area-acceptance-${n}`, source: attempt.source,
+        referenceBranchId: 'area-source', referenceFrameId: 'area-frame', width: 60, height: 40,
+        mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(60, 40, alpha8)!,
+        provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      adopted.push({ target, alpha8: alpha8.slice(), forKeep, region });
+      capability = issueSubjectBackgroundCapabilityV1(attempt, adopted.map(item => item.region)) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    await f.session.admitSource(f.document);
+    f.session.client.dispatch({ type: 'submit', text: 'cinematic', context: f.session.client.getView().inputContext });
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    const graph = () => f.session.client.getView().currentDraft!.graph;
+    const original = graph();
+    expect(original.regions.map(region => region.regionId)).toEqual(['area-0']);
+    const follow = async (text: string) => {
+      const before = graph();
+      f.session.client.dispatch({ type: 'steer', text, context: f.session.client.getView().inputContext! });
+      await vi.waitFor(() => expect(graph()).not.toBe(before));
+      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+      return graph();
+    };
+    return { f, adopted, original, follow };
+  }
+  const inRegion = (graph: CreativeAssignmentGraphV1, regionId: string) =>
+    graph.operations.length > 0 && graph.operations.every(op => op.scope.kind === 'region' && op.scope.regionId === regionId);
+
+  it('steers the protected draft by strength and leaves the background protected', async () => {
+    const { f, adopted, original, follow } = await protectedDraft();
+    const less = await follow('a bit less');
+    expect(inRegion(less, 'area-0')).toBe(true);
+    expect(less.regions.map(region => region.regionId)).toEqual(['area-0']);
+    expect(less.operations.map(op => op.kind)).toEqual(original.operations.map(op => op.kind));
+    expect(less.operations).not.toEqual(original.operations);
+    const more = await follow('much more');
+    expect(inRegion(more, 'area-0')).toBe(true);
+    expect(more.operations).not.toEqual(less.operations);
+    expect(adopted).toHaveLength(1);
+    expect(subjectCutout.compute).not.toHaveBeenCalled();
+    expect(f.adapter.keep).not.toHaveBeenCalled();
+  });
+
+  it('lets an explicit area choice replace the automatic protection for the conversation', async () => {
+    const whole = await protectedDraft();
+    const everywhere = await whole.follow('the whole photo instead');
+    expect(everywhere.regions).toHaveLength(0);
+    expect(everywhere.operations.map(op => ({ ...op, scope: null }))).toEqual(whole.original.operations.map(op => ({ ...op, scope: null })));
+    expect(everywhere.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);
+    // The choice holds: a later request in the same conversation is not quietly protected again.
+    const warmer = await whole.follow('warmer');
+    expect(warmer.regions).toHaveLength(0);
+    expect(warmer.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);
+    expect(whole.adopted).toHaveLength(1);
+
+    const background = await protectedDraft();
+    const alpha = new Uint8Array(60 * 40);
+    for (let y = 10; y < 30; y++) for (let x = 20; x < 40; x++) alpha[y * 60 + x] = 255;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    const behind = await background.follow('only the background');
+    expect(background.adopted.map(item => item.target)).toEqual(['subject', 'background']);
+    // The background the person named is the cutout's, unnarrowed by the protection it replaces.
+    expect(background.adopted[1]!.alpha8[0]).toBe(255);
+    expect(background.adopted[1]!.alpha8[20 * 60 + 30]).toBe(0);
+    expect(inRegion(behind, 'area-1')).toBe(true);
+    expect(behind.regions.map(region => region.regionId)).toEqual(['area-1']);
+    const stronger = await background.follow('a bit more');
+    expect(inRegion(stronger, 'area-1')).toBe(true);
+    expect(stronger.regions.map(region => region.regionId)).toEqual(['area-1']);
+  });
+
+  it('intersects a relocation mask with the protection mask, in the draft and at Keep size', async () => {
+    const { adopted, follow } = await protectedDraft();
+    const left = await follow('only the left side');
+    expect(adopted.map(item => item.target)).toEqual(['subject', 'left']);
+    const { alpha8, forKeep } = adopted[1]!;
+    expect(alpha8[20 * 60 + 2]).toBe(0);    // left half, white background: still protected
+    expect(alpha8[20 * 60 + 22]).toBe(255); // left half, subject: graded
+    expect(alpha8[20 * 60 + 38]).toBe(0);   // right half, subject: outside the named side
+    for (let index = 0; index < alpha8.length; index++) expect(alpha8[index]!).toBeLessThanOrEqual(adopted[0]!.alpha8[index]!);
+    expect(Array.from((await forKeep!(new AbortController().signal))!)).toEqual(Array.from(alpha8));
+    // Nothing is left on the whole photo, so no part of the look reaches the background.
+    expect(left.operations.length).toBeGreaterThan(0);
+    expect(left.operations.every(op => op.scope.kind === 'region')).toBe(true);
+    expect(left.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === 'area-1')).toBe(true);
+    // Protection is still the conversation's default: a new look lands inside the protected subject.
+    const warmer = await follow('warmer');
+    expect(warmer.operations.every(op => op.scope.kind === 'region')).toBe(true);
+    expect(warmer.regions.map(region => region.regionId)).toContain('area-0');
+    // An explicit whole-photo choice then drops both masks, and a side named afterwards is no longer narrowed.
+    const everywhere = await follow('the whole photo instead');
+    expect(everywhere.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);
+    await follow('only the left side');
+    expect(adopted.map(item => item.target)).toEqual(['subject', 'left', 'left']);
+    expect(adopted[2]!.alpha8[20 * 60 + 2]).toBe(255);
+  });
 });

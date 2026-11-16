@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 
+import { loadRegionTileCodec, resetRegionTileCodecForTests } from './regionTileCodec';
 import {
   createCompatibleRegionTileDiffCommandParts,
   type CompatibleRegionTileRestorePorts,
@@ -146,5 +147,98 @@ describe('compatible region tile command parts', () => {
     expect(parts.redo).toThrow('Retained raster tile history has been disposed.');
     expect(parts.undo).toThrow('Retained raster tile history has been disposed.');
     expect(resolveRestorePorts).not.toHaveBeenCalled();
+  });
+
+  it('compresses 8-bit resource-mask tiles to 1-channel payloads and restores exact RGBA8 snapshots', async () => {
+    await loadRegionTileCodec();
+    const width = 64;
+    const height = 64;
+    const beforeBytes = new Uint8Array(width * height * 4);
+    const afterBytes = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      const afterVal = i < 1024 ? (i % 256) : 255;
+      beforeBytes[i * 4] = 255;
+      beforeBytes[i * 4 + 1] = 255;
+      beforeBytes[i * 4 + 2] = 255;
+      beforeBytes[i * 4 + 3] = 255;
+      afterBytes[i * 4] = afterVal;
+      afterBytes[i * 4 + 1] = afterVal;
+      afterBytes[i * 4 + 2] = afterVal;
+      afterBytes[i * 4 + 3] = 255;
+    }
+
+    const beforeTile: RawTextureTileSnapshot = {
+      role: 'resource-mask',
+      storage: 'rgba8',
+      x: 0,
+      y: 0,
+      width,
+      height,
+      glY: 0,
+      data: beforeBytes,
+    };
+    const afterTile: RawTextureTileSnapshot = {
+      role: 'resource-mask',
+      storage: 'rgba8',
+      x: 0,
+      y: 0,
+      width,
+      height,
+      glY: 0,
+      data: afterBytes,
+    };
+
+    const restoreDrawableTilesChecked = vi.fn();
+    const parts = createCompatibleRegionTileDiffCommandParts(
+      { layerId: 'mask-1', kind: 'mask' },
+      { before: [beforeTile], after: [afterTile], bytes: 0 },
+      () => ({ restoreDrawableTilesChecked }),
+    );
+
+    expect(parts.memoryBytes).toBeLessThan(width * height);
+    parts.undo();
+    parts.redo();
+
+    expect(restoreDrawableTilesChecked).toHaveBeenNthCalledWith(1, 'mask-1', 'mask', [beforeTile], [afterTile]);
+    expect(restoreDrawableTilesChecked).toHaveBeenNthCalledWith(2, 'mask-1', 'mask', [afterTile], [beforeTile]);
+  });
+
+  it('keeps a mask edit exact and one channel wide while the codec is still on its way', async () => {
+    resetRegionTileCodecForTests();
+    const width = 16;
+    const height = 16;
+    const maskTile = (value: number): RawTextureTileSnapshot => {
+      const data = new Uint8Array(width * height * 4).fill(255);
+      for (let pixel = 0; pixel < width * height; pixel += 1) {
+        data.fill(value, pixel * 4, pixel * 4 + 3);
+      }
+      return { role: 'resource-mask', storage: 'rgba8', x: 0, y: 0, width, height, glY: 0, data };
+    };
+    const beforeTile = maskTile(255);
+    const afterTile = maskTile(0);
+    const restoreDrawableTilesChecked = vi.fn();
+
+    const early = createCompatibleRegionTileDiffCommandParts(
+      { layerId: 'mask-1', kind: 'mask' },
+      { before: [beforeTile], after: [afterTile], bytes: 0 },
+      () => ({ restoreDrawableTilesChecked }),
+    );
+
+    expect(early.memoryBytes).toBe(2 * width * height);
+    early.undo();
+    expect(restoreDrawableTilesChecked).toHaveBeenLastCalledWith('mask-1', 'mask', [beforeTile], [afterTile]);
+
+    await loadRegionTileCodec();
+    const later = createCompatibleRegionTileDiffCommandParts(
+      { layerId: 'mask-1', kind: 'mask' },
+      { before: [beforeTile], after: [afterTile], bytes: 0 },
+      () => ({ restoreDrawableTilesChecked }),
+    );
+
+    expect(later.memoryBytes).toBeLessThan(early.memoryBytes);
+    early.redo();
+    expect(restoreDrawableTilesChecked).toHaveBeenLastCalledWith('mask-1', 'mask', [afterTile], [beforeTile]);
+    later.undo();
+    expect(restoreDrawableTilesChecked).toHaveBeenLastCalledWith('mask-1', 'mask', [beforeTile], [afterTile]);
   });
 });

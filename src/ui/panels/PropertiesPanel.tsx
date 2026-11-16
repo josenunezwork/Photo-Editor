@@ -700,12 +700,24 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       return;
     }
 
+    const controller = new AbortController();
     const frame = window.requestAnimationFrame(() => {
       histogramLayerIdRef.current = activeLayer.id;
-      setHistogram(bridge.captureHistogram(activeLayer));
+      if (bridge.captureHistogramAsync) {
+        void bridge.captureHistogramAsync(activeLayer, controller.signal).then((next) => {
+          if (!controller.signal.aborted) {
+            setHistogram(next);
+          }
+        });
+      } else {
+        setHistogram(bridge.captureHistogram(activeLayer));
+      }
     });
 
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      controller.abort();
+      window.cancelAnimationFrame(frame);
+    };
   }, [active, activeLayer, bridge, histogramDocumentRevision]);
 
   const runEmptyStateAction = (kind: PropertiesPanelEmptyAction['kind']) => {
@@ -3565,7 +3577,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
             <section
               aria-label={styleIdentity + ' layer style'}
               className={clsx(
-                'relative rounded border border-border bg-canvas p-2 transition-opacity duration-150 ease-pro',
+                'relative rounded border border-border bg-inset p-2 transition-opacity duration-150 ease-pro',
                 draggingStyleId === style.id && 'opacity-50',
               )}
               key={style.id}
@@ -3884,7 +3896,7 @@ function NodeEditor({
       </div>
       <div className="space-y-3 p-3">
         {definition.params.length === 0 ? (
-          <div className="rounded border border-border bg-canvas px-3 py-4 text-center text-[12px] text-muted">
+          <div className="rounded border border-border bg-inset px-3 py-4 text-center text-[12px] text-muted">
             This node has no editable parameters.
           </div>
         ) : rangeLayout ? (

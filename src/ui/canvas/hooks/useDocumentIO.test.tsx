@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -1496,9 +1498,9 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     expect(ports.tabOperationBusyRef.current).toBe(false);
   });
 
-  it('upgrades a progressive hub open to full resolution only while its preview layer witness still matches', async () => {
+  it.each([true, false])('uses progressive full pixels from Hub %s and protects the preview until its witness matches', async (hubOpen) => {
     useEditorStore.getState().setDocument(null, { dirty: false });
-    useEditorStore.getState().setHubOpen(true);
+    useEditorStore.getState().setHubOpen(hubOpen);
     const emptyTab = createEmptyDocumentTab('hub-tab');
     useDocumentTabsStore.getState().publish([emptyTab], emptyTab.id);
 
@@ -1547,6 +1549,8 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     expect(useEditorStore.getState().dirty).toBe(false);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
+    expect(fullResolutionBlockReason(openedDoc.id)).toBe(FULL_RESOLUTION_COPY.pending);
+    expect(() => useEditorStore.getState().setLayerOpacity(primaryLayer.id, 0.5)).toThrow(FULL_RESOLUTION_COPY.pending);
     ports.dirtyRef.current = false;
     const closeFirst = vi.fn();
     const fullBitmap = { width: 4800, height: 3200 } as ImageBitmap;
@@ -1557,7 +1561,8 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     expect(useEditorStore.getState().dirty).toBe(false);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
-    // Second open where the user edits the layer before Stage 2 finishes: witness mismatch skips upload.
+    expect(fullResolutionBlockReason(openedDoc.id)).toBeNull();
+    // A changed resource witness cannot silently promote a preview to the original.
     useEditorStore.getState().setDocument(null, { dirty: false });
     useEditorStore.getState().setHubOpen(true);
     useDocumentTabsStore.getState().publish([emptyTab], emptyTab.id);
@@ -1579,6 +1584,9 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     resolveSecond({ layerId: secondDoc.layers[0]!.id, bitmap: fullBitmap, close: closeSecond });
     await waitFor(() => expect(closeSecond).toHaveBeenCalledTimes(1));
     expect(uploadImageToLayer).not.toHaveBeenCalled();
+    await expect(awaitPendingFullResolutionUpgrade(secondDoc.id)).rejects.toThrow(FULL_RESOLUTION_COPY.failed);
+    expect(() => useEditorStore.getState().setLayerOpacity(secondDoc.layers[0]!.id, 0.5)).toThrow(FULL_RESOLUTION_COPY.failed);
+    forgetFullResolutionUpgrade(secondDoc.id);
   });
 });
 
