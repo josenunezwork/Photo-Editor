@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "36fbd24dccd63182f15d5225a4e9684775ed89a6",
-  "editorRevision": "36fbd24dccd63182f15d5225a4e9684775ed89a6",
+  "qualifiedBase": "9208a3bdf9b7fec238268af781819a59a5f00d51",
+  "editorRevision": "9208a3bdf9b7fec238268af781819a59a5f00d51",
   "files": [
     {
       "path": "index.html",
@@ -3351,8 +3351,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentCommandParityDecisions.ts",
-      "sha256": "51c3de1dba00b1e41b634b28bb94821dea4589b2efc385a1eccef932256f77c7",
-      "bytes": 93089
+      "sha256": "f4255bafaa0f12dcac6a4155de4592022e44f05711a4c17189d85a70bd20a07b",
+      "bytes": 94169
     },
     {
       "path": "src/lib/automation/agent/agentDocumentGraph.ts",
@@ -5921,8 +5921,8 @@
     },
     {
       "path": "src/lib/automation/recipe/editorCommandCatalogPin.ts",
-      "sha256": "7f7b5551c852250632eaf8cd705c563ff5788cfede358a18b3c50a4e41dac4bb",
-      "bytes": 76628
+      "sha256": "42b566cf91f47dff0f8a1acaee1a06810d13f8c551b19c0a76e91af69226b40f",
+      "bytes": 77599
     },
     {
       "path": "src/lib/automation/recipe/editorCommands.ts",
@@ -6586,8 +6586,8 @@
     },
     {
       "path": "src/lib/command/commandAliases.ts",
-      "sha256": "ac7d581e2f8a9e561d778c304fa699c7b69d7d6431fa2476630af7504d655d13",
-      "bytes": 28055
+      "sha256": "783a4f8ddcb2f21146fc5f9c4e1600b8d3e53da527efe4c6b0ef4219138d550c",
+      "bytes": 28388
     },
     {
       "path": "src/lib/command/commandPalette.ts",
@@ -12306,13 +12306,13 @@
     },
     {
       "path": "src/ui/layout/MenuBar.menuTreePin.json",
-      "sha256": "3b998956644cfaf2aff4e4f3ad2aa7f7f21f7bee45df9f9d3bc611bfbc1005ce",
-      "bytes": 244213
+      "sha256": "75a4e818bfa8bb51eaa7f3b1434b61c7c9db0f34577191af6e6a00c2e5d8acce",
+      "bytes": 245530
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "29e4e600905c5ce9f5dc0ee70a90f5151d7c38b3232f7d5d1a551532fe44aa1e",
-      "bytes": 220020
+      "sha256": "a034128aaa7eae748c9dc284cdbad76faabb4972fb9fa27e8c974506cbdc9ec5",
+      "bytes": 220417
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
