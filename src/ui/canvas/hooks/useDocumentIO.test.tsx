@@ -1029,14 +1029,14 @@ describe('useDocumentLifecycle close ordering', () => {
       sessionTab('source', sourceSession),
       { ...sessionTab('target', targetSession), preview: 'data:image/png;base64,' },
     ], 'source');
-    const ports = lifecyclePorts(source);
+    const base = lifecyclePorts(source);
     // Worst case for the render loop: every frame owed during the transition is
     // drawn before it ends, while the preview frame may not be retired yet.
     let transition = false;
-    ports.tabTransitionRef = {
+    const ports: DocumentLifecyclePorts = { ...base, tabTransitionRef: {
       get current() { return transition; },
-      set current(next: boolean) { if (transition && !next) ports.dirtyRef.current = false; transition = next; },
-    };
+      set current(next: boolean) { if (transition && !next) base.dirtyRef.current = false; transition = next; },
+    } };
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     await result.current.switchDocumentTab('target');
 
