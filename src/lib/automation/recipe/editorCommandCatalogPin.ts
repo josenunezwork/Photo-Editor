@@ -100,6 +100,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'File', id: 'editor.file.open-recent', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Open Recent' },
   { group: 'File', id: 'editor.file.place-as-layer', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Place as Layer' },
   { group: 'File', id: 'editor.file.prepare-image-sizes', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Prepare Image Sizes' },
+  { group: 'File', id: 'editor.file.quick-export', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Quick Export' },
   { group: 'File', id: 'editor.file.quick-export-png', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Quick Export PNG' },
   { group: 'File', id: 'editor.file.replace-contents', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Replace Contents' },
   { group: 'File', id: 'editor.file.save-project', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Save Project' },

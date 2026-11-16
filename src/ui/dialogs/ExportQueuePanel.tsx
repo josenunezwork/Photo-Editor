@@ -150,7 +150,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
       {showDimensions ? <div className="space-y-1">
         <DraftNumberInput
           disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}
-          label={COPY.scale} max={800} min={1} step={1}
+          label={COPY.scale} max={800} min={1} step={0.01}
           onCommit={(value) => { if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
           value={Math.round((activeTarget?.scale ?? 1) * 10_000) / 100}
         />

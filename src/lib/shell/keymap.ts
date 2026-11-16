@@ -78,6 +78,7 @@ export const SHORTCUTS = {
   open: displayShortcut('Cmd+O'),
   save: displayShortcut('Cmd+S'),
   export: displayShortcut('Shift+Cmd+E'),
+  quickExport: displayShortcut('Alt+Shift+Cmd+E'),
   copyEditorHandoffPack: displayShortcut('Shift+Cmd+H'),
   cut: displayShortcut('Cmd+X'),
   copy: displayShortcut('Cmd+C'),
@@ -315,6 +316,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Open file', shortcut: SHORTCUTS.open },
       { action: 'Save project', shortcut: SHORTCUTS.save },
       { action: 'Export for Web', shortcut: SHORTCUTS.export },
+      { action: 'Quick Export', shortcut: SHORTCUTS.quickExport },
     ],
   },
   {
@@ -539,6 +541,7 @@ interface KeymapDialogs {
   openNewDocument: () => void;
   openNewLayer: () => void;
   openExport: () => void;
+  quickExport?: () => void;
   openMergeDown: () => void;
   openUngroupLayer?: () => void;
   openImageSize?: () => void;
@@ -908,7 +911,17 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           return;
         }
 
-        if (alt || shift) {
+        if (alt && shift) {
+          // Cmd+Alt+Shift+E repeats the last export. `code` is checked as well because
+          // Option+E is a dead key on macOS layouts, so `key` is not reliably 'e' there.
+          if (key === 'e' || event.code === 'KeyE') {
+            if (hasDocument) {
+              dialogs.quickExport?.();
+            }
+            event.preventDefault();
+            return;
+          }
+
           return;
         }
 

@@ -165,7 +165,7 @@ describe('MenuBar multi-file export', () => {
     expect(progress).toEqual([[0, 8], [1, 8], [1, 8], [2, 8], [2, 8], [3, 8], [3, 8]]);
   });
 
-  it('never hands the abort signal to the encoder, whose file cannot be half-written', async () => {
+  it('hands the abort signal to the worker so cancellation stops before download', async () => {
     const requests: unknown[] = [];
     const controller = new AbortController();
     const exportCompositeWithMetadata = vi.fn(async (request: InteractiveExportRequest) => {
@@ -180,7 +180,7 @@ describe('MenuBar multi-file export', () => {
 
     expect(requests).toHaveLength(2);
     for (const request of requests) {
-      expect(Object.keys(request as Record<string, unknown>)).not.toContain('signal');
+      expect((request as InteractiveExportRequest).signal).toBe(controller.signal);
       expect(Object.keys(request as Record<string, unknown>)).not.toContain('abort');
     }
   });
@@ -225,7 +225,7 @@ describe('MenuBar admitted export settings and held file boundary', () => {
     expect(exportCompositeWithMetadata).toHaveBeenCalledExactlyOnceWith({
       background: 'black', bitDepth: 16, fileName: TARGETS[0]!.fileName, format: 'tiff',
       metadata: { author: 'Reviewed author' }, quality: 0.41, scale: 1, scope: 'active-layer',
-      sourceExpectation: request.sourceExpectation,
+      signal: expect.any(AbortSignal), sourceExpectation: request.sourceExpectation,
     });
   });
 
@@ -290,9 +290,9 @@ describe('MenuBar native delivery publication', () => {
     await submit(request, handle);
     expect(exportCompositeWithMetadata.mock.calls.map(([native]) => native)).toEqual([
       { background: 'transparent', bitDepth: 8, fileName: 'shot-1.png', format: 'png',
-        quality: 0.82, scale: 1, scope: 'document', sourceExpectation: request.sourceExpectation },
+        quality: 0.82, scale: 1, scope: 'document', signal: handle.signal, sourceExpectation: request.sourceExpectation },
       { background: 'white', bitDepth: 8, fileName: 'shot-2.jpg', format: 'jpeg', metadata: { author: 'Author' },
-        maxBytes: 1000, quality: 0.63, scale: 1, scope: 'document', sourceExpectation: request.sourceExpectation },
+        maxBytes: 1000, quality: 0.63, scale: 1, scope: 'document', signal: handle.signal, sourceExpectation: request.sourceExpectation },
     ]);
     expect(deliveries.map(([index, delivery]) => [index, delivery.status, delivery.reason])).toEqual([
       [0, 'download-requested', 'Publication warning.'], [1, 'download-requested', 'Publication warning.'],

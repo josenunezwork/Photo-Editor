@@ -119,6 +119,14 @@
             ]
           },
           {
+            "label": "Quick Export",
+            "shortcut": "Alt+Shift+Ctrl+E",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.quick-export",
+            "sideEffect": "external"
+          },
+          {
             "label": "Quick Export PNG",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -2627,6 +2635,14 @@
             ]
           },
           {
+            "label": "Quick Export",
+            "shortcut": "Alt+Shift+Ctrl+E",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.quick-export",
+            "sideEffect": "external"
+          },
+          {
             "label": "Quick Export PNG",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -5119,6 +5135,13 @@
                 "opensDialog": true
               }
             ]
+          },
+          {
+            "label": "Quick Export",
+            "shortcut": "Alt+Shift+Ctrl+E",
+            "disabled": false,
+            "commandId": "editor.file.quick-export",
+            "sideEffect": "external"
           },
           {
             "label": "Quick Export PNG",

@@ -21,6 +21,7 @@ function makeDialogs() {
     openNewDocument: vi.fn(),
     openNewLayer: vi.fn(),
     openExport: vi.fn(),
+    quickExport: vi.fn(),
     openMergeDown: vi.fn(),
     openUngroupLayer: vi.fn(),
     openImageSize: vi.fn(),
@@ -77,6 +78,22 @@ describe('command chords inside the Layers treegrid', () => {
     fireEvent.keyDown(screen.getByTestId('layer-row'), { key: 'k', metaKey: true });
 
     expect(dialogs.toggleCommandPalette).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens Export with Shift and quick exports with Alt+Shift, without leaking to Merge Down', () => {
+    useEditorStore.setState({ hubOpen: false, document: { id: 'photo' } as NonNullable<ReturnType<typeof useEditorStore.getState>['document']> });
+    const dialogs = makeDialogs();
+    render(<Harness dialogs={dialogs} />);
+    fireEvent.keyDown(screen.getByTestId('canvas'), { key: 'e', metaKey: true, shiftKey: true });
+    expect(dialogs.openExport).toHaveBeenCalledOnce();
+    expect(dialogs.quickExport).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByTestId('canvas'), { key: 'e', ctrlKey: true, shiftKey: true, altKey: true });
+    expect(dialogs.quickExport).toHaveBeenCalledOnce();
+    // macOS reports Option+E as a dead key; the physical key still triggers it.
+    fireEvent.keyDown(screen.getByTestId('canvas'), { key: 'Dead', code: 'KeyE', metaKey: true, shiftKey: true, altKey: true });
+    expect(dialogs.quickExport).toHaveBeenCalledTimes(2);
+    expect(dialogs.openExport).toHaveBeenCalledOnce();
+    expect(dialogs.openMergeDown).not.toHaveBeenCalled();
   });
 
   it('leaves the bare tool keys with the grid', () => {
