@@ -1161,6 +1161,92 @@ export class IndexedDbTileStore {
     };
   }
 
+  /**
+   * Streams validated tiles of a stored layer in bounded chunks without retaining
+   * the full decoded tile array in memory at once. Used to build fitted display
+   * previews for high-megapixel snapshots.
+   */
+  async scanLayerTiles(
+    documentId: string,
+    layerId: string,
+    begin: (meta: { width: number; height: number; tileSize: number }) => (tile: RasterTile) => void,
+  ): Promise<{ width: number; height: number; tileSize: number } | null> {
+    const manifest = await this.loadManifest(documentId, layerId);
+    if (!manifest) {
+      return null;
+    }
+
+    const expectedAddresses = tilesForRect(
+      manifest.width,
+      manifest.height,
+      { x: 0, y: 0, w: manifest.width, h: manifest.height },
+      manifest.tileSize,
+    ).map(tileAddressKey);
+    const manifestAddresses = Object.keys(manifest.fingerprints);
+    if (
+      expectedAddresses.length !== manifestAddresses.length
+      || expectedAddresses.some((address) => !(address in manifest.fingerprints))
+    ) {
+      return null;
+    }
+
+    const meta = { width: manifest.width, height: manifest.height, tileSize: manifest.tileSize };
+    const visit = begin(meta);
+    const CHUNK_SIZE = 64;
+
+    for (let offset = 0; offset < manifestAddresses.length; offset += CHUNK_SIZE) {
+      const slice = manifestAddresses.slice(offset, offset + CHUNK_SIZE);
+      const db = await this.open();
+      let chunkTiles: Array<StoredTile | undefined>;
+      try {
+        const transaction = db.transaction(TILE_STORE, 'readonly');
+        const store = transaction.objectStore(TILE_STORE);
+        chunkTiles = await Promise.all(slice.map((address) => {
+          const [column, row] = address.split(':').map(Number);
+          const key = tileStorageKey(documentId, layerId, { column: column ?? 0, row: row ?? 0 });
+          return idbRequest<StoredTile | undefined>(store.get(key));
+        }));
+      } finally {
+        db.close();
+      }
+
+      for (let index = 0; index < chunkTiles.length; index += 1) {
+        const tile = chunkTiles[index];
+        if (!tile) return null;
+        const address = slice[index] ?? '';
+        const [column, row] = address.split(':').map(Number);
+        const expectedWidth = Math.min(manifest.tileSize, manifest.width - (column ?? 0) * manifest.tileSize);
+        const expectedHeight = Math.min(manifest.tileSize, manifest.height - (row ?? 0) * manifest.tileSize);
+        if (
+          !Number.isInteger(column)
+          || !Number.isInteger(row)
+          || column! < 0
+          || row! < 0
+          || tile.column !== column
+          || tile.row !== row
+          || tile.width !== expectedWidth
+          || tile.height !== expectedHeight
+          || tile.fingerprint !== manifest.fingerprints[address]
+        ) {
+          return null;
+        }
+        const data = decodeStoredTileData(tile);
+        if (!data || data.byteLength !== tile.width * tile.height * 4 || tileFingerprint(data) !== manifest.fingerprints[address]) {
+          return null;
+        }
+        visit({
+          column: tile.column,
+          data,
+          height: tile.height,
+          row: tile.row,
+          width: tile.width,
+        });
+      }
+    }
+
+    return meta;
+  }
+
   pinInFlightResources(hashes: Iterable<string>): () => void {
     const pinned = [...new Set(hashes)].filter((hash) => hash.length > 0);
     if (pinned.length === 0) return () => undefined;

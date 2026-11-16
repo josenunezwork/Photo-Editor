@@ -33,7 +33,9 @@ import {
   assembleSnapshotPixelBuffer,
   assessProjectSnapshotCapacity,
   deleteProjectDocumentSnapshot,
+  downsamplePixelBuffer,
   estimateProjectSnapshotBytes,
+  loadProjectDocumentFittedComposite,
   loadProjectDocumentSnapshotHeader,
   loadProjectDocumentSnapshotResource,
   loadProjectDocumentSnapshot,
@@ -1367,5 +1369,41 @@ describe('preallocated fresh project snapshots', () => {
     await useLibraryStore.getState().removeDocumentFromProject(duplicate!.id, duplicate!.documents[0]!.id);
     expect(await loadProjectDocumentSnapshot(saved.tileDocumentId)).toBeNull();
     expect((await assessProjectSnapshotCapacity(source.document, 'editable')).aggregateBytes).toBe(0);
+  });
+
+  it('downsamples saved composites to fitted display resolution without upscaling smaller snapshots', async () => {
+    const width = 600;
+    const height = 400;
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = 180;
+      data[i + 1] = 120;
+      data[i + 2] = 60;
+      data[i + 3] = 255;
+    }
+    const layer = createRasterLayer({ id: 'layer-fit', name: 'Landscape', width, height });
+    const doc = createDocument({ name: 'Landscape', width, height, layers: [layer], activeLayerId: layer.id });
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: doc,
+      fidelity: 'flattened',
+      composite: { width, height, data },
+      readLayerPixels: () => null,
+    });
+
+    const fitted = await loadProjectDocumentFittedComposite(saved.tileDocumentId, 256);
+    expect(fitted).not.toBeNull();
+    expect(fitted!.sourceWidth).toBe(width);
+    expect(fitted!.sourceHeight).toBe(height);
+    expect(fitted!.pixels.width).toBe(256);
+    expect(fitted!.pixels.height).toBe(171);
+    expect(fitted!.pixels.data[0]).toBe(180);
+    expect(fitted!.pixels.data[1]).toBe(120);
+    expect(fitted!.pixels.data[2]).toBe(60);
+    expect(fitted!.pixels.data[3]).toBe(255);
+
+    // Smaller than maxEdge: returns exact dimensions without upscaling.
+    const unscaled = downsamplePixelBuffer({ width: 120, height: 80, data: data.subarray(0, 120 * 80 * 4) }, 1024);
+    expect(unscaled.width).toBe(120);
+    expect(unscaled.height).toBe(80);
   });
 });

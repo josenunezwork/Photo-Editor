@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { MAX_IMAGE_DATA_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import type { SnapshotFidelity } from '@/lib/library/types';
 
 export interface VersionReviewSource {
@@ -45,9 +46,9 @@ export type VersionReviewPreview =
   | { readonly status: 'missing' | 'corrupt' | 'oversize' | 'display-unavailable'; readonly metadata?: VersionReviewMetadata };
 
 /**
- * The allowance includes the full composite backing buffer, its ImageData copy,
- * both fitted display canvases and one resized bitmap. Native header/tile reads
- * and browser scratch storage are additional, as in the Cull preview contract.
+ * Version review builds fitted previews directly at display resolution (`<= 1024px`
+ * on the long edge) by streaming stored tiles, so full-resolution 24–50+ MP camera
+ * files compare without retaining full-resolution RGBA8 copies in memory.
  */
 export const VERSION_REVIEW_PREVIEW_BYTES = 96 * 1024 * 1024;
 export const VERSION_REVIEW_PREVIEW_EDGE = 1024;
@@ -55,13 +56,17 @@ const FITTED_SURFACE_BYTES = VERSION_REVIEW_PREVIEW_EDGE ** 2 * 4;
 
 export function admittedVersionReviewDimensions(width: number, height: number): boolean {
   const bytes = width * height * 4;
-  return Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0
-    && Number.isSafeInteger(bytes) && bytes * 2 + FITTED_SURFACE_BYTES * 3 <= VERSION_REVIEW_PREVIEW_BYTES;
+  return Number.isSafeInteger(width) && width > 0 && width <= MAX_IMAGE_DATA_DIMENSION
+    && Number.isSafeInteger(height) && height > 0 && height <= MAX_IMAGE_DATA_DIMENSION
+    && Number.isSafeInteger(bytes) && bytes <= MAX_RGBA8_BUFFER_BYTES;
 }
 
-export function admittedVersionReviewBuffer(backingBytes: number, width: number, height: number): boolean {
-  return admittedVersionReviewDimensions(width, height)
-    && backingBytes + width * height * 4 + FITTED_SURFACE_BYTES * 3 <= VERSION_REVIEW_PREVIEW_BYTES;
+export function admittedVersionReviewBuffer(fittedBackingBytes: number, fittedWidth: number, fittedHeight: number): boolean {
+  const fittedBytes = fittedWidth * fittedHeight * 4;
+  return Number.isSafeInteger(fittedWidth) && fittedWidth > 0 && fittedWidth <= VERSION_REVIEW_PREVIEW_EDGE
+    && Number.isSafeInteger(fittedHeight) && fittedHeight > 0 && fittedHeight <= VERSION_REVIEW_PREVIEW_EDGE
+    && Number.isSafeInteger(fittedBackingBytes) && fittedBackingBytes >= fittedBytes
+    && fittedBackingBytes + fittedBytes + FITTED_SURFACE_BYTES * 2 <= VERSION_REVIEW_PREVIEW_BYTES;
 }
 
 export function fittedVersionReviewSize(width: number, height: number): { width: number; height: number } {
