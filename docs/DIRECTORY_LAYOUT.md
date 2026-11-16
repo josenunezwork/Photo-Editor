@@ -51,7 +51,6 @@ src/
         creative/     # continuous asking, regional correction, and explicit candidate review
           instruments/ # bounded live treatment controls and retained directions
           references/ # explicit local references and inspectable project examples
-          planner/    # exact provider sharing review and bounded model directions
           partner/    # persistent Ask presentation and explicit decisions
             area/     # transient area gestures, signature wash, and composer chip
             regions/  # detached region review and display overlays

@@ -22,6 +22,7 @@ import {
   desaturateMode,
   floatArrayParam,
   gaussianHalf,
+  gaussianHalfUnbounded,
   levelsParam,
   numberParam,
   orientationCode,
@@ -33,12 +34,32 @@ import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHi
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { effectsHash, stableParamHash } from './registry';
-import { boxBlurFragmentShader, clarityFragmentShader, gaussianFragmentShader, highPassFragmentShader, motionBlurFragmentShader, radialBlurFragmentShader, tiltShiftCompositeFragmentShader, unsharpFragmentShader } from '@/engine/shaders/ops/blur';
+import {
+  BOX_STRIDED_MIN_RADIUS,
+  boxBlurFragmentShader,
+  boxBlurStridedFragmentShader,
+  clarityFragmentShader,
+  gaussianFragmentShader,
+  highPassFragmentShader,
+  MOTION_STRIDED_MIN_TAPS,
+  motionBlurFragmentShader,
+  motionBlurStridedFragmentShader,
+  radialBlurFragmentShader,
+  tiltShiftCompositeFragmentShader,
+  unsharpFragmentShader,
+} from '@/engine/shaders/ops/blur';
 import { blackWhiteFragmentShader, channelMixerFragmentShader, colorBalanceFragmentShader, colorFillFragmentShader, colorTemperatureFragmentShader, gradientMapFragmentShader, hueSaturationFragmentShader, lut3dFragmentShader, photoFilterFragmentShader, selectiveColorFragmentShader, sepiaFragmentShader, splitToningFragmentShader, tritoneFragmentShader, vibranceFragmentShader } from '@/engine/shaders/ops/color';
 import { copyFragmentShader, downsampleFragmentShader, effectFadeFragmentShader, glowCompositeFragmentShader, selectionClipFragmentShader, upsampleFragmentShader } from '@/engine/shaders/ops/composite';
 import { chromaticAberrationFragmentShader, kaleidoscopeFragmentShader, lensCorrectionFragmentShader, lensDistortionFragmentShader, pinchFragmentShader, polarFragmentShader, rippleFragmentShader, twirlFragmentShader, wavesFragmentShader } from '@/engine/shaders/ops/distort';
 import { cloudsFragmentShader, filmGrainFragmentShader, spreadFragmentShader } from '@/engine/shaders/ops/noise';
-import { oilPaintFragmentShader, pixelizeFragmentShader } from '@/engine/shaders/ops/pixel';
+import {
+  oilPaintHorizFragmentShader,
+  oilPaintResolveFragmentShader,
+  oilPaintVertFragmentShader,
+  pixelizeHorizFragmentShader,
+  pixelizeResolveFragmentShader,
+  pixelizeVertFragmentShader,
+} from '@/engine/shaders/ops/pixel';
 import { regionalGaussianBlurMixFragmentShader } from '@/engine/shaders/ops/regionalGaussianBlur';
 import { maskedBlurInputFragmentShader, maskedBlurResolveFragmentShader } from '@/engine/shaders/ops/maskedGaussianBlur';
 import { brightPassFragmentShader, comicFragmentShader, ditherFragmentShader, edgeDetectFragmentShader, embossFragmentShader, glitchFragmentShader, halftoneFragmentShader, lensFlareFragmentShader, lightLeakFragmentShader, scanlinesFragmentShader, sketchFragmentShader, solarizeFragmentShader, vignetteFragmentShader } from '@/engine/shaders/ops/stylize';
@@ -55,8 +76,17 @@ import { curvesFragmentShader, levelsFragmentShader, pointFragmentShader } from 
 
 interface CachedLayerEffects {
   key: string;
+  baseKey?: string;
+  nodeHashes?: readonly string[];
   framebuffer: Framebuffer;
   /** Retained VRAM for this entry's framebuffer texture, in bytes. */
+  bytes: number;
+}
+
+interface PrefixCacheEntry {
+  baseKey: string;
+  nodeHashes: readonly string[];
+  framebuffer: Framebuffer;
   bytes: number;
 }
 
@@ -108,6 +138,12 @@ export class OpExecutor {
    * see its doc comment for why that is the right end for this access pattern.
    */
   private readonly layerCache = new Map<string, CachedLayerEffects>();
+  /**
+   * Single-slot upstream prefix checkpoint for the multi-node effect stack
+   * currently being edited, so dragging a downstream parameter never recomputes
+   * unchanged upstream nodes.
+   */
+  private readonly prefixCache = new Map<string, PrefixCacheEntry>();
   private readonly lutCache = new Map<string, LutCacheEntry>();
   /** Per-node Curve/Gradient LUTs are tiny but may be produced by long edit sessions. */
   private static readonly MAX_RETAINED_LUTS = 128;
@@ -122,6 +158,8 @@ export class OpExecutor {
   } | null = null;
   /** Reused column-major upload buffer for the optional quad clip homography. */
   private readonly homographyScratch = new Float32Array(9);
+  /** Forces full-resolution direct separable FIR kernels for export readbacks. */
+  private exactSpatialOps = false;
 
   constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats, pool: FboPool, quad: FullscreenQuad) {
     this.gl = gl;
@@ -129,6 +167,20 @@ export class OpExecutor {
     this.pool = pool;
     this.quad = quad;
     this.programCache = new ProgramCache(gl, fullscreenVertexShader);
+  }
+
+  isExactSpatialOps(): boolean {
+    return Boolean(this.exactSpatialOps);
+  }
+
+  withExactSpatialOps<T>(fn: () => T): T {
+    const previous = this.exactSpatialOps;
+    this.exactSpatialOps = true;
+    try {
+      return fn();
+    } finally {
+      this.exactSpatialOps = previous;
+    }
   }
 
   setDocumentCoordFrame(
@@ -154,7 +206,41 @@ export class OpExecutor {
     }
   }
 
-  applyLayerEffects(layerId: string, source: Texture, effects: AdjustmentNode[], sourceRevision: number | string, selectionClip: SelectionClip | null = null): Texture {
+  cachedLayerIds(): Iterable<string> {
+    return this.layerCache.keys();
+  }
+
+  peekCachedLayerEffects(
+    layerId: string,
+    source: Texture,
+    effects: AdjustmentNode[],
+    sourceRevision: number | string,
+    selectionClip: SelectionClip | null = null,
+    samplingMask: Texture | null = null,
+  ): Texture | null {
+    const enabled = effects.filter((effect) => effect.enabled && !isNeutralShadowsHighlights(effect));
+    if (enabled.length === 0) {
+      return source;
+    }
+    const selectionKey = selectionClip ? ':selection:' + selectionClip.cacheKey : ':selection:none';
+    const coordKey = this.docCoordFrame
+      ? `:doc:${this.docCoordFrame.glOriginX},${this.docCoordFrame.glOriginY},${this.docCoordFrame.fullWidth},${this.docCoordFrame.fullHeight}`
+      : '';
+    const exactKey = this.exactSpatialOps ? ':exact' : '';
+    const maskKey = samplingMask ? ':mask:' + String(samplingMask.storageMutationGeneration) : '';
+    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey + coordKey + exactKey + maskKey;
+    const cached = this.layerCache.get(layerId);
+    return cached && cached.key === key ? cached.framebuffer.texture : null;
+  }
+
+  applyLayerEffects(
+    layerId: string,
+    source: Texture,
+    effects: AdjustmentNode[],
+    sourceRevision: number | string,
+    selectionClip: SelectionClip | null = null,
+    samplingMask: Texture | null = null,
+  ): Texture {
     const enabled = effects.filter((effect) => effect.enabled && !isNeutralShadowsHighlights(effect));
 
     if (enabled.length === 0) {
@@ -166,7 +252,10 @@ export class OpExecutor {
     const coordKey = this.docCoordFrame
       ? `:doc:${this.docCoordFrame.glOriginX},${this.docCoordFrame.glOriginY},${this.docCoordFrame.fullWidth},${this.docCoordFrame.fullHeight}`
       : '';
-    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey + coordKey;
+    const exactKey = this.exactSpatialOps ? ':exact' : '';
+    const maskKey = samplingMask ? ':mask:' + String(samplingMask.storageMutationGeneration) : '';
+    const baseKey = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + selectionKey + coordKey + exactKey + maskKey;
+    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey + coordKey + exactKey + maskKey;
     const cached = this.layerCache.get(layerId);
 
     if (cached && cached.key === key) {
@@ -176,7 +265,49 @@ export class OpExecutor {
       return cached.framebuffer.texture;
     }
 
+    const nodeHashes = enabled.map(
+      (effect) => `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${stableParamHash(effect.params)}`,
+    );
     const bytes = layerEffectCacheEntryBytes(source.width, source.height, this.formats.type !== this.gl.UNSIGNED_BYTE);
+
+    // Keep the upstream prefix checkpoint bounded to the single multi-effect layer being edited.
+    if (this.prefixCache) {
+      for (const [otherId, otherEntry] of [...this.prefixCache]) {
+        if (otherId !== layerId || enabled.length < 2) {
+          otherEntry.framebuffer.destroy();
+          this.prefixCache.delete(otherId);
+        }
+      }
+    }
+
+    // If a new node was appended onto an already-cached effect stack on this layer, promote the
+    // existing cached output directly into `prefixCache` before `cached.framebuffer` is overwritten
+    // so even the very first frame of the newly added node skips all upstream nodes.
+    if (
+      this.prefixCache
+      && enabled.length >= 2
+      && cached
+      && cached.key !== ''
+      && cached.baseKey === baseKey
+      && cached.nodeHashes
+      && cached.nodeHashes.length >= 1
+      && cached.nodeHashes.length < enabled.length
+      && cached.nodeHashes.every((hash, idx) => hash === nodeHashes[idx])
+    ) {
+      const existingPrefix = this.prefixCache.get(layerId);
+      const prefixFb = existingPrefix?.framebuffer ?? this.createFramebuffer(source.width, source.height);
+      if (prefixFb.texture.width !== source.width || prefixFb.texture.height !== source.height) {
+        prefixFb.setSize(source.width, source.height);
+      }
+      this.copyInto(cached.framebuffer.texture, prefixFb);
+      this.prefixCache.set(layerId, {
+        baseKey,
+        nodeHashes: cached.nodeHashes,
+        framebuffer: prefixFb,
+        bytes,
+      });
+    }
+
     // Make room *before* the stack runs rather than evicting after the insert.
     // Insert-then-evict peaked one whole entry above the budget, and it
     // destroyed a framebuffer of exactly the shape the incoming entry was about
@@ -187,7 +318,19 @@ export class OpExecutor {
     let result: EffectResult;
 
     try {
-      result = this.applyEffects(source, enabled, source.width, source.height, selectionClip);
+      result = this.prefixCache && enabled.length >= 2
+        ? this.applyEffectsWithPrefixCache(
+            layerId,
+            baseKey,
+            nodeHashes,
+            bytes,
+            source,
+            enabled,
+            cached,
+            selectionClip,
+            samplingMask,
+          )
+        : this.applyEffects(source, enabled, source.width, source.height, selectionClip, samplingMask);
     } catch (error) {
       // Eviction now precedes the stack, so a throwing pass must not strand the
       // framebuffer it handed back: nothing else references it any more.
@@ -204,9 +347,130 @@ export class OpExecutor {
     this.copyInto(result.texture, framebuffer);
     this.release(result);
     this.layerCache.delete(layerId);
-    this.layerCache.set(layerId, { key, framebuffer, bytes });
+    this.layerCache.set(layerId, { key, baseKey, nodeHashes, framebuffer, bytes });
 
     return framebuffer.texture;
+  }
+
+  private applyEffectsWithPrefixCache(
+    layerId: string,
+    baseKey: string,
+    nodeHashes: readonly string[],
+    bytes: number,
+    source: Texture,
+    enabled: AdjustmentNode[],
+    previousCached: CachedLayerEffects | undefined,
+    selectionClip: SelectionClip | null,
+    samplingMask: Texture | null,
+  ): EffectResult {
+    if (!this.prefixCache || enabled.length < 2) {
+      return this.applyEffects(source, enabled, source.width, source.height, selectionClip, samplingMask);
+    }
+
+    const prefixEntry = this.prefixCache.get(layerId);
+    if (
+      prefixEntry
+      && prefixEntry.baseKey === baseKey
+      && prefixEntry.nodeHashes.length >= 1
+      && prefixEntry.nodeHashes.length < enabled.length
+      && prefixEntry.nodeHashes.every((hash, idx) => hash === nodeHashes[idx])
+    ) {
+      const startIdx = prefixEntry.nodeHashes.length;
+      if (startIdx < enabled.length - 1) {
+        // Extend the prefix checkpoint up to the earliest node that changed relative to the last render.
+        let targetPrefixLen = startIdx;
+        if (previousCached && previousCached.baseKey === baseKey && previousCached.nodeHashes) {
+          let diffIdx = startIdx;
+          const limit = Math.min(enabled.length - 1, previousCached.nodeHashes.length);
+          while (diffIdx < limit && previousCached.nodeHashes[diffIdx] === nodeHashes[diffIdx]) {
+            diffIdx += 1;
+          }
+          targetPrefixLen = diffIdx;
+        }
+        if (targetPrefixLen > startIdx) {
+          const midResult = this.applyEffects(
+            prefixEntry.framebuffer.texture,
+            enabled.slice(startIdx, targetPrefixLen),
+            source.width,
+            source.height,
+            selectionClip,
+            samplingMask,
+          );
+          try {
+            const nextFb = this.createFramebuffer(source.width, source.height);
+            this.copyInto(midResult.texture, nextFb);
+            prefixEntry.framebuffer.destroy();
+            this.prefixCache.set(layerId, {
+              baseKey,
+              nodeHashes: nodeHashes.slice(0, targetPrefixLen),
+              framebuffer: nextFb,
+              bytes,
+            });
+            return this.applyEffects(nextFb.texture, enabled.slice(targetPrefixLen), source.width, source.height, selectionClip, samplingMask);
+          } finally {
+            this.release(midResult);
+          }
+        }
+      }
+      return this.applyEffects(
+        prefixEntry.framebuffer.texture,
+        enabled.slice(startIdx),
+        source.width,
+        source.height,
+        selectionClip,
+        samplingMask,
+      );
+    }
+
+    // Determine how many leading nodes stayed unchanged since the previous render of this layer
+    // (defaulting to `enabled.length - 1` so editing the topmost node checkpoints `0 .. length - 2`).
+    let splitIdx = enabled.length - 1;
+    if (previousCached && previousCached.baseKey === baseKey && previousCached.nodeHashes) {
+      let diffIdx = 0;
+      const limit = Math.min(enabled.length - 1, previousCached.nodeHashes.length);
+      while (diffIdx < limit && previousCached.nodeHashes[diffIdx] === nodeHashes[diffIdx]) {
+        diffIdx += 1;
+      }
+      splitIdx = diffIdx;
+    }
+
+    if (splitIdx <= 0) {
+      return this.applyEffects(source, enabled, source.width, source.height, selectionClip, samplingMask);
+    }
+
+    const prefixResult = this.applyEffects(
+      source,
+      enabled.slice(0, splitIdx),
+      source.width,
+      source.height,
+      selectionClip,
+      samplingMask,
+    );
+    try {
+      const prefixFb = prefixEntry?.framebuffer ?? this.createFramebuffer(source.width, source.height);
+      if (prefixFb.texture.width !== source.width || prefixFb.texture.height !== source.height) {
+        prefixFb.setSize(source.width, source.height);
+      }
+      this.copyInto(prefixResult.texture, prefixFb);
+      this.prefixCache.set(layerId, {
+        baseKey,
+        nodeHashes: nodeHashes.slice(0, splitIdx),
+        framebuffer: prefixFb,
+        bytes,
+      });
+    } finally {
+      this.release(prefixResult);
+    }
+
+    const savedPrefix = this.prefixCache.get(layerId)!;
+    return this.applyEffects(
+      savedPrefix.framebuffer.texture,
+      enabled.slice(splitIdx),
+      source.width,
+      source.height,
+      selectionClip,
+      samplingMask,
+    );
   }
 
   /**
@@ -221,6 +485,18 @@ export class OpExecutor {
       bytes += entry.bytes;
     }
 
+    return bytes;
+  }
+
+  prefixCacheRetainedBytes(): number {
+    if (!this.prefixCache) {
+      return 0;
+    }
+
+    let bytes = 0;
+    for (const entry of this.prefixCache.values()) {
+      bytes += entry.bytes;
+    }
     return bytes;
   }
 
@@ -391,6 +667,12 @@ export class OpExecutor {
    * context teardown) — a plain content edit wants `markLayerStale`.
    */
   invalidateLayer(layerId: string): void {
+    const prefix = this.prefixCache?.get(layerId);
+    if (prefix) {
+      prefix.framebuffer.destroy();
+      this.prefixCache.delete(layerId);
+    }
+
     const cached = this.layerCache.get(layerId);
 
     if (!cached) {
@@ -415,6 +697,11 @@ export class OpExecutor {
    * `setSize` if the source dimensions moved), and overwrites it in place.
    */
   markLayerStale(layerId: string): void {
+    const prefix = this.prefixCache?.get(layerId);
+    if (prefix) {
+      prefix.baseKey = '';
+    }
+
     const cached = this.layerCache.get(layerId);
 
     if (!cached) {
@@ -422,6 +709,7 @@ export class OpExecutor {
     }
 
     cached.key = '';
+    cached.baseKey = '';
   }
 
   invalidateEffectCache(nodeId: string): void {
@@ -442,6 +730,13 @@ export class OpExecutor {
   }
 
   invalidateAll(): void {
+    if (this.prefixCache) {
+      for (const prefix of this.prefixCache.values()) {
+        prefix.framebuffer.destroy();
+      }
+      this.prefixCache.clear();
+    }
+
     for (const cached of this.layerCache.values()) {
       cached.framebuffer.destroy();
     }
@@ -449,7 +744,8 @@ export class OpExecutor {
     this.layerCache.clear();
   }
 
-  dispose(): void {
+  /** Frees cached layer results and curve and colour lookup textures; compiled programs stay for the next document. */
+  releaseDocumentResources(): void {
     this.invalidateAll();
 
     for (const entry of this.lutCache.values()) {
@@ -462,7 +758,10 @@ export class OpExecutor {
       entry.texture.destroy();
     }
     this.lut3dCache.clear();
+  }
 
+  dispose(): void {
+    this.releaseDocumentResources();
     this.programCache.clear();
   }
 
@@ -741,11 +1040,14 @@ export class OpExecutor {
   }
 
   private applyMaskedGaussianBlur(source: Texture, mask: Texture, width: number, height: number, sigmaX: number, sigmaY: number): Framebuffer {
-    const temporaries: Framebuffer[] = [];
+    let input: Framebuffer | null = null;
+    let transparency: Framebuffer | null = null;
+    let color: Framebuffer | null = null;
+    let blurredTransparency: Framebuffer | null = null;
     let result: Framebuffer | null = null;
     try {
-      const input = this.pool.acquire(width, height); temporaries.push(input);
-      const transparency = this.pool.acquire(width, height); temporaries.push(transparency);
+      input = this.pool.acquire(width, height);
+      transparency = this.pool.acquire(width, height);
       const prepare = this.program('subject-safe-blur-input', maskedBlurInputFragmentShader);
       for (const [target, mode] of [[input, 0], [transparency, 2]] as const) {
         target.bind(); prepare.use(); source.bind(0); mask.bind(1);
@@ -754,8 +1056,10 @@ export class OpExecutor {
         prepare.setUniform('uWeights', { kind: 'int', value: mode });
         this.quad.drawFullscreen(prepare);
       }
-      const color = this.applyGaussianBlur(input.texture, width, height, sigmaX, sigmaY); temporaries.push(color);
-      const blurredTransparency = this.applyGaussianBlur(transparency.texture, width, height, sigmaX, sigmaY); temporaries.push(blurredTransparency);
+      color = this.applyGaussianBlur(input.texture, width, height, sigmaX, sigmaY);
+      this.pool.release(input); input = null;
+      blurredTransparency = this.applyGaussianBlur(transparency.texture, width, height, sigmaX, sigmaY);
+      this.pool.release(transparency); transparency = null;
       result = this.pool.acquire(width, height);
       const resolve = this.program('subject-safe-blur-resolve', maskedBlurResolveFragmentShader);
       result.bind(); resolve.use(); source.bind(0); color.texture.bind(1); blurredTransparency.texture.bind(2);
@@ -768,7 +1072,10 @@ export class OpExecutor {
       if (result) this.pool.release(result);
       throw error;
     } finally {
-      for (const temporary of temporaries) this.pool.release(temporary);
+      if (blurredTransparency) this.pool.release(blurredTransparency);
+      if (color) this.pool.release(color);
+      if (transparency) this.pool.release(transparency);
+      if (input) this.pool.release(input);
     }
   }
 
@@ -780,12 +1087,16 @@ export class OpExecutor {
       return this.copyToTemp(source, width, height);
     }
 
-    // For sigma above the FIR kernel cap, blur via an image pyramid; otherwise run the direct
-    // separable path unchanged (levels === 0 keeps sigma <= 40 bit-stable).
+    if (this.exactSpatialOps) {
+      return this.applyGaussianBlurDirect(source, width, height, xSigma, ySigma, true, true, true);
+    }
+
+    // Sigma <= GAUSSIAN_DIRECT_SIGMA_MAX runs the direct separable FIR path; larger radii step
+    // through the variance-compensated border-padded pyramid (matching exact within 1/255).
     const plan = gaussianPyramidPlan(xSigma, ySigma, width, height);
 
     if (plan.levels === 0) {
-      return this.applyGaussianBlurDirect(source, width, height, xSigma, ySigma, true, true);
+      return this.applyGaussianBlurDirect(source, width, height, xSigma, ySigma, true, true, false);
     }
 
     return this.applyGaussianBlurPyramid(source, plan);
@@ -802,6 +1113,7 @@ export class OpExecutor {
     sigmaY: number,
     premultiplyInput: boolean,
     unpremultiplyOutput: boolean,
+    unboundedKernel = false,
   ): Framebuffer {
     const xSigma = Math.max(0, sigmaX);
     const ySigma = Math.max(0, sigmaY);
@@ -812,13 +1124,13 @@ export class OpExecutor {
     try {
       if (xSigma > 1e-6) {
         const lastPass = ySigma <= 1e-6;
-        owned = this.applyGaussianPass(current, width, height, xSigma, [1, 0], premultiplyInput, lastPass && unpremultiplyOutput);
+        owned = this.applyGaussianPass(current, width, height, xSigma, [1, 0], premultiplyInput, lastPass && unpremultiplyOutput, unboundedKernel);
         current = owned.texture;
       }
 
       if (ySigma > 1e-6) {
         const firstPass = owned === null;
-        const pass = this.applyGaussianPass(current, width, height, ySigma, [0, 1], firstPass && premultiplyInput, unpremultiplyOutput);
+        const pass = this.applyGaussianPass(current, width, height, ySigma, [0, 1], firstPass && premultiplyInput, unpremultiplyOutput, unboundedKernel);
 
         if (owned) {
           this.pool.release(owned);
@@ -892,7 +1204,9 @@ export class OpExecutor {
       program.use();
       source.bind(0);
       program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-      program.setUniform('uHalfTexel', [dstWidth < srcWidth ? 0.5 / srcWidth : 0, dstHeight < srcHeight ? 0.5 / srcHeight : 0]);
+      program.setUniform('uSrcSize', [srcWidth, srcHeight]);
+      program.setUniform('uReduceX', { kind: 'int', value: dstWidth < srcWidth ? 1 : 0 });
+      program.setUniform('uReduceY', { kind: 'int', value: dstHeight < srcHeight ? 1 : 0 });
       program.setUniform('uPremultiply', { kind: 'int', value: premultiply ? 1 : 0 });
       this.quad.drawFullscreen(program);
       return target;
@@ -918,6 +1232,8 @@ export class OpExecutor {
       source.bind(0);
       program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       program.setUniform('uSrcSize', [srcWidth, srcHeight]);
+      program.setUniform('uExpandX', { kind: 'int', value: dstWidth > srcWidth ? 1 : 0 });
+      program.setUniform('uExpandY', { kind: 'int', value: dstHeight > srcHeight ? 1 : 0 });
       program.setUniform('uUnpremultiply', { kind: 'int', value: unpremultiply ? 1 : 0 });
       this.quad.drawFullscreen(program);
       return target;
@@ -935,11 +1251,12 @@ export class OpExecutor {
     dir: readonly [number, number],
     premultiplyInput: boolean,
     unpremultiplyOutput: boolean,
+    unboundedKernel = false,
   ): Framebuffer {
-    const half = gaussianHalf(sigma);
+    const half = unboundedKernel ? gaussianHalfUnbounded(sigma) : gaussianHalf(sigma);
     const target = this.pool.acquire(width, height);
     try {
-      const program = this.program('gaussian-' + half.toString(), gaussianFragmentShader(half));
+      const program = this.program('gaussian-pass', gaussianFragmentShader);
       target.bind();
       program.use();
       source.bind(0);
@@ -947,6 +1264,7 @@ export class OpExecutor {
       program.setUniform('uTexel', [1 / width, 1 / height]);
       program.setUniform('uDir', dir);
       program.setUniform('uSigma', sigma);
+      program.setUniform('uHalf', { kind: 'int', value: half });
       program.setUniform('uPremultiplyInput', { kind: 'int', value: premultiplyInput ? 1 : 0 });
       program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: unpremultiplyOutput ? 1 : 0 });
       this.quad.drawFullscreen(program);
@@ -977,20 +1295,73 @@ export class OpExecutor {
   private applyPixelize(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
     const sizeX = Math.max(1, Math.min(96, Math.round(numberParam(node, 'sizeX', 16))));
     const sizeY = Math.max(1, Math.min(96, Math.round(numberParam(node, 'sizeY', 16))));
-    const target = this.pool.acquire(width, height);
-    const program = this.program('pixelize-' + sizeX.toString() + 'x' + sizeY.toString(), pixelizeFragmentShader(sizeX, sizeY));
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uOffset', [numberParam(node, 'offsetX', 0), numberParam(node, 'offsetY', 0)]);
-    program.setUniform('uRatio', [
-      Math.max(0.01, Math.min(1, numberParam(node, 'ratioX', 1))),
-      Math.max(0.01, Math.min(1, numberParam(node, 'ratioY', 1))),
-    ]);
-    this.quad.drawFullscreen(program);
-    return target;
+    const offsetX = numberParam(node, 'offsetX', 0);
+    const offsetY = numberParam(node, 'offsetY', 0);
+    const ratioX = Math.max(0.01, Math.min(1, numberParam(node, 'ratioX', 1)));
+    const ratioY = Math.max(0.01, Math.min(1, numberParam(node, 'ratioY', 1)));
+
+    const minBlockX = Math.floor((0.5 - offsetX) / sizeX);
+    const maxBlockX = Math.floor((width - 0.5 - offsetX) / sizeX);
+    const cols = Math.max(1, maxBlockX - minBlockX + 1);
+    const minBlockY = Math.floor((0.5 - offsetY) / sizeY);
+    const maxBlockY = Math.floor((height - 0.5 - offsetY) / sizeY);
+    const rows = Math.max(1, maxBlockY - minBlockY + 1);
+
+    let horiz: Framebuffer | null = null;
+    let blocks: Framebuffer | null = null;
+    let target: Framebuffer | null = null;
+    let result: Framebuffer | null = null;
+    try {
+      horiz = this.pool.acquire(cols, height);
+      const horizProgram = this.program('pixelize-h', pixelizeHorizFragmentShader);
+      horiz.bind();
+      horizProgram.use();
+      source.bind(0);
+      horizProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      horizProgram.setUniform('uSrcSize', [width, height]);
+      horizProgram.setUniform('uSizeX', { kind: 'int', value: sizeX });
+      horizProgram.setUniform('uMinBlockX', { kind: 'int', value: minBlockX });
+      horizProgram.setUniform('uOffsetX', offsetX);
+      this.quad.drawFullscreen(horizProgram);
+
+      blocks = this.pool.acquire(cols, rows);
+      const vertProgram = this.program('pixelize-v', pixelizeVertFragmentShader);
+      blocks.bind();
+      vertProgram.use();
+      horiz.texture.bind(0);
+      vertProgram.setUniform('uHoriz', { kind: 'sampler2D', value: 0 });
+      vertProgram.setUniform('uHorizSize', [cols, height]);
+      vertProgram.setUniform('uSizeY', { kind: 'int', value: sizeY });
+      vertProgram.setUniform('uMinBlockY', { kind: 'int', value: minBlockY });
+      vertProgram.setUniform('uOffsetY', offsetY);
+      this.quad.drawFullscreen(vertProgram);
+      this.pool.release(horiz);
+      horiz = null;
+
+      target = this.pool.acquire(width, height);
+      const resolveProgram = this.program('pixelize-resolve', pixelizeResolveFragmentShader);
+      target.bind();
+      resolveProgram.use();
+      source.bind(0);
+      blocks.texture.bind(1);
+      resolveProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      resolveProgram.setUniform('uBlocks', { kind: 'sampler2D', value: 1 });
+      resolveProgram.setUniform('uResolution', [width, height]);
+      resolveProgram.setUniform('uBlockGridSize', [cols, rows]);
+      resolveProgram.setUniform('uSizeX', { kind: 'int', value: sizeX });
+      resolveProgram.setUniform('uSizeY', { kind: 'int', value: sizeY });
+      resolveProgram.setUniform('uMinBlockX', { kind: 'int', value: minBlockX });
+      resolveProgram.setUniform('uMinBlockY', { kind: 'int', value: minBlockY });
+      resolveProgram.setUniform('uOffset', [offsetX, offsetY]);
+      resolveProgram.setUniform('uRatio', [ratioX, ratioY]);
+      this.quad.drawFullscreen(resolveProgram);
+      result = target;
+      return result;
+    } finally {
+      if (horiz) this.pool.release(horiz);
+      if (blocks) this.pool.release(blocks);
+      if (target && target !== result) this.pool.release(target);
+    }
   }
 
   private copyToTemp(source: Texture, width: number, height: number): Framebuffer {
@@ -1122,18 +1493,74 @@ export class OpExecutor {
     unpremultiplyOutput: boolean,
   ): Framebuffer {
     const r = Math.max(1, Math.round(radius));
-    const target = this.pool.acquire(width, height);
-    const program = this.program('box-' + r.toString(), boxBlurFragmentShader(r));
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uDir', dir);
-    program.setUniform('uPremultiplyInput', { kind: 'int', value: premultiplyInput ? 1 : 0 });
-    program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: unpremultiplyOutput ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    return target;
+    const axisExtent = dir[0] > 0.5 ? width : height;
+
+    if (r < BOX_STRIDED_MIN_RADIUS || this.exactSpatialOps || axisExtent <= 2 * r) {
+      const target = this.pool.acquire(width, height);
+      try {
+        const program = this.program('box-blur', boxBlurFragmentShader);
+        target.bind();
+        program.use();
+        source.bind(0);
+        program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        program.setUniform('uTexel', [1 / width, 1 / height]);
+        program.setUniform('uDir', dir);
+        program.setUniform('uRadius', { kind: 'int', value: r });
+        program.setUniform('uPremultiplyInput', { kind: 'int', value: premultiplyInput ? 1 : 0 });
+        program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: unpremultiplyOutput ? 1 : 0 });
+        this.quad.drawFullscreen(program);
+        return target;
+      } catch (error) {
+        this.pool.release(target);
+        throw error;
+      }
+    }
+
+    const totalLen = 2 * r + 1;
+    const subRadius = Math.max(1, Math.round((Math.sqrt(totalLen) - 1) / 2));
+    const blockSpan = 2 * subRadius + 1;
+    const blockCount = Math.floor(totalLen / blockSpan);
+
+    let stage1: Framebuffer | null = null;
+    let target: Framebuffer | null = null;
+    let result: Framebuffer | null = null;
+    try {
+      stage1 = this.pool.acquire(width, height);
+      const fineProgram = this.program('box-blur', boxBlurFragmentShader);
+      stage1.bind();
+      fineProgram.use();
+      source.bind(0);
+      fineProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      fineProgram.setUniform('uTexel', [1 / width, 1 / height]);
+      fineProgram.setUniform('uDir', dir);
+      fineProgram.setUniform('uRadius', { kind: 'int', value: subRadius });
+      fineProgram.setUniform('uPremultiplyInput', { kind: 'int', value: premultiplyInput ? 1 : 0 });
+      fineProgram.setUniform('uUnpremultiplyOutput', { kind: 'int', value: 0 });
+      this.quad.drawFullscreen(fineProgram);
+
+      target = this.pool.acquire(width, height);
+      const stridedProgram = this.program('box-blur-strided', boxBlurStridedFragmentShader);
+      target.bind();
+      stridedProgram.use();
+      stage1.texture.bind(0);
+      source.bind(1);
+      stridedProgram.setUniform('uBlockAvg', { kind: 'sampler2D', value: 0 });
+      stridedProgram.setUniform('uOriginal', { kind: 'sampler2D', value: 1 });
+      stridedProgram.setUniform('uTexel', [1 / width, 1 / height]);
+      stridedProgram.setUniform('uDir', dir);
+      stridedProgram.setUniform('uAxisExtent', { kind: 'int', value: axisExtent });
+      stridedProgram.setUniform('uRadius', { kind: 'int', value: r });
+      stridedProgram.setUniform('uSubRadius', { kind: 'int', value: subRadius });
+      stridedProgram.setUniform('uBlockCount', { kind: 'int', value: blockCount });
+      stridedProgram.setUniform('uPremultiplyOriginal', { kind: 'int', value: premultiplyInput ? 1 : 0 });
+      stridedProgram.setUniform('uUnpremultiplyOutput', { kind: 'int', value: unpremultiplyOutput ? 1 : 0 });
+      this.quad.drawFullscreen(stridedProgram);
+      result = target;
+      return result;
+    } finally {
+      if (stage1) this.pool.release(stage1);
+      if (target && target !== result) this.pool.release(target);
+    }
   }
 
   private applyMotionBlur(source: Texture, width: number, height: number, distance: number, angle: number): Framebuffer {
@@ -1144,17 +1571,76 @@ export class OpExecutor {
     }
 
     const taps = Math.max(2, Math.min(128, Math.round(dist) + 1));
-    const target = this.pool.acquire(width, height);
-    const program = this.program('motion-' + taps.toString(), motionBlurFragmentShader(taps));
     const rad = (angle * Math.PI) / 180;
     const stepPx = dist / (taps - 1);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uDelta', [(Math.cos(rad) * stepPx) / width, (Math.sin(rad) * stepPx) / height]);
-    this.quad.drawFullscreen(program);
-    return target;
+    const delta: readonly [number, number] = [(Math.cos(rad) * stepPx) / width, (Math.sin(rad) * stepPx) / height];
+
+    if (taps < MOTION_STRIDED_MIN_TAPS || this.exactSpatialOps || Math.min(width, height) < 8) {
+      const target = this.pool.acquire(width, height);
+      try {
+        const program = this.program('motion-blur', motionBlurFragmentShader);
+        target.bind();
+        program.use();
+        source.bind(0);
+        program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        program.setUniform('uDelta', delta);
+        program.setUniform('uPhase', 0);
+        program.setUniform('uTaps', { kind: 'int', value: taps });
+        program.setUniform('uPremultiplyInput', { kind: 'int', value: 1 });
+        program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: 1 });
+        this.quad.drawFullscreen(program);
+        return target;
+      } catch (error) {
+        this.pool.release(target);
+        throw error;
+      }
+    }
+
+    const subHalf = Math.max(1, Math.round((Math.sqrt(taps) - 1) / 2));
+    const blockTaps = 2 * subHalf + 1;
+    const blockCount = Math.floor(taps / blockTaps);
+    const phase = (taps - 1) * 0.5 - Math.floor((taps - 1) / 2);
+    let stage1: Framebuffer | null = null;
+    let target: Framebuffer | null = null;
+    let result: Framebuffer | null = null;
+    try {
+      stage1 = this.pool.acquire(width, height);
+      const fineProgram = this.program('motion-blur', motionBlurFragmentShader);
+      stage1.bind();
+      fineProgram.use();
+      source.bind(0);
+      fineProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      fineProgram.setUniform('uDelta', delta);
+      fineProgram.setUniform('uPhase', phase);
+      fineProgram.setUniform('uTaps', { kind: 'int', value: blockTaps });
+      fineProgram.setUniform('uPremultiplyInput', { kind: 'int', value: 1 });
+      fineProgram.setUniform('uUnpremultiplyOutput', { kind: 'int', value: 0 });
+      this.quad.drawFullscreen(fineProgram);
+
+      target = this.pool.acquire(width, height);
+      const stridedProgram = this.program('motion-blur-strided', motionBlurStridedFragmentShader);
+      stage1.texture.setFilter(this.gl.LINEAR);
+      target.bind();
+      stridedProgram.use();
+      stage1.texture.bind(0);
+      source.bind(1);
+      stridedProgram.setUniform('uBlockAvg', { kind: 'sampler2D', value: 0 });
+      stridedProgram.setUniform('uOriginal', { kind: 'sampler2D', value: 1 });
+      stridedProgram.setUniform('uDelta', delta);
+      stridedProgram.setUniform('uBorderMargin', [2 / width, 2 / height]);
+      stridedProgram.setUniform('uTaps', { kind: 'int', value: taps });
+      stridedProgram.setUniform('uSubHalf', { kind: 'int', value: subHalf });
+      stridedProgram.setUniform('uBlockCount', { kind: 'int', value: blockCount });
+      this.quad.drawFullscreen(stridedProgram);
+      result = target;
+      return result;
+    } finally {
+      if (stage1) {
+        stage1.texture.setFilter(this.gl.NEAREST);
+        this.pool.release(stage1);
+      }
+      if (target && target !== result) this.pool.release(target);
+    }
   }
 
   private applyRadialBlur(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
@@ -1360,13 +1846,14 @@ export class OpExecutor {
   }
 
   private applyGradientMap(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    // LUT uploads bind unit zero, so finish them before assigning the photo sampler.
+    const ramp = this.gradientRampLut(node);
     const target = this.pool.acquire(width, height);
     const program = this.program('gradient-map', gradientMapFragmentShader);
     target.bind();
     program.use();
     source.bind(0);
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    const ramp = this.gradientRampLut(node);
     ramp.bind(1);
     program.setUniform('uGradientRamp', { kind: 'sampler2D', value: 1 });
     this.quad.drawFullscreen(program);
@@ -1536,15 +2023,51 @@ export class OpExecutor {
 
   private applyOilPaint(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
     const radius = Math.max(1, Math.min(6, Math.round(numberParam(node, 'radius', 4))));
-    const target = this.pool.acquire(width, height);
-    const program = this.program('oil-paint-' + radius.toString(), oilPaintFragmentShader(radius));
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    this.quad.drawFullscreen(program);
-    return target;
+    let horiz: Framebuffer | null = null;
+    let quadStats: Framebuffer | null = null;
+    let target: Framebuffer | null = null;
+    let result: Framebuffer | null = null;
+    try {
+      horiz = this.pool.acquire(width, height);
+      const horizProgram = this.program('oil-paint-h', oilPaintHorizFragmentShader);
+      horiz.bind();
+      horizProgram.use();
+      source.bind(0);
+      horizProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      horizProgram.setUniform('uTexel', [1 / width, 1 / height]);
+      horizProgram.setUniform('uRadius', { kind: 'int', value: radius });
+      this.quad.drawFullscreen(horizProgram);
+
+      quadStats = this.pool.acquire(width, height);
+      const vertProgram = this.program('oil-paint-v', oilPaintVertFragmentShader);
+      quadStats.bind();
+      vertProgram.use();
+      horiz.texture.bind(0);
+      vertProgram.setUniform('uHoriz', { kind: 'sampler2D', value: 0 });
+      vertProgram.setUniform('uTexel', [1 / width, 1 / height]);
+      vertProgram.setUniform('uRadius', { kind: 'int', value: radius });
+      this.quad.drawFullscreen(vertProgram);
+      this.pool.release(horiz);
+      horiz = null;
+
+      target = this.pool.acquire(width, height);
+      const resolveProgram = this.program('oil-paint-resolve', oilPaintResolveFragmentShader);
+      target.bind();
+      resolveProgram.use();
+      source.bind(0);
+      quadStats.texture.bind(1);
+      resolveProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      resolveProgram.setUniform('uQuadStats', { kind: 'sampler2D', value: 1 });
+      resolveProgram.setUniform('uTexel', [1 / width, 1 / height]);
+      resolveProgram.setUniform('uRadius', { kind: 'int', value: radius });
+      this.quad.drawFullscreen(resolveProgram);
+      result = target;
+      return result;
+    } finally {
+      if (horiz) this.pool.release(horiz);
+      if (quadStats) this.pool.release(quadStats);
+      if (target && target !== result) this.pool.release(target);
+    }
   }
 
   private applyTiltShift(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
@@ -1557,12 +2080,15 @@ export class OpExecutor {
     const blurred = this.applyGaussianBlur(source, width, height, blur, blur);
     const target = this.pool.acquire(width, height);
     const program = this.program('tilt-shift', tiltShiftCompositeFragmentShader);
+    const frame = this.docCoordFrame;
     target.bind();
     program.use();
     source.bind(0);
     blurred.texture.bind(1);
     program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
     program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+    program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
+    program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
     program.setUniform('uCenter', numberParam(node, 'center', 0.5));
     program.setUniform('uWidth', numberParam(node, 'width', 0.22));
     program.setUniform('uOrient', { kind: 'int', value: stringParam(node, 'orientation', 'horizontal') === 'vertical' ? 1 : 0 });

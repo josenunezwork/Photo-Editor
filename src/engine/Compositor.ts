@@ -13,7 +13,7 @@ import {
   layerSourceSize,
   type Layer,
 } from '@/model/Layer';
-import { buildLayerSequence } from '@/model/LayerClipping';
+import { buildLayerSequence, type LayerSequenceEntry } from '@/model/LayerClipping';
 import type { BlendMode } from '@/model/types';
 import {
   ALL_CHANNELS_TARGETED,
@@ -74,18 +74,25 @@ export interface DocumentResourceResidencyWitnessV1 {
 }
 import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
-import { type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
+import {
+  releaseCachedTileAtlas,
+  type CaptureRawTextureTilesOptions,
+  type RawTextureTileSnapshot,
+} from './gl/rawTextureTileSnapshot';
 import { getTexImageSourceSize, Texture } from './gl/texture';
 import {
   askDraftPreviewScale,
   askStarterThumbnailScale,
   resolveAskDraftPreviewWindow,
+  scaleAdjustmentEffectsForPreview,
   scaleAskDraftDocument,
+  shouldPreviewAtViewport,
   windowAskDraftDocument,
   type AskDraftPreviewWindow,
   type AskDraftSelectionCache,
 } from './askDraftPreview';
 import { OpExecutor, type SelectionClip } from './ops/executor';
+import { effectsHash } from './ops/registry';
 import { blendModeGLSL } from './shaders/blend';
 import {
   blendIfGLSL,
@@ -111,6 +118,7 @@ export interface DraftThumbnailSampler {
   readonly scale: number;
   readonly width: number;
   readonly height: number;
+  setMask?(layerId: string, topDownCoverage: Float32Array | null): void;
   sample(variant: Document): ReadbackPixels;
   dispose(): void;
 }
@@ -677,6 +685,8 @@ export class Compositor {
   private askDraftScale = 1;
   private askDraftWindow: AskDraftPreviewWindow | null = null;
   private askDraftRenderer: Compositor | null = null;
+  private thumbnailSamplerChild: Compositor | null = null;
+  private thumbnailSamplerInUse = false;
   private readonly askDraftLayerCache = new Map<string, {
     sourceHandle: WebGLTexture | null;
     sourceGeneration: number;
@@ -686,6 +696,7 @@ export class Compositor {
     rectKey: string;
   }>();
   private readonly askDraftSelectionCache: { current: AskDraftSelectionCache | null } = { current: null };
+  private readonly previewTargetSizes = new Map<string, { readonly width: number; readonly height: number }>();
   private askDraftModelCache: {
     source: Document;
     window: AskDraftPreviewWindow;
@@ -724,6 +735,14 @@ export class Compositor {
   private accumulatorA: Framebuffer | null = null;
   private accumulatorB: Framebuffer | null = null;
   private cachedComposite: Framebuffer | null = null;
+  private cachedRootScopeKey: string | null = null;
+  private cachedRootEntryKeys: readonly string[] | null = null;
+  /**
+   * The inactive ping-pong accumulator left untouched by the final root entry's
+   * draw, holding the exact composite of `penultimateEntryKeys` at zero extra VRAM.
+   */
+  private penultimateComposite: Framebuffer | null = null;
+  private penultimateEntryKeys: readonly string[] | null = null;
   private creativeSamplingMaskOnlyLayerId: string | null = null;
   private cachedDocumentId: string | null = null;
   /** Immutable render graph claimed by the whole-frame cache entry. */
@@ -732,6 +751,7 @@ export class Compositor {
   private cachedSelection: Document['selection'] = null;
   private cachedRevision = -1;
   private cachedVariant: CompositeVariant = 'full';
+  private cachedExactSpatialOps = false;
   private cachedWidth = 0;
   private cachedHeight = 0;
   private comparisonSnapshot: Texture | null = null;
@@ -833,6 +853,17 @@ export class Compositor {
 
   uploadImageToLayer(layerId: string, source: TexImageSource): void {
     const sourceSize = getTexImageSourceSize(source);
+    this.uploadScaledImageToLayer(layerId, source, sourceSize.width, sourceSize.height);
+  }
+
+  uploadScaledImageToLayer(layerId: string, source: TexImageSource, targetWidth: number, targetHeight: number): void {
+    const sourceSize = getTexImageSourceSize(source);
+    const exactMatch = sourceSize.width === targetWidth && sourceSize.height === targetHeight;
+    if (exactMatch) {
+      this.previewTargetSizes.delete(layerId);
+    } else {
+      this.previewTargetSizes.set(layerId, { width: targetWidth, height: targetHeight });
+    }
     const destination = this.resources.ensureLayerTexture(layerId, sourceSize.width, sourceSize.height);
     const temp = new Texture(this.gl, {
       width: sourceSize.width,
@@ -858,7 +889,24 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
+  private materializeLayerPreviewTexture(layerId: string): void {
+    const target = this.previewTargetSizes?.get(layerId);
+    if (!target) return;
+    this.previewTargetSizes.delete(layerId);
+    const texture = this.resources.getTexture(layerId);
+    if (texture && (texture.width !== target.width || texture.height !== target.height)) {
+      this.resampleDrawableToLayer(
+        layerId,
+        'layer',
+        { x: 0, y: 0, w: texture.width, h: texture.height },
+        target.width,
+        target.height,
+      );
+    }
+  }
+
   uploadPixelsToLayer(layerId: string, width: number, height: number, pixels: Uint8Array): void {
+    this.previewTargetSizes.delete(layerId);
     const destination = this.resources.ensureLayerTexture(layerId, width, height);
     const temp = new Texture(this.gl, {
       width,
@@ -958,13 +1006,23 @@ export class Compositor {
     if (this.askDraftDocument) this.releaseAskDraftResources();
     this.releaseComparisonSnapshot();
     this.syncSelection(document);
-    const accumulator = this.composite(document);
-    this.present(accumulator, viewport, canvasSize, document);
+    const direct = this.directSingleLayerSampleTexture(document);
+    if (direct) {
+      this.presentTexture(direct, viewport, canvasSize, document);
+    } else {
+      const accumulator = this.composite(document);
+      this.present(accumulator, viewport, canvasSize, document);
+    }
     // CPU-submit time per frame. Cheap to record every frame; the perf HUD reads
     // it via getPerfStats(). True end-to-end GPU time comes from runBenchmark().
     pushPerfSample(this.perf, performance.now() - start);
     recordFrameTiming(start, document.revision);
     this.startIdleProgramsAfterFrame();
+  }
+
+  /** True when the visible viewport region is meaningfully smaller than full document resolution. */
+  shouldUseViewportPreview(document: Document, viewport: Viewport, canvasSize: CanvasSize): boolean {
+    return shouldPreviewAtViewport(document, viewport, canvasSize, this.caps.maxTextureSize, this.askDraftWindow);
   }
 
   /** Render an isolated, screen-sized draft without changing document-owned resources. */
@@ -979,6 +1037,7 @@ export class Compositor {
     const child = this.askDraftRenderer ??= new Compositor(this.canvas);
     child.setBackdrop(this.backdrop);
     child.setChannelView(this.channelView);
+    child.setChannelTarget(this.channelTarget);
     child.ops.setDocumentCoordFrame(
       window.cropped
         ? {
@@ -997,6 +1056,12 @@ export class Compositor {
         child.ops.invalidateLayer(cachedId);
         child.invalidate();
         this.askDraftLayerCache.delete(cachedId);
+      }
+    }
+    for (const cachedId of [...child.ops.cachedLayerIds()]) {
+      if (!activeIds.has(cachedId)) {
+        child.ops.invalidateLayer(cachedId);
+        child.invalidate();
       }
     }
 
@@ -1095,10 +1160,15 @@ export class Compositor {
         }
       : { ...viewport, zoom: previewZoom };
     child.render(preview, adjustedViewport, canvasSize);
+    const documentChanged = this.askDraftSourceDocument !== document;
     this.askDraftSourceDocument = document;
     this.askDraftDocument = preview;
     this.askDraftScale = scale;
     this.askDraftWindow = window;
+    if (documentChanged) {
+      this.programWarmup?.enqueue(document.layers.flatMap(layer => layer.effects), document.width, document.height);
+    }
+    this.startIdleProgramsAfterFrame();
   }
 
   private releaseAskDraftResources(): void {
@@ -1106,13 +1176,17 @@ export class Compositor {
     if (child) {
       child.ops.setDocumentCoordFrame(null);
       child.resources.disposeAll();
-      child.ops.invalidateAll();
-      child.pool.retireIdle(0);
+      child.ops.releaseDocumentResources();
+      child.pool.releaseIdle();
       child.accumulatorA?.destroy();
       child.accumulatorB?.destroy();
       child.accumulatorA = null;
       child.accumulatorB = null;
       child.cachedComposite = null;
+      child.cachedRootScopeKey = null;
+      child.cachedRootEntryKeys = null;
+      child.penultimateComposite = null;
+      child.penultimateEntryKeys = null;
       child.syncedSelectionId = null;
       child.invalidate();
     }
@@ -1259,7 +1333,31 @@ export class Compositor {
     const scale = askStarterThumbnailScale(document, longEdge, this.caps.maxTextureSize);
     const width = Math.max(1, Math.round(document.width * scale));
     const height = Math.max(1, Math.round(document.height * scale));
-    const child = new Compositor(this.canvas);
+    const reuseChild = !this.thumbnailSamplerInUse;
+    const child = reuseChild
+      ? (this.thumbnailSamplerChild ??= new Compositor(this.canvas))
+      : new Compositor(this.canvas);
+    if (reuseChild) this.thumbnailSamplerInUse = true;
+    const releaseChild = () => {
+      if (!reuseChild) {
+        child.dispose();
+        return;
+      }
+      child.ops.setDocumentCoordFrame(null);
+      child.resources.disposeAll();
+      child.ops.releaseDocumentResources();
+      // The reused child keeps its compiled programs and quad geometry; every
+      // render target it pooled for this sampler is returned to the driver.
+      child.pool.releaseIdle();
+      child.accumulatorA?.destroy();
+      child.accumulatorB?.destroy();
+      child.accumulatorA = null;
+      child.accumulatorB = null;
+      child.cachedComposite = null;
+      child.syncedSelectionId = null;
+      child.invalidate();
+      this.thumbnailSamplerInUse = false;
+    };
     child.setBackdrop(this.backdrop);
     child.setChannelView(ALL_CHANNELS_VISIBLE);
 
@@ -1288,7 +1386,7 @@ export class Compositor {
         }
       });
     } catch {
-      child.dispose();
+      releaseChild();
       return null;
     }
 
@@ -1308,10 +1406,25 @@ export class Compositor {
           return child.captureCompositeSample(scaled, Math.max(scaled.width, scaled.height));
         });
       },
+      setMask: (layerId: string, topDownCoverage: Float32Array | null): void => {
+        if (samplerDisposed || this.disposed || this.isContextLost()) return;
+        this.withGlState(() => {
+          if (!topDownCoverage) {
+            child.resources.dispose(layerId);
+            child.ops.invalidateLayer(layerId);
+            child.invalidate();
+            return;
+          }
+          child.resources.ensureLayerTexture(layerId, width, height);
+          child.resources.uploadMaskDataTopDown(layerId, width, height, topDownCoverage);
+          child.ops.invalidateLayer(layerId);
+          child.invalidate();
+        });
+      },
       dispose: () => {
         if (samplerDisposed) return;
         samplerDisposed = true;
-        child.dispose();
+        releaseChild();
       },
     };
   }
@@ -1553,6 +1666,10 @@ export class Compositor {
     };
   }
 
+  withExactSpatialOps<T>(fn: () => T): T {
+    return this.ops.withExactSpatialOps(fn);
+  }
+
   composite(document: Document): Framebuffer {
     return this.compositeVariant(document, 'full');
   }
@@ -1561,6 +1678,7 @@ export class Compositor {
     this.ops.setDocumentLutAssets(document.lutAssets);
     this.syncSelection(document);
     this.ensureCompositeTargets(document.width, document.height);
+    const exactSpatialOps = this.ops.isExactSpatialOps?.() ?? false;
 
     if (
       this.cachedComposite &&
@@ -1569,6 +1687,7 @@ export class Compositor {
       this.cachedSelection === document.selection &&
       this.cachedRevision === document.revision &&
       this.cachedVariant === variant &&
+      (this.cachedExactSpatialOps ?? false) === exactSpatialOps &&
       this.cachedWidth === document.width &&
       this.cachedHeight === document.height
     ) {
@@ -1599,21 +1718,119 @@ export class Compositor {
       throw new Error('Composite targets were not initialized.');
     }
 
-    let read = this.accumulatorA;
-    const write = this.accumulatorB;
-    read.bind();
-    this.gl.clearColor(0, 0, 0, 0);
-    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-
     const roots = document.layers.filter((layer) => layer.parentId === null);
-    read = this.renderLayerSequence(roots, document, read, write, variant);
+    if (!this.resources || this.renderLayerSequence !== Compositor.prototype.renderLayerSequence) {
+      let read = this.accumulatorA;
+      const write = this.accumulatorB;
+      read.bind();
+      this.gl.clearColor(0, 0, 0, 0);
+      this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+      read = this.renderLayerSequence(roots, document, read, write, variant);
+      this.cachedComposite = read;
+      this.cachedRootScopeKey = null;
+      this.cachedRootEntryKeys = null;
+      this.penultimateComposite = null;
+      this.penultimateEntryKeys = null;
+      this.cachedDocumentId = document.id;
+      this.cachedLayers = document.layers;
+      this.cachedSelection = document.selection;
+      this.cachedRevision = document.revision;
+      this.cachedVariant = variant;
+      this.cachedExactSpatialOps = exactSpatialOps;
+      this.cachedWidth = document.width;
+      this.cachedHeight = document.height;
+      recordCompositeMode(this.perf, 'full');
+      return read;
+    }
+
+    const parentById = new Map<string, string | null>();
+    for (const layer of document.layers) {
+      parentById.set(layer.id, layer.parentId ?? null);
+    }
+    const lutDigestKey = document.lutAssets
+      ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
+      : '';
+    const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:sel:${document.selection?.id ?? 'none'}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
+    const visibleEntries = buildLayerSequence(roots).filter((entry) => {
+      const layer = entry.kind === 'layer' ? entry.layer : entry.base;
+      return layer.visible && layer.opacity > 0;
+    });
+    const entryKeys = visibleEntries.map((entry) => this.describeSequenceEntry(entry, document, parentById));
+
+    let read = this.accumulatorA;
+    let write = this.accumulatorB;
+    let startIndex = 0;
+    let lastBackdropFb: Framebuffer | null = null;
+    let lastBackdropLen = 0;
+
+    if (entryKeys.length >= 2) {
+      const prefixLen = entryKeys.length - 1;
+      if (
+        this.cachedComposite !== null
+        && (this.cachedComposite === this.accumulatorA || this.cachedComposite === this.accumulatorB)
+        && this.cachedRootScopeKey === rootScopeKey
+        && this.cachedRootEntryKeys !== null
+        && this.cachedRootEntryKeys.length === prefixLen
+        && this.cachedRootEntryKeys.every((key, idx) => key === entryKeys[idx])
+      ) {
+        read = this.cachedComposite;
+        write = read === this.accumulatorA ? this.accumulatorB : this.accumulatorA;
+        startIndex = prefixLen;
+        lastBackdropFb = read;
+        lastBackdropLen = prefixLen;
+      } else if (
+        this.penultimateComposite !== null
+        && (this.penultimateComposite === this.accumulatorA || this.penultimateComposite === this.accumulatorB)
+        && this.cachedRootScopeKey === rootScopeKey
+        && this.penultimateEntryKeys !== null
+        && this.penultimateEntryKeys.length === prefixLen
+        && this.penultimateEntryKeys.every((key, idx) => key === entryKeys[idx])
+      ) {
+        read = this.penultimateComposite;
+        write = read === this.accumulatorA ? this.accumulatorB : this.accumulatorA;
+        startIndex = prefixLen;
+        lastBackdropFb = read;
+        lastBackdropLen = prefixLen;
+      }
+    }
+
+    if (startIndex === 0) {
+      read.bind();
+      this.gl.clearColor(0, 0, 0, 0);
+      this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+    }
+
+    let backdropKey = startIndex > 0
+      ? `${rootScopeKey}|${entryKeys.slice(0, startIndex).join('|')}`
+      : rootScopeKey;
+    for (let i = startIndex; i < visibleEntries.length; i += 1) {
+      const entry = visibleEntries[i];
+      const beforeDrawFb = read;
+      const beforeDrawLen = i;
+      const didDraw = entry.kind === 'clipping-run'
+        ? this.drawClippingRun(read, write, entry.base, entry.clipped, document, variant, parentById)
+        : this.drawLayerEntry(read, write, entry.layer, document, variant, null, backdropKey, parentById);
+      if (didDraw) {
+        const nextRead = write;
+        write = read;
+        read = nextRead;
+        lastBackdropFb = beforeDrawLen >= 1 ? beforeDrawFb : null;
+        lastBackdropLen = beforeDrawLen >= 1 ? beforeDrawLen : 0;
+        backdropKey += '|' + entryKeys[i];
+      }
+    }
 
     this.cachedComposite = read;
+    this.cachedRootScopeKey = rootScopeKey;
+    this.cachedRootEntryKeys = entryKeys;
+    this.penultimateComposite = lastBackdropFb;
+    this.penultimateEntryKeys = lastBackdropFb ? entryKeys.slice(0, lastBackdropLen) : null;
     this.cachedDocumentId = document.id;
     this.cachedLayers = document.layers;
     this.cachedSelection = document.selection;
     this.cachedRevision = document.revision;
     this.cachedVariant = variant;
+    this.cachedExactSpatialOps = exactSpatialOps;
     this.cachedWidth = document.width;
     this.cachedHeight = document.height;
     recordCompositeMode(this.perf, 'full');
@@ -1645,6 +1862,10 @@ export class Compositor {
     }
 
     const other = cached === a ? b : a;
+    this.cachedRootScopeKey = null;
+    this.cachedRootEntryKeys = null;
+    this.penultimateComposite = null;
+    this.penultimateEntryKeys = null;
     // docRect is top-left-origin document space; the GL scissor origin is bottom-left.
     const scissorY = document.height - (docRect.y + docRect.h);
 
@@ -1757,15 +1978,22 @@ export class Compositor {
   }
 
   present(accumulator: Framebuffer, viewport: Viewport, canvasSize: CanvasSize, document: Document): void {
+    this.presentTexture(accumulator.texture, viewport, canvasSize, document);
+  }
+
+  private presentTexture(texture: Texture, viewport: Viewport, canvasSize: CanvasSize, document: Document): void {
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
 
+    const scaledPreview = typeof texture.width === 'number'
+      && typeof texture.height === 'number'
+      && (texture.width !== document.width || texture.height !== document.height);
     try {
-      accumulator.texture.setFilter(viewport.zoom >= 1 ? this.gl.NEAREST : this.gl.LINEAR);
+      texture.setFilter(viewport.zoom >= 1 && !scaledPreview ? this.gl.NEAREST : this.gl.LINEAR);
       this.presentProgram.use();
-      accumulator.texture.bind(0);
+      texture.bind(0);
       this.presentProgram.setUniform('uAccumulator', { kind: 'sampler2D', value: 0 });
       this.presentProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
       this.presentProgram.setUniform('uDocumentSize', [document.width, document.height]);
@@ -1778,7 +2006,7 @@ export class Compositor {
       this.presentProgram.setUniform('uChannelMask', channels.mask);
       this.quad.drawFullscreen(this.presentProgram);
     } finally {
-      accumulator.texture.setFilter(this.gl.NEAREST);
+      texture.setFilter(this.gl.NEAREST);
     }
   }
 
@@ -1826,6 +2054,7 @@ export class Compositor {
     this.coverageStrokeTexture = null;
     this.imageRegionTexture?.destroy();
     this.imageRegionTexture = null;
+    releaseCachedTileAtlas(this.gl);
   }
 
   /**
@@ -1883,6 +2112,10 @@ export class Compositor {
     this.cachedDocumentId = null;
     this.cachedLayers = null;
     this.cachedSelection = null;
+    this.cachedRootScopeKey = null;
+    this.cachedRootEntryKeys = null;
+    this.penultimateComposite = null;
+    this.penultimateEntryKeys = null;
     this.invalidateComparisonCapture();
     this.pendingDirty = 'full';
   }
@@ -1893,6 +2126,9 @@ export class Compositor {
     this.releaseAskDraftResources();
     this.askDraftRenderer?.dispose();
     this.askDraftRenderer = null;
+    this.thumbnailSamplerChild?.dispose();
+    this.thumbnailSamplerChild = null;
+    this.thumbnailSamplerInUse = false;
     this.programWarmup?.dispose();
     this.creativeGpuProof?.dispose();
     this.creativeGpuProof = null;
@@ -1906,6 +2142,8 @@ export class Compositor {
     this.accumulatorA?.destroy();
     this.accumulatorB?.destroy();
     this.accumulatorA = null; this.accumulatorB = null; this.cachedComposite = null;
+    this.cachedRootScopeKey = null; this.cachedRootEntryKeys = null;
+    this.penultimateComposite = null; this.penultimateEntryKeys = null;
     this.convertProgram.destroy();
     this.copyProgram.destroy();
     this.warpProgram.destroy();
@@ -1937,6 +2175,7 @@ export class Compositor {
   }
 
   captureLayerResourceSnapshot(layerId: string, maxBytes: number): LayerResourceSnapshot | null {
+    this.materializeLayerPreviewTexture(layerId);
     return this.resources.captureLayerResourceSnapshot(layerId, maxBytes);
   }
 
@@ -1994,6 +2233,11 @@ export class Compositor {
     return this.resources.captureSnapshot(maxBytes);
   }
 
+  /** Context recovery pairs this resident checkpoint with the unchanged cold-page registry. */
+  captureResidentResourceSnapshot(maxBytes: number): ResourceManagerSnapshot {
+    return this.resources.captureSnapshot(maxBytes, { residentOnly: true });
+  }
+
   /** Restore a complete raw checkpoint after constructing a fresh context. */
   restoreResourceSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
     this.resources.restoreSnapshot(snapshot, maxBytes);
@@ -2012,8 +2256,31 @@ export class Compositor {
     this.invalidate();
   }
 
-  captureDrawableTiles(layerId: string, kind: DrawableKind, sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] {
-    return this.resources.captureDrawableTiles(layerId, kind, sourceId, rects);
+  captureDrawableTiles(
+    layerId: string,
+    kind: DrawableKind,
+    sourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): RawTextureTileSnapshot[] {
+    if (kind === 'layer') {
+      this.materializeLayerPreviewTexture(layerId);
+    }
+    return this.resources.captureDrawableTiles(layerId, kind, sourceId, rects, options);
+  }
+
+  captureDrawableTilePair(
+    layerId: string,
+    kind: DrawableKind,
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] } {
+    if (kind === 'layer') {
+      this.materializeLayerPreviewTexture(layerId);
+    }
+    return this.resources.captureDrawableTilePair(layerId, kind, beforeSourceId, afterSourceId, rects, options);
   }
 
   restoreDrawableTiles(layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]): void {
@@ -2026,11 +2293,19 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
+  invalidateLayerCache(layerId: string): void {
+    this.ops.invalidateLayer(layerId);
+    this.invalidate();
+  }
+
   disposeLayerResource(layerId: string): void {
+    this.previewTargetSizes?.delete(layerId);
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
     this.ops.invalidateLayer(layerId);
-    this.invalidate();
+    if (this.isRenderedLayerId(layerId)) {
+      this.invalidate();
+    }
   }
 
   /**
@@ -2205,6 +2480,8 @@ export class Compositor {
         if (accumulator === this.accumulatorB) this.accumulatorB = null;
         this.cachedComposite = null; this.cachedRevision = -1; this.cachedLayers = null;
         this.cachedDocumentId = null; this.cachedSelection = null; this.pendingDirty = null;
+        this.cachedRootScopeKey = null; this.cachedRootEntryKeys = null;
+        this.penultimateComposite = null; this.penultimateEntryKeys = null;
         return ticket;
       });
     } catch { if (ownedTicket) this.creativeCaptures.release(ownedTicket); return null; }
@@ -2337,14 +2614,38 @@ export class Compositor {
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     this.cachedComposite = fb;
+    this.cachedRootScopeKey = null;
+    this.cachedRootEntryKeys = null;
+    this.penultimateComposite = null;
+    this.penultimateEntryKeys = null;
     this.cachedDocumentId = document.id;
     this.cachedLayers = document.layers;
     this.cachedSelection = document.selection;
     this.cachedRevision = revision;
     this.cachedVariant = 'full';
+    this.cachedExactSpatialOps = this.ops.isExactSpatialOps();
     this.cachedWidth = document.width;
     this.cachedHeight = document.height;
     this.pendingDirty = null;
+  }
+
+  /**
+   * Advances the cached composite's revision marker when a completed regional
+   * resource edit publishes its History entry without changing the layer graph,
+   * selection, or canvas dimensions. Any pending regional replay stays intact.
+   */
+  adoptCachedCompositeRevision(document: Document): void {
+    if (
+      this.cachedComposite &&
+      this.cachedRevision >= 0 &&
+      this.cachedDocumentId === document.id &&
+      this.cachedLayers === document.layers &&
+      this.cachedSelection === document.selection &&
+      this.cachedWidth === document.width &&
+      this.cachedHeight === document.height
+    ) {
+      this.cachedRevision = document.revision;
+    }
   }
 
   /**
@@ -2437,10 +2738,15 @@ export class Compositor {
   }
 
   warmSubjectCutoutGpuRefiner(): void {
-    if (this.disposed || this.isContextLost() || this.subjectCutoutGpuRefiner) return;
+    if (this.disposed || this.isContextLost()) return;
+    if (this.subjectCutoutGpuRefiner) {
+      this.subjectCutoutGpuRefiner.warm();
+      return;
+    }
     void import('./gl/subjectCutoutGpuRefine').then(({ createSubjectCutoutGpuRefiner }) => {
       if (!this.disposed && !this.isContextLost()) {
         this.subjectCutoutGpuRefiner ??= createSubjectCutoutGpuRefiner(this.gl);
+        this.subjectCutoutGpuRefiner.warm();
       }
     }).catch(() => undefined);
   }
@@ -2453,16 +2759,17 @@ export class Compositor {
     document: Document,
     seed: Uint8Array,
     grid: Readonly<{ width: number; height: number }>,
+    signal?: AbortSignal,
   ): Promise<Uint8Array | null> {
-    if (this.disposed || this.isContextLost() || document.width < 1 || document.height < 1) {
+    if (signal?.aborted || this.disposed || this.isContextLost() || document.width < 1 || document.height < 1) {
       return null;
     }
     const { createSubjectCutoutGpuRefiner } = await import('./gl/subjectCutoutGpuRefine');
-    if (this.disposed || this.isContextLost()) return null;
+    if (signal?.aborted || this.disposed || this.isContextLost()) return null;
     this.subjectCutoutGpuRefiner ??= createSubjectCutoutGpuRefiner(this.gl);
     const texture = this.directSingleLayerSampleTexture(document) ?? this.composite(document).texture;
     if (texture.width !== document.width || texture.height !== document.height) return null;
-    return this.subjectCutoutGpuRefiner.refine(texture, seed, grid);
+    return this.subjectCutoutGpuRefiner.refineAsync(texture, seed, grid, signal);
   }
 
   /** Main native pixel allocations. Driver/shader overhead and incidental presentation owners are separate. */
@@ -2472,7 +2779,7 @@ export class Compositor {
     const pixelBytes = this.formats.type === this.gl.UNSIGNED_BYTE ? 4 : 8;
     let accumulatorBytes = 0;
     for (const framebuffer of new Set([this.accumulatorA, this.accumulatorB])) if (framebuffer) accumulatorBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
-    const effectCacheBytes = this.ops.layerCacheRetainedBytes();
+    const effectCacheBytes = this.ops.layerCacheRetainedBytes() + this.ops.prefixCacheRetainedBytes();
     // Per-gesture staging is a main pixel allocation like any other: the
     // coverage buffer is drawable-sized, so omitting it under-reported the
     // renderer by tens of MiB for the whole life of a stroke.
@@ -2787,7 +3094,190 @@ export class Compositor {
     this.invalidate();
   }
 
+  /**
+   * Non-blocking checked mask installation for unpublished layers. Packs top-left
+   * alpha8 rows into bottom-up RGBA8 bands with event-loop yields and verifies
+   * every installed mask texel on the GPU against an R8 upload reference via
+   * fenceSync, disposing any partial allocation on failure.
+   */
+  async installLayerMaskCheckedAsync(
+    layer: Layer,
+    width: number,
+    height: number,
+    alpha8: Uint8Array,
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly stripRows?: number;
+    },
+  ): Promise<boolean> {
+    const signal = options?.signal;
+    const expected = layerSourceSize(layer);
+    const expectedPixels = Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0
+      ? width * height
+      : -1;
+    if (
+      signal?.aborted
+      || this.disposed
+      || this.gl.isContextLost()
+      || !layer.hasMask
+      || expected.w !== width
+      || expected.h !== height
+      || expectedPixels < 0
+      || !Number.isSafeInteger(expectedPixels)
+      || !(alpha8 instanceof Uint8Array)
+      || (typeof SharedArrayBuffer !== 'undefined' && alpha8.buffer instanceof SharedArrayBuffer)
+      || alpha8.byteLength !== expectedPixels
+      || this.resources.getMask(layer.id) !== null
+      || this.gl.getError() !== this.gl.NO_ERROR
+    ) {
+      return false;
+    }
+
+    const sourceAlpha = alpha8.slice();
+    if (expectedPixels >= 4_000_000) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (
+        signal?.aborted
+        || this.disposed
+        || this.gl.isContextLost()
+        || this.resources.getMask(layer.id) !== null
+        || this.gl.getError() !== this.gl.NO_ERROR
+      ) {
+        return false;
+      }
+    }
+
+    const hadLayerTexture = this.resources.getTexture(layer.id) !== null;
+    const stripRows = Math.max(1, Math.floor(options?.stripRows ?? 512));
+    const littleEndian = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
+    try {
+      const source = this.resources.ensureLayerSourceTexture(layer);
+      const destination = this.resources.createMaskTexture(layer.id, width, height);
+      if (
+        source.width !== width
+        || source.height !== height
+        || destination.width !== width
+        || destination.height !== height
+        || this.gl.getError() !== this.gl.NO_ERROR
+      ) {
+        throw new Error('mask-allocation-failed');
+      }
+
+      const upload = new Texture(this.gl, {
+        width,
+        height,
+        internalFormat: this.gl.R8,
+        format: this.gl.RED,
+        type: this.gl.UNSIGNED_BYTE,
+        filter: this.gl.NEAREST,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
+      try {
+        if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('mask-upload-alloc-failed');
+        const maxBandPixels = Math.min(height, stripRows) * width;
+        const packedBytes = new Uint8Array(maxBandPixels * 4);
+        const packedWords = littleEndian ? new Uint32Array(packedBytes.buffer) : null;
+        let sliceStart = performance.now();
+
+        for (let y = 0; y < height; y += stripRows) {
+          if (
+            signal?.aborted
+            || this.disposed
+            || this.gl.isContextLost()
+            || this.resources.getTexture(layer.id) !== source
+            || this.resources.getMask(layer.id) !== destination
+          ) {
+            throw new Error('mask-upload-aborted');
+          }
+          const bandH = Math.min(stripRows, height - y);
+          const bandAlpha = sourceAlpha.subarray(y * width, (y + bandH) * width);
+          for (let row = 0; row < bandH; row += 1) {
+            const srcRow = row * width;
+            const dstRow = (bandH - 1 - row) * width;
+            if (packedWords) {
+              for (let x = 0; x < width; x += 1) {
+                packedWords[dstRow + x] = 0xff000000 | (bandAlpha[srcRow + x]! * 0x010101);
+              }
+            } else {
+              for (let x = 0; x < width; x += 1) {
+                const v = bandAlpha[srcRow + x]!;
+                const o = (dstRow + x) * 4;
+                packedBytes[o] = v;
+                packedBytes[o + 1] = v;
+                packedBytes[o + 2] = v;
+                packedBytes[o + 3] = 255;
+              }
+            }
+          }
+          const packedView = packedBytes.subarray(0, bandH * width * 4);
+          this.withGlState(() => {
+            const prevAlign = this.gl.getParameter(this.gl.UNPACK_ALIGNMENT) as number | null;
+            this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 1);
+            try {
+              upload.uploadSubPixels(0, y, width, bandH, bandAlpha, this.gl.RED, this.gl.UNSIGNED_BYTE);
+            } finally {
+              if (typeof prevAlign === 'number') {
+                this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, prevAlign);
+              }
+            }
+            destination.uploadSubPixels(0, height - y - bandH, width, bandH, packedView, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+          });
+          if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('mask-upload-failed');
+          if (y + bandH < height && performance.now() - sliceStart >= 8) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            sliceStart = performance.now();
+          }
+        }
+
+        const installed = this.resources.getMask(layer.id);
+        if (
+          signal?.aborted
+          || this.disposed
+          || this.gl.isContextLost()
+          || this.resources.getTexture(layer.id) !== source
+          || !installed
+          || installed !== destination
+          || installed.width !== width
+          || installed.height !== height
+        ) {
+          throw new Error('mask-residency-failed');
+        }
+        const verified = typeof this.gl.fenceSync === 'function' && typeof this.gl.getBufferSubData === 'function'
+          ? await this.readback.verifyMaskMatchesUploadAlpha8Async(installed, upload, width, height, signal)
+          : this.maskMatchesAlpha8(layer, width, height, sourceAlpha);
+        if (!verified) throw new Error('mask-residency-failed');
+      } finally {
+        upload.destroy();
+      }
+
+      const finalInstalled = this.resources.getMask(layer.id);
+      if (
+        signal?.aborted
+        || this.disposed
+        || this.gl.isContextLost()
+        || this.resources.getTexture(layer.id) !== source
+        || !finalInstalled
+        || finalInstalled !== destination
+        || finalInstalled.width !== width
+        || finalInstalled.height !== height
+        || this.gl.getError() !== this.gl.NO_ERROR
+      ) {
+        throw new Error('mask-residency-failed');
+      }
+      this.invalidate();
+      return true;
+    } catch {
+      if (hadLayerTexture) {
+        this.deleteMaskResource(layer.id);
+      } else {
+        this.disposeLayerResource(layer.id);
+      }
+      return false;
+    }
+  }
+
   copyLayerTexture(sourceId: string, targetId: string): boolean {
+    this.materializeLayerPreviewTexture(sourceId);
     const source = this.resources.getTexture(sourceId);
 
     if (!source || sourceId === targetId) {
@@ -2802,7 +3292,37 @@ export class Compositor {
 
     const destination = existing ?? this.resources.createLayerTexture(targetId, source.width, source.height);
     try {
-      if (!this.copyTextureChecked(source, destination)) throw new Error('copy-failed');
+      if (!this.copyTextureChecked(source, destination, existing !== null)) throw new Error('copy-failed');
+      this.bumpLayerSourceRevision(targetId);
+      return true;
+    } catch {
+      if (!existing) this.disposeLayerResource(targetId);
+      return false;
+    }
+  }
+
+  /**
+   * GPU-only pre-gesture backup copy for interactive raster strokes. Avoids
+   * allocating a rollback texture or forcing a synchronous CPU readback stall
+   * on pointerdown; stroke settlement verifies the retained tile diff (or runs
+   * a checked restore on undo).
+   */
+  stageLayerBackup(sourceId: string, targetId: string): boolean {
+    this.materializeLayerPreviewTexture(sourceId);
+    const source = this.resources.getTexture(sourceId);
+    if (!source || sourceId === targetId) {
+      return false;
+    }
+    const existing = this.resources.getTexture(targetId);
+    if (existing && (existing.width !== source.width || existing.height !== source.height)) {
+      return false;
+    }
+    const destination = existing ?? this.resources.createLayerTexture(targetId, source.width, source.height);
+    try {
+      this.copyTexture(source, destination);
+      if (typeof (this.gl as Partial<WebGL2RenderingContext>).flush === 'function') {
+        this.gl.flush();
+      }
       this.bumpLayerSourceRevision(targetId);
       return true;
     } catch {
@@ -2996,6 +3516,9 @@ export class Compositor {
     blendMode: BlendMode = 'normal',
     effect?: PaintCoverageEffect,
   ): void {
+    if (kind === 'layer') {
+      this.materializeLayerPreviewTexture(layerId);
+    }
     const destination = this.drawableTexture(layerId, kind);
     const backup = this.resources.getTexture(backupId);
 
@@ -3138,6 +3661,9 @@ export class Compositor {
     opacity: number,
     replace = false,
   ): boolean {
+    if (kind === 'layer') {
+      this.materializeLayerPreviewTexture(layerId);
+    }
     const destination = this.drawableTexture(layerId, kind);
     const source = replace ? null : this.resources.getTexture(sourceId);
 
@@ -3419,7 +3945,7 @@ export class Compositor {
     // directly avoids reallocating and rendering a full-resolution float accumulator.
     const direct = this.directSingleLayerSampleTexture(document);
     if (direct) {
-      if (width === document.width && height === document.height) {
+      if (width === direct.width && height === direct.height) {
         return this.readTextureSrgb(direct, width, height, false);
       }
       try {
@@ -3480,7 +4006,11 @@ export class Compositor {
       return null;
     }
     const texture = this.resources.getTexture(layer.id);
-    return texture && texture.width === document.width && texture.height === document.height ? texture : null;
+    if (!texture) return null;
+    const previewTarget = this.previewTargetSizes?.get(layer.id);
+    const matchesDocument = (texture.width === document.width && texture.height === document.height)
+      || (previewTarget?.width === document.width && previewTarget.height === document.height);
+    return matchesDocument ? texture : null;
   }
 
   /** Bounded direct rect resample; avoids global-grid phase dropping a 1px region. */
@@ -3600,15 +4130,11 @@ export class Compositor {
       return null;
     }
 
-    const texture = this.ops.applyLayerEffects(
-      layer.id,
-      source,
-      layer.effects,
-      this.sourceRevisions.get(layer.id) ?? 0,
-    );
-    const scale = Math.min(1, maxSampleEdge / Math.max(texture.width, texture.height));
-    const width = Math.max(1, Math.round(texture.width * scale));
-    const height = Math.max(1, Math.round(texture.height * scale));
+    const revision = this.sourceRevisions.get(layer.id) ?? 0;
+    const scale = Math.min(1, maxSampleEdge / Math.max(source.width, source.height));
+    const width = Math.max(1, Math.round(source.width * scale));
+    const height = Math.max(1, Math.round(source.height * scale));
+    const cached = this.ops.peekCachedLayerEffects(layer.id, source, layer.effects, revision);
     const target = Framebuffer.create(this.gl, {
       width,
       height,
@@ -3619,20 +4145,106 @@ export class Compositor {
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     const pixels = new Uint8Array(width * height * 4);
+    let smallSource: Framebuffer | null = null;
+    let smallResult: { texture: Texture; framebuffer: Framebuffer | null } | null = null;
 
     try {
+      let sampleTexture: Texture;
+      if (cached !== null) {
+        sampleTexture = cached;
+      } else if (scale >= 0.999) {
+        sampleTexture = this.withScissorDisabled(() => this.ops.applyLayerEffects(layer.id, source, layer.effects, revision));
+      } else {
+        // Evaluate uncached histograms at the sample grid (<= 192 px) rather than
+        // blocking the commit frame on a full-resolution 24 MP effect pass + readback.
+        smallSource = this.pool.acquire(width, height);
+        this.withScissorDisabled(() => {
+          this.copyDraftTexture(source, smallSource!.texture);
+          const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, null);
+          smallResult = this.ops.applyEffects(smallSource!.texture, scaledEffects, width, height);
+        });
+        sampleTexture = smallResult!.texture;
+      }
+
       target.bind();
       this.histogramProgram.use();
-      texture.bind(0);
+      sampleTexture.bind(0);
       this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       this.quad.drawFullscreen(this.histogramProgram);
 
       this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
     } finally {
+      if (smallResult) this.ops.release(smallResult);
+      if (smallSource) this.pool.release(smallSource);
       target.destroy();
     }
 
     return histogramFromPixels(pixels, bins);
+  }
+
+  private buildParentById(document: Document): Map<string, string | null> {
+    const parentById = new Map<string, string | null>();
+    for (const layer of document.layers) {
+      parentById.set(layer.id, layer.parentId ?? null);
+    }
+    return parentById;
+  }
+
+  private describeSingleLayerForBackdrop(layer: Layer): string {
+    const corners = quadCorners(layer);
+    const tex = this.resources.getTexture(layer.id);
+    const mask = layer.hasMask ? this.resources.getMask(layer.id) : null;
+    return [
+      layer.id,
+      layer.parentId ?? '',
+      layer.type,
+      layer.visible ? 1 : 0,
+      layer.opacity,
+      layer.blendMode,
+      layer.clipToBelow ? 1 : 0,
+      layer.adjustmentScope ?? '',
+      layer.adjustmentSelection ?? '',
+      layer.hasMask ? 1 : 0,
+      layer.maskEnabled ? 1 : 0,
+      layer.offset.x,
+      layer.offset.y,
+      layer.size.w,
+      layer.size.h,
+      layer.rotation,
+      corners ? corners.flatMap((corner) => [corner.x, corner.y]).join(',') : '',
+      this.sourceRevisions.get(layer.id) ?? 0,
+      tex ? `${tex.width}x${tex.height}@${tex.storageMutationGeneration}` : 'notex',
+      mask ? `${mask.width}x${mask.height}@${mask.storageMutationGeneration}` : 'nomask',
+      effectsHash(layer.effects.filter((effect) => effect.enabled)),
+      layer.styles.length > 0 ? JSON.stringify(layer.styles) : '',
+      layer.blendIf ? JSON.stringify(layer.blendIf) : '',
+    ].join(':');
+  }
+
+  private describeLayerTreeForBackdrop(
+    layer: Layer,
+    document: Document,
+    parentById: ReadonlyMap<string, string | null>,
+  ): string {
+    if (layer.type !== 'group') {
+      return this.describeSingleLayerForBackdrop(layer);
+    }
+    const descendants = document.layers
+      .filter((candidate) => candidate.id === layer.id || this.isGroupDescendant(candidate, layer.id, parentById))
+      .map((candidate) => this.describeSingleLayerForBackdrop(candidate));
+    return `group(${descendants.join(';')})`;
+  }
+
+  private describeSequenceEntry(
+    entry: LayerSequenceEntry,
+    document: Document,
+    parentById: ReadonlyMap<string, string | null>,
+  ): string {
+    if (entry.kind === 'layer') {
+      return this.describeLayerTreeForBackdrop(entry.layer, document, parentById);
+    }
+    const clippedKeys = entry.clipped.map((clipped) => this.describeLayerTreeForBackdrop(clipped, document, parentById));
+    return `clip(${this.describeLayerTreeForBackdrop(entry.base, document, parentById)}=>[${clippedKeys.join(',')}])`;
   }
 
   private renderLayerSequence(
@@ -3641,9 +4253,13 @@ export class Compositor {
     initialRead: Framebuffer,
     initialWrite: Framebuffer,
     variant: CompositeVariant,
+    initialBackdropKey: string | null = null,
+    existingParentById?: ReadonlyMap<string, string | null>,
   ): Framebuffer {
     let read = initialRead;
     let write = initialWrite;
+    let backdropKey = this.regionReplayActive ? null : initialBackdropKey;
+    const parentById = backdropKey !== null ? (existingParentById ?? this.buildParentById(document)) : undefined;
 
     for (const entry of buildLayerSequence(layers)) {
       const layer = entry.kind === 'layer' ? entry.layer : entry.base;
@@ -3653,13 +4269,16 @@ export class Compositor {
       }
 
       const didDraw = entry.kind === 'clipping-run'
-        ? this.drawClippingRun(read, write, entry.base, entry.clipped, document, variant)
-        : this.drawLayerEntry(read, write, entry.layer, document, variant, null);
+        ? this.drawClippingRun(read, write, entry.base, entry.clipped, document, variant, parentById)
+        : this.drawLayerEntry(read, write, entry.layer, document, variant, null, backdropKey, parentById);
 
       if (didDraw) {
         const nextRead = write;
         write = read;
         read = nextRead;
+        if (backdropKey !== null && parentById) {
+          backdropKey += '|' + this.describeSequenceEntry(entry, document, parentById);
+        }
       }
     }
 
@@ -3673,15 +4292,17 @@ export class Compositor {
     document: Document,
     variant: CompositeVariant,
     clipBase: Texture | null,
+    backdropKey: string | null = null,
+    parentById?: ReadonlyMap<string, string | null>,
   ): boolean {
     if (!layer.visible || layer.opacity <= 0) {
       return false;
     }
 
     return layer.type === 'group'
-      ? this.drawGroup(base, target, layer, document, variant, clipBase)
+      ? this.drawGroup(base, target, layer, document, variant, clipBase, backdropKey, parentById)
       : layer.type === 'adjustment'
-        ? this.drawAdjustmentLayer(base, target, layer, document, variant, clipBase)
+        ? this.drawAdjustmentLayer(base, target, layer, document, variant, clipBase, backdropKey)
         : this.drawLayer(base, target, layer, document, variant, clipBase);
   }
 
@@ -3698,6 +4319,7 @@ export class Compositor {
     clippedLayers: readonly Layer[],
     document: Document,
     variant: CompositeVariant,
+    existingParentById?: ReadonlyMap<string, string | null>,
   ): boolean {
     let runA: Framebuffer | null = null;
     let runB: Framebuffer | null = null;
@@ -3724,20 +4346,30 @@ export class Compositor {
       };
       let read = runA;
       let write = runB;
+      const parentById = !this.regionReplayActive ? (existingParentById ?? this.buildParentById(document)) : undefined;
+      let runBackdropKey: string | null = !this.regionReplayActive
+        ? `clip:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:sel:${document.selection?.id ?? 'none'}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
+        : null;
 
-      if (!this.drawLayerEntry(read, write, isolatedBase, document, variant, null)) {
+      if (!this.drawLayerEntry(read, write, isolatedBase, document, variant, null, runBackdropKey, parentById)) {
         return false;
       }
 
       [read, write] = [write, read];
       this.copyTexture(read.texture, clipBase.texture);
+      if (runBackdropKey !== null && parentById) {
+        runBackdropKey += '|base:' + this.describeLayerTreeForBackdrop(isolatedBase, document, parentById);
+      }
 
       for (const clipped of clippedLayers) {
-        if (!this.drawLayerEntry(read, write, clipped, document, variant, clipBase.texture)) {
+        if (!this.drawLayerEntry(read, write, clipped, document, variant, clipBase.texture, runBackdropKey, parentById)) {
           continue;
         }
 
         [read, write] = [write, read];
+        if (runBackdropKey !== null && parentById) {
+          runBackdropKey += '|clipped:' + this.describeLayerTreeForBackdrop(clipped, document, parentById);
+        }
       }
 
       const runLayer: Layer = {
@@ -3769,12 +4401,16 @@ export class Compositor {
     document: Document,
     variant: CompositeVariant,
     clipBase: Texture | null,
+    backdropKey: string | null = null,
+    existingParentById?: ReadonlyMap<string, string | null>,
   ): boolean {
     const children = document.layers.filter((layer) => layer.parentId === group.id);
 
     if (children.length === 0) {
       return false;
     }
+
+    const parentById = !this.regionReplayActive ? (existingParentById ?? this.buildParentById(document)) : undefined;
 
     if (!clipBase && this.passThroughGroupEligible(group, variant, children)) {
       let groupRead: Framebuffer | null = null;
@@ -3783,7 +4419,8 @@ export class Compositor {
         groupRead = this.pool.acquire(document.width, document.height);
         groupWrite = this.pool.acquire(document.width, document.height);
         this.copyTexture(base.texture, groupRead.texture);
-        const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant);
+        const ptKey = !this.regionReplayActive && backdropKey !== null ? `${backdropKey}>pt:${group.id}` : null;
+        const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant, ptKey, parentById);
         this.copyTexture(result.texture, target.texture);
         return true;
       } finally {
@@ -3801,7 +4438,10 @@ export class Compositor {
       groupRead.bind();
       this.gl.clearColor(0, 0, 0, 0);
       this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-      const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant);
+      const isoKey = !this.regionReplayActive
+        ? `group:${group.id}:${document.id}:${document.width}x${document.height}:${variant}:sel:${document.selection?.id ?? 'none'}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
+        : null;
+      const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant, isoKey, parentById);
       const effectedTexture = variant === 'full'
         ? this.withScissorDisabled(() => this.ops.applyLayerEffects(
             group.id,
@@ -3899,6 +4539,7 @@ export class Compositor {
     document: Document,
     variant: CompositeVariant,
     clipBase: Texture | null,
+    backdropKey: string | null = null,
   ): boolean {
     if (variant === 'effects-bypassed') {
       return false;
@@ -3907,6 +4548,7 @@ export class Compositor {
     const enabledEffects = layer.effects.filter((effect) => effect.enabled);
 
     if (enabledEffects.length === 0) {
+      this.ops.invalidateLayer(layer.id);
       return false;
     }
 
@@ -3915,37 +4557,54 @@ export class Compositor {
     // Document-aligned coverage uses nearest sampling. Finish filter changes before sampler
     // bindings: Texture.setFilter may bind unit 0 when a previous draw changed the filter.
     mask?.setFilter(this.gl.NEAREST);
-    const result = this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height, selection, mask);
-    target.bind();
-    this.adjustmentMixProgram.use();
-    base.texture.bind(0);
-    result.texture.bind(1);
-    this.adjustmentMixProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-    this.adjustmentMixProgram.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
-    this.adjustmentMixProgram.setUniform('uOpacity', layer.opacity);
-    setBlendIfUniforms(this.adjustmentMixProgram, layer);
+    const uncachedResult = this.regionReplayActive || backdropKey === null
+      ? this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height, selection, mask)
+      : null;
+    const adjustedTexture = uncachedResult
+      ? uncachedResult.texture
+      : this.withScissorDisabled(() => this.ops.applyLayerEffects(
+          layer.id,
+          base.texture,
+          enabledEffects,
+          `${backdropKey}:selfMask:${this.sourceRevisions.get(layer.id) ?? 0}`,
+          selection,
+          mask,
+        ));
+    try {
+      target.bind();
+      this.adjustmentMixProgram.use();
+      base.texture.bind(0);
+      adjustedTexture.bind(1);
+      this.adjustmentMixProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+      this.adjustmentMixProgram.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
+      this.adjustmentMixProgram.setUniform('uOpacity', layer.opacity);
+      setBlendIfUniforms(this.adjustmentMixProgram, layer);
 
-    if (clipBase) {
-      clipBase.bind(2);
-      this.adjustmentMixProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
-      this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
-    } else {
-      this.adjustmentMixProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 0 });
-      this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
+      if (clipBase) {
+        clipBase.bind(2);
+        this.adjustmentMixProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
+        this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
+      } else {
+        this.adjustmentMixProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 0 });
+        this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
+      }
+
+      if (mask && this.creativeSamplingMaskOnlyLayerId !== layer.id) {
+        mask.bind(3);
+        this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 3 });
+        this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 1 });
+      } else {
+        this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 0 });
+        this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 0 });
+      }
+
+      this.quad.drawFullscreen(this.adjustmentMixProgram);
+      return true;
+    } finally {
+      if (uncachedResult) {
+        this.ops.release(uncachedResult);
+      }
     }
-
-    if (mask && this.creativeSamplingMaskOnlyLayerId !== layer.id) {
-      mask.bind(3);
-      this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 3 });
-      this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 1 });
-    } else {
-      this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 0 });
-      this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 0 });
-    }
-
-    this.quad.drawFullscreen(this.adjustmentMixProgram);
-    this.ops.release(result);
-    return true;
   }
 
   private drawLayer(
@@ -4171,8 +4830,12 @@ export class Compositor {
     });
   }
 
-  private copyTextureChecked(source: Texture, destination: Texture): boolean {
+  private copyTextureChecked(source: Texture, destination: Texture, preserveExisting = true): boolean {
     if (source.width !== destination.width || source.height !== destination.height) return false;
+    if (!preserveExisting) {
+      this.copyTexture(source, destination);
+      return this.textureStorageMatches(source, destination);
+    }
     // Preserve the destination until the candidate is byte-for-byte proven.
     // Undo resources routinely pre-exist, so an optimistic draw is not an
     // acceptable transaction boundary.
@@ -4218,6 +4881,22 @@ export class Compositor {
     return true;
   }
 
+  private maskMatchesAlpha8(layer: Layer, width: number, height: number, expected: Uint8Array): boolean {
+    const readback = this.readMaskPixelsSrgb(layer);
+    if (!readback || readback.width !== width || readback.height !== height || readback.data.length !== expected.length * 4) {
+      return false;
+    }
+    const actual = readback.data;
+    for (let index = 0; index < expected.length; index += 1) {
+      const v = expected[index]!;
+      const o = index * 4;
+      if (actual[o] !== v || actual[o + 1] !== v || actual[o + 2] !== v || actual[o + 3] !== 255) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /**
    * Exact native-carrier comparison for history copies. This intentionally
    * bypasses thumbnail conversion: RGBA16F values that quantize to the same
@@ -4227,6 +4906,9 @@ export class Compositor {
     if (source.width !== destination.width || source.height !== destination.height
       || source.internalFormat !== destination.internalFormat || source.format !== destination.format
       || source.type !== destination.type) return false;
+    if (this.readback) {
+      return this.readback.verifyTexturesMatchBitExact(source, destination);
+    }
     const sourceSnapshot = captureRawTextureSnapshot(this.gl, source, 'resource-color', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
     const destinationSnapshot = captureRawTextureSnapshot(this.gl, destination, 'resource-color', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
     if (sourceSnapshot.storage !== destinationSnapshot.storage || sourceSnapshot.data.byteLength !== destinationSnapshot.data.byteLength) return false;
@@ -4403,6 +5085,10 @@ export class Compositor {
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     this.cachedComposite = null;
+    this.cachedRootScopeKey = null;
+    this.cachedRootEntryKeys = null;
+    this.penultimateComposite = null;
+    this.penultimateEntryKeys = null;
     this.cachedDocumentId = null;
     this.cachedLayers = null;
     this.cachedSelection = null;
@@ -4415,15 +5101,23 @@ export class Compositor {
     this.pendingDirty = null;
   }
 
+  private isRenderedLayerId(layerId: string): boolean {
+    return !this.cachedLayers || this.cachedLayers.some((layer) => layer.id === layerId);
+  }
+
   /**
    * A content edit, not a resource teardown: the revision-bearing effect-cache
    * key already forces a recompute, so the cached framebuffer is marked stale
    * and reused rather than destroyed. `disposeLayerResource` still frees it.
+   * Ephemeral backup resources that are not in the cached layer graph keep the
+   * composite intact so starting a stroke does not force a full recomposite.
    */
   private bumpLayerSourceRevision(layerId: string): void {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
     this.ops.markLayerStale(layerId);
-    this.invalidate();
+    if (this.isRenderedLayerId(layerId)) {
+      this.invalidate();
+    }
   }
 
   /**

@@ -8,6 +8,7 @@ import { Tooltip } from './Tooltip';
 
 interface PanelProps {
   title: string;
+  scrollGroup?: 'stack' | 'inspector';
   badge?: PanelHeaderBadge;
   collapsed: boolean;
   onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -15,11 +16,13 @@ interface PanelProps {
   children: ReactNode;
 }
 
-export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, children }: PanelProps) {
+export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, children, scrollGroup }: PanelProps) {
   const contentId = useId();
+  const expandedClassName = title === 'Layers' ? 'min-h-[216px] flex-[2]' : 'min-h-[84px] flex-1';
+  const layoutClassName = scrollGroup ? ' flex flex-col ' + (collapsed ? 'shrink-0' : expandedClassName) : '';
 
   return (
-    <section className="min-h-0 min-w-0 w-full overflow-clip graphite-panel rounded-panel border-b border-strong bg-panel">
+    <section className={'min-h-0 min-w-0 w-full overflow-clip graphite-panel rounded-panel border-b border-strong bg-panel' + layoutClassName}>
       <PanelHeader
         badge={badge}
         collapsed={collapsed}
@@ -28,7 +31,7 @@ export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, chil
         onToggle={onToggle}
         title={title}
       />
-      <div className="min-h-0 min-w-0 w-full" hidden={collapsed} id={contentId}>
+      <div className={'min-h-0 min-w-0 w-full' + (scrollGroup ? ' flex-1 overflow-y-auto overscroll-contain' : '')} data-pro-dock-scroll={scrollGroup} aria-label={scrollGroup ? title : undefined} role={scrollGroup ? 'region' : undefined} hidden={collapsed} id={contentId}>
         {collapsed ? null : children}
       </div>
     </section>
@@ -85,13 +88,7 @@ export function PanelHeader({ title, badge, collapsed, contentId, onToggle, head
   );
 
   return (
-    // Sticky inside the dock group's one scroll viewport (whose Radix inner
-    // wrapper is forced to `!block` for exactly this): a Pro group stacks
-    // several panels, and a header used to scroll away with its own body, so
-    // the five collapsed headers under an expanded Inspector were unreachable
-    // without scrolling all the way back up. `bg-panel-raised` is opaque, and
-    // each header sticks only inside its own section, so headers hand off
-    // rather than pile up.
+    // The header stays outside an independently scrolling Pro panel body.
     // `items-stretch`, not `items-center`: the toggle owns the hover wash and
     // the focus ring, so centring it in a 36 px row left a 271x20 control with
     // a dead band above and below — one of the five that fail WCAG 2.2 SC 2.5.8
@@ -100,7 +97,7 @@ export function PanelHeader({ title, badge, collapsed, contentId, onToggle, head
     // and badge stay centred while the control fills the strip.
     // `px-2.5` (10px) plus the dock's 1px left border keeps the toggle's left
     // edge clear of the 4px vertical dock resize handle's 24px spacing box.
-    <header className="sticky top-0 z-10 flex h-9 items-stretch justify-between border-b border-border bg-panel-raised px-2.5">
+    <header className="sticky top-0 z-10 flex h-9 shrink-0 items-stretch justify-between border-b border-border bg-panel-raised px-2.5">
       <Tooltip content={toggleMeta.tooltip} side="left">
         {button}
       </Tooltip>

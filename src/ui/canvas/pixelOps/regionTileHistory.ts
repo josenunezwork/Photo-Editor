@@ -246,6 +246,12 @@ export type RegionTileHistoryPlan =
 export interface RegionTileCapturePorts {
   /** Reads the tile grid from one resource id (a backup, or the live drawable). */
   captureTiles: (sourceId: string, rects: readonly TileCaptureRect[]) => RawTextureTileSnapshot[];
+  /** Optional single-readback pair capture for matching before/after drawables. */
+  captureTilePair?: (
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly TileCaptureRect[],
+  ) => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
 }
 
 /**
@@ -294,8 +300,13 @@ export function planRegionTileHistoryFromRects(
   }
 
   try {
-    const before = ports.captureTiles(beforeSourceId, rects);
-    const after = ports.captureTiles(afterSourceId, rects);
+    const pair = ports.captureTilePair
+      ? ports.captureTilePair(beforeSourceId, afterSourceId, rects)
+      : {
+          before: ports.captureTiles(beforeSourceId, rects),
+          after: ports.captureTiles(afterSourceId, rects),
+        };
+    const { before, after } = pair;
 
     if (before.length !== rects.length || after.length !== rects.length) {
       return { status: 'unavailable' };

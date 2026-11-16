@@ -24,12 +24,9 @@ export const CARRIES_PROSE: Readonly<
     'bg-active': { 'text-primary': true, 'text-secondary': false, 'text-muted': false },
   },
   light: {
-    // 16.29 / 7.14 / 5.50
     'bg-panel-raised': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
-    // 13.62 / 5.97 / 4.60
     'bg-hover': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
-    // 11.92 / 5.22 / 4.02
-    'bg-active': { 'text-primary': true, 'text-secondary': true, 'text-muted': false },
+    'bg-active': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
   },
 };
 

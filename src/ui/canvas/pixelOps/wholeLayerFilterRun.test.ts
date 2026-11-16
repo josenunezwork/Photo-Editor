@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import type { CarveImage } from '@/lib/seamCarving';
+import type { CarveImage } from '@/lib/bilinearResample';
 
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
@@ -32,7 +32,7 @@ function specWith(process: WholeLayerFilterSpec['process'], workingEdge?: number
 describe('applyWholeLayerFilter', () => {
   it('keeps the worker-resident filter runner on the uncached resampling boundary', () => {
     const source = readFileSync(new URL('./wholeLayerFilterRun.ts', import.meta.url), 'utf8');
-    expect(source).toContain("import { resampleBilinearUncached, type CarveImage } from '@/lib/seamCarving';");
+    expect(source).toContain("import { resampleBilinearUncached, type CarveImage } from '@/lib/bilinearResample';");
     expect(source).toContain('resampleBilinearUncached(image, workWidth, workHeight)');
     expect(source).toContain('resampleBilinearUncached(processed, image.width, image.height)');
     expect(source).not.toMatch(/\bresampleBilinear\(/);

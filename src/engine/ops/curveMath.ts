@@ -101,6 +101,20 @@ export function gaussianHalf(sigma: number): number {
   return Math.min(160, Math.max(1, Math.floor((clen - 1) / 2)));
 }
 
+/**
+ * Unclamped GEGL `ceil(sigma * 6.5)` half-width for the exact export path,
+ * bounded above any registered blur slider range (sigma <= 300 -> half <= 975).
+ */
+export function gaussianHalfUnbounded(sigma: number): number {
+  if (sigma <= 1e-6) {
+    return 0;
+  }
+
+  let clen = Math.ceil(sigma * 6.5);
+  clen += (clen + 1) % 2;
+  return Math.min(1024, Math.max(1, Math.floor((clen - 1) / 2)));
+}
+
 export function buildCurveLut(curves: CurveMap): Float32Array {
   const data = new Float32Array(256 * 2 * 4);
   const value = bakeCurve(curves.value);

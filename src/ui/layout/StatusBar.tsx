@@ -184,6 +184,17 @@ function PickerStatusValue({ meta }: { meta: PickerStatusBarMeta }) {
   );
 }
 
+function StatusBarCursorField() {
+  // Cursor coordinates change on every pointermove; isolating the subscription
+  // here prevents the whole status bar from re-deriving memory and layer copy.
+  const cursor = useEditorStore((state) => state.cursor);
+  return (
+    <span className={statusBarFieldClass('cursor')}>
+      {cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}
+    </span>
+  );
+}
+
 export function StatusBar() {
   const canvasActions = useCanvasActions();
   const experienceMode = useEditorStore((state) => state.experienceMode);
@@ -192,7 +203,6 @@ export function StatusBar() {
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const savedProjectDestination = useEditorStore((state) => state.savedProjectDestination);
   const history = useEditorStore((state) => state.history);
-  const cursor = useEditorStore((state) => state.cursor);
   const activeTool = useEditorStore((state) => state.activeTool);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const toolOptions = useEditorStore((state) => state.toolOptions);
@@ -357,7 +367,7 @@ export function StatusBar() {
         <span className={STATUS_BAR_HINT_KEY_CLASS}>Hint</span>
         <StatusValue meta={hintMeta} />
       </span>
-      <span className={statusBarFieldClass('cursor')}>{cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}</span>
+      <StatusBarCursorField />
       <span className={statusBarFieldClass('selection') + ' min-w-0 max-w-[220px] shrink items-center gap-1'}>
         <span className="shrink-0">Selection:</span>
         <StatusValue meta={selectionMeta} />

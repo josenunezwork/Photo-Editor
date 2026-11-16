@@ -107,6 +107,8 @@ async function qualify(page: Page, fallback: boolean) {
     const bridge = { copyLayerChecked: (from: string, to: string) => renderer.copyLayerTexture(from, to),
       createMask: (layer: import('@/model/Layer').Layer, fill: number) => renderer.createMask(layer, fill),
       uploadMask: (id: string, w: number, h: number, data: Float32Array) => renderer.resources.uploadMaskData(id, w, h, data),
+      installLayerMaskCheckedAsync: (layer: import('@/model/Layer').Layer, w: number, h: number, alpha8: Uint8Array, options?: { signal?: AbortSignal }) =>
+        renderer.installLayerMaskCheckedAsync(layer, w, h, alpha8, options),
       readMaskPixels: (layer: import('@/model/Layer').Layer) => renderer.readMaskPixelsSrgb(layer),
       disposeLayer: (id: string) => renderer.disposeLayerResource(id) } as unknown as import('@/state/editorStore').LayerResourceBridge;
     let preview: Model | null = null;

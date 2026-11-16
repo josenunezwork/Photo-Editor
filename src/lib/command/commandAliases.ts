@@ -261,10 +261,9 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'save selection': 'store keep remember named selection channel park stash reuse selection library save to channel',
   'load selection': 'restore recall reuse stored saved selection channel replace add subtract intersect invert combine from channel',
   'delete saved selection': 'remove discard drop stored saved selection channel free slot purge selection library',
-  // MAGIC2 P2: request phrases that name a command. "remove the background" is Select > Subject (its review
-  // offers Remove Background…) or Select > Background; "blur the background" is Gaussian Blur. A word added here
-  // also matches on its own ("blur" would list Background), so each was checked against the ordinary searches
-  // pinned in `commandPaletteRanking.magic2.test.ts`.
+  // Remove-background wording finds Subject and Background; their ordinary selections can create a layer mask.
+  // Gaussian Blur owns background-blur wording. Bare words also match ("blur" would list Background), so
+  // `commandPaletteRanking.magic2.test.ts` pins ordinary searches as well as complete request phrases.
   subject: 'select the subject person people product object foreground main cut out cutout isolate remove the background',
   background: 'select the background behind backdrop remove the background replace background',
   sky: 'select the sky replace the sky',

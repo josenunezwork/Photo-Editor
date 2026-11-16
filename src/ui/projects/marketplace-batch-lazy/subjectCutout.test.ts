@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeSubjectCutout, resetRetainedSubjectCutoutRuntime } from './subjectCutout';
 import { assessCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import * as refinement from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { subjectCutoutGrid, refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 
 const runtime = vi.hoisted(() => ({ instances: 0, initialize: vi.fn(), segmentSelectionSet: vi.fn(), dispose: vi.fn(), alpha: null as Uint8Array | null }));
@@ -30,6 +31,35 @@ describe('shared subject inference outcomes', () => {
     const plain = { ...source, rgba: new Uint8Array(1600).fill(255) };
     for (let y = 5; y < 15; y++) for (let x = 6; x < 14; x++) plain.rgba.set([0, 0, 0, 255], (y * 20 + x) * 4);
     expect((await computeSubjectCutout(plain, new AbortController().signal))?.method).toBe('plain-background');
+  });
+  it('retains a recovered attachment as a working-size Keep seed', async () => {
+    const width = 100, height = 100, rgba = new Uint8Array(40000).fill(255), alpha = new Uint8Array(10000);
+    for (let y = 15; y < 85; y++) for (let x = 20; x < 70; x++) {
+      rgba.set([80, 80, 80, 255], (y * width + x) * 4); alpha[y * width + x] = 255;
+    }
+    for (let y = 42; y < 48; y++) for (let x = 70; x < 75; x++) rgba.set([20, 20, 20, 255], (y * width + x) * 4);
+    runtime.alpha = alpha;
+    runtime.segmentSelectionSet.mockResolvedValueOnce([{ candidate: {} }]);
+    const selected = await computeSubjectCutout({ documentId: 'tag', width, height, rgba }, new AbortController().signal);
+    expect(selected?.method).toBe('portrait');
+    expect(selected?.alpha[45 * width + 73]).toBe(255);
+    expect(selected?.seedAlpha?.[45 * width + 73]).toBe(0);
+    expect(selected?.details?.alpha[45 * width + 73]).toBe(255);
+    expect(alpha[45 * width + 73]).toBe(0);
+  });
+  it('retains the plain-background fallback when model edge refinement is inadmissible', async () => {
+    const width = 100, height = 100, rgba = new Uint8Array(40000).fill(255), alpha = new Uint8Array(10000);
+    for (let y = 15; y < 85; y++) for (let x = 20; x < 70; x++) {
+      rgba.set([80, 80, 80, 255], (y * width + x) * 4); alpha[y * width + x] = 255;
+    }
+    runtime.alpha = alpha;
+    runtime.segmentSelectionSet.mockResolvedValueOnce([{ candidate: {} }]);
+    const spy = vi.spyOn(refinement, 'refineSubjectCutout').mockReturnValue(new Uint8Array(alpha.length));
+    try {
+      const selected = await computeSubjectCutout({ documentId: 'fallback', width, height, rgba }, new AbortController().signal);
+      expect(selected?.method).toBe('plain-background');
+      expect(selected?.alpha[50 * width + 45]).toBe(255);
+    } finally { spy.mockRestore(); }
   });
   it('rechecks refined edges against the unchanged cutout validity rules', async () => {
     const width = 3000, height = 1000, grid = subjectCutoutGrid(width, height);

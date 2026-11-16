@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
@@ -34,9 +35,8 @@ import {
 } from 'lucide-react';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
-import { isSupportedImageFile } from '@/lib/image/open';
-import { isGimpshopProjectFile } from '@/lib/project/gimpshop';
-import { isOpenRasterFile } from '@/lib/project/openRaster';
+import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
@@ -1380,6 +1380,10 @@ export function LayersPanel() {
         tooltip: 'Delete ' + selectionCount.toString() + ' selected layers in one step',
       }
     : layerPanelFooterActionMeta('delete', footerActionContext);
+  const moveSiblings = document?.layers.filter(layer => layer.parentId === activeLayer?.parentId) ?? [];
+  const moveSiblingIndex = moveSiblings.findIndex(layer => layer.id === activeLayer?.id);
+  const canMoveLayerDown = moveSiblingIndex > 0;
+  const canMoveLayerUp = moveSiblingIndex >= 0 && moveSiblingIndex < moveSiblings.length - 1;
   const moveLayerDownMeta = layerPanelFooterActionMeta('move-down', footerActionContext);
   const moveLayerUpMeta = layerPanelFooterActionMeta('move-up', footerActionContext);
 
@@ -1990,7 +1994,7 @@ export function LayersPanel() {
   };
 
   return (
-    <div className="flex min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
+    <div className="flex h-full min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
       <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
         <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 px-2 py-1.5">
           <LayerBlendModeControl document={document} activeLayer={activeLayer}
@@ -2417,7 +2421,7 @@ export function LayersPanel() {
 
       <ScrollArea.Root
         className={clsx(
-          'relative min-h-0 flex-1 overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro',
+          'relative min-h-[53px] flex-1 overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro',
           fileDragActive ? 'border-accent bg-accent-surface' : 'border-border',
         )}
         onDragLeave={handleFileListDragLeave}
@@ -2460,6 +2464,9 @@ export function LayersPanel() {
             )}
             <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
             <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
+            {emptyState.kind === 'no-document' && actions ? <button type="button"
+              className="focus-ring mt-3 h-7 rounded bg-action px-3 text-[11px] text-white hover:bg-action-hover"
+              onClick={() => void actions.openFilePicker()}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
             {emptyState.kind === 'create-stack' ? (
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">
                 <button
@@ -2679,8 +2686,8 @@ export function LayersPanel() {
               <MoveVertical aria-hidden="true" className="h-4 w-4" />
             </IconButton>
           </Tooltip>
-          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.tooltip} />
-          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.tooltip} />
+          <PanelButton disabled={!canMoveLayerDown || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerDown ? LAYER_MOVE_COPY.atBottom : moveLayerDownMeta.tooltip} />
+          <PanelButton disabled={!canMoveLayerUp || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerUp ? LAYER_MOVE_COPY.atTop : moveLayerUpMeta.tooltip} />
         </div>
       </div>
       {groupingWorkflow.presentation && !GroupingDialog ? (

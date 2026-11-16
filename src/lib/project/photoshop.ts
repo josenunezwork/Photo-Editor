@@ -26,7 +26,7 @@ import {
   validateProjectDimension,
 } from '@/lib/dimensions';
 import { errorMessage } from '@/lib/platform/errors';
-import { createDocumentColorSettings, type ColorProfileSummary } from '@/lib/image/colorProfile';
+import { createDocumentColorSettings, type ColorProfileSummary } from '@/lib/image/documentColorSettings';
 import { clampNumber } from '@/lib/mathUtils';
 import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';

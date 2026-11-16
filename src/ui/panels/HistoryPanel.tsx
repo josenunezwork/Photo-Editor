@@ -1,3 +1,5 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { historyTimelineRowIsVisible, historyTimelineScrollports } from './historyTimelineScroll';
 import {
@@ -105,6 +107,7 @@ import {
   HISTORY_FIND_OPEN_TOOLTIP,
   HISTORY_MORE_ACTIONS_LABEL,
   HISTORY_SEARCH_RESULT_HINT,
+  HISTORY_BOOKMARKS_HEADING,
   HISTORY_SEARCH_LABEL,
   HISTORY_SEARCH_PLACEHOLDER,
   HISTORY_SEARCH_TOOLTIP,
@@ -727,8 +730,8 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
         if (result.reason === 'target-unavailable') return;
         actions?.showToast(
           result.reason === 'limit-reached'
-            ? 'History snapshot limit reached.'
-            : 'Enter a snapshot name.',
+            ? 'History bookmark limit reached.'
+            : 'Enter a bookmark name.',
           'error',
         );
         return;
@@ -759,7 +762,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
 
     const normalizedName = normalizeHistoryBookmarkName(bookmarkDraftName);
     if (!normalizedName) {
-      actions?.showToast('Enter a snapshot name.', 'error');
+      actions?.showToast('Enter a bookmark name.', 'error');
       return;
     }
 
@@ -1202,6 +1205,11 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           />
         </div>
       ) : null}
+      {hasDocument && !filtering && entries.length === 1 ? <div className="px-3 py-2 text-[11px] leading-4 text-secondary" data-history-first-edit="true">
+              <p>{FIRST_RUN_EMPTY_COPY.historyFirstEdit}</p>
+              {__AGENT_RUNS__ ? <button type="button" className="focus-ring mt-2 rounded bg-panel-raised px-2 py-1 text-primary hover:bg-hover"
+                onClick={() => openAskEntry(__AGENT_RUNS__)}>{FIRST_RUN_EMPTY_COPY.historyAsk}</button> : null}
+            </div> : null}
       <div
         aria-label="History timeline"
         aria-orientation={emptyState ? undefined : 'vertical'}
@@ -1231,6 +1239,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
         {emptyState ? (
           <HistoryEmptyState
             onClearSearch={clearHistoryFilters}
+            onOpenPhoto={actions ? () => void actions.openFilePicker() : undefined}
             state={emptyState}
           />
         ) : (
@@ -1339,22 +1348,22 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
 
 /** Toast after the panel writes a new named snapshot of the current state. */
 export function historySnapshotCreatedToast(name: string): string {
-  return 'Created history snapshot “' + name + '”.';
+  return 'Created history bookmark “' + name + '”.';
 }
 
 /** Toast after an existing snapshot is given a new name. */
 export function historySnapshotRenamedToast(name: string): string {
-  return 'Renamed history snapshot to “' + name + '”.';
+  return 'Renamed history bookmark to “' + name + '”.';
 }
 
 /** Toast after the timeline jumps to the state a snapshot marks. */
 export function historySnapshotJumpedToast(name: string): string {
-  return 'Jumped to history snapshot “' + name + '”.';
+  return 'Jumped to history bookmark “' + name + '”.';
 }
 
 /** Toast after a snapshot is removed. The state itself is untouched. */
 export function historySnapshotDeletedToast(name: string): string {
-  return 'Deleted history snapshot “' + name + '”.';
+  return 'Deleted history bookmark “' + name + '”.';
 }
 
 function HistoryBookmarks({
@@ -1399,7 +1408,7 @@ function HistoryBookmarks({
       <div className="flex items-center justify-between gap-2 border-b border-border px-2 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <Bookmark aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-          <h3 className="text-[11px] font-medium text-primary" id="history-snapshots-heading">Snapshots</h3>
+          <h3 className="text-[11px] font-medium text-primary" id="history-snapshots-heading">{HISTORY_BOOKMARKS_HEADING}</h3>
           <span role="group" aria-label={historySnapshotRetentionCount(retainedCount, MAX_HISTORY_BOOKMARKS)} className="numeric text-[9px] text-muted">
             {retainedCount.toString()}/{MAX_HISTORY_BOOKMARKS.toString()}
           </span>
@@ -1443,7 +1452,7 @@ function HistoryBookmarks({
           {retainedCount > 0 ? HISTORY_SNAPSHOT_NO_MATCHES_BODY : HISTORY_SNAPSHOT_EMPTY_BODY}
         </div>
       ) : (
-        <ul aria-label="Named history snapshots" className="max-h-[144px] overflow-y-auto border-t border-border">
+        <ul aria-label="Named history bookmarks" className="max-h-[144px] overflow-y-auto border-t border-border">
           {[...bookmarks].reverse().map((bookmark) => (
             <HistoryBookmarkRow
               bookmark={bookmark}
@@ -1486,7 +1495,7 @@ function HistoryBookmarkRow({
       <Tooltip content={current ? 'Current history state' : 'Jump to ' + stateLabel} side="left">
         <button
           aria-current={current ? 'step' : undefined}
-          aria-label={(current ? 'Current snapshot' : 'Jump to snapshot') + ': ' + bookmark.name + ', ' + stateLabel}
+          aria-label={(current ? 'Current bookmark' : 'Jump to bookmark') + ': ' + bookmark.name + ', ' + stateLabel}
           className={clsx(
             'focus-ring flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover',
             current ? 'bg-active text-primary' : 'text-secondary',
@@ -1503,9 +1512,9 @@ function HistoryBookmarkRow({
           {current ? <span className="text-[9px] text-accent-hover">Current</span> : null}
         </button>
       </Tooltip>
-      <Tooltip content={'Rename snapshot ' + bookmark.name} side="left">
+      <Tooltip content={'Rename bookmark ' + bookmark.name} side="left">
         <button
-          aria-label={'Rename snapshot ' + bookmark.name}
+          aria-label={'Rename bookmark ' + bookmark.name}
           className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           onClick={() => onRename(bookmark)}
           type="button"
@@ -1513,9 +1522,9 @@ function HistoryBookmarkRow({
           <Pencil aria-hidden="true" className="h-3 w-3" />
         </button>
       </Tooltip>
-      <Tooltip content={'Delete snapshot ' + bookmark.name} side="left">
+      <Tooltip content={'Delete bookmark ' + bookmark.name} side="left">
         <button
-          aria-label={'Delete snapshot ' + bookmark.name}
+          aria-label={'Delete bookmark ' + bookmark.name}
           className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           onClick={() => onDelete(bookmark)}
           type="button"
@@ -1585,7 +1594,7 @@ function HistoryBookmarkNameDialog({
     <Dialog
       onOpenChange={onOpenChange}
       open={open}
-      title={creating ? 'Create History Snapshot' : 'Rename History Snapshot'}
+      title={creating ? 'Create History Bookmark' : 'Rename History Bookmark'}
     >
       <form
         className="space-y-4"
@@ -1606,7 +1615,7 @@ function HistoryBookmarkNameDialog({
         <label className="grid grid-cols-[72px_1fr] items-center gap-2 text-[12px] text-secondary">
           <span className="text-[11px] text-muted">Name</span>
           <input
-            aria-label="History snapshot name"
+            aria-label="History bookmark name"
             autoFocus
             className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
             maxLength={MAX_HISTORY_BOOKMARK_NAME_LENGTH}
@@ -1666,7 +1675,7 @@ function HistoryBookmarkNameDialog({
             disabled={!canSubmit}
             type="submit"
           >
-            {creating ? 'Create Snapshot' : 'Save Name'}
+            {creating ? 'Create Bookmark' : 'Save Name'}
           </button>
         </div>
       </form>
@@ -1676,10 +1685,12 @@ function HistoryBookmarkNameDialog({
 
 function HistoryEmptyState({
   onClearSearch,
+  onOpenPhoto,
   state,
 }: {
   onClearSearch: (event: MouseEvent<HTMLButtonElement>) => void;
   state: HistoryPanelEmptyState;
+  onOpenPhoto?: () => void;
 }) {
   const Icon = state.kind === 'clear-search' ? Search : FileText;
 
@@ -1687,7 +1698,10 @@ function HistoryEmptyState({
     <div className="flex min-h-[170px] flex-col items-center justify-center px-3 py-6 text-center">
       <Icon aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
       <div className="text-[12px] font-medium text-secondary">{state.title}</div>
-      <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
+      <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.kind === 'no-document' ? FIRST_RUN_EMPTY_COPY.historyPurpose : state.body}</div>
+      {state.kind === 'no-document' && onOpenPhoto ? <button type="button"
+        className="focus-ring mt-3 h-7 rounded bg-action px-3 text-[11px] text-white hover:bg-action-hover"
+        onClick={onOpenPhoto}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
       {state.kind === 'clear-search' ? (
         <button
           className="focus-ring mt-3 h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"

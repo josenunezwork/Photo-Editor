@@ -16,6 +16,7 @@ import { type Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import {
+  strokeCoverageAt,
   strokeDirtyRect,
   type BrushOptions,
   type BrushStroke,
@@ -141,7 +142,7 @@ export function clonePixelsFromStroke(
 
     for (let column = 0; column < width; column += 1) {
       const x = originX + column;
-      const coverage = stroke.coverage[y * stroke.width + x] ?? 0;
+      const coverage = strokeCoverageAt(stroke, x, y);
 
       if (coverage <= 0) {
         continue;
@@ -266,7 +267,7 @@ export function healPixelsFromStroke(
         srcPatch[di + 3] = da;
       }
 
-      if ((stroke.coverage[ly * stroke.width + lx] ?? 0) > 0) {
+      if (strokeCoverageAt(stroke, lx, ly) > 0) {
         holeMask[y * patchW + x] = 1;
       }
     }

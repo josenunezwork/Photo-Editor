@@ -125,4 +125,22 @@ describe('retryable lazy surfaces', () => {
     expect(screen.getByText('broken render')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
   });
+
+  it('renders a preloaded surface synchronously without showing its Suspense fallback', async () => {
+    const load = vi.fn().mockResolvedValue({
+      default: ({ label }: { label: string }) => <p>{label}</p>,
+    });
+    const ToolbarSurface = retryableSurface<{ label: string }>(load, 'Toolbar', 'inline');
+    await ToolbarSurface.preload();
+    expect(load).toHaveBeenCalledTimes(1);
+
+    render(
+      <Suspense fallback={<p>Skeleton fallback</p>}>
+        <ToolbarSurface label="Ready tools" />
+      </Suspense>,
+    );
+    expect(screen.getByText('Ready tools')).toBeTruthy();
+    expect(screen.queryByText('Skeleton fallback')).toBeNull();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
 });

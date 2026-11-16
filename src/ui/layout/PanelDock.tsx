@@ -13,6 +13,9 @@ import {
 } from 'lucide-react';
 import {
   Suspense,
+  Children,
+  cloneElement,
+  isValidElement,
   useCallback,
   useEffect,
   useId,
@@ -125,17 +128,6 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
   color: Palette,
 };
 
-// Saved divider positions retain the existing two-row floor and Inspector cap.
-// The default instead measures its chrome and row height before rounding the stack.
-const PRO_DOCK_LAYER_ROW_PX = 53;
-const PRO_DOCK_LAYER_ROW_FLOOR = 2;
-const PRO_DOCK_STACK_CHROME_PX = 208;
-const PRO_DOCK_STACK_FLOOR_PX =
-  PRO_DOCK_STACK_CHROME_PX + PRO_DOCK_LAYER_ROW_FLOOR * PRO_DOCK_LAYER_ROW_PX;
-// …and the floor never takes the Inspector group below 40% of the dock.
-// `max(0px, …)` keeps the track valid on a dock too short for any floor.
-const PRO_DOCK_STACK_MIN_TRACK = `max(0px, min(${PRO_DOCK_STACK_FLOOR_PX}px, 60% - var(--pro-dock-split-handle-size)))`;
-
 function canFocusPanelDockTarget(target: HTMLButtonElement | null | undefined): target is HTMLButtonElement {
   return Boolean(
     target
@@ -201,17 +193,6 @@ export function PanelDock({
   // The thumbnail cache is mutated in place, so its own identity never changes; the
   // version counter is what publishes a redraw. Kept as a bare subscription.
   useEditorStore((state) => state.historyThumbnailVersion);
-  const navigatorCoverageLabel = useEditorStore((state) =>
-    state.document
-      ? navigatorViewSummary(
-          state.document.width,
-          state.document.height,
-          state.canvasSize.width,
-          state.canvasSize.height,
-          state.viewport,
-        ).coverageLabel
-      : null,
-  );
   const savedColorCount = useEditorStore((state) => state.savedColors.length);
   const recentColorCount = useEditorStore((state) => state.recentColors.length);
   const activeEssentialPanel = useEditorStore(
@@ -236,6 +217,7 @@ export function PanelDock({
   const [customProSplit, setCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [defaultStackHeight, setDefaultStackHeight] = useState<number | null>(null);
   const [defaultSplitPercent, setDefaultSplitPercent] = useState(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history ? 37 : 84) + (collapsedPanels.color ? 37 : 84);
   const effectiveSplitPercent = customProSplit ? proSplitPercent : defaultSplitPercent;
   const proDockRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -254,7 +236,9 @@ export function PanelDock({
         + parseFloat(getComputedStyle(panel).rowGap) + 1;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
       const rowHeight = row.getBoundingClientRect().height;
-      const height = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, rowHeight, layerCount);
+      const desiredHeight = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, rowHeight, layerCount);
+      // Six Inspector headers and a usable control row must survive a short desktop.
+      const height = Math.max(stackMinimum, Math.min(desiredHeight, dock.clientHeight - handle - 6 * 37 - 64));
       setDefaultStackHeight(height);
       setDefaultSplitPercent(clampProPanelDockSplitPercent(height / (dock.clientHeight - handle) * 100));
     };
@@ -264,7 +248,7 @@ export function PanelDock({
     const panel = dock.querySelector<HTMLElement>('[data-layer-search-query]');
     if (panel) observer.observe(panel);
     return () => observer.disconnect();
-  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId]);
+  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum]);
   useLayoutEffect(() => {
     if (customProSplit) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
@@ -275,7 +259,7 @@ export function PanelDock({
     if (customProSplit || collapsedPanels.properties) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
     const editor = viewport?.querySelector<HTMLElement>('[data-inspector-primary="effects"] [data-effect-editor]');
-    if (viewport && editor) revealProPanelDockTarget(viewport, editor);
+    if (viewport && editor) revealProPanelDockTarget(viewport, editor, 0);
   }, [customProSplit, experienceMode, collapsedPanels.properties, activeLayerId, selectedEffectId, activeLayerEffectCount, defaultStackHeight]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
   const essentialPanelTabRefs = useRef<Partial<Record<EssentialPanelDockPanelId, HTMLButtonElement | null>>>({});
@@ -299,7 +283,7 @@ export function PanelDock({
     historyRedoCount,
     historyUndoCount,
     layerCount,
-    navigatorCoverageLabel,
+    navigatorCoverageLabel: null,
     recentColorCount,
     savedColorCount,
     styleCount: activeLayerStyleCount,
@@ -599,9 +583,9 @@ export function PanelDock({
             && collapsedPanels.navigator && collapsedPanels.channels && collapsedPanels.project
             ? 'minmax(0, 1fr) var(--pro-dock-split-handle-size) auto'
             : !customProSplit && defaultStackHeight !== null && !collapsedPanels.layers
-              ? `${defaultStackHeight}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
+              ? `${Math.max(defaultStackHeight, stackMinimum)}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
             : `minmax(${
-              collapsedPanels.layers ? '0px' : PRO_DOCK_STACK_MIN_TRACK
+              stackMinimum.toString() + 'px'
             }, ${proSplitPercent}fr) var(--pro-dock-split-handle-size) minmax(0, ${100 - proSplitPercent}fr)`,
       }}
     >
@@ -726,15 +710,12 @@ export function PanelDock({
         >
           <ScopesPanel />
         </Panel>
-        <Panel
-          badge={panelDockBadgeMeta('navigator', badgeInput)}
+        <NavigatorDockPanel
+          badgeInput={badgeInput}
           collapsed={collapsedPanels.navigator}
           headerButtonRef={panelHeaderRef('navigator')}
           onToggle={togglePanelHeader('navigator')}
-          title="Navigator"
-        >
-          <NavigatorPanel />
-        </Panel>
+        />
         <Panel
           badge={panelDockBadgeMeta('channels', badgeInput)}
           collapsed={collapsedPanels.channels}
@@ -772,6 +753,49 @@ export function PanelDock({
   );
 }
 
+function NavigatorDockPanel({
+  badgeInput,
+  collapsed,
+  headerButtonRef,
+  onToggle,
+}: {
+  badgeInput: PanelDockBadgeInput;
+  collapsed: boolean;
+  headerButtonRef: Ref<HTMLButtonElement>;
+  onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  // Viewport coverage updates on zoom and edge pans; subscribing here instead
+  // of at the PanelDock root avoids re-rendering Layers, Inspector, History,
+  // and Color on every zoom step.
+  const navigatorCoverageLabel = useEditorStore((state) =>
+    state.document
+      ? navigatorViewSummary(
+          state.document.width,
+          state.document.height,
+          state.canvasSize.width,
+          state.canvasSize.height,
+          state.viewport,
+        ).coverageLabel
+      : null,
+  );
+  const badge = panelDockBadgeMeta('navigator', {
+    ...badgeInput,
+    navigatorCoverageLabel,
+  });
+
+  return (
+    <Panel
+      badge={badge}
+      collapsed={collapsed}
+      headerButtonRef={headerButtonRef}
+      onToggle={onToggle}
+      title="Navigator"
+    >
+      <NavigatorPanel />
+    </Panel>
+  );
+}
+
 function ProDockGroup({
   children,
   detail,
@@ -784,73 +808,17 @@ function ProDockGroup({
   name: 'stack' | 'inspector';
 }) {
   const detailId = useId();
-  const viewportRef = useRef<HTMLDivElement | null>(null);
-  const expandedRef = useRef(new Set<string>());
-  const mountedRef = useRef(false);
-  useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    if (!viewport) return;
-    const headers = [...viewport.querySelectorAll<HTMLButtonElement>(':scope > div > section > header button[aria-expanded="true"]')];
-    const expanded = new Set(headers.map(header => header.getAttribute('aria-controls')!));
-    const opened = headers.find(header => !expandedRef.current.has(header.getAttribute('aria-controls')!));
-    const mounted = mountedRef.current;
-    mountedRef.current = true;
-    expandedRef.current = expanded;
-    const section = opened?.closest('section');
-    // History reveals its exact current row; other disclosures reveal their first controls.
-    if (mounted && section && !section.querySelector('[aria-label="History timeline"]')) {
-      const body = section.querySelector<HTMLElement>(':scope > div');
-      if (body) revealProPanelDockTarget(viewport, body);
-    }
-  }, [children]);
   return (
     <section
       aria-describedby={detailId}
       aria-label={label}
-      className="flex min-h-0 min-w-0 w-full flex-col overflow-hidden"
+      className={'flex min-h-0 min-w-0 w-full flex-col ' + (name === 'inspector' ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden')}
       data-pro-dock-group={name}
       role="group"
     >
-      {/*
-        The group's label used to be a 28px header row of its own, in the one
-        dock whose Layers list is starved (see PRO_DOCK_STACK_CHROME_PX): at
-        1280x720 it left room for one whole layer row. Each panel header already
-        says what the group holds, and the split handle's value text names both
-        groups, so the label is now the group's accessible name and its blurb
-        the description, with no visible row.
-      */}
       <span className="sr-only" id={detailId}>{detail}</span>
-      {/*
-        `type="auto"` rather than Radix's default `type="hover"`: this group
-        always overflows (the Layers list is unbounded, and the Inspector group
-        ships five collapsed panels below an expanded Inspector), and a bar that
-        appears only under a pointer tells a touch user nothing at all. The
-        scrollbar is absolutely positioned over the viewport, so the 288px
-        column keeps its full content width.
-      */}
-      <ScrollArea.Root className="min-h-0 min-w-0 w-full flex-1 overflow-hidden" type="auto">
-        {/*
-          `scroll-pt-9` matches `PanelHeader`'s `h-9` (36px, border-box, so the
-          `border-b` is inside it). Without it, a control focused low in a panel
-          is scrolled to the very top of this viewport and parks UNDER the
-          sticky header the round-3 change put there — WCAG 2.2 SC 2.4.11 Focus
-          Not Obscured (Minimum), an AA criterion. Scroll padding changes only
-          where the browser chooses to stop; no layout, colour or token moves.
-        */}
-        <ScrollArea.Viewport
-          className="h-full min-w-0 w-full scroll-pt-9 [&>div]:!block [&>div]:min-w-0 [&>div]:w-full"
-          data-pro-dock-scroll={name}
-          ref={viewportRef}
-        >
-          {children}
-        </ScrollArea.Viewport>
-        <ScrollArea.Scrollbar
-          className="flex w-2.5 touch-none select-none bg-panel p-0.5"
-          orientation="vertical"
-        >
-          <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
-        </ScrollArea.Scrollbar>
-      </ScrollArea.Root>
+      {Children.map(children, child => isValidElement<{ scrollGroup?: 'stack' | 'inspector' }>(child)
+        ? cloneElement(child, { scrollGroup: name }) : child)}
     </section>
   );
 }

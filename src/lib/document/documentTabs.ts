@@ -1,6 +1,6 @@
 import { embeddedSourceBytes } from '@/model/EmbeddedSource';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from '@/engine/ops/layerEffectCacheBudget';
-import { embeddedColorProfileRetainedBytes } from '@/lib/image/colorProfile';
+import { embeddedColorProfileRetainedBytes } from '@/lib/image/documentColorSettings';
 import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';

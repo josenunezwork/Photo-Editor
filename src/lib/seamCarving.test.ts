@@ -617,7 +617,7 @@ describe('resampleBilinear', () => {
   });
 
   it('keeps the shared arithmetic core callback explicit and required', () => {
-    const source = readFileSync(new URL('./seamCarving.ts', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('./bilinearResample.ts', import.meta.url), 'utf8');
     expect(source).toContain('encodeByte: LinearToSrgbByte,');
     expect(source).toContain('interpolateRgbaLinearPremultiplied(\n        data,\n        out,\n        dst,\n        encodeByte,');
     expect(source).toContain('linearToSrgbByteUncached,\n    [],');

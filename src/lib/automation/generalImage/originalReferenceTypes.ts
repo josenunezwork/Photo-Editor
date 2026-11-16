@@ -1,7 +1,7 @@
 import type { GeneralImageImageServiceDescriptor } from './types';
 
 export const GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA = 'original-reference-v1' as const;
-export const GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS = Object.freeze({ maxReferenceEdge: 2048, maxReferencePixels: 2_000_000, maxReferencePngBytes: 12 * 1024 * 1024 } as const);
+export const GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS = /*#__PURE__*/ Object.freeze({ maxReferenceEdge: 2048, maxReferencePixels: 2_000_000, maxReferencePngBytes: 12 * 1024 * 1024 } as const);
 /** The selector requests host resolution of immutable ORIGINAL; it carries no pixels or authority. */
 export interface GeneralImageOriginalReferenceSelection { readonly source: 'ORIGINAL' }
 export interface GeneralImageOriginalReferenceCapability {

@@ -26,6 +26,7 @@ import {
 import type {
   CanvasInteraction,
   CloneSession,
+  HealSession,
   ConvolveSession,
   GuideDragSession,
   LayerPickerState,
@@ -59,6 +60,7 @@ export interface CanvasInteractionState {
   readonly touchGesturePointerIdsRef: MutableRefObject<Set<number>>;
   readonly strokeRef: MutableRefObject<StrokeSession | null>;
   readonly quickMaskStrokeRef: MutableRefObject<QuickMaskStrokeSession | null>;
+  readonly healStrokeRef: MutableRefObject<HealSession | null>;
   readonly cloneRef: MutableRefObject<CloneSession | null>;
   readonly convolveRef: MutableRefObject<ConvolveSession | null>;
   readonly smudgeRef: MutableRefObject<SmudgeSession | null>;
@@ -83,6 +85,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const touchGesturePointerIdsRef = useRef(new Set<number>());
   const strokeRef = useRef<StrokeSession | null>(null);
   const quickMaskStrokeRef = useRef<QuickMaskStrokeSession | null>(null);
+  const healStrokeRef = useRef<HealSession | null>(null);
   const cloneRef = useRef<CloneSession | null>(null);
   const convolveRef = useRef<ConvolveSession | null>(null);
   const smudgeRef = useRef<SmudgeSession | null>(null);
@@ -108,6 +111,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   return {
     brushCursorRef,
     cloneAlignedOffsetRef,
+    healStrokeRef,
     cloneRef,
     convolveRef,
     cloneSourceRef,

@@ -142,8 +142,8 @@ export function Slider({
       step={step}
       value={[value]}
     >
-      <SliderPrimitive.Track className="relative h-1.5 grow overflow-hidden rounded-full border border-strong bg-input">
-        <SliderPrimitive.Range className="absolute h-full rounded-full bg-accent" />
+      <SliderPrimitive.Track data-slider-track="" className="relative h-1.5 grow overflow-hidden rounded-full border border-strong bg-input">
+        <SliderPrimitive.Range data-slider-range="" className="absolute h-full rounded-full bg-accent" />
       </SliderPrimitive.Track>
       <SliderPrimitive.Thumb
         aria-label={ariaLabel ?? label}

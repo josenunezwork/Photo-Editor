@@ -1676,16 +1676,14 @@
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a subject",
             "commandId": "editor.select.subject",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Background",
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a background",
             "commandId": "editor.select.background",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Sky",
@@ -2134,6 +2132,26 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Appearance",
+            "children": [
+              {
+                "label": "System",
+                "checked": true,
+                "humanOnly": true
+              },
+              {
+                "label": "Light",
+                "checked": false,
+                "humanOnly": true
+              },
+              {
+                "label": "Dark",
+                "checked": false,
+                "humanOnly": true
+              }
+            ]
           },
           {
             "label": "Switch to Light Theme",
@@ -4025,16 +4043,14 @@
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a subject",
             "commandId": "editor.select.subject",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Background",
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a background",
             "commandId": "editor.select.background",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Sky",
@@ -4483,6 +4499,26 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Appearance",
+            "children": [
+              {
+                "label": "System",
+                "checked": true,
+                "humanOnly": true
+              },
+              {
+                "label": "Light",
+                "checked": false,
+                "humanOnly": true
+              },
+              {
+                "label": "Dark",
+                "checked": false,
+                "humanOnly": true
+              }
+            ]
           },
           {
             "label": "Switch to Light Theme",
@@ -5359,7 +5395,7 @@
           {
             "label": "Crop to Selection",
             "disabled": true,
-            "disabledReason": "Make a selection first",
+            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
             "sideEffect": "destructive"
           },
           {
@@ -6333,16 +6369,14 @@
             "disabled": false,
             "disabledReason": "Open or create a document before selecting a subject",
             "commandId": "editor.select.subject",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Background",
             "disabled": false,
             "disabledReason": "Open or create a document before selecting a background",
             "commandId": "editor.select.background",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Sky",
@@ -6366,25 +6400,25 @@
           {
             "label": "Feather…",
             "disabled": true,
-            "disabledReason": "Make a selection first",
+            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
             "opensDialog": true
           },
           {
             "label": "Grow…",
             "disabled": true,
-            "disabledReason": "Make a selection first",
+            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
             "opensDialog": true
           },
           {
             "label": "Shrink…",
             "disabled": true,
-            "disabledReason": "Make a selection first",
+            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
             "opensDialog": true
           },
           {
             "label": "Border…",
             "disabled": true,
-            "disabledReason": "Make a selection first",
+            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
             "opensDialog": true
           },
           {
@@ -6783,6 +6817,26 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Appearance",
+            "children": [
+              {
+                "label": "System",
+                "checked": true,
+                "humanOnly": true
+              },
+              {
+                "label": "Light",
+                "checked": false,
+                "humanOnly": true
+              },
+              {
+                "label": "Dark",
+                "checked": false,
+                "humanOnly": true
+              }
+            ]
           },
           {
             "label": "Switch to Light Theme",

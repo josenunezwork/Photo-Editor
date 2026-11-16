@@ -156,7 +156,11 @@ function cropActionStrip(): string {
   // the guarded callback reports success only after the interaction settles.
   expect(wiring).toContain('onApply={(rect) => {');
   expect(wiring).toContain("if (interactionRef.current?.type !== 'crop') return false;");
-  expect(wiring).toContain('commitCrop(rect);');
+  // The commit carries the straighten angle and the constraint of the crop
+  // that is live at the moment of the click, read after the crop-only fence.
+  expect(wiring).toContain('commitCrop(rect, { angle: interactionRef.current.angle, constrain: interactionRef.current.constrain });');
+  expect(wiring.indexOf("if (interactionRef.current?.type !== 'crop') return false;"))
+    .toBeLessThan(wiring.indexOf('commitCrop(rect, {'));
   expect(wiring).toContain('return interactionRef.current === null;');
   expect(wiring).toContain('onCancel={() => {');
   expect(wiring).toContain('interactionRef.current = null;');

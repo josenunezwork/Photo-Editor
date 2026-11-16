@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react';
+import './colorBalanceTrack.css';
 import {
   HUE_RANGE_LABELS,
   SELECTIVE_COLOR_RANGES,
@@ -12,15 +14,21 @@ import {
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
-import { DraftNumberInput, ScrubValue, Select } from '@/ui/primitives';
+import { ScrubValue, Select } from '@/ui/primitives';
 import { CurvesWidget, LevelsWidget } from './ToneWidgets';
 import { GradientRampWidget } from './GradientRampWidget';
-import { EffectDraftSlider, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
 
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
 import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
 import { BALANCE_RANGE_LABELS } from './rangeAdjustmentCopy';
+
+const BALANCE_TRACKS: Readonly<Record<string, string>> = {
+  cyanRed: 'linear-gradient(to right, #00dce5, #777777 50%, #f04444)',
+  magentaGreen: 'linear-gradient(to right, #e84bc8, #777777 50%, #38cd65)',
+  yellowBlue: 'linear-gradient(to right, #e2ce35, #777777 50%, #4d7bfa)',
+};
 
 interface ParamControlProps {
   openColorReview?: OpenEffectColorReview;
@@ -99,7 +107,7 @@ export function ParamControl({ createGesture, histogram, node, setParam, spec, o
   }
 
   if (spec.kind === 'gradient') {
-    return <GradientRampWidget ramp={isGradientRamp(value) ? value : defaultGradientRamp()} onSet={(ramp) => setParam(spec.name, ramp)} />;
+    return <GradientRampWidget createGesture={createGesture(spec.name)} ramp={isGradientRamp(value) ? value : defaultGradientRamp()} onSet={(ramp) => setParam(spec.name, ramp)} />;
   }
 
   if (Array.isArray(value)) {
@@ -150,6 +158,7 @@ interface ArraySliderEntryControlProps extends ArraySliderControlProps {
 /** The gesture mapper retains the original array and index for its native token. */
 export function ArraySliderEntryControl({ createGesture, displayLabel, index, label, onSet, scrubLabel, spec, value }: ArraySliderEntryControlProps) {
   const entry = value[index]!;
+  const track = BALANCE_TRACKS[spec.name];
   const update = (next: number) => {
     const copy = [...value];
     copy[index] = clampFinite(next, spec.min, spec.max);
@@ -167,7 +176,7 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, index, la
   return (
     <div className="space-y-1">
       <div className="flex justify-between text-[10px] text-muted">
-        <span>{displayLabel ?? label}</span>
+        <EffectParameterLabel createGesture={entryGesture} defaultValue={entryDefault} label={displayLabel ?? label} value={entry} />
         <ScrubValue
           createGesture={entryGesture}
           defaultValue={entryDefault}
@@ -181,16 +190,13 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, index, la
         />
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_62px] items-center gap-2">
-        <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={spec.max} min={spec.min} step={spec.step} value={entry} />
-        <DraftNumberInput
-          aria-label={spec.label + ' ' + label + ' value'}
-          label=""
-          max={spec.max}
-          min={spec.min}
-          onCommit={update}
-          step={spec.step}
-          value={Number(entry.toFixed(3))}
-        />
+        <div className={track ? 'color-balance-track relative' : undefined} data-color-balance-axis={track ? spec.name : undefined}
+          style={track ? { '--balance-gradient': track } as CSSProperties : undefined}>
+          <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={spec.max} min={spec.min} step={spec.step} value={entry} />
+          {track ? <span aria-hidden="true" data-balance-neutral="" className="pointer-events-none absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-primary" /> : null}
+        </div>
+        <EffectNumberInput createGesture={entryGesture} label={spec.label + ' ' + label + ' value'}
+          max={spec.max} min={spec.min} onSet={update} step={spec.step} value={entry} />
       </div>
     </div>
   );

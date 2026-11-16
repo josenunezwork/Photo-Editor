@@ -156,6 +156,8 @@ export interface ToolOptionsState {
    * was Alt-click only, which no tablet can produce.
    */
   cloneSourceArmed: boolean;
+  /** Automatic surrounding-texture sampling; absent legacy options use Spot Heal. */
+  healAutomatic?: boolean;
   dodgeBurnMode: DodgeBurnMode;
   dodgeBurnRange: DodgeBurnRange;
   dodgeBurnExposure: number;

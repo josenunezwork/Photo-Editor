@@ -46,7 +46,7 @@ function preview(detail: AiTreatmentProgressEventDetail, label: 'Before' | 'Cana
       {/* The unavailable branch carries no aria-label: a roleless div is role=generic,
           where ARIA 1.2 prohibits naming, and the sentence it tried to add is already
           read from the figcaption above plus this element's own text. */}
-      {src ? <img alt={`${previewLabel} preview`} className="aspect-[4/3] w-full rounded bg-canvas object-contain" src={src} /> : <div className="flex aspect-[4/3] items-center justify-center rounded bg-canvas px-3 text-center text-[11px] text-muted">Preview unavailable</div>}
+      {src ? <img alt={`${previewLabel} preview`} className="aspect-[4/3] w-full rounded bg-canvas object-contain" src={src} /> : <div className="flex aspect-[4/3] items-center justify-center rounded bg-canvas px-3 text-center text-[11px] text-on-canvas">Preview unavailable</div>}
     </figure>
   );
 }

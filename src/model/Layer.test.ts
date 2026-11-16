@@ -411,13 +411,19 @@ describe('createTextContent', () => {
     expect(text.lineHeight).toBe(1.25);
   });
 
-  it('scales fontSize from height with a floor of 24', () => {
-    // height/9 dominates above the floor
-    expect(createTextContent(1000, 900).fontSize).toBe(100);
-    expect(createTextContent(1000, 1000).fontSize).toBe(Math.round(1000 / 9));
-    // small canvases clamp to the 24px floor
+  it('sizes starting text at 5 % of the short edge, snapped to 6 px, within 24–400 px', () => {
+    // 900 * 0.05 = 45, which snaps up to the nearest six-pixel step.
+    expect(createTextContent(1000, 900).fontSize).toBe(48);
+    // The short edge decides, whichever axis it is.
+    expect(createTextContent(900, 1000).fontSize).toBe(48);
+    expect(createTextContent(4000, 3000).fontSize).toBe(150);
+    expect(createTextContent(1200, 1200).fontSize).toBe(60);
+    // Small canvases clamp to the 24 px floor.
+    expect(createTextContent(600, 400).fontSize).toBe(24);
     expect(createTextContent(100, 100).fontSize).toBe(24);
     expect(createTextContent(0, 0).fontSize).toBe(24);
+    // Very large photos stop at the 400 px ceiling.
+    expect(createTextContent(12000, 9000).fontSize).toBe(400);
   });
 
   it('positions text proportionally to canvas size and rounds', () => {

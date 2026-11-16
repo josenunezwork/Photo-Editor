@@ -21,6 +21,16 @@ describe('findSpotHealSource', () => {
     expect(Math.max(Math.abs(first!.x - 12), Math.abs(first!.y - 12))).toBeGreaterThan(4);
   });
 
+  it('avoids another blemish inside a source whose boundary matches perfectly', () => {
+    const pixels = image(260, 260, (x, y) => {
+      const defect = Math.hypot(x - 163, y - 130) < 4;
+      return defect ? [20, 20, 20, 255] : [180, 180, 180, 255];
+    });
+    const source = findSpotHealSource(pixels, { x: 130, y: 130 }, { radius: 16 });
+    expect(source).not.toBeNull();
+    expect(Math.hypot(source!.x - 163, source!.y - 130)).toBeGreaterThan(20);
+  });
+
   it('refuses target points whose comparison ring does not fit the drawable', () => {
     const pixels = image(8, 8, () => [100, 100, 100, 255]);
     expect(findSpotHealSource(pixels, { x: 0, y: 0 }, { radius: 3 })).toBeNull();

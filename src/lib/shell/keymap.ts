@@ -10,6 +10,7 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { CULL_SHORTCUT_HINTS } from '@/lib/shell/cullKeys';
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
 import { TOOL_IDS, toolDefinition, toolIdForKey, toolShortcutDisplay, toolShortcutHelpLabel } from '@/model/toolRegistry';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
 
 export type ShortcutPlatform = 'mac' | 'other';
@@ -97,6 +98,7 @@ export const SHORTCUTS = {
   showPixelGrid: displayShortcut("Cmd+'"),
   compareEffects: 'Y',
   peekBeforeEffects: '\\',
+  peekBeforeSelectedEffect: 'Shift+\\',
   brushSizeDown: '[',
   brushSizeUp: ']',
   brushHardnessDown: 'Shift+[',
@@ -320,6 +322,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
       { action: 'Compare effects before and after', shortcut: SHORTCUTS.compareEffects },
       { action: 'Hold to peek before effects', shortcut: SHORTCUTS.peekBeforeEffects },
+      { action: 'Hold to peek without the selected adjustment', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
       { action: 'Zen mode (distraction-free)', shortcut: SHORTCUTS.zenMode },
     ],
   },
@@ -955,7 +958,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         if (brushAdjustment.kind === 'hardness') {
           store.updateToolOptions({ brushHardness: clampPercent(options.brushHardness + direction * 5) });
         } else {
-          store.updateToolOptions({ brushSize: clampBrushSize(options.brushSize + direction * brushSizeStep(options.brushSize)) });
+          const size = store.activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
+          store.updateToolOptions({ brushSize: clampBrushSize(size + direction * brushSizeStep(size), store.activeTool, options.healAutomatic === true) });
         }
 
         event.preventDefault();
@@ -1075,8 +1079,8 @@ function clampPercent(value: number): number {
  * handler lives inside `useGlobalKeymap`, which is mounted by MenuBar. The range
  * is `toolStatus`'s, so the keys and the Size slider cannot drift apart again.
  */
-export function clampBrushSize(value: number): number {
-  return Math.min(BRUSH_SIZE_MAX, Math.max(BRUSH_SIZE_MIN, Math.round(value)));
+export function clampBrushSize(value: number, tool?: ToolId, automatic = false): number {
+  return Math.min(tool === 'heal' ? automatic ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX, Math.max(BRUSH_SIZE_MIN, Math.round(value)));
 }
 
 export function brushSizeStep(size: number): number {

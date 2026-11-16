@@ -1678,3 +1678,166 @@ Raw logs are retained as `/private/tmp/cx-budget2-standalone-build.log`,
 `cx-budget2-docs.log` and `cx-budget2-comments.log`. The final standalone artifact
 is in this worktree's `dist/`; agentic, exact byte totals and the fresh largest
 chunk inventory are retained in `node_modules/.cache/cx-budget2/`.
+
+
+## 23. Remove uncalled canvas roots and defer the other-photo review — 2026-11-15
+
+### Attribution of the original Agent Run chunk
+
+The top 25 directories below sum checkout source-file bytes for sources named by
+`agent-run-DPYeqFTK.js.map` at `6e4cf755c94a3b1ab483ea09f0e3aca0478a767d`.
+This is a pre-minification ranking, not a per-directory gzip allocation: a map can
+name a whole source file even when only some exports survive. The original emitted
+chunk is 1157.47 kB raw / 322.06 kB gzip. kB means 1000 bytes.
+
+| Rank | Source directory | Source kB |
+|---:|---|---:|
+| 1 | `src/lib/automation/agent/creativePartner` | 433.866 |
+| 2 | `src/ui/canvas/agent` | 250.353 |
+| 3 | `src/ui/automation/agentRun/creative/partner/context` | 241.939 |
+| 4 | `src/lib/automation/agent/creative` | 215.272 |
+| 5 | `src/ui/automation/agentRun/creative/partner` | 201.002 |
+| 6 | `src/ui/canvas/agent/partner` | 161.691 |
+| 7 | `src/automationRuntime/creativePartner` | 147.008 |
+| 8 | `src/lib/automation/agent` | 144.127 |
+| 9 | `src/ui/automation/agentRun/creative/partner/host` | 113.684 |
+| 10 | `src/ui/automation/agentRun/creative/partner/series` | 104.516 |
+| 11 | `src/lib/library` | 90.235 |
+| 12 | `src/lib/automation/agent/creativePartner/regions` | 73.670 |
+| 13 | `src/ui/automation/agentRun/creative/partner/regions` | 60.130 |
+| 14 | `src/automationRuntime` | 54.163 |
+| 15 | `src/lib/automation/agent/creative/regions` | 51.604 |
+| 16 | `src/ui/automation/agentRun/creative/partner/area` | 45.877 |
+| 17 | `src/lib/automation/agent/execution` | 44.263 |
+| 18 | `src/ui/automation/agentRun/creative/partner/demonstration` | 41.175 |
+| 19 | `src/ui/automation/agentRun/creative/partner/activity` | 37.704 |
+| 20 | `src/ui/automation/agentRun/workspace` | 37.362 |
+| 21 | `src/lib/automation/agent/delegation` | 36.524 |
+| 22 | `src/ui/automation/agentRun` | 33.502 |
+| 23 | `src/lib/automation/agent/creativePartner/resources` | 29.518 |
+| 24 | `src/lib/automation/agent/layer` | 28.070 |
+| 25 | `src/ui/canvas/creativePartner/series` | 27.470 |
+
+### What changed and why the boundary is real
+
+The canvas gateway still exposed the predecessor `createCreativeSession` callback
+and the retired `prepareAgentAutopilotOutputV1` publisher. Repository-wide caller
+searches found definitions and registration, without a mounted UI caller. Their
+dynamic imports nevertheless made the exclusive implementation graphs production
+roots; broad manual pins put those bytes in the chunk fetched when Ask opens.
+Remove both gateways and their exclusive hosts, coordinators, planner UI and
+execution helpers. Keep shared graph/region/project contracts and independent
+provider-consent and resource tests. Tests belonging only to the removed runtimes
+are removed with them; current Ask guards retain their assertions.
+
+This contradicts the earlier audit's inference in section 22 that there was no
+unreachable code to evict: a bundler-reachable callback can be unreachable from the
+product. [ADR 0130](../adr/0130-retire-unused-creative-session-gateway.md) records
+the retirement. `scripts/ask-retired-session.contract.test.ts` fails if either
+removed gateway or its runtime returns.
+
+The other-photo review already used a conditional dynamic import, but the broad
+`agent-run` source pin absorbed the sheet and recipe saver into the opening chunk.
+Exact pins emit them as `agent-ask-set` under the existing `agent-lazy/` root. The
+person first keeps a look, then chooses Apply to Other Photos; only that action
+mounts the sheet and loads this chunk. Closing and reopening reuse the module.
+The new chunk is 8.96 kB raw / 3.60 kB gzip, charged to the same Agent family.
+It is not counted as removed bytes. The split alone added about 1.5 kB of aggregate
+framing/export overhead; the deletions pay for it. No budget or default upload
+policy changes, and no new dependency or on-demand root is introduced.
+
+### Production measurements
+
+Both artifacts use the same dependencies, Node v26.12.1 and zlib 1.2.12. The original
+`npm run build` succeeds, while its unmodified checker reports:
+
+```text
+On-demand Agent Run JavaScript is 375.56 kB gzip across 11 chunks (agent-lazy 340.07 kB, agent-brief-lazy 2.17 kB, agent-review-lazy 0.63 kB, agent-project-lazy 30.00 kB, agent-learn-lazy 2.69 kB), over the 375.00 kB budget by 0.56 kB.
+```
+
+The final `npm run build` and unmodified checker pass:
+
+```text
+Bundle-size budget OK: entry index-CyYajMfK.js 281.43 kB, boot 661.64 kB, install-precached 1476.26 kB, on-demand Agent Run 347.57 kB [agent-lazy 312.10 kB, agent-brief-lazy 2.16 kB, agent-review-lazy 0.63 kB, agent-project-lazy 30.00 kB, agent-learn-lazy 2.69 kB], non-Agent on-demand 541.25 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1510.00 kB, on-demand Agent Run <= 375.00 kB, non-Agent on-demand <= 560.00 kB gzip); shape guard clean.
+```
+
+All five aggregates, measured on retained artifacts with the checker's gzip method:
+
+| Measurement | Before kB | After kB | Delta kB |
+|---|---:|---:|---:|
+| Entry | 281.693 | 281.434 | -0.259 |
+| Boot | 661.897 | 661.638 | -0.259 |
+| Install-precached | 1476.457 | 1476.260 | -0.197 |
+| Agent on demand | 375.558 | 347.572 | -27.986 |
+| Non-Agent on demand | 541.240 | 541.250 | +0.010 |
+| All emitted JavaScript | 2393.255 | 2365.082 | -28.173 |
+
+The unchanged 375 kB Agent ceiling has 27.428 kB headroom. Hash and export-table
+variation explains the tiny shared-chunk deltas; the overall reduction is real.
+The opening Agent Run chunk falls to 1028.73 kB raw / 290.50 kB gzip.
+
+### Verification and timing
+
+Production previews of the retained before/after artifacts use fresh Chromium
+contexts at 1440 × 900, service workers blocked, with an identical 800 × 600
+procedural image and automatic Ask opening disabled. Alternating ABBA order limits
+time-of-run bias. A capture listener timestamps the real Ask click; a mutation
+observer ends the interval when the composer is visible and enabled, followed by
+real keyboard text entry to verify usability. Each context starts with a cold
+module/cache registry; all requests outside its preview origin are blocked.
+
+| Profile | Contexts per artifact | Before median / p90 | After median / p90 |
+|---|---:|---:|---:|
+| Unthrottled loopback | 20 | 126.7 / 190.0 ms | 122.4 / 148.4 ms |
+| 10 Mbit/s, 40 ms added latency | 12 | 819.4 / 824.4 ms | 776.1 / 784.8 ms |
+
+The network profile is applied immediately before the click, with the editor and
+photo already open. No CPU throttle is applied. No open-time regression is observed
+in either final profile; loopback timing has substantial shared-machine variation
+(before range 110.4–237.1 ms; after 110.4–169.1 ms). These are observed profile results,
+not a universal speed guarantee. No page errors occur in the timing samples.
+
+The built-artifact browser probe observes no `agent-ask-set` request through Ask
+opening, drafting and Keep, then observes that chunk only after the other-photo
+action. The private agentic Vite server on port 20200 independently exercises the
+same path. Both show the review at 1440 × 900 and 1280 × 720, close by keyboard, and
+accept text in the composer afterward. Preview, recipe controls and Apply fit in
+both screenshots. No photo-rendering algorithm changes; this qualification uses
+procedural images and makes no photograph-quality claim.
+
+Passing checks:
+
+- `npm run typecheck`, `npm run lint`, `npm run docs:check`, `npm run comments:check`
+  and `npm run pins` (menu tree and automation artifacts unchanged; source hashes
+  and the reviewed chunk-collision table regenerated).
+- Scoped creative/Ask units: 103 files / 810 tests. Final routing, recipe and
+  retirement checks: 7 files / 269 tests. Gateway checks: 1 file / 4 tests. These
+  are separate runs with some overlapping files, not an additive unique-test count.
+- `ask-set-apply.agent-run.browser.spec.ts`: 1 passed, 43.3 s; includes previews,
+  selection, matching, recipe saving, Apply, exact Undo and no provider traffic.
+- `cp-host-progressive.agent-run.browser.spec.ts`: 1 passed, 46.1 s; draft readiness,
+  Keep and Undo.
+- `cp-host-load-boundary.agent-run.browser.spec.ts`: 2 passed, 52.4 s; optional chunk
+  failure and retry identity. Each file runs separately with `E2E_PORT_BASE=20300`,
+  the Agent config, `chromium-agent-run`, and one worker.
+- Production build and bundle budget: pass, as quoted above.
+- `npx vite-node scripts/check-chunk-evaluation.ts`: pass, 329 fresh-page import
+  orders in 64.15 s. Cold imports and entry-first imports both evaluate cleanly.
+- The closeout rebuild after comment cleanup emits the same 171 JavaScript files
+  with identical SHA-256 hashes as the timed and visually probed artifact.
+
+An intermediate lint invocation scanned the generated retained-baseline output
+outside the normal ignored `dist/` directory. That artifact was removed after the
+before/after probes; authored source did not require a lint exception. The final
+plain `npm run lint` scans the normal checkout.
+
+Raw scripts, build/budget logs, timing JSON, request traces and screenshots remain
+in the task's requested scratch directory:
+
+```text
+/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/565283df-20a3-4745-8bf0-bf19691f928c/scratchpad/cx-bundleroom/
+```
+
+Full unit and Playwright corpora, gate/census, paid providers, and hosted/agentic
+production artifacts are not run. This is standalone production qualification plus
+the requested private agentic development-browser look.

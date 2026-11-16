@@ -192,6 +192,15 @@ Supported step types:
 
 apply-photo-action is the main unattended image-editing step. It accepts one of the published action ids from the schema, including adaptive-equalize, dehaze, denoise, equalize, content-aware-fill, oil-paint, pixel-sort, quantize-colors, retinex, surface-blur, halftone, canny-edges, normal-map, pixel-art, and palette extraction. These dispatch through the existing editor actions rather than raw model-authored pixel code. OpenAI function callers can also use the direct `gimpshop.apply_photo_action` / `gimpshop_apply_photo_action` tool with `{ "action": "denoise" }`; the adapter wraps it in a tiny validated `run-recipe-json` command that uses this same step type.
 
+The `export` step supports PNG, JPEG, WebP, AVIF (when the browser can encode it), TIFF, BMP and PDF.
+Its optional delivery fields are `preset: "web" | "full-quality"`, `metadataPolicy: "keep" | "strip-location" | "strip-all"`,
+and `resize: { "mode": "long-edge", "value": 2048 }`, `{ "mode": "percent", "value": 50 }`, or
+`{ "mode": "pixels", "width": 1600, "height": 1200 }`. Explicit quality and sizing override preset defaults;
+`resize` takes precedence over the legacy `scale`. The web preset limits the long edge to 2048 pixels without
+upscaling, uses quality 82% and strips authoring metadata. Full quality uses native size and quality 100%.
+These options encode a new local copy and never resize the editable document. Source location and camera
+metadata are never copied. This extends recipe exports; it does not extend Ask's separately reviewed export grants.
+
 operator-note is intentional. Browser file pickers, logo replacement, masking judgement, and client approval steps need a human gesture or visual decision, so recipes can preserve those instructions without pretending they are fully unattended.
 
 Optional recipe parameters:
@@ -1861,3 +1870,10 @@ passed. Native SAM inference and real-photo quality were not exercised.
 Browser automation remains 100% client-side. The browser API lives only on the current page; it does not add a backend or remote control channel. Recipes can run exports, but browser download prompts and clipboard permissions still require browser/user-gesture cooperation.
 
 The Automation panel batch runner is browser-native (offline command-line pipelines are listed above): choose multiple PNG/JPEG/WebP files in the Automation panel, then Run Batch opens each file locally, applies the selected recipe, and triggers that recipe's export steps. Browser download prompts may still ask where files should land.
+
+## Product-set consistency from the shell
+
+Use `catalogue:consistency` to measure grouped local source photographs, then `catalogue:fix`
+to write source-hash-bound PNG candidates with per-image operation manifests. Both commands
+use only installed local code; no provider requests or editor document changes occur. See
+[measurements, commands and limits](manual/catalogue-consistency.md).

@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY as COPY } from './firstRunEmptyCopy';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -56,9 +57,9 @@ describe('propertiesPanelEmptyState', () => {
         { kind: 'open-file', label: 'Open File' },
         { kind: 'try-sample', label: 'Try Sample' },
       ],
-      body: 'Open an image or sample project to inspect layers, effects, masks, and text.',
+      body: COPY.propertiesPhotoBody,
       kind: 'open-document',
-      title: 'No editable target yet',
+      title: COPY.propertiesPhotoTitle,
     });
   });
 
@@ -68,9 +69,9 @@ describe('propertiesPanelEmptyState', () => {
         { kind: 'add-layer', label: 'Add layer' },
         { kind: 'add-curves', label: 'Add Curves' },
       ],
-      body: 'Select a layer, or create a new layer target to start editing properties.',
+      body: COPY.propertiesLayerBody,
       kind: 'create-selection-target',
-      title: 'Select a layer or adjustment',
+      title: COPY.propertiesLayerTitle,
     });
   });
 });

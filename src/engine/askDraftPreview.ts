@@ -17,16 +17,18 @@ const PIXEL_PARAMS: Partial<Record<AdjustmentNode['type'], readonly string[]>> =
   'shadows-highlights': ['radius'],
   'box-blur': ['radiusX', 'radiusY'],
   'motion-blur': ['distance'],
-  pixelize: ['sizeX', 'sizeY'],
+  pixelize: ['sizeX', 'sizeY', 'offsetX', 'offsetY'],
   'high-pass': ['radius'],
   clarity: ['radius'],
-  spread: ['radiusX', 'radiusY'],
+  spread: ['amountX', 'amountY'],
   halftone: ['dotSize'],
   'oil-paint': ['radius'],
   scanlines: ['lineSize', 'rgbOffset'],
   waves: ['wavelength', 'amplitude'],
   ripple: ['wavelength', 'amplitude'],
   'tilt-shift': ['blur'],
+  emboss: ['depth'],
+  'chromatic-aberration': ['amount'],
 };
 
 /**
@@ -41,7 +43,6 @@ const NON_WINDOWABLE_UV_OPS = new Set<AdjustmentNode['type']>([
   'light-leak',
   'noise-rgb',
   'noise-hsv',
-  'tilt-shift',
 ]);
 
 export const ASK_STARTER_THUMBNAIL_CSS_PX = 160;
@@ -85,6 +86,32 @@ export function askStarterThumbnailScale(
   return Math.min(1, Math.max(1 / shortest, safeEdge / longest), maxTextureSize / longest);
 }
 
+export function scaleAdjustmentEffectsForPreview(
+  effects: readonly AdjustmentNode[],
+  scale: number,
+  croppedFullSize: { readonly width: number; readonly height: number } | null = null,
+): AdjustmentNode[] {
+  return scaleAdjustmentEffects(effects, scale, croppedFullSize);
+}
+
+/**
+ * True when screen-resolution preview does strictly less pixel work than a full-document render
+ * (either fit/zoomed-out downscaling or a cropped visible viewport window at high zoom).
+ */
+export function shouldPreviewAtViewport(
+  document: Document,
+  viewport: Viewport,
+  canvas: CanvasSize,
+  maxTextureSize: number,
+  previous: AskDraftPreviewWindow | null = null,
+): boolean {
+  const scale = askDraftPreviewScale(document, viewport, canvas, maxTextureSize);
+  if (scale < 0.999) {
+    return true;
+  }
+  return resolveAskDraftPreviewWindow(document, scale, viewport, canvas, previous).cropped;
+}
+
 function scaleAdjustmentEffects(
   effects: readonly AdjustmentNode[],
   scale: number,
@@ -106,6 +133,40 @@ function scaleAdjustmentEffects(
     }
     return { ...effect, params };
   });
+}
+
+function previewEffectPadPx(
+  effect: AdjustmentNode,
+  fullSize: { readonly w: number; readonly h: number },
+): number | null {
+  if (!effect.enabled) return 0;
+  switch (effect.type) {
+    case 'gaussian-blur': {
+      const sx = typeof effect.params.stdDevX === 'number' ? Math.max(0, effect.params.stdDevX) : 1.5;
+      const sy = typeof effect.params.stdDevY === 'number' ? Math.max(0, effect.params.stdDevY) : 1.5;
+      const maxS = Math.max(sx, sy);
+      return maxS <= 1e-6 ? 0 : Math.ceil(3.25 * maxS) + 4;
+    }
+    case 'shadows-highlights': {
+      const radius = shadowsHighlightsRadius(effect, fullSize.w, fullSize.h);
+      return radius <= 1e-6 ? 0 : Math.ceil(3.25 * radius) + 4;
+    }
+    case 'unsharp-mask': {
+      const s = typeof effect.params.stdDev === 'number' ? Math.max(0, effect.params.stdDev) : 3;
+      return s <= 1e-6 ? 0 : Math.ceil(3.25 * s) + 4;
+    }
+    case 'high-pass':
+    case 'clarity': {
+      const r = typeof effect.params.radius === 'number' ? Math.max(0, effect.params.radius) : 10;
+      return r <= 1e-6 ? 0 : Math.ceil(3.25 * r) + 4;
+    }
+    case 'tilt-shift': {
+      const b = typeof effect.params.blur === 'number' ? Math.max(0, effect.params.blur) : 12;
+      return b <= 1e-6 ? 0 : Math.ceil(3.25 * b) + 4;
+    }
+    default:
+      return effectStackSpatialPadPx([effect], fullSize);
+  }
 }
 
 function documentWindowSpatialPadPx(
@@ -135,9 +196,11 @@ function documentWindowSpatialPadPx(
       if (effect.enabled && NON_WINDOWABLE_UV_OPS.has(effect.type)) return null;
     }
     const scaledEffects = scaleAdjustmentEffects(layer.effects, scale, { width: fullWidth, height: fullHeight });
-    const pad = effectStackSpatialPadPx(scaledEffects, fullSize);
-    if (pad === null) return null;
-    totalPad += pad;
+    for (const scaledEffect of scaledEffects) {
+      const pad = previewEffectPadPx(scaledEffect, fullSize);
+      if (pad === null) return null;
+      totalPad += pad;
+    }
     for (const style of layer.styles) {
       if (!style.enabled) continue;
       const size = typeof style.params.size === 'number' ? Math.max(0, style.params.size * scale) : 0;

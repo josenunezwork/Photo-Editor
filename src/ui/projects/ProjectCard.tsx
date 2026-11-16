@@ -6,6 +6,7 @@ import { FolderKanban, MoreHorizontal, Pencil } from 'lucide-react';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
@@ -130,6 +131,9 @@ export function ProjectCard({
         className="focus-ring flex w-full flex-col overflow-hidden rounded text-left transition-colors duration-150 ease-pro hover:bg-hover"
         data-project-card={project.id}
         onClick={() => onOpen(project.id)}
+        onFocus={warmEditorEntry}
+        onPointerDown={warmEditorEntry}
+        onPointerEnter={warmEditorEntry}
         type="button"
       >
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-input">

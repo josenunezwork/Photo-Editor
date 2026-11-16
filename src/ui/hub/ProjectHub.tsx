@@ -24,6 +24,7 @@ import { HUB_SEARCH_PAGE_SIZE, hubSearchResultId, searchLibraryPage, type HubSea
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 
 import { ContinueStrip } from './ContinueStrip';
 import { DocumentNavigator } from '@/ui/layout/DocumentNavigator';
@@ -95,13 +96,10 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
   return segments;
 }
 
-// `onJumpToStart` is the Recents empty-state CTA and `onOpenProjects` is Start's
-// empty-library CTA; the hub wires both to its own rail navigation, and it feeds
-// `projectCount` from the library store, so none are part of the public prop
-// surface.
+// Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
   extends Omit<StartSectionProps, 'onOpenProjects' | 'projectCount'>,
-    Omit<RecentsSectionProps, 'onJumpToStart'> {
+    Omit<RecentsSectionProps, 'onOpenFilePicker'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
    * importing the Projects section directly) so this shell compiles standalone in
@@ -643,6 +641,7 @@ export function ProjectHub(props: ProjectHubProps) {
       aria-label="Project Hub"
       className="absolute inset-0 z-30 flex flex-col bg-app"
       id="project-hub"
+      onDragEnter={warmEditorEntry}
       // The hub overlays the canvas section, whose pointer handlers run whenever
       // a document is live; without this, real pointerdowns inside the hub reach
       // the canvas pointer-capture path and swallow button clicks.
@@ -681,6 +680,9 @@ export function ProjectHub(props: ProjectHubProps) {
           >
             <button type="button" aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
               className={askEntryClass}
+              onFocus={warmEditorEntry}
+              onPointerDown={warmEditorEntry}
+              onPointerEnter={warmEditorEntry}
               onClick={() => { if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk(); }}>{ASK_ENTRY_COPY.label}</button>
           </Tooltip>
         )) : null}
@@ -887,6 +889,9 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-label="Open New Document setup to choose canvas size, DPI, and fill"
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
               onClick={onOpenNewDocumentSetup}
+              onFocus={warmEditorEntry}
+              onPointerDown={warmEditorEntry}
+              onPointerEnter={warmEditorEntry}
               type="button"
             >
               <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
@@ -897,6 +902,9 @@ export function ProjectHub(props: ProjectHubProps) {
             <button
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
               onClick={onOpenFilePicker}
+              onFocus={warmEditorEntry}
+              onPointerDown={warmEditorEntry}
+              onPointerEnter={warmEditorEntry}
               type="button"
             >
               <FolderOpen aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
@@ -960,7 +968,7 @@ export function ProjectHub(props: ProjectHubProps) {
           ) : hubSection === 'recents' ? (
             <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="recents">
               <RecentsSection
-                onJumpToStart={() => navigate('start')}
+                onOpenFilePicker={props.onOpenFilePicker}
                 onOpenRecent={props.onOpenRecent}
                 recentAssets={props.recentAssets}
                 recentPreview={props.recentPreview}

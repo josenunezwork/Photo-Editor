@@ -57,6 +57,7 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
   };
 });
 
+import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { ExportDialog } from './ExportDialog';
 import { EXPORT_COMPLETION_COPY } from './exportCompletionCopy';
 import { EXPORT_WORKSPACE_COPY, exportSelectedActionLabel, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
@@ -302,6 +303,21 @@ afterEach(() => {
 
 describe('Export delivery safety across changing settings and recovery', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('strips authored metadata from every delivered target without clearing the form', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async (_submission: ExportSubmission) => undefined);
+    renderExportDialog({ onSubmit });
+    await user.click(screen.getByRole('button', { name: /Metadata/ }));
+    await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Local author');
+    await user.selectOptions(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata }), 'strip-all');
+    await user.click(screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const submission = onSubmit.mock.calls[0]![0] as ExportSubmission;
+    expect(submission.metadata).toBeUndefined();
+    expect(submission.targets.every((target) => target.metadata === undefined)).toBe(true);
+    expect(screen.getByRole('textbox', { name: 'Author' })).toHaveProperty('value', 'Local author');
+  });
 
   it('excludes retained metadata from WebP delivery and restores it when returning to PNG', async () => {
     const user = userEvent.setup();

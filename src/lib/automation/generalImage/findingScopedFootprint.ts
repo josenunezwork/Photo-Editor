@@ -19,7 +19,7 @@ import type { GeneralImageInspectionRect, GeneralImagePixels } from './types';
  * unreachable. The chosen radius is the largest one a reachable box needed.
  * The offline replay script mirrors these constants and this formula.
  */
-export const GENERAL_IMAGE_FINDING_SCOPE_LIMITS = Object.freeze({ maxBoxes: 4, boxPadPx: 12, reachDilatePx: 6, minReach: 0.5, outwardPx: 6, maxOutwardPx: 20 });
+export const GENERAL_IMAGE_FINDING_SCOPE_LIMITS = /*#__PURE__*/ Object.freeze({ maxBoxes: 4, boxPadPx: 12, reachDilatePx: 6, minReach: 0.5, outwardPx: 6, maxOutwardPx: 20 });
 /** The wire bound for a payload radius; the policy itself never goes below `outwardPx`. */
 export const GENERAL_IMAGE_FINDING_SCOPE_MIN_OUTWARD_PX = 4;
 

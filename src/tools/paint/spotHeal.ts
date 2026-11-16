@@ -107,6 +107,9 @@ export function findSpotHealSource(
     if (!inBounds(candidateX, candidateY, image.width, image.height, sampleRadius) || !footprintIsOpaque(candidateX, candidateY)) return null;
     let sum = 0;
     let count = 0;
+    let sourceR = 0;
+    let sourceG = 0;
+    let sourceB = 0;
     for (let oy = -sampleRadius; oy <= sampleRadius; oy += scoreStride) {
       for (let ox = -sampleRadius; ox <= sampleRadius; ox += scoreStride) {
         // The painted footprint is intentionally excluded: evaluate only its
@@ -119,10 +122,30 @@ export function findSpotHealSource(
         const dg = (image.data[targetIndex + 1] ?? 0) - (image.data[sourceIndex + 1] ?? 0);
         const db = (image.data[targetIndex + 2] ?? 0) - (image.data[sourceIndex + 2] ?? 0);
         sum += dr * dr + dg * dg + db * db;
+        sourceR += image.data[sourceIndex] ?? 0;
+        sourceG += image.data[sourceIndex + 1] ?? 0;
+        sourceB += image.data[sourceIndex + 2] ?? 0;
         count += 1;
       }
     }
-    return count > 0 ? sum / count : null;
+    if (count === 0) return null;
+    sourceR /= count;
+    sourceG /= count;
+    sourceB /= count;
+    // Boundary agreement alone cannot see a second dust spot inside a source.
+    // Prefer low-contrast interiors when two patches fit the surrounding tone,
+    // so a clean sky patch wins over one that would copy another blemish back.
+    let contrast = 0;
+    let interiorCount = 0;
+    for (let oy = -radius; oy <= radius; oy += scoreStride) for (let ox = -radius; ox <= radius; ox += scoreStride) {
+      const index = ((candidateY + oy) * image.width + candidateX + ox) * 4;
+      const dr = (image.data[index] ?? 0) - sourceR;
+      const dg = (image.data[index + 1] ?? 0) - sourceG;
+      const db = (image.data[index + 2] ?? 0) - sourceB;
+      contrast += dr * dr + dg * dg + db * db;
+      interiorCount += 1;
+    }
+    return sum / count + contrast / interiorCount;
   };
 
   // Stratified golden-angle points cover the *entire* admitted annulus within

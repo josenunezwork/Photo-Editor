@@ -111,22 +111,30 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
                 return reentered ? undefined : value;
               } finally { open = false; }
             };
+            const canPrepare = () => current() && data() === original && documentModel(built.document) === model && !reentered;
             const prepareResources = (): boolean | undefined => {
-              if (!current() || data() !== original || documentModel(built.document) !== model) return undefined;
+              if (!canPrepare()) return undefined;
               // No old mask is removed while asynchronous project-context validation is pending.
               if (owner && !owner.prepare() || reentered) return undefined;
               resourcesPrepared = true;
               return true;
             };
-            if (!ports.verifyKept) return await runSync(() => prepareResources() ? action() : undefined);
+            if (!ports.verifyKept && !owner?.prepareAsync) return await runSync(() => prepareResources() ? action() : undefined);
             if (!owner) {
-              const verified = await ports.verifyKept(p, built);
+              const verified = await ports.verifyKept!(p, built);
               if (!verified || !active() || reentered) return undefined;
               return await runSync(() => prepareResources() ? action() : undefined);
             }
-            if (!await runSync(prepareResources)) return undefined;
-            const verified = await ports.verifyKept(p, built);
-            if (!verified || !active() || reentered) return undefined;
+            if (owner.prepareAsync) {
+              if (!await runSync(() => canPrepare() ? true : undefined)) return undefined;
+              if (!(await owner.prepareAsync(p.signal)) || !canPrepare()) return undefined;
+              resourcesPrepared = true;
+              if (!active()) return undefined;
+            } else if (!await runSync(prepareResources)) return undefined;
+            if (ports.verifyKept) {
+              const verified = await ports.verifyKept(p, built);
+              if (!verified || !active() || reentered) return undefined;
+            }
             return await runSync(() => active() && !reentered ? action() : undefined);
           },
           build: () => ({ ok: true, after: built.document, receipt: { reviewId: p.review.reviewId, branchId: p.draft.branchId, graphDigest: p.draft.graphDigest } }),
