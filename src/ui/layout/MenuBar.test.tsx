@@ -832,7 +832,7 @@ describe('menu information architecture', () => {
     expect(filter.some((item) => item.label === '-')).toBe(false);
   });
 
-  it('folds Image into 22 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
+  it('folds Image into 23 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
     renderMenusWithDocument();
 
     expect(capturedMenu('Image').map(menuRowShape)).toEqual([
@@ -850,6 +850,7 @@ describe('menu information architecture', () => {
       'Flip Vertical',
       'Rotate 90° CW',
       'Rotate 90° CCW',
+      'Rotate 180°',
       'Crop to Selection',
       'Flatten Image',
       '-',

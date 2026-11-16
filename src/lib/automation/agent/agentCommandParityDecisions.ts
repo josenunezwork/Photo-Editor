@@ -518,6 +518,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.posterize': { tier: 'agent-run', rationale: 'Scalar effect op posterize, reachable through manage_effect.' },
   'editor.image.quantize-colors': { tier: 'agent-run', rationale: 'Provider-safe photo action quantize-colors, reachable through apply_recipe.' },
   'editor.image.retinex-msrcr': { tier: 'agent-run', rationale: 'Provider-safe photo action retinex, reachable through apply_recipe.' },
+  'editor.image.rotate-180': { tier: 'reviewed-local', rationale: 'resize_canvas carries only the two quarter turns; the one-step half turn is a reversible menu command an agent reaches as two of them.' },
   'editor.image.rotate-90-ccw': { tier: 'agent-run', rationale: 'resize_canvas rotate-90-ccw runs the pinned whole-document editor command as one reversible checked mutation.' },
   'editor.image.rotate-90-cw': { tier: 'agent-run', rationale: 'resize_canvas rotate-90-cw runs the pinned whole-document editor command as one reversible checked mutation.' },
   'editor.image.selective-color': { tier: 'agent-run', rationale: 'Fixed nine-range vectors are bounded and reachable through manage_effect.' },

@@ -193,6 +193,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Image', id: 'editor.image.posterize', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Posterize' },
   { group: 'Image', id: 'editor.image.quantize-colors', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Quantize Colors' },
   { group: 'Image', id: 'editor.image.retinex-msrcr', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Retinex (MSRCR)' },
+  { group: 'Image', id: 'editor.image.rotate-180', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rotate 180°' },
   { group: 'Image', id: 'editor.image.rotate-90-ccw', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rotate 90° CCW' },
   { group: 'Image', id: 'editor.image.rotate-90-cw', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rotate 90° CW' },
   { group: 'Image', id: 'editor.image.selective-color', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Selective Color' },

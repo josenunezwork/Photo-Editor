@@ -692,7 +692,9 @@
           {
             "label": "Rotate 180°",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-180",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Crop to Selection",
@@ -3111,7 +3113,9 @@
           {
             "label": "Rotate 180°",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-180",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Crop to Selection",
@@ -5498,7 +5502,9 @@
           },
           {
             "label": "Rotate 180°",
-            "disabled": false
+            "disabled": false,
+            "commandId": "editor.image.rotate-180",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Crop to Selection",
