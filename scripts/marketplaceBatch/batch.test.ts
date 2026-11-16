@@ -2,7 +2,7 @@
 // with `--sam none`, using the real host `python3 -I` cutout child.
 import { spawn } from 'node:child_process';
 import { unlinkSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
@@ -163,7 +163,7 @@ describe('marketplace batch subject evidence', () => {
   it('continues when one source disappears after inventory and retains its unreadable error row', async () => {
     const dir = join(root, 'disappearing-input');
     await mkdir(dir);
-    await writeFixtureFolder(dir);
+    await cp(inDir, dir, { recursive: true });
     const run = await runMarketplaceBatch(parseBatchArgs(['--in', dir, '--out', join(root, 'disappearing-output'), '--profile', 'shopify']), {
       log: line => { if (line.startsWith('separation preflight:')) unlinkSync(join(dir, 'a-white.jpg')); },
     });
