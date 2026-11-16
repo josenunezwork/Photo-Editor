@@ -94,3 +94,15 @@ it('explains a small named-cast correction when the measured reference is neutra
   const measuredReply = describeCreativeAssignmentDraftReplyV1({ text: 'remove the blue cast', before: EMPTY, after: stronger.graph });
   expect(measuredReply?.text).toContain(copy.correctedColour(''));
 });
+
+it('does not stack a large warming jump when removing a blue cast after warming the draft', () => {
+  const cyanStats = measured(96, 120, 148);
+  const portraitDraft: CreativeAssignmentGraphV1 = {
+    ...EMPTY,
+    operations: [{ kind: 'temperature', instanceId: 'temp-1', scope: { kind: 'whole-photo' }, temperaturePermille: 230, tintPermille: 0 }],
+  };
+  const afterCast = interpret('remove the blue cast', portraitDraft, cyanStats);
+  if (afterCast.code !== 'interpreted') throw new Error(afterCast.code);
+  const finalTemp = afterCast.graph.operations.find(op => op.kind === 'temperature');
+  expect(finalTemp?.kind === 'temperature' ? finalTemp.temperaturePermille : 999).toBe(280);
+});

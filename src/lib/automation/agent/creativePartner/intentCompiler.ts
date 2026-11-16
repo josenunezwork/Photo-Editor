@@ -1124,7 +1124,11 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     const wish = readMeasuredWish(wording);
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics;
     if (statistics && (cast || wish)) {
-      const corrections = cast ? colourCastOperations(statistics, cast) : measuredEnhancement(statistics, wish!);
+      const existingTemp = findOperation(request.graph, 'temperature', scope);
+      const existingWb = existingTemp?.kind === 'temperature'
+        ? { temperaturePermille: existingTemp.temperaturePermille, tintPermille: existingTemp.tintPermille }
+        : undefined;
+      const corrections = cast ? colourCastOperations(statistics, cast, existingWb) : measuredEnhancement(statistics, wish!);
       return corrections.map(correction => {
         const current = valuesOf(findOperation(request.graph, correction.kind, scope)) ?? NEUTRAL[correction.kind];
         const values = { ...current };
