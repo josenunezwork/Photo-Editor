@@ -1,8 +1,7 @@
-import type { RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
-import type { RawTextureSnapshotStorage } from './gl/rawTextureSnapshot';
+import type { RawTextureTileSnapshot, RawTextureTileStorage } from './gl/rawTextureTileSnapshot';
 
 export const RESOURCE_PAGE_STRIP_BYTES = 4 * 1024 * 1024;
-export interface ResourcePageTexture { readonly width: number; readonly height: number; readonly storage: RawTextureSnapshotStorage }
+export interface ResourcePageTexture { readonly width: number; readonly height: number; readonly storage: RawTextureTileStorage }
 export type ResourcePageKind = 'layer' | 'mask';
 export interface DocumentResourcePage {
   readonly source: ResourcePageTexture;
@@ -60,7 +59,7 @@ function pageHandle(db: IDBDatabase, source: ResourcePageTexture, mask: Resource
         if (stored.data.size > RESOURCE_PAGE_STRIP_BYTES) throw new Error('The local photo strip is too large.');
         const buffer = await stored.data.arrayBuffer();
         const data = stored.storage === 'rgba16f-float32' ? new Float32Array(buffer)
-          : stored.storage === 'r16f-half' ? new Uint16Array(buffer) : new Uint8Array(buffer);
+          : (stored.storage === 'r16f-half' || stored.storage === 'rgba16f-half') ? new Uint16Array(buffer) : new Uint8Array(buffer);
         write(strip.kind, { ...stored, data });
       }
     },
@@ -90,7 +89,7 @@ export async function writeDocumentResourcePage(
     for (const kind of ['layer', 'mask'] as const) {
       const texture = kind === 'layer' ? source : mask;
       if (!texture) continue;
-      const pixelBytes = texture.storage === 'rgba16f-float32' ? 16 : texture.storage === 'rgba8' ? 4 : texture.storage === 'r16f-half' ? 2 : 1;
+      const pixelBytes = texture.storage === 'rgba16f-float32' ? 16 : texture.storage === 'rgba16f-half' ? 8 : texture.storage === 'rgba8' ? 4 : texture.storage === 'r16f-half' ? 2 : 1;
       const rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes)));
       for (let y = 0; y < texture.height; y += rows) {
         const tile = capture(kind, { x: 0, y, width: texture.width, height: Math.min(rows, texture.height - y) });

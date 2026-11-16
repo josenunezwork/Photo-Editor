@@ -10,9 +10,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 /**
  * Count cap on open document tabs.
  *
- * This is a usability fail-safe, NOT the memory guard — the two byte caps below are what actually
- * bind, and they are checked at capture and again at every growth gesture. A tab strip stops being
- * navigable long before 1 GiB, which is the only reason a count cap exists at all.
+ * This is a usability fail-safe. Local paging bounds texture residency independently
+ * of tab count; recovery and saved-selection inventories must still cover every tab.
  *
  * THREE CONSTANTS MOVE TOGETHER. Raising this one alone is a silent data-loss bug:
  *   - `MAX_RECOVERY_SESSION_RECORDS` (`@/lib/platform/sessionRecovery`) — tabs past it get no crash
@@ -58,6 +57,8 @@ export interface DocumentTabSession extends DocumentTabSummary {
   /** The proven destination for the exact saved object; absent means no savepoint. */
   saveDestination?: DocumentSaveDestination;
   smartObjectEdit?: SmartObjectContentsEdit;
+  /** Small display-only last frame; full-size pixels and History remain in local pages. */
+  preview?: string;
 }
 
 export function createEmptyDocumentTab(id: string, title = 'No document'): DocumentTabSession {
@@ -178,19 +179,15 @@ export function documentTabSessionCapacityError(
   sessionBytes: number,
   replacingTabId: string,
 ): string | null {
-  if (!Number.isSafeInteger(sessionBytes) || sessionBytes < 0) {
+  if (!Number.isSafeInteger(sessionBytes) || sessionBytes < 0 || sessionBytes === Number.MAX_SAFE_INTEGER) {
     return 'The document tab has an invalid memory estimate.';
   }
 
-  if (sessionBytes > MAX_DOCUMENT_TAB_SESSION_BYTES) {
-    return `This document retains about ${formatBytes(sessionBytes)}, above the ${formatBytes(MAX_DOCUMENT_TAB_SESSION_BYTES)} per-tab safety limit. Save and close another document, reduce its pixel data, or clear unneeded history before switching.`;
-  }
-
-  const total = documentTabsMemoryBytes(tabs, replacingTabId) + sessionBytes;
-
-  return total > MAX_DOCUMENT_TABS_SESSION_BYTES
-    ? `Open document tabs would retain about ${formatBytes(total)}, above the ${formatBytes(MAX_DOCUMENT_TABS_SESSION_BYTES)} live-session safety limit. Save and close a document before opening another.`
-    : null;
+  // Tab residency is backed by local pages. A fixed RAM estimate cannot say
+  // whether a device can retain another document; the page write proves that.
+  void tabs;
+  void replacingTabId;
+  return null;
 }
 
 export function canAddDocumentTab(tabs: readonly DocumentTabSession[]): boolean {

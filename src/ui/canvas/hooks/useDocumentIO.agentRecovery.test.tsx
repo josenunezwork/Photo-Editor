@@ -200,7 +200,14 @@ describe('opening images safely', () => {
       get current() { return useDocumentTabsStore.getState().activeTabId ?? 'source'; },
       set current(id: string) { const state = useDocumentTabsStore.getState(); state.publish(state.tabs, id); },
     } };
-    ports.compositorRef.current = { caps: { maxTextureSize: 4096 }, resources: { disposeAll: vi.fn() } } as never;
+    ports.compositorRef.current = {
+      caps: { maxTextureSize: 4096 },
+      captureCompositeSample: () => ({ width: 1, height: 1, data: new Uint8Array(4) }),
+      invalidateLayerCache: vi.fn(),
+      resources: { disposeAll: vi.fn(), pageLayerResource: vi.fn().mockResolvedValue(true), hydrateLayerResource: vi.fn(),
+        isLayerResourcePaged: () => false, residentLayerResourceIds: () => [], documentResourceIds: () => undefined,
+        rememberDocumentResourceIds: vi.fn() },
+    } as never;
     ports.documentFileHandlesRef.current.set('source', handle);
     ports.documentFileHandleDocumentsRef.current.set('source', source);
     const { decodeToDocument } = await import('@/lib/image/open');

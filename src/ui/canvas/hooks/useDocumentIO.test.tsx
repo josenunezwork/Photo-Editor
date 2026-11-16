@@ -20,6 +20,7 @@ import * as sessionRecovery from '@/lib/platform/sessionRecovery';
 import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 
+import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from './openImportCopy';
@@ -60,6 +61,7 @@ function lifecyclePorts(
   setCloseDocumentRequest: (request: CloseDocumentRequest | null) => void = vi.fn(),
   sourceDocumentEditIsActive: () => boolean = () => false,
 ): DocumentLifecyclePorts {
+  let compositor: DocumentLifecyclePorts['compositorRef']['current'] = null;
   return {
     document,
     activeDocumentTabIdRef: {
@@ -78,7 +80,16 @@ function lifecyclePorts(
     recentCaptureStatesRef: { current: new Map() },
     cloneRef: { current: null },
     closeLoadedProjectLayers: vi.fn(),
-    compositorRef: { current: null },
+    compositorRef: {
+      get current() { return compositor; },
+      set current(value) {
+        if (value) {
+          Object.assign(value, Object.assign({ invalidateLayerCache: vi.fn(), captureCompositeSample: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })) }, value));
+          Object.assign(value, { resources: Object.assign({ residentLayerResourceIds: () => [], documentResourceIds: () => undefined, rememberDocumentResourceIds: vi.fn(), pageLayerResource: vi.fn().mockResolvedValue(true), hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false }, value.resources) });
+        }
+        compositor = value;
+      },
+    },
     confirmDiscardIfNeeded: vi.fn().mockResolvedValue(true),
     deferHeavyWorkRef: { current: new Set() },
     dirtyRef: { current: false },
@@ -457,6 +468,7 @@ describe('useDocumentIO', () => {
 describe('useDocumentLifecycle close ordering', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(documentPaging, 'captureDocumentTabPreview').mockResolvedValue('data:image/png;base64,preview');
     resetTabAndEditorStores();
   });
 
@@ -476,7 +488,77 @@ describe('useDocumentLifecycle close ordering', () => {
     await expect(result.current.runAsNewDocumentTab('Opened', async token => {
       useEditorStore.getState().setDocument(opened, { transitionToken: token });
     }, { retainBusyOnSuccess })).resolves.toBe(true);
-    expect(pageLayerResource).toHaveBeenCalledTimes(retainBusyOnSuccess ? 0 : source.layers.length);
+    expect(pageLayerResource).toHaveBeenCalledTimes(retainBusyOnSuccess ? 0 : source.layers.length * 2);
+  });
+
+  it('opens beyond the old 512 MB cap and restores the exact edited session and History on return', async () => {
+    const source = createBlankDocument(6000, 4000, 'Source');
+    const opened = createBlankDocument(6000, 4000, 'Opened');
+    useEditorStore.getState().setDocument(source, { dirty: true });
+    const undo = { label: 'Retained edit', do: vi.fn(), undo: vi.fn(), memoryBytes: 616 * 1024 * 1024 };
+    useEditorStore.setState({ history: { ...createHistoryState(), undoStack: [undo], estimatedMemoryBytes: undo.memoryBytes } });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession)], 'source');
+    const cold = new Set<string>();
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = { resources: {
+      pageLayerResource: vi.fn(async (id: string) => { cold.add(id); return true; }),
+      hydrateLayerResource: vi.fn(async (id: string) => { cold.delete(id); }),
+      isLayerResourcePaged: (id: string) => cold.has(id),
+    }, invalidate: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await expect(result.current.runAsNewDocumentTab('Opened', async token => {
+      expect(cold.has(source.layers[0]!.id)).toBe(true);
+      useEditorStore.getState().setDocument(opened, { transitionToken: token });
+    })).resolves.toBe(true);
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(2);
+    await result.current.switchDocumentTab('source');
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
+    expect(cold.has(source.layers[0]!.id)).toBe(false);
+    expect(cold.has(opened.layers[0]!.id)).toBe(true);
+    useEditorStore.getState().undo();
+    expect(undo.undo).toHaveBeenCalledOnce();
+  });
+
+  it('creates another document within the GPU dimensions without a fixed session byte ceiling', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const ports = lifecyclePorts(source);
+    const allocate = vi.fn();
+    ports.compositorRef.current = { caps: { maxTextureSize: 16384 }, resources: { createLayerTexture: allocate }, clearLayer: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await result.current.createNewDocumentInTab({ width: 15000, height: 10000, dpi: 72, fill: 'white' });
+    expect(allocate).toHaveBeenCalledWith(expect.any(String), 15000, 10000);
+    expect(useEditorStore.getState().document?.width).toBe(15000);
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(2);
+  });
+
+  it('retires the storage refusal after keeping the exact source and retrying successfully', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = createBlankDocument(8, 8, 'Opened');
+    useEditorStore.getState().setDocument(source, { dirty: true });
+    const session = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
+    const captured: { current: CloseDocumentRequest | null } = { current: null };
+    const ports = lifecyclePorts(source, vi.fn(), request => { captured.current = request; });
+    const page = vi.fn().mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError')).mockResolvedValue(true);
+    ports.compositorRef.current = { resources: { pageLayerResource: page }, invalidate: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const operation = vi.fn(async token => useEditorStore.getState().setDocument(opened, { transitionToken: token }));
+    await expect(result.current.runAsNewDocumentTab('Opened', operation)).resolves.toBe(false);
+    expect(operation).not.toHaveBeenCalled();
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), session)).toBe(true);
+    expect(captured.current?.storagePressure).toBe(true);
+    // Even a stale or synthetic discard cannot bypass the download/save choice.
+    captured.current!.resolve('discard');
+    await waitFor(() => expect(captured.current).toBeNull());
+    await new Promise<void>(resolve => queueMicrotask(resolve));
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+    await expect(result.current.runAsNewDocumentTab('Opened', operation)).resolves.toBe(true);
+    expect(ports.showToast).not.toHaveBeenCalledWith(expect.any(String), 'error');
+    expect(captured.current).toBeNull();
   });
 
   it('refuses queued set preparation after a temporary open retains its transition fence', async () => {
@@ -537,7 +619,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(owner.epoch).toBe(useEditorStore.getState().documentReplacementEpoch);
   });
 
-  it('does not publish Recents or success feedback when the post-loader tab-memory capture rolls back', async () => {
+  it('does not publish Recents or success feedback when an invalid post-loader estimate rolls back', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
     useEditorStore.getState().setDocument(source, { dirty: false });
@@ -563,12 +645,13 @@ describe('useDocumentLifecycle close ordering', () => {
 
     await expect(result.current.runAsNewDocumentTab('Opened', async (token) => {
       useEditorStore.getState().setDocument(opened, { transitionToken: token });
+      useEditorStore.setState({ history: { ...useEditorStore.getState().history, estimatedMemoryBytes: Number.NaN } });
     }, { afterPublished: () => { recent(); success(); } })).resolves.toBe(false);
 
     expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
     expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source', 'filler-a', 'filler-b']);
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('live-session safety limit'), 'error');
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('invalid memory estimate'), 'error');
     expect(recent).not.toHaveBeenCalled();
     expect(success).not.toHaveBeenCalled();
   });
@@ -617,7 +700,7 @@ describe('useDocumentLifecycle close ordering', () => {
     rememberRecentFile.mockRestore();
   });
 
-  it('discards actual image-loader Recents and warnings when post-loader tab capture exceeds memory', async () => {
+  it('discards actual image-loader Recents and warnings when post-loader tab capture is invalid', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
     useEditorStore.getState().setDocument(source, { dirty: false });
@@ -657,6 +740,11 @@ describe('useDocumentLifecycle close ordering', () => {
     const capture = vi.fn();
     ports.captureRecentAssetRef.current = capture;
     const rememberRecentFile = vi.spyOn(useEditorStore.getState(), 'rememberRecentFile');
+    const observe = useEditorStore.subscribe(state => {
+      if (state.document === opened && !Number.isNaN(state.history.estimatedMemoryBytes)) {
+        useEditorStore.setState({ history: { ...state.history, estimatedMemoryBytes: Number.NaN } });
+      }
+    });
     const { result } = renderHook(() => useDocumentLifecycle(ports));
 
     await expect(result.current.openImageInDocumentTab(
@@ -665,12 +753,13 @@ describe('useDocumentLifecycle close ordering', () => {
       { recentCaptureToken: Object.freeze({}) },
     )).resolves.toBe(false);
 
+    observe();
     expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
     expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source', 'filler-a', 'filler-b']);
     expect(rememberRecentFile).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('live-session safety limit'), 'error');
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('invalid memory estimate'), 'error');
     rememberRecentFile.mockRestore();
   });
 

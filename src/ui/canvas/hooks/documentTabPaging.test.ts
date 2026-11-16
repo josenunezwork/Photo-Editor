@@ -4,12 +4,17 @@ import { createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
-import { acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, residentTabBytes } from './documentTabPaging';
+import { createHistoryState } from '@/state/history';
+import { acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes } from './documentTabPaging';
 
 function renderer() {
   const resident = new Set<string>();
   const cold = new Set<string>();
+  const owners = new Map<string, readonly string[]>();
   const resources = {
+    documentResourceIds: (id: string) => owners.get(id),
+    rememberDocumentResourceIds: (id: string, ids: readonly string[]) => { owners.set(id, ids); },
+    residentLayerResourceIds: () => [...resident],
     hydrateLayerResource: vi.fn(async (id: string) => { cold.delete(id); resident.add(id); }),
     pageLayerResource: vi.fn(async (id: string, allowed: () => boolean) => {
       if (!allowed()) return false;
@@ -111,4 +116,86 @@ it('unwinds a partially hydrated photo and blocks the next visit if that cleanup
   const next = createBlankDocument(6000, 4000);
   await expect(hydrateDocumentResources(fake.renderer, next)).rejects.toThrow('quota');
   expect(fake.renderer.resources.hydrateLayerResource).not.toHaveBeenCalledWith(next.layers[0]!.id);
+});
+
+it('spills both History stacks before releasing any layer and preserves the cursor and replay', async () => {
+  const fake = renderer();
+  const document = createBlankDocument(6000, 4000);
+  useEditorStore.getState().setDocument(document);
+  const events: string[] = [];
+  let value = 7;
+  let resident = true;
+  const undo = { label: 'Paint', do: () => { value = 7; }, undo: () => { value = 3; }, memoryBytes: 1024,
+    spill: { canSpill: () => resident, residentMemoryBytes: () => resident ? 1024 : 0,
+      needsHydration: () => !resident,
+      beginSpill: async () => { events.push('spill undo'); resident = false; return true; },
+      hydrate: async () => { resident = true; return true; } } };
+  let redoResident = true;
+  const redo = { ...undo, label: 'Future paint', spill: { ...undo.spill,
+    needsHydration: () => !redoResident, residentMemoryBytes: () => redoResident ? 1024 : 0,
+    beginSpill: async () => { events.push('spill redo'); redoResident = false; return true; } } };
+  const history = { ...createHistoryState(), undoStack: [undo], redoStack: [redo], estimatedMemoryBytes: 2048 };
+  const undoStack = history.undoStack;
+  const redoStack = history.redoStack;
+  vi.mocked(fake.renderer.resources.pageLayerResource).mockImplementation(async id => {
+    events.push('release pixels'); fake.cold.add(id); return true;
+  });
+  await pageTransitionDocument(fake.renderer, document, history, () => true);
+  expect(events).toEqual(['spill undo', 'spill redo', 'release pixels']);
+  expect(history.undoStack).toBe(undoStack);
+  expect(history.redoStack).toBe(redoStack);
+  expect(residentTabBytes(fake.renderer, { ...createEmptyDocumentTab('photo'), session: {
+    ...useEditorStore.getState().captureDocumentSession(), history,
+  } })).toBe(0);
+  await hydrateDocumentResources(fake.renderer, document);
+  expect(await undo.spill.hydrate()).toBe(true);
+  undo.undo(); expect(value).toBe(3);
+  undo.do(); expect(value).toBe(7);
+});
+
+it('keeps pixels resident and History intact when an undo spill cannot make room', async () => {
+  const fake = renderer();
+  const document = createBlankDocument(6000, 4000);
+  useEditorStore.getState().setDocument(document);
+  const command = { label: 'Paint', do: vi.fn(), undo: vi.fn(), spill: {
+    canSpill: () => true, residentMemoryBytes: () => 616 * 1024 * 1024, needsHydration: () => false,
+    beginSpill: async () => false, hydrate: async () => true,
+  } };
+  const history = { ...createHistoryState(), undoStack: [command] };
+  await expect(pageTransitionDocument(fake.renderer, document, history, () => true)).rejects.toThrow(/local storage/);
+  expect(fake.renderer.resources.pageLayerResource).not.toHaveBeenCalled();
+  expect(history.undoStack).toEqual([command]);
+  command.undo();
+  expect(command.undo).toHaveBeenCalledOnce();
+});
+
+it('restores earlier layers before releasing the transition when a later page has no room', async () => {
+  const fake = renderer();
+  const document = createBlankDocument(6000, 4000);
+  document.layers.push(createRasterLayer({ name: 'Second', width: 6000, height: 4000 }));
+  useEditorStore.getState().setDocument(document);
+  const page = vi.mocked(fake.renderer.resources.pageLayerResource);
+  page.mockImplementation(async id => {
+    if (id === document.layers[1]!.id) throw new DOMException('full', 'QuotaExceededError');
+    fake.cold.add(id); return true;
+  });
+  const history = createHistoryState();
+  await expect(pageTransitionDocument(fake.renderer, document, history, () => true)).rejects.toThrow(/local storage/);
+  expect(fake.cold.size).toBe(0);
+  expect(fake.renderer.resources.hydrateLayerResource).toHaveBeenCalledWith(document.layers[0]!.id);
+  expect(useEditorStore.getState().document).toBe(document);
+});
+
+it('pages and restores History-owned GPU snapshots alongside the photo', async () => {
+  const fake = renderer();
+  const document = createBlankDocument(6000, 4000);
+  useEditorStore.getState().setDocument(document);
+  fake.resident.add(document.layers[0]!.id);
+  fake.resident.add('crop-before');
+  await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
+  expect(fake.resident.size).toBe(0);
+  expect(fake.cold.has('crop-before')).toBe(true);
+  await hydrateDocumentResources(fake.renderer, document);
+  expect(fake.cold.size).toBe(0);
+  expect(fake.resident.has('crop-before')).toBe(true);
 });

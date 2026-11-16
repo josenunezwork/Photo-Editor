@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { pageTransitionDocument, hydrateDocumentResources } from '@/ui/canvas/hooks/documentTabPaging';
+import { createBlankDocument } from '@/model/Document';
+import type { Compositor } from '@/engine/Compositor';
+import { createHistoryState, undoCommand, redoCommand } from '@/state/history';
+import { useEditorStore } from '@/state/editorStore';
 import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 
 const records = vi.hoisted(() => new Map<string, Uint8Array>());
@@ -95,4 +100,42 @@ describe('region tile history — half-float layer tiles through the spill store
     expect(await spilled).toBe(false);
     expect(records.size).toBe(0);
   });
+});
+
+it('keeps exact native tile words and both History stacks through a full tab page-out and page-in', async () => {
+  const document = createBlankDocument(2, 1);
+  useEditorStore.getState().setDocument(document);
+  const layerId = document.layers[0]!.id;
+  const before = halfTile([0x0001, 0x8000, 0x3555, 0x3c00, 0x4000, 0xc000, 0x0400, 0x3bff]);
+  const after = halfTile([0x3c00, 0x0000, 0x3800, 0x3c00, 0x1234, 0xabcd, 0x7bff, 0x3c00]);
+  let pixels: Uint16Array = new Uint16Array(after.data);
+  let page: Uint16Array | null = null;
+  let owned: readonly string[] = [];
+  const parts = createCompatibleRegionTileDiffCommandParts(
+    { layerId, kind: 'layer' }, { before: [before], after: [after], bytes: 32 },
+    () => ({ restoreDrawableTilesChecked: (_id, _kind, desired) => { pixels = new Uint16Array(desired[0]!.data); } }),
+  );
+  const command = { label: 'Paint', do: parts.redo, undo: parts.undo, spill: parts.spill, memoryBytes: parts.memoryBytes };
+  let history = { ...createHistoryState(), undoStack: [command], estimatedMemoryBytes: 32 };
+  const renderer = { invalidateLayerCache: vi.fn(), resources: {
+    residentLayerResourceIds: () => [layerId], documentResourceIds: () => owned,
+    rememberDocumentResourceIds: (_id: string, ids: readonly string[]) => { owned = ids; },
+    pageLayerResource: async () => { page = pixels.slice(); pixels = new Uint16Array(); return true; },
+    hydrateLayerResource: async () => { if (page) { pixels = page; page = null; } },
+  } } as unknown as Compositor;
+  const originalUndo = history.undoStack;
+  await pageTransitionDocument(renderer, document, history, () => true);
+  expect(pixels.length).toBe(0);
+  expect(command.spill.needsHydration()).toBe(true);
+  expect(history.undoStack).toBe(originalUndo);
+  await hydrateDocumentResources(renderer, document);
+  expect(pixels).toEqual(after.data);
+  await command.spill.hydrate();
+  const undone = undoCommand(history); undone.command!.undo(); history = undone.history as typeof history;
+  expect(pixels).toEqual(before.data);
+  expect(history.redoStack).toEqual([command]);
+  const redone = redoCommand(history); redone.command!.do();
+  expect(pixels).toEqual(after.data);
+  expect(redone.history.undoStack).toEqual([command]);
+  parts.dispose();
 });

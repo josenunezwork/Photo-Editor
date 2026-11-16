@@ -806,6 +806,28 @@ describe('lossless local photo paging', () => {
     vi.unstubAllGlobals();
   });
 
+  it('reuses an unchanged local page and rewrites it after source pixels change', async () => {
+    await localStorage();
+    const pages = await import('./documentResourcePage');
+    const write = vi.spyOn(pages, 'writeDocumentResourcePage');
+    const { gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    resources.createLayerTexture('photo', 3, 2);
+    await resources.pageLayerResource('photo');
+    await resources.hydrateLayerResource('photo');
+    await resources.pageLayerResource('photo');
+    expect(write).toHaveBeenCalledTimes(1);
+    await resources.hydrateLayerResource('photo');
+    resources.getTexture('photo')!.uploadPixels(new Float32Array(24).fill(0.5), gl.FLOAT);
+    await resources.pageLayerResource('photo');
+    expect(write).toHaveBeenCalledTimes(2);
+    await resources.hydrateLayerResource('photo');
+    const restored = resources.captureLayerResourceSnapshot('photo', 1024);
+    expect(restored?.source.data).toEqual(new Float32Array(24).fill(0.5));
+    resources.disposeAll();
+    write.mockRestore(); vi.unstubAllGlobals();
+  });
+
   it('retains the source when its owner becomes visible during a page write', async () => {
     await localStorage();
     const { gl } = fakeGlHarness();
@@ -825,6 +847,7 @@ describe('lossless local photo paging', () => {
     original.createLayerTexture('visible', 2, 2);
     original.createLayerTexture('cold', 3, 2).uploadPixels(Float32Array.from({ length: 24 }, (_, index) => index / 32), first.gl.FLOAT);
     const pixels = original.captureLayerResourceSnapshot('cold', 1024);
+    original.rememberDocumentResourceIds('cold-document', ['cold']);
     await original.pageLayerResource('cold');
     const signature = original.pagedResourceSignature();
     const snapshot = original.captureSnapshot(1024, { residentOnly: true });
@@ -841,6 +864,7 @@ describe('lossless local photo paging', () => {
     original.transferPagedResourcesTo(restored);
     original.disposeAll();
     expect(restored.pagedResourceSignature()).toBe(signature);
+    expect(restored.documentResourceIds('cold-document')).toEqual(['cold']);
     await restored.hydrateLayerResource('cold');
     expect(restored.captureLayerResourceSnapshot('cold', 1024)).toEqual(pixels);
     restored.disposeAll();

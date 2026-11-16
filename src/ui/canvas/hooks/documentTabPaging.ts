@@ -2,9 +2,14 @@ import type { Compositor } from '@/engine/Compositor';
 import { estimateLayerEffectCacheBytes, estimateDocumentSessionBytes, type DocumentTabSession } from '@/lib/document/documentTabs';
 import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
+import { estimateRetainedMemory, type HistoryState } from '@/state/history';
+import { DOCUMENT_PAGING_COPY } from './documentPagingCopy';
 import { useEditorStore } from '@/state/editorStore';
 
 const failedPages = new WeakMap<Compositor, Map<string, Document>>();
+function documentResourceIds(renderer: Compositor, document: Document): readonly string[] {
+  return renderer.resources.documentResourceIds(document.id) ?? document.layers.map(layer => layer.id);
+}
 const visits = new WeakMap<Compositor, Promise<void>>();
 
 /** Preview, tab activation and recovery share one full-size resource visit at a time. */
@@ -22,7 +27,7 @@ export async function hydrateDocumentResources(renderer: Compositor, document: D
     if (failed.id !== document.id) await pageInactiveDocument(renderer, failed);
   }
   try {
-    for (const layer of document.layers) await renderer.resources.hydrateLayerResource(layer.id);
+    for (const id of documentResourceIds(renderer, document)) await renderer.resources.hydrateLayerResource(id);
   } catch (error) {
     try { await pageInactiveDocument(renderer, document); } catch { /* Failed cleanup blocks the next visit through failedPages. */ }
     throw error;
@@ -32,14 +37,15 @@ export async function hydrateDocumentResources(renderer: Compositor, document: D
 /** History owns its existing backup IDs; paging changes neither its commands nor their disposal lifetime. */
 export async function pageInactiveDocument(renderer: Compositor, document: Document): Promise<void> {
   if (useEditorStore.getState().document?.id === document.id) return;
-  for (const layer of document.layers) {
+  for (const id of documentResourceIds(renderer, document)) {
     if (useEditorStore.getState().document?.id === document.id) return;
-    try { await renderer.resources.pageLayerResource(layer.id, () => useEditorStore.getState().document?.id !== document.id); }
+    if (renderer.resources.isLayerResourcePaged(id)) continue;
+    try { await renderer.resources.pageLayerResource(id, () => useEditorStore.getState().document?.id !== document.id); }
     catch (error) {
       const failures = failedPages.get(renderer) ?? new Map<string, Document>();
       failures.set(document.id, document); failedPages.set(renderer, failures); throw error;
     }
-    renderer.invalidateLayerCache(layer.id);
+    renderer.invalidateLayerCache(id);
   }
   failedPages.get(renderer)?.delete(document.id);
 }
@@ -54,5 +60,61 @@ export function residentTabBytes(renderer: Compositor, tab: DocumentTabSession):
     released += w * h * (layer.hasMask ? 12 : 8);
   }
   if (document.layers.every(layer => layer.type !== 'raster' || renderer.resources.isLayerResourcePaged(layer.id))) released += estimateLayerEffectCacheBytes(document);
-  return Math.max(0, estimateDocumentSessionBytes(tab.session) - released);
+  return Math.max(0, estimateDocumentSessionBytes({ ...tab.session, history: { ...tab.session.history, estimatedMemoryBytes: residentHistoryBytes(tab.session.history) } }) - released);
+}
+
+export class DocumentPagingStorageError extends Error {
+  constructor(readonly cause: unknown) {
+    super(DOCUMENT_PAGING_COPY.unavailable);
+    this.name = 'DocumentPagingStorageError';
+  }
+}
+
+/** Await every tile write before releasing source textures. Commands and cursor stay owned by the session. */
+export async function spillDocumentHistory(history: HistoryState): Promise<void> {
+  for (const command of [...history.undoStack, ...history.redoStack]) {
+    if (!command.spill || command.spill.needsHydration()) continue;
+    if (!(await command.spill.beginSpill())) throw new DocumentPagingStorageError(null);
+  }
+}
+
+/** Only the fenced document transition may page the still-published source. */
+export async function pageTransitionDocument(renderer: Compositor, document: Document, history: HistoryState, ownsTransition: () => boolean): Promise<void> {
+  try {
+    await spillDocumentHistory(history);
+    const ids = [...new Set([...document.layers.filter(layer => layer.type === 'raster' || layer.hasMask).map(layer => layer.id), ...renderer.resources.residentLayerResourceIds()])];
+    renderer.resources.rememberDocumentResourceIds(document.id, ids);
+    for (const id of ids) {
+      if (!ownsTransition()) throw new Error('The document changed while preparing its local page.');
+      const released = await renderer.resources.pageLayerResource(id, ownsTransition);
+      if (released === false) throw new Error('The document changed while preparing its local page.');
+      renderer.invalidateLayerCache(id);
+    }
+  } catch (error) {
+    // A multi-layer write can fail after earlier layers released their textures.
+    // Restore them before the caller releases its editing fence.
+    for (const id of documentResourceIds(renderer, document)) await renderer.resources.hydrateLayerResource(id);
+    throw error instanceof DocumentPagingStorageError ? error : new DocumentPagingStorageError(error);
+  }
+}
+
+export function residentHistoryBytes(history: HistoryState): number {
+  const commands = [...history.undoStack, ...history.redoStack];
+  const nominal = estimateRetainedMemory(commands.map(command => ({ ...command, spill: undefined })), []);
+  const untracked = Math.max(0, history.estimatedMemoryBytes - nominal);
+  return untracked + estimateRetainedMemory(history.undoStack, history.redoStack);
+}
+
+const previews = new WeakMap<Document, string>();
+
+export async function captureDocumentTabPreview(renderer: Compositor, document: Document): Promise<string> {
+  const cached = previews.get(document);
+  if (cached) return cached;
+  const sample = renderer.captureCompositeSample(document, 1024);
+  const [{ encodeRgba8Png }, { blobToDataUrl }] = await Promise.all([
+    import('@/lib/export/pngWriter'), import('@/ui/canvas/snapshot/snapshotEncode'),
+  ]);
+  const preview = await blobToDataUrl(new Blob([encodeRgba8Png(sample, { level: 1 })], { type: 'image/png' }));
+  previews.set(document, preview);
+  return preview;
 }
