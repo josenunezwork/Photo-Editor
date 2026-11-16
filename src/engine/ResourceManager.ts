@@ -4,6 +4,7 @@ import type { GLTextureFormats } from './gl/context';
 import {
   assertValidRawTextureSnapshot,
   captureRawTextureSnapshot,
+  captureRawTextureSnapshotAsync,
   checkedRawTextureSnapshotByteLength,
   MAX_RAW_TEXTURE_SNAPSHOT_BYTES,
   rawTextureStorageForInternalFormat,
@@ -901,6 +902,96 @@ export class ResourceManager {
     const selection = this.selection
       ? captureRawTextureSnapshot(this.gl, this.selection, 'selection-mask', checkedLimit)
       : null;
+
+    return {
+      version: RESOURCE_MANAGER_SNAPSHOT_VERSION,
+      byteLength,
+      resources,
+      selection,
+    };
+  }
+
+  /**
+   * Asynchronous PBO + fenceSync sibling of {@link captureSnapshot}. Verifies
+   * that the resident resource map and texture generations did not change while
+   * awaiting GPU fences or strip copies so stale partial snapshots never commit.
+   */
+  async captureSnapshotAsync(
+    maxBytes: number,
+    options: { readonly residentOnly?: boolean; readonly signal?: AbortSignal } = {},
+  ): Promise<ResourceManagerSnapshot> {
+    if (this.pagedResources.size && !options.residentOnly) throw new Error('A resident-only checkpoint cannot cover paged photos.');
+    const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
+    let byteLength = 0;
+
+    const initialEntries: Array<{
+      readonly id: string;
+      readonly texture: Texture;
+      readonly textureGen: number;
+      readonly mask: Texture | undefined;
+      readonly maskGen: number | undefined;
+    }> = [];
+
+    for (const [id, resource] of this.resources) {
+      byteLength = addSnapshotByteLength(
+        byteLength,
+        textureSnapshotByteLength(this.gl, resource.texture, checkedLimit, 'Layer resource'),
+        checkedLimit,
+      );
+      if (resource.mask) {
+        byteLength = addSnapshotByteLength(
+          byteLength,
+          textureSnapshotByteLength(this.gl, resource.mask, checkedLimit, 'Layer mask'),
+          checkedLimit,
+        );
+      }
+      initialEntries.push({
+        id,
+        texture: resource.texture,
+        textureGen: resource.texture.storageMutationGeneration,
+        mask: resource.mask,
+        maskGen: resource.mask?.storageMutationGeneration,
+      });
+    }
+
+    const initialSelection = this.selection;
+    const initialSelectionGen = initialSelection?.storageMutationGeneration;
+    if (initialSelection) {
+      byteLength = addSnapshotByteLength(
+        byteLength,
+        textureSnapshotByteLength(this.gl, initialSelection, checkedLimit, 'Selection mask'),
+        checkedLimit,
+      );
+    }
+
+    const stillMatches = () => {
+      if (this.resources.size !== initialEntries.length || this.selection !== initialSelection) return false;
+      if (initialSelection && initialSelection.storageMutationGeneration !== initialSelectionGen) return false;
+      for (const entry of initialEntries) {
+        const live = this.resources.get(entry.id);
+        if (!live || live.texture !== entry.texture || live.mask !== entry.mask) return false;
+        if (live.texture.storageMutationGeneration !== entry.textureGen) return false;
+        if (live.mask && live.mask.storageMutationGeneration !== entry.maskGen) return false;
+      }
+      return true;
+    };
+
+    const resources: LayerResourceSnapshot[] = [];
+    for (const entry of initialEntries) {
+      if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
+      const source = await captureRawTextureSnapshotAsync(this.gl, entry.texture, 'resource-color', checkedLimit, options.signal);
+      if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
+      const mask = entry.mask
+        ? await captureRawTextureSnapshotAsync(this.gl, entry.mask, 'resource-mask', checkedLimit, options.signal)
+        : null;
+      if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
+      resources.push({ id: entry.id, source, mask });
+    }
+
+    const selection = initialSelection
+      ? await captureRawTextureSnapshotAsync(this.gl, initialSelection, 'selection-mask', checkedLimit, options.signal)
+      : null;
+    if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
 
     return {
       version: RESOURCE_MANAGER_SNAPSHOT_VERSION,

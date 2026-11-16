@@ -2757,6 +2757,12 @@ export class Compositor {
     return this.resources.captureSnapshot(maxBytes, { residentOnly: true });
   }
 
+  /** Non-blocking PBO + fenceSync sibling of {@link captureResidentResourceSnapshot} for background autosaves. */
+  async captureResidentResourceSnapshotAsync(maxBytes: number, signal?: AbortSignal): Promise<ResourceManagerSnapshot> {
+    this.materializeAllLazyBackups();
+    return this.resources.captureSnapshotAsync(maxBytes, { residentOnly: true, signal });
+  }
+
   /** Restore a complete raw checkpoint after constructing a fresh context. */
   restoreResourceSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
     this.resources.restoreSnapshot(snapshot, maxBytes);

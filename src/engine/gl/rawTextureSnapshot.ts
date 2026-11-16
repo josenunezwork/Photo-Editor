@@ -1,4 +1,5 @@
 import type { Texture } from './texture';
+import { waitGpuFenceAsync } from './waitGpuFence';
 
 /**
  * CPU recovery snapshots are deliberately capped independently of the GPU.
@@ -311,6 +312,203 @@ export function captureRawTextureSnapshot(
 
   assertValidRawTextureSnapshot(snapshot, role, maxBytes);
   return snapshot;
+}
+
+/**
+ * Asynchronous PBO + fenceSync sibling of {@link captureRawTextureSnapshot}.
+ * Submits bounded-height strips into PIXEL_PACK_BUFFERs under a single GPU fence
+ * and copies completed strips in short slices so multi-hundred-megabyte float32
+ * autosave checkpoints never block typing on the main thread.
+ */
+export async function captureRawTextureSnapshotAsync(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  role: RawTextureSnapshotRole,
+  maxBytes = MAX_RAW_TEXTURE_SNAPSHOT_BYTES,
+  signal?: AbortSignal,
+): Promise<RawTextureSnapshot> {
+  if (signal?.aborted) {
+    throw new Error('Raw texture capture aborted.');
+  }
+  throwIfContextLost(gl, 'capture a raw texture snapshot');
+  if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
+    return captureRawTextureSnapshot(gl, texture, role, maxBytes);
+  }
+  const storage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
+  const singleChannel = isSingleChannelStorage(storage);
+  if (role === 'resource-mask' && singleChannel) {
+    throw new Error('Raw recovery snapshot texture channels do not match its resource role.');
+  }
+  if (role === 'selection-mask' && !singleChannel && storage !== 'rgba8') {
+    throw new Error('Raw recovery snapshot texture channels do not match its resource role.');
+  }
+  if (texture.format !== (singleChannel ? gl.RED : gl.RGBA)) {
+    throw new Error('Raw recovery snapshot texture format does not match its storage.');
+  }
+
+  const byteLength = checkedRawTextureSnapshotByteLength(
+    texture.width,
+    texture.height,
+    storage,
+    maxBytes,
+  );
+  const valueLength = texture.width * texture.height * (singleChannel ? 1 : RGBA_CHANNELS);
+  const bytesPerElement = storage === 'rgba16f-float32' ? 4 : storage === 'r16f-half' ? 2 : 1;
+  const bytesPerPixel = bytesPerElement * (singleChannel ? 1 : RGBA_CHANNELS);
+  const rowBytes = texture.width * bytesPerPixel;
+  const maxStripRows = Math.max(1, Math.min(texture.height, Math.floor(8_388_608 / Math.max(1, rowBytes))));
+  const initialGeneration = (texture as { readonly storageMutationGeneration?: number }).storageMutationGeneration;
+
+  const pbos: Array<{ pbo: WebGLBuffer | null; elementOffset: number; elementLength: number }> = [];
+  let sync: WebGLSync | null = null;
+  try {
+    const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+    const previousPackAlignment = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+    const previousPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
+    const previousPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
+    const previousPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
+    const viewportValue = gl.getParameter(gl.VIEWPORT) as Int32Array;
+    const previousViewport: readonly [number, number, number, number] = [
+      viewportValue[0] ?? 0,
+      viewportValue[1] ?? 0,
+      viewportValue[2] ?? 1,
+      viewportValue[3] ?? 1,
+    ];
+    const framebuffer = gl.createFramebuffer();
+    if (!framebuffer) {
+      throw new Error('Unable to create a framebuffer for raw texture capture.');
+    }
+
+    try {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D,
+        texture.handle,
+        0,
+      );
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new Error('Texture is not framebuffer-complete for raw recovery capture.');
+      }
+      gl.viewport(0, 0, texture.width, texture.height);
+      gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+      gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
+      gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
+      gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
+      throwOnGlError(gl, 'Preparing async raw texture capture');
+      const format = singleChannel ? gl.RED : gl.RGBA;
+      const type = storage === 'rgba16f-float32' ? gl.FLOAT : storage === 'r16f-half' ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+      for (let stripY = 0; stripY < texture.height; stripY += maxStripRows) {
+        const rows = Math.min(maxStripRows, texture.height - stripY);
+        const stripBytes = rows * rowBytes;
+        const pbo = gl.createBuffer();
+        if (!pbo) {
+          throw new Error('Unable to create PIXEL_PACK_BUFFER for raw texture capture.');
+        }
+        pbos.push({
+          pbo,
+          elementOffset: (stripY * rowBytes) / bytesPerElement,
+          elementLength: stripBytes / bytesPerElement,
+        });
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, stripBytes, gl.STREAM_READ);
+        gl.readPixels(0, stripY, texture.width, rows, format, type, 0);
+      }
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
+      sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!sync) {
+        throw new Error('Unable to create GPU fence for raw texture capture.');
+      }
+      gl.flush();
+      throwOnGlError(gl, 'Submitting async raw texture capture');
+    } finally {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
+      gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
+      gl.pixelStorei(gl.PACK_ROW_LENGTH, previousPackRowLength);
+      gl.pixelStorei(gl.PACK_SKIP_ROWS, previousPackSkipRows);
+      gl.pixelStorei(gl.PACK_SKIP_PIXELS, previousPackSkipPixels);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
+      gl.viewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3]);
+      gl.deleteFramebuffer(framebuffer);
+    }
+
+    const signaled = await waitGpuFenceAsync(gl, sync, signal);
+    if (
+      !signaled
+      || signal?.aborted
+      || gl.isContextLost()
+      || (initialGeneration !== undefined && (texture as { readonly storageMutationGeneration?: number }).storageMutationGeneration !== initialGeneration)
+    ) {
+      throw new Error('Raw texture capture invalidated while awaiting GPU fence.');
+    }
+
+    const data = storage === 'rgba16f-float32'
+      ? new Float32Array(valueLength)
+      : storage === 'r16f-half'
+        ? new Uint16Array(valueLength)
+        : new Uint8Array(byteLength);
+    let sliceStart = typeof performance !== 'undefined' ? performance.now() : 0;
+
+    for (let index = 0; index < pbos.length; index += 1) {
+      const entry = pbos[index]!;
+      if (!entry.pbo) continue;
+      const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+      try {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, entry.pbo);
+        gl.getBufferSubData(
+          gl.PIXEL_PACK_BUFFER,
+          0,
+          data.subarray(entry.elementOffset, entry.elementOffset + entry.elementLength),
+        );
+      } finally {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
+        try { gl.deleteBuffer(entry.pbo); } catch { /* Ignore cleanup on lost context. */ }
+        entry.pbo = null;
+      }
+
+      const now = typeof performance !== 'undefined' ? performance.now() : 0;
+      if (index + 1 < pbos.length && now - sliceStart >= 6) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (
+          signal?.aborted
+          || gl.isContextLost()
+          || (initialGeneration !== undefined && (texture as { readonly storageMutationGeneration?: number }).storageMutationGeneration !== initialGeneration)
+        ) {
+          throw new Error('Raw texture capture invalidated during strip readback.');
+        }
+        sliceStart = typeof performance !== 'undefined' ? performance.now() : 0;
+      }
+    }
+
+    throwOnGlError(gl, 'Raw texture async readback');
+
+    let snapshot: RawTextureSnapshot;
+    if (storage === 'rgba16f-float32') {
+      if (!(data instanceof Float32Array)) throw new Error('Internal error while capturing RGBA16F texture data.');
+      snapshot = { version: RAW_TEXTURE_SNAPSHOT_VERSION, role, width: texture.width, height: texture.height, origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage, data };
+    } else if (storage === 'r16f-half') {
+      if (!(data instanceof Uint16Array)) throw new Error('Internal error while capturing R16F texture data.');
+      snapshot = { version: RAW_TEXTURE_SNAPSHOT_VERSION, role, width: texture.width, height: texture.height, origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage, data };
+    } else {
+      if (!(data instanceof Uint8Array)) throw new Error('Internal error while capturing RGBA8 texture data.');
+      snapshot = { version: RAW_TEXTURE_SNAPSHOT_VERSION, role, width: texture.width, height: texture.height, origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage, data };
+    }
+
+    assertValidRawTextureSnapshot(snapshot, role, maxBytes);
+    return snapshot;
+  } finally {
+    if (sync) {
+      try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
+    }
+    for (const entry of pbos) {
+      if (entry.pbo) {
+        try { gl.deleteBuffer(entry.pbo); } catch { /* Ignore cleanup on lost context. */ }
+        entry.pbo = null;
+      }
+    }
+  }
 }
 
 /**

@@ -46,6 +46,21 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       markDirty();
       return sample;
     },
+    capturePreviewAsync: async (source, signal) => {
+      const renderer = readRenderer(), document = useEditorStore.getState().document;
+      if (!renderer || document !== source.identity) return null;
+      if (typeof renderer.captureCompositeSampleAsync !== 'function') {
+        const sample = renderer.captureCompositeSample(withoutSelection(document), 1500);
+        if (!warming) renderer.warmSubjectCutoutGpuRefiner();
+        markDirty();
+        return sample;
+      }
+      const sample = await renderer.captureCompositeSampleAsync(withoutSelection(document), 1500, signal);
+      if (!sample || signal.aborted || useEditorStore.getState().document !== source.identity) return null;
+      if (!warming) renderer.warmSubjectCutoutGpuRefiner();
+      markDirty();
+      return sample;
+    },
     refineFullFromSource: async (source, seed, grid, signal) => {
       const renderer = readRenderer(), document = useEditorStore.getState().document;
       if (signal.aborted || !renderer || document !== source.identity) return null;

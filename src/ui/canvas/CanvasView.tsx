@@ -5640,7 +5640,9 @@ export function CanvasView() {
       const pagedSignature = compositor.resources.pagedResourceSignature();
       if (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature) {
         try {
-          const snapshot = compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
+          const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
+            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)
+            : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
           if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)) {
             resourceCheckpointRef.current = {
@@ -6079,6 +6081,7 @@ export function CanvasView() {
     async (
       { background, documentId, expectedDocument, expectedRevision, includeDataUrl = true, includeSourceRawDigest = false, maxBytes, maxEdge, minEdge, rect, scope = 'document' }: CompositeSnapshotRequest = {},
       pixelOutputPurpose: PixelOutputPurpose = 'bounded-composite-snapshot',
+      options?: Readonly<{ asyncReadback?: boolean }>,
     ): Promise<CompositeSnapshot | null> => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
@@ -6111,20 +6114,34 @@ export function CanvasView() {
           if (!documentIsCurrent()) return null;
         }
         if (maxBytes !== undefined) {
+          const boundedEdge = Math.max(64, Math.floor(maxEdge ?? 768));
+          const useAsyncDocumentSample = options?.asyncReadback === true
+            && scope === 'document'
+            && !trustedCropRect
+            && typeof compositor.captureCompositeSampleAsync === 'function';
+          const asyncPixels = useAsyncDocumentSample
+            ? await readPixelOnlyDocumentOutput(
+                pixelOutputPurpose,
+                capturedDocument,
+                (target) => compositor.captureCompositeSampleAsync(target, boundedEdge),
+              )
+            : null;
+          if (useAsyncDocumentSample && (!asyncPixels || !documentIsCurrent())) {
+            return null;
+          }
           const snapshot = await encodeBoundedCompositeSnapshot({
             includeDataUrl,
             isCurrent: documentIsCurrent,
             maxBytes,
-            maxEdge: Math.max(64, Math.floor(maxEdge ?? 768)),
+            maxEdge: boundedEdge,
             minEdge: Math.max(1, Math.floor(minEdge ?? 128)),
             readPixels: () => {
               if (scope === 'document') {
                 // A crop reads 1:1 through the bounded rect-sample path with a
                 // pixel budget that keeps BOTH edges within `maxEdge` after the
                 // sampler's uniform scale (the budget is the post-scale area).
-                const boundedEdge = Math.max(64, Math.floor(maxEdge ?? 768));
                 const cropScale = trustedCropRect ? Math.min(1, boundedEdge / Math.max(trustedCropRect.width, trustedCropRect.height)) : 1;
-                const pixels = readPixelOnlyDocumentOutput(
+                const pixels = asyncPixels ?? readPixelOnlyDocumentOutput(
                   pixelOutputPurpose,
                   capturedDocument,
                   (target) => trustedCropRect
@@ -6189,7 +6206,7 @@ export function CanvasView() {
       maxEdge: HISTORY_THUMBNAIL_MAX_EDGE,
       minEdge: 64,
       scope: 'document',
-    }, 'history-thumbnail');
+    }, 'history-thumbnail', { asyncReadback: true });
     if (request.signal.aborted) return null;
     const latest = useEditorStore.getState();
     return snapshot
@@ -6984,7 +7001,7 @@ export function CanvasView() {
           maxBytes: MAX_LIBRARY_THUMBNAIL_BYTES,
           maxEdge: 192,
           minEdge: 48,
-        });
+        }, undefined, { asyncReadback: true });
         let thumbnail = snapshot?.dataUrl;
 
         // Drop an oversized thumbnail rather than let saveRecentAsset reject the
