@@ -22,7 +22,7 @@ import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/cl
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/shell/editorHandoff';
-import { exportExtension, saveTextFile, type ExportFormat } from '@/lib/export/encode';
+import { exportFileNameDraft, saveTextFile, type ExportFormat } from '@/lib/export/encode';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
@@ -359,12 +359,6 @@ const pickerPaletteOptions = [
 function projectFileNameDraft(documentName: string): string {
   const trimmed = documentName.trim() || 'Untitled';
   return /\.gimpshop$/i.test(trimmed) ? trimmed : trimmed + '.gimpshop';
-}
-
-function exportFileNameDraft(documentName: string, format: ExportFormat): string {
-  const trimmed = documentName.trim() || 'Untitled';
-  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp|pdf)$/i, '');
-  return withoutExtension + '.' + exportExtension(format);
 }
 
 function includeAutomationInWorkspaceReset(
@@ -1015,6 +1009,12 @@ export function MenuBar() {
       setExportDialogOpen(true);
     }
   }, [exportFormat]);
+
+  const quickExportLast = useCallback(async () => {
+    if (!actions) return;
+    const { runQuickExport } = await import('@/ui/dialogs/quickExport');
+    await runQuickExport(actions, openExportDialog);
+  }, [actions, openExportDialog]);
 
   const openLayeredExport = useCallback((mode: LayeredExportMode) => {
     const source = useEditorStore.getState().document;
@@ -1937,10 +1937,11 @@ export function MenuBar() {
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
+      quickExport: () => { void quickExportLast(); },
       openMergeDown: openMergeDownDialog,
       copyEditorHandoffPack,
     }),
-    [copyEditorHandoffPack, openExportDialog, openMergeDownDialog, openNewDialog, openNewLayerDialog],
+    [copyEditorHandoffPack, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -2336,6 +2337,7 @@ export function MenuBar() {
               { label: 'Export Photoshop (.psd)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
             ],
           },
+          { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
           { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
           {
             commandAliasTitle: 'Export As',
@@ -3535,7 +3537,7 @@ export function MenuBar() {
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
-    openExportDialog, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
+    openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
     openDocumentNavigator,
@@ -3778,10 +3780,7 @@ export function MenuBar() {
     let completed = 0;
 
     for (const [index, target] of targets.entries()) {
-      // Stopping is checked here and nowhere deeper. A single composite render
-      // plus its encode is not interruptible, and `exportCompositeWithMetadata`
-      // is deliberately NOT given the signal: a Stop that could orphan a
-      // half-written file would make the count this reports a lie.
+      // The worker can be terminated before delivery; already requested downloads remain counted.
       if (controls.signal.aborted) {
         break;
       }
@@ -3797,11 +3796,22 @@ export function MenuBar() {
         ...(target.metadata ? { metadata: target.metadata } : {}),
         quality: target.quality ?? submission.quality,
         scale: target.scale,
+        ...(target.squareSize !== undefined ? { squareSize: target.squareSize } : {}),
+        ...(target.metadataPolicy ? { metadataPolicy: target.metadataPolicy } : {}),
+        signal: controls.signal,
         scope,
         sourceExpectation,
       });
       controls.onDelivery(index, delivery);
       if (delivery.status !== 'download-requested') return;
+      const { saveLastExportPreset } = await import('@/lib/export/quickPresets');
+      saveLastExportPreset({ id: 'last-used', name: 'Last used', format: target.format,
+        quality: target.quality ?? submission.quality, background: target.background, metadataPolicy: target.metadataPolicy ?? 'strip-location',
+        fileName: target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
+        metadata: target.metadata, scope, bitDepth: target.bitDepth,
+        ...(scope !== 'document' ? { scopedScale: target.scale } : {}),
+        size: target.squareSize !== undefined ? { kind: 'square', pixels: target.squareSize }
+          : target.scale === 1 ? { kind: 'full' } : { kind: 'long-edge', pixels: Math.max(target.width, target.height) } });
       completed += 1;
       controls.onProgress(completed, targets.length, null);
     }

@@ -140,6 +140,8 @@ export interface NewDocumentRequest {
 
 /** Human-authored export content; intentionally absent from AutomationCanvasActions. */
 export interface InteractiveExportRequest extends ExportRequest {
+  squareSize?: number;
+  signal?: AbortSignal;
   maxBytes?: number;
   metadata?: ExportMetadata;
   sourceExpectation?: ExportSourceExpectation;

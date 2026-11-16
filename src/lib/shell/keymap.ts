@@ -75,7 +75,8 @@ export const SHORTCUTS = {
   newDocument: displayShortcut('Cmd+N'),
   open: displayShortcut('Cmd+O'),
   save: displayShortcut('Cmd+S'),
-  export: displayShortcut('Shift+Cmd+E'),
+  export: displayShortcut('Alt+Shift+Cmd+E'),
+  quickExport: displayShortcut('Shift+Cmd+E'),
   copyEditorHandoffPack: displayShortcut('Shift+Cmd+H'),
   cut: displayShortcut('Cmd+X'),
   copy: displayShortcut('Cmd+C'),
@@ -279,6 +280,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Open file', shortcut: SHORTCUTS.open },
       { action: 'Save project', shortcut: SHORTCUTS.save },
       { action: 'Export for Web', shortcut: SHORTCUTS.export },
+      { action: 'Quick Export', shortcut: SHORTCUTS.quickExport },
     ],
   },
   {
@@ -479,6 +481,7 @@ interface KeymapDialogs {
   openNewDocument: () => void;
   openNewLayer: () => void;
   openExport: () => void;
+  quickExport?: () => void;
   openMergeDown: () => void;
   copyEditorHandoffPack: () => void;
 }
@@ -812,7 +815,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         if (key === 'e') {
           if (event.shiftKey) {
             if (hasDocument) {
-              dialogs.openExport();
+              if (!event.altKey && dialogs.quickExport) dialogs.quickExport();
+              else dialogs.openExport();
             }
           } else {
             if (hasDocument) {

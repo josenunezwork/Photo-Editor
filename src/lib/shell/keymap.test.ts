@@ -38,7 +38,8 @@ describe('SHORTCUTS', () => {
     expect(SHORTCUTS.redo).toBe('Shift+Cmd+Z');
     expect(SHORTCUTS.redoAlt).toBe('Ctrl+Y');
     expect(SHORTCUTS.save).toBe('Cmd+S');
-    expect(SHORTCUTS.export).toBe('Shift+Cmd+E');
+    expect(SHORTCUTS.export).toBe('Alt+Shift+Cmd+E');
+    expect(SHORTCUTS.quickExport).toBe('Shift+Cmd+E');
     expect(SHORTCUTS.copyEditorHandoffPack).toBe('Shift+Cmd+H');
     expect(SHORTCUTS.showRulers).toBe('Cmd+R');
     expect(SHORTCUTS.showGuides).toBe('Cmd+;');
@@ -552,7 +553,8 @@ describe('shortcut accessibility helpers', () => {
 
   it('preserves shifted tool shortcuts while normalizing command chords', () => {
     expect(ariaKeyShortcut(TOOL_SHORTCUTS.bucket)).toBe('Shift+G');
-    expect(ariaKeyShortcut(SHORTCUTS.export)).toBe('Shift+Meta+E Shift+Control+E');
+    expect(ariaKeyShortcut(SHORTCUTS.quickExport)).toBe('Shift+Meta+E Shift+Control+E');
+    expect(ariaKeyShortcut(SHORTCUTS.export)).toBe('Alt+Shift+Meta+E Alt+Shift+Control+E');
     expect(ariaKeyShortcut(SHORTCUTS.copyEditorHandoffPack)).toBe('Shift+Meta+H Shift+Control+H');
     expect(ariaKeyShortcut(SHORTCUTS.peekBeforeEffects)).toBe('\\');
   });
