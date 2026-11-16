@@ -1349,6 +1349,9 @@ export function beginAsyncRawTextureTilePairCapture(
 
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+  const previousPackBuffer = maybeGl.PIXEL_PACK_BUFFER_BINDING !== undefined
+    ? (gl.getParameter(maybeGl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null)
+    : null;
   const prevActive = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
   gl.activeTexture(gl.TEXTURE0);
   const prevTex0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
@@ -1367,7 +1370,7 @@ export function beginAsyncRawTextureTilePairCapture(
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
     gl.bufferData(gl.PIXEL_PACK_BUFFER, packedBytes, gl.STREAM_READ);
     gl.readPixels(0, 0, packedAtlasW, pairHeight, gl.RGBA_INTEGER, gl.UNSIGNED_INT, 0);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
     sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (!sync) {
       gl.deleteBuffer(pbo);
@@ -1380,6 +1383,7 @@ export function beginAsyncRawTextureTilePairCapture(
     if (pbo) gl.deleteBuffer(pbo);
     return null;
   } finally {
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
     gl.pixelStorei(gl.PACK_ALIGNMENT, previousPack);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, prevTex0);
@@ -1412,19 +1416,22 @@ export function beginAsyncRawTextureTilePairCapture(
       if (settled) {
         return { before: [], after: [] };
       }
+      const prevPackBuf = maybeGl.PIXEL_PACK_BUFFER_BINDING !== undefined
+        ? (gl.getParameter(maybeGl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null)
+        : null;
       try {
+        // WebGL2 sets MAX_CLIENT_WAIT_TIMEOUT_WEBGL = 0 on browser main threads
+        // and raises GL_INVALID_OPERATION for any non-zero timeout; flush with 0
+        // and let getBufferSubData synchronize with the queued PBO write.
         if (!gl.isContextLost()) {
-          let status = gl.clientWaitSync(capturedSync, gl.SYNC_FLUSH_COMMANDS_BIT, 0);
-          while (status === gl.TIMEOUT_EXPIRED && !gl.isContextLost()) {
-            status = gl.clientWaitSync(capturedSync, 0, 1_000_000);
-          }
+          gl.clientWaitSync(capturedSync, gl.SYNC_FLUSH_COMMANDS_BIT, 0);
         }
         const pairBuffer = new ArrayBuffer(packedBytes);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, capturedPbo);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, new Uint32Array(pairBuffer));
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
         return unpackHalfPackedPairBuffer(pairBuffer, role, rects, placements, packedAtlasW, atlasHeight);
       } finally {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPackBuf);
         cleanup();
       }
     },

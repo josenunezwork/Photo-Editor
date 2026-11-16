@@ -490,7 +490,7 @@ function tileRectsNearCoverage(
   });
 }
 
-const ASYNC_TILE_COMMIT_MIN_AREA = 200_000;
+const ASYNC_TILE_COMMIT_MIN_AREA = 1_000_000;
 const ASYNC_TILE_COMMIT_MIN_DRAWABLE_PIXELS = 4_000_000;
 
 function tryScheduleAsyncLayerTileCommit<Witness>(
