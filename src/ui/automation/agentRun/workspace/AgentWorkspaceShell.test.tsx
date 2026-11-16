@@ -5,10 +5,15 @@ import userEvent from '@testing-library/user-event';
 import { useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+function MockKeyedAskComposer() {
+  const [ready, setReady] = useState(askComposerInitiallyReady.value);
+  revealAskComposer.current = () => setReady(true);
+  return ready ? <textarea aria-label="Mock Ask composer" data-creative-session-composer="true" /> : null;
+}
+
 vi.mock('@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost', () => ({
   CreativePartnerWorkspaceHost: () => {
-    const [ready, setReady] = useState(askComposerInitiallyReady.value);
-    revealAskComposer.current = () => setReady(true);
+    const documentId = useEditorStore(state => state.document?.id ?? '');
     // CR1 — the mock registers a peek owner the way the real workspace does,
     // so the Shell's peek transition can be exercised without the run loop.
     const peek = useAgentWorkspacePeek();
@@ -67,7 +72,7 @@ vi.mock('@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspace
       });
     }, [lookMarksOwner, peek]);
     return <div data-testid="creative-partner-workspace">
-      {ready ? <textarea aria-label="Mock Ask composer" data-creative-session-composer="true" /> : null}
+      <MockKeyedAskComposer key={documentId} />
     </div>;
   },
 }));
@@ -99,6 +104,8 @@ const lookMarksOwnerActive = { value: false };
 /** Retires them from inside a test, the way `Keep` retires them in the run loop. */
 const settleLookMarksOwner: { current: (() => void) | null } = { current: null };
 
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { TooltipProvider } from '@/ui/primitives';
@@ -140,6 +147,7 @@ afterEach(() => {
     parkable: false,
     parkRun: null,
   });
+  useEditorStore.setState({ document: null });
 });
 
 function renderShell() {
@@ -290,6 +298,31 @@ describe('AgentWorkspaceShell opening focus', () => {
     } finally {
       frames.restore();
       opener.remove();
+    }
+  });
+
+  it('focuses the Ask composer again when a second photo opens while Ask is already open', async () => {
+    const first = createBlankDocument(8, 8, 'First');
+    const second = createBlankDocument(8, 8, 'Second');
+    askComposerInitiallyReady.value = false;
+    useEditorStore.setState({ document: first });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask', automatic: true, focusRequest: 0 });
+    const frames = controlAnimationFrames();
+    try {
+      renderShell();
+      act(() => revealAskComposer.current?.());
+      const firstComposer = screen.getByRole('textbox', { name: 'Mock Ask composer' });
+      await waitFor(() => expect(document.activeElement).toBe(firstComposer));
+
+      // Opening a second photo remounts the per-document Ask host asynchronously without bumping focusRequest.
+      act(() => useEditorStore.setState({ document: second }));
+      expect(screen.queryByRole('textbox', { name: 'Mock Ask composer' })).toBeNull();
+      act(() => revealAskComposer.current?.());
+      const secondComposer = screen.getByRole('textbox', { name: 'Mock Ask composer' });
+      expect(secondComposer).not.toBe(firstComposer);
+      await waitFor(() => expect(document.activeElement).toBe(secondComposer));
+    } finally {
+      frames.restore();
     }
   });
 });
