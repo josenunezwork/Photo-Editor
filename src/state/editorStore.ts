@@ -477,6 +477,7 @@ export interface LayerResourceBridge {
   runBenchmark: (iterations?: number) => BenchmarkResult | null;
   /** Demand-paged GPU stroke backup reusing a single recycled texture slot. */
   beginLazyLayerBackup?: (sourceId: string, targetId: string) => boolean;
+  beginLazyMaskBackup?: (layerId: string, targetId: string) => boolean;
   stageCloneMergedSource?: (document: Document) => boolean;
   applyGpuBrushDabs?: (
     layerId: string,
@@ -1141,8 +1142,6 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   setLayerSelection: (layerIds: readonly string[], activeLayerId?: string) => void;
   setCursor: (cursor: CursorPosition | null) => void;
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
-  registerPendingRasterCommit: (flush: () => void) => () => void;
-  flushPendingRasterCommit: () => void;
   setActiveEditTarget: (target: ActiveEditTarget | null) => void;
   applySelection: (selection: Selection, mode?: SelectionCombineMode, label?: string) => void;
   setSelectionDirect: (selection: Selection | null, label?: string) => void;
@@ -1392,6 +1391,41 @@ function linkPublishedDocumentPair(predecessor: Document, published: Document): 
   publishedDocumentLineage.set(predecessor, token);
   publishedDocumentLineage.set(published, token);
   return token;
+}
+
+let pendingRasterCommitFlush: (() => void) | null = null;
+let flushingPendingRasterCommit = false;
+let isHistoryTransactionBusy: () => boolean = () => false;
+
+/** Settles any in-flight asynchronous PBO stroke commit before History or tab state moves. */
+export function flushPendingRasterCommit(): void {
+  const flush = pendingRasterCommitFlush;
+  if (!flush || flushingPendingRasterCommit || isHistoryTransactionBusy()) {
+    return;
+  }
+  flushingPendingRasterCommit = true;
+  try {
+    pendingRasterCommitFlush = null;
+    flush();
+  } finally {
+    flushingPendingRasterCommit = false;
+  }
+}
+
+export function hasPendingRasterCommit(): boolean {
+  return pendingRasterCommitFlush !== null;
+}
+
+export function registerPendingRasterCommit(flush: () => void): () => void {
+  if (pendingRasterCommitFlush && pendingRasterCommitFlush !== flush) {
+    flushPendingRasterCommit();
+  }
+  pendingRasterCommitFlush = flush;
+  return () => {
+    if (pendingRasterCommitFlush === flush) {
+      pendingRasterCommitFlush = null;
+    }
+  };
 }
 
 /**
@@ -1701,21 +1735,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       throw new Error('An undo or redo transition is already running.');
     }
   };
-  let pendingRasterCommitFlush: (() => void) | null = null;
-  let flushingPendingRasterCommit = false;
-  const flushPendingRasterCommit = (): void => {
-    const flush = pendingRasterCommitFlush;
-    if (!flush || flushingPendingRasterCommit || activeHistoryTransaction !== null) {
-      return;
-    }
-    flushingPendingRasterCommit = true;
-    try {
-      pendingRasterCommitFlush = null;
-      flush();
-    } finally {
-      flushingPendingRasterCommit = false;
-    }
-  };
+  isHistoryTransactionBusy = () => activeHistoryTransaction !== null;
   const isRejectedNestedHistoryTransition = (error: unknown): boolean => {
     if (activeHistoryTransaction === null) {
       return false;
@@ -4517,18 +4537,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       set({ resourceBridge: bridge });
     },
-    registerPendingRasterCommit: (flush) => {
-      if (pendingRasterCommitFlush && pendingRasterCommitFlush !== flush) {
-        flushPendingRasterCommit();
-      }
-      pendingRasterCommitFlush = flush;
-      return () => {
-        if (pendingRasterCommitFlush === flush) {
-          pendingRasterCommitFlush = null;
-        }
-      };
-    },
-    flushPendingRasterCommit,
     setActiveEditTarget: (target) => {
       flushPendingRasterCommit();
       assertDocumentMutationAllowed();

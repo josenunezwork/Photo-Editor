@@ -448,12 +448,15 @@ describe('coalesced multi-tile history readback', () => {
 
     const compositor = Object.create(Compositor.prototype) as Record<string, unknown> & {
       beginLazyLayerBackup: (sourceId: string, targetId: string) => boolean;
-      ensureLazyBackupBeforeRegionWrite: (backupId: string, layerId: string, rect: { x: number; y: number; w: number; h: number }) => void;
+      beginLazyMaskBackup: (layerId: string, targetId: string) => boolean;
+      ensureLazyBackupBeforeRegionWrite: (backupId: string, layerId: string, kind: 'layer' | 'mask', rect: { x: number; y: number; w: number; h: number }) => void;
       restoreLayerTexture: (sourceId: string, targetId: string) => boolean;
+      restoreMaskTexture: (sourceId: string, layerId: string) => void;
       disposeBackupResource: (backupId: string) => void;
       prepareForDocumentPaging: (documentId: string, resourceIds?: readonly string[]) => void;
       releaseDocumentPagingResources: (documentId: string, resourceIds?: readonly string[], releaseAllTransient?: boolean) => void;
       recycledBackupTexture: (Texture & { destroy: ReturnType<typeof vi.fn> }) | null;
+      recycledMaskBackupTexture: (Texture & { destroy: ReturnType<typeof vi.fn> }) | null;
       cloneMergedSourceTexture: (Texture & { destroy: ReturnType<typeof vi.fn> }) | null;
       lazyLayerBackups: Map<string, unknown>;
     };
@@ -497,9 +500,21 @@ describe('coalesced multi-tile history readback', () => {
       tileStore.set(dest.id, [srcTiles[0], srcTiles[1]]);
       return true;
     };
+    const masks = new Map<string, Texture & { id: string; destroy: ReturnType<typeof vi.fn> }>([
+      ['photo', makeTex('photo-mask')],
+    ]);
+    tileStore.set('photo-mask', [30, 40]);
+
     compositor.resources = {
       getTexture: (id: string) => textures.get(id) ?? null,
+      getMask: (id: string) => masks.get(id) ?? null,
       createLayerTexture: (id: string) => {
+        const tex = makeTex(id);
+        textures.set(id, tex);
+        tileStore.set(id, [-1, -1]);
+        return tex;
+      },
+      createMaskBackupTexture: (id: string) => {
         const tex = makeTex(id);
         textures.set(id, tex);
         tileStore.set(id, [-1, -1]);
@@ -524,8 +539,17 @@ describe('coalesced multi-tile history readback', () => {
     };
 
     expect(compositor.beginLazyLayerBackup('photo', 'before-stroke')).toBe(true);
-    compositor.ensureLazyBackupBeforeRegionWrite('before-stroke', 'photo', { x: 10, y: 10, w: 64, h: 64 });
+    compositor.ensureLazyBackupBeforeRegionWrite('before-stroke', 'photo', 'layer', { x: 10, y: 10, w: 64, h: 64 });
     tileStore.get('photo')![0] = 99;
+
+    // Demand-paged mask backups also copy only touched tiles and recycle into the mask backup slot.
+    expect(compositor.beginLazyMaskBackup('photo', 'before-mask')).toBe(true);
+    compositor.ensureLazyBackupBeforeRegionWrite('before-mask', 'photo', 'mask', { x: 10, y: 10, w: 64, h: 64 });
+    tileStore.get('photo-mask')![0] = 77;
+    compositor.restoreMaskTexture('before-mask', 'photo');
+    expect(tileStore.get('photo-mask')).toEqual([30, 40]);
+    compositor.disposeBackupResource('before-mask');
+    expect(compositor.recycledMaskBackupTexture).not.toBeNull();
 
     // Full-layer History fallback creates `after-stroke` lazily without touching any tiles.
     expect(compositor.beginLazyLayerBackup('photo', 'after-stroke')).toBe(true);

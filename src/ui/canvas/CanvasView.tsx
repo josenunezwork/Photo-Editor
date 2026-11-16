@@ -182,7 +182,7 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -3332,7 +3332,7 @@ export function CanvasView() {
 
     try {
       const compositor = new Compositor(canvas);
-      compositor.scheduleProgramWarmup(() => dirtyRef.current || renderHaltedRef.current || sourceDocumentEditIsActive());
+      compositor.scheduleProgramWarmup(() => dirtyRef.current || renderHaltedRef.current || sourceDocumentEditIsActive() || hasPendingRasterCommit());
       setRenderPrecision(compositor.caps.colorBufferFloat ? 'float16' : 'uint8');
       compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
       const restoringContext = contextRestorePendingRef.current;
@@ -3405,10 +3405,11 @@ export function CanvasView() {
         restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
         replaceLayer: (sourceId, targetId) => compositor.replaceLayerTexture(sourceId, targetId),
         copyMask: (layerId, targetId) => compositor.copyMaskTexture(layerId, targetId),
+        beginLazyMaskBackup: (layerId, targetId) => compositor.beginLazyMaskBackup(layerId, targetId),
         restoreMask: (sourceId, layerId) => compositor.restoreMaskTexture(sourceId, layerId),
         replaceMask: (sourceId, layerId) => compositor.replaceMaskTexture(sourceId, layerId),
-        uploadMaskTopDown: (layerId, width, height, data) => compositor.resources.uploadMaskDataTopDown(layerId, width, height, data),
-        uploadMask: (layerId, width, height, data) => compositor.resources.uploadMaskData(layerId, width, height, data),
+        uploadMaskTopDown: (layerId, width, height, data) => compositor.uploadMaskDataTopDown(layerId, width, height, data),
+        uploadMask: (layerId, width, height, data) => compositor.uploadMaskData(layerId, width, height, data),
         readEffectiveMaskPixels: (layer) => compositor.readEffectiveMaskPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
@@ -3437,7 +3438,12 @@ export function CanvasView() {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument ? compositor.captureCurveInput(currentDocument, layerId, nodeId) : null;
         },
-        captureHistogramAsync: (layer, signal) => compositor.captureLayerHistogramAsync(layer, 256, 192, signal),
+        captureHistogramAsync: async (layer, signal) => {
+          while (!signal?.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
+            await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+          }
+          return signal?.aborted ? null : compositor.captureLayerHistogramAsync(layer, 256, 192, signal);
+        },
         captureCompositeSample: (maxEdge) => {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument
@@ -5000,7 +5006,15 @@ export function CanvasView() {
     }
 
     const controller = new AbortController();
-    const frame = window.requestAnimationFrame(() => {
+    let frame = 0;
+    const runThumbnailRetention = () => {
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (sourceDocumentEditIsActive() || hasPendingRasterCommit()) {
+        frame = window.requestAnimationFrame(runThumbnailRetention);
+        return;
+      }
       const current = useEditorStore.getState().document;
 
       if (!current || controller.signal.aborted) {
@@ -5078,13 +5092,14 @@ export function CanvasView() {
           setLayerThumbnails(thumbnails);
         }
       });
-    });
+    };
+    frame = window.requestAnimationFrame(runThumbnailRetention);
 
     return () => {
       controller.abort();
       window.cancelAnimationFrame(frame);
     };
-  }, [thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
+  }, [sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
 
   const showZoomReadout = useCallback((zoom: number) => {
     zoomReadoutControllerRef.current?.(zoom);
@@ -6194,6 +6209,9 @@ export function CanvasView() {
   const captureHistoryThumbnail = useCallback(async (
     request: { entryIndex: number; signal: AbortSignal },
   ): Promise<{ dataUrl: string } | null> => {
+    while (!request.signal.aborted && (sourceDocumentEditIsActive() || hasPendingRasterCommit())) {
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    }
     if (request.signal.aborted) return null;
     const state = useEditorStore.getState();
     const documentAtRequest = state.document;
@@ -6219,7 +6237,7 @@ export function CanvasView() {
       && currentHistoryIndex(latest.history) === request.entryIndex
       ? { dataUrl: snapshot.dataUrl }
       : null;
-  }, [snapshotComposite]);
+  }, [snapshotComposite, sourceDocumentEditIsActive]);
 
   useEffect(() => {
     if (!historyThumbnailCaptureTarget) {

@@ -85,6 +85,7 @@ import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResource
 import {
   GPU_COVERAGE_BLEED_PX,
   releaseCachedTileAtlas,
+  warmHalfPacker,
   type AsyncRawTextureTilePairCapture,
   type CaptureRawTextureTilesOptions,
   type RawTextureTileSnapshot,
@@ -1198,6 +1199,7 @@ export class Compositor {
   private gpuCoverageScratchTexture: Texture | null = null;
   private cloneMergedSourceTexture: Texture | null = null;
   private cloneMergedDocumentId: string | null = null;
+  private cloneMergedWitness: CompositeReadbackWitnessV1 | null = null;
   private gpuCoverageState: {
     strokeKey: string;
     scale: number;
@@ -1209,6 +1211,7 @@ export class Compositor {
   } | null = null;
   private readonly lazyLayerBackups = new Map<string, {
     sourceId: string;
+    kind: DrawableKind;
     width: number;
     height: number;
     tilesX: number;
@@ -2530,7 +2533,9 @@ export class Compositor {
     this.cloneMergedSourceTexture?.destroy();
     this.cloneMergedSourceTexture = null;
     this.cloneMergedDocumentId = null;
+    this.cloneMergedWitness = null;
     this.gpuCoverageState = null;
+    this.readback?.releaseTransientResources?.();
     releaseCachedTileAtlas(this.gl);
   }
 
@@ -2610,6 +2615,7 @@ export class Compositor {
       this.cloneMergedSourceTexture.destroy();
       this.cloneMergedSourceTexture = null;
       this.cloneMergedDocumentId = null;
+      this.cloneMergedWitness = null;
     }
   }
 
@@ -2858,8 +2864,8 @@ export class Compositor {
   ): RawTextureTileSnapshot[] {
     if (kind === 'layer') {
       this.materializeLayerPreviewTexture(layerId);
-      this.ensureLazyBackupForRead(sourceId, rects);
     }
+    this.ensureLazyBackupForRead(sourceId, rects);
     return this.resources.captureDrawableTiles(layerId, kind, sourceId, rects, options);
   }
 
@@ -2873,9 +2879,9 @@ export class Compositor {
   ): { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] } {
     if (kind === 'layer') {
       this.materializeLayerPreviewTexture(layerId);
-      this.ensureLazyBackupForRead(beforeSourceId, rects);
-      this.ensureLazyBackupForRead(afterSourceId, rects);
     }
+    this.ensureLazyBackupForRead(beforeSourceId, rects);
+    this.ensureLazyBackupForRead(afterSourceId, rects);
     return this.resources.captureDrawableTilePair(layerId, kind, beforeSourceId, afterSourceId, rects, options);
   }
 
@@ -2889,24 +2895,20 @@ export class Compositor {
   ): AsyncRawTextureTilePairCapture | null {
     if (kind === 'layer') {
       this.materializeLayerPreviewTexture(layerId);
-      this.ensureLazyBackupForRead(beforeSourceId, rects);
-      this.ensureLazyBackupForRead(afterSourceId, rects);
     }
+    this.ensureLazyBackupForRead(beforeSourceId, rects);
+    this.ensureLazyBackupForRead(afterSourceId, rects);
     return this.resources.beginCaptureDrawableTilePairAsync(layerId, kind, beforeSourceId, afterSourceId, rects, options);
   }
 
   restoreDrawableTiles(layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]): void {
-    if (kind === 'layer') {
-      this.materializeLazyBackupsForSource(layerId);
-    }
+    this.materializeLazyBackupsForSource(layerId, kind);
     this.resources.restoreDrawableTiles(layerId, kind, tiles);
     this.bumpLayerSourceRevision(layerId);
   }
 
   restoreDrawableTilesChecked(layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]): void {
-    if (kind === 'layer') {
-      this.materializeLazyBackupsForSource(layerId);
-    }
+    this.materializeLazyBackupsForSource(layerId, kind);
     this.resources.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -2936,13 +2938,22 @@ export class Compositor {
    */
   disposeBackupResource(backupId: string): void {
     if (this.lazyLayerBackups?.has(backupId)) {
-      const sourceId = this.lazyLayerBackups.get(backupId)?.sourceId ?? null;
+      const entry = this.lazyLayerBackups.get(backupId);
+      const sourceId = entry?.sourceId ?? null;
+      const entryKind = entry?.kind ?? 'layer';
       this.lazyLayerBackups.delete(backupId);
+      this.maskBackupOrigins?.delete(backupId);
       const recycled = this.resources.takeLayerTexture?.(backupId) ?? null;
       if (recycled) {
-        this.recycledBackupTexture?.destroy();
-        this.recycledBackupTexture = recycled;
-        this.recycledBackupSourceId = sourceId;
+        if (entryKind === 'mask') {
+          this.recycledMaskBackupTexture?.destroy();
+          this.recycledMaskBackupTexture = recycled;
+          this.recycledMaskBackupSourceId = sourceId;
+        } else {
+          this.recycledBackupTexture?.destroy();
+          this.recycledBackupTexture = recycled;
+          this.recycledBackupSourceId = sourceId;
+        }
         this.sourceRevisions?.delete(backupId);
         return;
       }
@@ -2963,10 +2974,21 @@ export class Compositor {
   }
 
   deleteMaskResource(layerId: string): void {
+    this.materializeLazyBackupsForSource(layerId, 'mask');
     const cached = this.processedMasks?.get(layerId);
     if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layerId); }
     this.resources.setMask(layerId, undefined);
     this.invalidate();
+  }
+
+  uploadMaskData(layerId: string, width: number, height: number, data: Float32Array): Texture {
+    this.materializeLazyBackupsForSource(layerId, 'mask');
+    return this.resources.uploadMaskData(layerId, width, height, data);
+  }
+
+  uploadMaskDataTopDown(layerId: string, width: number, height: number, data: Float32Array): Texture {
+    this.materializeLazyBackupsForSource(layerId, 'mask');
+    return this.resources.uploadMaskDataTopDown(layerId, width, height, data);
   }
 
   invalidateEffectCache(nodeId: string): void {
@@ -3996,11 +4018,14 @@ export class Compositor {
       return false;
     }
     this.ensureGpuPaintPrograms();
+    warmHalfPacker(this.gl);
     if (kind === 'layer' && this.previewTargetSizes?.has(sourceId)) {
       return false;
     }
-    if (kind === 'layer' && this.lazyLayerBackups && this.lazyLayerBackups.size > 0) {
-      return true;
+    if (this.lazyLayerBackups && this.lazyLayerBackups.size > 0) {
+      for (const entry of this.lazyLayerBackups.values()) {
+        if (entry.kind === kind) return true;
+      }
     }
     const source = kind === 'mask' ? this.resources.getMask(sourceId) : this.resources.getTexture(sourceId);
     const maybeGl = this.gl as Partial<WebGL2RenderingContext>;
@@ -4124,6 +4149,7 @@ export class Compositor {
       const tilesY = Math.max(1, Math.ceil(source.height / 256));
       this.lazyLayerBackups.set(targetId, {
         sourceId,
+        kind: 'layer',
         width: source.width,
         height: source.height,
         tilesX,
@@ -4135,6 +4161,71 @@ export class Compositor {
       return true;
     } catch {
       this.lazyLayerBackups?.delete(targetId);
+      if (!existing) this.disposeLayerResource(targetId);
+      return false;
+    }
+  }
+
+  /**
+   * Demand-paged GPU mask stroke backup: adopts `recycledMaskBackupTexture` when
+   * dimensions match and blits only touched 256 px mask tiles before each regional
+   * mask write, eliminating whole-mask RGBA8 copies at pointer-down.
+   */
+  beginLazyMaskBackup(layerId: string, targetId: string): boolean {
+    this.materializeLazyBackup(layerId);
+    this.materializeLazyBackupsForSource(targetId);
+    const source = this.resources.getMask(layerId);
+    if (!source || layerId === targetId) {
+      return false;
+    }
+    if (
+      typeof (this.gl as Partial<WebGL2RenderingContext>).blitFramebuffer !== 'function'
+      || typeof this.resources.createMaskBackupTexture !== 'function'
+    ) {
+      this.copyMaskTexture(layerId, targetId);
+      return Boolean(this.resources.getTexture(targetId));
+    }
+    const existing = this.resources.getTexture(targetId);
+    if (existing && (existing.width !== source.width || existing.height !== source.height)) {
+      return false;
+    }
+    try {
+      if (!existing) {
+        const recycled = this.recycledMaskBackupTexture;
+        if (
+          recycled
+          && recycled.width === source.width
+          && recycled.height === source.height
+          && recycled.internalFormat === source.internalFormat
+          && recycled.format === source.format
+          && recycled.type === source.type
+          && typeof this.resources.adoptLayerTexture === 'function'
+        ) {
+          this.recycledMaskBackupTexture = null;
+          this.recycledMaskBackupSourceId = null;
+          this.resources.adoptLayerTexture(targetId, recycled);
+        } else {
+          this.resources.createMaskBackupTexture(targetId, source.width, source.height);
+        }
+      }
+      const tilesX = Math.max(1, Math.ceil(source.width / 256));
+      const tilesY = Math.max(1, Math.ceil(source.height / 256));
+      this.lazyLayerBackups.set(targetId, {
+        sourceId: layerId,
+        kind: 'mask',
+        width: source.width,
+        height: source.height,
+        tilesX,
+        tilesY,
+        copiedTiles: new Uint8Array(tilesX * tilesY),
+        dirtyTiles: new Uint8Array(tilesX * tilesY),
+      });
+      this.maskBackupOrigins?.set(targetId, layerId);
+      this.bumpLayerSourceRevision(targetId);
+      return true;
+    } catch {
+      this.lazyLayerBackups?.delete(targetId);
+      this.maskBackupOrigins?.delete(targetId);
       if (!existing) this.disposeLayerResource(targetId);
       return false;
     }
@@ -4226,6 +4317,7 @@ export class Compositor {
   }
 
   copyMaskTexture(layerId: string, targetId: string): void {
+    this.materializeLazyBackupsForSource(targetId);
     const source = this.resources.getMask(layerId);
 
     if (!source) {
@@ -4250,12 +4342,38 @@ export class Compositor {
     } else {
       destination = this.resources.createMaskBackupTexture(targetId, source.width, source.height);
     }
+    this.lazyLayerBackups?.delete(targetId);
     this.maskBackupOrigins?.set(targetId, layerId);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(targetId);
   }
 
   restoreMaskTexture(sourceId: string, layerId: string): void {
+    const lazy = this.lazyLayerBackups?.get(sourceId);
+    if (
+      lazy
+      && lazy.kind === 'mask'
+      && lazy.sourceId === layerId
+      && typeof (this.gl as Partial<WebGL2RenderingContext>).blitFramebuffer === 'function'
+    ) {
+      if (this.lazyLayerBackups) {
+        for (const [otherId, otherLazy] of [...this.lazyLayerBackups.entries()]) {
+          if (otherId !== sourceId && otherLazy.sourceId === layerId && otherLazy.kind === 'mask') {
+            this.materializeLazyBackup(otherId);
+          }
+        }
+      }
+      const backup = this.resources.getTexture(sourceId);
+      const destination = this.resources.getMask(layerId);
+      if (backup && destination && backup.width === destination.width && backup.height === destination.height) {
+        this.blitLazyBackupTiles(backup, destination, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.dirtyTiles, 1);
+        lazy.dirtyTiles.fill(0);
+        this.bumpLayerSourceRevision(layerId);
+        return;
+      }
+    }
+    this.materializeLazyBackup(sourceId);
+    this.materializeLazyBackupsForSource(layerId, 'mask');
     const source = this.resources.getTexture(sourceId);
     const layerTexture = this.resources.getTexture(layerId);
 
@@ -4269,6 +4387,8 @@ export class Compositor {
   }
 
   replaceMaskTexture(sourceId: string, layerId: string): void {
+    this.materializeLazyBackup(sourceId);
+    this.materializeLazyBackupsForSource(layerId, 'mask');
     const source = this.resources.getTexture(sourceId);
     const layerTexture = this.resources.getTexture(layerId);
 
@@ -4323,9 +4443,7 @@ export class Compositor {
     blendMode: BlendMode = 'normal',
     effect?: PaintCoverageEffect,
   ): void {
-    if (kind === 'layer') {
-      this.materializeLazyBackupsForSource(layerId);
-    }
+    this.materializeLazyBackupsForSource(layerId, kind);
     const destination = this.drawableTexture(layerId, kind);
 
     if (!destination || destination.width !== width || destination.height !== height) {
@@ -4404,9 +4522,7 @@ export class Compositor {
     if (rw <= 0 || rh <= 0 || coverage.length < rw * rh * 4) {
       return;
     }
-    if (kind === 'layer') {
-      this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, { x: rx, y: ry, w: rw, h: rh });
-    }
+    this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, { x: rx, y: ry, w: rw, h: rh });
 
     let coverageTexture = this.coverageStrokeTexture;
 
@@ -4464,9 +4580,7 @@ export class Compositor {
     opacity: number,
     replace = false,
   ): void {
-    if (kind === 'layer') {
-      this.materializeLazyBackupsForSource(layerId);
-    }
+    this.materializeLazyBackupsForSource(layerId, kind);
     const destination = this.drawableTexture(layerId, kind);
 
     if (!destination || destination.width !== width || destination.height !== height) {
@@ -4562,9 +4676,7 @@ export class Compositor {
       return false;
     }
     const { x: rx, y: ry, w: rw, h: rh } = rect;
-    if (kind === 'layer') {
-      this.ensureLazyBackupBeforeRegionWrite(sourceId, layerId, { x: rx, y: ry, w: rw, h: rh });
-    }
+    this.ensureLazyBackupBeforeRegionWrite(sourceId, layerId, kind, { x: rx, y: ry, w: rw, h: rh });
 
     let paintTexture = this.imageRegionTexture;
     const allocW = Math.min(width, Math.max(rw, Math.ceil(rw / 256) * 256));
@@ -4975,11 +5087,23 @@ export class Compositor {
           this.materializeLayerPreviewTexture(layer.id);
         }
       }
+      let merged = this.cloneMergedSourceTexture;
+      if (
+        merged
+        && this.cloneMergedWitness
+        && merged.width === document.width
+        && merged.height === document.height
+        && merged.internalFormat === this.formats.internalFormat
+        && merged.format === this.formats.format
+        && merged.type === this.formats.type
+        && this.compositeReadbackWitnessMatches(this.cloneMergedWitness, document)
+      ) {
+        return true;
+      }
       const source = this.directSingleLayerSampleTexture(document) ?? this.composite(document).texture;
       if (source.width !== document.width || source.height !== document.height) {
         return false;
       }
-      let merged = this.cloneMergedSourceTexture;
       if (
         !merged
         || merged.internalFormat !== this.formats.internalFormat
@@ -5002,8 +5126,10 @@ export class Compositor {
       }
       this.copyTexture(source, merged);
       this.cloneMergedDocumentId = document.id;
+      this.cloneMergedWitness = this.captureCompositeReadbackWitness(document);
       return true;
     } catch {
+      this.cloneMergedWitness = null;
       return false;
     }
   }
@@ -5047,9 +5173,7 @@ export class Compositor {
     if (rw <= 0 || rh <= 0) {
       return true;
     }
-    if (kind === 'layer') {
-      this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, { x: rx, y: ry, w: rw, h: rh });
-    }
+    this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, { x: rx, y: ry, w: rw, h: rh });
     const programs = this.ensureGpuPaintPrograms();
     const stamped = this.stampGpuDabsIntoCoverage(
       strokeKey,
@@ -5148,7 +5272,7 @@ export class Compositor {
           w: rw + 2,
           h: rh + 2,
         };
-    this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, { x: rx, y: ry, w: rw, h: rh }, extraReadRect);
+    this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, 'layer', { x: rx, y: ry, w: rw, h: rh }, extraReadRect);
 
     const programs = this.ensureGpuPaintPrograms();
     const stamped = this.stampGpuDabsIntoCoverage(
@@ -5772,9 +5896,7 @@ export class Compositor {
     nextWidth: number,
     nextHeight: number,
   ): void {
-    if (kind === 'layer') {
-      this.materializeLazyBackupsForSource(layerId);
-    }
+    this.materializeLazyBackupsForSource(layerId, kind);
     const source = this.drawableTexture(layerId, kind);
 
     if (!source) {
@@ -7074,23 +7196,24 @@ export class Compositor {
   private ensureLazyBackupBeforeRegionWrite(
     backupId: string,
     layerId: string,
+    kind: DrawableKind,
     writeRect: { x: number; y: number; w: number; h: number },
     extraReadRect?: { x: number; y: number; w: number; h: number } | null,
   ): void {
     if (this.lazyLayerBackups && this.lazyLayerBackups.size > 0) {
       for (const [otherId, otherLazy] of [...this.lazyLayerBackups.entries()]) {
-        if (otherId !== backupId && otherLazy.sourceId === layerId) {
+        if (otherId !== backupId && otherLazy.sourceId === layerId && otherLazy.kind === kind) {
           this.materializeLazyBackup(otherId);
         }
       }
     }
     const lazy = this.lazyLayerBackups?.get(backupId);
     if (!lazy) return;
-    if (lazy.sourceId !== layerId) {
-      this.materializeLazyBackupsForSource(layerId);
+    if (lazy.sourceId !== layerId || lazy.kind !== kind) {
+      this.materializeLazyBackupsForSource(layerId, kind);
       return;
     }
-    const source = this.resources.getTexture(layerId);
+    const source = kind === 'mask' ? this.resources.getMask(layerId) : this.resources.getTexture(layerId);
     const backup = this.resources.getTexture(backupId);
     if (!source || !backup) return;
 
@@ -7154,7 +7277,7 @@ export class Compositor {
   ): void {
     const lazy = this.lazyLayerBackups?.get(sourceId);
     if (!lazy || rects.length === 0) return;
-    const source = this.resources.getTexture(lazy.sourceId);
+    const source = lazy.kind === 'mask' ? this.resources.getMask(lazy.sourceId) : this.resources.getTexture(lazy.sourceId);
     const backup = this.resources.getTexture(sourceId);
     if (!source || !backup) return;
 
@@ -7194,7 +7317,7 @@ export class Compositor {
     const lazy = this.lazyLayerBackups?.get(backupId);
     if (!lazy) return;
     this.lazyLayerBackups.delete(backupId);
-    const source = this.resources.getTexture(lazy.sourceId);
+    const source = lazy.kind === 'mask' ? this.resources.getMask(lazy.sourceId) : this.resources.getTexture(lazy.sourceId);
     const backup = this.resources.getTexture(backupId);
     if (!source || !backup) return;
     let hadUncopied = false;
@@ -7210,10 +7333,10 @@ export class Compositor {
     this.sourceRevisions?.set(backupId, (this.sourceRevisions.get(backupId) ?? 0) + 1);
   }
 
-  private materializeLazyBackupsForSource(layerId: string): void {
+  private materializeLazyBackupsForSource(layerId: string, kind?: DrawableKind): void {
     if (!this.lazyLayerBackups || this.lazyLayerBackups.size === 0) return;
     for (const [backupId, lazy] of [...this.lazyLayerBackups.entries()]) {
-      if (lazy.sourceId === layerId) {
+      if (lazy.sourceId === layerId && (kind === undefined || lazy.kind === kind)) {
         this.materializeLazyBackup(backupId);
       }
     }

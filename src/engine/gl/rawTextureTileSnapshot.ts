@@ -474,6 +474,40 @@ export function releaseCachedTileAtlas(gl: WebGL2RenderingContext): void {
   }
 }
 
+export function warmHalfPacker(gl: WebGL2RenderingContext): void {
+  const maybeGl = gl as Partial<WebGL2RenderingContext>;
+  if (
+    typeof maybeGl.getParameter !== 'function'
+    || typeof maybeGl.bindFramebuffer !== 'function'
+    || typeof maybeGl.bindTexture !== 'function'
+    || maybeGl.FRAMEBUFFER_BINDING === undefined
+    || maybeGl.DRAW_FRAMEBUFFER === undefined
+    || maybeGl.TEXTURE_BINDING_2D === undefined
+    || maybeGl.TEXTURE_2D === undefined
+  ) {
+    return;
+  }
+  const prevDrawFbo = gl.getParameter(
+    maybeGl.DRAW_FRAMEBUFFER_BINDING ?? gl.FRAMEBUFFER_BINDING,
+  ) as WebGLFramebuffer | null;
+  const prevActive = maybeGl.ACTIVE_TEXTURE !== undefined ? (gl.getParameter(maybeGl.ACTIVE_TEXTURE) as number) : null;
+  if (maybeGl.TEXTURE0 !== undefined && typeof maybeGl.activeTexture === 'function') {
+    gl.activeTexture(maybeGl.TEXTURE0);
+  }
+  const prevTex0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+  try {
+    acquireHalfPacker(gl, 256, 512);
+  } catch {
+    // Best-effort warmup; fallback readback paths remain available.
+  } finally {
+    gl.bindTexture(gl.TEXTURE_2D, prevTex0);
+    if (prevActive !== null && typeof maybeGl.activeTexture === 'function') {
+      gl.activeTexture(prevActive);
+    }
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDrawFbo);
+  }
+}
+
 function acquireHalfPacker(
   gl: WebGL2RenderingContext,
   packedWidth: number,
@@ -1447,8 +1481,6 @@ export function captureRawTextureTiles(
   options?: CaptureRawTextureTilesOptions,
 ): RawTextureTileSnapshot[] {
   const baseStorage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
-  const framebuffer = gl.createFramebuffer();
-  if (!framebuffer) throw new Error('Unable to create a framebuffer for raster tile history.');
   const maybeGl = gl as Partial<WebGL2RenderingContext>;
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
@@ -1460,13 +1492,9 @@ export function captureRawTextureTiles(
     ? (gl.getParameter(maybeGl.TEXTURE_BINDING_2D) as WebGLTexture | null)
     : null;
   const result: RawTextureTileSnapshot[] = [];
+  let framebuffer: WebGLFramebuffer | null = null;
   let splitSingleBatch = false;
   try {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Raster tile source is not framebuffer complete.');
-    const storage = resolveCaptureStorage(gl, baseStorage, options);
-
     let minX = Infinity;
     let minGlY = Infinity;
     let maxX = 0;
@@ -1482,9 +1510,16 @@ export function captureRawTextureTiles(
       tileArea += rect.width * rect.height;
     }
 
-    if (rects.length === 0) return result;
+    if (rects.length === 0) {
+      framebuffer = gl.createFramebuffer();
+      if (!framebuffer) throw new Error('Unable to create a framebuffer for raster tile history.');
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Raster tile source is not framebuffer complete.');
+      return result;
+    }
 
-    if (options?.preferHalfFloat && baseStorage === 'rgba16f-float32' && storage === 'rgba16f-float32') {
+    if (options?.preferHalfFloat && baseStorage === 'rgba16f-float32') {
       const maxTexSize = maybeGl.MAX_TEXTURE_SIZE !== undefined ? (gl.getParameter(maybeGl.MAX_TEXTURE_SIZE) as number) : 0;
       const { atlasWidth, atlasHeight, placements } = packAtlasPlacements(rects, texture.height, true);
       const packedAtlasW = Math.max(1, (atlasWidth + 1) >>> 1);
@@ -1506,6 +1541,12 @@ export function captureRawTextureTiles(
     }
 
     if (!splitSingleBatch) {
+      framebuffer = gl.createFramebuffer();
+      if (!framebuffer) throw new Error('Unable to create a framebuffer for raster tile history.');
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Raster tile source is not framebuffer complete.');
+      const storage = resolveCaptureStorage(gl, baseStorage, options);
       const ch = channels(storage);
       const bytesPerElement = bytesPerValue(storage);
       const readFormat = storage === 'r8' || storage === 'r16f-half' ? gl.RED : gl.RGBA;
@@ -1558,7 +1599,7 @@ export function captureRawTextureTiles(
     }
     gl.pixelStorei(gl.PACK_ALIGNMENT, previousPack);
     gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
-    gl.deleteFramebuffer(framebuffer);
+    if (framebuffer) gl.deleteFramebuffer(framebuffer);
   }
   if (splitSingleBatch) {
     const mid = rects.length >>> 1;

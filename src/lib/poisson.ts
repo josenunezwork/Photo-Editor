@@ -49,48 +49,69 @@ export function solveLaplaceFill(image: PoissonImage, mask: Uint8Array, options:
     Math.floor(options.iterations ?? Math.min(1500, 1.5 * Math.max(width, height))),
   );
 
+  const holeCount = hole.length;
+  const holeIndices = new Int32Array(holeCount);
+  const holeInterior = new Uint8Array(holeCount);
+  for (let k = 0; k < holeCount; k += 1) {
+    const p = hole[k]!;
+    holeIndices[k] = p;
+    const x = p % width;
+    const y = (p / width) | 0;
+    if (x > 0 && x < width - 1 && y > 0 && y < height - 1) {
+      holeInterior[k] = 1;
+    }
+  }
+
   // Solve each channel independently on a float grid seeded from the source.
+  const f = new Float64Array(width * height);
   for (let c = 0; c < 3; c += 1) {
-    const f = new Float64Array(width * height);
-    for (let i = 0; i < width * height; i += 1) f[i] = data[i * 4 + c];
+    for (let i = 0; i < width * height; i += 1) f[i] = data[i * 4 + c]!;
 
     // Seed hole pixels with the mean boundary value for a faster start.
     boundarySum = 0;
     boundaryCount = 0;
-    for (const p of hole) {
+    for (let k = 0; k < holeCount; k += 1) {
+      const p = holeIndices[k]!;
       const x = p % width;
       const y = (p / width) | 0;
-      if (x > 0 && !mask[p - 1]) { boundarySum += f[p - 1]; boundaryCount += 1; }
-      if (x < width - 1 && !mask[p + 1]) { boundarySum += f[p + 1]; boundaryCount += 1; }
-      if (y > 0 && !mask[p - width]) { boundarySum += f[p - width]; boundaryCount += 1; }
-      if (y < height - 1 && !mask[p + width]) { boundarySum += f[p + width]; boundaryCount += 1; }
+      if (x > 0 && !mask[p - 1]) { boundarySum += f[p - 1]!; boundaryCount += 1; }
+      if (x < width - 1 && !mask[p + 1]) { boundarySum += f[p + 1]!; boundaryCount += 1; }
+      if (y > 0 && !mask[p - width]) { boundarySum += f[p - width]!; boundaryCount += 1; }
+      if (y < height - 1 && !mask[p + width]) { boundarySum += f[p + width]!; boundaryCount += 1; }
     }
-    const seed = boundaryCount > 0 ? boundarySum / boundaryCount : data[hole[0] * 4 + c];
-    for (const p of hole) f[p] = seed;
+    const seed = boundaryCount > 0 ? boundarySum / boundaryCount : data[holeIndices[0]! * 4 + c]!;
+    for (let k = 0; k < holeCount; k += 1) f[holeIndices[k]!] = seed;
 
     // Gauss–Seidel with SOR. Boundary (known) pixels stay fixed; for hole pixels
     // on the image edge, missing neighbours are dropped (Neumann-like), so the
-    // averaging count adapts.
+    // averaging count adapts. Interior pixels always average four neighbours
+    // (`* 0.25` is IEEE-754 bit-exact with `/ 4`) without per-step modulo checks.
     for (let iter = 0; iter < iterations; iter += 1) {
-      for (let k = 0; k < hole.length; k += 1) {
-        const p = hole[k];
+      for (let k = 0; k < holeCount; k += 1) {
+        const p = holeIndices[k]!;
+        if (holeInterior[k] === 1) {
+          const gaussSeidel = (f[p - 1]! + f[p + 1]! + f[p - width]! + f[p + width]!) * 0.25;
+          f[p] = f[p]! + omega * (gaussSeidel - f[p]!);
+          continue;
+        }
         const x = p % width;
         const y = (p / width) | 0;
         let sum = 0;
         let n = 0;
-        if (x > 0) { sum += f[p - 1]; n += 1; }
-        if (x < width - 1) { sum += f[p + 1]; n += 1; }
-        if (y > 0) { sum += f[p - width]; n += 1; }
-        if (y < height - 1) { sum += f[p + width]; n += 1; }
+        if (x > 0) { sum += f[p - 1]!; n += 1; }
+        if (x < width - 1) { sum += f[p + 1]!; n += 1; }
+        if (y > 0) { sum += f[p - width]!; n += 1; }
+        if (y < height - 1) { sum += f[p + width]!; n += 1; }
         if (n > 0) {
           const gaussSeidel = sum / n;
-          f[p] = f[p] + omega * (gaussSeidel - f[p]);
+          f[p] = f[p]! + omega * (gaussSeidel - f[p]!);
         }
       }
     }
 
-    for (const p of hole) {
-      const v = Math.round(f[p]);
+    for (let k = 0; k < holeCount; k += 1) {
+      const p = holeIndices[k]!;
+      const v = Math.round(f[p]!);
       out.data[p * 4 + c] = v < 0 ? 0 : v > 255 ? 255 : v;
     }
   }

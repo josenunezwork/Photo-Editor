@@ -79,7 +79,7 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
-import { useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
+import { registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
 import {
   allStrokeDabs,
   beginBrushStroke,
@@ -609,7 +609,7 @@ function tryScheduleAsyncLayerTileCommit<Witness>(
   };
   const entry: PendingAsyncTileCommit = { settleSync: finishNow, cancel };
   pendingRef.current = entry;
-  unregisterFromStore = useEditorStore.getState().registerPendingRasterCommit?.(finishNow) ?? null;
+  unregisterFromStore = registerPendingRasterCommit(finishNow);
   timer = setTimeout(poll, 2);
   return true;
 }
@@ -5246,6 +5246,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (activeTool === 'heal') useEditorStore.getState().updateToolOptions({ healAutomatic: false });
         cloneSourceRef.current = docPoint;
         cloneAlignedOffsetRef.current = null;
+        const snapshotState = useEditorStore.getState();
+        if (activeTool === 'clone' && snapshotState.document && snapshotState.toolOptions.cloneSampleMerged) {
+          snapshotState.resourceBridge?.stageCloneMergedSource?.(snapshotState.document);
+        }
         showToast(activeTool === 'heal' ? 'Heal source set' : 'Clone source set', 'success');
         event.preventDefault();
         return;
@@ -5871,6 +5875,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const hoverTarget = getDrawableTarget();
       if (hoverTarget) {
         compositorRef.current.warmStrokeBackup(hoverTarget.layer.id, hoverTarget.kind);
+      }
+      if (activeTool === 'clone' && document && toolOptions.cloneSampleMerged && cloneSourceRef.current !== null) {
+        useEditorStore.getState().resourceBridge?.stageCloneMergedSource?.(document);
       }
     }
 
