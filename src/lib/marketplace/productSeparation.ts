@@ -15,7 +15,10 @@ export interface ProductSeparationEvidence {
   readonly removedHolePixels: number;
   readonly shadowPixels: number;
   readonly decontaminatedPixels: number;
+  readonly edgePixels: number;
   readonly edgeUncertainPixels: number;
+  readonly edgeConfidence: number;
+  readonly boundarySharpFraction: number;
   readonly framePreserved: boolean;
   readonly reasons: readonly string[];
   readonly semanticChecks: 'unchecked';
@@ -30,7 +33,8 @@ export function retainProductSource(source: ProductRaster, reason: string): Prod
   const background = productBackground(source);
   return { alpha: new Uint8Array(source.width * source.height).fill(255), foreground: source.rgba.slice(), evidence: {
     borderRgb: background.rgb, uniformFraction: background.uniformFraction, threshold: background.threshold,
-    removedPixels: 0, retainedComponents: 1, removedHolePixels: 0, shadowPixels: 0, decontaminatedPixels: 0, edgeUncertainPixels: 0,
+    removedPixels: 0, retainedComponents: 1, removedHolePixels: 0, shadowPixels: 0, decontaminatedPixels: 0,
+    edgePixels: 0, edgeUncertainPixels: 0, edgeConfidence: 0, boundarySharpFraction: 0,
     framePreserved: true, reasons: [reason], semanticChecks: 'unchecked',
   } };
 }
@@ -82,48 +86,109 @@ export function preserveProductInteriors(mask: Uint8Array, width: number, height
   return { mask: Uint8Array.from(mask, (value, i) => enclosed[background.labels[i]!] ? 255 : value), filled };
 }
 
-/** Full-size colour-line refinement unmixes edge pixels in linear light and leaves opaque interiors exact. */
-export function refineProductEdges(source: ProductRaster, mask: Uint8Array, background: readonly number[]): { alpha: Uint8Array; foreground: Uint8Array; changed: number; uncertain: number } {
+/** Measures the fraction of outer mask contour edges backed by a sharp local contrast step. */
+function measureBoundarySharpness(source: ProductRaster, mask: Uint8Array, threshold: number): number {
+  const { width, height, rgba } = source;
+  const minStep = Math.max(24, threshold + 8);
+  let contour = 0, sharp = 0;
+  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+    const i = y * width + x;
+    if (mask[i]! < 128) continue;
+    for (let d = 0; d < 4; d++) {
+      const dx = d === 0 ? -1 : d === 1 ? 1 : 0, dy = d === 2 ? -1 : d === 3 ? 1 : 0;
+      const adj = (y + dy) * width + (x + dx);
+      if (mask[adj]! >= 128) continue;
+      contour++;
+      let bgIndex = adj;
+      for (let step = 2; step <= 3; step++) {
+        const bx = x + dx * step, by = y + dy * step;
+        if (bx < 0 || bx >= width || by < 0 || by >= height) break;
+        const cand = by * width + bx;
+        if (mask[cand]! < 128) bgIndex = cand;
+      }
+      const bp = bgIndex * 4;
+      let bestContrast = 0;
+      for (let step = 0; step <= 3; step++) {
+        const ix = x - dx * step, iy = y - dy * step;
+        if (ix < 0 || ix >= width || iy < 0 || iy >= height) break;
+        const cand = iy * width + ix;
+        if (mask[cand]! < 128) break;
+        const ip = cand * 4;
+        const c = Math.max(Math.abs(rgba[ip]! - rgba[bp]!), Math.abs(rgba[ip + 1]! - rgba[bp + 1]!), Math.abs(rgba[ip + 2]! - rgba[bp + 2]!));
+        if (c > bestContrast) bestContrast = c;
+      }
+      if (bestContrast >= minStep) sharp++;
+    }
+  }
+  return contour > 0 ? sharp / contour : 0;
+}
+
+/** Full-size colour-line refinement unmixes edge pixels in linear light against local background and interior colours. */
+export function refineProductEdges(source: ProductRaster, mask: Uint8Array, background: readonly number[]): {
+  alpha: Uint8Array; foreground: Uint8Array; changed: number; uncertain: number; edgePixels: number; edgeConfidence: number;
+} {
   const { width, height, rgba } = source;
   const soft = featherSubjectCutout(mask, width, height), alpha = soft.slice(), foreground = rgba.slice();
   const radius = Math.max(1, Math.round(Math.min(width, height) / 1400));
   const search = radius * 2 + 3;
-  let changed = 0, uncertain = 0;
+  let changed = 0, uncertain = 0, edgePixels = 0;
+  const fitCoverage = (pixel: number, fgIndex: number, bgLin0: number, bgLin1: number, bgLin2: number): { ok: boolean; coverage: number; length: number } => {
+    const fp = fgIndex * 4, pp = pixel * 4;
+    const d0 = linear[rgba[fp]!]! - bgLin0, d1 = linear[rgba[fp + 1]!]! - bgLin1, d2 = linear[rgba[fp + 2]!]! - bgLin2;
+    const length = d0 * d0 + d1 * d1 + d2 * d2;
+    if (length < 0.01) return { ok: false, coverage: 0, length };
+    const p0 = linear[rgba[pp]!]! - bgLin0, p1 = linear[rgba[pp + 1]!]! - bgLin1, p2 = linear[rgba[pp + 2]!]! - bgLin2;
+    const coverage = Math.max(0, Math.min(1, (p0 * d0 + p1 * d1 + p2 * d2) / length));
+    const residual = (p0 - coverage * d0) ** 2 + (p1 - coverage * d1) ** 2 + (p2 - coverage * d2) ** 2;
+    return { ok: residual <= 0.008 * length + 0.0005, coverage, length };
+  };
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const i = y * width + x;
     if (alpha[i] === 0 || alpha[i] === 255) continue;
-    let nearest = -1, best = Infinity;
+    edgePixels++;
+    let nearest = -1, best = Infinity, nearestBg = -1, bestBg = Infinity;
     for (let dy = -search; dy <= search; dy++) for (let dx = -search; dx <= search; dx++) {
       const xx = x + dx, yy = y + dy, d = dx * dx + dy * dy;
-      if (d >= best || xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
+      if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
       const j = yy * width + xx;
-      if (soft[j] === 255 && mask[j]) { nearest = j; best = d; }
+      if (d < best && soft[j] === 255 && mask[j]) { nearest = j; best = d; }
+      if (d < bestBg && soft[j] === 0 && !mask[j]) { nearestBg = j; bestBg = d; }
     }
     if (nearest < 0) { alpha[i] = Math.max(alpha[i]!, mask[i]! >= 128 ? 128 : 0); continue; }
-    let dot = 0, length = 0;
-    for (let c = 0; c < 3; c++) {
-      const bg = linear[background[c]!]!, direction = linear[rgba[nearest * 4 + c]!]! - bg;
-      dot += (linear[rgba[i * 4 + c]!]! - bg) * direction; length += direction * direction;
+    const bg0 = linear[nearestBg >= 0 ? rgba[nearestBg * 4]! : background[0]!]!;
+    const bg1 = linear[nearestBg >= 0 ? rgba[nearestBg * 4 + 1]! : background[1]!]!;
+    const bg2 = linear[nearestBg >= 0 ? rgba[nearestBg * 4 + 2]! : background[2]!]!;
+    let fit = fitCoverage(i, nearest, bg0, bg1, bg2);
+    if (!fit.ok && fit.length >= 0.01) {
+      // Multi-colour packaging graphics can meet the contour at an angle; test nearby interior samples before rejecting.
+      let altBest = Infinity;
+      for (let dy = -search; dy <= search; dy++) for (let dx = -search; dx <= search; dx++) {
+        const xx = x + dx, yy = y + dy, d = dx * dx + dy * dy;
+        if (d >= altBest || xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
+        const j = yy * width + xx;
+        if (j === nearest || soft[j] !== 255 || !mask[j]) continue;
+        const cand = fitCoverage(i, j, bg0, bg1, bg2);
+        if (cand.ok) { fit = cand; altBest = d; }
+      }
     }
-    if (length < 0.01) continue;
-    const coverage = Math.max(0, Math.min(1, dot / length));
-    let residual = 0;
-    for (let c = 0; c < 3; c++) {
-      const bg = linear[background[c]!]!, direction = linear[rgba[nearest * 4 + c]!]! - bg;
-      residual += (linear[rgba[i * 4 + c]!]! - bg - coverage * direction) ** 2;
+    if (fit.length < 0.01) {
+      if (mask[i]) uncertain++;
+      continue;
     }
-    // A different product colour is not evidence of partial coverage.
-    if (residual > 0.005 * length + 0.0004) { alpha[i] = mask[i]!; uncertain++; continue; }
+    // A different product colour that no nearby interior sample explains is not partial coverage.
+    if (!fit.ok) { alpha[i] = mask[i]!; uncertain++; continue; }
+    const { coverage } = fit;
     alpha[i] = Math.round(coverage * 255);
     if (coverage <= 0 || coverage >= 1) continue;
+    const bgLin = [bg0, bg1, bg2];
     for (let c = 0; c < 3; c++) {
-      const bg = linear[background[c]!]!;
+      const bg = bgLin[c]!;
       const recovered = (linear[rgba[i * 4 + c]!]! - (1 - coverage) * bg) / coverage;
       foreground[i * 4 + c] = Math.round(linearToSrgbChannel(Math.max(0, Math.min(1, recovered))) * 255);
     }
     changed++;
   }
-  return { alpha, foreground, changed, uncertain };
+  return { alpha, foreground, changed, uncertain, edgePixels, edgeConfidence: edgePixels > 0 ? (edgePixels - uncertain) / edgePixels : 1 };
 }
 
 /** A local matte is a candidate, with source evidence retained separately from geometric QC. */
@@ -192,10 +257,14 @@ export function separatePlainProduct(source: ProductRaster, policy: SubjectPolic
     if (shadowPixels > n * 0.02 || thinShadow) framePreserved = true;
   }
   if (removedHolePixels > 0) reasons.push('interior-background-or-product-detail');
-  const refined = framePreserved ? { alpha: new Uint8Array(n).fill(255), foreground: rgba.slice(), changed: 0, uncertain: 0 }
+  const boundarySharpFraction = framePreserved ? 0 : measureBoundarySharpness(source, cleaned.mask, background.threshold);
+  const refined = framePreserved
+    ? { alpha: new Uint8Array(n).fill(255), foreground: rgba.slice(), changed: 0, uncertain: 0, edgePixels: 0, edgeConfidence: 0 }
     : refineProductEdges(source, cleaned.mask, background.rgb);
-  if (refined.uncertain > 0) reasons.push('edge-colour-not-a-background-mixture');
+  if (!framePreserved && refined.edgePixels > 0 && refined.edgeConfidence < 0.95) reasons.push('edge-colour-not-a-background-mixture');
+  if (!framePreserved && boundarySharpFraction < 0.9 && !reasons.includes('shadow-or-reflective-subject')) reasons.push('low-contrast-subject-boundary');
   return { alpha: refined.alpha, foreground: refined.foreground, evidence: { borderRgb: background.rgb, uniformFraction: background.uniformFraction,
     threshold: background.threshold, removedPixels: cleaned.removed, retainedComponents: cleaned.retained, removedHolePixels,
-    shadowPixels, decontaminatedPixels: refined.changed, edgeUncertainPixels: refined.uncertain, framePreserved, reasons, semanticChecks: 'unchecked' } };
+    shadowPixels, decontaminatedPixels: refined.changed, edgePixels: refined.edgePixels, edgeUncertainPixels: refined.uncertain,
+    edgeConfidence: refined.edgeConfidence, boundarySharpFraction, framePreserved, reasons, semanticChecks: 'unchecked' } };
 }

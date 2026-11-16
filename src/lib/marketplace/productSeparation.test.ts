@@ -135,4 +135,42 @@ describe('local product separation', () => {
     expect(cut.evidence.shadowPixels).toBe(0);
     expect(cut.alpha[60 * 160 + 70]).toBe(255);
   });
+
+  it('measures quantitative edge confidence, tolerating isolated chroma jitter while flagging broad non-mixture rims and soft shadow contours', () => {
+    const clean = fixture();
+    // Simulate isolated 2-pixel JPEG chroma jitter along an otherwise crisp 280-pixel contour.
+    paint(clean, 45, 50, 1, 2, [200, 30, 100]);
+    const tolerated = separatePlainProduct(clean, 'auto', 'preserve')!;
+    expect(tolerated.evidence.edgePixels).toBeGreaterThan(200);
+    expect(tolerated.evidence.edgeConfidence).toBeGreaterThanOrEqual(0.95);
+    expect(tolerated.evidence.boundarySharpFraction).toBeGreaterThanOrEqual(0.9);
+    expect(tolerated.evidence.reasons).not.toContain('edge-colour-not-a-background-mixture');
+
+    // A broad non-mixture rim drops edgeConfidence below 0.95 and withholds certainty.
+    const rim = fixture();
+    paint(rim, 45, 30, 1, 50, [200, 30, 100]);
+    const flaggedRim = separatePlainProduct(rim, 'auto', 'preserve')!;
+    expect(flaggedRim.evidence.edgeConfidence).toBeLessThan(0.95);
+    expect(flaggedRim.evidence.reasons).toContain('edge-colour-not-a-background-mixture');
+
+    // A soft shadow band on a non-white sweep (< 235) lacks a sharp outer step and is flagged.
+    const greySweep = fixture(230);
+    paint(greySweep, 45, 95, 70, 8, [212, 212, 212]);
+    const softBoundary = separatePlainProduct(greySweep, 'auto', 'preserve')!;
+    expect(softBoundary.evidence.boundarySharpFraction).toBeLessThan(0.9);
+    expect(softBoundary.evidence.reasons).toContain('low-contrast-subject-boundary');
+  });
+
+  it('unmixes two-colour packaging stripes meeting a gradient backdrop edge using local background samples', () => {
+    const source = fixture(240);
+    for (let y = 0; y < 120; y++) for (let x = 0; x < 160; x++) {
+      const g = Math.round(228 + (x / 160) * 14);
+      paint(source, x, y, 1, 1, [g, g, g]);
+    }
+    paint(source, 45, 25, 70, 35, [210, 165, 30]);
+    paint(source, 45, 60, 70, 35, [25, 30, 35]);
+    const cut = separatePlainProduct(source, 'auto', 'preserve')!;
+    expect(cut.evidence.edgeConfidence).toBeGreaterThanOrEqual(0.95);
+    expect(cut.evidence.reasons).toEqual([]);
+  });
 });
