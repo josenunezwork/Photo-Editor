@@ -426,6 +426,9 @@ function createLayerSessionMachine<
     plan: LayerSessionFinishPlan,
   ): void => {
     if (plan.kind === 'discard' || plan.plan.status === 'no-op') {
+      if (plan.kind === 'discard' && (session as { wholeDrawableRewrite?: boolean }).wholeDrawableRewrite) {
+        ports.restoreTarget(target, session.backupId);
+      }
       useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
       sessionRef.current = null;
       return;
@@ -574,7 +577,11 @@ function applyScopedRasterFrame(
  * because the scoped one is rect-packed. Heal never takes the scoped path: its
  * membrane solve indexes the result with the full `stroke.width` stride.
  */
-function applyCloneFrame(ports: CloneContinuePorts, session: CloneSession, target: DrawableTarget): void {
+function applyCloneFrame(
+  ports: Pick<CloneContinuePorts, 'applyImage' | 'applyImageRegion' | 'restoreTarget' | 'toolOptions'>,
+  session: CloneSession,
+  target: DrawableTarget,
+): void {
   const opacity = ports.toolOptions.brushOpacity / 100;
   const rect = session.mode === 'heal' ? null : strokeDirtyRect(session.stroke);
 
@@ -587,6 +594,7 @@ function applyCloneFrame(ports: CloneContinuePorts, session: CloneSession, targe
     }
   }
 
+  session.wholeDrawableRewrite = true;
   if (session.sourceSnapshot) {
     const source = session.sourceSnapshot.readRegion({ x: 0, y: 0, w: session.sourceSnapshot.width, h: session.sourceSnapshot.height });
     if (!source) throw new Error('Could not read the Clone source.');
@@ -602,11 +610,11 @@ function applyCloneFrame(ports: CloneContinuePorts, session: CloneSession, targe
 interface CloneBeginPorts {
   readonly applyImage: ApplyImagePort;
   readonly applyImageRegion: ApplyImageRegionPort;
-  readonly restoreTarget: RestoreTargetPort;
   readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
   readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly copyTarget: CopyTargetPort;
+  readonly restoreTarget: RestoreTargetPort;
   readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   readonly toolOptions: EditorState['toolOptions'];
 }
@@ -750,7 +758,6 @@ const cloneSessionMachine = createLayerSessionMachine<
       size: { ...target.layer.size },
       sourceSize: { ...target.layer.sourceSize },
     };
-    const outputPixels = new Uint8Array(0);
     const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
     const session: CloneSession = {
       pointerId: event.pointerId,
@@ -763,7 +770,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       sourceSnapshot,
       sourcePixels,
       destPixels: null,
-      outputPixels,
+      outputPixels: new Uint8Array(0),
       sampleOffset,
       sampleSpace,
       layerGeometry,
@@ -774,7 +781,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       kind: 'session',
       target,
       session,
-      apply: () => applyCloneFrame({ ...ports, document: currentDocument }, session, target),
+      apply: () => applyCloneFrame(ports, session, target),
     };
   },
   motion: {
@@ -794,7 +801,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     session.sourceSnapshot?.dispose();
     if (ports.toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) return { kind: 'discard' };
     const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
-    const dirtyRect = strokeDirtyRect(session.stroke);
+    const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
     const plan = dirtyRect
       ? ports.planTileHistory(
           target,
@@ -885,16 +892,11 @@ const convolveSessionMachine = createLayerSessionMachine<
     if (!strokeHasCoverage(session.stroke)) return { kind: 'discard' };
     const label = ports.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
     const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
+    // Scoped replace uploads the entire rectangular dirtyRect from 8-bit pixels,
+    // including zero-coverage corner tiles, so every tile intersecting dirtyRect
+    // must participate in the before/after diff.
     const plan = dirtyRect
-      ? ports.planTileHistory(
-          target,
-          session.backupId,
-          filterTileRectsByCoverage(
-            tileRectsForDirtyRect(dirtyRect, target.width, target.height),
-            strokeCoverageSource(session.stroke),
-            target.width,
-          ),
-        )
+      ? ports.planTileHistory(target, session.backupId, regionTileRects(dirtyRect, target.width, target.height))
       : ({ status: 'unavailable' } as const);
     return { kind: 'history', label, finalIdPrefix: 'convolve-final', plan, options: { consumesFreshCanvas: true } };
   },
@@ -958,6 +960,7 @@ const smudgeSessionMachine = createLayerSessionMachine<
     },
   },
   planFinish: (ports, session, target) => {
+    if (!session.wholeDrawableRewrite && !smudgeStrokeDirtyRect(session.stroke)) return { kind: 'discard' };
     const dirtyRect = session.wholeDrawableRewrite ? null : smudgeStrokeDirtyRect(session.stroke);
     const plan = ports.planTileHistory(
       target,
@@ -1619,7 +1622,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       // A move that did not stamp any new coverage has no GPU work unless a
       // style/identity change above selected the permanent footprint.
-      if (combinedStrokeDirtyRect(strokes)) {
+      if (combinedStrokeDirtyRect(strokes) || !restoreForFallback) {
         return;
       }
 
@@ -2480,11 +2483,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       return cloneSessionMachine.begin(
         cloneRef, getDrawableTarget,
-        { applyImage, applyImageRegion, restoreTarget, cloneAlignedOffsetRef, cloneSourceRef, compositorRef, copyTarget, showToast, toolOptions },
+        { applyImage, applyImageRegion, cloneAlignedOffsetRef, cloneSourceRef, compositorRef, copyTarget, restoreTarget, showToast, toolOptions },
         event, docPoint, mode,
       );
     },
-    [applyBoundedSpotHeal, applyImage, applyImageRegion, restoreTarget, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, showToast, toolOptions],
+    [applyBoundedSpotHeal, applyImage, applyImageRegion, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, restoreTarget, showToast, toolOptions],
   );
 
   const continueClone = useCallback(
@@ -2526,7 +2529,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    */
   const applyImageReplaceScoped = useCallback(
     (target: DrawableTarget, sourceId: string, rect: PixelRegionRect | null, pixels: Uint8Array): boolean => {
-      if (rect && applyImageRegion(target, sourceId, rect, imagePixelsRegion(pixels, target.width, rect), 1, true)) {
+      if (!rect) {
+        return true;
+      }
+
+      if (applyImageRegion(target, sourceId, rect, imagePixelsRegion(pixels, target.width, rect), 1, true)) {
         return true;
       }
 
