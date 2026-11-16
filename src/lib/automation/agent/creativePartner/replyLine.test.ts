@@ -36,8 +36,8 @@ describe('MAGIC1 L5: the reply line describes the draft from its graph', () => {
     ['Give it a vintage look', 'Vintage feel'],
     ['cinematic', 'Cinematic feel'],
     ['softer', 'Softer'],
-    ['faded', 'Matte Fade look'],
-    ['Matte Fade', 'Matte Fade look'],
+    ['faded', 'Applied the Matte Fade look.'],
+    ['Matte Fade', 'Applied the Matte Fade look.'],
   ] as const)('%s → %s', (text, line) => {
     expect(draft(text)).toEqual({ kind: 'draft', text: line, parts: expect.any(Array) });
   });
@@ -54,7 +54,7 @@ describe('MAGIC1 L5: the reply line describes the draft from its graph', () => {
   });
   it('says what an undo took back, and says so when a change changed nothing', () => {
     const warm = graphFor('Make it warmer');
-    expect(describeCreativeAssignmentDraftReplyV1({ text: 'Make it warmer', before: warm, after: EMPTY, undone: true })?.text).toBe('Took back “Make it warmer”');
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'Make it warmer', before: warm, after: EMPTY, undone: true })?.text).toBe('Undid the warming.');
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'warmer again', before: warm, after: warm })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noChange);
   });
   it('lists the qualities it names as structured parts too', () => {
@@ -89,7 +89,7 @@ describe('MAGIC1 L1/L4: a hint says what to ask instead', () => {
   });
   it('words each hint in one sentence', () => {
     expect(hint('less', 'unsupported', nothing)?.text).toBe('Say what to change first, for example “Make it warmer” or “More contrast”.');
-    expect(hint('Make it lomo', 'unsupported', null)?.text).toBe('“Lomo” is in Looks; Ask can’t draft that look on the photo yet.');
+    expect(hint('Make it lomo', 'unsupported', null)?.text).toBe('Choose Lomo in Looks; Ask can’t draft that look on the photo yet.');
     expect(hint('go back', 'unsupported', kept)?.text).toBe('That change is already kept. You can undo it in History.');
     expect(hint('yes', 'unsupported', null)?.text).toBe('I can’t make that change here yet; try “Make it warmer” or “More contrast”.');
   });
@@ -173,10 +173,10 @@ describe('computed subject and background replies', () => {
   const regional = (operation: CreativeAssignmentOperationValueV1): CreativeAssignmentGraphV1 => ({ ...EMPTY,
     regions: [region], operations: [{ ...operation, instanceId: 'regional', scope: { kind: 'region', regionId: region.regionId } }] });
   it.each([
-    ['blur the background', { kind: 'gaussian-blur', stdDevMilliPixels: 3800 }, 'Background blurred, 3.8 px'],
-    ['darken the background', { kind: 'exposure', exposureMilliEv: -350 }, 'Background darker, −0.35 EV'],
-    ['brighten the subject', { kind: 'exposure', exposureMilliEv: 350 }, 'Subject brighter, +0.35 EV'],
-    ['colour pop', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }, 'Background black and white'],
+    ['blur the background', { kind: 'gaussian-blur', stdDevMilliPixels: 3800 }, 'Blurred the background (3.8 px).'],
+    ['darken the background', { kind: 'exposure', exposureMilliEv: -350 }, 'Made the background darker, −0.35 EV.'],
+    ['brighten the subject', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the subject brighter, +0.35 EV.'],
+    ['colour pop', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }, 'Made the background black and white.'],
   ] satisfies readonly (readonly [string, CreativeAssignmentOperationValueV1, string])[])('names the computed target for %s', (text, operation, expected) => {
     expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: regional(operation) })?.text).toBe(expected);
     const whole: CreativeAssignmentGraphV1 = { ...EMPTY, operations: [{ ...operation, instanceId: 'whole', scope: { kind: 'whole-photo' } }] };
@@ -202,19 +202,19 @@ describe('computed subject and background replies', () => {
   });
   it('names black and white only for a single full desaturation change', () => {
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'colour pop', before: EMPTY,
-      after: regional({ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -900 }) })?.text).not.toBe('Background black and white');
+      after: regional({ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -900 }) })?.text).not.toBe('Made the background black and white.');
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'darken the background', before: EMPTY,
-      after: regional({ kind: 'exposure', exposureMilliEv: -1000 }) })?.text).toBe('Background darker, −1 EV');
+      after: regional({ kind: 'exposure', exposureMilliEv: -1000 }) })?.text).toBe('Made the background darker, −1 EV.');
     const after = regional({ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 });
     const mixed: CreativeAssignmentGraphV1 = { ...after, operations: [...after.operations, { kind: 'gaussian-blur', stdDevMilliPixels: 3800,
       instanceId: 'blur', scope: { kind: 'region', regionId: region.regionId } }] };
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'colour pop', before: EMPTY, after: mixed })?.text)
-      .not.toBe('Background black and white');
+      .not.toBe('Made the background black and white.');
   });
-  it('keeps undo wording intact for a scoped request', () => {
+  it('describes the actual change undone in a scoped request', () => {
     const before = regional({ kind: 'exposure', exposureMilliEv: -350 });
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'darken the background', before,
-      after: { ...before, operations: [] }, undone: true })?.text).toBe('Background took back “darken the background”');
+      after: { ...before, operations: [] }, undone: true })?.text).toBe('Undid the darkening on the background.');
   });
   it('names retained regions for follow-ups and strength without naming other scopes', () => {
     const before = regional({ kind: 'gaussian-blur', stdDevMilliPixels: 3800 });
@@ -225,7 +225,7 @@ describe('computed subject and background replies', () => {
       expect(describeCreativeAssignmentDraftReplyV1({ text, before, after, targetForRegion })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('background', unscoped));
     }
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: after, after: before, undone: true, targetForRegion })?.text)
-      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('background', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.undone('more')));
+      .toBe('Undid the extra blur on the background.');
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before, after, targetForRegion: () => null })?.text).toBe(unscoped);
     const whole: CreativeAssignmentGraphV1 = { ...EMPTY, operations: [{ kind: 'gaussian-blur', stdDevMilliPixels: 5600, instanceId: 'whole', scope: { kind: 'whole-photo' } }] };
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: EMPTY, after: whole, targetForRegion })?.text).toBe(unscoped);
@@ -247,7 +247,7 @@ describe('computed subject and background replies', () => {
       ],
     };
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'pure white background', before: EMPTY, after: whiteBg })?.text)
-      .toBe('Background cleaner and whiter');
+      .toBe('Made the background cleaner and whiter.');
     const productOut: CreativeAssignmentGraphV1 = {
       ...EMPTY,
       regions: [region],
@@ -258,7 +258,7 @@ describe('computed subject and background replies', () => {
       ],
     };
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'make the product stand out', before: EMPTY, after: productOut })?.text)
-      .toBe('Subject brought out with more contrast and colour');
+      .toBe('Brought out the subject with more contrast and colour.');
     const bgRegion = { ...region, source: { ...region.source }, regionId: 'bg-region', acceptanceId: 'bg-acceptance' };
     const dogPop: CreativeAssignmentGraphV1 = {
       ...EMPTY,

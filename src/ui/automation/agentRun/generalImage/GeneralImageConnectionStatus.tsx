@@ -6,6 +6,7 @@ import { ENGINE_CONNECTION_COPY as COPY } from './generalImageConnectionCopy';
 export function GeneralImageConnectionStatus({ working, onConnected, active = true }: Readonly<{ working: boolean; onConnected: () => void; active?: boolean }>) {
   const state = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const [connecting, setConnecting] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [copyOutcome, setCopyOutcome] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (!active) return;
@@ -23,9 +24,10 @@ export function GeneralImageConnectionStatus({ working, onConnected, active = tr
       setConnecting(true);
       void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') onConnected(); }).finally(() => setConnecting(false));
     }}>{COPY.connect}</button> : null}
-    {phase === 'absent' ? <button type="button" aria-label={COPY.copy} className="focus-ring flex w-fit items-center gap-2 rounded border border-border bg-input px-2 py-1 font-mono text-primary" onClick={() => {
+    {phase === 'absent' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-expanded={setupOpen} onClick={() => setSetupOpen(open => !open)}>{COPY.showSetup}</button> : null}
+    {phase === 'absent' && setupOpen ? <><p>{COPY.setup}</p><button type="button" aria-label={COPY.copy} className="focus-ring flex w-fit items-center gap-2 rounded border border-border bg-input px-2 py-1 font-mono text-primary" onClick={() => {
       void navigator.clipboard.writeText(COPY.command).then(() => setCopyOutcome('copied'), () => setCopyOutcome('failed'));
-    }}><code>{COPY.command}</code>{copyOutcome === 'copied' ? <span className="font-sans text-secondary">{COPY.copied}</span> : null}</button> : null}
-    {copyOutcome === 'failed' && phase === 'absent' ? <p role="status">{COPY.copyFailed}</p> : null}
+    }}><code>{COPY.command}</code>{copyOutcome === 'copied' ? <span className="font-sans text-secondary">{COPY.copied}</span> : null}</button></> : null}
+    {copyOutcome === 'failed' && phase === 'absent' && setupOpen ? <p role="status">{COPY.copyFailed}</p> : null}
   </div>;
 }
