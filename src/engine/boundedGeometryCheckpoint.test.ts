@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BoundedGeometryCheckpoint, compactGeometryTile, geometryCheckpointSpill } from './boundedGeometryCheckpoint';
+import { BoundedGeometryCheckpoint, compactGeometryTile, geometryCheckpointSpill, packFloat32ToHalfWords } from './boundedGeometryCheckpoint';
 import type { RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { readRegionTileSpillRecord, writeRegionTileSpillRecord, deleteRegionTileSpillRecord } from '@/ui/canvas/pixelOps/regionTileSpillStore';
 
@@ -75,4 +75,50 @@ it('rejects equal-length corrupted disk payloads before native pixels can be rep
   expect(await checkpoint.hydrate()).toBe(false);
   await expect(checkpoint.forEachAsync(() => {})).rejects.toThrow(/unavailable/);
   checkpoint.dispose();
+});
+
+it('preserves strip order across out-of-order concurrent writes and waits for in-flight writes before hydration', async () => {
+  const disk = new Map<string, Uint8Array>();
+  const resolvers: Array<() => void> = [];
+  vi.mocked(writeRegionTileSpillRecord).mockImplementation((id, payload) => new Promise(resolve => {
+    resolvers.push(() => {
+      disk.set(id, payload.slice());
+      resolve('opfs');
+    });
+  }));
+  vi.mocked(readRegionTileSpillRecord).mockImplementation(async id => disk.get(id)?.slice() ?? null);
+
+  const checkpoint = new BoundedGeometryCheckpoint();
+  const strip0: RawTextureTileSnapshot = { ...tile(), y: 0, glY: 1, data: new Float32Array([1, 2, 3, 1, 4, 5, 6, 1]) };
+  const strip1: RawTextureTileSnapshot = { ...tile(), y: 1, glY: 0, data: new Float32Array([7, 8, 9, 1, 0.5, 0.25, -0.5, 1]) };
+  const w0 = checkpoint.append(strip0);
+  const w1 = checkpoint.append(strip1);
+
+  expect(checkpoint.needsHydration()).toBe(true);
+  expect(() => checkpoint.forEach(() => {})).toThrow(/Hydrate/);
+
+  const hydration = checkpoint.hydrate();
+  await vi.waitFor(() => expect(resolvers).toHaveLength(2));
+  // Complete the second strip before the first strip.
+  resolvers[1]!();
+  resolvers[0]!();
+
+  await Promise.all([w0, w1]);
+  expect(await hydration).toBe(true);
+  const restored: number[] = [];
+  checkpoint.forEach(entry => restored.push(entry.y));
+  expect(restored).toEqual([0, 1]);
+  checkpoint.dispose();
+});
+
+it('packs float32 sub-strips into binary16 words at an arbitrary target offset', () => {
+  const src = new Float32Array([0, -0, 0.25, 1, 4, -0.5, 65504, 2 ** -24]);
+  const target = new Uint16Array(12);
+  target.fill(0x1234);
+  packFloat32ToHalfWords(src, target, 2);
+  expect(Array.from(target)).toEqual([
+    0x1234, 0x1234,
+    0, 0x8000, 0x3400, 0x3c00, 0x4400, 0xb800, 0x7bff, 1,
+    0x1234, 0x1234,
+  ]);
 });
