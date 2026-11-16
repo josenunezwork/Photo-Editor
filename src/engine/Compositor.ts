@@ -72,6 +72,10 @@ export interface LayerResourceResidencyWitnessV1 {
 export interface DocumentResourceResidencyWitnessV1 {
   readonly __documentResourceResidencyWitnessV1?: never;
 }
+/** Opaque identity proof that the rendered document composite pixels have not changed. */
+export interface CompositeReadbackWitnessV1 {
+  readonly __compositeReadbackWitnessV1?: never;
+}
 import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 import {
@@ -810,6 +814,26 @@ export class Compositor {
   /** Reused column-major upload buffer for the optional per-layer quad homography. */
   private readonly homographyScratch = new Float32Array(9);
   private syncedSelectionId: string | null = null;
+  private pendingSelectionSync: { width: number; height: number; selection: Document['selection'] } | null = null;
+  private readonly compositeReadbackWitnesses = new WeakMap<object, Readonly<{
+    documentId: string;
+    width: number;
+    height: number;
+    layers: Document['layers'];
+    lutAssets: Document['lutAssets'];
+    contentGeneration: number;
+    readsSelectionTexture: boolean;
+    selection: Document['selection'];
+    layerResources: readonly Readonly<{
+      id: string;
+      texture: Texture | null;
+      mask: Texture | null;
+      textureStorageMutationGeneration: number | null;
+      maskStorageMutationGeneration: number | null;
+      sourceRevision: number;
+      maskGeneration: number;
+    }>[];
+  }>>();
   private readonly perf = createPerfAccumulator(120);
   private liquifyTexture: Texture | null = null;
   // Reused per-stroke coverage texture for dirty-rect brush uploads (texSubImage2D per move).
@@ -1188,6 +1212,7 @@ export class Compositor {
       child.penultimateComposite = null;
       child.penultimateEntryKeys = null;
       child.syncedSelectionId = null;
+      child.pendingSelectionSync = null;
       child.invalidate();
     }
     this.askDraftLayerCache.clear();
@@ -1315,6 +1340,10 @@ export class Compositor {
 
   getSourceRevision(layerId: string): number {
     return this.sourceRevisions.get(layerId) ?? 0;
+  }
+
+  getContentGeneration(): number {
+    return this.contentGeneration;
   }
 
   /**
@@ -2230,6 +2259,7 @@ export class Compositor {
    * selection texture without color conversion or row flipping.
    */
   captureResourceSnapshot(maxBytes: number): ResourceManagerSnapshot {
+    this.flushPendingSelectionSync();
     return this.resources.captureSnapshot(maxBytes);
   }
 
@@ -2249,6 +2279,7 @@ export class Compositor {
     }
 
     this.syncedSelectionId = null;
+    this.pendingSelectionSync = null;
     this.releaseComparisonSnapshot();
     // A restored snapshot is a fresh GL context: every texture handle from the
     // previous one is dead, and the checkpoint's is no exception.
@@ -3753,6 +3784,21 @@ export class Compositor {
     return this.readTextureSrgb(texture, sourceSize.w, sourceSize.h, false);
   }
 
+  async readLayerPixelsSrgbAsync(layer: Layer, signal?: AbortSignal): Promise<ReadbackPixels | null> {
+    if (signal?.aborted || this.disposed || this.isContextLost() || layer.type !== 'raster') {
+      return null;
+    }
+
+    const texture = this.resources.getTexture(layer.id);
+
+    if (!texture) {
+      return null;
+    }
+
+    const sourceSize = layerSourceSize(layer);
+    return this.readback.readTextureSrgbAsync(texture, sourceSize.w, sourceSize.h, false, signal);
+  }
+
   /**
    * Bounded top-left drawable readback for checked regional raster tools.
    * This refuses transformed quadrilateral layers: a source-space rectangle
@@ -3879,6 +3925,99 @@ export class Compositor {
   readCompositePixelsSrgb(document: Document): ReadbackPixels {
     const composite = this.composite(document);
     return this.readTextureSrgb(composite.texture, document.width, document.height, false);
+  }
+
+  async readCompositePixelsSrgbAsync(document: Document, signal?: AbortSignal): Promise<ReadbackPixels | null> {
+    if (signal?.aborted || this.disposed || this.isContextLost()) {
+      return null;
+    }
+
+    const composite = this.composite(document);
+    return this.readback.readTextureSrgbAsync(composite.texture, document.width, document.height, false, signal);
+  }
+
+  /**
+   * Captures an exact GPU/model proof of the rendered document composite so
+   * selection tools can reuse a composite readback across selection-only edits
+   * while failing closed on any uncommitted GPU stroke, mask edit, or effect change.
+   */
+  captureCompositeReadbackWitness(document: Document): CompositeReadbackWitnessV1 | null {
+    if (this.disposed || this.gl.isContextLost() || this.gl.getError() !== this.gl.NO_ERROR) {
+      return null;
+    }
+
+    const layerResources = document.layers.map((layer) => {
+      const texture = this.resources.getTexture(layer.id);
+      const mask = this.resources.getMask(layer.id);
+      return Object.freeze({
+        id: layer.id,
+        texture,
+        mask,
+        textureStorageMutationGeneration: texture?.storageMutationGeneration ?? null,
+        maskStorageMutationGeneration: mask?.storageMutationGeneration ?? null,
+        sourceRevision: this.sourceRevisions.get(layer.id) ?? 0,
+        maskGeneration: this.resources.getMaskGeneration(layer.id),
+      });
+    });
+
+    if (this.gl.getError() !== this.gl.NO_ERROR) {
+      return null;
+    }
+
+    const witness = Object.freeze(Object.create(null)) as CompositeReadbackWitnessV1;
+    this.compositeReadbackWitnesses.set(witness, Object.freeze({
+      documentId: document.id,
+      width: document.width,
+      height: document.height,
+      layers: document.layers,
+      lutAssets: document.lutAssets,
+      contentGeneration: this.contentGeneration,
+      readsSelectionTexture: this.documentReadsSelectionTexture(document),
+      selection: document.selection,
+      layerResources: Object.freeze(layerResources),
+    }));
+    return witness;
+  }
+
+  compositeReadbackWitnessMatches(witness: CompositeReadbackWitnessV1, document: Document): boolean {
+    const record = this.compositeReadbackWitnesses.get(witness as object);
+    if (
+      !record
+      || this.disposed
+      || this.gl.isContextLost()
+      || document.id !== record.documentId
+      || document.width !== record.width
+      || document.height !== record.height
+      || document.layers !== record.layers
+      || document.lutAssets !== record.lutAssets
+      || this.contentGeneration !== record.contentGeneration
+    ) {
+      return false;
+    }
+
+    if (
+      (record.readsSelectionTexture || this.documentReadsSelectionTexture(document))
+      && document.selection !== record.selection
+    ) {
+      return false;
+    }
+
+    for (let index = 0; index < record.layerResources.length; index += 1) {
+      const expected = record.layerResources[index];
+      if (
+        !expected
+        || this.resources.getTexture(expected.id) !== expected.texture
+        || this.resources.getMask(expected.id) !== expected.mask
+        || (expected.texture?.storageMutationGeneration ?? null) !== expected.textureStorageMutationGeneration
+        || (expected.mask?.storageMutationGeneration ?? null) !== expected.maskStorageMutationGeneration
+        || (this.sourceRevisions.get(expected.id) ?? 0) !== expected.sourceRevision
+        || this.resources.getMaskGeneration(expected.id) !== expected.maskGeneration
+      ) {
+        return false;
+      }
+    }
+
+    return this.gl.getError() === this.gl.NO_ERROR;
   }
 
   /**
@@ -4966,6 +5105,9 @@ export class Compositor {
 
   private selectionClip(document: Document, layer: Layer, layerIsDocument: boolean): SelectionClip | null {
     const selection = document.selection;
+    if (this.pendingSelectionSync) {
+      this.flushPendingSelectionSync();
+    }
     const texture = this.resources.getSelectionTexture();
 
     if (!selection || !texture) {
@@ -5004,10 +5146,41 @@ export class Compositor {
     };
   }
 
+  private documentReadsSelectionTexture(document: Document): boolean {
+    return document.layers.some(
+      (layer) =>
+        layer.visible
+        && layer.opacity > 0
+        && layer.effects.some((effect) => effect.enabled)
+        && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore'),
+    );
+  }
+
+  private flushPendingSelectionSync(): void {
+    const pending = this.pendingSelectionSync;
+    if (!pending) {
+      return;
+    }
+    this.pendingSelectionSync = null;
+    const selection = pending.selection;
+    if (!selection) {
+      if (this.syncedSelectionId !== null) {
+        this.resources.updateSelectionTexture(pending.width, pending.height, null);
+        this.syncedSelectionId = null;
+      }
+      return;
+    }
+    if (selection.id !== this.syncedSelectionId) {
+      this.resources.updateSelectionTexture(selection.width, selection.height, selection.data);
+      this.syncedSelectionId = selection.id;
+    }
+  }
+
   private syncSelection(document: Document): void {
     const selection = document.selection;
 
     if (!selection) {
+      this.pendingSelectionSync = null;
       if (this.syncedSelectionId !== null) {
         this.resources.updateSelectionTexture(document.width, document.height, null);
         this.syncedSelectionId = null;
@@ -5017,9 +5190,20 @@ export class Compositor {
     }
 
     if (selection.id === this.syncedSelectionId) {
+      this.pendingSelectionSync = null;
       return;
     }
 
+    if (!this.documentReadsSelectionTexture(document)) {
+      this.pendingSelectionSync = {
+        width: selection.width,
+        height: selection.height,
+        selection,
+      };
+      return;
+    }
+
+    this.pendingSelectionSync = null;
     this.resources.updateSelectionTexture(selection.width, selection.height, selection.data);
     this.syncedSelectionId = selection.id;
   }

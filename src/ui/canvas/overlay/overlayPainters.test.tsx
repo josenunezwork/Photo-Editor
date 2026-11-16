@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { createRasterLayer } from '@/model/Layer';
-import { createSelectionFromMask } from '@/model/Selection';
+import { createSelectionFromMask, createSelectionFromNormalizedMask } from '@/model/Selection';
+import {
+  attachSelectionBlockSummary,
+  buildSelectionBlockSummary,
+  createReducedPreviewSelection,
+} from '@/model/selectionBlockSummary';
 import {
   createVectorFill,
   createVectorStroke,
@@ -10,11 +15,14 @@ import {
 } from '@/model/VectorContent';
 
 import {
+  advanceSelectionBoundary,
+  buildBlockAcceleratedScreenCoverage,
   CANVAS_GUIDE_DRAFT_ID,
   drawMarchingAnts,
   drawPenAnchors,
   drawVectorEditAnchors,
   eraseCoverageForTarget,
+  extractScreenCoverageBoundaryEdges,
   guideAccessibleLabel,
   guidePositionAnnouncement,
   guideStrokeStyle,
@@ -22,6 +30,7 @@ import {
   pickerSampleSizeShortLabel,
   pickerSourceShortLabel,
   pickerTargetShortLabel,
+  selectionBoundary,
   strokeDocumentPolylines,
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
@@ -543,5 +552,264 @@ describe('guide overlays', () => {
     // The keys a guide answers to belong to its name and its description, which
     // are read once. A nudge repeats only what the nudge changed.
     expect(guidePositionAnnouncement({ id: 'v', orientation: 'vertical', position: 311 })).not.toContain('Move tool');
+  });
+});
+
+describe('block-accelerated and incremental marching-ants boundaries', () => {
+  it('matches unaccelerated screen coverage and boundary edges bit-for-bit across zooms and slices', () => {
+    const sourceWidth = 123;
+    const sourceHeight = 97;
+    const sourceData = new Float32Array(sourceWidth * sourceHeight);
+
+    for (let y = 0; y < sourceHeight; y += 1) {
+      for (let x = 0; x < sourceWidth; x += 1) {
+        const inSky = y >= 6 && y <= 58 && x >= 8 && x <= 112;
+        const inHole = (x - 45) * (x - 45) + (y - 30) * (y - 30) <= 64;
+        const speckle = ((x * 17 + y * 31) % 29) === 0;
+        const featherBand = y === 58 ? 0.5 : (y === 59 ? 0.49 : 0);
+        if ((inSky && !inHole) || speckle) {
+          sourceData[y * sourceWidth + x] = 1;
+        } else if (featherBand > 0) {
+          sourceData[y * sourceWidth + x] = featherBand;
+        }
+      }
+    }
+
+    const selection = createSelectionFromNormalizedMask(sourceWidth, sourceHeight, sourceData);
+    const summary = buildSelectionBlockSummary(sourceWidth, sourceHeight, sourceData, selection.bounds);
+
+    const screenWidth = 48;
+    const screenHeight = 36;
+    const directCoverage = new Uint8Array(screenWidth * screenHeight);
+    const acceleratedCoverage = new Uint8Array(screenWidth * screenHeight);
+
+    const endDirect = buildBlockAcceleratedScreenCoverage({
+      coverage: directCoverage,
+      width: screenWidth,
+      screenMinX: 0,
+      screenMaxX: screenWidth - 1,
+      rowStart: 0,
+      rowEnd: screenHeight - 1,
+      rasterScale: 1,
+      panX: 3.25,
+      panY: 1.75,
+      zoomX: 0.34,
+      zoomY: 0.34,
+      sourceWidth,
+      sourceHeight,
+      sourceData,
+      summary: null,
+    });
+    expect(endDirect).toBe(screenHeight);
+
+    let nextRow = 0;
+    let clock = 0;
+    let slices = 0;
+    while (nextRow < screenHeight) {
+      nextRow = buildBlockAcceleratedScreenCoverage({
+        coverage: acceleratedCoverage,
+        width: screenWidth,
+        screenMinX: 0,
+        screenMaxX: screenWidth - 1,
+        rowStart: nextRow,
+        rowEnd: screenHeight - 1,
+        rasterScale: 1,
+        panX: 3.25,
+        panY: 1.75,
+        zoomX: 0.34,
+        zoomY: 0.34,
+        sourceWidth,
+        sourceHeight,
+        sourceData,
+        summary,
+        budgetMs: 0.5,
+        now: () => {
+          clock += 1;
+          return clock;
+        },
+      });
+      slices += 1;
+    }
+
+    expect(slices).toBeGreaterThan(1);
+    expect(Array.from(acceleratedCoverage)).toEqual(Array.from(directCoverage));
+
+    const directEdges = extractScreenCoverageBoundaryEdges(
+      directCoverage,
+      screenWidth,
+      screenHeight,
+      0,
+      screenWidth - 1,
+      0,
+      screenHeight - 1,
+    );
+    const acceleratedEdges = extractScreenCoverageBoundaryEdges(
+      acceleratedCoverage,
+      screenWidth,
+      screenHeight,
+      0,
+      screenWidth - 1,
+      0,
+      screenHeight - 1,
+    );
+    expect(Array.from(acceleratedEdges.edgeIndices)).toEqual(Array.from(directEdges.edgeIndices));
+  });
+
+  it('projects ReducedSelectionPreviewGrid boundaries to document screen scale without full-mask data', () => {
+    const recordedSegments: Array<readonly [string, number, number]> = [];
+    const originalPath2D = globalThis.Path2D;
+    class RecordingPath2D {
+      moveTo(x: number, y: number) {
+        recordedSegments.push(['M', x, y]);
+      }
+      lineTo(x: number, y: number) {
+        recordedSegments.push(['L', x, y]);
+      }
+    }
+    globalThis.Path2D = RecordingPath2D as unknown as typeof Path2D;
+
+    try {
+      const gridData = new Float32Array(4 * 4);
+      gridData[1 * 4 + 1] = 1;
+      const preview = createReducedPreviewSelection(4000, 2000, {
+        gridWidth: 4,
+        gridHeight: 4,
+        data: gridData,
+        bounds: { x: 1, y: 1, w: 1, h: 1 },
+      });
+
+      expect(preview.data.length).toBe(0);
+      const boundary = selectionBoundary(
+        preview,
+        { zoom: 0.5, panX: 10, panY: 20 },
+        { width: 800, height: 600 },
+        'preview',
+      );
+      expect(boundary.kind).toBe('path');
+      // Cell (1, 1) spans x: [1000..2000], y: [500..1000] in document coords;
+      // at zoom 0.5 + pan (10, 20), screen rect is [510..1010] x [270..520].
+      expect(recordedSegments).toContainEqual(['M', 510, 270]);
+      expect(recordedSegments).toContainEqual(['L', 1010, 270]);
+      expect(recordedSegments).toContainEqual(['L', 510, 520]);
+    } finally {
+      globalThis.Path2D = originalPath2D;
+    }
+  });
+
+  it('refines large zoomed-out selections incrementally across frames and caches unchanged phase steps', () => {
+    const originalDocument = globalThis.document;
+    const putImageDataCalls: Array<readonly [number, number, number, number]> = [];
+
+    globalThis.document = {
+      createElement(tag: string) {
+        if (tag !== 'canvas') {
+          throw new Error('Unexpected tag: ' + tag);
+        }
+        return {
+          width: 0,
+          height: 0,
+          getContext(type: string) {
+            if (type !== '2d') return null;
+            return {
+              createImageData(w: number, h: number) {
+                return {
+                  width: w,
+                  height: h,
+                  data: new Uint8ClampedArray(w * h * 4),
+                } as unknown as ImageData;
+              },
+              putImageData(
+                _img: ImageData,
+                _dx: number,
+                _dy: number,
+                dirtyX: number,
+                dirtyY: number,
+                dirtyW: number,
+                dirtyH: number,
+              ) {
+                putImageDataCalls.push([dirtyX, dirtyY, dirtyW, dirtyH]);
+              },
+            };
+          },
+        };
+      },
+    } as unknown as Document;
+
+    try {
+      const width = 1000;
+      const height = 800;
+      const mask = new Float32Array(width * height);
+      for (let y = 40; y < 740; y += 1) {
+        const row = y * width;
+        for (let x = 50; x < 950; x += 1) {
+          mask[row + x] = 1;
+        }
+      }
+      const selection = createSelectionFromNormalizedMask(
+        width,
+        height,
+        mask,
+        0,
+        { x: 50, y: 40, w: 900, h: 700 },
+      );
+
+      const boundary = selectionBoundary(
+        selection,
+        { zoom: 0.25, panX: 0, panY: 0 },
+        { width: 260, height: 210 },
+        'committed',
+      );
+      expect(boundary.kind).toBe('animated-raster');
+      if (boundary.kind !== 'animated-raster') {
+        return;
+      }
+
+      // Even if summary finished or is still refining, finish all slices cleanly.
+      let safety = 0;
+      while (!boundary.state.complete && safety < 50) {
+        advanceSelectionBoundary(boundary, 4);
+        safety += 1;
+      }
+      expect(boundary.state.complete).toBe(true);
+      expect(advanceSelectionBoundary(boundary, 4)).toBe(false);
+      expect(boundary.state.edgeIndices.length).toBeGreaterThan(0);
+
+      const { calls, context } = recordingContext();
+      const beforePuts = putImageDataCalls.length;
+      drawMarchingAnts(context, boundary, 2.1);
+      expect(putImageDataCalls.length).toBe(beforePuts + 1);
+      // Same integer phase step (floor(2.7) === 2) skips pixel rewrites and putImageData.
+      drawMarchingAnts(context, boundary, 2.7);
+      expect(putImageDataCalls.length).toBe(beforePuts + 1);
+      // Advancing integer phase step updates edge pixels cleanly.
+      drawMarchingAnts(context, boundary, 3.0);
+      expect(putImageDataCalls.length).toBe(beforePuts + 2);
+      expect(calls.filter(([name]) => name === 'drawImage').length).toBe(3);
+
+      // Also verify pre-attached worker block summary completes immediately on frame 1.
+      const preSummarized = createSelectionFromNormalizedMask(
+        width,
+        height,
+        mask,
+        0,
+        { x: 50, y: 40, w: 900, h: 700 },
+      );
+      attachSelectionBlockSummary(
+        preSummarized,
+        buildSelectionBlockSummary(width, height, mask, preSummarized.bounds),
+      );
+      const fastBoundary = selectionBoundary(
+        preSummarized,
+        { zoom: 0.25, panX: 0, panY: 0 },
+        { width: 260, height: 210 },
+        'committed',
+      );
+      expect(fastBoundary.kind).toBe('animated-raster');
+      if (fastBoundary.kind === 'animated-raster') {
+        expect(fastBoundary.state.complete).toBe(true);
+      }
+    } finally {
+      globalThis.document = originalDocument;
+    }
   });
 });

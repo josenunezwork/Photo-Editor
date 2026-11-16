@@ -1,6 +1,12 @@
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer, type LayerQuad } from '@/model/Layer';
-import { createSelectionFromMask, type Selection } from '@/model/Selection';
+import {
+  clamp01,
+  cloneSelection,
+  createSelectionFromNormalizedMask,
+  type Selection,
+  type SelectionBounds,
+} from '@/model/Selection';
 import type { Point, Size } from '@/model/types';
 
 import { HOMOGRAPHY_MIN_W, applyHomography } from '@/lib/homography';
@@ -251,6 +257,95 @@ function bilinearSelectionValue(selection: Selection, x: number, y: number): num
   return top * (1 - ty) + bottom * ty;
 }
 
+function translateSelectionInteger(
+  selection: Selection,
+  dstWidth: number,
+  dstHeight: number,
+  dx: number,
+  dy: number,
+  ownedInput: boolean,
+): Selection {
+  if (!selection.bounds || dstWidth === 0 || dstHeight === 0) {
+    return createSelectionFromNormalizedMask(
+      dstWidth,
+      dstHeight,
+      new Float32Array(dstWidth * dstHeight),
+      selection.feather,
+      null,
+    );
+  }
+
+  if (
+    dx === 0 &&
+    dy === 0 &&
+    selection.width === dstWidth &&
+    selection.height === dstHeight
+  ) {
+    return ownedInput ? selection : cloneSelection(selection);
+  }
+
+  const data = new Float32Array(dstWidth * dstHeight);
+  const srcBounds = selection.bounds;
+  const dstX0 = Math.max(0, srcBounds.x + dx);
+  const dstY0 = Math.max(0, srcBounds.y + dy);
+  const dstX1 = Math.min(dstWidth, srcBounds.x + srcBounds.w + dx);
+  const dstY1 = Math.min(dstHeight, srcBounds.y + srcBounds.h + dy);
+
+  if (dstX1 <= dstX0 || dstY1 <= dstY0) {
+    return createSelectionFromNormalizedMask(dstWidth, dstHeight, data, selection.feather, null);
+  }
+
+  const unclipped =
+    dstX0 === srcBounds.x + dx &&
+    dstY0 === srcBounds.y + dy &&
+    dstX1 === srcBounds.x + srcBounds.w + dx &&
+    dstY1 === srcBounds.y + srcBounds.h + dy;
+
+  if (unclipped) {
+    const spanWidth = dstX1 - dstX0;
+
+    for (let dstY = dstY0; dstY < dstY1; dstY += 1) {
+      const srcStart = (dstY - dy) * selection.width + (dstX0 - dx);
+      data.set(selection.data.subarray(srcStart, srcStart + spanWidth), dstY * dstWidth + dstX0);
+    }
+
+    return createSelectionFromNormalizedMask(
+      dstWidth,
+      dstHeight,
+      data,
+      selection.feather,
+      { x: dstX0, y: dstY0, w: spanWidth, h: dstY1 - dstY0 },
+    );
+  }
+
+  let minX = dstWidth;
+  let minY = dstHeight;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let dstY = dstY0; dstY < dstY1; dstY += 1) {
+    const srcRow = (dstY - dy) * selection.width;
+    const dstRow = dstY * dstWidth;
+
+    for (let dstX = dstX0; dstX < dstX1; dstX += 1) {
+      const value = clamp01(selection.data[srcRow + (dstX - dx)] ?? 0);
+
+      if (value > 0) {
+        data[dstRow + dstX] = value;
+        if (dstX < minX) minX = dstX;
+        if (dstY < minY) minY = dstY;
+        if (dstX > maxX) maxX = dstX;
+        if (dstY > maxY) maxY = dstY;
+      }
+    }
+  }
+
+  const bounds: SelectionBounds | null = maxX < minX || maxY < minY
+    ? null
+    : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+  return createSelectionFromNormalizedMask(dstWidth, dstHeight, data, selection.feather, bounds);
+}
+
 /** Maps a layer-local selection mask through offset/rotation into document space. */
 export function layerSelectionToDocument(
   selection: Selection,
@@ -259,12 +354,34 @@ export function layerSelectionToDocument(
 ): Selection {
   const width = Math.max(0, Math.floor(finiteOr(documentSize.width, 0)));
   const height = Math.max(0, Math.floor(finiteOr(documentSize.height, 0)));
-  const data = new Float32Array(width * height);
 
   if (!selection.bounds || width === 0 || height === 0) {
-    return createSelectionFromMask(width, height, data, selection.feather);
+    return createSelectionFromNormalizedMask(
+      width,
+      height,
+      new Float32Array(width * height),
+      selection.feather,
+      null,
+    );
   }
 
+  const transform = quadTransform(layer);
+  const angle = -finiteOr(layer.rotation, 0);
+  const offsetX = finiteOr(layer.offset.x, 0);
+  const offsetY = finiteOr(layer.offset.y, 0);
+
+  if (
+    !transform &&
+    angle === 0 &&
+    Number.isInteger(offsetX) &&
+    Number.isInteger(offsetY) &&
+    Number.isInteger(finiteOr(layer.size.w, 0)) &&
+    Number.isInteger(finiteOr(layer.size.h, 0))
+  ) {
+    return translateSelectionInteger(selection, width, height, offsetX, offsetY, false);
+  }
+
+  const data = new Float32Array(width * height);
   const localBounds = selection.bounds;
   const localCorners = [
     { x: localBounds.x, y: localBounds.y },
@@ -276,7 +393,10 @@ export function layerSelectionToDocument(
   const minY = Math.max(0, Math.floor(Math.min(...localCorners.map((point) => point.y)) - 1));
   const maxX = Math.min(width, Math.ceil(Math.max(...localCorners.map((point) => point.x)) + 1));
   const maxY = Math.min(height, Math.ceil(Math.max(...localCorners.map((point) => point.y)) + 1));
-  const transform = quadTransform(layer);
+  let bMinX = width;
+  let bMinY = height;
+  let bMaxX = -1;
+  let bMaxY = -1;
 
   if (transform) {
     // Projective branch: one solve outside the loop, three multiply-adds and a
@@ -285,6 +405,7 @@ export function layerSelectionToDocument(
 
     for (let y = minY; y < maxY; y += 1) {
       const documentY = y + 0.5;
+      const row = y * width;
 
       for (let x = minX; x < maxX; x += 1) {
         const documentX = x + 0.5;
@@ -296,50 +417,99 @@ export function layerSelectionToDocument(
 
         const localX = (m[0] * documentX + m[1] * documentY + m[2]) / w;
         const localY = (m[3] * documentX + m[4] * documentY + m[5]) / w;
-        data[y * width + x] = bilinearSelectionValue(selection, localX, localY);
+        const clamped = clamp01(bilinearSelectionValue(selection, localX, localY));
+
+        if (clamped > 0) {
+          data[row + x] = clamped;
+          if (x < bMinX) bMinX = x;
+          if (y < bMinY) bMinY = y;
+          if (x > bMaxX) bMaxX = x;
+          if (y > bMaxY) bMaxY = y;
+        }
       }
     }
 
-    return createSelectionFromMask(width, height, data, selection.feather);
+    const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
+      ? null
+      : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
+    return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
   }
 
   const center = layerRotationCenter(layer);
-  const angle = -finiteOr(layer.rotation, 0);
   const cosine = Math.cos(angle);
   const sine = Math.sin(angle);
-  const offsetX = finiteOr(layer.offset.x, 0);
-  const offsetY = finiteOr(layer.offset.y, 0);
 
   for (let y = minY; y < maxY; y += 1) {
     const documentY = y + 0.5;
     const dy = documentY - center.y;
+    const row = y * width;
 
     for (let x = minX; x < maxX; x += 1) {
       const documentX = x + 0.5;
       const dx = documentX - center.x;
       const localX = center.x + cosine * dx - sine * dy - offsetX;
       const localY = center.y + sine * dx + cosine * dy - offsetY;
-      data[y * width + x] = bilinearSelectionValue(selection, localX, localY);
+      const clamped = clamp01(bilinearSelectionValue(selection, localX, localY));
+
+      if (clamped > 0) {
+        data[row + x] = clamped;
+        if (x < bMinX) bMinX = x;
+        if (y < bMinY) bMinY = y;
+        if (x > bMaxX) bMaxX = x;
+        if (y > bMaxY) bMaxY = y;
+      }
     }
   }
 
-  return createSelectionFromMask(width, height, data, selection.feather);
+  const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
+    ? null
+    : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
+  return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
 }
 
-/** Maps a canonical source-pixel selection through display scale/rotation into document space. */
-export function sourceSelectionToDocument(
+function mapSourceSelectionToDocument(
   selection: Selection,
   layer: RasterLayerGeometry,
   documentSize: { width: number; height: number },
+  ownedInput: boolean,
 ): Selection {
   const width = Math.max(0, Math.floor(finiteOr(documentSize.width, 0)));
   const height = Math.max(0, Math.floor(finiteOr(documentSize.height, 0)));
-  const data = new Float32Array(width * height);
 
   if (!selection.bounds || width === 0 || height === 0) {
-    return createSelectionFromMask(width, height, data, selection.feather);
+    return createSelectionFromNormalizedMask(
+      width,
+      height,
+      new Float32Array(width * height),
+      selection.feather,
+      null,
+    );
   }
 
+  const sourceSize = sourceSizeForGeometry(layer);
+  const displayWidth = Math.max(0, finiteOr(layer.size.w, 0));
+  const displayHeight = Math.max(0, finiteOr(layer.size.h, 0));
+  const transform = quadTransform(layer);
+  const angle = -finiteOr(layer.rotation, 0);
+  const offsetX = finiteOr(layer.offset.x, 0);
+  const offsetY = finiteOr(layer.offset.y, 0);
+
+  if (
+    !transform &&
+    angle === 0 &&
+    displayWidth > 0 &&
+    displayHeight > 0 &&
+    sourceSize.w === displayWidth &&
+    sourceSize.h === displayHeight &&
+    Number.isInteger(displayWidth) &&
+    Number.isInteger(displayHeight) &&
+    Number.isInteger(offsetX) &&
+    Number.isInteger(offsetY)
+  ) {
+    return translateSelectionInteger(selection, width, height, offsetX, offsetY, ownedInput);
+  }
+
+  const data = new Float32Array(width * height);
   const sourceBounds = selection.bounds;
   const sourceCorners = [
     { x: sourceBounds.x, y: sourceBounds.y },
@@ -351,18 +521,19 @@ export function sourceSelectionToDocument(
   const minY = Math.max(0, Math.floor(Math.min(...sourceCorners.map((point) => point.y)) - 1));
   const maxX = Math.min(width, Math.ceil(Math.max(...sourceCorners.map((point) => point.x)) + 1));
   const maxY = Math.min(height, Math.ceil(Math.max(...sourceCorners.map((point) => point.y)) + 1));
-  const sourceSize = sourceSizeForGeometry(layer);
-  const displayWidth = Math.max(0, finiteOr(layer.size.w, 0));
-  const displayHeight = Math.max(0, finiteOr(layer.size.h, 0));
   const sourceScaleX = displayWidth > 0 ? sourceSize.w / displayWidth : 0;
   const sourceScaleY = displayHeight > 0 ? sourceSize.h / displayHeight : 0;
-  const transform = quadTransform(layer);
+  let bMinX = width;
+  let bMinY = height;
+  let bMaxX = -1;
+  let bMaxY = -1;
 
   if (transform) {
     const m = transform.inverse;
 
     for (let y = minY; y < maxY; y += 1) {
       const documentY = y + 0.5;
+      const row = y * width;
 
       for (let x = minX; x < maxX; x += 1) {
         const documentX = x + 0.5;
@@ -374,38 +545,79 @@ export function sourceSelectionToDocument(
 
         const localX = (m[0] * documentX + m[1] * documentY + m[2]) / w;
         const localY = (m[3] * documentX + m[4] * documentY + m[5]) / w;
-        data[y * width + x] = bilinearSelectionValue(selection, localX * sourceScaleX, localY * sourceScaleY);
+        const clamped = clamp01(bilinearSelectionValue(selection, localX * sourceScaleX, localY * sourceScaleY));
+
+        if (clamped > 0) {
+          data[row + x] = clamped;
+          if (x < bMinX) bMinX = x;
+          if (y < bMinY) bMinY = y;
+          if (x > bMaxX) bMaxX = x;
+          if (y > bMaxY) bMaxY = y;
+        }
       }
     }
 
-    return createSelectionFromMask(width, height, data, selection.feather);
+    const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
+      ? null
+      : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
+    return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
   }
 
   const center = layerRotationCenter(layer);
-  const angle = -finiteOr(layer.rotation, 0);
   const cosine = Math.cos(angle);
   const sine = Math.sin(angle);
-  const offsetX = finiteOr(layer.offset.x, 0);
-  const offsetY = finiteOr(layer.offset.y, 0);
 
   for (let y = minY; y < maxY; y += 1) {
     const documentY = y + 0.5;
     const dy = documentY - center.y;
+    const row = y * width;
 
     for (let x = minX; x < maxX; x += 1) {
       const documentX = x + 0.5;
       const dx = documentX - center.x;
       const localX = center.x + cosine * dx - sine * dy - offsetX;
       const localY = center.y + sine * dx + cosine * dy - offsetY;
-      data[y * width + x] = bilinearSelectionValue(
+      const clamped = clamp01(bilinearSelectionValue(
         selection,
         localX * sourceScaleX,
         localY * sourceScaleY,
-      );
+      ));
+
+      if (clamped > 0) {
+        data[row + x] = clamped;
+        if (x < bMinX) bMinX = x;
+        if (y < bMinY) bMinY = y;
+        if (x > bMaxX) bMaxX = x;
+        if (y > bMaxY) bMaxY = y;
+      }
     }
   }
 
-  return createSelectionFromMask(width, height, data, selection.feather);
+  const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
+    ? null
+    : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
+  return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
+}
+
+/** Maps a canonical source-pixel selection through display scale/rotation into document space. */
+export function sourceSelectionToDocument(
+  selection: Selection,
+  layer: RasterLayerGeometry,
+  documentSize: { width: number; height: number },
+): Selection {
+  return mapSourceSelectionToDocument(selection, layer, documentSize, false);
+}
+
+/**
+ * Maps a freshly allocated source-pixel selection into document space,
+ * reusing `selection` directly without copying when the layer mapping is identity.
+ */
+export function sourceSelectionToDocumentOwned(
+  selection: Selection,
+  layer: RasterLayerGeometry,
+  documentSize: { width: number; height: number },
+): Selection {
+  return mapSourceSelectionToDocument(selection, layer, documentSize, true);
 }
 
 /** Resamples a document selection into the raster layer's canonical source grid. */
@@ -413,17 +625,46 @@ export function documentSelectionToSource(selection: Selection, layer: RasterLay
   const sourceSize = sourceSizeForGeometry(layer);
   const width = Math.max(0, Math.floor(sourceSize.w));
   const height = Math.max(0, Math.floor(sourceSize.h));
-  const data = new Float32Array(width * height);
 
   if (!selection.bounds || width === 0 || height === 0) {
-    return createSelectionFromMask(width, height, data, selection.feather);
+    return createSelectionFromNormalizedMask(
+      width,
+      height,
+      new Float32Array(width * height),
+      selection.feather,
+      null,
+    );
   }
 
   const displayWidth = Math.max(0, finiteOr(layer.size.w, 0));
   const displayHeight = Math.max(0, finiteOr(layer.size.h, 0));
+  const transform = quadTransform(layer);
+  const angle = finiteOr(layer.rotation, 0);
+  const offsetX = finiteOr(layer.offset.x, 0);
+  const offsetY = finiteOr(layer.offset.y, 0);
+
+  if (
+    !transform &&
+    angle === 0 &&
+    displayWidth > 0 &&
+    displayHeight > 0 &&
+    sourceSize.w === displayWidth &&
+    sourceSize.h === displayHeight &&
+    Number.isInteger(displayWidth) &&
+    Number.isInteger(displayHeight) &&
+    Number.isInteger(offsetX) &&
+    Number.isInteger(offsetY)
+  ) {
+    return translateSelectionInteger(selection, width, height, -offsetX, -offsetY, false);
+  }
+
+  const data = new Float32Array(width * height);
   const displayScaleX = sourceSize.w > 0 ? displayWidth / sourceSize.w : 0;
   const displayScaleY = sourceSize.h > 0 ? displayHeight / sourceSize.h : 0;
-  const transform = quadTransform(layer);
+  let bMinX = width;
+  let bMinY = height;
+  let bMaxX = -1;
+  let bMaxY = -1;
 
   if (transform) {
     // Forward map here: each source texel asks where it lands in the document.
@@ -431,6 +672,7 @@ export function documentSelectionToSource(selection: Selection, layer: RasterLay
 
     for (let y = 0; y < height; y += 1) {
       const localY = (y + 0.5) * displayScaleY;
+      const row = y * width;
 
       for (let x = 0; x < width; x += 1) {
         const localX = (x + 0.5) * displayScaleX;
@@ -440,38 +682,58 @@ export function documentSelectionToSource(selection: Selection, layer: RasterLay
           continue;
         }
 
-        data[y * width + x] = bilinearSelectionValue(
+        const clamped = clamp01(bilinearSelectionValue(
           selection,
           (m[0] * localX + m[1] * localY + m[2]) / w,
           (m[3] * localX + m[4] * localY + m[5]) / w,
-        );
+        ));
+
+        if (clamped > 0) {
+          data[row + x] = clamped;
+          if (x < bMinX) bMinX = x;
+          if (y < bMinY) bMinY = y;
+          if (x > bMaxX) bMaxX = x;
+          if (y > bMaxY) bMaxY = y;
+        }
       }
     }
 
-    return createSelectionFromMask(width, height, data, selection.feather);
+    const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
+      ? null
+      : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
+    return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
   }
 
   const center = layerRotationCenter(layer);
-  const angle = finiteOr(layer.rotation, 0);
   const cosine = Math.cos(angle);
   const sine = Math.sin(angle);
-  const offsetX = finiteOr(layer.offset.x, 0);
-  const offsetY = finiteOr(layer.offset.y, 0);
 
   for (let y = 0; y < height; y += 1) {
     const unrotatedY = offsetY + (y + 0.5) * displayScaleY;
     const dy = unrotatedY - center.y;
+    const row = y * width;
 
     for (let x = 0; x < width; x += 1) {
       const unrotatedX = offsetX + (x + 0.5) * displayScaleX;
       const dx = unrotatedX - center.x;
       const documentX = center.x + cosine * dx - sine * dy;
       const documentY = center.y + sine * dx + cosine * dy;
-      data[y * width + x] = bilinearSelectionValue(selection, documentX, documentY);
+      const clamped = clamp01(bilinearSelectionValue(selection, documentX, documentY));
+
+      if (clamped > 0) {
+        data[row + x] = clamped;
+        if (x < bMinX) bMinX = x;
+        if (y < bMinY) bMinY = y;
+        if (x > bMaxX) bMaxX = x;
+        if (y > bMaxY) bMaxY = y;
+      }
     }
   }
 
-  return createSelectionFromMask(width, height, data, selection.feather);
+  const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
+    ? null
+    : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
+  return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
 }
 
 export function layerHasVisibleAncestry(document: Document, layer: Layer): boolean {
