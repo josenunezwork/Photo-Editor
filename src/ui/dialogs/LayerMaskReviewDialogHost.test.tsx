@@ -1,0 +1,65 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LAYER_MASK_REVIEW_COPY as COPY } from './layerMaskReviewCopy';
+import { LayerMaskReviewDialogHost } from './LayerMaskReviewDialogHost';
+import { closeLayerMaskReview, confirmLayerMaskReview, useLayerMaskReviewStore, type LayerMaskReview } from './layerMaskReviewStore';
+
+vi.mock('./layerMaskReviewStore', async () => {
+  const { create } = await import('zustand');
+  const store = create<{ review: LayerMaskReview | null }>(() => ({ review: null }));
+  return {
+    useLayerMaskReviewStore: store,
+    admitLayerMaskReviewPresentation: () => true,
+    bindLayerMaskReviewContent: vi.fn(), focusLayerMaskReviewCancel: vi.fn(),
+    captureLayerMaskReviewFocus: () => null,
+    closeLayerMaskReview: vi.fn(() => store.setState({ review: null })),
+    confirmLayerMaskReview: vi.fn(() => store.setState((state) => ({ review: state.review
+      ? { ...state.review, phase: 'published', message: COPY.published } : null }))),
+    reviewCurrentLayerMask: vi.fn(),
+  };
+});
+
+function review(extra: Partial<LayerMaskReview['facts']> = {}): LayerMaskReview {
+  return { visit: {}, documentId: 'document', layerId: 'product', operation: 'apply', phase: 'review', message: null,
+    facts: { layerName: 'Product', documentName: 'Scene', path: '1. “Product”', kind: 'raster', enabled: true,
+      effects: 0, styles: 0, passThrough: false, dependents: 0, base: null, ...extra },
+    origin: { opener: null, panel: null, query: null, color: null, filterKey: null } };
+}
+beforeEach(() => { vi.clearAllMocks(); useLayerMaskReviewStore.setState({ review: review() }); });
+afterEach(() => { cleanup(); useLayerMaskReviewStore.setState({ review: null }); });
+
+describe('Apply Mask confirmation', () => {
+  it('names the layer and explains permanence and Undo without empty stack diagnostics', () => {
+    render(<LayerMaskReviewDialogHost />);
+    expect(screen.getByText(COPY.applyConfirmation('Product'))).toBeTruthy();
+    expect(screen.queryByText(COPY.consequences)).toBeNull();
+    expect(screen.getByRole('dialog').querySelector('dl')).toBeNull();
+    expect(screen.queryByText(COPY.effects(0))).toBeNull();
+  });
+  it('shows only the unusual consequences that exist', () => {
+    useLayerMaskReviewStore.setState({ review: review({ effects: 1, dependents: 2 }) });
+    render(<LayerMaskReviewDialogHost />);
+    expect(screen.getByText(COPY.effects(1))).toBeTruthy();
+    expect(screen.getByText(COPY.effectsApply)).toBeTruthy();
+    expect(screen.getByText(COPY.dependents(2))).toBeTruthy();
+    expect(screen.queryByText(COPY.styles(0))).toBeNull();
+  });
+  it('returns to the canvas after confirmed success without a completion dialog', () => {
+    render(<LayerMaskReviewDialogHost />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
+    expect(confirmLayerMaskReview).toHaveBeenCalledTimes(1);
+    expect(closeLayerMaskReview).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('retains a reported publication error for inspection', () => {
+    vi.mocked(confirmLayerMaskReview).mockImplementationOnce(() => useLayerMaskReviewStore.setState((state) => ({
+      review: { ...state.review!, phase: 'published', message: COPY.publishedWithError },
+    })));
+    render(<LayerMaskReviewDialogHost />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByText(COPY.publishedWithError)).toBeTruthy();
+    expect(closeLayerMaskReview).not.toHaveBeenCalled();
+  });
+});
