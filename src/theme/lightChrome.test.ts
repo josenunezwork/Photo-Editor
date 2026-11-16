@@ -14,6 +14,18 @@ function declarationsFor(selector: string): Record<string, string> {
 }
 
 describe('light chrome treatments', () => {
+  it('keeps light draft controls opaque while retaining dark recession', () => {
+    const selectors: string[] = [];
+    css.walkDecls('opacity', declaration => {
+      const rule = declaration.parent;
+      if (declaration.value === '0.6' && rule?.type === 'rule' && rule.selector.includes('[data-ask-draft-bar]')) {
+        selectors.push(rule.selector);
+      }
+    });
+    expect(selectors).toHaveLength(1);
+    expect(selectors[0]).toContain(":root:not([data-theme='light']) ");
+  });
+
   it('changes black elevation shadows only inside the explicit light theme', () => {
     const tiers: string[] = [];
     css.walkDecls('--tw-shadow-color', declaration => {

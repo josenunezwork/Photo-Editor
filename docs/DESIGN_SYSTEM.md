@@ -163,7 +163,8 @@ action/label pair.
 `scripts/check-ui-contract.ts` checks both themes' action labels at 4.5:1 and frames at 3:1.
 
 While a draft is visible, including a held Before or closed Ask, the tool rail, tool options and
-folded dock rail recede to 60% opacity with a 150 ms ease. Hover or focus inside each region restores
+folded dock rail recede to 60% opacity with a 150 ms ease in dark appearance. Light controls stay
+opaque to retain text and icon contrast. Hover or focus inside each region restores
 it, and all targets remain operable. Ask, the draft bar and the canvas stay fully opaque. Reduced
 motion removes the transition; increased contrast disables the dimming entirely.
 
