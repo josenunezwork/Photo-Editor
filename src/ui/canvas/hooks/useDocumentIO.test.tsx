@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import * as photoshopLoader from '@/lib/project/photoshopLoader';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
@@ -670,7 +671,7 @@ describe('useDocumentLifecycle close ordering', () => {
     useAgentWorkspaceStore.setState({ pendingPhotoId: null, showAskOnPhotoOpen: false });
     expect(rememberRecentFile).toHaveBeenCalledWith('opened.png', 'image');
     expect(capture).toHaveBeenCalledWith('opened.png', 'image', token);
-    expect(showToast).toHaveBeenCalledWith('Color profile preserved.', 'info');
+    expect(showToast).toHaveBeenCalledWith('Color profile preserved.', 'info', undefined, undefined, operationNotificationPolicy(opened.id, 'info'));
     rememberRecentFile.mockRestore();
   });
 

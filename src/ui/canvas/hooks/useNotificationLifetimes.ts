@@ -1,24 +1,28 @@
 import { useEffect, type Dispatch, type SetStateAction } from 'react';
 
-import { retireNotificationLifetime, type EditorNotification } from '@/lib/platform/notifications';
+import { retireNotificationCondition, type EditorNotification } from '@/lib/platform/notifications';
 
 export function useNotificationLifetimes(
-  { inlineTextDraft, inlineTextDraftLocked, annotationPlacement, pixelProvenancePlacement }: {
+  { documentId, inlineTextDraft, inlineTextDraftLocked, annotationPlacement, pixelProvenancePlacement }: {
+    documentId: string | null;
     inlineTextDraft: boolean;
     inlineTextDraftLocked: boolean;
     annotationPlacement: boolean;
     pixelProvenancePlacement: boolean;
   },
   setToasts: Dispatch<SetStateAction<EditorNotification[]>>,
+  notices?: readonly EditorNotification[],
 ) {
   useEffect(() => {
     setToasts((current) => {
+      if (documentId === null) return current;
+      const subject = { kind: 'document' as const, documentId };
       let next = current;
-      if (!inlineTextDraft) next = retireNotificationLifetime(next, 'inline-text-draft');
-      if (!inlineTextDraft || !inlineTextDraftLocked) next = retireNotificationLifetime(next, 'inline-text-locked-draft');
-      if (!annotationPlacement) next = retireNotificationLifetime(next, 'annotation-placement');
-      if (!pixelProvenancePlacement) next = retireNotificationLifetime(next, 'pixel-provenance-placement');
+      if (!inlineTextDraft) next = retireNotificationCondition(next, 'inline-text-draft', subject);
+      if (!inlineTextDraft || !inlineTextDraftLocked) next = retireNotificationCondition(next, 'inline-text-locked-draft', subject);
+      if (!annotationPlacement) next = retireNotificationCondition(next, 'annotation-placement', subject);
+      if (!pixelProvenancePlacement) next = retireNotificationCondition(next, 'pixel-provenance-placement', subject);
       return next.length === current.length ? current : next;
     });
-  }, [inlineTextDraft, inlineTextDraftLocked, annotationPlacement, pixelProvenancePlacement, setToasts]);
+  }, [notices, documentId, inlineTextDraft, inlineTextDraftLocked, annotationPlacement, pixelProvenancePlacement, setToasts]);
 }
