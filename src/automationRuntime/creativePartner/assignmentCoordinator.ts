@@ -1201,7 +1201,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       source: state.view.source, parentBranchId: draft.branchId, origin: 'local' });
     if (!probe) return refused('invalid-input');
     const scaled = scaleCreativeAssignmentChangeV1({ attempt: probe, brief: { ...state.view.brief, intentRevision: probe.intentRevision },
-      graph: state.graph, currentDraft: draft, scope: state.view.scope }, { before: step.before, reference: step.reference }, percent);
+      graph: state.graph, currentDraft: draft, scope: state.view.scope, subjectBackgroundCapability: options.getSubjectBackgroundCapability?.() }, { before: step.before, reference: step.reference }, percent);
     if ('code' in scaled) return refused(scaled.reason);
     if (canonicalStableJson(scaled, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(state.graph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) {
       // The same graph at another percentage (a value already at its native limit): nothing to render.

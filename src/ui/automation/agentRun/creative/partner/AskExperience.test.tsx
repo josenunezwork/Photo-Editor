@@ -3,7 +3,7 @@ import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creati
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -13,8 +13,12 @@ import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
+import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetAskAreaState();
+});
 
 function props(overrides: Partial<AskExperienceProps> = {}): AskExperienceProps {
   return { view: creativeAssignmentViewFixtureV1(), draft: { text: '', context: null }, onDraftChange: vi.fn(), onInput: vi.fn(), onKeep: vi.fn(),
@@ -1210,13 +1214,14 @@ it('offers editor tools without asking to connect the disconnected image engine'
   expect(screen.getAllByText(ASK_COPY.editorTools).filter(element => !element.closest('.sr-only'))).toHaveLength(1);
 });
 
-it('gives needs-area requests a direct Brush on Photo action and optional tool alternative without duplicate banners', () => {
+it('auto-arms one-gesture live region marking for part-targeted requests without handing off to brush tools', () => {
   const sharpenBrush = { id: 'tool.blur-sharpen', title: 'Blur / Sharpen Brush', group: 'Tools', enabled: true, run: vi.fn() };
   const onDraftChange = vi.fn();
+  const prompt = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.dragOverPart('the eyes');
   const view = creativeAssignmentViewFixtureV1({
     brief: null,
     refusal: 'needs-target',
-    reply: { kind: 'hint', reason: 'needs-area', text: ASK_REFUSAL_COPY['needs-target'] },
+    reply: { kind: 'hint', reason: 'needs-area', text: prompt },
   });
   render(
     <AskExperience
@@ -1230,13 +1235,25 @@ it('gives needs-area requests a direct Brush on Photo action and optional tool a
       })}
     />,
   );
-  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_REFUSAL_COPY['needs-target']);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Drag over the eyes');
   expect(screen.getByRole('status').classList.contains('sr-only')).toBe(true);
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
-  expect(screen.getByText(ASK_COPY.editorToolsAlternative)).toBeTruthy();
-  expect(screen.getByRole('button', { name: sharpenBrush.title })).toBeTruthy();
+  expect(screen.queryByText(ASK_COPY.editorToolsAlternative)).toBeNull();
+  expect(screen.queryByRole('button', { name: sharpenBrush.title })).toBeNull();
+  expect(getAskAreaRawState().toolMode).toBe('brush');
+  expect(getAskAreaRawState().pendingRequest).toMatchObject({
+    text: 'sharpen the eyes',
+    prompt: 'Drag over the eyes',
+  });
+
+  // Cancelling returns to idle and reveals Brush on Photo so the person can re-arm without retyping.
+  act(() => {
+    cancelAskAreaPendingRequest();
+  });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.brushAreaOnPhoto }));
-  expect(onDraftChange).toHaveBeenCalledWith({ text: 'sharpen the eyes', context: view.inputContext });
+  expect(getAskAreaRawState().toolMode).toBe('brush');
+  expect(getAskAreaRawState().pendingRequest?.text).toBe('sharpen the eyes');
+  expect(onDraftChange).not.toHaveBeenCalled();
 });
 
 it('keeps background starters reachable as plain buttons before thumbnails arrive, fills thumbnails on arrival, shows progress with Stop when chosen early, and explains no-subject with aria-disabled', () => {

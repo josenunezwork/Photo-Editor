@@ -51,5 +51,8 @@ it('uses ready measurements for Enhance and refuses to invent them', () => {
   const brightStats = analysePhotoStatistics(bright);
   expect(askOnDeviceGraphV1('Make it brighter', photo, brightStats)).toBeNull();
   expect(askOnDeviceServesV1('Make it brighter', photo, brightStats)).toBe(true);
+  expect(askOnDeviceServesV1('sharpen the eyes', photo, brightStats)).toBe(true);
+  expect(askOnDeviceServesV1('whiten the teeth', photo, brightStats)).toBe(true);
+  expect(askOnDeviceServesV1('remove the sign', photo, brightStats)).toBe(false);
   expect(askOnDeviceServesV1('remove the background', photo, brightStats)).toBe(false);
 });

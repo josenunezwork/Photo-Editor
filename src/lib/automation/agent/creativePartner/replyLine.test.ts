@@ -4,7 +4,7 @@ import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, Cre
 import { CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
 import {
   CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAlreadySatisfiedReplyV1, describeBalancedPhotoReplyV1,
-  describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentHintV1,
+  describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1,
 } from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
@@ -293,4 +293,28 @@ it('describes a whole-frame scope override without inventing opposing temperatur
   const before: CreativeAssignmentGraphV1 = { ...after, regions: [region], operations: after.operations.map(operation => ({ ...operation, scope: { kind: 'region', regionId: region.regionId } })) };
   expect(describeCreativeAssignmentDraftReplyV1({ text: 'including the background', before, after }))
     .toMatchObject({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.includingBackground });
+});
+
+describe('one-gesture part-drag fallback hints', () => {
+  it.each([
+    ['sharpen the eyes', 'Drag over the eyes'],
+    ['whiten the teeth', 'Drag over the teeth'],
+    ['soften the skin', 'Drag over the skin'],
+    ['blur the sign', 'Drag over the sign'],
+    ['brighten her face', 'Drag over her face'],
+  ] as const)('prompts "%s" with "%s"', (wording, expected) => {
+    expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording }])).toEqual({
+      kind: 'hint',
+      reason: 'needs-area',
+      text: expected,
+    });
+  });
+
+  it('keeps the generic area hint when the clause cannot draft inside a region', () => {
+    expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'her dress bluer' }])).toEqual({
+      kind: 'hint',
+      reason: 'needs-area',
+      text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
+    });
+  });
 });

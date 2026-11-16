@@ -11,7 +11,7 @@ import {
   safePositiveExposureMilliEv, safeTemperaturePermille, safeTintPermille, solveSafeContrast, srgbByteToLinear, type PhotoStatistics,
 } from './photoStatistics';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
-import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
+import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
@@ -96,7 +96,7 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string
 
 /** The qualities a person can name. Each moves fields of the admitted native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
-  | 'colourPop' | 'clarity' | 'cleaner' | 'natural' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome'
+  | 'colourPop' | 'clarity' | 'cleaner' | 'natural' | 'blur' | 'sharpen' | 'whiten' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome'
   | 'tint' | 'goldenHour' | 'winter' | 'autumn' | 'pastel' | 'night' | 'highKey' | 'lowKey' | 'noir'
   | 'vignette' | 'grain' | 'sepia' | 'glow' | 'dreamy' | 'shadows' | 'highlights' | 'dynamicRange'
   | 'film' | 'appetizing';
@@ -143,6 +143,7 @@ export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPro
   natural: prop([[K_VI, F_SA, -105, -35], [K_BC, F_CO, -60, -20]], 'none', 'More natural'),
   blur: p1('gaussian-blur', 'stdDevMilliPixels', 1500, 500, 'pixels'),
   sharpen: p1('sharpen', 'scalePermille', 900, 300),
+  whiten: prop([[K_EX, F_EX, 240, 80], [K_VI, F_SA, -350, -120]], 'none', 'Whiter'),
   pop: prop([[K_BC, F_CO, 120, 40], [K_VI, F_VI, 250, 80]], 'none', 'More pop'),
   moody: prop([
     [K_CU, F_BK, 16, 6], [K_CU, F_TO, -68, -24], [K_CU, F_MD, -106, -35], [K_CU, F_SL, -98, -32], [K_CU, F_WH, -82, -28],
@@ -211,10 +212,11 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     ['vivid|vivider|vibrant|colorful|colourful', 'vivid', 1],
     ['saturated', 'saturation', 1], ['muted', 'saturation', -1],
     ['blur|blurry|blurrier|soften', 'blur', 1],
-    ['sharpen|sharper|sharp|crisper|crisp|crispen', 'sharpen', 1],
+    ['sharpen|sharper|sharp|crisper|crisp|crispen|unsharp', 'sharpen', 1],
+    ['whiten|whiter', 'whiten', 1],
     ['pop|punchier|punchy|punch|pops|dull', 'pop', 1],
     ['moody|moodier', 'moody', 1], ['vintage|retro', 'vintage', 1], ['cinematic|filmic', 'cinematic', 1],
-    ['softer|gentler', 'softer', 1], ['harsh', 'softer', -1],
+    ['softer|gentler|smooth|smoother', 'softer', 1], ['harsh', 'softer', -1],
     ['monochrome|grayscale|greyscale|desaturate|desaturated', 'monochrome', 1],
     ['green', 'tint', -1], ['magenta|pink', 'tint', 1],
     ['flat|flatter', 'contrast', -1], ['contrasty', 'contrast', 1],
@@ -242,6 +244,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     [`${verbObj('recover|darken|tame|calm down|calm|soften|pull back|bring back|save', 'highlights')}|${verbObj('bring out|bring back|recover|show', 'clouds|cloud detail')}|${verbObj('reduce|tone down|dial back|tame|soften|calm|lower|fix|remove', 'glare')}|more cloud detail|less glare|too much glare|the sky is blown out|too bright in the highlights`, 'recovered-highlights'],
     ['brighter highlights|brighten the whites|whiter whites', 'brighter-highlights'],
     ['more dynamic range|dynamic range', 'hdr'], ['film grain', 'grain'],
+    ['gaussian blur', 'blur'], ['unsharp mask', 'sharpen'],
     ['darken the edges|darken the corners', 'vignette'], ['white vignette', 'white-vignette'],
     ['black and white|black & white|b&w|b & w', 'monochrome'], ['teal and orange|teal & orange', 'teal-orange'],
     ['not so|not as|not too|too much|tone down|dial back|ease off', 'less'], ['too', 'overly'], ['a lot', 'lot'],
@@ -928,7 +931,7 @@ function scanTokens(tokens: readonly string[], hasMarkedTarget = false) {
     if (token === 'strong') { strong = true; continue; }
     // "Black and white film": the film look is in Looks; the words still ask for black and white.
     if (token === 'film') { film = true; continue; }
-    if (hasMarkedTarget && /^(?:sky|face|skin|background|foreground|subject|eyes|hair)$/u.test(token)) continue;
+    if (hasMarkedTarget && (CREATIVE_ASSIGNMENT_PART_TOKEN_RE_V1.test(token) || CREATIVE_ASSIGNMENT_PART_MODIFIER_RE_V1.test(token))) continue;
     const describing = vocabulary.adjectives[token];
     const known = describing ?? vocabulary.nouns[token];
     if (known) {
@@ -956,6 +959,65 @@ function scanTokens(tokens: readonly string[], hasMarkedTarget = false) {
     film = false;
   }
   return { properties, looks, adjective, increase, decrease, down, small, relative, unknown, film, complaint, large, strong, conflict };
+}
+
+const CREATIVE_ASSIGNMENT_PART_TARGET_NOUNS_V1 = Object.freeze([
+  'sky', 'face', 'faces', 'skin', 'complexion', 'cheeks', 'forehead',
+  'background', 'foreground', 'subject',
+  'eyes', 'eye', 'pupils', 'irises', 'eyebrows', 'brows', 'eyelashes', 'lashes',
+  'hair', 'beard', 'mustache', 'moustache',
+  'teeth', 'tooth', 'smile', 'lips', 'mouth',
+  'hands', 'hand', 'arms', 'arm',
+  'sign', 'signs', 'plate', 'car', 'cars',
+  'dress', 'shirt', 'jacket', 'coat', 'hat', 'glasses', 'sunglasses',
+] as const);
+const CREATIVE_ASSIGNMENT_PART_NOUN_SOURCE_V1 = CREATIVE_ASSIGNMENT_PART_TARGET_NOUNS_V1.join('|');
+const CREATIVE_ASSIGNMENT_PART_TOKEN_RE_V1 = new RegExp(`^(?:${CREATIVE_ASSIGNMENT_PART_NOUN_SOURCE_V1})$`, 'u');
+const CREATIVE_ASSIGNMENT_PART_TARGET_RE_V1 = new RegExp(`\\b(?:${CREATIVE_ASSIGNMENT_PART_NOUN_SOURCE_V1})\\b`, 'u');
+const CREATIVE_ASSIGNMENT_PART_MODIFIER_RE_V1 = /^(?:her|his|their|theirs|my|your|our|them|they|left|right|upper|lower)$/u;
+const CREATIVE_ASSIGNMENT_PART_PHRASE_RE_V1 = new RegExp(
+  `\\b(?:(the|this|that|these|those|her|his|their|my|your|our|a|an)\\s+)?(?:(left|right|upper|lower)\\s+)?(${CREATIVE_ASSIGNMENT_PART_NOUN_SOURCE_V1})\\b`,
+  'iu',
+);
+
+function inferredConversationRegionId(request: InterpretInput): string | null {
+  const last = request.conversation?.lastChange;
+  if (last) {
+    const before = parseCreativeAssignmentGraphV1(last.before);
+    const after = parseCreativeAssignmentGraphV1(last.after);
+    if (before && after) {
+      const regionIds = [...new Set(
+        creativeAssignmentFieldChangesV1(before, after)
+          .flatMap(change => change.scope.kind === 'region' ? [change.scope.regionId] : []),
+      )];
+      if (regionIds.length === 1 && request.graph.regions.some(region => region.regionId === regionIds[0])) {
+        return regionIds[0]!;
+      }
+    }
+  }
+  const graphRegionIds = [...new Set(
+    request.graph.operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
+  )];
+  if (graphRegionIds.length === 1 && request.graph.regions.some(region => region.regionId === graphRegionIds[0])) {
+    return graphRegionIds[0]!;
+  }
+  return null;
+}
+
+/** Extracts the named part of the photo or subject from a clause ("the eyes", "her face", "the sign"). */
+export function readCreativeAssignmentTargetPartV1(wording: string): string | null {
+  if (typeof wording !== 'string' || wording.length > 2000) return null;
+  const cleaned = wording.trim().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ');
+  const match = CREATIVE_ASSIGNMENT_PART_PHRASE_RE_V1.exec(cleaned);
+  if (!match) return null;
+  const determiner = match[1]?.toLowerCase();
+  const side = match[2]?.toLowerCase();
+  const noun = match[3]!.toLowerCase();
+  const head = side ? `${side} ${noun}` : noun;
+  if (determiner && determiner !== 'a' && determiner !== 'an') {
+    return `${determiner} ${head}`;
+  }
+  return `the ${head}`;
 }
 
 export type CreativeAssignmentAlreadySatisfiedKindV1 = 'bright' | 'dark' | 'contrast' | 'vivid';
@@ -1065,10 +1127,24 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   // CP1 § 5: "keep" is a wish about the photo, never the Keep gesture; it stays guided.
   if (/\b(?:keep|protect|preserve|unchanged|remove|erase|replace|crop|rotate|straighten)\b/u.test(text)) return failure('guided');
   if (/\b(?:this|selected) (?:area|region|selection)\b/u.test(text) && scope.kind !== 'region' && !explicitWhole) return failure('needs-target');
+  let targetScope = scope;
+  let targetReady = hasTarget;
+  if (!explicitWhole && targetScope.kind === 'whole-photo' && /\bthem\b/u.test(text)) {
+    const inferredRegionId = inferredConversationRegionId(request);
+    if (inferredRegionId !== null) {
+      targetScope = { kind: 'region', regionId: inferredRegionId };
+      targetReady = true;
+    }
+  }
+  const targetFailure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] =>
+    one({ operation: null, scope: targetScope, support });
+  if (!targetReady && (CREATIVE_ASSIGNMENT_PART_TARGET_RE_V1.test(text) || /\bthem\b/u.test(text))) {
+    return targetFailure('needs-target');
+  }
   const follow = creativeAssignmentContextualFollowUpV1(wording, request);
   if (follow) {
     if (!request.conversation?.lastChange && /^(?:tone it down)$/u.test(text)) return parseClause('muted', request, singleClause);
-    return followUp(follow.kind, follow.small, request, scope);
+    return followUp(follow.kind, follow.small, request, targetScope);
   }
 
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
@@ -1077,40 +1153,48 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const wholeLook = core.length > 1 && reading.numbers.length === 0 ? creativeAssignmentLookV1(core.join(' ')) : null;
   const modified = reading.tokens.some(token => vocabulary.increase.includes(token) || vocabulary.decrease.includes(token) || vocabulary.small.includes(token));
   // A look is applied as it is: "a bit more Matte Fade" asks something a look cannot say.
-  if (wholeLook) return modified ? failure('needs-clarification') : look(wholeLook, request, scope);
-  const scanned = scanTokens(reading.tokens, hasTarget);
-  if (scanned.conflict) return failure('needs-clarification');
+  if (wholeLook) return modified ? targetFailure('needs-clarification') : look(wholeLook, request, targetScope);
+  const scanned = scanTokens(reading.tokens, targetReady);
+  if (scanned.conflict) return targetFailure('needs-clarification');
   const { properties, looks, adjective, increase, decrease, down, small, relative, film, complaint, large, strong } = scanned;
   let { unknown } = scanned;
   if (looks.size > 0) {
-    if (looks.size > 1 || properties.size > 0 || reading.numbers.length > 0 || unknown || increase || decrease || down || small || complaint) return failure(unknown ? 'unsupported' : 'needs-clarification');
-    return look([...looks.values()][0]!, request, scope);
+    if (looks.size > 1 || properties.size > 0 || reading.numbers.length > 0 || unknown || increase || decrease || down || small || complaint) return targetFailure(unknown ? 'unsupported' : 'needs-clarification');
+    return look([...looks.values()][0]!, request, targetScope);
   }
   if (film && !(properties.size === 1 && properties.has('monochrome'))) unknown = true;
-  if (properties.size === 0) return failure('unsupported');
+  if (properties.size === 0) return targetFailure('unsupported');
   const [property, implied] = [...properties.entries()][0]!;
   const spec = CREATIVE_ASSIGNMENT_STEPS_V1[property];
-  if (strong && !['vignette', 'grain', 'sepia', 'glow', 'dreamy', 'shadows', 'highlights', 'dynamicRange'].includes(property)) return failure('unsupported');
+  if (strong && !['vignette', 'grain', 'sepia', 'glow', 'dreamy', 'shadows', 'highlights', 'dynamicRange'].includes(property)) return targetFailure('unsupported');
   // "A vintage film look" is a different look, not the vintage recipe with a word left over.
-  if (unknown && properties.size === 1 && spec.label !== null) return failure('unsupported');
-  if (properties.size > 1 || unknown || reading.numbers.length > 1 || increase && (decrease || down && !adjective)) return failure('needs-clarification');
+  if (unknown && properties.size === 1 && spec.label !== null) return targetFailure('unsupported');
+  if (properties.size > 1 || unknown || reading.numbers.length > 1 || increase && (decrease || down && !adjective)) return targetFailure('needs-clarification');
   // An adjective or verb carries its own direction and is negated only by "less", "reduce", "lower";
   // a noun takes its direction from "more", "up", "less", "down" — or, for contrast and the like, means more.
-  if (complaint && (!adjective || increase || decrease || down || reading.numbers.length > 0)) return failure('needs-clarification');
+  if (complaint && (!adjective || increase || decrease || down || reading.numbers.length > 0)) return targetFailure('needs-clarification');
   const direction = complaint ? -implied : adjective ? implied * (decrease ? -1 : 1)
     : decrease || down ? -1 : increase ? 1 : implied;
   const steps = spec.steps;
   const values = new Map<OperationKind, Values>();
-  for (const [kind] of steps) values.set(kind, { ...(valuesOf(findOperation(request.graph, kind, scope)) ?? NEUTRAL[kind]) });
+  for (const [kind] of steps) {
+    const existing = valuesOf(findOperation(request.graph, kind, targetScope));
+    const base = existing ?? (
+      kind === 'sharpen' && targetScope.kind === 'region' && request.attempt.origin === 'local'
+        ? { ...NEUTRAL[kind], stdDevMilliPixels: 800, thresholdPermille: 10 }
+        : NEUTRAL[kind]
+    );
+    values.set(kind, { ...base });
+  }
   if (reading.numbers.length === 1) {
-    if (spec.numbers === 'none' || steps.length === 0) return failure('needs-clarification');
+    if (spec.numbers === 'none' || steps.length === 0) return targetFailure('needs-clarification');
     const numeric = reading.numbers[0]!;
     const percent = numeric.includes('%');
     const pixelWords = /\b(?:px|pixels)\b/u.test(text), evWords = /\b(?:ev|stop|stops)\b/u.test(text);
     if (spec.numbers === 'ev' && (percent || pixelWords) || spec.numbers === 'pixels' && (percent || evWords)
-      || spec.numbers === 'permille' && (pixelWords || evWords)) return failure('needs-clarification');
+      || spec.numbers === 'permille' && (pixelWords || evWords)) return targetFailure('needs-clarification');
     const amount = Number(numeric.replace('%', '').trim()) * (percent ? 10 : 1000);
-    if (!Number.isSafeInteger(amount) || Object.is(amount, -0)) return failure('needs-clarification');
+    if (!Number.isSafeInteger(amount) || Object.is(amount, -0)) return targetFailure('needs-clarification');
     const [kind, field] = steps[0]!;
     const entry = values.get(kind)!;
     const sign = kind === 'shadows-highlights' ? direction : (implied === -1 ? -1 : 1) * (kind === 'vignette' ? -1 : 1);
@@ -1119,15 +1203,15 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
       : unsignedDirectionalAmount ? amount * sign : amount;
     // An explicit value is the person's own number: out of range asks, it is never clamped.
     const operation = operationOf(request.attempt.origin, kind, entry);
-    if (!operation) return failure('needs-clarification');
-    return one({ operation, scope, support: supportAt(request, operation, scope) });
+    if (!operation) return targetFailure('needs-clarification');
+    return one({ operation, scope: targetScope, support: supportAt(request, operation, targetScope) });
   }
-  if (direction === 0) return failure('needs-clarification');
+  if (direction === 0) return targetFailure('needs-clarification');
   if (spec.absolute) {
     // A place, not a direction: "a bit more black and white" asks something it cannot say.
-    if (increase || decrease || down || small || direction !== 1) return failure('needs-clarification');
+    if (increase || decrease || down || small || direction !== 1) return targetFailure('needs-clarification');
     for (const [kind, field, value] of steps) values.get(kind)![field] = value;
-    if (property === 'noir' && request.attempt.origin === 'local' && scope.kind === 'whole-photo'
+    if (property === 'noir' && request.attempt.origin === 'local' && targetScope.kind === 'whole-photo'
       && request.photoStatistics) {
       const bc = values.get('brightness-contrast')!;
       const stats = request.photoStatistics;
@@ -1143,31 +1227,31 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     for (const [kind, entry] of [...values].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))) {
       const operation = operationOf(request.attempt.origin, kind, entry);
       // Outside what this origin may set (the model route's CP2 § 2): not approximated.
-      if (!operation) return failure('unsupported');
-      items.push({ operation, scope, support: supportAt(request, operation, scope) });
+      if (!operation) return targetFailure('unsupported');
+      items.push({ operation, scope: targetScope, support: supportAt(request, operation, targetScope) });
     }
     if ((property === 'monochrome' || property === 'noir') && request.attempt.origin === 'local') {
-      if (findOperation(request.graph, 'sepia', scope)) {
+      if (findOperation(request.graph, 'sepia', targetScope)) {
         const neutralSepia = { kind: 'sepia' as const, sepiaPermille: 0 };
-        items.push({ operation: neutralSepia, scope, support: supportAt(request, neutralSepia, scope), remove: true });
+        items.push({ operation: neutralSepia, scope: targetScope, support: supportAt(request, neutralSepia, targetScope), remove: true });
       }
-      if (findOperation(request.graph, 'split-tone', scope)) {
+      if (findOperation(request.graph, 'split-tone', targetScope)) {
         const neutralSplit = { kind: 'split-tone' as const, splitTonePermille: 0 };
-        items.push({ operation: neutralSplit, scope, support: supportAt(request, neutralSplit, scope), remove: true });
+        items.push({ operation: neutralSplit, scope: targetScope, support: supportAt(request, neutralSplit, targetScope), remove: true });
       }
     }
     return items;
   }
-  if (request.attempt.origin === 'local' && scope.kind === 'whole-photo' && request.photoStatistics
-    && steps.every(([kind]) => !findOperation(request.graph, kind, scope))) {
+  if (request.attempt.origin === 'local' && targetScope.kind === 'whole-photo' && request.photoStatistics
+    && steps.every(([kind]) => !findOperation(request.graph, kind, targetScope))) {
     const planned = planPhotoAwareValues(property, direction, { small, complaint, strong, large, singleClause }, request.photoStatistics);
-    if (planned === 'already-satisfied') return one({ operation: null, scope, support: 'already-satisfied' });
-    if (planned && planned.every(([kind]) => !findOperation(request.graph, kind, scope))) {
+    if (planned === 'already-satisfied') return one({ operation: null, scope: targetScope, support: 'already-satisfied' });
+    if (planned && planned.every(([kind]) => !findOperation(request.graph, kind, targetScope))) {
       const items: ParsedItem[] = [];
       for (const [kind, override] of planned) {
         const operation = operationOf(request.attempt.origin, kind, { ...NEUTRAL[kind], ...override });
-        if (!operation) return failure('needs-clarification');
-        items.push({ operation, scope, support: supportAt(request, operation, scope) });
+        if (!operation) return targetFailure('needs-clarification');
+        items.push({ operation, scope: targetScope, support: supportAt(request, operation, targetScope) });
       }
       return items;
     }
@@ -1183,8 +1267,8 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const items: ParsedItem[] = [];
   for (const [kind, entry] of values) {
     const operation = operationOf(request.attempt.origin, kind, entry);
-    if (!operation) return failure('needs-clarification');
-    items.push({ operation, scope, support: supportAt(request, operation, scope),
+    if (!operation) return targetFailure('needs-clarification');
+    items.push({ operation, scope: targetScope, support: supportAt(request, operation, targetScope),
       ...(kind === 'shadows-highlights' ? { requestedDirections: Object.fromEntries(steps.map(([, field, step]) => [field, step * direction])) } : {}) });
   }
   return items;
@@ -1403,7 +1487,12 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     const item = parsed[index]!;
     const duplicate = item.operation !== null && (counts.get(`${scopeKey(item.scope)}:${item.operation.kind}`) ?? 0) > 1;
     const support = duplicate ? 'needs-clarification' : item.support;
-    const previous = item.operation ? clauses.findIndex(clause => clause.operation?.kind === item.operation!.kind && sameScope(clause.scope, item.scope)) : -1;
+    const previous = item.operation
+      ? clauses.findIndex(clause =>
+        (clause.operation?.kind === item.operation!.kind && sameScope(clause.scope, item.scope))
+        || (route === 'local' && clause.support === 'needs-target' && clause.operation === null
+          && stripClauseEdges(clause.wording.toLowerCase()) === stripClauseEdges(item.wording.toLowerCase())))
+      : -1;
     const clauseId = previous >= 0 && !duplicate ? clauses[previous]!.clauseId : `intent-${attempt.intentRevision}-${index}`;
     const acceptanceMethod = route === 'model' && (item.operation === null || !/[0-9]/u.test(item.wording)) ? 'semantic-advisory' as const : 'mechanical' as const;
     const dropNonVignetteRemoval = route === 'local' && item.remove === true && support === 'executable' && item.operation !== null
@@ -1491,6 +1580,93 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
   if (!nextGraph || !nextBrief) return refuse('invalid-input');
   // R112: the ids this submission asked for travel with the interpretation that decided them.
   return { code: 'interpreted', brief: nextBrief, graph: nextGraph, submittedClauseIds: Object.freeze([...submittedIds]) };
+}
+
+const PROBE_DIGEST_V1 = '0'.repeat(64);
+const PROBE_SOURCE_V1: CreativeAssignmentSourceV1 = Object.freeze({
+  documentId: 'ask-region-probe',
+  revision: 0,
+  replacementEpoch: 0,
+  historyEpoch: 0,
+  resourceGeneration: 1,
+  rendererGeneration: 1,
+  width: 1500,
+  height: 1000,
+  sourceDigest: PROBE_DIGEST_V1,
+  sourceDigestAlgorithm: 'sha256-native-source-v1',
+  sourceTier: 'S0',
+});
+
+/**
+ * Pure check for whether `wording` compiles to at least one executable regional operation once a
+ * region is marked, so Ask invites a one-gesture drag only when the draft will immediately serve it.
+ */
+export function canDraftCreativeAssignmentInRegionV1(
+  wording: string,
+  source: CreativeAssignmentSourceV1 = PROBE_SOURCE_V1,
+): boolean {
+  if (typeof wording !== 'string' || wording.trim().length === 0 || wording.length > 2000) return false;
+  const width = Number.isSafeInteger(source.width) && source.width > 0 ? source.width : PROBE_SOURCE_V1.width;
+  const height = Number.isSafeInteger(source.height) && source.height > 0 ? source.height : PROBE_SOURCE_V1.height;
+  const probeSource: CreativeAssignmentSourceV1 = {
+    ...PROBE_SOURCE_V1,
+    ...source,
+    width,
+    height,
+    sourceTier: source.sourceTier === 'S4' ? 'S0' : source.sourceTier,
+    sourceDigest: /^[a-f0-9]{64}$/u.test(source.sourceDigest) ? source.sourceDigest : PROBE_DIGEST_V1,
+  };
+  const regionId = 'probe-region';
+  const region = {
+    regionId,
+    acceptanceId: 'probe-acceptance',
+    source: probeSource,
+    referenceBranchId: 'probe-branch',
+    referenceFrameId: 'probe-frame',
+    width,
+    height,
+    mapping: 'identity-v1' as const,
+    maskGeneration: 0,
+    maskDigest: `a8:${width}x${height}:${width * height}:1:255`,
+    provenance: 'drawn' as const,
+    polarity: 'edit-inside' as const,
+  };
+  const result = interpretCreativeAssignmentLocallyV1({
+    attempt: {
+      sessionId: 'probe-session',
+      assignmentId: 'probe-assignment',
+      intentRevision: 1,
+      workEpoch: 1,
+      attemptId: 'probe-attempt',
+      source: probeSource,
+      parentBranchId: null,
+      origin: 'local',
+    },
+    brief: {
+      version: 'creative-assignment-v1',
+      assignmentId: 'probe-assignment',
+      originalText: wording,
+      intentRevision: 1,
+      involvement: 'collaborate',
+      context: null,
+      clauses: [],
+    },
+    graph: {
+      version: 'creative-assignment-graph-v1',
+      sourceDigest: probeSource.sourceDigest,
+      operations: [],
+      regions: [region],
+      protection: null,
+    },
+    currentDraft: null,
+    scope: { kind: 'region', regionId },
+    text: wording,
+    hasMarkedTarget: true,
+  });
+  return result.code === 'interpreted'
+    && result.graph.operations.length > 0
+    && result.brief.clauses.length > 0
+    && result.brief.clauses.every(clause => clause.support === 'executable');
 }
 
 export function interpretCreativeAssignmentLocallyV1(input: InterpretInput): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {

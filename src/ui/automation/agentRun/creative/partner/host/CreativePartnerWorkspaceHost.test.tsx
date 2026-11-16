@@ -20,7 +20,7 @@ import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
-import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { beginAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -584,6 +584,18 @@ describe('Ask production workspace host', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.markArea })).toBeNull();
     expect(screen.queryByRole('button', { name: TASTE_COPY.compare })).toBeNull();
     expect(screen.queryByText(TASTE_COPY.comparisonUnavailable)).toBeNull();
+  });
+
+  it('ends a part drag armed for one photo when the person switches to another photo', async () => {
+    sessionFixture();
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Portrait') }));
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    act(() => beginAskAreaPendingRequest({ key: 'portrait:1', text: 'sharpen the eyes', prompt: 'Drag over the eyes' }));
+    expect(getAskAreaRawState()).toMatchObject({ toolMode: 'brush', pendingRequest: { text: 'sharpen the eyes' } });
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Landscape') }));
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    expect(getAskAreaRawState()).toMatchObject({ toolMode: 'idle', pendingRequest: null });
   });
 
   it('does no source admission on open or file change and admits once on an explicit request', async () => {

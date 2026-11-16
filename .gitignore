@@ -47,6 +47,7 @@ tests/fixtures/photos/*
 
 # Local cutout mask and full-resolution photograph review evidence.
 /.artifacts/cutoutholes/
+/.artifacts/askregion/
 
 # Private photograph look review evidence.
 /.artifacts/cinevignette/
