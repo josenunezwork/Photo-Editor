@@ -5,6 +5,16 @@ import {
   type RecoveryPixelResourceFormat,
 } from './recoveryResourceHash';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Records and snapshots                        — The shapes written to and read from the tile and resource stores.
+//   2. Tile encoding and decoding                   — Run-length and raw tile payloads with validation on read.
+//   3. Database names, addresses and tile blitting  — Versions, store names, tile keys and assembling tiles into an image.
+//   4. The IndexedDB store                          — Checkpoints, content-addressed resources, torn-write guard and collection.
+//   5. Keys and database opening                    — Storage keys and the versioned upgrade path.
+// Search for "── N." to jump.
+
+// ── 1. Records and snapshots ────────────────────────────────────────────
+
 export const DEFAULT_TILE_SIZE = 256;
 
 export interface PixelRect {
@@ -141,6 +151,8 @@ interface StoredTile extends RasterTile {
 }
 
 const MIN_ENCODED_TILE_RAW_BYTES = 64;
+
+// ── 2. Tile encoding and decoding ───────────────────────────────────────
 
 function isStoredTileEncoding(value: unknown): value is StoredTileEncoding {
   return value === 'solid-rgba8'
@@ -480,6 +492,8 @@ function decodeStoredTileData(tile: StoredTile): Uint8Array | null {
 }
 
 const DATABASE_NAME = 'gimpshop-tile-checkpoints';
+// ── 3. Database names, addresses and tile blitting ──────────────────────
+
 const LIBRARY_TILE_DATABASE_NAME = 'gimpshop-library-tiles';
 const LEGACY_DATABASE_VERSION = 2;
 const DATABASE_VERSION = 3;
@@ -715,6 +729,8 @@ export interface IndexedDbTileStoreOptions {
  * both ephemeral crash-recovery checkpoints and durable project snapshots
  * without either one purging the other.
  */
+// ── 4. The IndexedDB store ──────────────────────────────────────────────
+
 export class IndexedDbTileStore {
   private readonly databaseName: string;
 
@@ -1625,6 +1641,8 @@ export class IndexedDbTileStore {
     return value ?? null;
   }
 }
+
+// ── 5. Keys and database opening ────────────────────────────────────────
 
 function manifestStorageKey(documentId: string, layerId: string): string {
   return `${documentId}:${layerId}`;
