@@ -24,6 +24,33 @@ async function pixels(page: Page) {
   });
 }
 
+interface MaskState {
+  activeLayerId: string | null;
+  layers: Array<{
+    id: string; hasMask: boolean; maskEnabled: boolean | null; maskProperties: Record<string, unknown> | null;
+    mask: { width: number; height: number; data: number[] } | null;
+  }>;
+}
+
+/** Every layer's mask flags, properties and coverage bytes, read through the renderer. */
+async function maskState(page: Page): Promise<MaskState> {
+  return page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    return {
+      activeLayerId: state.document?.activeLayerId ?? null,
+      layers: (state.document?.layers ?? []).map((layer) => {
+        const mask = layer.hasMask ? state.resourceBridge?.readMaskPixels?.(layer) : null;
+        return {
+          id: layer.id, hasMask: Boolean(layer.hasMask), maskEnabled: layer.maskEnabled ?? null,
+          maskProperties: layer.maskProperties ? JSON.parse(JSON.stringify(layer.maskProperties)) as Record<string, unknown> : null,
+          mask: mask ? { width: mask.width, height: mask.height, data: Array.from(mask.data) } : null,
+        };
+      }),
+    };
+  });
+}
+
 test('every declared parameterized command completes with its values, no dialog, and exact Undo', async ({ page }) => {
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
@@ -84,6 +111,58 @@ test('every declared parameterized command completes with its values, no dialog,
   await page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.edit.undo' }));
   expect((await getStatus(page)).selection).toBeNull();
   exercised.push('editor.select.color-range');
+
+  // The three mask commands (ADR 0144) need a masked active layer with a real
+  // coverage edge and an unlocked destination: the same Color Range selection
+  // becomes the duplicate's mask through ordinary commands.
+  for (const setup of [
+    { id: 'editor.layer.duplicate-layer' },
+    { id: 'editor.select.color-range', parameters },
+    { id: 'editor.layer.add-mask-from-selection' },
+    { id: 'editor.select.none' },
+  ]) {
+    const step = await page.evaluate((request) => window.gimpshopAutomation!.runEditorCommand(request), setup);
+    expect(step.outcome, setup.id).toBe('completed');
+  }
+  const maskedBefore = await maskState(page);
+  expect(maskedBefore.layers).toHaveLength(2);
+  const masked = maskedBefore.layers.find((layer) => layer.id === maskedBefore.activeLayerId)!;
+  const destination = maskedBefore.layers.find((layer) => layer.id !== maskedBefore.activeLayerId)!;
+  expect(masked.hasMask).toBe(true);
+  expect(destination.hasMask).toBe(false);
+  expect(new Set(masked.mask!.data).size, 'the mask has a coverage edge to copy').toBeGreaterThan(1);
+  const destinationIndex = maskedBefore.layers.indexOf(destination) + 1;
+
+  const maskCommands = [
+    { id: 'editor.layer.mask-feather', parameters: { feather: 12.5 }, expect: (after: MaskState) => {
+      expect(after.layers.find((layer) => layer.id === masked.id)!.maskProperties).toMatchObject({ feather: 12.5 });
+    } },
+    { id: 'editor.layer.mask-density', parameters: { density: 40 }, expect: (after: MaskState) => {
+      expect(after.layers.find((layer) => layer.id === masked.id)!.maskProperties).toMatchObject({ density: 0.4 });
+    } },
+    { id: 'editor.layer.mask-copy-to-layer', parameters: { destinationIndex }, expect: (after: MaskState) => {
+      const copied = after.layers.find((layer) => layer.id === destination.id)!;
+      expect(copied.hasMask).toBe(true);
+      expect(copied.mask).toEqual(masked.mask);
+      expect(after.layers.find((layer) => layer.id === masked.id)).toEqual(masked);
+    } },
+  ] as const;
+  for (const command of maskCommands) {
+    await test.step(command.id, async () => {
+      const before = await getStatus(page);
+      const beforeMask = await maskState(page);
+      const result = await page.evaluate((request) => window.gimpshopAutomation!.runEditorCommand(request), { id: command.id, parameters: command.parameters });
+      expect(result.outcome).toBe('completed');
+      expect(result.receipt).toMatchObject({ status: 'applied', sideEffect: 'document', documentRevisionBefore: before.document!.revision, documentRevisionAfter: before.document!.revision + 1 });
+      expect(result.status.history.undoCount).toBe(before.history.undoCount + 1);
+      command.expect(await maskState(page));
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.edit.undo' }));
+      expect(await maskState(page)).toEqual(beforeMask);
+      expect((await getStatus(page)).history.undoCount).toBe(before.history.undoCount);
+      exercised.push(command.id);
+    });
+  }
   expect(exercised.sort()).toEqual(Object.keys(EDITOR_COMMAND_PARAMETERS_V1).sort());
   errors.assertClean();
 });
