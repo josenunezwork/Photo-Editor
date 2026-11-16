@@ -195,15 +195,46 @@ describe('snapshot estimation and capacity', () => {
       .toBeGreaterThanOrEqual(profile.byteLength + selection.data.byteLength);
   });
 
-  it('offers rather than silently selecting flattened when editable exceeds the transient ceiling', async () => {
-    const layer = createRasterLayer({ name: 'Large', width: 6_000, height: 6_000 });
-    const document = createDocument({ name: 'Large', width: 6_000, height: 6_000, layers: [layer] });
-    const result = await assessProjectSnapshotCapacity(document, 'editable');
+  it('admits 24 MP and 50 MP single-layer adjustment edits as editable, while offering flattened for huge multi-layer stacks', async () => {
+    // 24 MP (6016×4016) single-layer photo with non-destructive adjustment layers.
+    const base24 = createRasterLayer({ name: 'Photo 24MP', width: 6_016, height: 4_016 });
+    const adjExposure = {
+      ...createRasterLayer({ name: 'Exposure', width: 6_016, height: 4_016 }),
+      type: 'adjustment' as const,
+      adjustment: { type: 'exposure' as const, params: { exposure: 0.5, offset: 0, gammaCorrection: 1 } },
+    };
+    const doc24 = createDocument({
+      name: '24MP Edit',
+      width: 6_016,
+      height: 4_016,
+      layers: [base24, adjExposure as unknown as typeof base24],
+    });
+    const res24 = await assessProjectSnapshotCapacity(doc24, 'editable');
+    expect(res24.requested.transientLimitExceeded).toBe(false);
+    expect(res24.decision).toBe('save-requested');
 
-    expect(result.requested.estimatedBytes).toBeGreaterThan(MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
-    expect(result.requested.transientLimitExceeded).toBe(true);
-    expect(result.flattenedAlternative?.canSave).toBe(true);
-    expect(result.decision).toBe('offer-flattened');
+    // 50.3 MP (5792×8688) single-layer photo with non-destructive adjustment layers.
+    const base50 = createRasterLayer({ name: 'Photo 50MP', width: 5_792, height: 8_688 });
+    const doc50 = createDocument({
+      name: '50MP Edit',
+      width: 5_792,
+      height: 8_688,
+      layers: [base50, { ...adjExposure, width: 5_792, height: 8_688 } as unknown as typeof base50],
+    });
+    const res50 = await assessProjectSnapshotCapacity(doc50, 'editable');
+    expect(res50.requested.transientLimitExceeded).toBe(false);
+    expect(res50.decision).toBe('save-requested');
+
+    // Multi-layer stack exceeding the editable transient ceiling still offers flattened rather than silently downgrading.
+    const multiLayers = Array.from({ length: 4 }, (_, index) =>
+      createRasterLayer({ name: `Layer ${index}`, width: 5_792, height: 8_688 }),
+    );
+    const hugeMulti = createDocument({ name: 'Huge Stack', width: 5_792, height: 8_688, layers: multiLayers });
+    const multiRes = await assessProjectSnapshotCapacity(hugeMulti, 'editable');
+    expect(multiRes.requested.estimatedBytes).toBeGreaterThan(MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
+    expect(multiRes.requested.transientLimitExceeded).toBe(true);
+    expect(multiRes.flattenedAlternative?.canSave).toBe(true);
+    expect(multiRes.decision).toBe('offer-flattened');
   });
 
   it('includes current aggregate tile residency in the capacity result', async () => {
@@ -1405,5 +1436,91 @@ describe('preallocated fresh project snapshots', () => {
     const unscaled = downsamplePixelBuffer({ width: 120, height: 80, data: data.subarray(0, 120 * 80 * 4) }, 1024);
     expect(unscaled.width).toBe(120);
     expect(unscaled.height).toBe(80);
+  });
+
+  it('stores the base raster source once across unadjusted and adjusted editable snapshots while persisting adjustments as data', async () => {
+    const width = 64;
+    const height = 48;
+    const sourceData = new Uint8Array(width * height * 4);
+    for (let i = 0; i < sourceData.length; i += 4) {
+      sourceData[i] = (i * 13) & 255;
+      sourceData[i + 1] = (i * 29) & 255;
+      sourceData[i + 2] = (i * 53) & 255;
+      sourceData[i + 3] = 255;
+    }
+    const basePixels: PixelBuffer = { width, height, data: sourceData };
+    const baseLayer = createRasterLayer({ id: 'photo-base', name: 'Photo', width, height });
+    const uneditedDoc = createDocument({
+      name: 'Camera Shot',
+      width,
+      height,
+      layers: [baseLayer],
+      activeLayerId: baseLayer.id,
+    });
+
+    // Initial unedited snapshot: composite and layer source are identical and must share a single physical CAS entry.
+    const initialSaved = await saveProjectDocumentSnapshotDetailed({
+      document: uneditedDoc,
+      fidelity: 'editable',
+      composite: basePixels,
+      readLayerPixels: (layer) => (layer.id === baseLayer.id ? basePixels : null),
+    });
+
+    const countCasEntries = async (): Promise<string[]> => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open('gimpshop-library-tiles', 2);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+        const req = db.transaction('tiles', 'readonly').objectStore('tiles').getAllKeys();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      return keys.filter((k): k is string => typeof k === 'string' && k.startsWith('__cas__:'));
+    };
+
+    const casAfterInitial = await countCasEntries();
+    expect(casAfterInitial).toHaveLength(1);
+
+    // Apply non-destructive adjustment: composite changes, base source pixels stay identical.
+    const adjustedData = new Uint8Array(sourceData.length);
+    for (let i = 0; i < sourceData.length; i += 4) {
+      adjustedData[i] = Math.min(255, sourceData[i]! + 30);
+      adjustedData[i + 1] = Math.min(255, sourceData[i + 1]! + 20);
+      adjustedData[i + 2] = Math.max(0, sourceData[i + 2]! - 10);
+      adjustedData[i + 3] = 255;
+    }
+    const adjustedLayer = {
+      ...baseLayer,
+      adjustments: [{ id: 'adj-1', type: 'brightness-contrast' as const, enabled: true, params: { brightness: 18, contrast: 12 } }],
+    };
+    const editedDoc = {
+      ...uneditedDoc,
+      revision: 2,
+      layers: [adjustedLayer as unknown as typeof baseLayer],
+    };
+
+    const editedSaved = await saveProjectDocumentSnapshotDetailed({
+      document: editedDoc,
+      fidelity: 'editable',
+      composite: { width, height, data: adjustedData },
+      readLayerPixels: (layer) => (layer.id === baseLayer.id ? basePixels : null),
+    });
+
+    // Only ONE new CAS entry (for the new composite) was added; the base source was reused!
+    const casAfterEdit = await countCasEntries();
+    expect(casAfterEdit).toHaveLength(2);
+
+    // Deleting the initial snapshot keeps the shared base source intact for the edited snapshot.
+    await deleteProjectDocumentSnapshot(initialSaved.tileDocumentId);
+    const loadedEdited = await loadProjectDocumentSnapshot(editedSaved.tileDocumentId);
+    expect(loadedEdited?.fidelity).toBe('editable');
+    expect(loadedEdited?.layerPixels.get(baseLayer.id)?.data).toEqual(sourceData);
+    expect(loadedEdited?.composite.data).toEqual(adjustedData);
+    expect((loadedEdited?.document.layers[0] as unknown as { adjustments?: unknown[] })?.adjustments).toEqual([
+      { id: 'adj-1', type: 'brightness-contrast', enabled: true, params: { brightness: 18, contrast: 12 } },
+    ]);
   });
 });

@@ -997,12 +997,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         ?.versions?.find((version) => version.id === versionId);
       if (target) {
         try {
-          const [{ loadProjectDocumentComposite }, { pixelsToLibraryThumbnail }] = await Promise.all([
+          const [{ loadProjectDocumentFittedComposite }, { pixelsToLibraryThumbnail }] = await Promise.all([
             loadProjectDocuments(),
             import('@/lib/library/thumbnailSizing'),
           ]);
-          const composite = await loadProjectDocumentComposite(target.tileDocumentId);
-          const rendered = pixelsToLibraryThumbnail(composite);
+          const fitted = await loadProjectDocumentFittedComposite(target.tileDocumentId, 192);
+          const rendered = pixelsToLibraryThumbnail(fitted?.pixels ?? null);
           if (rendered !== null) {
             restoredThumbnail = rendered;
           }
