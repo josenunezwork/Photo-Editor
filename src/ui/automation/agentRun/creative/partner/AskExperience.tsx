@@ -2,7 +2,7 @@ import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalIm
 import { ASK_SET_COPY } from './askSetCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
-import { isSpotHealRequest } from '@/lib/automation/agent/creativePartner/spotHealRequest';
+import { isSpotHealRequest } from '@/lib/command/spotHealRequest';
 import { AskEditorTools } from './AskEditorTools';
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';

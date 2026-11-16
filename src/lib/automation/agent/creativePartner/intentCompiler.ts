@@ -1587,4 +1587,4 @@ export function scaleCreativeAssignmentChangeV1(
 }
 
 // A local spot repair hands the person's next click to Healing Brush.
-export { isSpotHealRequest } from './spotHealRequest';
+export { isSpotHealRequest } from '@/lib/command/spotHealRequest';

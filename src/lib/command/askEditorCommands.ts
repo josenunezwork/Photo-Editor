@@ -1,4 +1,4 @@
-import { isSpotHealRequest } from '@/lib/automation/agent/creativePartner/spotHealRequest';
+import { isSpotHealRequest } from './spotHealRequest';
 import { commandAliasKeywords, commandPhraseRank, commandWordsWithoutArticles } from './commandAliases';
 import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';

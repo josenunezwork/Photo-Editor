@@ -16,6 +16,8 @@ async function runLargePhotoSmudgePencilInBrowser(page: Page) {
     canvas.height = 480;
     document.body.appendChild(canvas);
     const compositor = new Compositor(canvas);
+    // Strokes use the GPU dab evaluator only once the editor's first-use fetch has finished.
+    await compositor.loadGpuPaint();
     const backend = harness.createCompositorMatrixBackend(compositor, width, height);
     try {
       const outcome = harness.runSmudgePencilLargePhotoSequence(backend);
@@ -47,6 +49,8 @@ async function runMatrixInBrowser(page: Page, softTip = false) {
     canvas.height = 256;
     document.body.appendChild(canvas);
     const compositor = new Compositor(canvas);
+    // Strokes use the GPU dab evaluator only once the editor's first-use fetch has finished.
+    await compositor.loadGpuPaint();
     const backend = harness.createCompositorMatrixBackend(compositor, width, height);
     try {
       await harness.prepareRasterMatrix();

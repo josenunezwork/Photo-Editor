@@ -280,3 +280,64 @@ it('plans a half turn with unchanged source sizes and reflected document metadat
   expect(plan.after.annotations[0]).toMatchObject({ x: 80, y: 40 });
   expect(plan.resourceEntries[0]).toMatchObject({ operation: 'rotate-180', source: { from: { w: 10, h: 20 }, to: { w: 10, h: 20 } } });
 });
+
+describe('invertible document geometry on odd sizes and non-square offset layers', () => {
+  it.each([
+    ['flip-horizontal', 'flip-horizontal'],
+    ['flip-vertical', 'flip-vertical'],
+    ['rotate-90-cw', 'rotate-90-ccw'],
+    ['rotate-90-ccw', 'rotate-90-cw'],
+    ['rotate-180', 'rotate-180'],
+  ] as const)('inverts %s via %s on odd canvases with non-square offset layers and selections', (forward, inverse) => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 15, height: 9 });
+    const badge = createRasterLayer({ id: 'badge', name: 'Badge', width: 7, height: 5 });
+    badge.sourceSize = { w: 11, h: 3 };
+    badge.size = { w: 7, h: 5 };
+    badge.offset = { x: 3, y: 2 };
+    badge.hasMask = true;
+    const floating = createRasterLayer({ id: 'floating', name: 'Floating', width: 5, height: 9 });
+    floating.offset = { x: -2, y: 4 };
+    floating.rotation = 0.25;
+    const mask = new Float32Array(15 * 9);
+    for (let i = 0; i < mask.length; i += 1) mask[i] = (i % 17) / 16;
+    const selection = createSelectionFromMask(15, 9, mask);
+    const before = {
+      ...createDocument({
+        id: 'odd-inverse',
+        name: 'Odd Inverse',
+        width: 15,
+        height: 9,
+        layers: [base, badge, floating],
+        guides: [{ id: 'g-v', orientation: 'vertical', position: 4 }, { id: 'g-h', orientation: 'horizontal', position: 3 }],
+        annotations: [{ id: 'a1', x: 6, y: 2, text: 'Pin', createdAt: 1 }],
+      }),
+      selection,
+    };
+
+    const step1 = planDocumentGeometry(before, { kind: forward });
+    if (step1.kind !== 'planned') throw new Error(`Expected forward plan for ${forward}.`);
+    const mid = materializeDocumentGeometryPlan(step1, before);
+    if (!mid) throw new Error('Expected materialized intermediate document.');
+
+    const step2 = planDocumentGeometry(mid, { kind: inverse });
+    if (step2.kind !== 'planned') throw new Error(`Expected inverse plan for ${inverse}.`);
+    const roundTripped = materializeDocumentGeometryPlan(step2, mid);
+    if (!roundTripped) throw new Error('Expected materialized round-trip document.');
+
+    expect(roundTripped.width).toBe(before.width);
+    expect(roundTripped.height).toBe(before.height);
+    expect(roundTripped.guides).toEqual(before.guides);
+    expect(roundTripped.annotations).toEqual(before.annotations);
+    expect(Array.from(roundTripped.selection?.data ?? [])).toEqual(Array.from(selection.data));
+    for (let index = 0; index < before.layers.length; index += 1) {
+      const expected = before.layers[index]!;
+      const actual = roundTripped.layers[index]!;
+      expect(actual.sourceSize).toEqual(expected.sourceSize);
+      expect(actual.size).toEqual(expected.size);
+      expect(actual.offset.x).toBeCloseTo(expected.offset.x, 12);
+      expect(actual.offset.y).toBeCloseTo(expected.offset.y, 12);
+      expect(Object.is(actual.rotation, expected.rotation)).toBe(true);
+      expect(actual.quad).toEqual(expected.quad);
+    }
+  });
+});

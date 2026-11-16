@@ -245,6 +245,7 @@ function hostedArtifactPostBuild() {
         wandSelectHost: emittedFiles(resolve(dist, 'wand-select-host-lazy')),
         photoshop: emittedFiles(resolve(dist, 'photoshop-lazy')),
         photoshopVendor: emittedFiles(resolve(dist, 'photoshop-vendor-lazy')),
+        gpuPaint: emittedFiles(resolve(dist, 'gpu-paint-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
@@ -395,6 +396,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
+  // GPU brush and Clone dab evaluation: the Compositor fetches it when a paint tool is
+  // first chosen, and strokes use CPU coverage until it arrives (`Compositor.loadGpuPaint`).
+  { chunk: 'gpu-paint', match: 'exact', path: 'src/engine/gpuPaint.ts' },
   // Core Library maintenance remains install-precached for first-use offline
   // save/delete/reconciliation. Its async boundary defers parsing on empty Hub
   // boot; this is not an on-demand network family or a precache byte eviction.
@@ -904,6 +908,16 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // graph. Series is an independently opened project surface and must precede
   // the broader assignment prefix (manual chunk pins are first-match wins).
   { chunk: 'agent-project', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/series/' },
+  // Built-in looks fit themselves to the open photograph from the menus, the
+  // Effects browser and the palette with Ask closed, so the measurement they
+  // share with Ask is install-precached editor code rather than part of the
+  // Ask download. The editor fetches it when a document opens
+  // (`lookPhotoAdaptationLoader`); these leaves import types only, so Ask
+  // reaching them never pulls editor code back the other way.
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/shell/lookPhotoAdaptation.ts' },
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts' },
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/photoStatistics.ts' },
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/lightBackground.ts' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
   // Keep Agent Run's UI entrypoints in an on-demand segment while Rollup owns
   // shared editor/runtime modules. `LocalAgentRunShortcut` remains eager: it is
