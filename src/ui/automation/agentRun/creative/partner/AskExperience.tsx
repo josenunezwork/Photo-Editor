@@ -449,8 +449,9 @@ export function AskExperience(props: AskExperienceProps) {
   const lastSuccessfulDescription = [...messages].reverse().find(message => message.role === 'user' && message.replyDrafted === true && message.reply)?.reply;
   const barName = showProgressive ? latestRequestWords : draftName.current ?? lastSuccessfulDescription ?? ASK_COPY.draftBar;
   // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
-  const kept = !taskWorkspaceActive && view.publication === 'committed' && view.sourceStatus === 'current' && (view.decision === null || view.decision.kind === 'partial')
-    && !showProgressive;
+  const retainedKeep = keptUndo?.available === true && view.brief === null && !draftOnPhoto && photoQuiet;
+  const kept = !taskWorkspaceActive && (retainedKeep || view.publication === 'committed' && view.sourceStatus === 'current'
+    && (view.decision === null || view.decision.kind === 'partial')) && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
   const replySettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   // A retained draft and its tools describe earlier work; the newest request still owns its answer.

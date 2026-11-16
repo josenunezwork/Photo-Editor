@@ -1,3 +1,4 @@
+import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
@@ -221,4 +222,22 @@ it('reuses a bounded composite preview without a full-size readback', async () =
   expect(captureCompositeSample).toHaveBeenCalledWith(document, 1024);
   expect(await captureDocumentTabPreview(renderer, document)).toBe(preview);
   expect(captureCompositeSample).toHaveBeenCalledOnce();
+});
+
+it('releases the outgoing Ask draft before the first source page and never releases another photo’s draft', async () => {
+  const fake = renderer();
+  const document = createBlankDocument(8, 8);
+  useEditorStore.getState().setDocument(document);
+  fake.resident.add(document.layers[0]!.id);
+  const releases: string[] = [];
+  const remove = observeAskDocumentPageOut(document.id, () => { releases.push('released'); });
+  const removeOther = observeAskDocumentPageOut('another-photo', () => { releases.push('wrong-photo'); });
+  fake.renderer.resources.pageLayerResource = vi.fn(async () => {
+    expect(releases).toEqual(['released']);
+    return true;
+  });
+  try {
+    await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
+    expect(releases).toEqual(['released']);
+  } finally { remove(); removeOther(); }
 });
