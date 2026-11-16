@@ -307,10 +307,8 @@ export function ProjectPanel() {
           return;
         }
       }
-      // Record the in-memory linkage so "Save version" can archive THIS ref's
-      // head instead of minting a sibling. Only snapshot refs can hold versions,
-      // so handle/placeholder opens deliberately record nothing (button hidden).
-      if (ref.source.kind === 'snapshot') {
+      // Ask saves linked files as separate editable copies; version controls still require a snapshot head.
+      if (ref.source.kind === 'snapshot' || ref.source.kind === 'handle') {
         const openedId = useEditorStore.getState().document?.id;
         if (openedId) {
           rememberProjectDocumentLink(openedId, { projectId: project.id, refId: ref.id });
