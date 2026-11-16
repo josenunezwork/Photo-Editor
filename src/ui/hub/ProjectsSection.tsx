@@ -40,6 +40,7 @@ import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNoti
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { HubPhotoEntry } from './HubPhotoEntry';
 import { START_SECTION_COPY } from './startSectionCopy';
+import { ProjectsLoading } from './ProjectsLoading';
 import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
 
 /** Ties the load-failure card to its own heading, so `role="group"` has a name. */
@@ -590,26 +591,7 @@ export function ProjectsSection() {
         result={reviewedImportResult} review={importResultReview}
         workflow={{ close: importResults.close, dismiss: importResults.dismiss, restoreFocus: importResults.restoreFocus }} /> : null}
       {hydrationStatus === 'loading' && !hydrated ? (
-        <div
-          aria-busy="true"
-          aria-live="polite"
-          className="min-h-0 flex-1 py-2"
-          data-projects-loading="true"
-        >
-          {/* The sentence still carries the announcement; the tiles carry the
-              wait. A centred line on an empty pane drew the eye to the middle
-              and back for the ~200 ms before hydration, then snapped to this
-              grid — so the wait now has the shape of what it becomes. */}
-          <p className="sr-only">Loading projects…</p>
-          <div
-            className="grid gap-3"
-            style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}
-          >
-            {[0, 1, 2, 3, 4, 5].map((index) => (
-              <div aria-hidden="true" className="aspect-[4/3] animate-pulse rounded bg-panel-raised" key={index} />
-            ))}
-          </div>
-        </div>
+        <ProjectsLoading />
       ) : hydrationStatus === 'error' ? (
         <div
           className="grid min-h-0 flex-1 place-items-center p-4"

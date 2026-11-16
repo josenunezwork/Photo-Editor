@@ -5,6 +5,8 @@
  * control that names the work it stops.
  */
 
+export const selectionOutlineBusyLabel = 'Drawing selection';
+
 export const wandSelectionBusyLabel = 'Selecting region';
 
 /** What the overlay says while a named piece of work is in flight. */

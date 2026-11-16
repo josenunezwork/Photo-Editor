@@ -36,6 +36,7 @@ import { Component, Suspense, useCallback, useEffect, useId, useLayoutEffect, us
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
+import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
 import { retainLayerThumbnailsAsync, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
 // Type-only: a value import would pull the inspector's perceptual-analysis code into the boot chunk.
@@ -56,7 +57,7 @@ import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/u
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextDraftBounds } from './inlineTextDraftBounds';
 import { inlineTextEditorKeyHint, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
-import { busyWorkAnnouncement, cancelBusyWorkLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
+import { busyWorkAnnouncement, cancelBusyWorkLabel, selectionOutlineBusyLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
   geometryEditBusyMessage,
   geometryEditCanvasLimitMessage,
@@ -176,7 +177,7 @@ import {
 // grid ride the eager entry chunk (HomeDashboard was already eager); only
 // ProjectDetail defers, inside ProjectsSection's own lazy() boundary.
 import { ProjectHub } from '@/ui/hub/ProjectHub';
-import { ProjectsSection } from '@/ui/hub/ProjectsSection';
+import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
@@ -449,9 +450,7 @@ import {
   snapshotRgbaToMask,
 } from './snapshot/snapshotEncode';
 import {
-  advanceSelectionBoundary,
   CANVAS_GUIDE_DRAFT_ID,
-  drawMarchingAnts,
   drawPenAnchors,
   drawVectorEditAnchors,
   eraseCoverageForTarget,
@@ -463,7 +462,6 @@ import {
   pickerSourceShortLabel,
   pickerTargetShortLabel,
   RulerOverlay,
-  selectionBoundary,
   strokeDocumentPolylines,
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
@@ -630,6 +628,7 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
 const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
 const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'inline');
+const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'inline');
 const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'inline');
@@ -1916,7 +1915,9 @@ export function CanvasView() {
   }, [canvasGeneration, document, removeBackgroundReview]);
   const [toasts, setToasts] = useState<EditorNotification[]>([]);
   const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
-  const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const [workBusyLabel, setBusyLabel] = useState<string | null>(null);
+  const { outline: { selectionBoundary, drawMarchingAnts, advanceSelectionBoundary }, loading: selectionOutlineLoading } = useSelectionOutline(Boolean(document?.selection?.bounds || wandPreviewSelection?.bounds || overlayPreviewSelection?.bounds));
+  const busyLabel = workBusyLabel ?? (selectionOutlineLoading ? selectionOutlineBusyLabel : null);
   const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
   const [transientDocumentPreviewState, setTransientDocumentPreviewState] = useState<{
     leaseToken: string;
@@ -4871,7 +4872,7 @@ export function CanvasView() {
       window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -10637,7 +10638,7 @@ export function CanvasView() {
           onPasteImage={() => void pasteImageFromClipboard()}
           openMeta={emptyOpenMeta}
           pasteMeta={emptyPasteMeta}
-          projectsSlot={<ProjectsSection />}
+          projectsSlot={<Suspense fallback={<ProjectsLoading />}><ProjectsSection /></Suspense>}
           quickCanvasRequest={QUICK_CANVAS_REQUEST}
           recentAssets={recentAssets}
           recentPreview={recentPreview}
