@@ -1,5 +1,6 @@
 import { solveLaplaceFill } from '@/lib/poisson';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { commitInlineTextPlacement, useInlineTextBox } from './hooks/useInlineTextBox';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
@@ -2069,6 +2070,7 @@ export function CanvasView() {
     if (resolved === null) inlineTextDraftSessionRef.current = null;
     setInlineTextEditState(resolved);
   }, []);
+  const inlineTextBox = useInlineTextBox({ editRef: inlineTextEditRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit });
   const sourceDocumentDraftIsActive = useCallback((): boolean => {
     const state = useEditorStore.getState();
     return inlineTextEditRef.current !== null || sourceDocumentDraftBlocksTransientDocument({
@@ -2194,9 +2196,9 @@ export function CanvasView() {
       return;
     }
 
-    const layer = findLayerById(document?.layers, inlineTextEdit.layerId) ?? null;
+    const layer = inlineTextEdit.newLayer ?? findLayerById(document?.layers, inlineTextEdit.layerId) ?? null;
 
-    if (inlineTextVisibilityTargetRef.current?.documentId !== document?.id) {
+    if ((inlineTextEdit.newLayer ? inlineTextEdit.documentId : inlineTextVisibilityTargetRef.current?.documentId) !== document?.id) {
       inlineTextToastRef.current(textCommitRefusalMessage('document-stale'), 'error');
       setInlineTextEdit(null);
       return;
@@ -2223,11 +2225,16 @@ export function CanvasView() {
   useLayoutEffect(() => {
     const actions = inlineTextActionsRef.current;
     if (!actions) return;
-    const rect = actions.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    setInlineTextActionsSize((current) => current.width === rect.width && current.height === rect.height
-      ? current
-      : { height: rect.height, width: rect.width });
+    const measure = () => {
+      const rect = actions.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      setInlineTextActionsSize((current) => current.width === rect.width && current.height === rect.height
+        ? current : { height: rect.height, width: rect.width });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(actions);
+    return () => observer.disconnect();
   }, [inlineTextEdit, viewport.zoom]);
 
   useEffect(() => {
@@ -4559,7 +4566,7 @@ export function CanvasView() {
         drawMarchingAnts(context, overlayPreviewBoundary, antsPhase(120), 'preview');
       }
 
-      if (interaction?.type === 'marquee') {
+      if (interaction?.type === 'marquee' || interaction?.type === 'text-placement') {
         drawRect(interaction.rect);
         drawRectMeasurement(interaction.rect);
       } else if (interaction?.type === 'lasso') {
@@ -5352,6 +5359,15 @@ export function CanvasView() {
       return { kind: 'settled', status: 'inactive' };
     }
 
+    if (edit.newLayer) {
+      const status = commitInlineTextPlacement(edit, inlineTextDraftSessionRef.current?.current.currentText ?? edit.currentText);
+      if (status !== 'committed' && status !== 'unchanged') {
+        showInlineTextToast(textCommitRefusalMessage(status), 'error');
+        return { kind: 'retained', status };
+      }
+      setInlineTextEdit(null);
+      return { kind: 'settled', status };
+    }
     const storeDocument = useEditorStore.getState().document;
     const layer = findLayerById(storeDocument?.layers, edit.layerId) ?? null;
     if (!layer?.text || layer.locked) {
@@ -5364,6 +5380,7 @@ export function CanvasView() {
       baseRevision: edit.baseRevision,
       documentId: edit.documentId,
       expectedDocument: edit.expectedDocument,
+      layout: inlineTextDraftSessionRef.current?.current.currentText ?? edit.currentText,
       finalContent: inlineTextDraftSessionRef.current?.current.currentText.content ?? edit.draft,
       splices: (inlineTextDraftSessionRef.current?.splices ?? edit.splices).slice(0, inlineTextDraftSessionRef.current?.current.spliceCount ?? edit.splices.length),
     });
@@ -9844,6 +9861,7 @@ export function CanvasView() {
     applySelection,
     backgroundColor,
     beginInlineTextEdit,
+    beginInlineTextPlacement: inlineTextBox.beginPlacement,
     beginWandBusyOverlay,
     circleItRing,
     commitCompletedResourceCommand,
@@ -10117,7 +10135,7 @@ export function CanvasView() {
   const sampleTourItems = emptyCanvasSampleTourItems();
   const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen);
   const inlineTextLayer = inlineTextEdit
-    ? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
+    ? inlineTextEdit.newLayer ?? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
     : null;
   const inlineTextOrigin = inlineTextLayer && inlineTextEdit
     ? sourceToDocumentPoint(inlineTextLayer, inlineTextLayer.text?.boxWidth
@@ -10376,6 +10394,7 @@ export function CanvasView() {
               onLoadClose={cancelInlineTextEdit}
               ariaLabel={'Edit text on canvas for ' + inlineTextLayer.name}
               containerRef={containerRef}
+              controlsHost={inlineTextActionsRef}
               fallbackHeight={inlineTextEdit.bounds.h}
               inputRef={inlineTextAreaRef}
               layer={inlineTextLayer}
@@ -10386,12 +10405,13 @@ export function CanvasView() {
               onInputMutation={applyInlineTextMutation}
               onInputRejected={rejectInlineTextInput}
               onHistoryIntent={handleInlineTextHistoryIntent}
+              onLayoutChange={inlineTextBox.changeLayout}
               text={inlineTextEdit.currentText}
               value={inlineTextEdit.draft}
               viewport={viewport}
             />
           </Suspense>
-          <div className="flex items-center justify-between gap-2 rounded border border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
+          <div className="flex w-max items-center justify-between gap-2 whitespace-nowrap rounded border border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
             <span className="text-[10px] text-muted">{inlineTextEditorKeyHint}</span>
             <span className="flex gap-1">
               <button

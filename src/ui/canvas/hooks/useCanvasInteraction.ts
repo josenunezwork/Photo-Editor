@@ -60,7 +60,7 @@ import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { updateLayer, type Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
-import { activeLayerOf, startingTextFontSize, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
   combineSelectionsOwned,
@@ -1384,6 +1384,7 @@ export interface CanvasInteractionPorts {
   readonly openImageInDocumentTab: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<boolean | void>;
   readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   readonly setCursor: EditorState['setCursor'];
+  readonly beginInlineTextPlacement?: (rect: RectShape, bounded: boolean) => void;
   readonly beginInlineTextEdit: (layer: Layer, creationCommand?: Command) => boolean;
   readonly commitInlineTextEdit: () => InlineTextEditSettlement;
   readonly inlineTextEdit: InlineTextEditState | null;
@@ -1570,6 +1571,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     applySelection,
     backgroundColor,
     beginInlineTextEdit,
+    beginInlineTextPlacement,
     beginWandBusyOverlay,
     circleItRing,
     commitCompletedResourceCommand,
@@ -5209,28 +5211,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      const beforeTextPlacement = useEditorStore.getState();
-      beforeTextPlacement.addTextLayer({
-        align: toolOptions.textAlign,
-        bold: toolOptions.textBold,
-        color: foregroundColor,
-        content: toolOptions.textContent,
-        fontFamily: toolOptions.textFontFamily,
-        fontSize: beforeTextPlacement.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : toolOptions.textFontSize,
-        italic: toolOptions.textItalic,
-        letterSpacing: toolOptions.textLetterSpacing,
-        lineHeight: toolOptions.textLineHeight,
-        position: docPoint,
-      });
-      const createdLayerId = useEditorStore.getState().document?.activeLayerId ?? null;
-      const createdDocument = useEditorStore.getState().document;
-      const createdLayer = findLayerById(createdDocument?.layers, createdLayerId) ?? null;
-      const creationCommand = useEditorStore.getState().history.undoStack.at(-1);
-      if (createdLayer?.text && createdLayerId !== beforeTextPlacement.document?.activeLayerId
-        && creationCommand && creationCommand !== beforeTextPlacement.history.undoStack.at(-1)) {
-        beginInlineTextEdit(createdLayer, creationCommand);
-      }
-      showToast('Text layer added · type on canvas, then commit', 'success');
+      setInteraction({ type: 'text-placement', pointerId: event.pointerId, start: docPoint, current: docPoint, rect: normalizedRect(docPoint, docPoint, false, false) });
+      event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
     }
@@ -5944,7 +5926,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (interaction?.type === 'shape' && interaction.pointerId === event.pointerId) {
+    if ((interaction?.type === 'shape' || interaction?.type === 'text-placement') && interaction.pointerId === event.pointerId) {
       setInteraction({
         ...interaction,
         current: docPoint,
@@ -6221,6 +6203,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         circleItRingRef.current?.onRingCleared();
         circleItRingRef.current?.onRingCancelled?.();
       }
+      setInteraction(null);
+    } else if (interaction?.type === 'text-placement' && interaction.pointerId === event.pointerId) {
+      const bounded = interaction.rect.w * viewport.zoom >= 4 && interaction.rect.h * viewport.zoom >= 4;
+      beginInlineTextPlacement?.(bounded ? interaction.rect : { ...interaction.rect, ...interaction.start }, bounded);
       setInteraction(null);
     } else if (interaction?.type === 'transform' && interaction.startCorners) {
       commitQuadTransform(interaction);

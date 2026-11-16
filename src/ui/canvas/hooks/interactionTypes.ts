@@ -176,6 +176,7 @@ export interface LayerPickerState {
 }
 
 export interface InlineTextEditState {
+  newLayer?: Layer;
   creationCommand?: Command;
   bounds: SelectionBounds;
   baseContent: string;
@@ -350,6 +351,7 @@ export type CanvasInteraction =
   | LassoInteraction
   | MagneticLassoInteraction
   | GradientInteraction
+  | { type: 'text-placement'; pointerId: number; start: LocalPoint; current: LocalPoint; rect: RectShape }
   | ShapeInteraction
   | PenInteraction
   | VectorEditInteraction
