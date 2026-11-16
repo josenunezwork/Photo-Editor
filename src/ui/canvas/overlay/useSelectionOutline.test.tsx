@@ -30,4 +30,15 @@ describe('selection outline first use', () => {
     expect(result.current.outline).toBe(painters);
     expect(moduleLoad).toHaveBeenCalledOnce();
   });
+
+  it('delivers preloaded painters synchronously on the first frame a selection becomes visible', async () => {
+    const { preloadSelectionOutline, useSelectionOutline } = await import('./useSelectionOutline');
+    await preloadSelectionOutline();
+    const { result } = renderHook(({ needed }) => useSelectionOutline(needed), { initialProps: { needed: true } });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.outline.selectionBoundary({} as never, { zoom: 1, panX: 0, panY: 0 }, { width: 10, height: 10 }, 'committed')).toEqual({
+      kind: 'path',
+      path: {},
+    });
+  });
 });

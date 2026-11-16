@@ -27,6 +27,8 @@ export interface AnimatedSelectionRasterState {
   readonly drawHeight: number;
   readonly drawWidth: number;
   readonly rasterScale: number;
+  readonly rasterScaleX: number;
+  readonly rasterScaleY: number;
   readonly width: number;
   readonly height: number;
   readonly screenMinX: number;
@@ -93,6 +95,8 @@ export function buildBlockAcceleratedScreenCoverage(options: {
   readonly rowStart: number;
   readonly rowEnd: number;
   readonly rasterScale: number;
+  readonly rasterScaleX?: number;
+  readonly rasterScaleY?: number;
   readonly panX: number;
   readonly panY: number;
   readonly zoomX: number;
@@ -121,12 +125,14 @@ export function buildBlockAcceleratedScreenCoverage(options: {
     sourceData,
     summary,
   } = options;
+  const scaleX = options.rasterScaleX ?? rasterScale;
+  const scaleY = options.rasterScaleY ?? rasterScale;
   const now = options.now ?? (() => performance.now());
   const deadline = options.budgetMs !== undefined ? now() + Math.max(0.5, options.budgetMs) : Number.POSITIVE_INFINITY;
 
   for (let y = rowStart; y <= rowEnd; y += 1) {
-    const screenTop = y / rasterScale;
-    const screenBottom = (y + 1) / rasterScale;
+    const screenTop = y / scaleY;
+    const screenBottom = (y + 1) / scaleY;
     const minY = Math.max(0, Math.floor((screenTop - panY) / zoomY));
     const maxY = Math.min(sourceHeight - 1, Math.ceil((screenBottom - panY) / zoomY) - 1);
     const dstRow = y * width;
@@ -140,8 +146,8 @@ export function buildBlockAcceleratedScreenCoverage(options: {
       const cols = summary.cols;
 
       for (let x = screenMinX; x <= screenMaxX; x += 1) {
-        const screenLeft = x / rasterScale;
-        const screenRight = (x + 1) / rasterScale;
+        const screenLeft = x / scaleX;
+        const screenRight = (x + 1) / scaleX;
         const minX = Math.max(0, Math.floor((screenLeft - panX) / zoomX));
         const maxX = Math.min(sourceWidth - 1, Math.ceil((screenRight - panX) / zoomX) - 1);
         if (maxX < minX) {
@@ -198,8 +204,8 @@ export function buildBlockAcceleratedScreenCoverage(options: {
       }
     } else {
       for (let x = screenMinX; x <= screenMaxX; x += 1) {
-        const screenLeft = x / rasterScale;
-        const screenRight = (x + 1) / rasterScale;
+        const screenLeft = x / scaleX;
+        const screenRight = (x + 1) / scaleX;
         const minX = Math.max(0, Math.floor((screenLeft - panX) / zoomX));
         const maxX = Math.min(sourceWidth - 1, Math.ceil((screenRight - panX) / zoomX) - 1);
         if (maxX < minX) {
@@ -236,7 +242,8 @@ function buildCoarseCenterScreenCoverage(
   screenMaxX: number,
   screenMinY: number,
   screenMaxY: number,
-  rasterScale: number,
+  rasterScaleX: number,
+  rasterScaleY: number,
   panX: number,
   panY: number,
   zoomX: number,
@@ -246,7 +253,7 @@ function buildCoarseCenterScreenCoverage(
   sourceData: Float32Array,
 ): void {
   for (let y = screenMinY; y <= screenMaxY; y += 1) {
-    const centerScreenY = (y + 0.5) / rasterScale;
+    const centerScreenY = (y + 0.5) / rasterScaleY;
     const sourceY = Math.floor((centerScreenY - panY) / zoomY);
     const dstRow = y * width;
     if (sourceY < 0 || sourceY >= sourceHeight) {
@@ -256,7 +263,7 @@ function buildCoarseCenterScreenCoverage(
 
     const srcRow = sourceY * sourceWidth;
     for (let x = screenMinX; x <= screenMaxX; x += 1) {
-      const centerScreenX = (x + 0.5) / rasterScale;
+      const centerScreenX = (x + 0.5) / rasterScaleX;
       const sourceX = Math.floor((centerScreenX - panX) / zoomX);
       coverage[dstRow + x] = (
         sourceX >= 0
@@ -265,6 +272,31 @@ function buildCoarseCenterScreenCoverage(
       ) ? 1 : 0;
     }
   }
+}
+
+/**
+ * Computes a dash phase aligned to the local edge tangent so zooming does not
+ * invert horizontal or vertical dashes on perpendicular screen-pixel motion,
+ * and diagonal boundaries remain dashed along both +45° and -45° slopes.
+ */
+function boundaryTangentPhase(
+  x: number,
+  y: number,
+  left: boolean,
+  right: boolean,
+  up: boolean,
+  down: boolean,
+): number {
+  if (left && right) {
+    return x & 7;
+  }
+  if (up && down) {
+    return y & 7;
+  }
+  if ((right && down && !left && !up) || (left && up && !right && !down)) {
+    return ((x - y) >> 1) & 7;
+  }
+  return ((x + y) >> 1) & 7;
 }
 
 export function extractScreenCoverageBoundaryEdges(
@@ -332,18 +364,13 @@ export function extractScreenCoverageBoundaryEdges(
       const index = row + x;
       if (!coverage[index]) continue;
 
-      if (
-        x === 0
-        || y === 0
-        || x === width - 1
-        || y === height - 1
-        || !coverage[index - 1]
-        || !coverage[index + 1]
-        || !coverage[index - width]
-        || !coverage[index + width]
-      ) {
+      const left = x > 0 && coverage[index - 1] !== 0;
+      const right = x + 1 < width && coverage[index + 1] !== 0;
+      const up = y > 0 && coverage[index - width] !== 0;
+      const down = y + 1 < height && coverage[index + width] !== 0;
+      if (!left || !right || !up || !down) {
         edgeIndices[cursor] = index;
-        edgePhase[cursor] = (x + y) & 7;
+        edgePhase[cursor] = boundaryTangentPhase(x, y, left, right, up, down);
         cursor += 1;
         if (x < dirtyMinX) dirtyMinX = x;
         if (x > dirtyMaxX) dirtyMaxX = x;
@@ -466,6 +493,267 @@ function paintAnimatedRasterPhase(state: AnimatedSelectionRasterState, phase: nu
  * single animation frame. Returns `true` when new outline data was produced so
  * the caller repaints even under `prefers-reduced-motion`.
  */
+export interface SelectionCanvasSize {
+  readonly width: number;
+  readonly height: number;
+  readonly dpr?: number;
+}
+
+const CONTOUR_DX = [1, 0, -1, 0] as const;
+const CONTOUR_DY = [0, 1, 0, -1] as const;
+
+interface DirectedEdgeCollector {
+  startX: Int32Array;
+  startY: Int32Array;
+  dirs: Uint8Array;
+  count: number;
+  readonly maxEdges: number;
+}
+
+function createDirectedEdgeCollector(maxEdges: number, initialCapacity = 1024): DirectedEdgeCollector {
+  const cap = Math.min(maxEdges + 1, Math.max(16, initialCapacity));
+  return {
+    startX: new Int32Array(cap),
+    startY: new Int32Array(cap),
+    dirs: new Uint8Array(cap),
+    count: 0,
+    maxEdges,
+  };
+}
+
+function pushDirectedEdge(
+  collector: DirectedEdgeCollector,
+  x: number,
+  y: number,
+  dir: number,
+): boolean {
+  const nextCount = collector.count + 1;
+  if (nextCount > collector.maxEdges) {
+    return false;
+  }
+  if (nextCount > collector.dirs.length) {
+    const grownCap = Math.min(collector.maxEdges + 1, collector.dirs.length * 2);
+    const grownX = new Int32Array(grownCap);
+    const grownY = new Int32Array(grownCap);
+    const grownDirs = new Uint8Array(grownCap);
+    grownX.set(collector.startX);
+    grownY.set(collector.startY);
+    grownDirs.set(collector.dirs);
+    collector.startX = grownX;
+    collector.startY = grownY;
+    collector.dirs = grownDirs;
+  }
+  const idx = collector.count;
+  collector.startX[idx] = x;
+  collector.startY[idx] = y;
+  collector.dirs[idx] = dir;
+  collector.count = nextCount;
+  return true;
+}
+
+function collectCellBoundaryEdges(
+  collector: DirectedEdgeCollector,
+  x: number,
+  y: number,
+  value: boolean,
+  right: boolean,
+  down: boolean,
+): boolean {
+  if (value && y === 0 && !pushDirectedEdge(collector, x, y, 0)) {
+    return false;
+  }
+  if (value && x === 0 && !pushDirectedEdge(collector, x, y + 1, 3)) {
+    return false;
+  }
+  if (value !== right) {
+    if (value) {
+      if (!pushDirectedEdge(collector, x + 1, y, 1)) return false;
+    } else if (!pushDirectedEdge(collector, x + 1, y + 1, 3)) {
+      return false;
+    }
+  }
+  if (value !== down) {
+    if (value) {
+      if (!pushDirectedEdge(collector, x + 1, y + 1, 2)) return false;
+    } else if (!pushDirectedEdge(collector, x, y + 1, 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Chains directed unit grid edges into continuous polylines and merges colinear
+ * runs so `Path2D` dash patterns advance smoothly around contours instead of
+ * restarting at every document pixel. Output triples are `[op, x, y]` where
+ * `op === 0` is `moveTo` and `op === 1` is `lineTo`.
+ */
+function chainDirectedEdgesToOps(collector: DirectedEdgeCollector): Int32Array {
+  const count = collector.count;
+  if (count === 0) {
+    return new Int32Array(0);
+  }
+
+  let tableSize = 16;
+  const minTable = count * 3;
+  while (tableSize < minTable) {
+    tableSize <<= 1;
+  }
+  const mask = tableSize - 1;
+  const vertUsed = new Uint8Array(tableSize);
+  const vertX = new Int32Array(tableSize);
+  const vertY = new Int32Array(tableSize);
+  const vertHead = new Int32Array(tableSize);
+  vertHead.fill(-1);
+  const vertIn = new Uint8Array(tableSize);
+  const vertOut = new Uint8Array(tableSize);
+
+  const internVertex = (x: number, y: number): number => {
+    let slot = ((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0) & mask;
+    while (vertUsed[slot]) {
+      if (vertX[slot] === x && vertY[slot] === y) {
+        return slot;
+      }
+      slot = (slot + 1) & mask;
+    }
+    vertUsed[slot] = 1;
+    vertX[slot] = x;
+    vertY[slot] = y;
+    return slot;
+  };
+
+  const edgeU = new Int32Array(count);
+  const edgeV = new Int32Array(count);
+  const nextOut = new Int32Array(count);
+  const used = new Uint8Array(count);
+  const { startX, startY, dirs } = collector;
+
+  for (let e = 0; e < count; e += 1) {
+    const x0 = startX[e]!;
+    const y0 = startY[e]!;
+    const dir = dirs[e]!;
+    const u = internVertex(x0, y0);
+    const v = internVertex(x0 + CONTOUR_DX[dir]!, y0 + CONTOUR_DY[dir]!);
+    edgeU[e] = u;
+    edgeV[e] = v;
+    vertOut[u] = (vertOut[u] ?? 0) + 1;
+    vertIn[v] = (vertIn[v] ?? 0) + 1;
+  }
+
+  for (let e = count - 1; e >= 0; e -= 1) {
+    const u = edgeU[e]!;
+    nextOut[e] = vertHead[u]!;
+    vertHead[u] = e;
+  }
+
+  const ops = new Int32Array(count * 6);
+  let opsOffset = 0;
+
+  const traceContour = (startEdge: number): void => {
+    used[startEdge] = 1;
+    const startSlot = edgeU[startEdge]!;
+    vertOut[startSlot] = (vertOut[startSlot] ?? 1) - 1;
+    let curSlot = edgeV[startEdge]!;
+    vertIn[curSlot] = (vertIn[curSlot] ?? 1) - 1;
+
+    const loopMoveOffset = opsOffset;
+    ops[opsOffset] = 0;
+    ops[opsOffset + 1] = vertX[startSlot]!;
+    ops[opsOffset + 2] = vertY[startSlot]!;
+    opsOffset += 3;
+
+    const initialDir = dirs[startEdge]!;
+    let runDir = initialDir;
+    while (curSlot !== startSlot) {
+      let chosen = -1;
+      let chosenRank = 4;
+      for (let cand = vertHead[curSlot]!; cand !== -1; cand = nextOut[cand]!) {
+        if (used[cand]) continue;
+        const outDir = dirs[cand]!;
+        const turn = (outDir - runDir) & 3;
+        const rank = turn === 1 ? 0 : turn === 0 ? 1 : turn === 3 ? 2 : 3;
+        if (rank < chosenRank) {
+          chosen = cand;
+          chosenRank = rank;
+          if (rank === 0) break;
+        }
+      }
+      if (chosen === -1) {
+        break;
+      }
+      used[chosen] = 1;
+      vertOut[curSlot] = (vertOut[curSlot] ?? 1) - 1;
+      const nextDir = dirs[chosen]!;
+      if (nextDir !== runDir) {
+        ops[opsOffset] = 1;
+        ops[opsOffset + 1] = vertX[curSlot]!;
+        ops[opsOffset + 2] = vertY[curSlot]!;
+        opsOffset += 3;
+        runDir = nextDir;
+      }
+      curSlot = edgeV[chosen]!;
+      vertIn[curSlot] = (vertIn[curSlot] ?? 1) - 1;
+    }
+
+    if (curSlot === startSlot && runDir === initialDir && opsOffset > loopMoveOffset + 3) {
+      const cornerX = ops[loopMoveOffset + 4]!;
+      const cornerY = ops[loopMoveOffset + 5]!;
+      ops[loopMoveOffset + 1] = cornerX;
+      ops[loopMoveOffset + 2] = cornerY;
+      ops.copyWithin(loopMoveOffset + 3, loopMoveOffset + 6, opsOffset);
+      opsOffset -= 3;
+      ops[opsOffset] = 1;
+      ops[opsOffset + 1] = cornerX;
+      ops[opsOffset + 2] = cornerY;
+      opsOffset += 3;
+      return;
+    }
+
+    ops[opsOffset] = 1;
+    ops[opsOffset + 1] = vertX[curSlot]!;
+    ops[opsOffset + 2] = vertY[curSlot]!;
+    opsOffset += 3;
+  };
+
+  // Traverse viewport-clipped open chains from their true start vertices first,
+  // then close all remaining Eulerian contour loops.
+  for (let e = 0; e < count; e += 1) {
+    if (!used[e]) {
+      const u = edgeU[e]!;
+      if ((vertOut[u] ?? 0) > (vertIn[u] ?? 0)) {
+        traceContour(e);
+      }
+    }
+  }
+
+  for (let e = 0; e < count; e += 1) {
+    if (!used[e]) {
+      traceContour(e);
+    }
+  }
+
+  return ops.slice(0, opsOffset);
+}
+
+function emitContourOpsToPath(
+  path: Path2D,
+  ops: Int32Array,
+  panX: number,
+  panY: number,
+  zoomX: number,
+  zoomY: number,
+): void {
+  for (let index = 0; index < ops.length; index += 3) {
+    const sx = panX + ops[index + 1]! * zoomX;
+    const sy = panY + ops[index + 2]! * zoomY;
+    if (ops[index] === 0) {
+      path.moveTo(sx, sy);
+    } else {
+      path.lineTo(sx, sy);
+    }
+  }
+}
+
 export function advanceSelectionBoundary(
   boundary: SelectionBoundary,
   budgetMs = BOUNDARY_SLICE_BUDGET_MS,
@@ -488,10 +776,6 @@ export function advanceSelectionBoundary(
   }
 
   const remainingMs = Math.max(1, budgetMs - (now() - start));
-  if (state.nextExactRow === state.screenMinY) {
-    state.coverage.fill(0);
-  }
-
   const nextRow = buildBlockAcceleratedScreenCoverage({
     coverage: state.coverage,
     width: state.width,
@@ -500,6 +784,8 @@ export function advanceSelectionBoundary(
     rowStart: state.nextExactRow,
     rowEnd: state.screenMaxY,
     rasterScale: state.rasterScale,
+    rasterScaleX: state.rasterScaleX,
+    rasterScaleY: state.rasterScaleY,
     panX: state.panX,
     panY: state.panY,
     zoomX: state.zoomX,
@@ -515,10 +801,10 @@ export function advanceSelectionBoundary(
   state.nextExactRow = nextRow;
   if (nextRow > state.screenMaxY) {
     state.complete = true;
-    rebuildAnimatedRasterEdges(state, state.screenMaxY);
-  } else {
-    rebuildAnimatedRasterEdges(state, nextRow - 1);
   }
+  // Rebuild over the full screen span so unrefined rows keep their coarse
+  // coverage instead of disappearing or forming a horizontal cut mid-zoom.
+  rebuildAnimatedRasterEdges(state, state.screenMaxY);
   return true;
 }
 
@@ -532,24 +818,28 @@ function createAnimatedRasterBoundary(options: {
   readonly zoomY: number;
   readonly panX: number;
   readonly panY: number;
-  readonly canvasSize: { width: number; height: number };
+  readonly canvasSize: SelectionCanvasSize;
   readonly appearance: 'committed' | 'preview';
   readonly budgetMs?: number;
   readonly now?: () => number;
 }): SelectionBoundary {
-  const drawWidth = Math.max(1, Math.ceil(options.canvasSize.width));
-  const drawHeight = Math.max(1, Math.ceil(options.canvasSize.height));
-  const rasterScale = Math.min(
-    1,
+  const drawWidth = Math.max(1, options.canvasSize.width);
+  const drawHeight = Math.max(1, options.canvasSize.height);
+  const dpr = options.canvasSize.dpr && options.canvasSize.dpr > 0 ? options.canvasSize.dpr : 1;
+  const targetScale = Math.min(
+    dpr,
     Math.sqrt(MAX_SELECTION_BOUNDARY_RASTER_PIXELS / (drawWidth * drawHeight)),
   );
-  const width = Math.max(1, Math.ceil(drawWidth * rasterScale));
-  const height = Math.max(1, Math.ceil(drawHeight * rasterScale));
+  const width = Math.max(1, Math.round(drawWidth * targetScale));
+  const height = Math.max(1, Math.round(drawHeight * targetScale));
+  const rasterScaleX = width / drawWidth;
+  const rasterScaleY = height / drawHeight;
+  const rasterScale = (rasterScaleX + rasterScaleY) * 0.5;
 
-  const boundsLeft = (options.panX + options.sourceBounds.x * options.zoomX) * rasterScale;
-  const boundsRight = (options.panX + (options.sourceBounds.x + options.sourceBounds.w) * options.zoomX) * rasterScale;
-  const boundsTop = (options.panY + options.sourceBounds.y * options.zoomY) * rasterScale;
-  const boundsBottom = (options.panY + (options.sourceBounds.y + options.sourceBounds.h) * options.zoomY) * rasterScale;
+  const boundsLeft = (options.panX + options.sourceBounds.x * options.zoomX) * rasterScaleX;
+  const boundsRight = (options.panX + (options.sourceBounds.x + options.sourceBounds.w) * options.zoomX) * rasterScaleX;
+  const boundsTop = (options.panY + options.sourceBounds.y * options.zoomY) * rasterScaleY;
+  const boundsBottom = (options.panY + (options.sourceBounds.y + options.sourceBounds.h) * options.zoomY) * rasterScaleY;
 
   const screenMinX = Math.max(0, Math.floor(boundsLeft) - 1);
   const screenMaxX = Math.min(width - 1, Math.ceil(boundsRight) + 1);
@@ -595,6 +885,8 @@ function createAnimatedRasterBoundary(options: {
     drawHeight,
     drawWidth,
     rasterScale,
+    rasterScaleX,
+    rasterScaleY,
     width,
     height,
     screenMinX,
@@ -633,7 +925,8 @@ function createAnimatedRasterBoundary(options: {
       screenMaxX,
       screenMinY,
       screenMaxY,
-      rasterScale,
+      rasterScaleX,
+      rasterScaleY,
       options.panX,
       options.panY,
       options.zoomX,
@@ -655,6 +948,8 @@ function createAnimatedRasterBoundary(options: {
     rowStart: screenMinY,
     rowEnd: screenMaxY,
     rasterScale,
+    rasterScaleX,
+    rasterScaleY,
     panX: options.panX,
     panY: options.panY,
     zoomX: options.zoomX,
@@ -670,10 +965,28 @@ function createAnimatedRasterBoundary(options: {
   state.nextExactRow = nextRow;
   if (nextRow > screenMaxY) {
     state.complete = true;
-    rebuildAnimatedRasterEdges(state, screenMaxY);
   } else {
-    rebuildAnimatedRasterEdges(state, nextRow - 1);
+    // Fill any rows deferred past the slice budget with coarse center samples
+    // so the full contour remains intact on every zoom frame.
+    buildCoarseCenterScreenCoverage(
+      coverage,
+      width,
+      screenMinX,
+      screenMaxX,
+      nextRow,
+      screenMaxY,
+      rasterScaleX,
+      rasterScaleY,
+      options.panX,
+      options.panY,
+      options.zoomX,
+      options.zoomY,
+      options.sourceWidth,
+      options.sourceHeight,
+      options.sourceData,
+    );
   }
+  rebuildAnimatedRasterEdges(state, screenMaxY);
 
   return { kind: 'animated-raster', state };
 }
@@ -682,7 +995,7 @@ function reducedGridSelectionBoundary(
   selection: Selection,
   grid: ReducedSelectionPreviewGrid,
   viewport: { zoom: number; panX: number; panY: number },
-  canvasSize: { width: number; height: number },
+  canvasSize: SelectionCanvasSize,
   appearance: 'committed' | 'preview',
 ): SelectionBoundary {
   const path = createPath2D();
@@ -700,46 +1013,19 @@ function reducedGridSelectionBoundary(
   const data = grid.data;
   const width = grid.gridWidth;
   const height = grid.gridHeight;
-  let segments = 0;
+  const collector = createDirectedEdgeCollector(MAX_REDUCED_PREVIEW_BOUNDARY_SEGMENTS);
 
   for (let y = minY; y <= maxY; y += 1) {
     const row = y * width;
     const nextRow = (y + 1) * width;
-    const sy = viewport.panY + y * zoomY;
+    const hasDownRow = y + 1 < height;
 
     for (let x = minX; x <= maxX; x += 1) {
       const value = (data[row + x] ?? 0) >= 0.5;
       const right = x + 1 < width ? (data[row + x + 1] ?? 0) >= 0.5 : false;
-      const down = y + 1 < height ? (data[nextRow + x] ?? 0) >= 0.5 : false;
-      const sx = viewport.panX + x * zoomX;
+      const down = hasDownRow ? (data[nextRow + x] ?? 0) >= 0.5 : false;
 
-      if (value && x === 0) {
-        path.moveTo(sx, sy);
-        path.lineTo(sx, sy + zoomY);
-        segments += 1;
-      }
-
-      if (value && y === 0) {
-        path.moveTo(sx, sy);
-        path.lineTo(sx + zoomX, sy);
-        segments += 1;
-      }
-
-      if (value !== right) {
-        const px = sx + zoomX;
-        path.moveTo(px, sy);
-        path.lineTo(px, sy + zoomY);
-        segments += 1;
-      }
-
-      if (value !== down) {
-        const py = sy + zoomY;
-        path.moveTo(sx, py);
-        path.lineTo(sx + zoomX, py);
-        segments += 1;
-      }
-
-      if (segments > MAX_REDUCED_PREVIEW_BOUNDARY_SEGMENTS) {
+      if (!collectCellBoundaryEdges(collector, x, y, value, right, down)) {
         return createAnimatedRasterBoundary({
           selection: null,
           sourceWidth: width,
@@ -757,6 +1043,8 @@ function reducedGridSelectionBoundary(
     }
   }
 
+  const ops = chainDirectedEdgesToOps(collector);
+  emitContourOpsToPath(path, ops, viewport.panX, viewport.panY, zoomX, zoomY);
   return { kind: 'path', path };
 }
 
@@ -764,7 +1052,7 @@ function zoomedLargeSelectionPathBoundary(
   selection: Selection,
   bounds: SelectionBounds,
   viewport: { zoom: number; panX: number; panY: number },
-  canvasSize: { width: number; height: number },
+  canvasSize: SelectionCanvasSize,
   appearance: 'committed' | 'preview',
 ): SelectionBoundary {
   const path = createPath2D();
@@ -790,7 +1078,7 @@ function zoomedLargeSelectionPathBoundary(
   const width = selection.width;
   const height = selection.height;
   const zoom = viewport.zoom;
-  let segments = 0;
+  const collector = createDirectedEdgeCollector(MAX_SELECTION_BOUNDARY_SEGMENTS);
 
   if (summary) {
     const bx0 = visMinX >> 3;
@@ -832,38 +1120,14 @@ function zoomedLargeSelectionPathBoundary(
         for (let y = y0; y <= y1; y += 1) {
           const row = y * width;
           const nextRow = (y + 1) * width;
-          const sy = viewport.panY + y * zoom;
+          const hasDownRow = y + 1 < height;
 
           for (let x = x0; x <= x1; x += 1) {
             const value = (data[row + x] ?? 0) >= 0.5;
             const right = x + 1 < width ? (data[row + x + 1] ?? 0) >= 0.5 : false;
-            const down = y + 1 < height ? (data[nextRow + x] ?? 0) >= 0.5 : false;
-            const sx = viewport.panX + x * zoom;
+            const down = hasDownRow ? (data[nextRow + x] ?? 0) >= 0.5 : false;
 
-            if (value && x === 0) {
-              path.moveTo(sx, sy);
-              path.lineTo(sx, sy + zoom);
-              segments += 1;
-            }
-            if (value && y === 0) {
-              path.moveTo(sx, sy);
-              path.lineTo(sx + zoom, sy);
-              segments += 1;
-            }
-            if (value !== right) {
-              const px = sx + zoom;
-              path.moveTo(px, sy);
-              path.lineTo(px, sy + zoom);
-              segments += 1;
-            }
-            if (value !== down) {
-              const py = sy + zoom;
-              path.moveTo(sx, py);
-              path.lineTo(sx + zoom, py);
-              segments += 1;
-            }
-
-            if (segments > MAX_SELECTION_BOUNDARY_SEGMENTS) {
+            if (!collectCellBoundaryEdges(collector, x, y, value, right, down)) {
               return createAnimatedRasterBoundary({
                 selection,
                 sourceWidth: width,
@@ -883,44 +1147,22 @@ function zoomedLargeSelectionPathBoundary(
       }
     }
 
+    const ops = chainDirectedEdgesToOps(collector);
+    emitContourOpsToPath(path, ops, viewport.panX, viewport.panY, zoom, zoom);
     return { kind: 'path', path };
   }
 
   for (let y = visMinY; y <= visMaxY; y += 1) {
     const row = y * width;
     const nextRow = (y + 1) * width;
-    const sy = viewport.panY + y * zoom;
+    const hasDownRow = y + 1 < height;
 
     for (let x = visMinX; x <= visMaxX; x += 1) {
       const value = (data[row + x] ?? 0) >= 0.5;
       const right = x + 1 < width ? (data[row + x + 1] ?? 0) >= 0.5 : false;
-      const down = y + 1 < height ? (data[nextRow + x] ?? 0) >= 0.5 : false;
-      const sx = viewport.panX + x * zoom;
+      const down = hasDownRow ? (data[nextRow + x] ?? 0) >= 0.5 : false;
 
-      if (value && x === 0) {
-        path.moveTo(sx, sy);
-        path.lineTo(sx, sy + zoom);
-        segments += 1;
-      }
-      if (value && y === 0) {
-        path.moveTo(sx, sy);
-        path.lineTo(sx + zoom, sy);
-        segments += 1;
-      }
-      if (value !== right) {
-        const px = sx + zoom;
-        path.moveTo(px, sy);
-        path.lineTo(px, sy + zoom);
-        segments += 1;
-      }
-      if (value !== down) {
-        const py = sy + zoom;
-        path.moveTo(sx, py);
-        path.lineTo(sx + zoom, py);
-        segments += 1;
-      }
-
-      if (segments > MAX_SELECTION_BOUNDARY_SEGMENTS) {
+      if (!collectCellBoundaryEdges(collector, x, y, value, right, down)) {
         return createAnimatedRasterBoundary({
           selection,
           sourceWidth: width,
@@ -938,23 +1180,28 @@ function zoomedLargeSelectionPathBoundary(
     }
   }
 
+  const ops = chainDirectedEdgesToOps(collector);
+  emitContourOpsToPath(path, ops, viewport.panX, viewport.panY, zoom, zoom);
   return { kind: 'path', path };
 }
 
 function rasterSelectionBoundary(
   selection: Selection,
   viewport: { zoom: number; panX: number; panY: number },
-  canvasSize: { width: number; height: number },
+  canvasSize: SelectionCanvasSize,
   appearance: 'committed' | 'preview',
 ): SelectionBoundary {
-  const drawWidth = Math.max(1, Math.ceil(canvasSize.width));
-  const drawHeight = Math.max(1, Math.ceil(canvasSize.height));
-  const rasterScale = Math.min(
-    1,
+  const drawWidth = Math.max(1, canvasSize.width);
+  const drawHeight = Math.max(1, canvasSize.height);
+  const dpr = canvasSize.dpr && canvasSize.dpr > 0 ? canvasSize.dpr : 1;
+  const targetScale = Math.min(
+    dpr,
     Math.sqrt(MAX_SELECTION_BOUNDARY_RASTER_PIXELS / (drawWidth * drawHeight)),
   );
-  const width = Math.max(1, Math.ceil(drawWidth * rasterScale));
-  const height = Math.max(1, Math.ceil(drawHeight * rasterScale));
+  const width = Math.max(1, Math.round(drawWidth * targetScale));
+  const height = Math.max(1, Math.round(drawHeight * targetScale));
+  const rasterScaleX = width / drawWidth;
+  const rasterScaleY = height / drawHeight;
   const coverage = new Uint8Array(width * height);
 
   // Collapse the exact mask only to the visible overlay resolution. At zooms
@@ -962,15 +1209,15 @@ function rasterSelectionBoundary(
   // when any selected source pixel contributes, so sparse/non-contiguous masks
   // are not replaced by a misleading bounding rectangle.
   for (let y = 0; y < height; y += 1) {
-    const screenTop = y / rasterScale;
-    const screenBottom = (y + 1) / rasterScale;
+    const screenTop = y / rasterScaleY;
+    const screenBottom = (y + 1) / rasterScaleY;
     const minY = Math.max(0, Math.floor((screenTop - viewport.panY) / viewport.zoom));
     const maxY = Math.min(selection.height - 1, Math.ceil((screenBottom - viewport.panY) / viewport.zoom) - 1);
     if (maxY < minY) continue;
 
     for (let x = 0; x < width; x += 1) {
-      const screenLeft = x / rasterScale;
-      const screenRight = (x + 1) / rasterScale;
+      const screenLeft = x / rasterScaleX;
+      const screenRight = (x + 1) / rasterScaleX;
       const minX = Math.max(0, Math.floor((screenLeft - viewport.panX) / viewport.zoom));
       const maxX = Math.min(selection.width - 1, Math.ceil((screenRight - viewport.panX) / viewport.zoom) - 1);
       if (maxX < minX) continue;
@@ -1003,15 +1250,11 @@ function rasterSelectionBoundary(
       const index = y * width + x;
       if (!coverage[index]) continue;
 
-      const boundary = x === 0
-        || y === 0
-        || x === width - 1
-        || y === height - 1
-        || !coverage[index - 1]
-        || !coverage[index + 1]
-        || !coverage[index - width]
-        || !coverage[index + width];
-      if (!boundary) continue;
+      const left = x > 0 && coverage[index - 1] !== 0;
+      const right = x + 1 < width && coverage[index + 1] !== 0;
+      const up = y > 0 && coverage[index - width] !== 0;
+      const down = y + 1 < height && coverage[index + width] !== 0;
+      if (left && right && up && down) continue;
 
       const pixel = index * 4;
       if (appearance === 'preview') {
@@ -1020,7 +1263,7 @@ function rasterSelectionBoundary(
         image.data[pixel + 2] = 255;
         image.data[pixel + 3] = 174;
       } else {
-        const light = (x + y) % 8 < 4;
+        const light = boundaryTangentPhase(x, y, left, right, up, down) < 4;
         image.data[pixel] = light ? 255 : 0;
         image.data[pixel + 1] = light ? 255 : 0;
         image.data[pixel + 2] = light ? 255 : 0;
@@ -1033,13 +1276,9 @@ function rasterSelectionBoundary(
   return { canvas: raster, drawHeight, drawWidth, kind: 'raster' };
 }
 
-// Document-space edge segments cached per immutable Selection so pan and zoom
-// project cached edge coordinates instead of rescanning every mask pixel.
-// Each segment occupies 3 Int32 slots: [x, y, kind], where kind is:
-//   0: left border   (sx, sy) -> (sx, sy + zoom)
-//   1: top border    (sx, sy) -> (sx + zoom, sy)
-//   2: right edge    (sx + zoom, sy) -> (sx + zoom, sy + zoom)
-//   3: bottom edge   (sx, sy + zoom) -> (sx + zoom, sy + zoom)
+// Document-space contour operations cached per immutable Selection so pan and zoom
+// project chained contour vertices instead of rescanning every mask pixel.
+// Each vertex entry occupies 3 Int32 slots: [op, x, y] where op 0 is moveTo and op 1 is lineTo.
 const selectionEdgeSegmentsCache = new WeakMap<Selection, Int32Array | 'exceeds-segment-budget'>();
 
 // Selection boundary and marching ants ───────────────────────────────
@@ -1061,58 +1300,83 @@ function extractSelectionEdgeSegments(selection: Selection): Int32Array | 'excee
   const minY = Math.max(0, bounds.y - 1);
   const maxX = Math.min(selection.width - 1, bounds.x + bounds.w - 1);
   const maxY = Math.min(selection.height - 1, bounds.y + bounds.h - 1);
-  let capacity = 1024 * 3;
-  let buffer = new Int32Array(capacity);
-  let offset = 0;
-  let segments = 0;
+  const collector = createDirectedEdgeCollector(MAX_SELECTION_BOUNDARY_SEGMENTS);
+  const summary = getSelectionBlockSummary(selection);
+  const width = selection.width;
+  const height = selection.height;
+  const data = selection.data;
 
-  const pushSegment = (x: number, y: number, kind: number): boolean => {
-    segments += 1;
-    if (segments > MAX_SELECTION_BOUNDARY_SEGMENTS) {
-      return false;
+  if (summary) {
+    const bx0 = minX >> 3;
+    const bx1 = maxX >> 3;
+    const by0 = minY >> 3;
+    const by1 = maxY >> 3;
+    const cols = summary.cols;
+    const rows = summary.rows;
+    const states = summary.states;
+
+    for (let by = by0; by <= by1; by += 1) {
+      const blockRow = by * cols;
+      const y0 = Math.max(minY, by * SELECTION_BLOCK_SIZE);
+      const y1 = Math.min(maxY, (by + 1) * SELECTION_BLOCK_SIZE - 1);
+
+      for (let bx = bx0; bx <= bx1; bx += 1) {
+        const state = states[blockRow + bx]!;
+        if (state === SELECTION_BLOCK_OUTSIDE) {
+          const rightOutside = bx + 1 >= cols || states[blockRow + bx + 1] === SELECTION_BLOCK_OUTSIDE;
+          const downOutside = by + 1 >= rows || states[(by + 1) * cols + bx] === SELECTION_BLOCK_OUTSIDE;
+          if (rightOutside && downOutside) {
+            continue;
+          }
+        } else if (
+          state === SELECTION_BLOCK_INSIDE
+          && bx > 0
+          && by > 0
+          && (bx + 1) * SELECTION_BLOCK_SIZE < width
+          && (by + 1) * SELECTION_BLOCK_SIZE < height
+          && states[blockRow + bx + 1] === SELECTION_BLOCK_INSIDE
+          && states[(by + 1) * cols + bx] === SELECTION_BLOCK_INSIDE
+        ) {
+          continue;
+        }
+
+        const x0 = Math.max(minX, bx * SELECTION_BLOCK_SIZE);
+        const x1 = Math.min(maxX, (bx + 1) * SELECTION_BLOCK_SIZE - 1);
+
+        for (let y = y0; y <= y1; y += 1) {
+          const rowOffset = y * width;
+          const nextRowOffset = (y + 1) * width;
+          const hasDownRow = y + 1 < height;
+          for (let x = x0; x <= x1; x += 1) {
+            const value = (data[rowOffset + x] ?? 0) >= 0.5;
+            const right = x + 1 < width ? (data[rowOffset + x + 1] ?? 0) >= 0.5 : false;
+            const down = hasDownRow ? (data[nextRowOffset + x] ?? 0) >= 0.5 : false;
+            if (!collectCellBoundaryEdges(collector, x, y, value, right, down)) {
+              selectionEdgeSegmentsCache.set(selection, 'exceeds-segment-budget');
+              return 'exceeds-segment-budget';
+            }
+          }
+        }
+      }
     }
-    if (offset + 3 > capacity) {
-      capacity = Math.min((MAX_SELECTION_BOUNDARY_SEGMENTS + 1) * 3, capacity * 2);
-      const grown = new Int32Array(capacity);
-      grown.set(buffer);
-      buffer = grown;
-    }
-    buffer[offset] = x;
-    buffer[offset + 1] = y;
-    buffer[offset + 2] = kind;
-    offset += 3;
-    return true;
-  };
-
-  for (let y = minY; y <= maxY; y += 1) {
-    const rowOffset = y * selection.width;
-    const nextRowOffset = (y + 1) * selection.width;
-    const hasDownRow = y + 1 < selection.height;
-    for (let x = minX; x <= maxX; x += 1) {
-      const value = (selection.data[rowOffset + x] ?? 0) >= 0.5;
-      const right = x + 1 < selection.width ? (selection.data[rowOffset + x + 1] ?? 0) >= 0.5 : false;
-      const down = hasDownRow ? (selection.data[nextRowOffset + x] ?? 0) >= 0.5 : false;
-
-      if (value && x === 0 && !pushSegment(x, y, 0)) {
-        selectionEdgeSegmentsCache.set(selection, 'exceeds-segment-budget');
-        return 'exceeds-segment-budget';
-      }
-      if (value && y === 0 && !pushSegment(x, y, 1)) {
-        selectionEdgeSegmentsCache.set(selection, 'exceeds-segment-budget');
-        return 'exceeds-segment-budget';
-      }
-      if (value !== right && !pushSegment(x, y, 2)) {
-        selectionEdgeSegmentsCache.set(selection, 'exceeds-segment-budget');
-        return 'exceeds-segment-budget';
-      }
-      if (value !== down && !pushSegment(x, y, 3)) {
-        selectionEdgeSegmentsCache.set(selection, 'exceeds-segment-budget');
-        return 'exceeds-segment-budget';
+  } else {
+    for (let y = minY; y <= maxY; y += 1) {
+      const rowOffset = y * width;
+      const nextRowOffset = (y + 1) * width;
+      const hasDownRow = y + 1 < height;
+      for (let x = minX; x <= maxX; x += 1) {
+        const value = (data[rowOffset + x] ?? 0) >= 0.5;
+        const right = x + 1 < width ? (data[rowOffset + x + 1] ?? 0) >= 0.5 : false;
+        const down = hasDownRow ? (data[nextRowOffset + x] ?? 0) >= 0.5 : false;
+        if (!collectCellBoundaryEdges(collector, x, y, value, right, down)) {
+          selectionEdgeSegmentsCache.set(selection, 'exceeds-segment-budget');
+          return 'exceeds-segment-budget';
+        }
       }
     }
   }
 
-  const packed = buffer.slice(0, offset);
+  const packed = chainDirectedEdgesToOps(collector);
   selectionEdgeSegmentsCache.set(selection, packed);
   return packed;
 }
@@ -1129,7 +1393,7 @@ const selectionBoundaryCache: { plane: WeakRef<Float32Array>; key: string; bound
 export function selectionBoundary(
   selection: Selection,
   viewport: { zoom: number; panX: number; panY: number },
-  canvasSize: { width: number; height: number },
+  canvasSize: SelectionCanvasSize,
   appearance: 'committed' | 'preview',
 ): SelectionBoundary {
   // A reduced preview grid is attached per Selection object, not per coverage
@@ -1141,7 +1405,7 @@ export function selectionBoundary(
 
   const b = selection.bounds;
   const key = [selection.width, selection.height, b?.x, b?.y, b?.w, b?.h,
-    viewport.zoom, viewport.panX, viewport.panY, canvasSize.width, canvasSize.height, appearance].join(':');
+    viewport.zoom, viewport.panX, viewport.panY, canvasSize.width, canvasSize.height, canvasSize.dpr ?? 1, appearance].join(':');
   const index = selectionBoundaryCache.findIndex(entry => entry.plane.deref() === selection.data && entry.key === key);
   if (index >= 0) {
     const [entry] = selectionBoundaryCache.splice(index, 1);
@@ -1158,7 +1422,7 @@ export function selectionBoundary(
 function buildSelectionBoundary(
   selection: Selection,
   viewport: { zoom: number; panX: number; panY: number },
-  canvasSize: { width: number; height: number },
+  canvasSize: SelectionCanvasSize,
   appearance: 'committed' | 'preview',
 ): SelectionBoundary {
   const path = createPath2D();
@@ -1199,28 +1463,7 @@ function buildSelectionBoundary(
     return rasterSelectionBoundary(selection, viewport, canvasSize, appearance);
   }
 
-  const { panX, panY, zoom } = viewport;
-  for (let index = 0; index < extracted.length; index += 3) {
-    const sx = panX + extracted[index]! * zoom;
-    const sy = panY + extracted[index + 1]! * zoom;
-    const kind = extracted[index + 2]!;
-    if (kind === 0) {
-      path.moveTo(sx, sy);
-      path.lineTo(sx, sy + zoom);
-    } else if (kind === 1) {
-      path.moveTo(sx, sy);
-      path.lineTo(sx + zoom, sy);
-    } else if (kind === 2) {
-      const px = sx + zoom;
-      path.moveTo(px, sy);
-      path.lineTo(px, sy + zoom);
-    } else {
-      const py = sy + zoom;
-      path.moveTo(sx, py);
-      path.lineTo(sx + zoom, py);
-    }
-  }
-
+  emitContourOpsToPath(path, extracted, viewport.panX, viewport.panY, viewport.zoom, viewport.zoom);
   return { kind: 'path', path };
 }
 
