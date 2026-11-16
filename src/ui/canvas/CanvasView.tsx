@@ -36,7 +36,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
-import { retainLayerThumbnails, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
+import { retainLayerThumbnailsAsync, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
 // Type-only: a value import would pull the inspector's perceptual-analysis code into the boot chunk.
 import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { LayerResourceSnapshot, ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
@@ -3389,6 +3389,7 @@ export function CanvasView() {
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
         invalidateEffectCaches: (nodeIds) => compositor.invalidateEffectCaches(nodeIds),
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
+        captureHistogramAsync: (layer, signal) => compositor.captureLayerHistogramAsync(layer, 256, 192, signal),
         captureCompositeSample: (maxEdge) => {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument
@@ -4844,6 +4845,7 @@ export function CanvasView() {
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
+  const [thumbnailRefreshNonce, setThumbnailRefreshNonce] = useState(0);
   const layerThumbnailRetentionRef = useRef<{
     documentId: string | null;
     entries: Map<string, RetainedLayerThumbnail<LayerResourceResidencyWitnessV1>>;
@@ -4870,10 +4872,11 @@ export function CanvasView() {
       return undefined;
     }
 
+    const controller = new AbortController();
     const frame = window.requestAnimationFrame(() => {
       const current = useEditorStore.getState().document;
 
-      if (!current) {
+      if (!current || controller.signal.aborted) {
         return;
       }
 
@@ -4891,7 +4894,7 @@ export function CanvasView() {
       // residency proof (texture and mask identity + their storage-mutation
       // generations + the layer source revision + the mask generation) decides
       // which sources actually moved; anything it cannot prove is re-read.
-      const plan = retainLayerThumbnails<LayerResourceResidencyWitnessV1>(
+      void retainLayerThumbnailsAsync<LayerResourceResidencyWitnessV1>(
         current.layers.map((layer) => layer.id),
         retention.entries,
         {
@@ -4906,35 +4909,48 @@ export function CanvasView() {
             return compositor.captureLayerResourceWitness(layerId, sourceSize.w, sourceSize.h);
           },
           witnessCurrent: (witness) => compositor.layerResourceWitnessMatches(witness),
-          captureImage: (layerId) => {
+          captureImage: async (layerId) => {
             const layer = layersById.get(layerId);
 
             if (!layer) {
               return {};
             }
 
-            const layerThumb = layer.type === 'raster' ? compositor.captureLayerThumbnail(layer) : null;
-            const maskThumb = layer.hasMask ? compositor.captureLayerThumbnail(layer, true) : null;
+            const [layerThumb, maskThumb] = await Promise.all([
+              layer.type === 'raster'
+                ? compositor.captureLayerThumbnailAsync(layer, false, 40, 32, controller.signal)
+                : Promise.resolve(null),
+              layer.hasMask
+                ? compositor.captureLayerThumbnailAsync(layer, true, 40, 32, controller.signal)
+                : Promise.resolve(null),
+            ]);
             return {
               layer: layerThumb ?? undefined,
               mask: maskThumb ?? undefined,
             };
           },
         },
-      );
-
-      // Republish whenever an image moved, and whenever the store no longer
-      // holds the exact object this effect last published — a document install
-      // resets the map, and retention must not leave a stale one standing.
-      if (plan.changed || useEditorStore.getState().layerThumbnails !== retention.published) {
-        const thumbnails: Record<string, LayerThumbnail> = plan.images;
-        retention.published = thumbnails;
-        setLayerThumbnails(thumbnails);
-      }
+        controller.signal,
+      ).then((plan) => {
+        if (!plan || controller.signal.aborted) {
+          return;
+        }
+        // Republish whenever an image moved, and whenever the store no longer
+        // holds the exact object this effect last published — a document install
+        // resets the map, and retention must not leave a stale one standing.
+        if (plan.changed || useEditorStore.getState().layerThumbnails !== retention.published) {
+          const thumbnails: Record<string, LayerThumbnail> = plan.images;
+          retention.published = thumbnails;
+          setLayerThumbnails(thumbnails);
+        }
+      });
     });
 
-    return () => window.cancelAnimationFrame(frame);
-  }, [thumbnailDocumentId, thumbnailDocumentRevision, setLayerThumbnails]);
+    return () => {
+      controller.abort();
+      window.cancelAnimationFrame(frame);
+    };
+  }, [thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
 
   const showZoomReadout = useCallback((zoom: number) => {
     zoomReadoutControllerRef.current?.(zoom);
@@ -5375,6 +5391,7 @@ export function CanvasView() {
     saveInFlightRef,
     documentTabsRef,
     fileInputRef,
+    onSampleLayersHydrated: () => setThumbnailRefreshNonce((n) => n + 1),
     filePickerModeRef,
     inlineTextEditRef,
     interactionRef,
