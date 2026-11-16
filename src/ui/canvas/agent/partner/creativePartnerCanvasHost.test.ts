@@ -14,13 +14,14 @@ import type { ProjectContextTicketV1 } from '@/lib/library/creativeContinuityDb'
 import { creativeAssignmentSourceFixtureV1, projectContextMaterialFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1 } from './creativePartnerCanvasHost';
 import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasTypes';
+import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/ui/canvas/agent/creativePartnerCandidateAdapter', () => ({ createCreativePartnerCandidateAdapterV1: mocked.create }));
 const subjectCutout = vi.hoisted(() => ({ compute: vi.fn() }));
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({ computeSubjectCutout: subjectCutout.compute }));
 const sessions: CreativePartnerCanvasSessionV1[] = [];
-afterEach(() => { for (const session of sessions.splice(0)) session.dispose(); vi.clearAllMocks(); });
+afterEach(() => { for (const session of sessions.splice(0)) session.dispose(); resetAskAreaState(); vi.clearAllMocks(); });
 
 function fixture(width = 9, height = 5, deferPreparation = false) {
   const document = createBlankDocument(width, height);
@@ -1129,5 +1130,92 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     await follow('only the left side');
     expect(adopted.map(item => item.target)).toEqual(['subject', 'left', 'left']);
     expect(adopted[2]!.alpha8[20 * 60 + 2]).toBe(255);
+  });
+});
+
+describe('Ask one-gesture marked region drafts and follow-ups', () => {
+  it('prompts "Drag over the eyes", adopts the feathered stroke once, and steers "more", "a bit less", and "also brighten them"', async () => {
+    const f = fixture(20, 12);
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    f.adapter.adoptLocalMarkedRegion = vi.fn(async ({ attempt, alpha8 }) => {
+      const region: CreativeAssignmentRegionV1 = {
+        regionId: 'eyes-region',
+        acceptanceId: 'eyes-acceptance',
+        source: attempt.source,
+        referenceBranchId: 'source-branch',
+        referenceFrameId: 'source-frame',
+        width: attempt.source.width,
+        height: attempt.source.height,
+        mapping: 'identity-v1',
+        maskGeneration: 0,
+        maskDigest: reviewedSelectionAlpha8DigestV1(attempt.source.width, attempt.source.height, alpha8)!,
+        provenance: 'drawn',
+        polarity: 'edit-inside',
+      };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region])!;
+      return { code: 'accepted' as const, region, capability };
+    });
+
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
+    expect(f.session.client.dispatch({
+      type: 'submit',
+      text: 'sharpen the eyes',
+      context: f.session.client.getView().inputContext,
+    }).code).toBe('accepted');
+
+    await vi.waitFor(() => {
+      const view = f.session.client.getView();
+      expect(view.execution).toBe('idle');
+      expect(view.reply).toEqual({ kind: 'hint', reason: 'needs-area', text: 'Drag over the eyes' });
+    });
+
+    // Simulate one feathered drag across the eyes
+    const feathered = new Float32Array(20 * 12);
+    for (let y = 3; y <= 6; y += 1) {
+      for (let x = 5; x <= 14; x += 1) {
+        feathered[y * 20 + x] = y === 3 || y === 6 ? 0.5 : 1;
+      }
+    }
+    setAskMarkedArea(
+      { documentId: f.document.id, revision: f.document.revision, width: 20, height: 12 },
+      feathered,
+    );
+
+    expect(f.session.client.dispatch({
+      type: 'submit',
+      text: 'sharpen the eyes',
+      context: f.session.client.getView().inputContext,
+    }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    expect(f.adapter.adoptLocalMarkedRegion).toHaveBeenCalledTimes(1);
+    expect(f.session.client.getView().reply?.text).toBe('Sharper, +90 %');
+    expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([
+      { kind: 'sharpen', scalePermille: 900, scope: { kind: 'region', regionId: 'eyes-region' } },
+    ]);
+
+    // Follow-ups reuse the exact same region without re-adopting
+    for (const [words, expectedOps] of [
+      ['more', [{ kind: 'sharpen', scalePermille: 1350, scope: { kind: 'region', regionId: 'eyes-region' } }]],
+      ['a bit less', [{ kind: 'sharpen', scalePermille: 1200, scope: { kind: 'region', regionId: 'eyes-region' } }]],
+      ['also brighten them', [
+        { kind: 'exposure', exposureMilliEv: 350, scope: { kind: 'region', regionId: 'eyes-region' } },
+        { kind: 'sharpen', scalePermille: 1200, scope: { kind: 'region', regionId: 'eyes-region' } },
+      ]],
+    ] as const) {
+      const beforeDigest = f.session.client.getView().currentDraft?.graphDigest;
+      expect(f.session.client.dispatch({
+        type: 'steer',
+        text: words,
+        context: f.session.client.getView().inputContext!,
+      }).code).toBe('accepted');
+      await vi.waitFor(() => {
+        const view = f.session.client.getView();
+        expect(view.execution).toBe('idle');
+        expect(view.currentDraft?.graphDigest).not.toBe(beforeDigest);
+      });
+      expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject(expectedOps);
+    }
+    expect(f.adapter.adoptLocalMarkedRegion).toHaveBeenCalledTimes(1);
   });
 });

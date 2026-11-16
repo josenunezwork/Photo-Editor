@@ -11,8 +11,15 @@ import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { AskStartingPoints, type AskBackgroundStarterRenderOptions, type AskStarterTileRoom } from './AskStartingPoints';
 import { AskComposer } from './AskComposer';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
-import { setAskAreaToolMode } from './area/askAreaState';
+import {
+  beginAskAreaPendingRequest,
+  cancelAskAreaPendingRequest,
+  setAskAreaToolMode,
+  useActiveAskArea,
+} from './area/askAreaState';
 import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
+import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { useEditorStore } from '@/state/editorStore';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskDraftBar } from './AskPhotoDraft';
 import { useAskKeep } from './useAskKeep';
@@ -166,7 +173,7 @@ export function AskExperience(props: AskExperienceProps) {
     && (view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial');
   const submit = () => {
     if (!canSubmit) return;
-    setAskAreaToolMode('idle');
+    cancelAskAreaPendingRequest();
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
     if (action === 'steer' && draft.context) emit({ type: 'steer', text: draft.text, context: draft.context });
@@ -246,14 +253,21 @@ export function AskExperience(props: AskExperienceProps) {
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
   const latestWords = latestMessage?.text ?? '';
   const engineWords = draft.text.trim().length > 0 ? draft.text : latestWords;
+  const needsAreaHint = view.reply?.kind === 'hint' && view.reply.reason === 'needs-area';
+  const needsAreaClauses = view.brief?.clauses.filter(clause => clause.support === 'needs-target') ?? [];
+  const regionDraftWords = needsAreaClauses.length > 0
+    ? needsAreaClauses.map(clause => clause.wording)
+    : (latestWords.trim().length > 0 ? [latestWords] : []);
+  const canDraftInRegion = needsAreaHint && regionDraftWords.length > 0
+    && regionDraftWords.every(words => canDraftCreativeAssignmentInRegionV1(words, view.source ?? undefined));
   const toolWords = view.brief?.clauses.filter(clause => clause.support === 'unsupported' || clause.support === 'guided'
-    || clause.support === 'needs-clarification' || clause.support === 'needs-target').map(clause => clause.wording) ?? [];
-  if (toolWords.length === 0 && (onDeviceCannot || currentFailure === ASK_REFUSAL_COPY['needs-target'])) toolWords.push(latestWords || engineWords);
+    || clause.support === 'needs-clarification'
+    || (clause.support === 'needs-target' && !canDraftCreativeAssignmentInRegionV1(clause.wording, view.source ?? undefined))).map(clause => clause.wording) ?? [];
+  if (toolWords.length === 0 && (onDeviceCannot || (currentFailure === ASK_REFUSAL_COPY['needs-target'] && !canDraftInRegion))) toolWords.push(latestWords || engineWords);
   const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(toolWords.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
   const hasTools = !taskWorkspaceActive && toolCommands.length > 0;
-  const needsAreaHint = view.reply?.kind === 'hint' && view.reply.reason === 'needs-area';
   const specificHint = view.reply?.kind === 'hint' && (
     view.reply.reason !== 'not-understood'
     || (view.reply.text !== CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood
@@ -276,12 +290,14 @@ export function AskExperience(props: AskExperienceProps) {
     onOpenEngine?.(engineWords);
   }, [subjectBackgroundFailure, hasTools, engineReply, engineWords, onOpenEngine, sendCount]);
   const engineStarters = props.onOpenEngineStarter ? [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS] : [];
+  const openDocument = useEditorStore(s => s.document);
+  const activeAskArea = useActiveAskArea(openDocument);
   const selectedAreaView = selectedArea?.getView();
-  const areaStarters = view.scope.kind === 'region' || selectedAreaView !== undefined
+  const areaStarters = view.scope.kind === 'region' || activeAskArea.hasArea || selectedAreaView !== undefined
     && (selectedAreaView.target === 'selected-area' || selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything');
   const showHelp = !hasTools && !taskWorkspaceActive && !engineReply && !disconnectedEngineReply && view.brief === null && refusedUnsupported;
   // Mark Area is the answer when the runtime asks for an area; otherwise it is an option. Unavailable, it is not shown.
-  const markAnswers = view.refusal === 'needs-target';
+  const markAnswers = view.refusal === 'needs-target' && !canDraftInRegion;
   const markOffered = showMarkArea && markedEligible;
   const writeStarter = (text: string) => { onDraftChange({ text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); };
   // Local chips draft on click; only mask-free treatments audition on hover. Engine chips open the send card,
@@ -524,6 +540,25 @@ export function AskExperience(props: AskExperienceProps) {
     && announcedReply.current?.key !== replyRequestKey) announcedReply.current = { key: replyRequestKey, text: replyLine };
   const requestReply = replyStatus && !kept && !undone && announcedReply.current?.key === replyRequestKey
     ? announcedReply.current.text : null;
+  const armedPendingKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      !taskWorkspaceActive
+      && presentation === 'column'
+      && hasOpenPhoto
+      && replySettled
+      && canDraftInRegion
+      && latestWords.trim().length > 0
+      && armedPendingKey.current !== replyRequestKey
+    ) {
+      armedPendingKey.current = replyRequestKey;
+      beginAskAreaPendingRequest({
+        key: replyRequestKey,
+        text: latestWords,
+        prompt: replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
+      });
+    }
+  }, [canDraftInRegion, hasOpenPhoto, latestWords, presentation, replyLine, replyRequestKey, replySettled, taskWorkspaceActive]);
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
@@ -586,9 +621,17 @@ export function AskExperience(props: AskExperienceProps) {
           measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton}
           renderBackgroundStarter={backgroundStarterButton} /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
-          reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={<>{teachFollowUps ? <p data-ask-follow-up-hint="true" className="px-1 text-[12px] leading-5 text-secondary">{ASK_COPY.followUpHint}</p> : null}{followUps}{replySettled && needsAreaHint && hasOpenPhoto ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
-            if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
-            setAskAreaToolMode('brush');
+          reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={<>{teachFollowUps ? <p data-ask-follow-up-hint="true" className="px-1 text-[12px] leading-5 text-secondary">{ASK_COPY.followUpHint}</p> : null}{followUps}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+            if (canDraftInRegion && latestWords.trim().length > 0) {
+              beginAskAreaPendingRequest({
+                key: replyRequestKey,
+                text: latestWords,
+                prompt: replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
+              });
+            } else {
+              if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
+              setAskAreaToolMode('brush');
+            }
           }}>{ASK_COPY.brushAreaOnPhoto}</button></div> : null}{props.getEditorCommands ? <AskEditorTools commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint} /> : null}</>} /> : null}
         {hasTools && engineReply && !onSendToEngine ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>

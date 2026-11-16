@@ -20,9 +20,16 @@ export interface ActiveAskArea {
   readonly ignoredDocumentSelection: boolean;
 }
 
+export interface AskPendingAreaRequest {
+  readonly key: string;
+  readonly text: string;
+  readonly prompt: string;
+}
+
 export interface AskAreaSnapshot extends ActiveAskArea {
   readonly toolMode: AskAreaToolMode;
   readonly finding: boolean;
+  readonly pendingRequest: AskPendingAreaRequest | null;
 }
 
 interface InternalAskAreaState {
@@ -30,6 +37,7 @@ interface InternalAskAreaState {
   readonly ignoredSelection: Selection | null;
   readonly toolMode: AskAreaToolMode;
   readonly finding: boolean;
+  readonly pendingRequest: AskPendingAreaRequest | null;
 }
 
 let state: InternalAskAreaState = {
@@ -37,9 +45,11 @@ let state: InternalAskAreaState = {
   ignoredSelection: null,
   toolMode: 'idle',
   finding: false,
+  pendingRequest: null,
 };
 
 const listeners = new Set<() => void>();
+const pendingCompleteListeners = new Set<(completed: AskPendingAreaRequest) => void>();
 const featheredSelectionCache = new WeakMap<Selection, Float32Array | null>();
 
 function emit(): void {
@@ -99,6 +109,7 @@ export function clearAskMarkedArea(
     && state.ignoredSelection === nextIgnored
     && state.toolMode === 'idle'
     && !state.finding
+    && state.pendingRequest === null
   ) {
     return;
   }
@@ -107,18 +118,85 @@ export function clearAskMarkedArea(
     ignoredSelection: nextIgnored,
     toolMode: 'idle',
     finding: false,
+    pendingRequest: null,
   };
   emit();
 }
 
 export function setAskAreaToolMode(toolMode: AskAreaToolMode): void {
-  if (state.toolMode === toolMode) return;
-  state = { ...state, toolMode };
+  const nextPending = toolMode === 'idle' ? null : state.pendingRequest;
+  if (state.toolMode === toolMode && state.pendingRequest === nextPending) return;
+  state = { ...state, toolMode, pendingRequest: nextPending };
   emit();
 }
 
 export function toggleAskAreaToolMode(toolMode: Exclude<AskAreaToolMode, 'idle'>): void {
   setAskAreaToolMode(state.toolMode === toolMode ? 'idle' : toolMode);
+}
+
+/** Arms a one-gesture live drag on the canvas for a part-targeted request without switching editor tools. */
+export function beginAskAreaPendingRequest(request: AskPendingAreaRequest): void {
+  if (
+    state.toolMode === 'brush'
+    && state.pendingRequest?.key === request.key
+    && state.pendingRequest.text === request.text
+    && state.pendingRequest.prompt === request.prompt
+  ) {
+    return;
+  }
+  state = {
+    ...state,
+    toolMode: 'brush',
+    finding: false,
+    pendingRequest: request,
+  };
+  emit();
+}
+
+export function cancelAskAreaPendingRequest(): void {
+  if (state.toolMode === 'idle' && state.pendingRequest === null && !state.finding) return;
+  state = {
+    ...state,
+    toolMode: 'idle',
+    finding: false,
+    pendingRequest: null,
+  };
+  emit();
+}
+
+/** Completes a gesture; when a part-targeted request was waiting, ends brush mode and notifies Ask to draft immediately. */
+export function completeAskAreaMarkedGesture(
+  binding: AskMarkedAreaBinding,
+  featheredMask: Float32Array,
+): void {
+  const pending = state.pendingRequest;
+  setAskMarkedArea(binding, featheredMask);
+  if (!pending) return;
+  const resolved = state.entry;
+  if (
+    !resolved
+    || resolved.documentId !== binding.documentId
+    || resolved.revision !== binding.revision
+  ) {
+    return;
+  }
+  state = {
+    ...state,
+    toolMode: 'idle',
+    finding: false,
+    pendingRequest: null,
+  };
+  emit();
+  for (const listener of [...pendingCompleteListeners]) listener(pending);
+}
+
+export function subscribeAskAreaPendingRequestComplete(
+  listener: (completed: AskPendingAreaRequest) => void,
+): () => void {
+  pendingCompleteListeners.add(listener);
+  return () => {
+    pendingCompleteListeners.delete(listener);
+  };
 }
 
 export function setAskAreaFinding(finding: boolean): void {
@@ -133,6 +211,7 @@ export function resetAskAreaState(): void {
     ignoredSelection: null,
     toolMode: 'idle',
     finding: false,
+    pendingRequest: null,
   };
   emit();
 }
@@ -239,5 +318,6 @@ export function useActiveAskArea(
     ...resolved,
     toolMode: raw.toolMode,
     finding: raw.finding,
+    pendingRequest: raw.pendingRequest,
   };
 }

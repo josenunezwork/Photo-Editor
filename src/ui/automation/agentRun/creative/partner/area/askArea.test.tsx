@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
@@ -8,7 +9,13 @@ import { AskAreaCanvasOverlay, parseCssColorRgb } from './AskAreaCanvasOverlay';
 import { AskAreaComposerBar } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { pickObjectAtPoint, rasterizeRoughBrushStroke } from './askAreaSegmentation';
-import { resetAskAreaState, resolveActiveAskArea } from './askAreaState';
+import {
+  beginAskAreaPendingRequest,
+  getAskAreaRawState,
+  resetAskAreaState,
+  resolveActiveAskArea,
+  subscribeAskAreaPendingRequestComplete,
+} from './askAreaState';
 
 let workspace: HTMLElement;
 
@@ -245,5 +252,92 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     await waitFor(() => expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy());
     expect(resolveActiveAskArea(useEditorStore.getState().document).source).toBe('ask');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('completes a pending part request in one drag gesture and cancels back to Ask on Escape', () => {
+    const w = 200;
+    const h = 150;
+    const doc = createBlankDocument(w, h, 'Portrait');
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => ({
+        createImageData: (cw: number, ch: number) => ({
+          width: cw,
+          height: ch,
+          data: new Uint8ClampedArray(cw * ch * 4),
+        }),
+        putImageData: vi.fn(),
+        clearRect: vi.fn(),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
+    );
+    act(() => {
+      useEditorStore.getState().setDocument(doc);
+    });
+    const composerRef = createRef<HTMLTextAreaElement>();
+    const onCompleted = vi.fn();
+    const unsubscribe = subscribeAskAreaPendingRequestComplete(onCompleted);
+
+    render(
+      <>
+        <textarea ref={composerRef} aria-label="Ask composer" />
+        <AskAreaComposerBar />
+        <AskAreaCanvasOverlay active composerRef={composerRef} />
+      </>,
+    );
+
+    act(() => {
+      beginAskAreaPendingRequest({
+        key: 'req-1',
+        text: 'sharpen the eyes',
+        prompt: 'Drag over the eyes',
+      });
+    });
+
+    expect(screen.getByText('Drag over the eyes · Esc to cancel')).toBeTruthy();
+    expect(workspace.querySelector('[data-ask-area-surface="brush"]')).not.toBeNull();
+
+    // Escape cancels back to Ask and focuses the composer without completing the request
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(getAskAreaRawState().toolMode).toBe('idle');
+    expect(getAskAreaRawState().pendingRequest).toBeNull();
+    expect(document.activeElement).toBe(composerRef.current);
+    expect(onCompleted).not.toHaveBeenCalled();
+
+    // Re-arm and perform a single drag over the eyes -> completes in one gesture
+    act(() => {
+      beginAskAreaPendingRequest({
+        key: 'req-1',
+        text: 'sharpen the eyes',
+        prompt: 'Drag over the eyes',
+      });
+    });
+    const surface = workspace.querySelector<HTMLElement>('[data-ask-area-surface="brush"]')!;
+    fireEvent(
+      surface,
+      Object.assign(new MouseEvent('pointerdown', { button: 0, clientX: 60, clientY: 55, bubbles: true }), { pointerId: 1 }),
+    );
+    fireEvent(
+      surface,
+      Object.assign(new MouseEvent('pointermove', { button: 0, clientX: 130, clientY: 55, bubbles: true }), { pointerId: 1 }),
+    );
+    fireEvent(
+      surface,
+      Object.assign(new MouseEvent('pointerup', { button: 0, clientX: 130, clientY: 55, bubbles: true }), { pointerId: 1 }),
+    );
+
+    expect(getAskAreaRawState().toolMode).toBe('idle');
+    expect(getAskAreaRawState().pendingRequest).toBeNull();
+    expect(onCompleted).toHaveBeenCalledTimes(1);
+    expect(onCompleted).toHaveBeenCalledWith({
+      key: 'req-1',
+      text: 'sharpen the eyes',
+      prompt: 'Drag over the eyes',
+    });
+    const resolved = resolveActiveAskArea(useEditorStore.getState().document);
+    expect(resolved.hasArea).toBe(true);
+    expect(resolved.source).toBe('ask');
+    expect(resolved.featheredMask![55 * w + 95]).toBeGreaterThan(0.95);
+    expect(resolved.featheredMask![140 * w + 190]).toBe(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    unsubscribe();
   });
 });

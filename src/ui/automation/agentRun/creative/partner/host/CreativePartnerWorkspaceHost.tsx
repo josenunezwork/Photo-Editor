@@ -28,6 +28,11 @@ import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, Creativ
 import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner/AskSelectedAreaAction';
 import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { AskAreaCanvasOverlay } from '@/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay';
+import {
+  resolveActiveAskArea,
+  subscribeAskAreaPendingRequestComplete,
+} from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
 import { ProtectedAreaControls } from '@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls';
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
@@ -699,9 +704,55 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
   const onDeviceServes = (text: string): boolean => {
     const document = useEditorStore.getState().document;
     const photo = photoNow();
+    const activeArea = resolveActiveAskArea(document);
     return document !== null && (autoCorrectionKind(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
+      || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null));
   };
+  useEffect(() => {
+    return subscribeAskAreaPendingRequestComplete((completed) => {
+      const live = sessionRef.current;
+      const openDoc = useEditorStore.getState().document;
+      if (!mounted.current || !live || !openDoc) return;
+      const dispatchMarkedRequest = () => {
+        const liveView = live.client.getView();
+        const input: CreativeAssignmentInputV1 = liveView.actions.steer.enabled && liveView.inputContext !== null
+          ? { type: 'steer', text: completed.text, context: liveView.inputContext }
+          : { type: 'submit', text: completed.text, context: liveView.inputContext };
+        endAudition();
+        setSubjectSourceFailure(null);
+        retireInitialRequest();
+        setUndone(false);
+        setMessages((current) => {
+          for (let index = current.length - 1; index >= 0; index -= 1) {
+            const msg = current[index]!;
+            if (msg.role === 'user') {
+              const { reply: _reply, replyDrafted: _drafted, ...rest } = msg;
+              return [...current.slice(0, index), rest, ...current.slice(index + 1)];
+            }
+          }
+          return current;
+        });
+        const result = live.client.dispatch(input);
+        if (result.code === 'refused') {
+          setFailure(ASK_REFUSAL_COPY[result.reason]);
+        } else {
+          setFailure(null);
+        }
+      };
+      if (!live.client.getView().source) {
+        void admitSource(completed.text).then((admitted) => {
+          if (admitted && mounted.current && sessionRef.current === live && useEditorStore.getState().document === openDoc) {
+            dispatchMarkedRequest();
+          }
+        });
+        return;
+      }
+      dispatchMarkedRequest();
+    });
+  // Refs and store getters read live session state when the gesture completes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     if (generalImageTasksAvailable && input.type === 'submit') void generalImageConnection.discover();
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && (generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
@@ -1017,7 +1068,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
       {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={view} onInput={onInput} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
       <AskAreaCanvasOverlay
         active={active && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
-        suppressed={generalImageOpen || regionReview !== null || view.currentDraft !== null}
+        suppressed={generalImageOpen || regionReview !== null}
         sampleMergedPixels={actions?.sampleMergedPixels}
         composerRef={composerRef}
       />

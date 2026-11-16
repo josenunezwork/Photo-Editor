@@ -16,7 +16,7 @@ function request(text: string): CreativeAssignmentStageRequestV1 & { text: strin
     graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null },
     currentDraft: null, scope: { kind: 'whole-photo' }, text };
 }
-function interpret(input: ReturnType<typeof request>) {
+function interpret(input: Parameters<typeof interpretCreativeAssignmentLocallyV1>[0]) {
   const result = interpretCreativeAssignmentLocallyV1(input);
   expect(result.code).toBe('interpreted');
   if (result.code !== 'interpreted') throw new Error(result.reason);

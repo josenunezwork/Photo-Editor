@@ -46,7 +46,11 @@ export function rasterizeRoughBrushStroke(
   if (points.length === 0 || width <= 0 || height <= 0) return output;
 
   const r = Math.max(2, radiusPx);
-  const feather = defaultFeatherRadius(width, height);
+  const strokeFeather = Math.max(
+    defaultFeatherRadius(width, height),
+    Math.min(64, Math.round(r * 0.4)),
+  );
+  const feather = Math.max(2, Math.min(strokeFeather, Math.max(2, Math.floor(r * 0.75))));
   const pad = Math.ceil(r + feather * 2 + 4);
 
   let minX = width - 1;
@@ -104,6 +108,32 @@ export function rasterizeRoughBrushStroke(
   } else {
     for (let i = 1; i < points.length; i += 1) {
       stampSegment(points[i - 1]!.x, points[i - 1]!.y, points[i]!.x, points[i]!.y);
+    }
+    const firstPt = points[0]!;
+    const lastPt = points[points.length - 1]!;
+    if (points.length >= 6 && Math.hypot(lastPt.x - firstPt.x, lastPt.y - firstPt.y) <= r * 2.2) {
+      stampSegment(lastPt.x, lastPt.y, firstPt.x, firstPt.y);
+      const intersections: number[] = [];
+      for (let y = minY; y <= maxY; y += 1) {
+        const py = y + 0.5;
+        intersections.length = 0;
+        for (let i = 0; i < points.length; i += 1) {
+          const a = points[i]!;
+          const b = points[(i + 1) % points.length]!;
+          if ((a.y <= py && b.y > py) || (b.y <= py && a.y > py)) {
+            intersections.push(a.x + ((py - a.y) * (b.x - a.x)) / (b.y - a.y));
+          }
+        }
+        intersections.sort((a, b) => a - b);
+        const rowOffset = (y - minY) * boxW;
+        for (let k = 0; k + 1 < intersections.length; k += 2) {
+          const xStart = Math.max(minX, Math.floor(intersections[k]!));
+          const xEnd = Math.min(maxX, Math.ceil(intersections[k + 1]!));
+          for (let x = xStart; x <= xEnd; x += 1) {
+            localRaw[rowOffset + (x - minX)] = 1;
+          }
+        }
+      }
     }
   }
 

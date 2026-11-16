@@ -24,6 +24,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1, CreativeAs
 import { screenTasteComparisonV1 } from '@/lib/automation/agent/creativePartner/taste/tasteComparisonProjection';
 import { tasteCoordinateValueV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import { createLocalRegionMatcherAdapterV1 } from '@/ui/automation/agentRun/creative/partner/regions/localRegionMatcherAdapter';
+import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { createRegionReviewControllerV1, type RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import { applyCreativePartnerProtectionV1, creativePartnerNativeStrategyV1, creativePartnerProtectionAdmittedV1,
   creativePartnerRegionBindingLimitV1, CREATIVE_PARTNER_PROTECTION_BLOCK_REFUSAL_V1 } from '@/lib/automation/agent/creativePartner/regions/regionProtection';
@@ -127,6 +128,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let subjectBackground: SubjectBackgroundHost | null = null;
   let subjectBackgroundLoading: Promise<SubjectBackgroundHost> | null = null;
   const subjectBackgroundRegions = new Map<DraftScopeRegionTargetV1, CreativeAssignmentRegionV1>();
+  let markedAreaCache: Readonly<{ mask: Float32Array; sourceDigest: string; revision: number; region: CreativeAssignmentRegionV1 }> | null = null;
   // Automatic light-background protection: the private subject region, the mask it was expanded from
   // (kept so a later area mask can be intersected with it), and whether an explicit area choice
   // ("only the background", "the whole photo instead", "including the background") has replaced it.
@@ -463,7 +465,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const readSample = () => request.attempt.origin === 'local' ? sampling ??= photoStatistics.get(signal) : null;
       const draftScope = readDraftScopeFollowUpV1(request.text, request.attempt.origin);
       const baseGraph = keptGraph()?.draft.graph ?? null;
-      let targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
+      const liveDoc = bound?.document ?? read()?.document ?? null;
+      const activeAskArea = request.attempt.origin === 'local' ? resolveActiveAskArea(liveDoc) : null;
+      const hasMarkedAskArea = activeAskArea !== null && activeAskArea.source === 'ask' && activeAskArea.featheredMask !== null;
+      let targets = hasMarkedAskArea && !/\b(?:subject|background)\b/iu.test(request.text)
+        ? null
+        : readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1> | null = null;
       if (draftScope && native && hasUnkeptDraftOperationsV1(request.graph, baseGraph)) {
         const adapter = native;
@@ -605,14 +612,44 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           studioLightBackground,
         }, bindings);
       } else if (!interpreted) {
+        let markedAreaRegion: CreativeAssignmentRegionV1 | null = null;
+        const adoptMarked = native?.adoptLocalMarkedRegion;
+        if (hasMarkedAskArea && request.scope.kind === 'whole-photo' && native && adoptMarked && activeAskArea?.featheredMask) {
+          const feathered = activeAskArea.featheredMask;
+          if (
+            markedAreaCache
+            && markedAreaCache.mask === feathered
+            && markedAreaCache.sourceDigest === request.attempt.source.sourceDigest
+            && markedAreaCache.revision === request.attempt.source.revision
+          ) {
+            markedAreaRegion = markedAreaCache.region;
+          } else {
+            const alpha8 = new Uint8Array(feathered.length);
+            for (let index = 0; index < feathered.length; index += 1) {
+              alpha8[index] = Math.max(0, Math.min(255, Math.round(feathered[index]! * 255)));
+            }
+            const adapterForMark = native;
+            const adopted = await adoptMarked.call(adapterForMark, { attempt: request.attempt, alpha8 }, signal);
+            if (adopted.code !== 'accepted') return adopted;
+            if (signal.aborted || native !== adapterForMark || !environmentCurrent()) return refused('stale-source');
+            markedAreaRegion = adopted.region;
+            markedAreaCache = Object.freeze({
+              mask: feathered,
+              sourceDigest: request.attempt.source.sourceDigest,
+              revision: request.attempt.source.revision,
+              region: markedAreaRegion,
+            });
+          }
+        }
         const sample = await readSample();
         if (signal.aborted) return refused('cancelled');
         let regionStatistics = null;
-        if (sample && request.scope.kind === 'region' && native) {
-          const regionId = request.scope.regionId;
-          const region = request.graph.regions.find(item => item.regionId === regionId);
-          if (region) regionStatistics = photoStatistics.region(sample, region.acceptanceId, () => {
-            const inspection = native?.inspectAcceptedRegion(region, request.attempt.source);
+        const scopedRegionId = request.scope.kind === 'region' ? request.scope.regionId : null;
+        const statsRegion = markedAreaRegion
+          ?? (scopedRegionId !== null ? request.graph.regions.find(item => item.regionId === scopedRegionId) ?? null : null);
+        if (sample && statsRegion && native) {
+          regionStatistics = photoStatistics.region(sample, statsRegion.acceptanceId, () => {
+            const inspection = native?.inspectAcceptedRegion(statsRegion, request.attempt.source);
             if (!inspection || 'code' in inspection) return null;
             try {
               const mask = inspection.copyCoverage();
@@ -625,8 +662,27 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         // Interpret in the original whole-photo slots so photo-aware recipes and conversational
         // amounts keep their existing values; only the final stack receives the private mask.
         // Once an area choice has replaced the protection, a kept protected look is left where it is.
-        const region = automaticProtectionOff && !wholeFrame.includingBackground ? null : lightBackgroundRegion;
+        const region = markedAreaRegion ? null : automaticProtectionOff && !wholeFrame.includingBackground ? null : lightBackgroundRegion;
         const unmasked = region ? scopeLightBackgroundLook(request, region, false) : request;
+        let interpretGraph = unmasked.graph;
+        let interpretScope = unmasked.scope;
+        if (markedAreaRegion && interpretScope.kind === 'whole-photo') {
+          let regions = interpretGraph.regions;
+          if (!regions.some(item => item.regionId === markedAreaRegion!.regionId)) {
+            if (regions.length >= 3) {
+              regions = regions.filter(item =>
+                interpretGraph.protection?.regionId === item.regionId
+                || interpretGraph.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === item.regionId));
+            }
+            if (regions.length < 3) {
+              regions = [...regions, markedAreaRegion];
+            }
+          }
+          if (regions.some(item => item.regionId === markedAreaRegion!.regionId)) {
+            interpretGraph = { ...interpretGraph, regions };
+            interpretScope = { kind: 'region', regionId: markedAreaRegion.regionId };
+          }
+        }
         const talk = (request as typeof request & { conversation?: CreativeAssignmentConversationV1 | null }).conversation;
         const unmaskGraph = (graph: CreativeAssignmentGraphV1) => region
           ? scopeLightBackgroundLook({ graph, brief: request.brief }, region, false).graph : graph;
@@ -639,12 +695,27 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         } : talk;
         interpreted = wholeFrame.includingBackground && !wholeFrame.text && region
           ? { ...unmasked, code: 'interpreted', submittedClauseIds: unmasked.brief.clauses.map(clause => clause.clauseId) }
-          : interpretCreativeAssignmentLocallyV1({ ...unmasked, text: wholeFrame.text, conversation,
+          : interpretCreativeAssignmentLocallyV1({ ...unmasked, graph: interpretGraph, scope: interpretScope,
+            subjectBackgroundCapability: adapter?.getSubjectBackgroundCapability() ?? unmasked.subjectBackgroundCapability,
+            text: wholeFrame.text, conversation,
             photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
             regionPhotoStatistics: regionStatistics,
-            hasMarkedTarget: Boolean(sample?.source.document.selection) });
+            hasMarkedTarget: Boolean(markedAreaRegion) || Boolean(sample?.source.document.selection) });
         if (interpreted.code === 'interpreted') {
-          if (!automaticProtectionOff && !wholeFrame.includingBackground && !lightBackgroundRegion && sample
+          if (
+            markedAreaRegion
+            && !unmasked.graph.regions.some(item => item.regionId === markedAreaRegion!.regionId)
+            && !interpreted.graph.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === markedAreaRegion!.regionId)
+          ) {
+            interpreted = {
+              ...interpreted,
+              graph: {
+                ...interpreted.graph,
+                regions: interpreted.graph.regions.filter(item => item.regionId !== markedAreaRegion!.regionId),
+              },
+            };
+          }
+          if (!markedAreaRegion && !automaticProtectionOff && !wholeFrame.includingBackground && !lightBackgroundRegion && sample
             && request.scope.kind === 'whole-photo' && adapter
             && request.graph.regions.length === 0
             && interpreted.graph.operations.some(operation => operation.scope.kind === 'whole-photo')
@@ -1254,7 +1325,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
       if (held) held.bound = true;
       notifyInvalidation(); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
-      subjectBackgroundRegions.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
+      subjectBackgroundRegions.clear(); markedAreaCache = null; lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       const source = next.getSource();
       provider.bindSource(source);
