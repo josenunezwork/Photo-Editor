@@ -1,3 +1,4 @@
+import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
@@ -5394,6 +5395,7 @@ export function CanvasView() {
    * cancelled is in flight. Every other `deferHeavyWork` caller runs a synchronous kernel on this
    * thread and genuinely cannot be interrupted, so offering them a button would be a lie.
    */
+  const [geometryBusyWork, setGeometryBusyWork] = useState<GeometryProgressWork | null>(null);
   const [cancellableBusyWork, setCancellableBusyWork] = useState<{ cancel: () => void; label: string; owner: object } | null>(null);
   const cancelContentAwareScale = useCallback((controller: AbortController): void => {
     if (contentAwareScaleOperationRef.current !== controller) return;
@@ -8288,7 +8290,6 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          const owner = {};
           await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
@@ -8296,8 +8297,7 @@ export function CanvasView() {
               if (!paused) dirtyRef.current = true;
             },
             busy: (label, cancel) => {
-              setBusyLabel(label);
-              setCancellableBusyWork(label && cancel ? { label, cancel, owner } : null);
+              setGeometryBusyWork(label ? { label, cancel } : null);
             }, toast: showToast });
           return;
         }
@@ -10767,6 +10767,7 @@ export function CanvasView() {
         deletion={recoveryReview.deletion} onReviewDeletion={recoveryReview.reviewDeletion}
         onLeaveDeletion={recoveryReview.leaveDeletion} onConfirmDeletion={recoveryReview.confirmDeletion}
         onReviewAllDeletion={recoveryReview.reviewAllDeletion} /> : null}
+      {geometryBusyWork ? <GeometryProgressDialog work={geometryBusyWork} /> : null}
       {busyLabel ? (
         <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center">
           <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">

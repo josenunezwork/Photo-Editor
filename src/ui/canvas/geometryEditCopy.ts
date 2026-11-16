@@ -57,3 +57,5 @@ export function geometryEditMemoryMessage(predicted: string, budget: string): st
 }
 
 export const geometryEditRotate180Label = 'Rotate 180°';
+
+export const geometryEditProgressTitle = 'Changing Image';
