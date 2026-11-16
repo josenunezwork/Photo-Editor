@@ -452,6 +452,7 @@ function flushGpuCloneSession(
 }
 
 const ASYNC_TILE_COMMIT_MIN_AREA = 200_000;
+const ASYNC_TILE_COMMIT_MIN_DRAWABLE_PIXELS = 4_000_000;
 
 function tryScheduleAsyncLayerTileCommit<Witness>(
   pendingRef: MutableRefObject<PendingAsyncTileCommit | null>,
@@ -473,7 +474,7 @@ function tryScheduleAsyncLayerTileCommit<Witness>(
   if (
     target.kind !== 'layer'
     || rects.length === 0
-    || tileRectsArea(rects) < ASYNC_TILE_COMMIT_MIN_AREA
+    || (target.width * target.height < ASYNC_TILE_COMMIT_MIN_DRAWABLE_PIXELS && tileRectsArea(rects) < ASYNC_TILE_COMMIT_MIN_AREA)
     || !regionTilesAreCheaper(rects, target.width, target.height)
   ) {
     return false;

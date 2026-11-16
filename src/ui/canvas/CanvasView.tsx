@@ -1647,7 +1647,7 @@ export function CanvasView() {
   }, []);
   const schedulePaintFrameFlush = useCallback((flush: () => void) => {
     const now = performance.now();
-    if (renderNowRef.current && now - lastPresentAtRef.current >= 7) {
+    if (renderNowRef.current && now - lastPresentAtRef.current >= 5.5) {
       pendingPaintFlushRef.current = null;
       flush();
       if (dirtyRef.current) {
@@ -3699,7 +3699,7 @@ export function CanvasView() {
           }
 
           dirtyRef.current = false;
-          lastPresentAtRef.current = performance.now();
+          lastPresentAtRef.current = nowMs;
           if (
             latest.document
             && !useEditorStore.getState().hubOpen
