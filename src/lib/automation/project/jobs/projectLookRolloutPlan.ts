@@ -130,7 +130,7 @@ export function classifyProjectLookTargetsV1(
       skipped.push({ documentRefId: ref.id, title, reason: 'not-a-snapshot' });
       continue;
     }
-    if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) {
+    if ((ref.versions ?? []).filter((version) => !version.pinned).length >= MAX_DOCUMENT_VERSIONS) {
       skipped.push({ documentRefId: ref.id, title, reason: 'version-slots-full' });
       continue;
     }

@@ -175,9 +175,10 @@ export async function mintAgentRunLibraryTargetRestorePointV1(
   if (project.updatedAt !== target.expectedProjectUpdatedAt) return refusedTarget('project-chain-moved');
 
   // 3. Refuse at the cap BEFORE any capacity readback, exactly like the live
-  //    arm: a target already holding five versions never reaches a write.
+  //    arm: a target already holding MAX_DOCUMENT_VERSIONS unpinned versions never reaches a write.
   const versionCount = ref.versions?.length ?? 0;
-  if (versionCount >= MAX_DOCUMENT_VERSIONS) return refusedTarget('version-slots-full');
+  const unpinnedCount = (ref.versions ?? []).filter((version) => !version.pinned).length;
+  if (unpinnedCount >= MAX_DOCUMENT_VERSIONS) return refusedTarget('version-slots-full');
 
   // 4. The editable-capacity gate. `offer-flattened` refuses here too: a
   //    rollout that silently flattened an editable source would destroy the
@@ -267,7 +268,9 @@ export async function mintAgentRunRestorePointV1(
 
   // 3. Never evict a version the operator saved by hand. Refuse BEFORE any
   //    capture or write, so `pushVersion` is provably never called at the cap.
-  if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) return refused('version-slots-full');
+  if ((ref.versions ?? []).filter((version) => !version.pinned).length >= MAX_DOCUMENT_VERSIONS) {
+    return refused('version-slots-full');
+  }
 
   // 4. The capacity gate comes before any readback, and `offer-flattened` is
   //    NOT a downgrade path here — the capture below is never called for it.

@@ -40,6 +40,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import { addCurrentDocument } from '@/ui/projects/addCurrentDocument';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { ProjectSnapshotFallbackDialog } from '@/ui/projects/ProjectSnapshotFallbackDialog';
+import { ProjectVersionEvictionDialog } from '@/ui/projects/ProjectVersionEvictionDialog';
 import { editableSnapshotDecision } from '@/ui/projects/projectSnapshotModel';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectVersionSaveWorkflow } from '@/ui/projects/useProjectVersionSaveWorkflow';
@@ -636,6 +637,14 @@ export function ProjectPanel() {
         open={versionSave.view?.phase === 'confirming'}
         onConfirm={() => { if (versionSave.view) versionSave.confirm(versionSave.view); }}
         onOpenChange={open => { if (!open && versionSave.view?.phase === 'confirming') versionSave.dismiss(versionSave.view); }}
+      />
+
+      <ProjectVersionEvictionDialog
+        open={versionSave.view?.phase === 'confirming-eviction'}
+        evicting={versionSave.view?.evictingVersion ?? null}
+        onCancel={() => { if (versionSave.view) versionSave.dismiss(versionSave.view); }}
+        onKeepForeverAndSave={() => { if (versionSave.view) versionSave.keepForeverAndSave(versionSave.view); }}
+        onReplaceOldestAndSave={() => { if (versionSave.view) versionSave.replaceOldestAndSave(versionSave.view); }}
       />
 
       <ConfirmDialog

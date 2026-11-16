@@ -49,6 +49,7 @@ import {
   type CapacitySafeVersionOptionsV1,
   type CapacitySafeVersionResultV1,
   type ProjectMutationResult,
+  type VersionSaveEvictionOptionsV1,
 } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type {
@@ -383,6 +384,14 @@ interface LibraryState {
       layerCount?: number;
       revision?: number;
     },
+    options?: VersionSaveEvictionOptionsV1,
+  ) => Promise<ProjectMutationResult>;
+  /** Pins (“keep forever”) or unpins a saved document version so retention pruning never removes it. */
+  setDocumentVersionPinned: (
+    projectId: string,
+    refId: string,
+    versionId: string,
+    pinned: boolean,
   ) => Promise<ProjectMutationResult>;
   /**
    * The capacity-safe sibling of `pushDocumentVersion`, for a caller saving a
@@ -900,10 +909,47 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return result;
   },
 
-  pushDocumentVersion: async (projectId, refId, next) => {
+  pushDocumentVersion: async (projectId, refId, next, options) => {
     const now = Date.now();
     const versionId = createId('library-doc-version');
-    const result = await pushProjectDocumentVersion(projectId, refId, next, versionId, now);
+    const result = await pushProjectDocumentVersion(projectId, refId, next, versionId, now, options);
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return result;
+  },
+
+  setDocumentVersionPinned: async (projectId, refId, versionId, pinned) => {
+    const now = Date.now();
+    const result = await mutateProject(projectId, (project) => {
+      const ref = project.documents.find((document) => document.id === refId);
+      const target = ref?.versions?.find((version) => version.id === versionId);
+      if (!ref || !target || Boolean(target.pinned) === pinned) {
+        return null;
+      }
+      return {
+        ...project,
+        updatedAt: bumpedUpdatedAt(project, now),
+        documents: project.documents.map((document) => {
+          if (document.id !== refId || !document.versions) {
+            return document;
+          }
+          return {
+            ...document,
+            versions: document.versions.map((version) => {
+              if (version.id !== versionId) {
+                return version;
+              }
+              const updated = { ...version };
+              if (pinned) {
+                updated.pinned = true;
+              } else {
+                delete updated.pinned;
+              }
+              return updated;
+            }),
+          };
+        }),
+      };
+    });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     return result;
   },

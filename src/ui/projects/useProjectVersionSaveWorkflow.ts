@@ -2,12 +2,17 @@ import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from '
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
+import { MAX_DOCUMENT_VERSIONS, type VersionSaveEvictionOptionsV1 } from '@/lib/library/libraryDb';
+import { findVersionToEvictOnSave } from '@/lib/library/libraryVersionActions';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
+import { formatProjectBytes } from '@/lib/library/projectStats';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
+import type { ProjectVersionEvictionSummary } from './ProjectVersionEvictionDialog';
+import { projectVersionDescription } from './projectDetailCopy';
 import { editableSnapshotDecision } from './projectSnapshotModel';
 import { getProjectDocumentLink } from './projectDocumentLinkage';
 import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
@@ -16,8 +21,9 @@ import { PROJECT_VERSION_SAVE_COPY as COPY } from './projectVersionSaveCopy';
 export interface ProjectVersionSaveView {
   projectId: string; refId: string; projectName: string; title: string; revision: number;
   fidelity: 'editable' | 'flattened';
-  phase: 'assessing' | 'confirming' | 'capturing' | 'attaching' | 'saved' | 'not-attached' | 'blocked' | 'unconfirmed';
+  phase: 'assessing' | 'confirming' | 'confirming-eviction' | 'capturing' | 'attaching' | 'saved' | 'not-attached' | 'blocked' | 'unconfirmed';
   message: string; tileDocumentId?: string;
+  evictingVersion?: ProjectVersionEvictionSummary;
 }
 interface WorkPorts { claim: () => (() => void) | null; }
 interface VersionFocusClaim {
@@ -125,12 +131,16 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     if (!attempt.current()) return;
     attempt.view = next; setView(next);
   };
-  const capture = async (attempt: VersionOwner, fidelity: 'editable' | 'flattened') => {
+  const capture = async (
+    attempt: VersionOwner,
+    fidelity: 'editable' | 'flattened',
+    evictionOptions?: VersionSaveEvictionOptionsV1,
+  ) => {
     if (!attempt.current()) return;
     const document = attempt.document.deref();
     const captureSnapshot = attempt.captureSnapshot.deref();
     if (!document || !captureSnapshot) return;
-    publish(attempt, { ...attempt.view, fidelity, phase: 'capturing', message: COPY.capturing });
+    publish(attempt, { ...attempt.view, fidelity, phase: 'capturing', message: COPY.capturing, evictingVersion: undefined });
     const captureRequest = {
       documentId: document.id, expectedDocument: document, expectedRevision: attempt.view.revision,
     };
@@ -147,7 +157,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     publish(attempt, { ...attempt.view, phase: 'attaching', message: COPY.attaching, tileDocumentId: saved.tileDocumentId });
     if (!attempt.current()) return;
     attempt.dispatched = true;
-    const result = await useLibraryStore.getState().pushDocumentVersion(attempt.view.projectId, attempt.view.refId, {
+    const nextPayload = {
       ...saved,
       title: document.name.trim() || 'Untitled',
       width: document.width,
@@ -155,16 +165,67 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       layerCount: document.layers.length,
       revision: attempt.view.revision,
       ...(thumbnail !== null ? { thumbnail } : {}),
-    });
-    const ref = result.status === 'changed' && result.project.id === attempt.view.projectId ? result.project.documents.find(candidate => candidate.id === attempt.view.refId) : null;
+    };
+    const result = evictionOptions
+      ? await useLibraryStore.getState().pushDocumentVersion(
+          attempt.view.projectId,
+          attempt.view.refId,
+          nextPayload,
+          evictionOptions,
+        )
+      : await useLibraryStore.getState().pushDocumentVersion(
+          attempt.view.projectId,
+          attempt.view.refId,
+          nextPayload,
+        );
+    const ref = result?.status === 'changed' && result.project.id === attempt.view.projectId
+      ? result.project.documents.find(candidate => candidate.id === attempt.view.refId)
+      : null;
     const attached = ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === saved.tileDocumentId;
-    publish(attempt, { ...attempt.view, phase: attached ? 'saved' : result.status === 'changed' ? 'unconfirmed' : 'not-attached',
-      message: attached ? COPY.saved(ref?.versions?.length ?? 0) : result.status === 'changed' ? COPY.unconfirmed : COPY.notAttached });
+    publish(attempt, { ...attempt.view, phase: attached ? 'saved' : result?.status === 'changed' ? 'unconfirmed' : 'not-attached',
+      message: attached ? COPY.saved(ref?.versions?.length ?? 0) : result?.status === 'changed' ? COPY.unconfirmed : COPY.notAttached });
   };
-  const run = async (attempt: VersionOwner, flattened: boolean) => {
+  const checkEvictionBeforeCapture = async (
+    attempt: VersionOwner,
+    fidelity: 'editable' | 'flattened',
+    evictionOptions?: VersionSaveEvictionOptionsV1,
+  ) => {
+    if (!attempt.current()) return;
+    if (!evictionOptions) {
+      const liveRef = useLibraryStore.getState().projects
+        .find(candidate => candidate.id === attempt.view.projectId)
+        ?.documents.find(candidate => candidate.id === attempt.view.refId);
+      const evicting = liveRef ? findVersionToEvictOnSave(liveRef, MAX_DOCUMENT_VERSIONS) : null;
+      if (evicting && liveRef) {
+        const newestFirst = [...(liveRef.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt);
+        const position = Math.max(1, newestFirst.findIndex(v => v.id === evicting.id) + 1);
+        const description = projectVersionDescription(evicting, position, newestFirst.length);
+        rememberDialogOpener(attempt.opener.deref() ?? null);
+        publish(attempt, {
+          ...attempt.view,
+          fidelity,
+          phase: 'confirming-eviction',
+          message: COPY.confirmingEviction,
+          evictingVersion: {
+            id: evicting.id,
+            description,
+            bytesLabel: formatProjectBytes(evicting.estimatedBytes),
+          },
+        });
+        return;
+      }
+    }
+    await capture(attempt, fidelity, evictionOptions);
+  };
+  const run = async (
+    attempt: VersionOwner,
+    flattened: boolean,
+    evictionOptions?: VersionSaveEvictionOptionsV1,
+  ) => {
     attempt.running = true;
     try {
-      if (flattened) { await capture(attempt, 'flattened'); return; }
+      if (flattened) { await checkEvictionBeforeCapture(attempt, 'flattened', evictionOptions); return; }
+      if (evictionOptions) { await checkEvictionBeforeCapture(attempt, attempt.view.fidelity, evictionOptions); return; }
       if (!attempt.current()) return;
       const document = attempt.document.deref();
       if (!document) return;
@@ -175,14 +236,15 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
         publish(attempt, { ...attempt.view, phase: 'confirming', message: COPY.confirming });
       } else if (decision.kind === 'blocked') {
         publish(attempt, { ...attempt.view, phase: 'blocked', message: `${COPY.blocked} ${decision.message.slice(0, 1024)}` });
-      } else await capture(attempt, 'editable');
+      } else await checkEvictionBeforeCapture(attempt, 'editable');
     } catch (error) {
       publish(attempt, { ...attempt.view, phase: attempt.dispatched ? 'unconfirmed' : 'blocked',
         message: attempt.dispatched ? COPY.unconfirmed : `${COPY.blocked} ${error instanceof Error ? error.message.slice(0, 1024) : COPY.failed}` });
     } finally {
       attempt.running = false;
       if (attempt.focus) attempt.focus.settled = true;
-      if (!attempt.active || attempt.view.phase !== 'confirming') release(attempt);
+      const awaitingConfirmation = attempt.view.phase === 'confirming' || attempt.view.phase === 'confirming-eviction';
+      if (!attempt.active || !awaitingConfirmation) release(attempt);
       if (!attempt.active && owner.current === attempt) owner.current = null;
     }
   };
@@ -273,10 +335,25 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
         page.defaultView?.removeEventListener('blur', cancel);
       };
     }
-    attempt.view = { ...shown, fidelity: 'flattened', phase: 'capturing', message: COPY.capturing };
+    attempt.view = { ...shown, fidelity: 'flattened', phase: 'assessing', message: COPY.assessing };
     setView(attempt.view);
     void run(attempt, true);
   };
+  const resolveEviction = (shown: ProjectVersionSaveView, mode: 'pin' | 'replace') => {
+    const attempt = owner.current;
+    const evicting = shown.evictingVersion;
+    if (!attempt || attempt.view !== shown || shown.phase !== 'confirming-eviction' || !evicting || attempt.running || !attempt.current()) return;
+    retireFocus(attempt);
+    attempt.view = { ...shown, phase: 'capturing', message: COPY.capturing, evictingVersion: undefined };
+    setView(attempt.view);
+    void run(
+      attempt,
+      shown.fidelity === 'flattened',
+      mode === 'pin' ? { pinVersionId: evicting.id } : { allowEvictVersionId: evicting.id },
+    );
+  };
+  const keepForeverAndSave = (shown: ProjectVersionSaveView) => resolveEviction(shown, 'pin');
+  const replaceOldestAndSave = (shown: ProjectVersionSaveView) => resolveEviction(shown, 'replace');
   const dismiss = (shown: ProjectVersionSaveView, focusOwner?: HTMLElement) => {
     const attempt = owner.current;
     if (attempt && attempt.view === shown && !attempt.running) {
@@ -293,5 +370,5 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       publish(attempt, { ...shown, message: `${shown.message} ${COPY.unavailable}` });
     }
   };
-  return { view, resultRef, begin, confirm, dismiss, viewVersions };
+  return { view, resultRef, begin, confirm, keepForeverAndSave, replaceOldestAndSave, dismiss, viewVersions };
 }

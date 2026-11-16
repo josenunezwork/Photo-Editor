@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
 import { MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES } from '@/lib/library/projectDocuments';
 import { createProjectLookExecutableRecipeV1 } from '@/lib/automation/recipe/libraryVersionOutput';
 import { AUTOMATION_MINTED_RECIPE_TAG } from '@/lib/automation/recipe/recipeValidation';
@@ -85,7 +86,7 @@ describe('classifyProjectLookTargetsV1', () => {
         snapshotRef('doc-canary'),
         snapshotRef('doc-handle', { source: { kind: 'placeholder', reason: 'remote-pending' } }),
         snapshotRef('doc-full', {
-          versions: Array.from({ length: 5 }, (_unused, index) => ({
+          versions: Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_unused, index) => ({
             id: `v-${index.toString()}`, tileDocumentId: `library/v-${index.toString()}`, savedAt: index, estimatedBytes: 1, revisionAtSave: 0,
           })),
         }),

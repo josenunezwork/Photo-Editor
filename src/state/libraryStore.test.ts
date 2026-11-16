@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as libraryDb from '@/lib/library/libraryDb';
 
 import {
+  MAX_DOCUMENT_VERSIONS,
   MAX_LIBRARY_PROJECT_DECISIONS,
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
   MAX_PROJECT_BRIEF_OBJECTIVE_CHARS,
@@ -493,7 +494,7 @@ describe('useLibraryStore', () => {
     expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
   });
 
-  it('pushDocumentVersion prunes beyond MAX_DOCUMENT_VERSIONS, evicting the oldest tile', async () => {
+  it('pushDocumentVersion prunes beyond MAX_DOCUMENT_VERSIONS, evicting the oldest unpinned tile while keeping pinned versions', async () => {
     let clock = 3_000_000;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1));
     try {
@@ -502,8 +503,7 @@ describe('useLibraryStore', () => {
         project.id,
         snapshotRef({ id: 'doc-v', source: { kind: 'snapshot', tileDocumentId: 'tile-head-0' }, storageBytes: 100 }),
       );
-      // Six pushes archive heads 0..5; the cap is 5, so the oldest (head-0) evicts.
-      for (let i = 1; i <= 6; i += 1) {
+      for (let i = 1; i <= MAX_DOCUMENT_VERSIONS + 1; i += 1) {
         await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-v', {
           tileDocumentId: `tile-head-${i}`,
           estimatedBytes: 100,
@@ -511,17 +511,32 @@ describe('useLibraryStore', () => {
       }
 
       const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-v');
-      expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-head-6' });
-      expect(stored?.versions).toHaveLength(5);
-      expect(stored?.versions?.map((v) => v.tileDocumentId)).toEqual([
-        'tile-head-1',
-        'tile-head-2',
-        'tile-head-3',
-        'tile-head-4',
-        'tile-head-5',
-      ]);
+      expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: `tile-head-${MAX_DOCUMENT_VERSIONS + 1}` });
+      expect(stored?.versions).toHaveLength(MAX_DOCUMENT_VERSIONS);
+      expect(stored?.versions?.map((v) => v.tileDocumentId)).toEqual(
+        Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_, index) => `tile-head-${index + 1}`),
+      );
       expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId)).toContain('tile-head-0');
       expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
+
+      // Pinning tile-head-1 exempts it from the unpinned rolling cap: one push
+      // fills the freed unpinned slot without evicting anything, and the next
+      // push evicts tile-head-2 (the oldest unpinned) while keeping tile-head-1.
+      const oldestId = stored!.versions![0]!.id;
+      await useLibraryStore.getState().setDocumentVersionPinned(project.id, 'doc-v', oldestId, true);
+      await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-v', {
+        tileDocumentId: `tile-head-${MAX_DOCUMENT_VERSIONS + 2}`,
+        estimatedBytes: 100,
+      });
+      await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-v', {
+        tileDocumentId: `tile-head-${MAX_DOCUMENT_VERSIONS + 3}`,
+        estimatedBytes: 100,
+      });
+
+      const afterPin = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-v');
+      expect(afterPin?.versions).toHaveLength(MAX_DOCUMENT_VERSIONS + 1);
+      expect(afterPin?.versions?.some((v) => v.tileDocumentId === 'tile-head-1' && v.pinned === true)).toBe(true);
+      expect(afterPin?.versions?.some((v) => v.tileDocumentId === 'tile-head-2')).toBe(false);
     } finally {
       nowSpy.mockRestore();
     }
@@ -529,7 +544,7 @@ describe('useLibraryStore', () => {
 
   // CR4 § 3.3 — the capacity-safe sibling. Its whole reason for existing is
   // that the method above evicts, so these cases sit deliberately beside it.
-  it('pushDocumentVersionIfCapacity fills the five slots and then refuses without evicting', async () => {
+  it('pushDocumentVersionIfCapacity fills MAX_DOCUMENT_VERSIONS slots and then refuses without evicting', async () => {
     let clock = 4_000_000;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1));
     try {
@@ -538,7 +553,7 @@ describe('useLibraryStore', () => {
         project.id,
         snapshotRef({ id: 'doc-c', source: { kind: 'snapshot', tileDocumentId: 'tile-head-0' }, storageBytes: 100 }),
       );
-      for (let i = 1; i <= 5; i += 1) {
+      for (let i = 1; i <= MAX_DOCUMENT_VERSIONS; i += 1) {
         const result = await useLibraryStore.getState().pushDocumentVersionIfCapacity(
           project.id,
           'doc-c',
@@ -550,21 +565,15 @@ describe('useLibraryStore', () => {
       const refused = await useLibraryStore.getState().pushDocumentVersionIfCapacity(
         project.id,
         'doc-c',
-        { tileDocumentId: 'tile-head-6', estimatedBytes: 100 },
+        { tileDocumentId: `tile-head-${MAX_DOCUMENT_VERSIONS + 1}`, estimatedBytes: 100 },
       );
       expect(refused).toEqual({ status: 'refused', reason: 'version-slots-full' });
 
       const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-c');
-      // The head never moved, the five saved versions are all still there, and
-      // nothing was journalled for eviction.
-      expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-head-5' });
-      expect(stored?.versions?.map((v) => v.tileDocumentId)).toEqual([
-        'tile-head-0',
-        'tile-head-1',
-        'tile-head-2',
-        'tile-head-3',
-        'tile-head-4',
-      ]);
+      expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: `tile-head-${MAX_DOCUMENT_VERSIONS}` });
+      expect(stored?.versions?.map((v) => v.tileDocumentId)).toEqual(
+        Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_, index) => `tile-head-${index}`),
+      );
       expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
     } finally {
       nowSpy.mockRestore();
@@ -580,13 +589,13 @@ describe('useLibraryStore', () => {
         project.id,
         snapshotRef({ id: 'doc-r', source: { kind: 'snapshot', tileDocumentId: 'tile-head-0' }, storageBytes: 100 }),
       );
-      for (let i = 1; i <= 4; i += 1) {
+      for (let i = 1; i <= MAX_DOCUMENT_VERSIONS - 1; i += 1) {
         await useLibraryStore.getState().pushDocumentVersionIfCapacity(project.id, 'doc-r', {
           tileDocumentId: `tile-head-${i}`,
           estimatedBytes: 100,
         });
       }
-      // Four archived versions plus one free slot. Two admissions race for it;
+      // One free unpinned slot remains. Two admissions race for it;
       // exactly one may win and the loser must not evict to make room.
       const [first, second] = await Promise.all([
         useLibraryStore.getState().pushDocumentVersionIfCapacity(project.id, 'doc-r', {
@@ -602,8 +611,8 @@ describe('useLibraryStore', () => {
       expect(statuses).toEqual(['changed', 'refused']);
 
       const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-r');
-      expect(stored?.versions).toHaveLength(5);
-      // Never a sixth retained version, and the orphaned tile of the refused
+      expect(stored?.versions).toHaveLength(MAX_DOCUMENT_VERSIONS);
+      // Never an extra retained version, and the orphaned tile of the refused
       // call is referenced by nothing.
       const referenced = new Set([
         stored?.source.kind === 'snapshot' ? stored.source.tileDocumentId : null,
