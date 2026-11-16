@@ -1,3 +1,10 @@
+import {
+  computeCompressedPayloadChecksum,
+  validRecoveryResourceDimensions,
+  type RecoveryPixelResourceCompression,
+  type RecoveryPixelResourceFormat,
+} from './recoveryResourceHash';
+
 export const DEFAULT_TILE_SIZE = 256;
 
 export interface PixelRect {
@@ -42,9 +49,49 @@ export interface TileDocumentRecord<Payload = unknown> {
   estimatedBytes: number;
   payload: Payload;
   resourceIds: string[];
+  resourceHashes?: string[];
   savedAt: number;
   sessionKey: string;
   version: 1;
+}
+
+export interface StoredRecoveryResourceRecord {
+  readonly contentHash: string;
+  readonly format: RecoveryPixelResourceFormat;
+  readonly width: number;
+  readonly height: number;
+  readonly rawByteLength: number;
+  readonly byteLength: number;
+  readonly compression: RecoveryPixelResourceCompression;
+  readonly compressedChecksum: number;
+  readonly data: Blob | Uint8Array;
+  readonly savedAt: number;
+}
+
+export interface LoadedRecoveryResourceRecord {
+  readonly contentHash: string;
+  readonly format: RecoveryPixelResourceFormat;
+  readonly width: number;
+  readonly height: number;
+  readonly rawByteLength: number;
+  readonly byteLength: number;
+  readonly compression: RecoveryPixelResourceCompression;
+  readonly compressedChecksum: number;
+  readonly compressed: Uint8Array;
+}
+
+export interface RecoveryResourceReadSpec {
+  readonly resourceId: string;
+  readonly contentHash: string;
+  readonly format: RecoveryPixelResourceFormat;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface RecoveryResourceDocumentSnapshot {
+  readonly record: TileDocumentRecord<unknown>;
+  readonly specs: readonly RecoveryResourceReadSpec[];
+  readonly resourcesByHash: Map<string, LoadedRecoveryResourceRecord>;
 }
 
 export interface TileDocumentResourceSave {
@@ -433,10 +480,104 @@ function decodeStoredTileData(tile: StoredTile): Uint8Array | null {
 }
 
 const DATABASE_NAME = 'gimpshop-tile-checkpoints';
-const DATABASE_VERSION = 2;
+const LIBRARY_TILE_DATABASE_NAME = 'gimpshop-library-tiles';
+const LEGACY_DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const DOCUMENT_STORE = 'documents';
 const MANIFEST_STORE = 'manifests';
 const TILE_STORE = 'tiles';
+const RESOURCE_STORE = 'resources';
+
+const inFlightResourcesByDb = new Map<string, Map<string, number>>();
+
+function inFlightMapForDatabase(databaseName: string): Map<string, number> {
+  let map = inFlightResourcesByDb.get(databaseName);
+  if (!map) {
+    map = new Map<string, number>();
+    inFlightResourcesByDb.set(databaseName, map);
+  }
+  return map;
+}
+
+function collectReferencedResourceHashes(
+  documents: readonly TileDocumentRecord<unknown>[],
+  databaseName: string,
+): Set<string> {
+  const referenced = new Set<string>();
+  for (const doc of documents) {
+    if (Array.isArray(doc.resourceHashes)) {
+      for (const hash of doc.resourceHashes) {
+        if (typeof hash === 'string' && hash.length > 0) {
+          referenced.add(hash);
+        }
+      }
+    }
+    const payload = doc.payload;
+    if (payload && typeof payload === 'object') {
+      const candidate = payload as {
+        layerResources?: unknown;
+        selectionResource?: unknown;
+      };
+      if (Array.isArray(candidate.layerResources)) {
+        for (const entry of candidate.layerResources) {
+          if (!entry || typeof entry !== 'object') continue;
+          const refs = entry as { source?: { contentHash?: unknown } | null; mask?: { contentHash?: unknown } | null };
+          if (typeof refs.source?.contentHash === 'string' && refs.source.contentHash.length > 0) {
+            referenced.add(refs.source.contentHash);
+          }
+          if (typeof refs.mask?.contentHash === 'string' && refs.mask.contentHash.length > 0) {
+            referenced.add(refs.mask.contentHash);
+          }
+        }
+      }
+      if (candidate.selectionResource && typeof candidate.selectionResource === 'object') {
+        const selRef = candidate.selectionResource as { contentHash?: unknown };
+        if (typeof selRef.contentHash === 'string' && selRef.contentHash.length > 0) {
+          referenced.add(selRef.contentHash);
+        }
+      }
+    }
+  }
+  const inFlight = inFlightResourcesByDb.get(databaseName);
+  if (inFlight) {
+    for (const [hash, count] of inFlight) {
+      if (count > 0) {
+        referenced.add(hash);
+      }
+    }
+  }
+  return referenced;
+}
+
+function isAdmissibleStoredResourceRecord(
+  value: unknown,
+  expectedHash: string,
+): value is StoredRecoveryResourceRecord {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Partial<StoredRecoveryResourceRecord>;
+  if (record.contentHash !== expectedHash) return false;
+  if (record.format !== 'rgba8' && record.format !== 'mask8') return false;
+  if (typeof record.width !== 'number' || typeof record.height !== 'number') return false;
+  if (!validRecoveryResourceDimensions(record.width, record.height)) return false;
+  const expectedRawBytes = record.width * record.height * (record.format === 'mask8' ? 1 : 4);
+  if (record.rawByteLength !== expectedRawBytes) return false;
+  if (record.compression !== 'deflate' && record.compression !== 'raw') return false;
+  if (typeof record.byteLength !== 'number' || !Number.isSafeInteger(record.byteLength) || record.byteLength <= 0) {
+    return false;
+  }
+  if (record.compression === 'raw' && record.byteLength !== expectedRawBytes) return false;
+  if (record.compression === 'deflate' && record.byteLength > expectedRawBytes) return false;
+  if (typeof record.compressedChecksum !== 'number' || !Number.isInteger(record.compressedChecksum) || record.compressedChecksum < 0) {
+    return false;
+  }
+  if (record.data instanceof Blob) {
+    return record.data.size === record.byteLength;
+  }
+  if (record.data instanceof Uint8Array) {
+    return record.data.byteLength === record.byteLength;
+  }
+  return false;
+}
 
 export function tileAddressKey(address: TileAddress): string {
   return `${address.column.toString()}:${address.row.toString()}`;
@@ -1004,26 +1145,394 @@ export class IndexedDbTileStore {
     };
   }
 
+  pinInFlightResources(hashes: Iterable<string>): () => void {
+    const pinned = [...new Set(hashes)].filter((hash) => hash.length > 0);
+    if (pinned.length === 0) return () => undefined;
+    const map = inFlightMapForDatabase(this.databaseName);
+    for (const hash of pinned) {
+      map.set(hash, (map.get(hash) ?? 0) + 1);
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      for (const hash of pinned) {
+        const next = (map.get(hash) ?? 1) - 1;
+        if (next <= 0) map.delete(hash);
+        else map.set(hash, next);
+      }
+    };
+  }
+
+  async listResourceKeys(): Promise<Set<string>> {
+    const db = await this.open();
+    try {
+      const keys = await idbRequest<IDBValidKey[]>(
+        db.transaction(RESOURCE_STORE, 'readonly').objectStore(RESOURCE_STORE).getAllKeys(),
+      );
+      return new Set(keys.filter((key): key is string => typeof key === 'string'));
+    } finally {
+      db.close();
+    }
+  }
+
+  async putResource(record: StoredRecoveryResourceRecord): Promise<{ written: boolean; byteLength: number }> {
+    if (!isAdmissibleStoredResourceRecord(record, record.contentHash)) {
+      throw new Error('Invalid recovery pixel resource record.');
+    }
+    const db = await this.open();
+    return new Promise<{ written: boolean; byteLength: number }>((resolve, reject) => {
+      const transaction = db.transaction(RESOURCE_STORE, 'readwrite');
+      const store = transaction.objectStore(RESOURCE_STORE);
+      let written = false;
+      const keyReq = store.getKey(record.contentHash);
+      keyReq.onsuccess = () => {
+        if (keyReq.result !== undefined) {
+          return;
+        }
+        written = true;
+        store.put(record, record.contentHash);
+      };
+      transaction.oncomplete = () => {
+        db.close();
+        resolve({ written, byteLength: written ? record.byteLength : 0 });
+      };
+      transaction.onerror = () => {
+        db.close();
+        reject(transaction.error ?? new Error('Unable to store recovery pixel resource.'));
+      };
+      transaction.onabort = transaction.onerror;
+    });
+  }
+
+  /**
+   * Commits a checkpoint metadata record only after verifying inside the same
+   * transaction that every referenced content-addressed pixel resource exists.
+   * Aborting when any resource is missing leaves the prior checkpoint intact.
+   */
+  async commitResourceDocument<Payload>(
+    record: TileDocumentRecord<Payload>,
+    requiredHashes: readonly string[],
+  ): Promise<void> {
+    if (record.documentId.length === 0) {
+      throw new Error('A recovery checkpoint document requires a non-empty documentId.');
+    }
+    if (new Set(record.resourceIds).size !== record.resourceIds.length) {
+      throw new Error('A recovery checkpoint document cannot contain duplicate resource ids.');
+    }
+    const uniqueHashes = [...new Set(requiredHashes)];
+    if (uniqueHashes.some((hash) => typeof hash !== 'string' || hash.length === 0)) {
+      throw new Error('Every recovery pixel resource reference requires a content hash.');
+    }
+
+    const db = await this.open();
+    const prefix = `${record.documentId}:`;
+
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction([DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE, RESOURCE_STORE], 'readwrite');
+      const documents = transaction.objectStore(DOCUMENT_STORE);
+      const manifests = transaction.objectStore(MANIFEST_STORE);
+      const tiles = transaction.objectStore(TILE_STORE);
+      const resources = transaction.objectStore(RESOURCE_STORE);
+      let admissionError: Error | undefined;
+
+      const expectedReads = 2 + uniqueHashes.length;
+      let completedReads = 0;
+      const missingHashes: string[] = [];
+      const legacyManifestKeys = manifests.getAllKeys();
+      const legacyTileKeys = tiles.getAllKeys();
+
+      const finishRead = () => {
+        completedReads += 1;
+        if (completedReads !== expectedReads) return;
+        if (missingHashes.length > 0) {
+          admissionError = new Error(`Cannot commit checkpoint with missing pixel resource "${missingHashes[0]}".`);
+          transaction.abort();
+          return;
+        }
+        documents.put(
+          {
+            ...record,
+            resourceIds: [...record.resourceIds],
+            resourceHashes: uniqueHashes,
+          },
+          record.documentId,
+        );
+        for (const key of legacyManifestKeys.result) {
+          if (typeof key === 'string' && key.startsWith(prefix)) {
+            manifests.delete(key);
+          }
+        }
+        for (const key of legacyTileKeys.result) {
+          if (typeof key === 'string' && key.startsWith(prefix)) {
+            tiles.delete(key);
+          }
+        }
+      };
+
+      legacyManifestKeys.onsuccess = finishRead;
+      legacyTileKeys.onsuccess = finishRead;
+      for (const hash of uniqueHashes) {
+        const check = resources.getKey(hash);
+        check.onsuccess = () => {
+          if (check.result === undefined) {
+            missingHashes.push(hash);
+          }
+          finishRead();
+        };
+      }
+
+      transaction.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      transaction.onerror = () => {
+        db.close();
+        reject(admissionError ?? transaction.error ?? new Error('Unable to commit recovery checkpoint.'));
+      };
+      transaction.onabort = transaction.onerror;
+    });
+  }
+
+  async collectUnreferencedResources(): Promise<{ deletedCount: number }> {
+    const db = await this.open();
+    const databaseName = this.databaseName;
+    return new Promise<{ deletedCount: number }>((resolve, reject) => {
+      const transaction = db.transaction([DOCUMENT_STORE, RESOURCE_STORE], 'readwrite');
+      const documents = transaction.objectStore(DOCUMENT_STORE);
+      const resources = transaction.objectStore(RESOURCE_STORE);
+      const allDocumentsReq = documents.getAll();
+      const allResourceKeysReq = resources.getAllKeys();
+      let reads = 0;
+      let deletedCount = 0;
+
+      const sweep = () => {
+        reads += 1;
+        if (reads !== 2) return;
+        const referenced = collectReferencedResourceHashes(
+          allDocumentsReq.result as TileDocumentRecord<unknown>[],
+          databaseName,
+        );
+        for (const key of allResourceKeysReq.result) {
+          if (typeof key === 'string' && !referenced.has(key)) {
+            resources.delete(key);
+            deletedCount += 1;
+          }
+        }
+      };
+
+      allDocumentsReq.onsuccess = sweep;
+      allResourceKeysReq.onsuccess = sweep;
+      transaction.oncomplete = () => {
+        db.close();
+        resolve({ deletedCount });
+      };
+      transaction.onerror = () => {
+        db.close();
+        reject(transaction.error ?? new Error('Unable to garbage-collect recovery resources.'));
+      };
+      transaction.onabort = transaction.onerror;
+    });
+  }
+
+  async loadResourceDocumentSnapshotIf(
+    documentId: string,
+    admit: (record: TileDocumentRecord<unknown>) => readonly RecoveryResourceReadSpec[] | null,
+  ): Promise<RecoveryResourceDocumentSnapshot | null> {
+    const db = await this.open();
+    const capturedRecordAndBlobs = await new Promise<{
+      record: TileDocumentRecord<unknown>;
+      specs: readonly RecoveryResourceReadSpec[];
+      storedByHash: Map<string, StoredRecoveryResourceRecord>;
+    } | null>((resolve, reject) => {
+      let transaction: IDBTransaction;
+      try {
+        transaction = db.transaction([DOCUMENT_STORE, RESOURCE_STORE], 'readonly');
+      } catch (error) {
+        db.close();
+        reject(error);
+        return;
+      }
+      let pendingResult: {
+        record: TileDocumentRecord<unknown>;
+        specs: readonly RecoveryResourceReadSpec[];
+        storedByHash: Map<string, StoredRecoveryResourceRecord>;
+      } | null = null;
+      let failure: unknown;
+      const refuse = (error?: unknown) => {
+        pendingResult = null;
+        failure = error ?? new Error('Unable to admit a coherent recovery resource snapshot.');
+        transaction.abort();
+      };
+      const documents = transaction.objectStore(DOCUMENT_STORE);
+      const resources = transaction.objectStore(RESOURCE_STORE);
+      const recordRequest = documents.get(documentId);
+      recordRequest.onsuccess = () => {
+        try {
+          const record = recordRequest.result as TileDocumentRecord<unknown> | undefined;
+          if (!record) return;
+          const specs = admit(record);
+          if (!specs) return;
+          if (
+            record.documentId !== documentId
+            || !Array.isArray(record.resourceIds)
+            || record.resourceIds.some((id) => typeof id !== 'string' || id.length === 0)
+            || new Set(record.resourceIds).size !== record.resourceIds.length
+            || new Set(specs.map((spec) => spec.resourceId)).size !== specs.length
+            || record.resourceIds.length !== specs.length
+            || specs.some((spec) => (
+              !record.resourceIds.includes(spec.resourceId)
+              || typeof spec.contentHash !== 'string'
+              || spec.contentHash.length === 0
+              || (spec.format !== 'rgba8' && spec.format !== 'mask8')
+              || !validRecoveryResourceDimensions(spec.width, spec.height)
+            ))
+          ) {
+            refuse();
+            return;
+          }
+
+          const uniqueSpecsByHash = new Map<string, RecoveryResourceReadSpec>();
+          for (const spec of specs) {
+            const prior = uniqueSpecsByHash.get(spec.contentHash);
+            if (prior && (prior.format !== spec.format || prior.width !== spec.width || prior.height !== spec.height)) {
+              refuse();
+              return;
+            }
+            uniqueSpecsByHash.set(spec.contentHash, spec);
+          }
+
+          if (record.resourceHashes !== undefined) {
+            if (
+              !Array.isArray(record.resourceHashes)
+              || new Set(record.resourceHashes).size !== uniqueSpecsByHash.size
+              || [...uniqueSpecsByHash.keys()].some((hash) => !record.resourceHashes!.includes(hash))
+            ) {
+              refuse();
+              return;
+            }
+          }
+
+          const storedByHash = new Map<string, StoredRecoveryResourceRecord>();
+          pendingResult = { record, specs, storedByHash };
+          for (const [hash, spec] of uniqueSpecsByHash) {
+            const req = resources.get(hash);
+            req.onsuccess = () => {
+              if (!pendingResult) return;
+              try {
+                const stored = req.result;
+                if (
+                  !isAdmissibleStoredResourceRecord(stored, hash)
+                  || stored.format !== spec.format
+                  || stored.width !== spec.width
+                  || stored.height !== spec.height
+                ) {
+                  refuse();
+                  return;
+                }
+                storedByHash.set(hash, stored);
+              } catch (error) {
+                refuse(error);
+              }
+            };
+          }
+        } catch (error) {
+          refuse(error);
+        }
+      };
+      transaction.oncomplete = () => {
+        db.close();
+        resolve(pendingResult);
+      };
+      transaction.onabort = () => {
+        db.close();
+        reject(failure ?? transaction.error ?? new Error('Recovery resource snapshot transaction aborted.'));
+      };
+    });
+
+    if (!capturedRecordAndBlobs) {
+      return null;
+    }
+
+    const resourcesByHash = new Map<string, LoadedRecoveryResourceRecord>();
+    for (const [hash, stored] of capturedRecordAndBlobs.storedByHash) {
+      const compressed = stored.data instanceof Uint8Array
+        ? stored.data.slice()
+        : new Uint8Array(await stored.data.arrayBuffer());
+      if (
+        compressed.byteLength !== stored.byteLength
+        || computeCompressedPayloadChecksum(compressed) !== stored.compressedChecksum
+      ) {
+        resourcesByHash.clear();
+        return null;
+      }
+      resourcesByHash.set(hash, {
+        contentHash: stored.contentHash,
+        format: stored.format,
+        width: stored.width,
+        height: stored.height,
+        rawByteLength: stored.rawByteLength,
+        byteLength: stored.byteLength,
+        compression: stored.compression,
+        compressedChecksum: stored.compressedChecksum,
+        compressed,
+      });
+    }
+
+    return {
+      record: capturedRecordAndBlobs.record,
+      specs: capturedRecordAndBlobs.specs,
+      resourcesByHash,
+    };
+  }
+
   async deleteDocument(documentId: string): Promise<void> {
     const db = await this.open();
+    const databaseName = this.databaseName;
+    const hasResources = db.objectStoreNames.contains(RESOURCE_STORE);
     const manifests = await idbRequest<IDBValidKey[]>(db.transaction(MANIFEST_STORE, 'readonly').objectStore(MANIFEST_STORE).getAllKeys());
     const tileKeys = await idbRequest<IDBValidKey[]>(db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE).getAllKeys());
     const matching = manifests.filter((key) => typeof key === 'string' && key.startsWith(documentId + ':')) as string[];
     const matchingTileKeys = tileKeys.filter((key) => typeof key === 'string' && key.startsWith(documentId + ':'));
 
     await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction([DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE], 'readwrite');
+      const storeNames = hasResources
+        ? [DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE, RESOURCE_STORE]
+        : [DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE];
+      const transaction = db.transaction(storeNames, 'readwrite');
       const documentStore = transaction.objectStore(DOCUMENT_STORE);
       const manifestStore = transaction.objectStore(MANIFEST_STORE);
       const tileStore = transaction.objectStore(TILE_STORE);
-      documentStore.delete(documentId);
+      if (!hasResources) {
+        documentStore.delete(documentId);
+        for (const key of matching) manifestStore.delete(key);
+        for (const key of matchingTileKeys) tileStore.delete(key);
+      } else {
+        const resourceStore = transaction.objectStore(RESOURCE_STORE);
+        const allDocumentsReq = documentStore.getAll();
+        const allResourceKeysReq = resourceStore.getAllKeys();
+        let reads = 0;
 
-      for (const key of matching) {
-        manifestStore.delete(key);
-      }
+        const finishDelete = () => {
+          reads += 1;
+          if (reads !== 2) return;
+          documentStore.delete(documentId);
+          for (const key of matching) manifestStore.delete(key);
+          for (const key of matchingTileKeys) tileStore.delete(key);
 
-      for (const key of matchingTileKeys) {
-        tileStore.delete(key);
+          const remainingDocs = (allDocumentsReq.result as TileDocumentRecord<unknown>[]).filter(
+            (doc) => doc.documentId !== documentId,
+          );
+          const referenced = collectReferencedResourceHashes(remainingDocs, databaseName);
+          for (const key of allResourceKeysReq.result) {
+            if (typeof key === 'string' && !referenced.has(key)) {
+              resourceStore.delete(key);
+            }
+          }
+        };
+
+        allDocumentsReq.onsuccess = finishDelete;
+        allResourceKeysReq.onsuccess = finishDelete;
       }
 
       transaction.oncomplete = () => {
@@ -1045,33 +1554,56 @@ export class IndexedDbTileStore {
    */
   async deleteDocumentIf(documentId: string, matches: (record: TileDocumentRecord<unknown>) => boolean): Promise<boolean> {
     const db = await this.open();
+    const databaseName = this.databaseName;
+    const hasResources = db.objectStoreNames.contains(RESOURCE_STORE);
     const prefix = `${documentId}:`;
     const range = IDBKeyRange.bound(prefix, `${documentId};`, false, true);
 
     return new Promise<boolean>((resolve, reject) => {
-      const transaction = db.transaction([DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE], 'readwrite');
+      const storeNames = hasResources
+        ? [DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE, RESOURCE_STORE]
+        : [DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE];
+      const transaction = db.transaction(storeNames, 'readwrite');
       const documents = transaction.objectStore(DOCUMENT_STORE);
       const manifests = transaction.objectStore(MANIFEST_STORE);
       const tiles = transaction.objectStore(TILE_STORE);
+      const resources = hasResources ? transaction.objectStore(RESOURCE_STORE) : null;
       const documentRequest = documents.get(documentId);
+      const allDocumentsRequest = hasResources ? documents.getAll() : null;
       const manifestKeys = manifests.getAllKeys(range);
       const tileKeys = tiles.getAllKeys(range);
+      const resourceKeys = resources ? resources.getAllKeys() : null;
+      const expectedReads = hasResources ? 5 : 3;
       let matched = false;
       let reads = 0;
 
       const decide = () => {
-        if (++reads !== 3) return;
+        if (++reads !== expectedReads) return;
         const record = documentRequest.result as TileDocumentRecord<unknown> | undefined;
         if (!record || !matches(record)) return;
         matched = true;
         documents.delete(documentId);
         for (const key of manifestKeys.result) manifests.delete(key);
         for (const key of tileKeys.result) tiles.delete(key);
+
+        if (resources && allDocumentsRequest && resourceKeys) {
+          const remainingDocs = (allDocumentsRequest.result as TileDocumentRecord<unknown>[]).filter(
+            (doc) => doc !== record && doc.documentId !== documentId,
+          );
+          const referenced = collectReferencedResourceHashes(remainingDocs, databaseName);
+          for (const key of resourceKeys.result) {
+            if (typeof key === 'string' && !referenced.has(key)) {
+              resources.delete(key);
+            }
+          }
+        }
       };
 
       documentRequest.onsuccess = decide;
+      if (allDocumentsRequest) allDocumentsRequest.onsuccess = decide;
       manifestKeys.onsuccess = decide;
       tileKeys.onsuccess = decide;
+      if (resourceKeys) resourceKeys.onsuccess = decide;
       transaction.oncomplete = () => {
         db.close();
         resolve(matched);
@@ -1133,8 +1665,9 @@ async function loadManifests(
 const TILE_DB_OPEN_TIMEOUT_MS = 8000;
 
 function openTileDb(databaseName: string = DATABASE_NAME): Promise<IDBDatabase> {
+  const version = databaseName === LIBRARY_TILE_DATABASE_NAME ? LEGACY_DATABASE_VERSION : DATABASE_VERSION;
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(databaseName, DATABASE_VERSION);
+    const request = indexedDB.open(databaseName, version);
     let settled = false;
     let timeout: ReturnType<typeof setTimeout> | undefined;
 
@@ -1159,6 +1692,10 @@ function openTileDb(databaseName: string = DATABASE_NAME): Promise<IDBDatabase> 
 
       if (!db.objectStoreNames.contains(DOCUMENT_STORE)) {
         db.createObjectStore(DOCUMENT_STORE);
+      }
+
+      if (version >= DATABASE_VERSION && !db.objectStoreNames.contains(RESOURCE_STORE)) {
+        db.createObjectStore(RESOURCE_STORE);
       }
     };
     request.onsuccess = () => {

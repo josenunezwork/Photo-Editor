@@ -73,6 +73,7 @@ import {
   estimateDocumentSessionBytes,
   estimateDocumentRetainedBytes,
   documentTabsMemoryBytes,
+  MAX_DOCUMENT_TABS_SESSION_BYTES,
   nextDocumentTabIdAfterClose,
   type DocumentTabSession,
   type SmartObjectContentsEdit,
@@ -268,6 +269,7 @@ export interface DocumentIOPorts {
     title: string,
     operation: (transitionToken: DocumentTransitionToken) => Promise<unknown>,
     options?: {
+      allowSessionByteCeiling?: boolean;
       retainBusyOnSuccess?: boolean;
       executionGateAlreadyOwned?: boolean;
       failureFeedback?: DocumentTabFailureFeedback;
@@ -1386,7 +1388,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? nextTab : tab), tabId);
   }, [commitDocumentTabState, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef]);
 
-  const captureLiveDocumentTab = useCallback((tabId: string): DocumentTabSession => {
+  const captureLiveDocumentTab = useCallback((
+    tabId: string,
+    capacityOptions?: { readonly maxTabBytes?: number },
+  ): DocumentTabSession => {
     const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
 
     if (!currentTab) throw new Error('The current document tab is no longer available.');
@@ -1400,7 +1405,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
 
     const memoryBytes = estimateDocumentSessionBytes(session);
-    const capacityError = documentTabSessionCapacityError(documentTabsRef.current, memoryBytes, tabId);
+    const capacityError = documentTabSessionCapacityError(documentTabsRef.current, memoryBytes, tabId, capacityOptions);
     if (capacityError) throw new Error(capacityError);
 
     const captured: DocumentTabSession = {
@@ -1444,6 +1449,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     suggestedTitle: string,
     operation: (transitionToken: DocumentTransitionToken) => Promise<unknown>,
     options: {
+      allowSessionByteCeiling?: boolean;
       retainBusyOnSuccess?: boolean;
       preserveHubOnOpen?: boolean;
       executionGateAlreadyOwned?: boolean;
@@ -1520,8 +1526,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       acquireTabBusy();
       if (compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
       if (documentBefore) await hydratePagedDocument(documentBefore);
+      const capacityOptions = options.allowSessionByteCeiling
+        ? { maxTabBytes: MAX_DOCUMENT_TABS_SESSION_BYTES }
+        : undefined;
       if (documentBefore) {
-        const captured = captureLiveDocumentTab(previousTabId);
+        const captured = captureLiveDocumentTab(previousTabId, capacityOptions);
         if (!options.retainBusyOnSuccess && !options.transitionToken) await pageSourceForTransition(captured);
       }
 
@@ -1547,7 +1556,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw new Error('The new document was not created or opened.');
       }
 
-      captureLiveDocumentTab(nextTabId);
+      captureLiveDocumentTab(nextTabId, capacityOptions);
       if (!options.retainBusyOnSuccess && !options.transitionToken) await prepareAskSetPaging(true);
       try { options.onPermanentPublication?.(Object.freeze({ tabId: nextTabId, document: new WeakRef(documentAfter), epoch: useEditorStore.getState().documentReplacementEpoch })); } catch { /* Observer cannot change publication. */ }
       // Library callers can own a revocable presentation claim independently
@@ -2034,6 +2043,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.gimpshop)+$/i, '') || 'Project', async (transitionToken) => {
       await openProject(file, { ...options, transitionToken, deferPublication: (effect) => publicationEffects.push(effect) });
     }, {
+      allowSessionByteCeiling: true,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
     });

@@ -1,6 +1,7 @@
 import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { encodeRecoveryPixelResource } from './recoveryResourceCodec';
 import {
   IndexedDbTileStore,
   blitRgbaTiles,
@@ -10,6 +11,7 @@ import {
   tilesForRect,
   type LayerTileCheckpoint,
   type RasterTile,
+  type StoredRecoveryResourceRecord,
   type TileCheckpointSaveMode,
 } from './tileStore';
 
@@ -291,7 +293,7 @@ describe('IndexedDbTileStore', () => {
     };
     await saveResource(store, checkpoint, extractRgbaTiles(new Uint8Array(16).fill(7), 2, 2, undefined, 2));
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('gimpshop-tile-checkpoints', 2);
+      const request = indexedDB.open('gimpshop-tile-checkpoints');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -589,5 +591,185 @@ describe('compressed tile encodings and legacy uncompressed tile compatibility',
       { resourceId: 'source/base', width, height, tileSize: 16 },
     ]);
     expect(blitRgbaTiles(snapshot!.resources.get('source/base')!.tiles, width, height, 16)).toEqual(legacyPixels);
+  });
+});
+
+describe('content-addressed resource records, commit guard, and garbage collection', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  });
+
+  function makeResourceRecord(fill: number, format: 'rgba8' | 'mask8' = 'rgba8', width = 8, height = 8): StoredRecoveryResourceRecord {
+    const pixels = new Uint8Array(width * height * (format === 'mask8' ? 1 : 4)).fill(fill);
+    const encoded = encodeRecoveryPixelResource({
+      kind: format,
+      width,
+      height,
+      pixels,
+    });
+    const bytes = encoded.compressed!;
+    return {
+      contentHash: encoded.contentHash,
+      format: encoded.format,
+      width,
+      height,
+      rawByteLength: encoded.rawByteLength,
+      byteLength: encoded.byteLength,
+      compression: encoded.compression,
+      compressedChecksum: encoded.compressedChecksum,
+      data: new Blob([new Uint8Array(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength)]),
+      savedAt: 1,
+    };
+  }
+
+  it('writes identical content-addressed resources once and rejects commits with missing hashes without touching prior checkpoints', async () => {
+    const store = new IndexedDbTileStore({ databaseName: 'resource-store-tests' });
+    const resA = makeResourceRecord(10);
+    const resB = makeResourceRecord(20);
+
+    await expect(store.putResource(resA)).resolves.toEqual({ written: true, byteLength: resA.byteLength });
+    await expect(store.putResource(resA)).resolves.toEqual({ written: false, byteLength: 0 });
+
+    await store.commitResourceDocument(
+      {
+        documentId: 'doc-1',
+        estimatedBytes: resA.byteLength,
+        payload: { checkpoint: 1 },
+        resourceIds: ['source/a'],
+        savedAt: 10,
+        sessionKey: 'tab-1',
+        version: 1,
+      },
+      [resA.contentHash],
+    );
+
+    // Attempt to commit checkpoint 2 referencing unwritten resB: must abort and preserve checkpoint 1.
+    await expect(
+      store.commitResourceDocument(
+        {
+          documentId: 'doc-1',
+          estimatedBytes: resB.byteLength,
+          payload: { checkpoint: 2 },
+          resourceIds: ['source/a'],
+          savedAt: 20,
+          sessionKey: 'tab-1',
+          version: 1,
+        },
+        [resB.contentHash],
+      ),
+    ).rejects.toThrow(/missing pixel resource/);
+
+    const loaded = await store.loadResourceDocumentSnapshotIf('doc-1', () => [
+      { resourceId: 'source/a', contentHash: resA.contentHash, format: 'rgba8', width: 8, height: 8 },
+    ]);
+    expect(loaded?.record.payload).toEqual({ checkpoint: 1 });
+    expect(loaded?.resourcesByHash.has(resA.contentHash)).toBe(true);
+  });
+
+  it('garbage-collects unreferenced resources while protecting shared and in-flight resources', async () => {
+    const store = new IndexedDbTileStore({ databaseName: 'resource-gc-tests' });
+    const shared = makeResourceRecord(50);
+    const oldOnly = makeResourceRecord(60);
+    const inFlight = makeResourceRecord(70, 'mask8');
+
+    await store.putResource(shared);
+    await store.putResource(oldOnly);
+    const unpin = store.pinInFlightResources([inFlight.contentHash]);
+    await store.putResource(inFlight);
+
+    await store.commitResourceDocument(
+      {
+        documentId: 'doc-a',
+        estimatedBytes: 100,
+        payload: { v: 1 },
+        resourceIds: ['source/1', 'source/2'],
+        savedAt: 1,
+        sessionKey: 'tab-a',
+        version: 1,
+      },
+      [shared.contentHash, oldOnly.contentHash],
+    );
+    await store.commitResourceDocument(
+      {
+        documentId: 'doc-b',
+        estimatedBytes: 50,
+        payload: { v: 1 },
+        resourceIds: ['source/shared'],
+        savedAt: 2,
+        sessionKey: 'tab-b',
+        version: 1,
+      },
+      [shared.contentHash],
+    );
+
+    // Overwrite doc-a so oldOnly is no longer referenced by any document; inFlight stays pinned.
+    await store.commitResourceDocument(
+      {
+        documentId: 'doc-a',
+        estimatedBytes: 50,
+        payload: { v: 2 },
+        resourceIds: ['source/1'],
+        savedAt: 3,
+        sessionKey: 'tab-a',
+        version: 1,
+      },
+      [shared.contentHash],
+    );
+
+    await expect(store.collectUnreferencedResources()).resolves.toEqual({ deletedCount: 1 });
+    expect(await store.listResourceKeys()).toEqual(new Set([shared.contentHash, inFlight.contentHash]));
+
+    // Unpinning inFlight without committing makes it eligible for GC.
+    unpin();
+    await expect(store.collectUnreferencedResources()).resolves.toEqual({ deletedCount: 1 });
+    expect(await store.listResourceKeys()).toEqual(new Set([shared.contentHash]));
+
+    // Deleting doc-a keeps shared alive for doc-b; deleting doc-b sweeps shared too.
+    await store.deleteDocument('doc-a');
+    expect(await store.listResourceKeys()).toEqual(new Set([shared.contentHash]));
+    await store.deleteDocumentIf('doc-b', () => true);
+    expect(await store.listResourceKeys()).toEqual(new Set());
+  });
+
+  it('upgrades a v2 database without disturbing existing v2 documents, manifests, or tiles', async () => {
+    const dbName = 'upgrade-v2-to-v3';
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open(dbName, 2);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        db.createObjectStore('manifests');
+        db.createObjectStore('tiles');
+        db.createObjectStore('documents');
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(['documents', 'manifests', 'tiles'], 'readwrite');
+        const pixels = new Uint8Array(16).fill(77);
+        const fp = tileFingerprint(pixels);
+        tx.objectStore('documents').put(
+          { documentId: 'v2-doc', estimatedBytes: 16, payload: { legacy: true }, resourceIds: ['source/1'], savedAt: 1, sessionKey: 'tab-v2', version: 1 },
+          'v2-doc',
+        );
+        tx.objectStore('manifests').put(
+          { documentId: 'v2-doc', layerId: 'source/1', width: 2, height: 2, tileSize: 2, revision: 1, savedAt: 1, fingerprints: { '0:0': fp } },
+          'v2-doc:source/1',
+        );
+        tx.objectStore('tiles').put(
+          { column: 0, row: 0, width: 2, height: 2, data: pixels, fingerprint: fp },
+          'v2-doc:source/1:0:0',
+        );
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+      req.onerror = () => reject(req.error);
+    });
+
+    const store = new IndexedDbTileStore({ databaseName: dbName });
+    const snapshot = await store.loadDocumentSnapshotIf('v2-doc', () => [
+      { resourceId: 'source/1', width: 2, height: 2, tileSize: 2 },
+    ]);
+    expect(snapshot?.record.payload).toEqual({ legacy: true });
+    expect(blitRgbaTiles(snapshot!.resources.get('source/1')!.tiles, 2, 2, 2)).toEqual(new Uint8Array(16).fill(77));
   });
 });

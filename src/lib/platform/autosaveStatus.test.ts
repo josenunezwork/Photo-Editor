@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  autosaveDocumentProtectionMessage,
   autosaveProtectionMeta,
   autosaveProtectionSnapshot,
+  autosaveUnprotectedTabsSnapshot,
   autosaveProtectionForTab,
   forgetAutosaveTab,
   protectionCodeForSaveStatus,
@@ -169,6 +171,33 @@ describe('autosaveProtectionMeta', () => {
     expect(tooltip).toContain('storage meter');
     expect(tooltip).toContain('export projects you need to keep');
     expect(tooltip.toLowerCase()).not.toContain('clear site data');
+  });
+
+  it('tracks per-document out-of-space outcomes in memory without leaking document names to diagnostics', () => {
+    reportAutosaveOutcome('tab-a', 'quota', 'Mountain Sunset');
+    reportAutosaveOutcome('tab-b', 'quota', 'Studio Portrait');
+
+    expect(autosaveUnprotectedTabsSnapshot()).toEqual([
+      { tabId: 'tab-a', code: 'quota', documentName: 'Mountain Sunset' },
+      { tabId: 'tab-b', code: 'quota', documentName: 'Studio Portrait' },
+    ]);
+    expect(autosaveDocumentProtectionMessage('quota', 'Mountain Sunset')).toBe(
+      'Device storage is full, so crash recovery could not save “Mountain Sunset”. Save the project to keep your work.',
+    );
+
+    for (const entry of getDiagnostics()) {
+      expect(entry.message).not.toContain('Mountain Sunset');
+      expect(entry.message).not.toContain('Studio Portrait');
+      expect(entry.message).not.toContain('tab-a');
+      expect(entry.message).not.toContain('tab-b');
+    }
+
+    reportAutosaveOutcome('tab-a', 'saved', 'Mountain Sunset');
+    expect(autosaveUnprotectedTabsSnapshot()).toEqual([
+      { tabId: 'tab-b', code: 'quota', documentName: 'Studio Portrait' },
+    ]);
+    forgetAutosaveTab('tab-b');
+    expect(autosaveUnprotectedTabsSnapshot()).toEqual([]);
   });
 });
 

@@ -95,6 +95,7 @@ import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/app
 import {
   cleanupRecoveryCheckpoint,
   isTiledRecoverySession,
+  loadTiledRecoveryMaskFloat32,
   loadTiledRecoveryPixels,
   loadTiledRecoverySnapshot,
   migrateRecoveryDocumentMetadata,
@@ -108,9 +109,10 @@ import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
-  autosaveProtectionMeta,
-  autosaveProtectionForTab,
+  autosaveDocumentProtectionMessage,
+  autosaveUnprotectedTabsSnapshot,
   subscribeAutosaveProtection,
+  type UnprotectedAutosaveCode,
 } from '@/lib/platform/autosaveStatus';
 import {
   effectComparisonSliderValueText,
@@ -444,7 +446,6 @@ import {
   encodeAgentCheckpointDiffRaster,
   encodePreparedBoundedPng,
   prepareBoundedPngSource,
-  recoveryRgbaToMask,
   resourceCheckpointSignature,
   snapshotRgbaToMask,
 } from './snapshot/snapshotEncode';
@@ -5145,35 +5146,66 @@ export function CanvasView() {
     dismissDocumentByteAdmissionWarning();
   }, [dismissDocumentByteAdmissionWarning, documentByteAdmissionWarning, showToast]);
 
-  // Recovery outcomes belong to tabs; an inactive tab cannot warn over this photo.
-  const readActiveProtection = useCallback(() => autosaveProtectionForTab(activeDocumentTabId), [activeDocumentTabId]);
-  const autosaveProtection = useSyncExternalStore(subscribeAutosaveProtection, readActiveProtection, readActiveProtection);
-  const autosaveSaveProjectActionRef = useRef<() => void>(() => undefined);
-  const autosaveProtectionToastedRef = useRef(new Map<string, string>());
+  /*
+    The one condition where the user's work is genuinely unprotected.
+
+    The status-bar chip states it in two words and parks the consequence and the
+    remedy in a hover tooltip on an unfocusable span — which a phone cannot
+    hover and a keyboard cannot reach. This raises one named notification per
+    unprotected document. Recovery outcomes belong to tabs: each warning is
+    filed under its own document, so an inactive tab cannot warn over this
+    photo, and its explicit condition ending keeps it until that document is
+    protected again (or forgotten), when this observer withdraws it.
+
+    The store republishes only on a real transition, so a sibling ref keyed on
+    the tab is all the de-duplication a one-shot consumer needs.
+  */
+  const autosaveUnprotectedTabs = useSyncExternalStore(
+    subscribeAutosaveProtection,
+    autosaveUnprotectedTabsSnapshot,
+    autosaveUnprotectedTabsSnapshot,
+  );
+  const autosaveSaveProjectActionRef = useRef<(tabId?: string) => void>(() => undefined);
+  const autosaveProtectionToastedRef = useRef(new Map<string, { readonly code: UnprotectedAutosaveCode; readonly documentId: string }>());
   useEffect(() => {
-    const documentId = document?.id ?? null;
-    const protection = autosaveProtection;
-    if (documentId === null || protection.code === 'protected') {
-      if (documentId !== null) setToasts((current) => retireNotificationCondition(current, 'autosave-protection', { kind: 'document', documentId }));
-      // Protection returning is not news the user has to act on: the chip
-      // disappearing says it, and the store already recorded the diagnostic.
-      if (documentId !== null) autosaveProtectionToastedRef.current.delete(documentId);
-      return;
+    const toasted = autosaveProtectionToastedRef.current;
+    const retire = (documentId: string) => {
+      setToasts((current) => retireNotificationCondition(current, 'autosave-protection', { kind: 'document', documentId }));
+    };
+
+    const unprotectedTabIds = new Set(autosaveUnprotectedTabs.map((entry) => entry.tabId));
+    for (const [tabId, shown] of toasted) {
+      if (!unprotectedTabIds.has(tabId)) {
+        // Protection returning is not news the user has to act on: the chip
+        // disappearing says it, and the store already recorded the diagnostic.
+        toasted.delete(tabId);
+        retire(shown.documentId);
+      }
     }
 
-    if (protection.code === autosaveProtectionToastedRef.current.get(documentId)) {
-      return;
-    }
+    for (const entry of autosaveUnprotectedTabs) {
+      const documentId = entry.tabId === activeDocumentTabId
+        ? document?.id ?? null
+        : documentTabsRef.current.find((tab) => tab.id === entry.tabId)?.session?.document?.id ?? null;
+      if (documentId === null) {
+        continue;
+      }
 
-    autosaveProtectionToastedRef.current.set(documentId, protection.code);
-    setToasts((current) => retireNotificationCondition(current, 'autosave-protection', { kind: 'document', documentId }));
-    showToast(autosaveProtectionMeta(protection)?.tooltip ?? '', 'error', {
-      label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
-      run: () => {
-        autosaveSaveProjectActionRef.current();
-      },
-    }, undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
-  }, [activeDocumentTabId, autosaveProtection, document?.id, showToast]);
+      const shown = toasted.get(entry.tabId);
+      if (shown?.code === entry.code && shown.documentId === documentId) {
+        continue;
+      }
+
+      if (shown) retire(shown.documentId);
+      toasted.set(entry.tabId, { code: entry.code, documentId });
+      showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName), 'error', {
+        label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
+        run: () => {
+          autosaveSaveProjectActionRef.current(entry.tabId);
+        },
+      }, undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
+    }
+  }, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);
 
   const clearNotificationHistory = useCallback(() => {
     setNotificationHistory([]);
@@ -5495,7 +5527,16 @@ export function CanvasView() {
     nativeSave: saveProject,
     readDestination: readProjectSaveDestination,
   });
-  autosaveSaveProjectActionRef.current = () => {
+  autosaveSaveProjectActionRef.current = (tabId?: string) => {
+    if (tabId && tabId !== activeDocumentTabIdRef.current && documentTabsRef.current.some((tab) => tab.id === tabId)) {
+      void (async () => {
+        await switchDocumentTab(tabId);
+        if (activeDocumentTabIdRef.current === tabId) {
+          await projectSaveFeedback.save();
+        }
+      })();
+      return;
+    }
     void projectSaveFeedback.save();
   };
   // Crash recovery is intentionally separate from ordinary live tab switching.
@@ -5561,10 +5602,11 @@ export function CanvasView() {
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === id)?.session ?? null,
       {
-        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        readLayerPixels: (layer) => compositor.readLayerPixelsSrgbAsync(layer),
+        readMaskPixels: (layer) => compositor.readMaskPixelsSrgbAsync(layer),
         readLayerPixelRevision: (layer) => compositor.getLayerPixelRevisionToken(layer.id),
         readMaskPixelRevision: (layer) => compositor.getMaskPixelRevisionToken(layer.id),
+        transferReadbackBuffers: true,
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
             const paging = await import('./hooks/documentTabPaging');
@@ -5598,11 +5640,6 @@ export function CanvasView() {
 
     const snapshot = await loadTiledRecoverySnapshot(offered);
     if (!snapshot) throw new Error(recoveryCheckpointUnavailableMessage);
-    const loadedResources: Array<{
-      layer: Layer;
-      mask: Float32Array | null;
-      source: Uint8Array | null;
-    }> = [];
 
     try {
       const session = snapshot.session;
@@ -5615,16 +5652,16 @@ export function CanvasView() {
           throw new Error('The recovery checkpoint is missing its selection tile manifest.');
         }
 
-        const pixels = await loadTiledRecoveryPixels(snapshot, session.selectionResource);
+        const selectionMask = await loadTiledRecoveryMaskFloat32(snapshot, session.selectionResource);
 
-        if (!pixels) {
+        if (!selectionMask) {
           throw new Error('The recovery selection tiles are incomplete.');
         }
 
         selection = createSelectionFromMask(
           storedSelection.width,
           storedSelection.height,
-          recoveryRgbaToMask(pixels.data, pixels.width, pixels.height),
+          selectionMask.data,
           storedSelection.feather,
         );
       }
@@ -5636,70 +5673,63 @@ export function CanvasView() {
       assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(sourceDocument);
       const referencesByLayerId = new Map(session.layerResources.map((references) => [references.layerId, references]));
-
-      for (const layer of runtimeProject.document.layers) {
-        const storedLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-        const references = storedLayerId ? referencesByLayerId.get(storedLayerId) : null;
-        const sourceSize = layerSourceSize(layer);
-        let source: Uint8Array | null = null;
-        let mask: Float32Array | null = null;
-
-        if (layer.type === 'raster') {
-          if (!references?.source) {
-            throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
-          }
-
-          const pixels = await loadTiledRecoveryPixels(snapshot, references.source);
-
-          if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
-            throw new Error(`The recovery tiles for layer "${layer.name}" are incomplete.`);
-          }
-
-          source = pixels.data;
-        }
-
-        if (layer.hasMask) {
-          if (!references?.mask) {
-            throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
-          }
-
-          const pixels = await loadTiledRecoveryPixels(snapshot, references.mask);
-
-          if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
-            throw new Error(`The recovery mask tiles for layer "${layer.name}" are incomplete.`);
-          }
-
-          mask = recoveryRgbaToMask(pixels.data, pixels.width, pixels.height);
-        }
-
-        if (source || mask) {
-          loadedResources.push({ layer, mask, source });
-        }
-      }
-
       const createdResourceIds: string[] = [];
 
       try {
-        for (const loaded of loadedResources) {
-          const sourceSize = layerSourceSize(loaded.layer);
+        for (const layer of runtimeProject.document.layers) {
+          const storedLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+          const references = storedLayerId ? referencesByLayerId.get(storedLayerId) : null;
+          const sourceSize = layerSourceSize(layer);
+          let source: Uint8Array | null = null;
+          let mask: Float32Array | null = null;
 
-          createdResourceIds.push(loaded.layer.id);
+          if (layer.type === 'raster') {
+            if (!references?.source) {
+              throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
+            }
 
-          if (loaded.source) {
-            compositor.uploadPixelsToLayer(loaded.layer.id, sourceSize.w, sourceSize.h, loaded.source);
-            loaded.source = null;
-          } else if (loaded.mask) {
-            compositor.resources.ensureLayerSourceTexture(loaded.layer);
+            const pixels = await loadTiledRecoveryPixels(snapshot, references.source);
+
+            if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
+              throw new Error(`The recovery tiles for layer "${layer.name}" are incomplete.`);
+            }
+
+            source = pixels.data;
           }
 
-          if (loaded.mask) {
-            compositor.resources.uploadMaskDataTopDown(
-              loaded.layer.id,
-              sourceSize.w,
-              sourceSize.h,
-              loaded.mask,
-            );
-            loaded.mask = null;
+          if (layer.hasMask) {
+            if (!references?.mask) {
+              throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
+            }
+
+            const maskPixels = await loadTiledRecoveryMaskFloat32(snapshot, references.mask);
+
+            if (!maskPixels || maskPixels.width !== sourceSize.w || maskPixels.height !== sourceSize.h) {
+              throw new Error(`The recovery mask tiles for layer "${layer.name}" are incomplete.`);
+            }
+
+            mask = maskPixels.data;
+          }
+
+          if (source || mask) {
+            createdResourceIds.push(layer.id);
+
+            if (source) {
+              compositor.uploadPixelsToLayer(layer.id, sourceSize.w, sourceSize.h, source);
+              source = null;
+            } else if (mask) {
+              compositor.resources.ensureLayerSourceTexture(layer);
+            }
+
+            if (mask) {
+              compositor.resources.uploadMaskDataTopDown(
+                layer.id,
+                sourceSize.w,
+                sourceSize.h,
+                mask,
+              );
+              mask = null;
+            }
           }
         }
 
@@ -5720,11 +5750,6 @@ export function CanvasView() {
       }
     } finally {
       snapshot.release();
-      for (const loaded of loadedResources) {
-        loaded.source = null;
-        loaded.mask = null;
-      }
-      loadedResources.length = 0;
     }
   }, [setLoadedDocument, setViewport]);
 
@@ -5746,7 +5771,7 @@ export function CanvasView() {
             transitionToken,
           });
         }
-      });
+      }, { allowSessionByteCeiling: true });
 
       if (opened) {
         recoverySuccessObserverRef.current?.(session);

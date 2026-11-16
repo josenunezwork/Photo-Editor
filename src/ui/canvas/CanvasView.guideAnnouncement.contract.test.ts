@@ -70,32 +70,35 @@ describe('guide announcement channel', () => {
 });
 
 describe('lost crash protection reaches the user', () => {
-  it('raises a condition notification per tab transition and withdraws it when protection returns', () => {
+  it('raises one condition notification per unprotected document and withdraws it when protection returns', () => {
     const effect = sourceSlice(
       CANVAS_VIEW,
       'autosave protection toast effect',
-      'const autosaveProtectionToastedRef = useRef(new Map<string, string>());',
-      '}, [activeDocumentTabId, autosaveProtection, document?.id, showToast]);',
+      'const autosaveProtectionToastedRef = useRef(new Map<string, { readonly code: UnprotectedAutosaveCode; readonly documentId: string }>());',
+      '}, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);',
     );
 
     expect(effect).toContain('autosaveProtectionToastedRef.current');
-    // The explicit ending keeps the warning until its own tab is protected.
+    // The explicit ending keeps the warning until its own document is protected,
+    // and files it under that document so another tab's photo is not warned over.
     expect(effect).toContain("conditionNotificationPolicy(documentId, 'autosave-protection')");
-    expect(effect).toContain('showToast(autosaveProtectionMeta(protection)?.tooltip ?? \'\', \'error\', {');
+    expect(effect).toContain('showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName), \'error\', {');
     expect(effect).toContain('label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL');
-    expect(effect).toContain('autosaveSaveProjectActionRef.current()');
+    expect(effect).toContain('autosaveSaveProjectActionRef.current(entry.tabId)');
 
-    // The 'protected' branch clears the ref and returns before any toast: the
-    // chip disappearing is the signal, and the store records the diagnostic.
+    // The 'protected' branch forgets the tab and withdraws its card before any
+    // toast: the chip disappearing is the signal, and the store records the
+    // diagnostic.
     const protectedBranch = sourceSlice(
       effect,
       "autosave protection 'protected' branch",
-      "if (documentId === null || protection.code === 'protected') {",
-      '      return;',
+      'if (!unprotectedTabIds.has(tabId)) {',
+      '      }',
     );
-    expect(protectedBranch).toContain('autosaveProtectionToastedRef.current.delete(documentId);');
+    expect(protectedBranch).toContain('toasted.delete(tabId);');
+    expect(protectedBranch).toContain('retire(shown.documentId);');
     expect(protectedBranch).not.toContain('showToast');
-    expect(protectedBranch).toContain("retireNotificationCondition(current, 'autosave-protection'");
+    expect(effect).toContain("retireNotificationCondition(current, 'autosave-protection', { kind: 'document', documentId })");
   });
 });
 
