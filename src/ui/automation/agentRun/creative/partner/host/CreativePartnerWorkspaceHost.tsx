@@ -35,6 +35,7 @@ import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner
 import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { AskAreaCanvasOverlay } from '@/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay';
 import {
+  cancelAskAreaPendingRequest,
   clearAskMarkedArea,
   resolveActiveAskArea,
   subscribeAskAreaPendingRequestComplete,
@@ -773,7 +774,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null));
   };
   useEffect(() => {
-    return subscribeAskAreaPendingRequestComplete((completed) => {
+    const unsubscribe = subscribeAskAreaPendingRequestComplete((completed) => {
       const live = sessionRef.current;
       const openDoc = useEditorStore.getState().document;
       if (!mounted.current || !live || !openDoc) return;
@@ -813,6 +814,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
       dispatchMarkedRequest();
     });
+    // This host is keyed to one photo: a drag armed for its request ends with it and never drafts on another tab.
+    return () => { unsubscribe(); cancelAskAreaPendingRequest(); };
   // Refs and store getters read live session state when the gesture completes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
