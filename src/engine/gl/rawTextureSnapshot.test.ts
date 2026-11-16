@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   assertValidRawTextureSnapshot,
   captureRawTextureSnapshot,
+  captureRawTextureSnapshotAsync,
   checkedRawTextureSnapshotByteLength,
   MAX_RAW_TEXTURE_SNAPSHOT_BYTES,
   RAW_TEXTURE_SNAPSHOT_ORIGIN,
@@ -277,5 +278,60 @@ describe('raw GPU texture snapshots', () => {
       1024,
     )).toThrow(/lossy restore/);
     expect(() => assertValidRawTextureSnapshot(bytes, 'resource-mask')).toThrow(/role/);
+  });
+
+  it('captures RGBA16F asynchronously via PBO + fenceSync and rejects mid-flight texture mutations', async () => {
+    const values = new Float32Array([0.1, 0.2, 0.3, 1, 0.4, 0.5, 0.6, 1]);
+    const { gl } = mockGl();
+    const pboGl = Object.assign(gl, {
+      PIXEL_PACK_BUFFER: 0x88eb,
+      PIXEL_PACK_BUFFER_BINDING: 0x88ef,
+      PACK_ROW_LENGTH: 0x0d02,
+      PACK_SKIP_ROWS: 0x0d03,
+      PACK_SKIP_PIXELS: 0x0d04,
+      STREAM_READ: 0x88e1,
+      SYNC_GPU_COMMANDS_COMPLETE: 0x9117,
+      ALREADY_SIGNALED: 0x911a,
+      CONDITION_SATISFIED: 0x911c,
+      WAIT_FAILED: 0x911d,
+      createBuffer: vi.fn(() => ({ id: 'pbo' }) as unknown as WebGLBuffer),
+      bindBuffer: vi.fn(),
+      bufferData: vi.fn(),
+      deleteBuffer: vi.fn(),
+      fenceSync: vi.fn(() => ({ id: 'sync' }) as unknown as WebGLSync),
+      clientWaitSync: vi.fn(() => 0x911a),
+      deleteSync: vi.fn(),
+      flush: vi.fn(),
+      readPixels: vi.fn(),
+      getBufferSubData: vi.fn((_target: number, _offset: number, dst: Float32Array) => {
+        dst.set(values);
+      }),
+    });
+
+    let generation = 1;
+    const sourceTex = {
+      handle: { label: 'tex' } as unknown as WebGLTexture,
+      width: 1,
+      height: 2,
+      internalFormat: gl.RGBA16F,
+      format: gl.RGBA,
+      type: gl.FLOAT,
+      get storageMutationGeneration() {
+        return generation;
+      },
+    };
+
+    const snapshot = await captureRawTextureSnapshotAsync(pboGl, sourceTex, 'resource-color', 1024);
+    expect(snapshot.storage).toBe('rgba16f-float32');
+    expect(Array.from(snapshot.data)).toEqual(Array.from(values));
+    expect(pboGl.readPixels).toHaveBeenCalledWith(0, 0, 1, 2, gl.RGBA, gl.FLOAT, 0);
+    expect(pboGl.deleteBuffer).toHaveBeenCalledTimes(1);
+    expect(pboGl.deleteSync).toHaveBeenCalledTimes(1);
+
+    pboGl.clientWaitSync = vi.fn(() => {
+      generation += 1;
+      return 0x911a;
+    });
+    await expect(captureRawTextureSnapshotAsync(pboGl, sourceTex, 'resource-color', 1024)).rejects.toThrow(/invalidated/);
   });
 });

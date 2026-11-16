@@ -1,4 +1,5 @@
 import type { CreativePartnerNativeCaptureV1 } from '@/engine/gl/creativePartnerCaptureLease';
+import { isAskUserTyping, shouldYieldAskSlice, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
 import { inspectCreativePartnerNativePixelsV1, type CreativePartnerBufferLeaseV1, type CreativePartnerNativePixelsV1, type CreativePartnerProofBufferPoolV1 } from './proofBufferPool';
 import { creativePartnerProofExtentIsValidV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1, type CreativePartnerTileRectV1 } from './tileCoverage';
 import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
@@ -181,10 +182,16 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
   const cancelled = new Promise<null>(resolve => { cancelPending = () => resolve(null); });
   signal.addEventListener('abort', cancelPending, { once: true });
   if (signal.aborted) cancelPending();
-  const yieldTask = customYield ?? (() => new Promise<void>(resolve => {
-    if (!channel) { setTimeout(resolve, 0); return; }
-    channel.port1.onmessage = () => resolve(); channel.port2.postMessage(0);
-  }));
+  const yieldTask = customYield ?? (async () => {
+    if (isAskUserTyping()) {
+      await yieldToAskInput(signal, { background: true });
+      return;
+    }
+    await new Promise<void>(resolve => {
+      if (!channel) { setTimeout(resolve, 0); return; }
+      channel.port1.onmessage = () => resolve(); channel.port2.postMessage(0);
+    });
+  });
   const current = () => isCurrent() && !signal.aborted && pool.isCurrent(stripLease) && pool.isCurrent(tileLease)
     && (frameLease === null || pool.isCurrent(frameLease));
   const resumed = () => current() && revalidate() && current();
@@ -194,7 +201,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
     const frame = native ? new Uint8Array(frameBytes) : null;
     const stripStorage = frame ? null : new Uint8Array(stripBytes);
     const tileBuffer = new ArrayBuffer(scratchBytes), sha = frame ? null : createCreativePartnerRawSha256V1(input.localPreview ? frameBytes : undefined);
-    let examinedBytes = 0, examinedChannels = 0, tileCount = 0, readPixels = 0, frameOffset = 0, deadline = performance.now() + 8;
+    let examinedBytes = 0, examinedChannels = 0, tileCount = 0, readPixels = 0, frameOffset = 0, sliceStart = performance.now();
     for (let tileRow = rows - 1; tileRow >= 0; tileRow -= 1) {
       const y = tileRow * edge, rowHeight = Math.min(edge, height - y), usedBytes = width * rowHeight * bytesPerPixel;
       const strip = frame ? frame.subarray(frameOffset, frameOffset + usedBytes) : stripStorage!;
@@ -217,7 +224,10 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
         }
         // Yield (when due) before the one complete recheck, so a batch costs one recheck however it
         // ended: nothing is accepted from the read until currentness has been confirmed after both.
-        if (reported && performance.now() >= deadline) { if (await Promise.race([yieldTask(), cancelled]) === null) return null; deadline = performance.now() + 8; }
+        if (reported && shouldYieldAskSlice(sliceStart, { budgetMs: 8, typingBudgetMs: 4 })) {
+          if (await Promise.race([yieldTask(), cancelled]) === null) return null;
+          sliceStart = performance.now();
+        }
         if (!reported || !Array.isArray(reported) || reported.length !== reads.length || !resumed()) return null;
         for (let index = 0; index < reads.length; index += 1) {
           const { tile, target } = reads[index]!, written = reported[index];
@@ -245,7 +255,11 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
         // run between them: currentness is rechecked where work can interleave (`resumed`), not here.
         if (sha && !sha.update(strip.subarray(offset, offset + count))) return null;
         examinedBytes += count; examinedChannels += count / (storage === 'rgba8' ? 1 : 4);
-        if (performance.now() >= deadline) { await Promise.race([yieldTask(), cancelled]); if (!resumed()) return null; deadline = performance.now() + 8; }
+        if (shouldYieldAskSlice(sliceStart, { budgetMs: 8, typingBudgetMs: 4 })) {
+          await Promise.race([yieldTask(), cancelled]);
+          if (!resumed()) return null;
+          sliceStart = performance.now();
+        }
       }
       frameOffset += usedBytes;
     }

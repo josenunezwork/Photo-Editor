@@ -30,6 +30,8 @@ export interface CreativePartnerSubjectBackgroundControls {
   hasDraft?(): boolean;
   /** Schedules local inference; never accepts a region or changes the document. */
   prepare(): Promise<SubjectBackgroundStatus>;
+  /** Warms the private working cutout concurrently with source admission without publishing a region. */
+  warmWorking?(): Promise<void>;
   /** Stages the computed coverage in the existing visible region review. */
   propose(target: 'subject' | 'background'): Promise<Readonly<{ code: 'proposed'; review: CreativePartnerRegionReviewV1 }>
     | Readonly<{ code: 'refused'; message: string; reason: 'no-subject' | 'too-large' | 'unsupported' | 'unavailable' | 'needs-draft' | 'stale-source' }>>;

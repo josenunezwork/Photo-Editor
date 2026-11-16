@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
+import { inspectInitialLocalSubmissionV1 } from './askFastPath';
+
+describe('inspectInitialLocalSubmissionV1', () => {
+  it('returns an instant screen-resolution preview graph for whole-photo adjustments', () => {
+    const doc = createBlankDocument(6000, 4000, 'Photo');
+    const outcome = inspectInitialLocalSubmissionV1({
+      text: 'warmer',
+      document: doc,
+      photoStatistics: null,
+    });
+    expect(outcome.kind).toBe('instant-global-preview');
+    if (outcome.kind === 'instant-global-preview') {
+      expect(outcome.graph.operations.map(op => op.kind)).toEqual(['temperature']);
+    }
+  });
+
+  it('answers unsupported requests immediately without waiting on source preparation', () => {
+    const doc = createBlankDocument(8000, 6000, 'Photo');
+    const outcome = inspectInitialLocalSubmissionV1({
+      text: 'add a hat',
+      document: doc,
+      photoStatistics: null,
+      assignmentId: 'assignment-1',
+    });
+    expect(outcome.kind).toBe('instant-unserved');
+    if (outcome.kind === 'instant-unserved') {
+      // Main reads "add a hat" as a part edit that needs the person to drag over the head, not a flat refusal.
+      expect(outcome.refusal).toBe('needs-target');
+      expect(outcome.reply?.kind).toBe('hint');
+      expect(outcome.brief.originalText).toBe('add a hat');
+    }
+  });
+
+  it('routes subject and background requests so cutout inference overlaps source admission', () => {
+    const doc = createBlankDocument(6000, 4000, 'Portrait');
+    expect(inspectInitialLocalSubmissionV1({
+      text: 'brighten the subject',
+      document: doc,
+      photoStatistics: null,
+    })).toEqual({ kind: 'subject-background' });
+    expect(inspectInitialLocalSubmissionV1({
+      text: 'darken the background',
+      document: doc,
+      photoStatistics: null,
+    })).toEqual({ kind: 'subject-background' });
+  });
+
+  it('defers layered documents and statistics-dependent auto-corrections to source admission', () => {
+    const base = createBlankDocument(1200, 800, 'Design');
+    const layered = {
+      ...base,
+      layers: [base.layers[0]!, { ...base.layers[0]!, id: 'layer-2' }],
+    };
+    expect(inspectInitialLocalSubmissionV1({
+      text: 'add a hat',
+      document: layered,
+      photoStatistics: null,
+    })).toEqual({ kind: 'admit-first' });
+
+    expect(inspectInitialLocalSubmissionV1({
+      text: 'enhance',
+      document: base,
+      photoStatistics: null,
+    })).toEqual({ kind: 'admit-first' });
+  });
+});
