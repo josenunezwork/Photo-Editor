@@ -8,7 +8,7 @@ import { projectCreativeAssignmentCompletenessV1 } from './assignmentCompletenes
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentClauseV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
-import { CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, applyCreativeAssignmentOperationValuesV1, creativeAssignmentSubmittedClauseIdsV1, interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1 } from './intentCompiler';
+import { CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, applyCreativeAssignmentOperationValuesV1, canDraftCreativeAssignmentInRegionV1, creativeAssignmentSubmittedClauseIdsV1, interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1, readCreativeAssignmentTargetPartV1 } from './intentCompiler';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from './capabilityRelease';
 
 function request(text: string): CreativeAssignmentStageRequestV1 & { text: string } {
@@ -310,5 +310,100 @@ describe('explicit model intent interpretation', () => {
     const revision = parseCreativePartnerProviderProposalV1({ ...reply, requestId: revisionRequest.requestId, candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: 100, tintPermille: 0 }] }] }, revisionRequest)!;
     const revised = applyCreativeAssignmentOperationValuesV1({ ...input, brief: interpreted.brief, graph }, revision.candidates[0]!.operations, ['new-slot']);
     expect(revised).toMatchObject({ operations: [{ instanceId: 'native-independent-temperature', temperaturePermille: 100 }] });
+  });
+});
+
+describe('part-targeted regional phrasings and follow-ups', () => {
+  it.each([
+    ['sharpen the eyes', 'the eyes', [{ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 900, thresholdPermille: 0 }]],
+    ['unsharp mask the eyes', 'the eyes', [{ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 900, thresholdPermille: 0 }]],
+    ['whiten the teeth', 'the teeth', [
+      { kind: 'exposure', exposureMilliEv: 240 },
+      { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -350 },
+    ]],
+    ['soften the skin', 'the skin', [{ kind: 'gaussian-blur', stdDevMilliPixels: 1500 }]],
+    ['smooth the skin', 'the skin', [
+      { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: -80 },
+      { kind: 'clarity', amountPermille: -200, radiusPixels: 8 },
+    ]],
+    ['blur the sign', 'the sign', [{ kind: 'gaussian-blur', stdDevMilliPixels: 1500 }]],
+    ['brighten her face', 'her face', [{ kind: 'exposure', exposureMilliEv: 350 }]],
+  ] as const)('asks for a region first and compiles "%s" inside the marked region', (text, expectedPart, expectedOps) => {
+    expect(readCreativeAssignmentTargetPartV1(text)).toBe(expectedPart);
+    expect(canDraftCreativeAssignmentInRegionV1(text)).toBe(true);
+
+    const unmasked = interpret(request(text));
+    expect(unmasked.graph.operations).toHaveLength(0);
+    expect(unmasked.brief.clauses).toHaveLength(1);
+    expect(unmasked.brief.clauses[0]!.support).toBe('needs-target');
+
+    const region = creativeAssignmentRegionFixtureV1();
+    const resubmitted = interpret({
+      ...steer(unmasked, text),
+      graph: { ...unmasked.graph, regions: [region] },
+      scope: { kind: 'region', regionId: region.regionId },
+    });
+    expect(resubmitted.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+    expect(resubmitted.graph.operations).toMatchObject(
+      expectedOps.map(op => ({ ...op, scope: { kind: 'region', regionId: region.regionId } })),
+    );
+  });
+
+  it('steers regional drafts with "more", "a bit less", and "also brighten them"', () => {
+    const region = creativeAssignmentRegionFixtureV1();
+    const base = request('sharpen the eyes');
+    const first = interpret({
+      ...base,
+      graph: { ...base.graph, regions: [region] },
+      scope: { kind: 'region', regionId: region.regionId },
+    });
+    expect(first.graph.operations).toMatchObject([
+      { kind: 'sharpen', scalePermille: 900, scope: { kind: 'region', regionId: region.regionId } },
+    ]);
+
+    const more = interpret({
+      ...steer(first, 'more'),
+      conversation: {
+        lastChange: { before: { ...base.graph, regions: [region] }, after: first.graph, wordings: ['sharpen the eyes'] },
+        lastStep: { before: { ...base.graph, regions: [region] }, after: first.graph },
+      },
+    });
+    expect(more.graph.operations).toMatchObject([
+      { kind: 'sharpen', scalePermille: 1350, scope: { kind: 'region', regionId: region.regionId } },
+    ]);
+
+    const less = interpret({
+      ...steer(more, 'a bit less'),
+      attempt: { ...base.attempt, intentRevision: 3 },
+      brief: { ...more.brief, intentRevision: 3 },
+      conversation: {
+        lastChange: { before: { ...base.graph, regions: [region] }, after: first.graph, wordings: ['sharpen the eyes'] },
+        lastStep: { before: first.graph, after: more.graph },
+      },
+    });
+    expect(less.graph.operations).toMatchObject([
+      { kind: 'sharpen', scalePermille: 1200, scope: { kind: 'region', regionId: region.regionId } },
+    ]);
+
+    const brightened = interpret({
+      ...steer(less, 'also brighten them'),
+      attempt: { ...base.attempt, intentRevision: 4 },
+      brief: { ...less.brief, intentRevision: 4 },
+      conversation: {
+        lastChange: { before: { ...base.graph, regions: [region] }, after: first.graph, wordings: ['sharpen the eyes'] },
+        lastStep: { before: more.graph, after: less.graph },
+      },
+    });
+    expect(brightened.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+    expect(brightened.graph.operations).toMatchObject([
+      { kind: 'exposure', exposureMilliEv: 350, scope: { kind: 'region', regionId: region.regionId } },
+      { kind: 'sharpen', scalePermille: 1200, scope: { kind: 'region', regionId: region.regionId } },
+    ]);
+  });
+
+  it('does not offer a regional drag for destructive or unsupported requests', () => {
+    expect(canDraftCreativeAssignmentInRegionV1('remove the sign')).toBe(false);
+    expect(canDraftCreativeAssignmentInRegionV1('keep the skin unchanged')).toBe(false);
+    expect(canDraftCreativeAssignmentInRegionV1('her dress bluer')).toBe(false);
   });
 });

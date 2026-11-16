@@ -105,7 +105,7 @@ function mappedStage(
     const operation = operations[index]!, id = ids[index]!;
     if (regional && !(regionalOperations as readonly string[]).includes(operation.kind)
       && !(subjectBackground && (CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 as readonly string[]).includes(operation.kind))) return null;
-    if (regional && !subjectBackground && !localAttempt && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
+    if (regional && !subjectBackground && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
     const order = CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.indexOf(operation.kind);
     if (order <= previous || id.instanceId !== operation.instanceId) return null;
     const { instanceId: _instance, scope: _scope, ...value } = operation;

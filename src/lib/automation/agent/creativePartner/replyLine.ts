@@ -8,8 +8,8 @@ import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from '.
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import { creativeAssignmentLookV1 } from './treatmentMapping';
 import {
-  CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentAlreadySatisfiedKindV1,
-  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1,
+  CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_STEPS_V1, canDraftCreativeAssignmentInRegionV1, creativeAssignmentAlreadySatisfiedKindV1,
+  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1, readCreativeAssignmentTargetPartV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentFieldChangeV1,
 } from './intentCompiler';
 
@@ -71,6 +71,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   skipped: (wordings: readonly string[]) => `I couldn’t do ${joinWords(wordings.map(wording => `“${wording}”`), 'or')} here yet.`,
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
   needsArea: 'Mark the area on the photo first, then say what to change there.',
+  dragOverPart: (part: string) => `Drag over ${part}`,
   /** MAGIC1 L2 item 2: the words pulled two ways, or named a number outside what Ask can set. */
   unclear: 'I wasn’t sure what to change; try “Warmer”, “A bit less” or “More contrast”.',
   /** MAGIC1 L2 item 4: the request would move a value already at the edge of what Ask may set. */
@@ -116,6 +117,7 @@ const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
   'Night look': 'Less night', 'High key': 'Less high key', 'Low key': 'Less low key', 'Noir: black and white, more contrast': 'Less noir',
   'More pop': 'Less pop', Moodier: 'Less moody', 'Vintage feel': 'Less vintage', 'Cinematic feel': 'Less cinematic', Softer: 'Crisper',
   Cleaner: 'Less clean', 'More natural': 'Less natural', 'Film look': 'Less film', 'More appetizing': 'Less appetizing',
+  Whiter: 'Less white',
 });
 
 function joinWords(words: readonly string[], connective: 'and' | 'or'): string {
@@ -386,7 +388,13 @@ const hintOf = (reason: HintReason, text: string): CreativeAssignmentReplyV1 => 
  */
 export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Readonly<{ support: CreativeAssignmentSupportV1; wording?: string }>[]): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
-  if (unserved.some(clause => clause.support === 'needs-target')) return hintOf('needs-area', copy.needsArea);
+  const targetClause = unserved.find(clause => clause.support === 'needs-target');
+  if (targetClause) {
+    const part = targetClause.wording && canDraftCreativeAssignmentInRegionV1(targetClause.wording)
+      ? readCreativeAssignmentTargetPartV1(targetClause.wording)
+      : null;
+    return hintOf('needs-area', part ? copy.dragOverPart(part) : copy.needsArea);
+  }
   if (unserved.some(clause => clause.support === 'needs-clarification')) return hintOf('unclear', copy.unclear);
   const nearest = unserved.map(clause => clause.wording ? nearestCapabilityCopy(clause.wording) : null).find(Boolean);
   return hintOf('not-understood', nearest ?? copy.notUnderstood);

@@ -202,7 +202,6 @@ it.each([
   { kind: 'clarity' as const, amountPermille: -240, radiusPixels: 12 },
   { kind: 'brightness-contrast' as const, brightnessPermille: 0, contrastPermille: 200 },
   { kind: 'vibrance' as const, vibrancePermille: 0, saturationPermille: -350 },
-  { kind: 'temperature' as const, temperaturePermille: 300, tintPermille: -60 },
 ])('admits on-device spatial and tone operations inside an accepted region without widening model profiles: %j', value => {
   const base = creativeAssignmentGraphFixtureV1();
   const source = { ...creativeAssignmentSourceFixtureV1(), sourceTier: 'S1' as const, width: 4000, height: 3000 };
