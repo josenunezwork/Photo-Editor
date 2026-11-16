@@ -85,6 +85,7 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   /** Chosen by explicit host routing, never inferred from allowance or local failure. */
   readonly getOrigin?: () => CreativeAssignmentAttemptV1['origin'];
   readonly targetForSubjectBackgroundRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
+  readonly isSubjectBackgroundFeatureless?: () => boolean;
   readonly getSubjectBackgroundCapability?: () => SubjectBackgroundCapabilityV1 | undefined;
   /** Local prepared request only. Opens the exact host sharing review and sends nothing. */
   readonly onSharingNeeded?: (request: CreativeAssignmentStageRequestV1) => void;
@@ -955,6 +956,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             text: input.text, before: startGraph, after: settledGraph, skipped,
             ...(clauseBudgetOverflow ? { overflow: clauseBudgetOverflow } : {}),
             requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion,
+            backgroundAlreadySoft: options.isSubjectBackgroundFeatureless?.() === true,
           });
         }
       } else if (mode.kind === 'strength') {

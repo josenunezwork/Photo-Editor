@@ -7,9 +7,14 @@ describe('local subject and background words', () => {
     ['darken the background', 'background', 'exposure'], ['dim the background', 'background', 'exposure'],
     ['brighter background', 'background', 'exposure'], ['brighten the background', 'background', 'exposure'],
     ['whiter background', 'background', 'exposure'], ['make the background whiter', 'background', 'exposure'],
-    ['cleaner background', 'background', 'exposure'], ['pure white background', 'background', 'exposure'],
+    ['cleaner background', 'background', 'exposure'],
+    ['make the background white', 'background', 'color-fill'], ['pure white background', 'background', 'color-fill'],
+    ['plain background', 'background', 'color-fill'], ['clean studio background', 'background', 'color-fill'],
+    ['make the background light grey', 'background', 'color-fill'], ['make the background transparent', 'background', 'color-fill'],
     ['brighten the subject', 'subject', 'exposure'], ['brighten the person', 'subject', 'exposure'], ['brighten them', 'subject', 'exposure'],
-    ['brighter face', 'subject', 'exposure'], ['brighten the plate', 'subject', 'exposure'],
+    ['brighten the face', 'face', 'exposure'], ['brighten just the face', 'face', 'exposure'], ['brighter face', 'face', 'exposure'],
+    ['warmer face', 'face', 'temperature'], ['warm up just the face', 'face', 'temperature'],
+    ['brighten the plate', 'subject', 'exposure'],
     ['warm up the subject', 'subject', 'temperature'], ['warmer skin tones', 'subject', 'temperature'],
     ['more contrast on the shoe', 'subject', 'brightness-contrast'],
     ['make the product stand out', 'subject', 'brightness-contrast'],
@@ -103,5 +108,7 @@ describe('private local subject capability', () => {
     expect(studioSubject?.map(item => item.target)).toEqual(['subject']);
     const dogPop = readSubjectBackgroundRequest('make the dog pop', 'local', { width: 4000, height: 5000 });
     expect(dogPop?.map(item => item.target)).toEqual(['subject', 'background']);
+    const nearWhite = readSubjectBackgroundRequest('make the background white', 'local', { width: 4000, height: 5000 }, { nearWhiteBackground: true });
+    expect(nearWhite?.[0]?.operations.map(op => op.kind)).toEqual(['exposure', 'vibrance']);
   });
 });

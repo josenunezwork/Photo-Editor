@@ -1,6 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { assessCutout, chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { refineSubjectCutout, subjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
 export interface SubjectCutoutSource {
@@ -12,6 +13,7 @@ export interface SubjectCutoutSource {
 
 export interface ComputeSubjectCutoutOptions {
   readonly retainRuntime?: boolean;
+  readonly onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void;
 }
 
 let retainedRuntime: LocalSegmentationRuntime | null = null;
@@ -38,15 +40,20 @@ export async function warmSubjectCutoutRuntime(signal: AbortSignal): Promise<voi
   }
 }
 
+export type SubjectCutoutOutcome = (NonNullable<ReturnType<typeof chooseMarketplaceCutout>> & {
+  readonly faceGrid?: FaceConfidenceGridV1;
+}) | null;
+
 /** Shared inference and fallback; callers own source admission and publication. */
 export async function computeSubjectCutout(
   pixels: SubjectCutoutSource,
   signal: AbortSignal,
   onInference: () => void = () => undefined,
   options?: ComputeSubjectCutoutOptions,
-): Promise<ReturnType<typeof chooseMarketplaceCutout>> {
+): Promise<SubjectCutoutOutcome> {
   signal.throwIfAborted();
   let alpha: Uint8Array | null = null;
+  let faceGrid: FaceConfidenceGridV1 | null = null;
   let unavailable = false;
   const retain = options?.retainRuntime === true;
   try {
@@ -63,9 +70,15 @@ export async function computeSubjectCutout(
         sourceDigest: await sha256Bytes(pixels.rgba), width: pixels.width, height: pixels.height };
       signal.throwIfAborted();
       onInference();
-      const candidates = await runtime.segmentSelectionSet({ binding, rgba: pixels.rgba, kinds: ['subject'], signal });
-      const candidate = candidates[0]?.candidate;
-      alpha = candidate ? readLocalSegmentationSelectionCandidateAlpha8(candidate) : null;
+      if (typeof runtime.segmentSubjectAndFace === 'function') {
+        const both = await runtime.segmentSubjectAndFace({ binding, rgba: pixels.rgba, signal });
+        faceGrid = both.face;
+        alpha = both.subject ? readLocalSegmentationSelectionCandidateAlpha8(both.subject) : null;
+      } else {
+        const candidates = await runtime.segmentSelectionSet({ binding, rgba: pixels.rgba, kinds: ['subject'], signal });
+        const candidate = candidates[0]?.candidate;
+        alpha = candidate ? readLocalSegmentationSelectionCandidateAlpha8(candidate) : null;
+      }
     } catch (error) {
       if (retain && !signal.aborted && retainedRuntime === runtime) {
         runtime.dispose();
@@ -77,6 +90,9 @@ export async function computeSubjectCutout(
     }
   } catch { signal.throwIfAborted(); unavailable = true; }
   signal.throwIfAborted();
+  options?.onFaceGrid?.(faceGrid);
+  const withFace = <T extends NonNullable<ReturnType<typeof chooseMarketplaceCutout>>>(value: T | null): SubjectCutoutOutcome =>
+    value ? (faceGrid ? { ...value, faceGrid } : value) : null;
   const chosen = chooseMarketplaceCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, alpha);
   if (!chosen && unavailable) throw new Error('subject-cutout-unavailable');
   if (chosen?.method === 'portrait') {
@@ -94,18 +110,18 @@ export async function computeSubjectCutout(
       }
     }
     if (!assessCutout(detailed, pixels.width, pixels.height).valid) {
-      return assessCutout(refined, pixels.width, pixels.height).valid
-        ? { alpha: refined, method: 'portrait' } : chooseMarketplaceCutout(source, null);
+      return withFace(assessCutout(refined, pixels.width, pixels.height).valid
+        ? { alpha: refined, method: 'portrait' } : chooseMarketplaceCutout(source, null));
     }
     const details = cutoutDetailMask(pixels.width, pixels.height, refined, detailed);
-    if (!details) return { alpha: detailed, method: 'portrait' };
+    if (!details) return withFace({ alpha: detailed, method: 'portrait' });
     const grid = subjectCutoutGrid(pixels.width, pixels.height), seedAlpha = new Uint8Array(grid.width * grid.height);
     for (let y = 0; y < grid.height; y += 1) for (let x = 0; x < grid.width; x += 1) {
       const px = Math.min(pixels.width - 1, Math.floor((x + 0.5) * pixels.width / grid.width));
       const py = Math.min(pixels.height - 1, Math.floor((y + 0.5) * pixels.height / grid.height));
       seedAlpha[y * grid.width + x] = refined[py * pixels.width + px]!;
     }
-    return { alpha: detailed, method: 'portrait', seedAlpha, details };
+    return withFace({ alpha: detailed, method: 'portrait', seedAlpha, details });
   }
-  return chosen;
+  return withFace(chosen);
 }

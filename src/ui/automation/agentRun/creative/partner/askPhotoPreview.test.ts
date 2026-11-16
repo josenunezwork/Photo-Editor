@@ -2,11 +2,31 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
-import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixels } from './askPhotoPreview';
+import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixels, sampleAskPhotoPreviewPixelsAsync } from './askPhotoPreview';
 
 describe('askPhotoPreview bounded sampling', () => {
   afterEach(() => {
     useEditorStore.getState().setResourceBridge(null);
+  });
+
+  it('prefers async PBO captureCompositeSampleAsync over synchronous readback when offered by resourceBridge', async () => {
+    const reduced = { width: 480, height: 320, data: new Uint8Array(480 * 320 * 4).fill(180) };
+    const captureCompositeSampleAsync = vi.fn(async () => reduced);
+    const captureCompositeSample = vi.fn(() => {
+      throw new Error('synchronous captureCompositeSample must not run when captureCompositeSampleAsync is available');
+    });
+    const fallback = vi.fn(() => null);
+    const abort = new AbortController();
+
+    useEditorStore.getState().setResourceBridge({
+      captureCompositeSample,
+      captureCompositeSampleAsync,
+    } as unknown as LayerResourceBridge);
+
+    await expect(sampleAskPhotoPreviewPixelsAsync(fallback, 480, abort.signal)).resolves.toBe(reduced);
+    expect(captureCompositeSampleAsync).toHaveBeenCalledWith(480, abort.signal);
+    expect(captureCompositeSample).not.toHaveBeenCalled();
+    expect(fallback).not.toHaveBeenCalled();
   });
 
   it('uses GPU-downscaled captureCompositeSample instead of full-resolution sampleMergedPixels when the bridge is attached', () => {

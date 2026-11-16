@@ -574,7 +574,7 @@ describe('Ask production workspace host', () => {
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
 
       // The request names its layer limit; optional engine setup keeps its place in More Options.
-      fireEvent.change(composer, { target: { value: 'Put it on white' } });
+      fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       expect(await screen.findByText(askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 7, editableLayers: 1, layerReason: 'layer-topology' }))).toBeTruthy();
       expect(screen.queryByRole('button', { name: /Flatten/ })).toBeNull();
@@ -652,11 +652,11 @@ describe('Ask production workspace host', () => {
       act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }));
       composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-      fireEvent.change(composer, { target: { value: 'Put it on white' } });
+      fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       const task = await screen.findByTestId('engine-task');
       expect(task.dataset.express).toBe('true');
-      expect(task.textContent).toBe('Put it on white');
+      expect(task.textContent).toBe('Put it on a beach');
       // The on-device Ask route was not asked, and no photo was admitted to it.
       expect(dispatch).not.toHaveBeenCalled();
       expect(admitSource).not.toHaveBeenCalled();
@@ -665,7 +665,8 @@ describe('Ask production workspace host', () => {
 
   it.each([
     ['Warmer', 'device'], ['Make it warmer and brighter', 'device'], ['Enhance', 'device'], ['Fix the lighting', 'device'], ['Enhance and add a balloon', 'engine'],
-    ['Remove the background', 'engine'], ['warmer and remove the background', 'engine'],
+    // On-device background replacement serves "Remove the background" whole (a transparent cut-out); a compound with it does not.
+    ['Remove the background', 'device'], ['warmer and remove the background', 'engine'],
   ] as const)('MAGIC1 addition A: with an engine kept, "%s" goes to the %s', async (words, route) => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch, admitSource } = sessionFixture();
@@ -934,23 +935,25 @@ describe('Ask production workspace host', () => {
   });
 
   it('cancels queued dispatch while keeping the native source check busy, the words intact, and later focus owned', async () => {
-    const { dispatch, admitSource } = sessionFixture();
+    const { dispatch, admitSource, auditionClear } = sessionFixture();
     let finish!: (value: Readonly<{ code: 'admitted' }>) => void;
     admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     useEditorStore.setState({ document: createBlankDocument(9, 5) });
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
-    fireEvent.change(composer, { target: { value: 'Keep these unsent words' } });
+    fireEvent.change(composer, { target: { value: 'Make it warmer' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    await act(async () => { await Promise.resolve(); });
     const cancel = screen.getByRole('button', { name: HOST_COPY.cancelPendingRequest }); cancel.focus(); fireEvent.click(cancel);
     expect(document.activeElement).toBe(composer);
     expect(screen.getByText(HOST_COPY.pendingRequestCancelledChecking)).toBeTruthy();
+    await waitFor(() => expect(auditionClear).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     expect(admitSource).toHaveBeenCalledOnce(); expect(dispatch).not.toHaveBeenCalled();
     const later = screen.getByRole('button', { name: ASK_COPY.activity }); later.focus();
     await act(async () => { finish({ code: 'admitted' }); });
     expect(screen.getByText(HOST_COPY.pendingRequestCancelled)).toBeTruthy();
-    expect(dispatch).not.toHaveBeenCalled(); expect(composer.value).toBe('Keep these unsent words');
+    expect(dispatch).not.toHaveBeenCalled(); expect(composer.value).toBe('Make it warmer');
     expect(document.activeElement).toBe(later);
   });
 
@@ -961,11 +964,43 @@ describe('Ask production workspace host', () => {
     useEditorStore.setState({ document: createBlankDocument(9, 5) });
     const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-    fireEvent.change(composer, { target: { value: 'Keep these unsent words' } });
+    fireEvent.change(composer, { target: { value: 'Make it warmer' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     mounted.unmount(); await act(async () => { finish({ code: 'admitted' }); });
     expect(admitSource).toHaveBeenCalledOnce(); expect(session.dispose).toHaveBeenCalledOnce();
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('answers an unsupported initial request immediately without waiting on source preparation', async () => {
+    const { dispatch, admitSource } = sessionFixture();
+    admitSource.mockImplementation(() => new Promise(() => {}));
+    useEditorStore.setState({ document: createBlankDocument(4000, 3000, 'Portrait') });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+    fireEvent.change(composer, { target: { value: 'Add a hat' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    expect(admitSource).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(composer.value).toBe('');
+    await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('Add a hat')).length).toBeGreaterThan(0));
+    expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
+  });
+
+  it('shows a screen-resolution preview immediately for a cold global request and clears it on refused admission', async () => {
+    const { dispatch, admitSource, audition, auditionClear } = sessionFixture();
+    let finish!: (value: Readonly<{ code: 'refused'; reason: 'unsupported'; source: 'translucent' }>) => void;
+    admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    useEditorStore.setState({ document: createBlankDocument(6000, 4000, 'Photo') });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+    fireEvent.change(composer, { target: { value: 'Warmer' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
+    expect(dispatch).not.toHaveBeenCalled();
+    await act(async () => { finish({ code: 'refused', reason: 'unsupported', source: 'translucent' }); });
+    await waitFor(() => expect(auditionClear).toHaveBeenCalledTimes(1));
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(composer.value).toBe('Warmer');
   });
 
   it('retains newer typing while source admission is pending and rejects duplicate admission', async () => {

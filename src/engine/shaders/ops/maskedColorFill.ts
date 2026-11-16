@@ -1,0 +1,133 @@
+import { colorManagementGLSL } from '@/engine/shaders/common';
+
+/**
+ * Masked background replacement with linear-light foreground edge colour decontamination.
+ *
+ * `uMask` carries background coverage `m` in `[0, 1]` (`0` = interior subject, `1` = exterior
+ * background, `0 < m < 1` = semi-transparent hair/soft edge or grounded product contact shadow).
+ *
+ * For solid fills (`uTransparent == 0`), `Compositor` mixes `base` and `adjusted` by `m`:
+ *   `out = (1 - m) * src + m * adjusted`.
+ * Outputting `adjusted.rgb = fillLinear + ((1 - m) / m) * (hatFgLinear - srcLinear)` makes the
+ * composited pixel equal `(1 - m) * hatFgLinear + m * fillLinear` while keeping `m == 0` bit-exact
+ * and `m == 1` equal to `fillLinear`, satisfying the stage-mix and complement proofs without a
+ * special compositor path.
+ *
+ * For transparent fills (`uTransparent == 1`), `Compositor` sets `uPrecomposedMask = 1` so this
+ * pass outputs straight-alpha `vec4(hatFgLinear, src.a * (1 - m * uOpacity))` directly: exact
+ * `src` at `m == 0`, decontaminated straight-alpha edge at `0 < m < 1`, and `vec4(0.0)` at `m == 1`.
+ */
+export const maskedColorFillFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform sampler2D uMask;
+uniform vec2 uTexelSize;
+uniform float uSearchRadius;
+uniform vec3 uColor;
+uniform float uOpacity;
+uniform int uTransparent;
+out vec4 outColor;
+
+${colorManagementGLSL}
+
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float m = clamp(texture(uMask, vUv).r, 0.0, 1.0);
+  if (m <= 0.0005) {
+    outColor = src;
+    return;
+  }
+
+  vec3 fillLin = srgb_to_linear(clamp(uColor, 0.0, 1.0));
+  if (m >= 0.9995) {
+    if (uTransparent == 1) {
+      outColor = (uOpacity >= 0.9999) ? vec4(0.0) : vec4(src.rgb, src.a * (1.0 - uOpacity));
+      return;
+    }
+    vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+    vec3 o = mix(p, uColor, uOpacity);
+    outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+    return;
+  }
+
+  float alpha = 1.0 - m;
+  vec3 cSrc = clamp(src.rgb, 0.0, 1.0);
+
+  // Sample local exterior background (m >= 0.94) and interior subject (m <= 0.06) across 3 concentric
+  // 12-direction rings to unmix background colour spill from semi-transparent hair and soft edges.
+  vec3 bgSum = vec3(0.0);
+  float bgW = 0.0;
+  vec3 fgSum = vec3(0.0);
+  float fgW = 0.0;
+  const float TWO_PI = 6.28318530718;
+  for (int ring = 1; ring <= 3; ring++) {
+    float frac = float(ring) / 3.0;
+    float dist = max(1.5, uSearchRadius * frac);
+    float ringW = 1.35 - 0.3 * frac;
+    float phase = float(ring) * 0.2617993878;
+    for (int dir = 0; dir < 12; dir++) {
+      float ang = phase + TWO_PI * float(dir) / 12.0;
+      vec2 uv = clamp(vUv + vec2(cos(ang), sin(ang)) * dist * uTexelSize, vec2(0.0), vec2(1.0));
+      float nm = texture(uMask, uv).r;
+      if (nm >= 0.94) {
+        vec3 s = clamp(texture(uSource, uv).rgb, 0.0, 1.0);
+        bgSum += s * ringW;
+        bgW += ringW;
+      } else if (nm <= 0.06) {
+        vec3 s = clamp(texture(uSource, uv).rgb, 0.0, 1.0);
+        float sim = 1.0 / (0.08 + length(s - cSrc));
+        float w = ringW * sim;
+        fgSum += s * w;
+        fgW += w;
+      }
+    }
+  }
+
+  vec3 hatFg = cSrc;
+  if (bgW > 0.0) {
+    vec3 bgLin = bgSum / bgW;
+    vec3 unmixed = clamp((cSrc - m * bgLin) / max(alpha, 0.12), 0.0, 1.0);
+    if (fgW > 0.0) {
+      vec3 fgLin = fgSum / fgW;
+      // Check whether this semi-transparent pixel is a neutral contact shadow on the backdrop rather
+      // than a colour-contaminated subject edge: a shadow darkens bgLin neutrally and stays far from fgLin.
+      float bgLuma = dot(bgLin, vec3(0.2126, 0.7152, 0.0722));
+      float srcLuma = dot(cSrc, vec3(0.2126, 0.7152, 0.0722));
+      vec3 bgChroma = bgLin / max(bgLuma, 0.01);
+      vec3 srcChroma = cSrc / max(srcLuma, 0.01);
+      bool neutralShadow = bgLuma > 0.12 && srcLuma < bgLuma * 0.96
+        && length(srcChroma - bgChroma) < 0.22 && length(unmixed) < 0.14;
+      if (neutralShadow) {
+        hatFg = unmixed;
+      } else {
+        // Thin wisps (alpha < 0.35) lean smoothly on local interior hair/subject colour so dividing by
+        // small alpha never amplifies JPEG/sensor noise into opposite-hue fringes.
+        float trustUnmix = smoothstep(0.08, 0.38, alpha);
+        vec3 blended = mix(fgLin, unmixed, trustUnmix);
+        vec3 lo = min(fgLin, cSrc) * 0.45;
+        vec3 hi = min(vec3(1.0), max(fgLin, cSrc) * 1.18 + vec3(0.02));
+        hatFg = clamp(blended, lo, hi);
+      }
+    } else {
+      hatFg = unmixed;
+    }
+  }
+
+  if (uTransparent == 1) {
+    vec3 rgbOut = mix(cSrc, hatFg, uOpacity);
+    outColor = vec4(rgbOut, src.a * (1.0 - m * uOpacity));
+    return;
+  }
+
+  // Compensated fill target so Compositor's straight-alpha stage mix (1 - m) * src + m * adjusted
+  // evaluates to (1 - m) * hatFg + m * fillLin at full opacity.
+  vec3 fullFillTarget = fillLin + (alpha / max(m, 0.025)) * (hatFg - cSrc);
+  vec3 srcSrgb = linear_to_srgb(cSrc);
+  vec3 fadedPlain = srgb_to_linear(clamp(mix(srcSrgb, uColor, uOpacity), 0.0, 1.0));
+  vec3 adjustedLin = mix(fadedPlain, fullFillTarget, uOpacity);
+  outColor = vec4(clamp(adjustedLin, vec3(-8.0), vec3(8.0)), src.a);
+}
+`;

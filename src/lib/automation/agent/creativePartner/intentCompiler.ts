@@ -324,7 +324,8 @@ export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 = Object.freeze(Object.fromEnt
     kind,
     Object.freeze(params.map(([f]) => f).filter(f => f !== 'radiusPixels'
       && !(kind === 'sharpen' && f !== 'scalePermille')
-      && !(kind === 'crop' && (f === 'aspectWidth' || f === 'aspectHeight')))),
+      && !(kind === 'crop' && (f === 'aspectWidth' || f === 'aspectHeight'))
+      && !(kind === 'color-fill' && f !== 'opacityPermille'))),
   ]),
 )) as Readonly<Record<OperationKind, readonly string[]>>;
 /**
@@ -339,7 +340,8 @@ const NEUTRAL = Object.freeze(Object.fromEntries(
       ...Object.fromEntries(fields.map(f => [f, 0])),
       ...(kind === K_CL ? { radiusPixels: 8 }
         : kind === 'sharpen' ? { stdDevMilliPixels: 1500, thresholdPermille: 0 }
-          : kind === 'crop' ? { aspectWidth: 0, aspectHeight: 0 } : {}),
+          : kind === 'crop' ? { aspectWidth: 0, aspectHeight: 0 }
+            : kind === 'color-fill' ? { redByte: 255, greenByte: 255, blueByte: 255, transparentPermille: 0 } : {}),
     }),
   ]),
 )) as Readonly<Record<OperationKind, Readonly<Record<string, number>>>>;
@@ -395,6 +397,13 @@ export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraph
     const to = valuesOf(findOperation(after, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
       if ((from[field] ?? 0) !== (to[field] ?? 0)) changes.push(Object.freeze({ scope: operation.scope, kind: operation.kind, field, from: from[field] ?? 0, to: to[field] ?? 0 }));
+    }
+    if (operation.kind === 'color-fill' && (from.opacityPermille ?? 0) > 0 && (to.opacityPermille ?? 0) > 0 && from.opacityPermille === to.opacityPermille) {
+      for (const field of ['redByte', 'greenByte', 'blueByte', 'transparentPermille'] as const) {
+        if ((from[field] ?? 0) !== (to[field] ?? 0)) {
+          changes.push(Object.freeze({ scope: operation.scope, kind: 'color-fill', field, from: from[field] ?? 0, to: to[field] ?? 0 }));
+        }
+      }
     }
   }
   return Object.freeze(changes.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)));

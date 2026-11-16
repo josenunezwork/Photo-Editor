@@ -1,4 +1,5 @@
 import type { CreativePartnerNativeCaptureV1 } from '@/engine/gl/creativePartnerCaptureLease';
+import { isAskUserTyping, shouldYieldAskSlice, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
 import { inspectCreativePartnerNativePixelsV1, type CreativePartnerBufferLeaseV1, type CreativePartnerNativePixelsV1, type CreativePartnerProofBufferPoolV1 } from './proofBufferPool';
 import { creativePartnerProofExtentIsValidV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1, type CreativePartnerTileRectV1 } from './tileCoverage';
 import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
@@ -120,6 +121,8 @@ function hexDigest(bytes: ArrayBuffer): string | null {
 export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
   capture: CreativePartnerNativeCaptureV1;
   localPreview?: boolean;
+  /** Admits translucent alpha samples in [0, 1] for a proven transparent background cutout. */
+  allowTranslucent?: boolean;
   pool: CreativePartnerProofBufferPoolV1;
   signal: AbortSignal;
   isCurrent: () => boolean;
@@ -181,10 +184,16 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
   const cancelled = new Promise<null>(resolve => { cancelPending = () => resolve(null); });
   signal.addEventListener('abort', cancelPending, { once: true });
   if (signal.aborted) cancelPending();
-  const yieldTask = customYield ?? (() => new Promise<void>(resolve => {
-    if (!channel) { setTimeout(resolve, 0); return; }
-    channel.port1.onmessage = () => resolve(); channel.port2.postMessage(0);
-  }));
+  const yieldTask = customYield ?? (async () => {
+    if (isAskUserTyping()) {
+      await yieldToAskInput(signal, { background: true });
+      return;
+    }
+    await new Promise<void>(resolve => {
+      if (!channel) { setTimeout(resolve, 0); return; }
+      channel.port1.onmessage = () => resolve(); channel.port2.postMessage(0);
+    });
+  });
   const current = () => isCurrent() && !signal.aborted && pool.isCurrent(stripLease) && pool.isCurrent(tileLease)
     && (frameLease === null || pool.isCurrent(frameLease));
   const resumed = () => current() && revalidate() && current();
@@ -194,7 +203,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
     const frame = native ? new Uint8Array(frameBytes) : null;
     const stripStorage = frame ? null : new Uint8Array(stripBytes);
     const tileBuffer = new ArrayBuffer(scratchBytes), sha = frame ? null : createCreativePartnerRawSha256V1(input.localPreview ? frameBytes : undefined);
-    let examinedBytes = 0, examinedChannels = 0, tileCount = 0, readPixels = 0, frameOffset = 0, deadline = performance.now() + 8;
+    let examinedBytes = 0, examinedChannels = 0, tileCount = 0, readPixels = 0, frameOffset = 0, sliceStart = performance.now();
     for (let tileRow = rows - 1; tileRow >= 0; tileRow -= 1) {
       const y = tileRow * edge, rowHeight = Math.min(edge, height - y), usedBytes = width * rowHeight * bytesPerPixel;
       const strip = frame ? frame.subarray(frameOffset, frameOffset + usedBytes) : stripStorage!;
@@ -217,7 +226,10 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
         }
         // Yield (when due) before the one complete recheck, so a batch costs one recheck however it
         // ended: nothing is accepted from the read until currentness has been confirmed after both.
-        if (reported && performance.now() >= deadline) { if (await Promise.race([yieldTask(), cancelled]) === null) return null; deadline = performance.now() + 8; }
+        if (reported && shouldYieldAskSlice(sliceStart, { budgetMs: 8, typingBudgetMs: 4 })) {
+          if (await Promise.race([yieldTask(), cancelled]) === null) return null;
+          sliceStart = performance.now();
+        }
         if (!reported || !Array.isArray(reported) || reported.length !== reads.length || !resumed()) return null;
         for (let index = 0; index < reads.length; index += 1) {
           const { tile, target } = reads[index]!, written = reported[index];
@@ -230,22 +242,33 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
       }
       for (let offset = 0; offset < usedBytes; offset += 128 * 1024) {
         const count = Math.min(128 * 1024, usedBytes - offset);
-        if (storage === 'rgba8') { for (let i = offset + 3; i < offset + count; i += 4) if (strip[i] !== 255) return null; }
-        else {
+        if (storage === 'rgba8') {
+          if (!input.allowTranslucent) {
+            for (let i = offset + 3; i < offset + count; i += 4) if (strip[i] !== 255) return null;
+          }
+        } else {
           // The same test on the float32 bit patterns, a pixel at a time: a value is finite exactly
           // when its exponent bits are not all ones, and 1.0 has exactly one encoding. Chunks start on
           // pixel boundaries, so every fourth word is an alpha sample.
           const words = new Uint32Array(strip.buffer, strip.byteOffset + offset, count / 4);
+          const floats = input.allowTranslucent ? new Float32Array(strip.buffer, strip.byteOffset + offset, count / 4) : null;
           for (let i = 0; i < words.length; i += 4) {
             if ((words[i]! & 0x7f800000) === 0x7f800000 || (words[i + 1]! & 0x7f800000) === 0x7f800000
-              || (words[i + 2]! & 0x7f800000) === 0x7f800000 || words[i + 3] !== 0x3f800000) return null;
+              || (words[i + 2]! & 0x7f800000) === 0x7f800000
+              || (floats
+                ? ((words[i + 3]! & 0x7f800000) === 0x7f800000 || floats[i + 3]! < 0 || floats[i + 3]! > 1)
+                : words[i + 3] !== 0x3f800000)) return null;
           }
         }
         // No await separates these chunks from the reads above or from each other, so nothing else can
         // run between them: currentness is rechecked where work can interleave (`resumed`), not here.
         if (sha && !sha.update(strip.subarray(offset, offset + count))) return null;
         examinedBytes += count; examinedChannels += count / (storage === 'rgba8' ? 1 : 4);
-        if (performance.now() >= deadline) { await Promise.race([yieldTask(), cancelled]); if (!resumed()) return null; deadline = performance.now() + 8; }
+        if (shouldYieldAskSlice(sliceStart, { budgetMs: 8, typingBudgetMs: 4 })) {
+          await Promise.race([yieldTask(), cancelled]);
+          if (!resumed()) return null;
+          sliceStart = performance.now();
+        }
       }
       frameOffset += usedBytes;
     }

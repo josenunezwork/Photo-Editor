@@ -13,6 +13,18 @@ export function sampleAskPhotoPreviewPixels(
   return useEditorStore.getState().resourceBridge?.captureCompositeSample(maxSide) ?? fallback?.(maxSide) ?? null;
 }
 
+export async function sampleAskPhotoPreviewPixelsAsync(
+  fallback: ((maxEdge?: number) => PreviewPixels | null) | undefined,
+  maxSide = 480,
+  signal?: AbortSignal,
+): Promise<PreviewPixels | null> {
+  const bridge = useEditorStore.getState().resourceBridge;
+  if (bridge?.captureCompositeSampleAsync) {
+    return (await bridge.captureCompositeSampleAsync(maxSide, signal)) ?? fallback?.(maxSide) ?? null;
+  }
+  return bridge?.captureCompositeSample(maxSide) ?? fallback?.(maxSide) ?? null;
+}
+
 /**
  * A small picture of the open photo for the Ask panel, so a request is written while looking at what it is about.
  * Display only: the pixels come from an on-device composite sample, are scaled down in the browser, and go nowhere else.

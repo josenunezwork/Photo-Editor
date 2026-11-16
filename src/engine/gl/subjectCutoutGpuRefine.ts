@@ -189,7 +189,15 @@ interface ScratchFbo {
   readonly height: number;
 }
 
-function compileProgram(gl: WebGL2RenderingContext, fragmentSrc: string): WebGLProgram | null {
+const COMPLETION_STATUS_KHR = 0x91b1;
+
+interface PendingProgramCompile {
+  readonly vs: WebGLShader;
+  readonly fs: WebGLShader;
+  readonly program: WebGLProgram;
+}
+
+function startProgramCompile(gl: WebGL2RenderingContext, fragmentSrc: string): PendingProgramCompile | null {
   const vs = gl.createShader(gl.VERTEX_SHADER);
   const fs = gl.createShader(gl.FRAGMENT_SHADER);
   const program = gl.createProgram();
@@ -199,31 +207,47 @@ function compileProgram(gl: WebGL2RenderingContext, fragmentSrc: string): WebGLP
     if (program) gl.deleteProgram(program);
     return null;
   }
+  gl.shaderSource(vs, quadVertexShader);
+  gl.compileShader(vs);
+  gl.shaderSource(fs, fragmentSrc);
+  gl.compileShader(fs);
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  return { vs, fs, program };
+}
+
+function finalizePendingProgram(gl: WebGL2RenderingContext, pending: PendingProgramCompile): WebGLProgram | null {
   try {
-    gl.shaderSource(vs, quadVertexShader);
-    gl.compileShader(vs);
-    if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
-      gl.deleteProgram(program);
+    if (!gl.getShaderParameter(pending.vs, gl.COMPILE_STATUS)) {
+      gl.deleteProgram(pending.program);
       return null;
     }
-    gl.shaderSource(fs, fragmentSrc);
-    gl.compileShader(fs);
-    if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
-      gl.deleteProgram(program);
+    if (!gl.getShaderParameter(pending.fs, gl.COMPILE_STATUS)) {
+      gl.deleteProgram(pending.program);
       return null;
     }
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      gl.deleteProgram(program);
+    if (!gl.getProgramParameter(pending.program, gl.LINK_STATUS)) {
+      gl.deleteProgram(pending.program);
       return null;
     }
-    return program;
+    return pending.program;
   } finally {
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
+    gl.deleteShader(pending.vs);
+    gl.deleteShader(pending.fs);
   }
+}
+
+function disposePendingProgram(gl: WebGL2RenderingContext, pending: PendingProgramCompile | null): void {
+  if (!pending) return;
+  gl.deleteShader(pending.vs);
+  gl.deleteShader(pending.fs);
+  gl.deleteProgram(pending.program);
+}
+
+function compileProgram(gl: WebGL2RenderingContext, fragmentSrc: string): WebGLProgram | null {
+  const pending = startProgramCompile(gl, fragmentSrc);
+  return pending ? finalizePendingProgram(gl, pending) : null;
 }
 
 function createTarget(
@@ -301,10 +325,19 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
   let refineProg: WebGLProgram | null = null;
   let featherHProg: WebGLProgram | null = null;
   let featherVProg: WebGLProgram | null = null;
+  let pendingCoarse: PendingProgramCompile | null = null;
+  let pendingRefine: PendingProgramCompile | null = null;
+  let pendingFeatherH: PendingProgramCompile | null = null;
+  let pendingFeatherV: PendingProgramCompile | null = null;
+  let warmTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
 
   const ensurePrograms = (): boolean => {
     vao ??= gl.createVertexArray();
+    if (!coarseProg && pendingCoarse) { coarseProg = finalizePendingProgram(gl, pendingCoarse); pendingCoarse = null; }
+    if (!refineProg && pendingRefine) { refineProg = finalizePendingProgram(gl, pendingRefine); pendingRefine = null; }
+    if (!featherHProg && pendingFeatherH) { featherHProg = finalizePendingProgram(gl, pendingFeatherH); pendingFeatherH = null; }
+    if (!featherVProg && pendingFeatherV) { featherVProg = finalizePendingProgram(gl, pendingFeatherV); pendingFeatherV = null; }
     coarseProg ??= compileProgram(gl, coarseCellFragmentShader);
     refineProg ??= compileProgram(gl, refinePassFragmentShader);
     featherHProg ??= compileProgram(gl, featherHorizontalFragmentShader);
@@ -463,12 +496,51 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
     return { width, height, radius };
   };
 
+  const scheduleWarmFinalize = () => {
+    if (warmTimer !== null || disposed) return;
+    const parallelExt = typeof gl.getExtension === 'function' ? gl.getExtension('KHR_parallel_shader_compile') : null;
+    const step = () => {
+      warmTimer = null;
+      if (disposed || gl.isContextLost()) return;
+      const ready = (pending: PendingProgramCompile): boolean =>
+        !parallelExt || Boolean(gl.getProgramParameter(pending.program, COMPLETION_STATUS_KHR));
+      withCreativePartnerCaptureGlStateV1(gl, () => {
+        if (pendingCoarse && ready(pendingCoarse)) {
+          coarseProg = finalizePendingProgram(gl, pendingCoarse);
+          pendingCoarse = null;
+        } else if (pendingRefine && ready(pendingRefine)) {
+          refineProg = finalizePendingProgram(gl, pendingRefine);
+          pendingRefine = null;
+        } else if (pendingFeatherH && ready(pendingFeatherH)) {
+          featherHProg = finalizePendingProgram(gl, pendingFeatherH);
+          pendingFeatherH = null;
+        } else if (pendingFeatherV && ready(pendingFeatherV)) {
+          featherVProg = finalizePendingProgram(gl, pendingFeatherV);
+          pendingFeatherV = null;
+        }
+      });
+      if (!disposed && (pendingCoarse || pendingRefine || pendingFeatherH || pendingFeatherV)) {
+        warmTimer = setTimeout(step, 12);
+      }
+    };
+    warmTimer = setTimeout(step, 12);
+  };
+
   return {
     warm(): void {
       if (disposed || gl.isContextLost()) return;
+      if (vao && coarseProg && refineProg && featherHProg && featherVProg) return;
       withCreativePartnerCaptureGlStateV1(gl, () => {
-        ensurePrograms();
+        vao ??= gl.createVertexArray();
+        if (!coarseProg && !pendingCoarse) pendingCoarse = startProgramCompile(gl, coarseCellFragmentShader);
+        if (!refineProg && !pendingRefine) pendingRefine = startProgramCompile(gl, refinePassFragmentShader);
+        if (!featherHProg && !pendingFeatherH) pendingFeatherH = startProgramCompile(gl, featherHorizontalFragmentShader);
+        if (!featherVProg && !pendingFeatherV) pendingFeatherV = startProgramCompile(gl, featherVerticalPackFragmentShader);
+        gl.flush?.();
       });
+      if (pendingCoarse || pendingRefine || pendingFeatherH || pendingFeatherV) {
+        scheduleWarmFinalize();
+      }
     },
     refine(
       sourceTexture: Texture,
@@ -621,13 +693,25 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      if (warmTimer !== null) {
+        clearTimeout(warmTimer);
+        warmTimer = null;
+      }
       if (!gl.isContextLost()) {
+        disposePendingProgram(gl, pendingCoarse);
+        disposePendingProgram(gl, pendingRefine);
+        disposePendingProgram(gl, pendingFeatherH);
+        disposePendingProgram(gl, pendingFeatherV);
         if (vao) gl.deleteVertexArray(vao);
         if (coarseProg) gl.deleteProgram(coarseProg);
         if (refineProg) gl.deleteProgram(refineProg);
         if (featherHProg) gl.deleteProgram(featherHProg);
         if (featherVProg) gl.deleteProgram(featherVProg);
       }
+      pendingCoarse = null;
+      pendingRefine = null;
+      pendingFeatherH = null;
+      pendingFeatherV = null;
       vao = null;
       coarseProg = null;
       refineProg = null;

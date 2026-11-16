@@ -4,6 +4,7 @@ import type { GLTextureFormats } from './gl/context';
 import {
   assertValidRawTextureSnapshot,
   captureRawTextureSnapshot,
+  captureRawTextureSnapshotAsync,
   checkedRawTextureSnapshotByteLength,
   MAX_RAW_TEXTURE_SNAPSHOT_BYTES,
   rawTextureStorageForInternalFormat,
@@ -911,6 +912,90 @@ export class ResourceManager {
   }
 
   /**
+   * Asynchronous PBO + fenceSync sibling of {@link captureSnapshot}. Verifies
+   * that the resident resource map and texture generations did not change while
+   * awaiting GPU fences or strip copies so stale partial snapshots never commit.
+   */
+  async captureSnapshotAsync(
+    maxBytes: number,
+    options: { readonly residentOnly?: boolean; readonly signal?: AbortSignal } = {},
+  ): Promise<ResourceManagerSnapshot> {
+    if (this.pagedResources.size && !options.residentOnly) throw new Error('A resident-only checkpoint cannot cover paged photos.');
+    const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
+    let byteLength = 0;
+
+    const initialEntries: Array<{
+      readonly id: string;
+      readonly texture: Texture;
+      readonly textureGen: number;
+      readonly mask: Texture | undefined;
+      readonly maskGen: number | undefined;
+    }> = [];
+
+    for (const [id, resource] of this.resources) {
+      byteLength = addSnapshotByteLength(
+        byteLength,
+        textureSnapshotByteLength(this.gl, resource.texture, checkedLimit, 'Layer resource'),
+        checkedLimit,
+      );
+      if (resource.mask) {
+        byteLength = addSnapshotByteLength(
+          byteLength,
+          textureSnapshotByteLength(this.gl, resource.mask, checkedLimit, 'Layer mask'),
+          checkedLimit,
+        );
+      }
+      initialEntries.push({
+        id,
+        texture: resource.texture,
+        textureGen: resource.texture.storageMutationGeneration,
+        mask: resource.mask,
+        maskGen: resource.mask?.storageMutationGeneration,
+      });
+    }
+
+    const initialSelection = this.selection;
+    const initialSelectionGen = initialSelection?.storageMutationGeneration;
+    if (initialSelection) {
+      byteLength = addSnapshotByteLength(
+        byteLength,
+        textureSnapshotByteLength(this.gl, initialSelection, checkedLimit, 'Selection mask'),
+        checkedLimit,
+      );
+    }
+
+    const stillMatches = () => {
+      if (this.resources.size !== initialEntries.length || this.selection !== initialSelection) return false;
+      if (initialSelection && initialSelection.storageMutationGeneration !== initialSelectionGen) return false;
+      for (const entry of initialEntries) {
+        const live = this.resources.get(entry.id);
+        if (!live || live.texture !== entry.texture || live.mask !== entry.mask) return false;
+        if (live.texture.storageMutationGeneration !== entry.textureGen) return false;
+        if (live.mask && live.mask.storageMutationGeneration !== entry.maskGen) return false;
+      }
+      return true;
+    };
+
+    const resources: LayerResourceSnapshot[] = [];
+    for (const entry of initialEntries) {
+      if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
+      const source = await captureRawTextureSnapshotAsync(this.gl, entry.texture, 'resource-color', checkedLimit, options.signal);
+      if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
+      const mask = entry.mask
+        ? await captureRawTextureSnapshotAsync(this.gl, entry.mask, 'resource-mask', checkedLimit, options.signal)
+        : null;
+      if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
+      resources.push({ id: entry.id, source, mask });
+    }
+
+    const selection = initialSelection
+      ? await captureRawTextureSnapshotAsync(this.gl, initialSelection, 'selection-mask', checkedLimit, options.signal)
+      : null;
+    if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
+    return { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength, resources, selection };
+  }
+
+  /**
    * Rebuilds all resources transactionally. Existing textures are retained
    * until every snapshot has validated and uploaded successfully.
    */
@@ -1287,24 +1372,53 @@ function maskToR8(data: Float32Array): Uint8Array {
 }
 
 const LITTLE_ENDIAN_PACK = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+const MASK_BYTE_TO_RGBA32 = Uint32Array.from(
+  { length: 256 },
+  (_, value) => (0xff000000 | (value * 0x010101)) >>> 0,
+);
 
 function maskToRgba8(data: Float32Array, topDownWidth?: number): Uint8Array {
-  const pixels = new Uint8Array(data.length * 4);
-  const width = topDownWidth ?? data.length;
-  const height = topDownWidth ? data.length / topDownWidth : 1;
+  const length = data.length;
+  const pixels = new Uint8Array(length * 4);
   if (LITTLE_ENDIAN_PACK) {
     const pixels32 = new Uint32Array(pixels.buffer);
+    if (topDownWidth === undefined) {
+      for (let i = 0; i < length; i += 1) {
+        const raw = data[i]!;
+        if (raw <= 0) {
+          pixels32[i] = 0xff000000;
+        } else if (raw >= 1) {
+          pixels32[i] = 0xffffffff;
+        } else if (raw === raw) {
+          pixels32[i] = MASK_BYTE_TO_RGBA32[Math.round(raw * 255)]!;
+        } else {
+          pixels32[i] = 0xff000000;
+        }
+      }
+      return pixels;
+    }
+    const width = topDownWidth;
+    const height = length / width;
     for (let row = 0; row < height; row += 1) {
-      const sourceOffset = (topDownWidth ? height - row - 1 : row) * width;
+      const sourceOffset = (height - row - 1) * width;
       const targetOffset = row * width;
       for (let column = 0; column < width; column += 1) {
-        const raw = data[sourceOffset + column] ?? 0;
-        const value = !(raw > 0) ? 0 : raw >= 1 ? 255 : Math.round(raw * 255);
-        pixels32[targetOffset + column] = 0xff000000 | (value * 0x010101);
+        const raw = data[sourceOffset + column]!;
+        if (raw <= 0) {
+          pixels32[targetOffset + column] = 0xff000000;
+        } else if (raw >= 1) {
+          pixels32[targetOffset + column] = 0xffffffff;
+        } else if (raw === raw) {
+          pixels32[targetOffset + column] = MASK_BYTE_TO_RGBA32[Math.round(raw * 255)]!;
+        } else {
+          pixels32[targetOffset + column] = 0xff000000;
+        }
       }
     }
     return pixels;
   }
+  const width = topDownWidth ?? length;
+  const height = topDownWidth ? length / topDownWidth : 1;
   for (let row = 0; row < height; row += 1) {
     const sourceOffset = (topDownWidth ? height - row - 1 : row) * width;
     const targetOffset = row * width;

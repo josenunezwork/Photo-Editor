@@ -209,9 +209,20 @@ export const EVERYDAY_PHRASING_SURVEY: ReadonlyArray<readonly [string, ExpectedO
   ['can you go further please', { kind: 'steer', followUp: 'more' }],
 
   // ── Conversational prefixes and fillers across subject/background, tone, colour, and moods ──
-  ['make the background white', { kind: 'draft', op: 'exposure' }],
-  ['now make the background white', { kind: 'draft', op: 'exposure' }],
-  ['ok make the background white please', { kind: 'draft', op: 'exposure' }],
+  ['make the background white', { kind: 'draft', op: 'color-fill' }],
+  ['now make the background white', { kind: 'draft', op: 'color-fill' }],
+  ['ok make the background white please', { kind: 'draft', op: 'color-fill' }],
+  // Background replacement: a colour or "transparent" replaces what is behind the subject matte.
+  ['remove the background', { kind: 'draft', op: 'color-fill' }],
+  ['make background black', { kind: 'draft', op: 'color-fill' }],
+  ['make the background light grey', { kind: 'draft', op: 'color-fill' }],
+  ['change the background to navy', { kind: 'draft', op: 'color-fill' }],
+  ['swap the background for cream', { kind: 'draft', op: 'color-fill' }],
+  ['put the product on a pale blue background', { kind: 'draft', op: 'color-fill' }],
+  ['a white background', { kind: 'draft', op: 'color-fill' }],
+  ['make the background transparent', { kind: 'draft', op: 'color-fill' }],
+  ['cut out the subject', { kind: 'draft', op: 'color-fill' }],
+  ['please make the background a warm white', { kind: 'draft', op: 'color-fill' }],
   ['can you blur the background', { kind: 'draft', op: 'gaussian-blur' }],
   ['could you soften the background please', { kind: 'draft', op: 'gaussian-blur' }],
   ['now make the subject stand out', { kind: 'draft', op: 'brightness-contrast' }],
@@ -236,7 +247,7 @@ export const EVERYDAY_PHRASING_SURVEY: ReadonlyArray<readonly [string, ExpectedO
   ['make it cinmatic', { kind: 'draft', op: 'split-tone', repairedTo: 'cinematic' }],
   ['add a vignetee', { kind: 'draft', op: 'vignette', repairedTo: 'vignette' }],
   ['make it puncier', { kind: 'draft', op: 'brightness-contrast', repairedTo: 'punchier' }],
-  ['make the backgrond white', { kind: 'draft', op: 'exposure', repairedTo: 'background' }],
+  ['make the backgrond white', { kind: 'draft', op: 'color-fill', repairedTo: 'background' }],
   ['blur the backgrond', { kind: 'draft', op: 'gaussian-blur', repairedTo: 'background' }],
   ['imporve it', { kind: 'draft', op: 'exposure', repairedTo: 'improve' }],
   ['make it look proffesional', { kind: 'draft', op: 'exposure', repairedTo: 'professional' }],
@@ -375,7 +386,6 @@ export const EVERYDAY_PHRASING_SURVEY: ReadonlyArray<readonly [string, ExpectedO
   ['remove the spot', { kind: 'tool', commandTitle: 'Healing Brush' }],
   ['can you remove this blemish please', { kind: 'tool', commandTitle: 'Healing Brush' }],
   ['now clean up the dust', { kind: 'tool', commandTitle: 'Healing Brush' }],
-  ['remove the background', { kind: 'tool', commandTitle: 'Subject' }],
   ['select the subject', { kind: 'tool', commandTitle: 'Subject' }],
 
   // ── Generative / retouch requests routed to the image engine ──

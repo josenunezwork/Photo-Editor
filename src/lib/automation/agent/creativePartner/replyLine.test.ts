@@ -176,6 +176,11 @@ describe('computed subject and background replies', () => {
     ['blur the background', { kind: 'gaussian-blur', stdDevMilliPixels: 3800 }, 'Blurred the background (3.8 px).'],
     ['darken the background', { kind: 'exposure', exposureMilliEv: -350 }, 'Made the background darker, −0.35 EV.'],
     ['brighten the subject', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the subject brighter, +0.35 EV.'],
+    ['brighten the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the face brighter, +0.35 EV.'],
+    ['brighten just the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the face brighter, +0.35 EV.'],
+    ['make the background white', { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background white.'],
+    ['make the background light grey', { kind: 'color-fill', redByte: 226, greenByte: 228, blueByte: 231, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background light grey.'],
+    ['make the background transparent', { kind: 'color-fill', redByte: 0, greenByte: 0, blueByte: 0, opacityPermille: 1000, transparentPermille: 1000 }, 'Made the background transparent.'],
     ['colour pop', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }, 'Made the background black and white.'],
   ] satisfies readonly (readonly [string, CreativeAssignmentOperationValueV1, string])[])('names the computed target for %s', (text, operation, expected) => {
     expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: regional(operation) })?.text).toBe(expected);
@@ -205,6 +210,12 @@ describe('computed subject and background replies', () => {
       after: regional({ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -900 }) })?.text).not.toBe('Made the background black and white.');
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'darken the background', before: EMPTY,
       after: regional({ kind: 'exposure', exposureMilliEv: -1000 }) })?.text).toBe('Made the background darker, −1 EV.');
+    expect(describeCreativeAssignmentDraftReplyV1({
+      text: 'blur the background a little',
+      before: EMPTY,
+      after: regional({ kind: 'gaussian-blur', stdDevMilliPixels: 5800 }),
+      backgroundAlreadySoft: true,
+    })?.text).toBe('Blurred the background (5.8 px); it was already soft.');
     const after = regional({ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 });
     const mixed: CreativeAssignmentGraphV1 = { ...after, operations: [...after.operations, { kind: 'gaussian-blur', stdDevMilliPixels: 3800,
       instanceId: 'blur', scope: { kind: 'region', regionId: region.regionId } }] };

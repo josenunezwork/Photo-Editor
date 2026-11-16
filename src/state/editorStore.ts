@@ -476,6 +476,7 @@ export interface LayerResourceBridge {
   captureCurveInput?: (layerId: string, nodeId: string) => ScopeSourceData | null;
   captureHistogramAsync?: (layer: Layer, signal?: AbortSignal) => Promise<HistogramData | null>;
   captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
+  captureCompositeSampleAsync?: (maxEdge?: number, signal?: AbortSignal) => Promise<ScopeSourceData | null>;
   getPerfStats: () => PerfStats | null;
   runBenchmark: (iterations?: number) => BenchmarkResult | null;
   /** Demand-paged GPU stroke backup reusing a single recycled texture slot. */

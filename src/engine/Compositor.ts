@@ -132,6 +132,7 @@ export interface DraftThumbnailSampler {
   readonly height: number;
   setMask?(layerId: string, topDownCoverage: Float32Array | null): void;
   sample(variant: Document): ReadbackPixels;
+  sampleAsync?(variant: Document, signal?: AbortSignal): Promise<ReadbackPixels | null>;
   dispose(): void;
 }
 
@@ -470,6 +471,7 @@ const adjustmentMixFragmentShader = [
   'uniform sampler2D uClipBase;',
   'uniform float uOpacity;',
   'uniform int uHasMask;',
+  'uniform int uPrecomposedMask;',
   'uniform int uHasClipBase;',
   blendIfUniformsGLSL,
   'out vec4 outColor;',
@@ -479,7 +481,7 @@ const adjustmentMixFragmentShader = [
   'void main() {',
   '  vec4 base = texture(uBase, vUv);',
   '  vec4 adjusted = texture(uAdjusted, vUv);',
-  '  float mask = (uHasMask == 1) ? texture(uMask, vUv).r : 1.0;',
+  '  float mask = (uPrecomposedMask == 1) ? 1.0 : ((uHasMask == 1) ? texture(uMask, vUv).r : 1.0);',
   '  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;',
   // An adjustment layer's "This Layer" band tests its own adjusted result and "Underlying Layer"
   // the backdrop it sits on, matching what Photoshop tests for an adjustment layer. This program
@@ -970,27 +972,39 @@ export class Compositor {
       this.previewTargetSizes.set(layerId, { width: targetWidth, height: targetHeight });
     }
     const destination = this.resources.ensureLayerTexture(layerId, sourceSize.width, sourceSize.height);
-    const temp = new Texture(this.gl, {
-      width: sourceSize.width,
-      height: sourceSize.height,
-      internalFormat: this.gl.RGBA8,
-      format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
-    temp.uploadImage(source);
+    const gl = this.gl;
+    const tempHandle = gl.createTexture();
+    if (!tempHandle) {
+      throw new Error('Unable to create temporary upload texture.');
+    }
+    const target = new Framebuffer(gl, destination, false);
+    const blendEnabled = gl.isEnabled(gl.BLEND);
+    const scissorEnabled = gl.isEnabled(gl.SCISSOR_TEST);
+    try {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tempHandle);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
-    const target = new Framebuffer(this.gl, destination, false);
-    target.bind();
-    this.gl.clearColor(0, 0, 0, 0);
-    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-    this.convertProgram.use();
-    temp.bind(0);
-    this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.quad.drawFullscreen(this.convertProgram);
-    target.destroy();
-    temp.destroy();
+      target.bind();
+      if (blendEnabled) gl.disable(gl.BLEND);
+      if (scissorEnabled) gl.disable(gl.SCISSOR_TEST);
+      this.convertProgram.use();
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tempHandle);
+      this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.quad.drawFullscreen(this.convertProgram);
+    } finally {
+      if (blendEnabled) gl.enable(gl.BLEND);
+      if (scissorEnabled) gl.enable(gl.SCISSOR_TEST);
+      target.destroy();
+      gl.deleteTexture(tempHandle);
+    }
     this.bumpLayerSourceRevision(layerId);
   }
 
@@ -1758,6 +1772,7 @@ export class Compositor {
             this.downscaleDraftTexture(mask, targetMask);
           }
         }
+        this.gl.flush();
       });
     } catch {
       releaseChild();
@@ -1779,6 +1794,26 @@ export class Compositor {
           child.invalidate();
           return child.captureCompositeSample(scaled, Math.max(scaled.width, scaled.height));
         });
+      },
+      sampleAsync: async (variant: Document, signal?: AbortSignal): Promise<ReadbackPixels | null> => {
+        if (samplerDisposed || this.disposed || this.isContextLost() || signal?.aborted) {
+          return null;
+        }
+        const scaled = scaleAskDraftDocument(variant, scale);
+        const sampled = await child.captureCompositeSampleAsync(
+          scaled,
+          Math.max(scaled.width, scaled.height),
+          signal,
+          () => {
+            if (samplerDisposed || this.disposed || this.isContextLost() || signal?.aborted) {
+              return false;
+            }
+            this.gl.disable(this.gl.SCISSOR_TEST);
+            child.invalidate();
+            return true;
+          },
+        );
+        return samplerDisposed || this.disposed || this.isContextLost() || signal?.aborted ? null : sampled;
       },
       setMask: (layerId: string, topDownCoverage: Float32Array | null): void => {
         if (samplerDisposed || this.disposed || this.isContextLost()) return;
@@ -2745,6 +2780,12 @@ export class Compositor {
     return this.resources.captureSnapshot(maxBytes, { residentOnly: true });
   }
 
+  /** Non-blocking PBO + fenceSync sibling of {@link captureResidentResourceSnapshot} for background autosaves. */
+  async captureResidentResourceSnapshotAsync(maxBytes: number, signal?: AbortSignal): Promise<ResourceManagerSnapshot> {
+    this.materializeAllLazyBackups();
+    return this.resources.captureSnapshotAsync(maxBytes, { residentOnly: true, signal });
+  }
+
   /** Restore a complete raw checkpoint after constructing a fresh context. */
   restoreResourceSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
     this.resources.restoreSnapshot(snapshot, maxBytes);
@@ -3234,7 +3275,7 @@ export class Compositor {
    */
   async reduceCreativeNativeCapture(
     ticket: CreativePartnerNativeCaptureV1,
-    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
+    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowTranslucent?: boolean }>,
   ): Promise<CreativePartnerGpuReducedNativeCaptureV1 | null> {
     const { createCreativePartnerGpuProofV1 } = await import('./gl/creativePartnerGpuProof');
     try {
@@ -3247,7 +3288,11 @@ export class Compositor {
     const holder: { current: ReturnType<CreativePartnerGpuProofV1['submitReduceCapture']> } = { current: null };
     const current = () => !this.disposed && !input.signal.aborted && input.isCurrent() && this.creativeNativeCaptureIsCurrent(ticket);
     const accepted = this.creativeCaptures?.withTexture(ticket, texture => {
-      holder.current = gpuProof.submitReduceCapture(texture, { signal: input.signal, isCurrent: current });
+      holder.current = gpuProof.submitReduceCapture(texture, {
+        signal: input.signal,
+        isCurrent: current,
+        allowTranslucent: input.allowTranslucent,
+      });
       return holder.current !== null;
     }) ?? false;
     const pending = holder.current;
@@ -3283,7 +3328,7 @@ export class Compositor {
     beforeTicket: CreativePartnerNativeCaptureV1,
     afterTicket: CreativePartnerNativeCaptureV1,
     coverageValues: Uint8Array | Float32Array,
-    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
+    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean }>,
   ): Promise<boolean> {
     const { createCreativePartnerGpuProofV1 } = await import('./gl/creativePartnerGpuProof');
     const check = () => {
@@ -3304,7 +3349,11 @@ export class Compositor {
     const holder: { current: ReturnType<CreativePartnerGpuProofV1['submitComplement']> } = { current: null };
     const submitted = this.creativeCaptures?.withTexture(beforeTicket, beforeTex =>
       this.creativeCaptures?.withTexture(afterTicket, afterTex => {
-        holder.current = gpuProof.submitComplement(beforeTex, afterTex, coverageValues, { signal: input.signal, isCurrent: check });
+        holder.current = gpuProof.submitComplement(beforeTex, afterTex, coverageValues, {
+          signal: input.signal,
+          isCurrent: check,
+          allowMaskedAlphaReduction: input.allowMaskedAlphaReduction,
+        });
         return holder.current !== null;
       }) ?? false,
     ) ?? false;
@@ -5233,6 +5282,45 @@ export class Compositor {
     }
   }
 
+  /**
+   * Non-blocking PBO + fenceSync sibling of {@link captureCompositeSample} so
+   * Ask statistics, preview thumbnails and subject/background sampling do not
+   * drain pending 24–50 MP texture uploads on the main thread.
+   */
+  async captureCompositeSampleAsync(
+    document: Document,
+    maxEdge = 256,
+    signal?: AbortSignal,
+    beforeResolve?: () => boolean,
+  ): Promise<ReadbackPixels | null> {
+    if (signal?.aborted || this.disposed || this.isContextLost()) return null;
+    const longestEdge = Math.max(document.width, document.height);
+    const scale = longestEdge > 0 ? Math.min(1, maxEdge / longestEdge) : 1;
+    const width = Math.max(1, Math.round(document.width * scale));
+    const height = Math.max(1, Math.round(document.height * scale));
+    return this.readback.readSampleTextureSrgbAsync(
+      () => this.withGlState(() => {
+        if (signal?.aborted || this.disposed || this.isContextLost()) return null;
+        if (beforeResolve && !beforeResolve()) return null;
+        const direct = this.directSingleLayerSampleTexture(document);
+        if (direct) {
+          return {
+            texture: direct,
+            linearDownsample: width !== direct.width || height !== direct.height,
+          };
+        }
+        const composite = this.composite(document);
+        return {
+          texture: composite.texture,
+          linearDownsample: width !== document.width || height !== document.height,
+        };
+      }),
+      width,
+      height,
+      signal,
+    );
+  }
+
   private directSingleLayerSampleTexture(document: Document): Texture | null {
     if (
       this.cachedComposite
@@ -5976,7 +6064,16 @@ export class Compositor {
         this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
       }
 
-      if (mask && this.creativeSamplingMaskOnlyLayerId !== layer.id) {
+      const precomposedTransparentFill = Boolean(
+        mask
+        && this.creativeSamplingMaskOnlyLayerId !== layer.id
+        && enabledEffects.length === 1
+        && enabledEffects[0]!.type === 'color-fill'
+        && enabledEffects[0]!.params.subjectSafeMask === true
+        && enabledEffects[0]!.params.transparent === true,
+      );
+      this.adjustmentMixProgram.setUniform('uPrecomposedMask', { kind: 'int', value: precomposedTransparentFill ? 1 : 0 });
+      if (mask && this.creativeSamplingMaskOnlyLayerId !== layer.id && !precomposedTransparentFill) {
         mask.bind(3);
         this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 3 });
         this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 1 });

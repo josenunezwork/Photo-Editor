@@ -79,7 +79,7 @@ export const ASK_COPY = Object.freeze({
   withdraw: 'Remove',
   draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
-  export: 'Export…', exportUnavailable: 'Export could not open. Try File → Export for Web.',
+  export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: 'Export could not open. Try File → Export for Web.',
   kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
   keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { srgbToLinearChannel, linearToSrgbChannel } from '@/lib/color/color';
-import { featherSubjectCutout, refineSubjectCutout, subjectCutoutGrid } from './subjectCutoutRefinement';
+import { featherSubjectCutout, isBackgroundFeaturelessV1, refineSubjectCutout, subjectCutoutGrid } from './subjectCutoutRefinement';
 
 function edge(aligned: boolean, boundary = 43) {
   const width = 96, height = 64;
@@ -152,5 +152,31 @@ describe('portrait grid refinement', () => {
     expect(upsampled[36 * fullW + 160]).toBe(0);
     // Product pixels inside the box remain solid 255.
     expect(upsampled[80 * fullW + 86]).toBe(255);
+  });
+  it('samples background smoothness across the full width instead of a smooth left-edge strip', () => {
+    const width = 600, height = 400;
+    const subjectAlpha = new Uint8Array(width * height);
+    const busyRgba = new Uint8Array(width * height * 4);
+    const smoothRgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const isSubject = x >= 210 && x < 390 && y >= 90 && y < 380;
+        subjectAlpha[y * width + x] = isSubject ? 255 : 0;
+        const o = (y * width + x) * 4;
+        smoothRgba.set(isSubject ? [90, 62, 48, 255] : [232, 229, 222, 255], o);
+        if (isSubject) {
+          busyRgba.set([90, 62, 48, 255], o);
+        } else if (x < 60) {
+          // Smooth backlit wall along the left margin that previously fooled horizontal * scale sampling.
+          busyRgba.set([232, 229, 222, 255], o);
+        } else {
+          // Visible background structures and figures across the rest of the frame.
+          const structure = ((Math.floor(x / 14) + Math.floor(y / 18)) % 2) === 0 ? 52 : 218;
+          busyRgba.set([structure, Math.max(30, structure - 18), Math.min(245, structure + 14), 255], o);
+        }
+      }
+    }
+    expect(isBackgroundFeaturelessV1(width, height, busyRgba, subjectAlpha)).toBe(false);
+    expect(isBackgroundFeaturelessV1(width, height, smoothRgba, subjectAlpha)).toBe(true);
   });
 });
