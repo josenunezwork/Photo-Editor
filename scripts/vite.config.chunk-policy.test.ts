@@ -183,8 +183,8 @@ const HUB_RECIPE_SOURCES = [
 
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(229);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(229);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(226);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(226);
     for (const path of EDITOR_BOOT_COLOCATION_SOURCE_PATHS) {
       expect(path.startsWith('src/')).toBe(true);
       expect(BOOT_FORBIDDEN_SOURCE_PREFIXES.some(prefix => path.startsWith(prefix))).toBe(false);
@@ -786,9 +786,6 @@ describe('manualChunks dispatches every source pin through the shared resolver',
 });
 
 const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
-  'src/lib/automation/agent/creativePartner/lightBackground.ts': ['editor-core', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['editor-core', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['editor-core', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts': ['marketplace-batch', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts': ['local-segmentation', 'agent-run'],
