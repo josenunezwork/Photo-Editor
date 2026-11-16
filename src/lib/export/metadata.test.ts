@@ -271,3 +271,27 @@ interface ExportMetadataWithLocation {
   author: string;
   location: string;
 }
+
+describe('flat export sRGB profiles', () => {
+  it('writes an ICC APP2 with correct numbering and byte-exact profile payload', async () => {
+    const { embedExportSrgbProfile } = await import('./metadata');
+    const { srgbIccProfile } = await import('./srgbProfile');
+    const jpeg = new Uint8Array([255, 216, 255, 217]);
+    const tagged = await embedExportSrgbProfile(jpeg, 'jpeg');
+    expect(Array.from(tagged.slice(0, 4))).toEqual([255, 216, 255, 226]);
+    expect(decoder.decode(tagged.slice(6, 18))).toBe('ICC_PROFILE\0');
+    expect(Array.from(tagged.slice(18, 20))).toEqual([1, 1]);
+    expect(tagged.slice(20, -2)).toEqual(srgbIccProfile());
+    expect(new DataView(tagged.buffer).getUint16(4)).toBe(srgbIccProfile().length + 16);
+  });
+  it('writes a PNG iCCP before pixels, with an independently verified CRC and zlib payload', async () => {
+    const { embedExportSrgbProfile } = await import('./metadata');
+    const { srgbIccProfile } = await import('./srgbProfile');
+    const { unzlibSync } = await import('fflate');
+    const chunks = pngChunks(await embedExportSrgbProfile(fakePng(), 'png'));
+    expect(chunks.map(chunk => chunk.type)).toEqual(['IHDR', 'iCCP', 'IEND']);
+    const iccp = chunks[1]!;
+    expect(iccp.crc).toBe(independentCrc32(new Uint8Array([...encoder.encode('iCCP'), ...iccp.data])));
+    expect(unzlibSync(iccp.data.subarray(6))).toEqual(srgbIccProfile());
+  });
+});
