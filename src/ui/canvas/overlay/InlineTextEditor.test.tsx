@@ -20,7 +20,7 @@ function pointer(editor: HTMLElement, type: 'pointercancel' | 'pointerdown' | 'p
 describe('InlineTextEditor deferred mount', () => {
   it('measures text without assigning percentage canvas font stretch', () => {
     const assignments = vi.fn();
-    const context = { font: '', set fontStretch(value: string) { assignments(value); },
+    const context = { translate: vi.fn(), fillText: vi.fn(), font: '', set fontStretch(value: string) { assignments(value); },
       measureText: (value: string) => ({ width: value.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }) };
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
     try {
@@ -30,6 +30,30 @@ describe('InlineTextEditor deferred mount', () => {
           fontStretch: 82, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value="Hello" zoom={1} />);
       expect(assignments).not.toHaveBeenCalled();
       expect(screen.getByRole('textbox', { name: 'Edit text' })).toBeTruthy();
+    } finally { getContext.mockRestore(); }
+  });
+
+  it('previews mixed runs with the committed painter and alphabetic baselines', () => {
+    const draws: Array<{ value: string; font: string; color: string; baseline: string }> = [];
+    const context = {
+      font: '', fillStyle: '', textBaseline: '', textAlign: '', translate: vi.fn(),
+      measureText: (value: string) => ({ width: value.length * 8, fontBoundingBoxAscent: 15, fontBoundingBoxDescent: 4 }),
+      fillText(value: string) { draws.push({ value, font: this.font, color: this.fillStyle, baseline: this.textBaseline }); },
+    };
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    try {
+      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={50} inputRef={createRef<HTMLTextAreaElement>()}
+        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+        text={{ align: 'left', bold: false, color: '#ffffff', content: 'Bold red', fontFamily: 'Arial', fontSize: 18,
+          italic: false, letterSpacing: 0, lineHeight: 1.25, x: 12, y: 16,
+          runs: [{ start: 0, end: 4, style: { fontWeight: 700 } }, { start: 5, end: 8, style: { color: '#ff304f', fontSize: 30 } }] }}
+        value="Bold red" zoom={1} />);
+      expect(draws).toEqual([
+        { value: 'Bold', font: 'normal 700 18px Arial', color: '#ffffff', baseline: 'alphabetic' },
+        { value: ' ', font: 'normal 400 18px Arial', color: '#ffffff', baseline: 'alphabetic' },
+        { value: 'red', font: 'normal 400 30px Arial', color: '#ff304f', baseline: 'alphabetic' },
+      ]);
+      expect(document.querySelector('[data-inline-text-pixels]')).toBeTruthy();
     } finally { getContext.mockRestore(); }
   });
 

@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardE
 
 import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text/textEditing';
+import { applyTextCanvasFont, paintText } from '@/lib/text/text';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { useTextInputSplices, type TextInputCompositionChange, type TextInputMutationOutcome, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 
@@ -37,7 +38,7 @@ function canvasLayout(text: TextContent): TextEditingLayout {
   if (!context) return resolveTextEditingLayout(text, fallback, estimate);
   const applyStyle = (style: ResolvedRunStyle) => {
     current = style;
-    context.font = (style.italic ? 'italic ' : '') + Math.round(style.fontWeight).toString() + ' ' + style.fontSize.toString() + 'px ' + style.fontFamily;
+    applyTextCanvasFont(context, style);
   };
   return resolveTextEditingLayout(text, context, applyStyle);
 }
@@ -51,10 +52,7 @@ function canvasLayout(text: TextContent): TextEditingLayout {
  * is 0, so this is the shipped expression unchanged.
  */
 function lineOffsetX(layout: TextEditingLayout, line: TextEditingLayout['editingLines'][number], text: TextContent): number {
-  const last = line.caretStops[line.caretStops.length - 1]?.x ?? 0;
-  const box = text.boxWidth;
-  if (!box) return line.indent;
-  return line.align === 'center' ? (box - last) / 2 : line.align === 'right' ? box - last : line.indent;
+  return line.left - text.x;
 }
 
 type Affinity = 'upstream' | 'downstream';
@@ -74,6 +72,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   const liveText = useMemo(() => ({ ...text, content: value }), [text, value]);
   const layout = useMemo(() => canvasLayout(liveText), [liveText]);
   const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: 0 });
+  const previewRef = useRef<HTMLCanvasElement>(null);
   const composing = useRef(false);
   const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity } | null>(null);
   const inputSplices = useTextInputSplices({
@@ -95,6 +94,23 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   const intrinsicWidth = Math.max(1, ...visibleLines.map((line) => line.caretStops[line.caretStops.length - 1]?.x ?? 0));
   const width = text.boxWidth ?? intrinsicWidth;
   const height = text.boxHeight ?? fallbackHeight;
+  const previewPadding = Math.ceil(Math.max(1, ...visibleLines.flatMap(line => line.fragments.map(fragment => fragment.style.fontSize))));
+  const previewLeft = Math.floor(Math.min(0, ...visibleLines.map(line => lineOffsetX(layout, line, text)))) - previewPadding;
+  const previewTop = -previewPadding;
+  const previewWidth = Math.ceil(Math.max(width, ...visibleLines.map(line => lineOffsetX(layout, line, text) + line.width)) - previewLeft + previewPadding);
+  const previewHeight = Math.ceil(Math.max(height, ...visibleLines.map(line => line.top + line.height)) + previewPadding * 2);
+  useLayoutEffect(() => {
+    const canvas = previewRef.current;
+    if (!canvas) return;
+    canvas.width = previewWidth;
+    canvas.height = previewHeight;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    // The preview produces text pixels with the committed painter; CSS text
+    // cannot share its mixed-run baselines, tracking or decoration geometry.
+    context.translate(-liveText.x - previewLeft, -liveText.y - previewTop);
+    paintText(context, liveText);
+  }, [liveText, previewHeight, previewLeft, previewTop, previewWidth]);
   // Stable across renders: the body reads only the caller's textarea ref and
   // the state updater, so listing it in the two layout effects below cannot
   // refocus or reschedule selection on an unrelated render.
@@ -229,8 +245,8 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     style={{ width: width * zoom, height: height * zoom }}
   >
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible" data-inline-text-layout-preview="true" style={{ color: text.color, fontFamily: text.fontFamily, fontSize: layout.effectiveFontSize, fontStyle: text.italic ? 'italic' : 'normal', fontWeight: text.fontWeight ?? (text.bold ? 700 : 400), fontStretch: (text.fontStretch ?? 100).toString() + '%', letterSpacing: text.letterSpacing, lineHeight: layout.lineHeight.toString() + 'px', textTransform: text.caps === 'all' ? 'uppercase' : 'none', fontVariantCaps: text.caps === 'small' ? 'small-caps' : 'normal', textDecorationLine: [text.underline ? 'underline' : '', text.strikethrough ? 'line-through' : ''].filter(Boolean).join(' ') || 'none' }}>
-      {visibleLines.map((line) => <span key={line.start.toString() + ':' + line.end.toString()} className="absolute whitespace-pre" style={{ left: lineOffsetX(layout, line, text), top: line.top, lineHeight: line.height.toString() + 'px' }}>{line.text}</span>)}
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible" data-inline-text-layout-preview="true">
+      <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
       {selectionRects.map((rect, index) => <span className="absolute bg-accent-veil" key={'selection-' + index.toString()} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
       {selection.anchor === selection.focus ? <span className="absolute w-px bg-primary" data-inline-text-caret="true" style={{ left: caret.x, top: caret.top, height: caret.height }} /> : null}
     </div>
