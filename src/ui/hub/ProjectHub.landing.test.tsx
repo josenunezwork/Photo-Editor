@@ -9,6 +9,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
@@ -218,4 +219,13 @@ it('reserves the desktop title width while the initial library destination settl
   expect(heading.className).toContain('sm:shrink-0');
   useLibraryStore.setState({ hydrated: true });
   expect(document.getElementById('project-hub')!.querySelector('h1')).toBe(heading);
+});
+
+it('Start requests the create dialog with its Projects navigation', async () => {
+  takeProjectCreationRequest();
+  useLibraryStore.setState({ hydrated: true, hubSection: 'start', hubAdaptiveLandingPending: false });
+  renderHub();
+  fireEvent.click(screen.getByRole('button', { name: START_SECTION_COPY.createProject }));
+  expect(useLibraryStore.getState().hubSection).toBe('projects');
+  expect(takeProjectCreationRequest()).toBe(true);
 });

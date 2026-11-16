@@ -1,3 +1,4 @@
+import { requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { ProjectsLoading } from './ProjectsLoading';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import {
@@ -990,7 +991,7 @@ export function ProjectHub(props: ProjectHubProps) {
                 onImportFolder={onImportFolder}
                 onOpenFilePicker={onOpenFilePicker}
                 onOpenNewDocumentSetup={onOpenNewDocumentSetup}
-                onOpenProjects={() => navigate('projects')}
+                onOpenProjects={() => { requestProjectCreation(); navigate('projects'); }}
                 onOpenSampleTour={props.onOpenSampleTour}
                 onPasteImage={props.onPasteImage}
                 openMeta={props.openMeta}

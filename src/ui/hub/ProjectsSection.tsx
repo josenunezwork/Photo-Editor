@@ -1,3 +1,4 @@
+import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 
@@ -156,6 +157,11 @@ export function ProjectsSection() {
   const actions = useCanvasActions();
   const duplicate = useProjectDuplicateWorkflow();
   const creation = useProjectCreationWorkflow('hub');
+  useEffect(() => {
+    if (!hydrated) return;
+    const opener = document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]');
+    if (opener && takeProjectCreationRequest()) creation.begin(opener);
+  }, [hydrated, creation]);
   const importResults = useProjectImportResults();
   const { capture: captureImportResult, publish: publishImportResult } = importResults;
 
