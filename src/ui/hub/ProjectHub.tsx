@@ -651,7 +651,7 @@ export function ProjectHub(props: ProjectHubProps) {
       // the canvas pointer-capture path and swallow button clicks.
       onPointerDown={(event) => event.stopPropagation()}
     >
-      {props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-app/80" data-hub-opening="true">
+      {props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-lg border border-border bg-panel px-4 py-3 text-[13px] text-primary shadow-xl">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:px-4">
