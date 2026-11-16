@@ -108,7 +108,8 @@ export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mod
   const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
   return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
 }
-export function moveTargetOffsets(document: EditorDocument, target: Layer): Record<string, LocalPoint> {
+export function moveTargetOffsets(document: EditorDocument, target: Layer, maskTargetId?: string): Record<string, LocalPoint> {
+  if (target.id === maskTargetId && target.hasMask && !target.maskLinked) return { [target.id]: { ...target.offset } };
   const ids = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
   const offsets: Record<string, LocalPoint> = {};
   for (const layer of document.layers) {
@@ -121,6 +122,7 @@ export function updateMovedLayerOffsets(
   offsets: Record<string, LocalPoint>,
   dx: number,
   dy: number,
+  maskTargetId?: string,
 ): EditorDocument {
   if (Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9) return document;
   return replaceLayers(
@@ -131,6 +133,14 @@ export function updateMovedLayerOffsets(
     document.layers.map((layer) => {
       const offset = offsets[layer.id];
       if (!offset) return layer;
+      if (layer.hasMask && !layer.maskLinked) {
+        const prior = layer.maskProperties?.offset ?? { x: 0, y: 0 };
+        const maskOnly = maskTargetId === layer.id;
+        const properties = { ...layer.maskProperties, offset: { x: prior.x + (maskOnly ? dx : -dx), y: prior.y + (maskOnly ? dy : -dy) } };
+        if (maskOnly) return { ...layer, maskProperties: properties };
+        const moved = { ...layer, maskProperties: properties, offset: { x: offset.x + dx, y: offset.y + dy } };
+        return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
+      }
       const moved = { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } };
       return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
     }),

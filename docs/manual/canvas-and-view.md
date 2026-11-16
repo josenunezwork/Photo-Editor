@@ -611,7 +611,7 @@ navigation tools. On Windows and Linux, **Cmd** reads as **Ctrl**.
 | Show or hide guides | **Cmd+;** |
 | Show or hide pixel grid | **Cmd+'** |
 | Compare effects before and after | **Y** |
-| Hold to peek before effects | **\\** |
+| Mask overlay (mask targeted); hold to peek before effects (pixels targeted) | **\\** |
 | Zen mode (distraction-free) | **F** |
 | Zoom tool | **Z** |
 | Hand tool | **H** |

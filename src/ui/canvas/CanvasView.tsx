@@ -1,3 +1,4 @@
+import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
@@ -1741,6 +1742,7 @@ export function CanvasView() {
     pagedSignature: string;
     snapshot: ResourceManagerSnapshot;
   } | null>(null);
+  useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
     effectDraft: useEditorStore.getState().effectDraft,
@@ -3384,10 +3386,12 @@ export function CanvasView() {
         copyMask: (layerId, targetId) => compositor.copyMaskTexture(layerId, targetId),
         restoreMask: (sourceId, layerId) => compositor.restoreMaskTexture(sourceId, layerId),
         replaceMask: (sourceId, layerId) => compositor.replaceMaskTexture(sourceId, layerId),
+        uploadMaskTopDown: (layerId, width, height, data) => compositor.resources.uploadMaskDataTopDown(layerId, width, height, data),
         uploadMask: (layerId, width, height, data) => compositor.resources.uploadMaskData(layerId, width, height, data),
+        readEffectiveMaskPixels: (layer) => compositor.readEffectiveMaskPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-        applyMask: (layerId) => compositor.applyMaskToLayer(layerId),
+        applyMask: (layerId) => compositor.applyMaskToLayer(layerId, useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)),
         applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
         applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
@@ -3576,6 +3580,7 @@ export function CanvasView() {
             );
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
+            compositor.setMaskView(useMaskViewStore.getState());
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
             const checkpoint = transientComparisonCheckpointShowingRef.current
@@ -4879,10 +4884,11 @@ export function CanvasView() {
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
+  type ThumbnailWitness = { resource: LayerResourceResidencyWitnessV1; layerId: string; maskKey: string };
   const [thumbnailRefreshNonce, setThumbnailRefreshNonce] = useState(0);
   const layerThumbnailRetentionRef = useRef<{
     documentId: string | null;
-    entries: Map<string, RetainedLayerThumbnail<LayerResourceResidencyWitnessV1>>;
+    entries: Map<string, RetainedLayerThumbnail<ThumbnailWitness>>;
     published: Record<string, LayerThumbnail> | null;
   }>({ documentId: null, entries: new Map(), published: null });
 
@@ -4928,7 +4934,9 @@ export function CanvasView() {
       // residency proof (texture and mask identity + their storage-mutation
       // generations + the layer source revision + the mask generation) decides
       // which sources actually moved; anything it cannot prove is re-read.
-      void retainLayerThumbnailsAsync<LayerResourceResidencyWitnessV1>(
+      const maskKey = (layer: Layer) => JSON.stringify(layer.hasMask ? [layer.maskProperties,
+        layer.type !== 'raster' || layer.maskProperties?.offset ? [layer.offset, layer.size, layer.rotation, layer.quad] : null] : null);
+      void retainLayerThumbnailsAsync<ThumbnailWitness>(
         current.layers.map((layer) => layer.id),
         retention.entries,
         {
@@ -4940,9 +4948,13 @@ export function CanvasView() {
             }
 
             const sourceSize = layerSourceSize(layer);
-            return compositor.captureLayerResourceWitness(layerId, sourceSize.w, sourceSize.h);
+            const resource = compositor.captureLayerResourceWitness(layerId, sourceSize.w, sourceSize.h);
+            return resource ? { resource, layerId, maskKey: maskKey(layer) } : null;
           },
-          witnessCurrent: (witness) => compositor.layerResourceWitnessMatches(witness),
+          witnessCurrent: (witness) => {
+            const layer = layersById.get(witness.layerId);
+            return Boolean(layer && maskKey(layer) === witness.maskKey && compositor.layerResourceWitnessMatches(witness.resource));
+          },
           captureImage: async (layerId) => {
             const layer = layersById.get(layerId);
 

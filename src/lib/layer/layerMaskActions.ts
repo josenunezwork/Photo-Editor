@@ -30,11 +30,11 @@ export function layerMaskCreateOptions(
   });
 
   return [
-    baseOption('white', 'Add white mask'),
-    baseOption('black', 'Add black mask'),
+    baseOption('white', 'Reveal All'),
+    baseOption('black', 'Hide All'),
     {
       fill: 'selection',
-      label: 'Mask from selection',
+      label: 'Reveal Selection',
       disabled: !canCreate || !hasSelection,
       ...(baseDisabledReason
         ? { disabledReason: baseDisabledReason }
@@ -42,5 +42,7 @@ export function layerMaskCreateOptions(
           ? { disabledReason: 'Make a selection first' }
           : {}),
     },
+    { fill: 'selection-inverted', label: 'Hide Selection', disabled: !canCreate || !hasSelection,
+      ...((baseDisabledReason || !hasSelection) ? { disabledReason: baseDisabledReason ?? 'Make a selection first' } : {}) },
   ];
 }

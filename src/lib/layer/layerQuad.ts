@@ -1,3 +1,4 @@
+import type { MaskProperties } from './maskProperties';
 import type { Layer, LayerQuad } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
 
@@ -156,8 +157,13 @@ export function translateLayerQuad(quad: LayerQuad, dx: number, dy: number): Lay
  * *size* change the caller also applies is deliberately not carried into the
  * quad, because the quad supersedes size.
  */
-export function layerMovedToOffset<T extends { offset: Point; quad?: LayerQuad }>(layer: T, offset: Point): T {
-  const moved = { ...layer, offset };
+export function layerMovedToOffset<T extends { offset: Point; quad?: LayerQuad; hasMask?: boolean; maskLinked?: boolean; maskProperties?: MaskProperties }>(layer: T, offset: Point): T {
+  const dx = offset.x - layer.offset.x;
+  const dy = offset.y - layer.offset.y;
+  const prior = layer.maskProperties?.offset ?? { x: 0, y: 0 };
+  const moved = { ...layer, offset, ...(layer.hasMask && layer.maskLinked === false ? {
+    maskProperties: { ...layer.maskProperties, offset: { x: prior.x - dx, y: prior.y - dy } },
+  } : {}) };
 
   return layer.quad
     ? { ...moved, quad: translateLayerQuad(layer.quad, offset.x - layer.offset.x, offset.y - layer.offset.y) }

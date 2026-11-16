@@ -20,3 +20,12 @@ it('uses exactly the same visual version for ordinary selections and Ask, includ
   mask++;
   expect(subjectPhotoContentKey(selected, renderer)).not.toBe(changed);
 });
+
+
+it('invalidates subject and Ask photo caches when live mask properties change', () => {
+  const document = createBlankDocument(30, 20, 'white');
+  const renderer = { getSourceRevision: () => 0, resources: { getTexture: () => true, getMaskGeneration: () => 0 } };
+  const key = subjectPhotoContentKey(document, renderer);
+  const adjusted = { ...document, layers: document.layers.map(layer => ({ ...layer, maskProperties: { density: 0.5 } })) };
+  expect(subjectPhotoContentKey(adjusted, renderer)).not.toBe(key);
+});
