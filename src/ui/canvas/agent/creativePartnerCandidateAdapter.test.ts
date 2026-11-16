@@ -147,9 +147,18 @@ describe('Creative Partner private native candidate correlation', () => {
     expect(await h.adapter.admitDraftGraph({ attempt: { ...r.attempt, origin: 'model' }, draft }, r.controller.signal)).toMatchObject({ code: 'refused' });
     h.adapter.dispose();
   });
-  it('refuses local masks for unsupported layered sources', async () => {
+  it('admits source-bound local look masks above a layered composite while refusing model authority', async () => {
     const h = await harness({}, { layer: { blendMode: 'screen' } }); const r = await h.request(1);
-    expect(await h.adapter.adoptLocalSubjectBackground({ attempt: r.attempt, target: 'subject', alpha8: new Uint8Array([0, 64, 192, 255]) }, r.controller.signal)).toMatchObject({ code: 'refused' });
+    const input = { attempt: r.attempt, target: 'subject' as const, alpha8: new Uint8Array([0, 64, 192, 255]) };
+    expect(await h.adapter.adoptLocalSubjectBackground({ ...input, attempt: { ...r.attempt, origin: 'model' } }, r.controller.signal)).toMatchObject({ code: 'refused' });
+    const accepted = await h.adapter.adoptLocalSubjectBackground(input, r.controller.signal);
+    if (accepted.code !== 'accepted') throw new Error('Local mask admission');
+    const draft = (await createCreativeAssignmentDraftV1({ assignmentId: r.attempt.assignmentId, branchId: 'layered-look', intentRevision: 1,
+      parentBranchId: null, graph: { ...r.draft.graph, regions: [accepted.region], operations: [{ kind: 'curves', instanceId: 'curve',
+        blackPermille: 24, toePermille: -96, midPermille: -34, shoulderPermille: 28, whitePermille: -72,
+        scope: { kind: 'region', regionId: accepted.region.regionId } }] } }))!;
+    expect(await h.adapter.admitDraftGraph({ attempt: r.attempt, draft }, r.controller.signal)).toMatchObject({ code: 'admitted' });
+    expect(await h.adapter.admitDraftGraph({ attempt: { ...r.attempt, origin: 'model' }, draft }, r.controller.signal)).toMatchObject({ code: 'refused' });
     h.adapter.dispose();
   });
   it('requires every composite alpha sample to be opaque for S4', async () => {
