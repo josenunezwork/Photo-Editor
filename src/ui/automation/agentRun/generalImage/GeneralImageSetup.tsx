@@ -1,3 +1,4 @@
+import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { useEffect, useId, useRef, useState } from 'react';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -47,7 +48,7 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
       <section aria-label={COPY.stepConnect} data-general-image-step="connect" className="grid gap-1 border-b border-border pb-3">
         <p role="status" data-general-image-engine-status={engineState} className="flex items-start gap-2 text-[12px] leading-5 text-primary">
           <span aria-hidden="true" className={`mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full ${connected ? 'bg-success' : props.pairing ? 'bg-accent' : 'bg-muted'}`} />
-          {engineState === 'connected' ? <span>{COPY.workerReady}</span> : engineState === 'connecting' ? <span>{COPY.engineConnecting}</span> : engineState === 'unavailable' ? <span>{COPY.workerUnavailable}</span>
+          {props.worker?.workerId === 'replay-engine' ? <span>{ENGINE_CONNECTION_COPY.replay}</span> : engineState === 'connected' ? <span>{COPY.workerReady}</span> : engineState === 'connecting' ? <span>{COPY.engineConnecting}</span> : engineState === 'unavailable' ? <span>{COPY.workerUnavailable}</span>
             : <span><span>{COPY.engineNotRunning}</span> <span className="text-secondary">{COPY.engineStart.before}<code className="rounded bg-panel-raised px-1 font-mono text-[11px] text-primary">{COPY.engineStart.command}</code>{COPY.engineStart.after}</span></span>}
         </p>
         {/* ADR 0097: the engine's own link is the way in; pasting its address is the fallback, one step away. */}
