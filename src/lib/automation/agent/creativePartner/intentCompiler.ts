@@ -1,4 +1,5 @@
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { readSteeringFollowUpPhraseV1 } from './steeringPhrases';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
@@ -406,6 +407,8 @@ export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: 
   for (const [pattern, kind] of CREATIVE_ASSIGNMENT_VOCABULARY_V1.followUps) {
     if (pattern.test(joined)) return { kind, small: (kind === 'less' || kind === 'more') && smallWord };
   }
+  const directPhrase = readSteeringFollowUpPhraseV1(wording);
+  if (directPhrase) return directPhrase;
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   let more = false, less = false, small = false, large = false;
   for (const token of core) {
@@ -510,10 +513,15 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     const delta = change.to - change.from;
     const factor = kind === 'much-more' ? scale.muchMore : kind === 'much-less' ? scale.muchLess
       : kind === 'more' ? small ? scale.littleMore : scale.more : small ? scale.littleLess : scale.less;
-    const next = kind === 'undo' ? change.from
+    const curVal = current[change.field] ?? 0;
+    let next = kind === 'undo' ? change.from
       : kind === 'half' ? change.from + delta / 2
         : kind === 'double' ? change.from + delta * 2
-          : (current[change.field] ?? 0) + delta * factor;
+          : curVal + delta * factor;
+    if (factor < 0 && kind !== 'undo' && kind !== 'half' && kind !== 'double'
+      && (curVal - change.from) * delta >= 0 && (next - change.from) * delta < 0) {
+      next = change.from;
+    }
     entry.values[change.field] = clampField(request.attempt.origin, change.kind, change.field, next);
     byOperation.set(key, entry);
   }
@@ -985,7 +993,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   if (/\b(?:this|selected) (?:area|region|selection)\b/u.test(text) && scope.kind !== 'region' && !explicitWhole) return failure('needs-target');
   const follow = creativeAssignmentContextualFollowUpV1(wording, request);
   if (follow) {
-    if (!request.conversation?.lastChange && /^(?:tone it down)$/u.test(text)) return parseClause('muted', request, singleClause);
+    if (!request.conversation?.lastChange && /^(?:tone (?:it|that|this) down|tone down)$/u.test(stripClauseEdges(wording))) return parseClause('muted', request, singleClause);
     return followUp(follow.kind, follow.small, request, scope);
   }
 
