@@ -462,9 +462,11 @@ export function AskExperience(props: AskExperienceProps) {
   const undone = keptUndo?.undone === true && !draftOnPhoto;
   const keptActionFailure = kept ? currentLocalFailure : null;
   const replySettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
-  // A retained draft and its tools describe earlier work; the newest request still owns its answer.
+  // A retained draft and its tools describe earlier work; the newest request still owns its answer. A hint is already
+  // Ask's own sentence about the draft in view ("already at maximum"), so it is said verbatim, never as a request that
+  // was not applied; a refusal or failure with no hint, or one the engine offer answers instead, is wrapped.
   const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
-    : currentFailure ?? (view.reply?.kind === 'hint' ? view.reply.text : null));
+    : view.reply?.kind === 'hint' ? null : currentFailure);
   const unservedReply = replySettled && !currentRequestDrafted
     && view.currentDraft !== null && unservedReason
     ? ASK_COPY.requestNotApplied(unservedReason) : null;
