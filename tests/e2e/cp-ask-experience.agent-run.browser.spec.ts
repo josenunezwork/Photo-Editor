@@ -576,7 +576,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await expect(selectedTiles.first()).toBeVisible();
     expect(await selectedTiles.count()).toBeLessThanOrEqual(3);
     expect(ASK_STARTERS.map(starter => starter.label)).toContain(await selectedTiles.first().innerText());
-    await expect(starters.locator('[data-ask-starter-split]:visible')).toHaveCount(await starters.locator('[data-ask-starter-tile]:visible').count());
+    // The ramp has no subject: the three subject-and-background starters stay reachable but unavailable, and
+    // carry no preview. That verdict arrives after the whole-photo tiles, so it is the signal to wait on.
+    const backgroundTiles = host.getByRole('group', { name: ASK_COPY.subjectBackground }).locator('[data-ask-starter-tile="background"]');
+    await expect(backgroundTiles).toHaveCount(ASK_SUBJECT_STARTERS.length);
+    await expect(backgroundTiles.and(host.locator('[aria-disabled="true"]'))).toHaveCount(ASK_SUBJECT_STARTERS.length);
+    await expect(starters.locator('[data-ask-starter-split]:visible')).toHaveCount(await starters.locator('[data-ask-starter-tile]:visible:not([aria-disabled="true"])').count());
     const layout = await host.locator('[data-ask-experience]').evaluate(element => ({
       height: element.clientHeight, scrollHeight: element.scrollHeight, width: element.getBoundingClientRect().width,
       composerBottom: element.querySelector('textarea')!.getBoundingClientRect().bottom,
@@ -592,7 +597,6 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     expect(layout.width).toBeGreaterThanOrEqual(359);
     expect(Math.min(...layout.chipHeights)).toBeGreaterThanOrEqual(24);
     await expect(host.getByText(ASK_COPY.firstScreen, { exact: true })).toBeVisible();
-    await expect(host.getByRole('group', { name: ASK_COPY.subjectBackground })).toHaveCount(0);
     await expect(host.getByRole('group', { name: ASK_COPY.withEngine })).toHaveCount(0);
     expect(layout.composerBottom).toBeLessThan(viewport.height);
     await chips.first().focus();
@@ -857,20 +861,15 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await openFreshEditor(page);
     const source = await importAskPortrait(page);
     const host = await openPublicAsk(page);
-    await expect(host.getByRole('group', { name: ASK_COPY.subjectBackground })).toHaveCount(0);
+    await expect(host.getByRole('group', { name: ASK_COPY.subjectBackground })).toHaveCount(1);
     const original = await subjectCanvasArtifact(page, testInfo, 'background-original');
     if (viewport.width === 1440) await portraitScreenshots(page, testInfo, 'portrait-original');
-    const subjectLabels = new Set(ASK_SUBJECT_STARTERS.map(starter => starter.label));
-    await expect.poll(async () => {
-      const labels = await host.locator('[data-ask-starter-tiles="recommended"] button:visible').allInnerTexts();
-      return labels.filter(label => subjectLabels.has(label.trim())).length;
-    }, { timeout: 30_000 }).toBe(1);
-    const recommendedLabels = (await host.locator('[data-ask-starter-tiles="recommended"] button:visible').allInnerTexts()).map(label => label.trim());
-    if (!recommendedLabels.includes(ASK_SUBJECT_STARTERS[0]!.label)) {
-      await host.locator('[data-ask-starters] details summary').click();
-    }
-    const blurTile = host.locator('[data-ask-starter-tiles] button').filter({ hasText: ASK_SUBJECT_STARTERS[0]!.label }).first();
+    // Subject-and-background starters have their own always-present group; they become available, with a preview,
+    // once the idle cutout has found the subject.
+    const blurTile = host.getByRole('group', { name: ASK_COPY.subjectBackground }).locator('[data-ask-starter-tile="background"]')
+      .filter({ hasText: ASK_SUBJECT_STARTERS[0]!.label });
     await expect(blurTile).toBeVisible({ timeout: 30_000 });
+    await expect(blurTile).not.toHaveAttribute('aria-disabled', 'true');
     await expect(blurTile.locator('[data-ask-starter-thumb="ready"]')).toBeVisible();
     await expect(blurTile.locator('[data-ask-starter-split="true"]')).toBeVisible();
     await blurTile.scrollIntoViewIfNeeded();
@@ -969,7 +968,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await page.evaluate(async () => {
       const { Compositor } = await import('/src/engine/Compositor.ts');
       const original = Compositor.prototype.captureCompositeSample;
-      const observations = { askReadbacks: 0, frames: [] as { zoom: number; panX: number; panY: number; width: number }[] };
+      const observations = { askReadbacks: 0, framesBehindHub: 0, frames: [] as { zoom: number; panX: number; panY: number; width: number }[] };
       Object.assign(window, { askPhotoOpenObservations: observations });
       Compositor.prototype.captureCompositeSample = function (...args) {
         if (new Error().stack?.includes('creativePartnerPhotoStatistics')) observations.askReadbacks++;
@@ -978,7 +977,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
       const render = Compositor.prototype.render;
       Compositor.prototype.render = function (document, currentViewport, size) {
         render.call(this, document, currentViewport, size);
-        observations.frames.push({ ...currentViewport, width: size.width });
+        // The Project Hub is an opaque layer over the canvas until the editor's layout exists. A composite made under
+        // it is counted, not compared: the promise is that the photo a person can see never changes framing.
+        if (globalThis.document.getElementById('project-hub')) observations.framesBehindHub++;
+        else observations.frames.push({ ...currentViewport, width: size.width });
       };
     });
     await openCpFixtureAsDocument(page, 'Automatic Ask');
@@ -995,7 +997,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
         const frame = () => { if (--remaining === 0) resolve(); else requestAnimationFrame(frame); };
         requestAnimationFrame(frame);
       });
-      return (window as unknown as { askPhotoOpenObservations: { askReadbacks: number; frames: { zoom: number; panX: number; panY: number; width: number }[] } }).askPhotoOpenObservations;
+      return (window as unknown as { askPhotoOpenObservations: { askReadbacks: number; framesBehindHub: number; frames: { zoom: number; panX: number; panY: number; width: number }[] } }).askPhotoOpenObservations;
     });
     expect(observation.askReadbacks).toBe(0);
     expect(observation.frames.length).toBeGreaterThan(0);
