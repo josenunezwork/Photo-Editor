@@ -4,7 +4,9 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useLibraryStore } from '@/state/libraryStore';
 
-export function ProjectGridThumbnail({ projectId, photo, square }: { projectId: string; photo: LibraryDocumentRef; square: boolean }) {
+/** `preview` is the live editor-tab appearance when the photo is open with edits; it wins over the stored thumbnail. */
+export function ProjectGridThumbnail({ projectId, photo, square, preview = null }: { projectId: string; photo: LibraryDocumentRef; square: boolean; preview?: string | null }) {
+  const source = preview ?? (isBoundedLocalLibraryThumbnail(photo.thumbnail) ? photo.thumbnail : null);
   const host = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(0);
@@ -33,8 +35,8 @@ export function ProjectGridThumbnail({ projectId, photo, square }: { projectId: 
     return () => { active = false; visibility.disconnect(); resize.disconnect(); };
   }, [projectId, photo, square, loaded]);
   return <div className="pointer-events-none h-full w-full" ref={host}>
-    {isBoundedLocalLibraryThumbnail(photo.thumbnail) ? <img alt="" className={'h-full w-full ' + (square ? 'object-cover' : 'object-contain')}
-      data-project-doc-thumbnail={photo.id} src={photo.thumbnail} ref={image} onLoad={() => setLoaded(value => value + 1)} />
+    {source ? <img alt="" className={'h-full w-full ' + (square ? 'object-cover' : 'object-contain')}
+      data-project-doc-thumbnail={photo.id} src={source} ref={image} onLoad={() => setLoaded(value => value + 1)} />
       : <div className="grid h-full w-full place-items-center text-muted"><ImageIcon aria-hidden="true" className="h-7 w-7" /></div>}
   </div>;
 }

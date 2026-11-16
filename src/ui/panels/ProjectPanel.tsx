@@ -302,20 +302,15 @@ export function ProjectPanel() {
           return;
         }
 
-        const opened = await actions.openFileByMode(file, 'open');
+        const opened = await actions.openFileByMode(file, 'open', {}, ref.source.handle);
         if (!opened.opened) {
           return;
         }
       }
       // Record the in-memory linkage so "Save version" can archive THIS ref's
-      // head instead of minting a sibling. Only snapshot refs can hold versions,
-      // so handle/placeholder opens deliberately record nothing (button hidden).
-      if (ref.source.kind === 'snapshot') {
-        const openedId = useEditorStore.getState().document?.id;
-        if (openedId) {
-          rememberProjectDocumentLink(openedId, { projectId: project.id, refId: ref.id });
-        }
-      }
+      // head instead of minting a sibling. Linked files retain their original handle.
+      const openedId = useEditorStore.getState().document?.id;
+      if (openedId) rememberProjectDocumentLink(openedId, { projectId: project.id, refId: ref.id, revisionAtOpen: useEditorStore.getState().document?.revision });
       // Best-effort open-tracking analytics (never blocks or fails the open).
       void touchProjectOpened(project.id, ref.id);
     } catch (error) {
@@ -385,12 +380,11 @@ export function ProjectPanel() {
       ) : (
         <ul className="space-y-2" data-project-list="true">
           {projects.map((project) => {
-            // The snapshot ref (in THIS project) the active document was opened
-            // from, if any — gates the per-project "Save version" button.
+            // The associated item in this project enables Save Version for the active document.
             const linkedRef =
               activeLink && activeLink.projectId === project.id
                 ? project.documents.find(
-                    (candidate) => candidate.id === activeLink.refId && candidate.source.kind === 'snapshot',
+                    (candidate) => candidate.id === activeLink.refId && candidate.source.kind !== 'placeholder',
                   )
                 : undefined;
 

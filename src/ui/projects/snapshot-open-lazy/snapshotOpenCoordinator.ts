@@ -1,3 +1,4 @@
+import { sameSnapshotOpenTabDocuments } from './snapshotOpenTabIdentity';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore, type DocumentTabsState } from '@/state/documentTabsStore';
@@ -73,6 +74,7 @@ function publicationWitness() {
         if (!reuse && next.activeTabId === sourceTabId && next.tabs.length === baseline.length && preserved(next, null)) return;
         invalid = true; return;
       }
+      if (captured && next.activeTabId === pendingTabId && sameSnapshotOpenTabDocuments(next.tabs, previous.tabs)) return;
       const output = next.tabs.find(tab => tab.id === pendingTabId);
       if (captured || next.activeTabId !== pendingTabId || next.tabs.length !== baseline.length + (reuse ? 0 : 1)
         || !preserved(next, reuse ? pendingTabId : null) || !document?.deref()

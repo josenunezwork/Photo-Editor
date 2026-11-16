@@ -1,3 +1,4 @@
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -81,6 +82,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       return { ...current, ids: new Set([...current.ids].filter(id => available.has(id))) };
     });
   }, [projectId, documents]);
+
+  useLayoutEffect(() => {
+    if (selection.projectId === projectId && selection.enabled) rememberProjectPhotoSelection(projectId, [...selection.ids]);
+  }, [projectId, selection]);
 
   const visit = visitRef.current;
   const ids = selection.projectId === projectId ? selection.ids : new Set<string>();
