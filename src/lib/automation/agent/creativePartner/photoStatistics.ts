@@ -35,8 +35,8 @@ export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
 export function autoCorrectionKind(text: string): AutoCorrectionKind | null {
   const words = text.trim().toLowerCase().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ').replace(/^please /u, '').replace(/ please$/u, '');
   if (/^(?:enhance|auto enhance|auto|auto fix|fix it|fix this photo|make it better|improve it|improve this photo|make it look professional)$/u.test(words)) return 'all';
-  if (/^fix the (?:lighting|exposure)$/u.test(words)) return 'light';
-  if (/^(?:fix the (?:colou?rs|white balance)|remove the colou?r cast|balance the colou?rs)$/u.test(words)) return 'colour';
+  if (/^fix (?:the )?(?:lighting|exposure)$/u.test(words)) return 'light';
+  if (/^(?:(?:fix|correct) (?:the )?(?:colou?rs|white balance)|remove (?:the |a )?colou?r cast|balance (?:the )?colou?rs)$/u.test(words)) return 'colour';
   return null;
 }
 const linear = (value: number): number => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -367,10 +367,15 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
   }
 
   const cleanRef = stats.hasCleanNeutralReference === true;
+  // Explicit white-balance requests admit warm tungsten interiors whose lamp light pushes wooden
+  // surfaces above the conservative 25% colourful ceiling used by general Enhance.
+  const maxColourful = kind === 'colour' ? 0.55 : 0.25;
+  const maxMedianSat = kind === 'colour' ? 0.55 : 0.45;
+  const minNeutralFraction = kind === 'colour' ? 0.25 : 0.35;
   const eligibleForWhiteBalance = kind !== 'light' && (
     cleanRef
       ? stats.neutralCount >= Math.max(8, stats.sampleCount * 0.08)
-      : stats.colourfulFraction < 0.25 && stats.medianSaturation < 0.45 && stats.neutralCount >= Math.max(8, stats.sampleCount * 0.35)
+      : stats.colourfulFraction < maxColourful && stats.medianSaturation < maxMedianSat && stats.neutralCount >= Math.max(8, stats.sampleCount * minNeutralFraction)
   );
   if (eligibleForWhiteBalance) {
     const [r, g, b] = stats.neutralMean, rb = (r + b) / 2;

@@ -97,7 +97,7 @@ const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
   'Golden hour': 'Less golden', 'Winter tones': 'Less wintry', 'Autumn tones': 'Less autumn warmth', Pastel: 'Less pastel',
   'Night look': 'Less night', 'High key': 'Less high key', 'Low key': 'Less low key', 'Noir: black and white, more contrast': 'Less noir',
   'More pop': 'Less pop', Moodier: 'Less moody', 'Vintage feel': 'Less vintage', 'Cinematic feel': 'Less cinematic', Softer: 'Crisper',
-  Cleaner: 'Less clean', 'More natural': 'Less natural',
+  Cleaner: 'Less clean', 'More natural': 'Less natural', 'Film look': 'Less film', 'More appetizing': 'Less appetizing',
 });
 
 function joinWords(words: readonly string[], connective: 'and' | 'or'): string {
@@ -211,7 +211,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (changes.length === 0) return reply(copy.noChange);
   const correctionKind = autoCorrectionKind(input.text);
   if (correctionKind) {
-    const details = listed.map(item => `${item.words} ${amount(item.change)}`).join(', ');
+    const tempMag = Math.abs(changes.find(item => item.field === 'temperaturePermille')?.to ?? 0);
+    const filtered = listed.filter(item => !(item.change.field === 'tintPermille' && Math.abs(item.change.to) < 30 && tempMag >= 80));
+    const details = (filtered.length > 0 ? filtered : listed).map(item => `${item.words} ${amount(item.change)}`).join(', ');
     const describe = correctionKind === 'light' ? copy.correctedLight : correctionKind === 'colour' ? copy.correctedColour : copy.corrected;
     return reply(input.requestedScope?.kind === 'region' && changes.every(change => change.scope.kind === 'whole-photo')
       ? `${describe(details)}. ${copy.wholePhotoCorrection}` : describe(details));
@@ -226,9 +228,25 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
   // A recipe is named only when the draft made it: "warmer and a vintage film look" drafts the warmth alone, and
   // calling that "Vintage feel" would claim the part Ask could not do.
-  const recipeSpec = named?.kind === 'recipe' ? Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label) : undefined;
+  const allSpecs = Object.values(CREATIVE_ASSIGNMENT_STEPS_V1);
+  const recipeSpecs = named?.kind === 'recipe'
+    ? (() => {
+      const exact = allSpecs.find(item => item.label === named.label);
+      if (exact) return [exact];
+      for (const firstSpec of allSpecs) {
+        if (!firstSpec.label) continue;
+        for (const secondSpec of allSpecs) {
+          if (!secondSpec.label || firstSpec.label === secondSpec.label) continue;
+          if (named.label === `${firstSpec.label} and ${lower(secondSpec.label)}`) return [firstSpec, secondSpec];
+        }
+      }
+      return [];
+    })()
+    : [];
+  const recipeSpec = recipeSpecs[0];
   // A step already at its limit changes nothing and still belongs to the recipe; an operation the draft lacks does not.
-  const recipeMade = !recipeSpec || recipeSpec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind));
+  const recipeMade = recipeSpecs.length === 0
+    || recipeSpecs.every(spec => spec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind)));
   if (colours.length > 0 || (split && !(named?.kind === 'recipe' && recipeMade) && !listed.some(item => item.reduction))) {
     const descriptions = listed.map(item => `${capitalise(item.words)}, ${amount(item.change)}`);
     for (const range of COLOR_RANGES) {

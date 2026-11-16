@@ -131,7 +131,10 @@ describe('everyday reply labels', () => {
     expect(creativeAssignmentNamedTreatmentV1('vivid')).toBeNull();
     expect(creativeAssignmentNamedTreatmentV1('more dramatic')).toBeNull();
     expect(creativeAssignmentNamedTreatmentV1('Dramatic')).toMatchObject({ kind: 'look', look: { id: 'dramatic' } });
-    expect(creativeAssignmentNamedTreatmentV1('make it look like film')).toBeNull();
+    expect(creativeAssignmentNamedTreatmentV1('make it look like film')).toEqual({ kind: 'recipe', label: 'Film look' });
+    expect(draft('make it look like film')?.text).toBe('Film look');
+    expect(draft('make it look more appetizing')?.text).toBe('More appetizing');
+    expect(draft('more moody and cinematic')?.text).toBe('Moodier and cinematic feel');
   });
 });
 
