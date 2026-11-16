@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { PhotoMeasurements } from './photoMeasurements';
 import { hashDistance } from './photoMeasurements';
 
@@ -18,15 +19,15 @@ export const PHOTO_TRIAGE_COPY = {
   eyes: 'Closed-eye detection is not available on this device. I have not guessed from sharpness or flagged any photos.',
   ranking: 'Ranked by 70% relative sharpness and 30% exposure, with a 35-point penalty for extra near-duplicates; this measures technical quality, not expression or composition.',
   facesOnly: 'Portraits are photos with a face detected on this device.',
-  faceUnavailable: (count: number) => `Face detection was unavailable for ${count} photos; they were excluded from portrait ranking`,
+  faceUnavailable: (count: number) => `Face detection was unavailable for ${countNoun(count, 'photo')}; they were excluded from portrait ranking`,
   portraitLimit: 'Portrait detection is unavailable, so this ranks all included photos.',
-  unavailable: (count: number) => `${count} photos could not be measured and were excluded.`,
+  unavailable: (count: number) => `${countNoun(count, 'photo')} could not be measured and were excluded.`,
   soft: 'Possible soft focus', noise: 'Possible noise', cast: 'Possible colour cast',
   exposureReason: (e: PhotoMeasurements['exposure']) => `${(e.highlightsClipped * 100).toFixed(1)}% highlights clipped · ${(e.shadowsClipped * 100).toFixed(1)}% shadows clipped`,
   duplicate: (title: string) => `Near-duplicate of ${title}`,
   score: (score: number) => `Quality score ${score.toFixed(1)} / 100`,
-  measured: (count: number, total: number) => `Checked ${total} photos; ${count} may need a closer look.`,
-  best: (count: number, total: number) => `Picked ${count} of ${total} measured photos.`,
+  measured: (count: number, total: number) => `Checked ${countNoun(total, 'photo')}; ${count} may need a closer look.`,
+  best: (count: number, total: number) => `Picked ${count} of ${countNoun(total, 'measured photo')}.`,
   empty: 'No photos matched this check.',
 } as const;
 
