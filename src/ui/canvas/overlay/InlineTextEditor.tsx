@@ -43,15 +43,8 @@ function canvasLayout(text: TextContent): TextEditingLayout {
   return resolveTextEditingLayout(text, context, applyStyle);
 }
 
-/**
- * Box-relative left edge of one line.
- *
- * Read off the LINE, not the layer: a paragraph may state its own alignment,
- * and a first-line indent moves only the line that carries it. For every
- * document written before DT6a `line.align` is `text.align` and `line.indent`
- * is 0, so this is the shipped expression unchanged.
- */
-function lineOffsetX(layout: TextEditingLayout, line: TextEditingLayout['editingLines'][number], text: TextContent): number {
+/** Canonical line placement includes point alignment, paragraph indents and justification. */
+function lineOffsetX(line: TextEditingLayout['editingLines'][number], text: TextContent): number {
   return line.left - text.x;
 }
 
@@ -65,7 +58,7 @@ function positionForOffset(layout: TextEditingLayout, text: TextContent, offset:
   // `line.top` / `line.height`, never `index * lineHeight`: paragraph spacing
   // breaks that arithmetic outright, and it was already wrong for a stack whose
   // lines carry different sizes.
-  return { line: Math.max(0, lineIndex), x: lineOffsetX(layout, line, text) + chosen.x, top: line.top, height: line.height };
+  return { line: Math.max(0, lineIndex), x: lineOffsetX(line, text) + chosen.x, top: line.top, height: line.height };
 }
 
 export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight, inputRef, onChange, onCancel, onCommit, onCompositionChange, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, pointerToSource }: Props) {
@@ -93,11 +86,11 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   const visibleLines = layout.editingLines.slice(0, layout.maxLines);
   const intrinsicWidth = Math.max(1, ...visibleLines.map((line) => line.caretStops[line.caretStops.length - 1]?.x ?? 0));
   const width = text.boxWidth ?? intrinsicWidth;
-  const height = text.boxHeight ?? fallbackHeight;
+  const height = text.boxHeight ?? Math.max(fallbackHeight, ...visibleLines.map(line => line.top + line.height));
   const previewPadding = Math.ceil(Math.max(1, ...visibleLines.flatMap(line => line.fragments.map(fragment => fragment.style.fontSize))));
-  const previewLeft = Math.floor(Math.min(0, ...visibleLines.map(line => lineOffsetX(layout, line, text)))) - previewPadding;
+  const previewLeft = Math.floor(Math.min(0, ...visibleLines.map(line => lineOffsetX(line, text)))) - previewPadding;
   const previewTop = -previewPadding;
-  const previewWidth = Math.ceil(Math.max(width, ...visibleLines.map(line => lineOffsetX(layout, line, text) + line.width)) - previewLeft + previewPadding);
+  const previewWidth = Math.ceil(Math.max(width, ...visibleLines.map(line => lineOffsetX(line, text) + line.width)) - previewLeft + previewPadding);
   const previewHeight = Math.ceil(Math.max(height, ...visibleLines.map(line => line.top + line.height)) + previewPadding * 2);
   useLayoutEffect(() => {
     const canvas = previewRef.current;
@@ -144,7 +137,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     const lineIndex = Math.max(0, hit === -1 ? visibleLines.length - 1 : hit);
     const line = visibleLines[lineIndex];
     if (!line) return null;
-    const target = x - lineOffsetX(layout, line, text);
+    const target = x - lineOffsetX(line, text);
     // Negative tracking can make advances non-monotonic; choosing the nearest
     // shaped prefix is stable in either direction (rather than assuming x
     // increases as source offsets do).
@@ -221,10 +214,10 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
         else if (current.line < layout.editingLines.length - 1) { targetLine = current.line + 1; targetStop = layout.editingLines[targetLine]!.caretStops[0]!; }
       } else {
         targetLine = Math.max(0, Math.min(layout.editingLines.length - 1, current.line + (event.key === 'ArrowUp' ? -1 : 1)));
-        const desired = selection.preferredX || (current.x - lineOffsetX(layout, line, text));
+        const desired = selection.preferredX || (current.x - lineOffsetX(line, text));
         targetStop = layout.editingLines[targetLine]!.caretStops.reduce((best, candidate) => Math.abs(candidate.x - desired) < Math.abs(best.x - desired) ? candidate : best);
       }
-      const next = { anchor: event.shiftKey ? selection.anchor : targetStop.offset, focus: targetStop.offset, anchorAffinity: event.shiftKey ? selection.anchorAffinity : targetStop.affinity, focusAffinity: targetStop.affinity, preferredX: event.key === 'ArrowUp' || event.key === 'ArrowDown' ? selection.preferredX || (current.x - lineOffsetX(layout, line, text)) : targetStop.x };
+      const next = { anchor: event.shiftKey ? selection.anchor : targetStop.offset, focus: targetStop.offset, anchorAffinity: event.shiftKey ? selection.anchorAffinity : targetStop.affinity, focusAffinity: targetStop.affinity, preferredX: event.key === 'ArrowUp' || event.key === 'ArrowDown' ? selection.preferredX || (current.x - lineOffsetX(line, text)) : targetStop.x };
       inputRef.current?.setSelectionRange(Math.min(next.anchor, next.focus), Math.max(next.anchor, next.focus), next.focus < next.anchor ? 'backward' : 'forward');
       setSelection(next);
       return;
