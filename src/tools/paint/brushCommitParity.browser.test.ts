@@ -33,6 +33,8 @@ async function qualifyBrushCommitParity(page: Page) {
     });
     if (!gl) throw new Error('WebGL2 unavailable');
     const renderer = new engine.Compositor(canvas);
+    // The editor fetches the GPU dab evaluator when a paint tool is first chosen.
+    if (!await renderer.loadGpuPaint()) throw new Error('GPU dab evaluator unavailable');
 
     const buildBase = () => {
       const pixels = new Uint8Array(width * height * 4);
