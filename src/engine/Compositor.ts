@@ -3918,6 +3918,20 @@ export class Compositor {
     return this.readTextureSrgb(texture, texture.width, texture.height, true);
   }
 
+  async readMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal): Promise<ReadbackPixels | null> {
+    if (signal?.aborted || this.disposed || this.isContextLost() || !layer.hasMask) {
+      return null;
+    }
+
+    const texture = this.resources.getMask(layer.id);
+
+    if (!texture) {
+      return null;
+    }
+
+    return this.readback.readTextureSrgbAsync(texture, texture.width, texture.height, true, signal);
+  }
+
   /**
    * One-texel sibling of {@link readMaskPixelsSrgb}, in mask coverage (0..1).
    *

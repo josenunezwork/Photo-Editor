@@ -70,31 +70,31 @@ describe('guide announcement channel', () => {
 });
 
 describe('lost crash protection reaches the user', () => {
-  it('raises one non-dismissing notification per transition and none when protection returns', () => {
+  it('raises one non-dismissing per-document notification per transition and none when protection returns', () => {
     const effect = sourceSlice(
       CANVAS_VIEW,
       'autosave protection toast effect',
-      'const autosaveProtectionToastedRef = useRef<string | null>(null);',
-      '}, [autosaveProtection, showToast]);',
+      'const autosaveProtectionToastedRef = useRef(new Map<string, UnprotectedAutosaveCode>());',
+      '}, [autosaveUnprotectedTabs, showToast]);',
     );
 
     expect(effect).toContain('autosaveProtectionToastedRef.current');
     // `'error'` is load-bearing: an error toast does not auto-dismiss and it
     // stays in Recent notifications, so the condition can be reviewed later.
     expect(effect).toContain("'error'");
-    expect(effect).toContain('showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? \'\', \'error\', {');
+    expect(effect).toContain('showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName), \'error\', {');
     expect(effect).toContain('label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL');
-    expect(effect).toContain('autosaveSaveProjectActionRef.current()');
+    expect(effect).toContain('autosaveSaveProjectActionRef.current(entry.tabId)');
 
     // The 'protected' branch clears the ref and returns before any toast: the
     // chip disappearing is the signal, and the store records the diagnostic.
     const protectedBranch = sourceSlice(
       effect,
       "autosave protection 'protected' branch",
-      "if (autosaveProtection.code === 'protected') {",
+      'if (autosaveUnprotectedTabs.length === 0) {',
       '}',
     );
-    expect(protectedBranch).toContain('autosaveProtectionToastedRef.current = null;');
+    expect(protectedBranch).toContain('autosaveProtectionToastedRef.current.clear();');
     expect(protectedBranch).not.toContain('showToast');
   });
 });
