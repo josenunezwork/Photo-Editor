@@ -369,6 +369,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<ExportDeliveryOutcome>;
   /** True when the engine can produce the 16-bit deep-color export (ADR 0017). */
   deepColorExportAvailable: () => boolean;
+  /** Human-only cancellable readback; never exposed through the automation port. */
+  readExportPreviewPixels?: import('@/ui/canvas/hooks/useCompositeExport').CompositeExportActions['readExportPreviewPixels'];
   prepareReviewedExport: (request: ReviewedExportPreparationRequest) => Promise<PreparedReviewedExport | null>;
   downloadPreparedExport: (handle: string, beforeDownload?: () => Promise<void>) => Promise<ReviewedExportDownloadResult>;
   discardPreparedExport: (handle: string) => void;

@@ -75,10 +75,11 @@ uniform vec2 uOrigin;
 uniform vec2 uRegionSize;
 uniform vec2 uSourceSize;
 uniform int uMaskOnly;
+uniform vec2 uTargetOrigin;
 out vec4 outColor;
 ${colorManagementGLSL}
 void main() {
-  ivec2 texel = ivec2(uOrigin) + ivec2(gl_FragCoord.xy);
+  ivec2 texel = ivec2(uOrigin) + ivec2(gl_FragCoord.xy - uTargetOrigin);
   texel.y = int(uSourceSize.y) - 1 - texel.y;
   vec4 source = texelFetch(uSource, texel, 0);
   outColor = uMaskOnly == 1
@@ -451,6 +452,7 @@ export class CompositorReadback {
     rect: { x: number; y: number; w: number; h: number },
     maskOnly = false,
     signal?: AbortSignal,
+    regions?: readonly { x: number; y: number; w: number; h: number }[],
   ): Promise<ReadbackPixels | null> {
     if (signal?.aborted) return null;
     const x = Math.floor(rect.x);
@@ -459,12 +461,48 @@ export class CompositorReadback {
     const height = Math.ceil(rect.h);
     if (!Number.isSafeInteger(sourceWidth) || !Number.isSafeInteger(sourceHeight)
       || sourceWidth <= 0 || sourceHeight <= 0 || texture.width !== sourceWidth || texture.height !== sourceHeight
-      || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > sourceWidth || y + height > sourceHeight) {
+      || x < 0 || y < 0 || width <= 0 || height <= 0 || (!regions && (x + width > sourceWidth || y + height > sourceHeight))) {
       return null;
+    }
+    if (regions && (regions.length < 1 || regions.length > 64 || regions.some(region =>
+      ![region.x, region.y, region.w, region.h].every(Number.isSafeInteger)
+      || region.x < 0 || region.y < 0 || region.w !== regions[0]!.w || region.h !== regions[0]!.h
+      || region.w < 1 || region.h < 1 || region.x + region.w > sourceWidth || region.y + region.h > sourceHeight))) return null;
+    if (regions && regions.length > 1 && width * height > 262_144) {
+      const edgeWidth = regions[0]!.w, edgeHeight = regions[0]!.h;
+      const columns = width / edgeWidth;
+      if (!Number.isInteger(columns) || height % edgeHeight !== 0 || regions.length > columns * height / edgeHeight) return null;
+      const batchSize = Math.max(1, Math.floor(262_144 / (edgeWidth * edgeHeight)));
+      const data = new Uint8Array(checkedRgba8BufferByteLength(width, height, 'Sample atlas'));
+      // Small independent PBO submissions bound driver stalls as well as JavaScript copies.
+      for (let offset = 0; offset < regions.length; offset += batchSize) {
+        if (signal?.aborted) return null;
+        const batch = regions.slice(offset, offset + batchSize);
+        const pixels = await this.readTextureRegionSrgbAsync(texture, sourceWidth, sourceHeight,
+          { x: 0, y: 0, w: edgeWidth * batch.length, h: edgeHeight }, maskOnly, signal, batch);
+        if (!pixels) return null;
+        for (let index = 0; index < batch.length; index += 1) {
+          const tile = offset + index;
+          for (let row = 0; row < edgeHeight; row += 1) data.set(
+            pixels.data.subarray((row * pixels.width + index * edgeWidth) * 4, (row * pixels.width + (index + 1) * edgeWidth) * 4),
+            ((Math.floor(tile / columns) * edgeHeight + row) * width + tile % columns * edgeWidth) * 4);
+        }
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+      }
+      return { width, height, data };
     }
     const gl = this.gl;
     if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
-      return this.readTextureRegionSrgb(texture, sourceWidth, sourceHeight, rect, maskOnly);
+      if (!regions) return this.readTextureRegionSrgb(texture, sourceWidth, sourceHeight, rect, maskOnly);
+      const data = new Uint8Array(width * height * 4);
+      const columns = width / regions[0]!.w;
+      for (const [index, region] of regions.entries()) {
+        const tile = this.readTextureRegionSrgb(texture, sourceWidth, sourceHeight, region, maskOnly);
+        if (!tile) return null;
+        for (let row = 0; row < region.h; row += 1) data.set(tile.data.subarray(row * region.w * 4, (row + 1) * region.w * 4),
+          ((Math.floor(index / columns) * region.h + row) * width + index % columns * region.w) * 4);
+      }
+      return { width, height, data };
     }
     const byteLength = checkedRgba8BufferByteLength(width, height, 'Regional readback image');
     let pbo: WebGLBuffer | null = null;
@@ -480,7 +518,14 @@ export class CompositorReadback {
         });
         try {
           target.bind();
-          this.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly);
+          if (regions) {
+            const columns = width / regions[0]!.w;
+            for (const [index, region] of regions.entries()) {
+              const targetX = index % columns * region.w, targetY = Math.floor(index / columns) * region.h;
+              gl.viewport(targetX, targetY, region.w, region.h);
+              this.renderRegionSample(texture, region.x, region.y, region.w, region.h, sourceWidth, sourceHeight, maskOnly, targetX, targetY);
+            }
+          } else this.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly);
           pbo = gl.createBuffer();
           if (!pbo) throw new Error('Unable to create PIXEL_PACK_BUFFER.');
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
@@ -933,11 +978,13 @@ export class CompositorReadback {
     sourceWidth: number,
     sourceHeight: number,
     maskOnly: boolean,
+    targetX = 0, targetY = 0,
   ): void {
     this.regionSampleProgram.use();
     texture.bind(0);
     this.regionSampleProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     this.regionSampleProgram.setUniform('uOrigin', [x, y]);
+    this.regionSampleProgram.setUniform('uTargetOrigin', [targetX, targetY]);
     this.regionSampleProgram.setUniform('uRegionSize', [width, height]);
     this.regionSampleProgram.setUniform('uSourceSize', [sourceWidth, sourceHeight]);
     this.regionSampleProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
