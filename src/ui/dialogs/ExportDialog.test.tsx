@@ -335,6 +335,19 @@ afterEach(() => {
   cleanup();
 });
 
+it('keeps an in-flight export preview through a thumbnail refresh', async () => {
+  const actions = createCanvasActions();
+  let finish!: (snapshot: ReturnType<typeof createSnapshot>) => void;
+  vi.mocked(actions.snapshotComposite).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const props = { actions, onOpenChange: vi.fn(), onSubmit: vi.fn() };
+  const { rerender } = render(<ExportHarness {...props} />);
+  await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledOnce());
+  rerender(<ExportHarness {...props} actions={{ ...actions, documentTabs: [] }} />);
+  await act(async () => finish(createSnapshot()));
+  await waitFor(() => expect(screen.queryAllByText(EXPORT_PREVIEW_LOADING_LABEL)).toHaveLength(0));
+  expect(actions.snapshotComposite).toHaveBeenCalledOnce();
+});
+
 describe('ExportDialog', () => {
   it('shows the encoded native region and approximate size without encoding the full photograph', async () => {
     const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;

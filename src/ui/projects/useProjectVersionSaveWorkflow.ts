@@ -28,7 +28,7 @@ interface VersionOwner {
   active: boolean; reserved: boolean; running: boolean; dispatched: boolean;
   document: WeakRef<Document>;
   history: WeakRef<ReturnType<typeof useEditorStore.getState>['history']>;
-  epoch: number; actions: WeakRef<CanvasActions>; opener: WeakRef<HTMLButtonElement>;
+  epoch: number; captureSnapshot: WeakRef<CanvasActions['captureLibrarySnapshot']>; opener: WeakRef<HTMLButtonElement>;
   view: ProjectVersionSaveView;
   releaseWork: (() => void) | null;
   focus: VersionFocusClaim | null;
@@ -89,12 +89,13 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       if (owner.current) retire(owner.current);
     };
   }, [retire]);
+  const captureSnapshot = actions?.captureLibrarySnapshot;
   useLayoutEffect(() => {
     const attempt = owner.current;
-    if (attempt && attempt.actions.deref() !== actions) {
+    if (attempt && attempt.captureSnapshot.deref() !== captureSnapshot) {
       retire(attempt);
     }
-  }, [actions, retire]);
+  }, [captureSnapshot, retire]);
 
   // Settlement waits for the rendered result and enabled opener; a newer claim wins permanently.
   useLayoutEffect(() => {
@@ -126,10 +127,10 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
   const capture = async (attempt: VersionOwner, fidelity: 'editable' | 'flattened') => {
     if (!attempt.current()) return;
     const document = attempt.document.deref();
-    const sourceActions = attempt.actions.deref();
-    if (!document || !sourceActions) return;
+    const captureSnapshot = attempt.captureSnapshot.deref();
+    if (!document || !captureSnapshot) return;
     publish(attempt, { ...attempt.view, fidelity, phase: 'capturing', message: COPY.capturing });
-    const saved = await sourceActions.captureLibrarySnapshot(fidelity, {
+    const saved = await captureSnapshot(fidelity, {
       documentId: document.id, expectedDocument: document, expectedRevision: attempt.view.revision,
     });
     if (!attempt.current()) return;
@@ -187,7 +188,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     if (owner.current) retire(owner.current);
     const attempt: VersionOwner = { active: true, reserved: true, running: false, dispatched: false,
       document: new WeakRef(document), history: new WeakRef(state.history), epoch: state.documentReplacementEpoch,
-      actions: new WeakRef(sourceActions), opener: new WeakRef(opener), unsubscribe: () => {}, current: () => false,
+      captureSnapshot: new WeakRef(sourceActions.captureLibrarySnapshot), opener: new WeakRef(opener), unsubscribe: () => {}, current: () => false,
       releaseWork, focus: null,
       view: { projectId: project.id, refId: ref.id, projectName: project.name.slice(0, 256), title: document.name.slice(0, 256),
         revision: document.revision, fidelity: 'editable', phase: 'assessing', message: COPY.assessing } };
@@ -205,7 +206,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
         || currentLibrary.cullRequest || currentLibrary.projectAutomationProjectId
         || live.document !== attempt.document.deref() || live.document?.revision !== attempt.view.revision
         || live.history !== attempt.history.deref() || live.documentReplacementEpoch !== attempt.epoch
-        || ports.current.actions !== attempt.actions.deref()
+        || ports.current.actions?.captureLibrarySnapshot !== attempt.captureSnapshot.deref()
         || linked?.projectId !== attempt.view.projectId || linked.refId !== attempt.view.refId
         || (sheet && sheet.getAttribute('data-narrow-panel-sheet') !== 'open')
         || observer?.takeRecords().some(record => record.oldValue !== 'open')) { retire(attempt); return false; }

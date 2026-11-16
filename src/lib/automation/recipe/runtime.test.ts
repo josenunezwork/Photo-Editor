@@ -1,3 +1,5 @@
+import { registerPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -109,6 +111,26 @@ function makeRuntime(calls: string[]): AutomationRuntime {
 }
 
 describe('automation runtime', () => {
+  it.each([
+    { type: 'apply-look-preset', presetId: 'clarity-pop' },
+    { type: 'apply-layer-style-preset', presetId: 'shadow' },
+    { type: 'apply-text-style-preset', presetId: 'headline' },
+    { type: 'add-text-layer', text: { content: 'Sale' } },
+    { type: 'resize-canvas', width: 40, height: 30 },
+    { type: 'apply-photo-action', action: 'denoise' },
+    { type: 'export', export: { fileSuffix: 'proof', format: 'png' } },
+  ] satisfies AutomationRecipe['steps'])('refuses $type before touching a pending preview resource', async (step) => {
+    let finish!: () => void;
+    registerPendingFullResolutionUpgrade('pending-photo', new Promise<void>(resolve => { finish = resolve; }));
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    runtime.editor.getDocumentWitness = () => ({ documentId: 'pending-photo', revision: 1 });
+    try {
+      await expect(runAutomationRecipe({ id: 'full-resolution', name: 'Full Resolution', description: 'Require original pixels.', loop: 'proofing-handoff', tags: [], steps: [step] }, runtime)).rejects.toThrow(FULL_RESOLUTION_COPY.pending);
+      expect(calls).toEqual([]);
+    } finally { finish(); forgetFullResolutionUpgrade('pending-photo'); }
+  });
+
   it('checkpoints after mutations and both before and after export work, before publishing its receipt', async () => {
     const calls: string[] = [];
     const runtime = makeRuntime(calls);
