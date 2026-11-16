@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, Suspense, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
   useEditorStore,
@@ -24,20 +24,25 @@ import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndic
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
+import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { PROJECT_SAVE_DETAILS_COPY as SAVE_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
 import { rememberDialogOpener, useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
+import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 
 const loadProjectSaveDetails = async () => ({
   default: (await import('@/ui/dialogs/ProjectSaveDetailsDialog')).ProjectSaveDetailsDialog,
 });
 
-function SaveDetailsLoadNotice({ failed, onClose }: { failed: boolean; onClose: () => void }) {
+function SaveDetailsLoadNotice({ failed, onClose, onRetry }: { failed: boolean; onClose: () => void; onRetry?: () => void }) {
   return <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }} title={SAVE_COPY.title}>
     <p role={failed ? 'alert' : 'status'} className="text-[12px] leading-5 text-primary">
       {failed ? SAVE_COPY.loadFailure : SAVE_COPY.loadPending}
     </p>
-    <div className="mt-4 flex justify-end">
+    <div className="mt-4 flex justify-end gap-2">
+      {onRetry ? <button type="button" className="focus-ring min-h-9 rounded border border-control bg-input px-3 text-[12px] text-primary hover:bg-hover" onClick={onRetry}>
+        {LAZY_SURFACE_COPY.retry}
+      </button> : null}
       <button type="button" className="focus-ring min-h-9 rounded border border-control bg-input px-3 text-[12px] text-primary hover:bg-hover" onClick={onClose}>
         {SAVE_COPY.close}
       </button>
@@ -45,14 +50,21 @@ function SaveDetailsLoadNotice({ failed, onClose }: { failed: boolean; onClose: 
   </Dialog>;
 }
 
-/** Recognized lazy-load failures leave a deliberate Close path; application faults propagate. */
-class SaveDetailsLoadBoundary extends Component<{ children: ReactNode; onClose: () => void }, { failed: boolean; error: unknown }> {
+/**
+ * Save Details is first-use (`document-close-review-lazy/`, not install-precached), so a recognized
+ * lazy-load failure offers Retry and Close; application faults propagate.
+ */
+class SaveDetailsLoadBoundary extends Component<{ children: ReactNode; onClose: () => void; onRetry: () => void }, { failed: boolean; error: unknown }> {
   state = { failed: false, error: null as unknown };
   static getDerivedStateFromError(error: unknown) { return { failed: true, error }; }
+  private retry = () => {
+    this.props.onRetry();
+    this.setState({ failed: false, error: null });
+  };
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     if (!isModulePreloadError(this.state.error)) throw this.state.error;
-    return <SaveDetailsLoadNotice failed={true} onClose={this.props.onClose} />;
+    return <SaveDetailsLoadNotice failed={true} onClose={this.props.onClose} onRetry={this.retry} />;
   }
 }
 
@@ -60,8 +72,8 @@ function SaveDetailsEntry({ actions, meta, className, savedProjectName }: {
   actions: CanvasActions | null; meta: StatusBarMeta; className: string; savedProjectName: string | null;
 }) {
   const [visit, setVisit] = useState<Readonly<ProjectSaveDestination> | null>(null);
-  // A deliberate new visit owns a fresh lazy request after a failed first use.
-  const Details = useMemo(() => visit ? lazy(loadProjectSaveDetails) : null, [visit]);
+  // A new visit owns a fresh lazy request; Retry discards a failed one (retryableLazy).
+  const Details = useMemo(() => visit ? retryableLazy(loadProjectSaveDetails) : null, [visit]);
   const current = actions?.readProjectSaveDestination() ?? null;
   const currentVisit = visit !== null && current !== null && visit.tabId === current.tabId
     && visit.documentId === current.documentId && visit.documentEpoch === current.documentEpoch;
@@ -84,7 +96,7 @@ function SaveDetailsEntry({ actions, meta, className, savedProjectName }: {
         <span aria-hidden="true">{meta.label}</span>
       </button>
     </Tooltip>
-    {currentVisit && visit && Details ? <SaveDetailsLoadBoundary onClose={close}>
+    {currentVisit && visit && Details ? <SaveDetailsLoadBoundary onClose={close} onRetry={() => Details.retry()}>
       <Suspense fallback={<SaveDetailsLoadNotice failed={false} onClose={close} />}>
         <Details visit={visit} onClose={close} savepointLabel={projectSavePresentationText(meta.ariaLabel)} savedProjectName={savedProjectName} />
       </Suspense>

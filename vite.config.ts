@@ -370,6 +370,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     path,
   })),
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
+  // Layered Export opens only from File > Export Layered, after a click, behind the same
+  // retryable seat as Export; its copy stays precached because useDocumentIO reads it.
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/LayeredExportDialog.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/LayeredExportReportComparison.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useLayeredExportWorkflow.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportReportReference.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/lib/seamCarving.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts' },
   ...WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'wand-select-host' as const, match: 'exact' as const, path })),
@@ -574,6 +580,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/useHistoryRecorderRange.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/useHistoryRecorderSave.ts' },
   { chunk: 'mask-reuse', match: 'prefix', path: 'src/ui/panels/mask-reuse-lazy/' },
+  // The Layer > Mask command dialogs open only from a menu request, behind retryable seats.
+  { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/MaskCommandDialog.tsx' },
+  { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/LayerMaskReviewDialogHost.tsx' },
   { chunk: 'gradient-ramp', match: 'prefix', path: 'src/ui/panels/gradient-ramp-lazy/' },
   { chunk: 'library-source-recovery', match: 'prefix', modes: ['hosted'], path: 'src/ui/projects/source-recovery-lazy/' },
   { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
@@ -611,6 +620,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectMask.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectPhotoKey.ts' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
+  // Save Details opens only from the status-bar save control; StatusBar's load boundary offers Retry.
+  { chunk: 'document-close-review', match: 'exact', path: 'src/ui/dialogs/ProjectSaveDetailsDialog.tsx' },
   { chunk: 'layer-photographic-merge', match: 'prefix', path: 'src/ui/panels/layer-photographic-merge-lazy/' },
   { chunk: 'effect-settings-reuse', match: 'prefix', path: 'src/ui/panels/effect-settings-reuse-lazy/' },
   { chunk: 'export-delivery-review', match: 'prefix', path: 'src/ui/dialogs/export-delivery-review-lazy/' },

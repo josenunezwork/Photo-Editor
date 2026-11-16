@@ -1,5 +1,5 @@
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
-import { useMaskCommandStore, runMaskCommand } from '@/ui/dialogs/maskCommandStore';
+import { closeMaskCommand, useMaskCommandStore, runMaskCommand } from '@/ui/dialogs/maskCommandStore';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
@@ -238,7 +238,8 @@ const PreferencesDialog = retryableSurface(async () => ({ default: (await import
 const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts');
 const AboutDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).AboutDialog }), 'About');
 const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup');
-const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerMaskReviewDialogHost }), 'Layer Mask Review');
+// First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.
+const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review');
 
 // The recipe catalog (~105 kB source) is menu-action data, not menu chrome:
 // only the copy/download recipe-pack and LLM-prompt actions read it. Loading
@@ -3889,7 +3890,7 @@ export function MenuBar() {
 
   return (
     <>
-      {maskCommandRequest ? <Suspense fallback={null}><MaskCommandDialog key={maskCommandRequest.kind + maskCommandRequest.layerId} request={maskCommandRequest} /></Suspense> : null}
+      {maskCommandRequest ? <Suspense fallback={null}><MaskCommandDialog key={maskCommandRequest.kind + maskCommandRequest.layerId} request={maskCommandRequest} onLoadClose={closeMaskCommand} /></Suspense> : null}
       {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
       {marketplaceBatchOpen ? <Suspense fallback={null}><MarketplaceBatchDialog onClose={() => setMarketplaceBatchOpen(false)} sourceDocument={document} canvasActions={actions} /></Suspense> : null}
       {documentNavigatorVisit ? (
