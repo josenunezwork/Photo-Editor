@@ -29,7 +29,7 @@ export function GeneralImageConnectionStatus({ working, onConnected, active = tr
     {phase === 'absent' || phase === 'model-missing' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-expanded={setupOpen} onClick={() => setSetupOpen(open => !open)}>{COPY.showSetup}</button> : null}
     {phase === 'model-missing' ? <p>{COPY.providerSetup}</p> : null}
     {((phase === 'absent' || phase === 'model-missing') && setupOpen) ? <div className="grid gap-2 rounded border border-border bg-panel-raised p-2" data-engine-setup="true">
-      <p>{COPY.setup}</p><p>{COPY.prerequisites}</p>
+      <p>{COPY.setup}</p><p>{COPY.prerequisites}</p>{COPY.repositoryLocation ? <p>{COPY.repositoryLocation}</p> : null}
       <CopyCommand command={COPY.command} label={COPY.copy} onOutcome={setCopyOutcome} />
       <p>{COPY.doctor}</p><CopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={setCopyOutcome} />
       {copyOutcome === 'copied' ? <p role="status">{COPY.copied}</p> : null}

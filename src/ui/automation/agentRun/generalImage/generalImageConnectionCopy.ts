@@ -1,5 +1,12 @@
 import { generalImageMoney } from './generalImageMoney';
 
+const repositoryFolder = typeof __DEV_ENGINE_REPOSITORY_FOLDER__ === 'undefined' ? null : __DEV_ENGINE_REPOSITORY_FOLDER__;
+
+export function engineSetupCommand(folder: string | null, script: 'engine' | 'engine:doctor'): string {
+  const quotedFolder = (folder ?? '/path/to/gimpshop-web').replace(/'/g, "'\\''");
+  return `cd '${quotedFolder}' && npm run ${script}`;
+}
+
 export const ENGINE_CONNECTION_COPY = Object.freeze({
   connected: 'Image engine connected',
   working: 'Image engine working…',
@@ -10,10 +17,11 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   checkAgain: 'Check Connection',
   showSetup: 'Set Up Image Engine…',
   setup: 'Start the optional image engine on this computer:',
-  prerequisites: 'You need a running container runtime (such as Docker) and a model provider sign-in. Run these commands from your GIMPshop Web repository folder.',
-  command: 'cd "/Users/josenunez/Projects/Photo Editor" && npm run engine',
+  prerequisites: 'You need a running container runtime (such as Docker) and a model provider sign-in. These commands run from your GIMPshop Web repository folder.',
+  repositoryLocation: repositoryFolder === null ? 'Replace /path/to/gimpshop-web with your repository folder’s location.' : null,
+  command: engineSetupCommand(repositoryFolder, 'engine'),
   doctor: 'For connection or model setup problems:',
-  doctorCommand: 'cd "/Users/josenunez/Projects/Photo Editor" && npm run engine:doctor',
+  doctorCommand: engineSetupCommand(repositoryFolder, 'engine:doctor'),
   copyDoctor: 'Copy engine doctor command',
   copy: 'Copy engine command',
   copied: 'Copied',

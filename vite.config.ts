@@ -1246,6 +1246,7 @@ export default defineConfig(({ command }) => {
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __BUILD_SHA__: JSON.stringify(buildSha),
+    __DEV_ENGINE_REPOSITORY_FOLDER__: JSON.stringify(command === 'serve' ? import.meta.dirname : null),
     // Agent Run's keyless local planner ships by default. The companion keeps
     // its separate serve-only boundary below, so builds cannot reach a route,
     // provider, model, or credential path.
