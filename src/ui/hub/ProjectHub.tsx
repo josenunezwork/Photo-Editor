@@ -226,7 +226,8 @@ export function ProjectHub(props: ProjectHubProps) {
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
-  const projects = useLibraryStore((state) => state.projects);
+  const allProjects = useLibraryStore((state) => state.projects);
+  const projects = useMemo(() => allProjects.filter(project => project.deletedAt === undefined && project.archivedAt === undefined), [allProjects]);
   const projectCount = projects.length;
   const hubSection = useLibraryStore((state) => state.hubSection);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);

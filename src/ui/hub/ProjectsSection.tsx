@@ -1,3 +1,5 @@
+import { ProjectDeletionNotice, ProjectLifecycleNavigation, ProjectLifecycleList } from '@/ui/projects/ProjectLifecycleArea';
+import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
@@ -148,7 +150,9 @@ export function ProjectsSection() {
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hydrationFailure = useLibraryStore((state) => state.hydrationFailure);
-  const projects = useLibraryStore((state) => state.projects);
+  const allProjects = useLibraryStore((state) => state.projects);
+  const projects = projectsInView(allProjects, 'active');
+  const [lifecycleView, setLifecycleView] = useState<ProjectLifecycleView>('active');
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
@@ -591,6 +595,8 @@ export function ProjectsSection() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
+      <ProjectDeletionNotice />
+      {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={setLifecycleView} /> : null}
       <ProjectImportResultNotice workflow={importResults} />
       {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={reviewedImportResult.id}
         result={reviewedImportResult} review={importResultReview}
@@ -630,6 +636,8 @@ export function ProjectsSection() {
             ) : null}
           </div>
         </div>
+      ) : !selectedProject && lifecycleView !== 'active' ? (
+        <ProjectLifecycleList key={lifecycleView} view={lifecycleView} />
       ) : selectedProject ? (
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy

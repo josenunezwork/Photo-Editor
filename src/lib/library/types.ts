@@ -241,6 +241,9 @@ export interface LibraryProject {
   createdAt: number;
   updatedAt: number;
   documents: LibraryDocumentRef[];
+  /** Local lifecycle states retain every source and saved version. */
+  archivedAt?: number;
+  deletedAt?: number;
   /**
    * Free-form user notes, hard-capped at 10,000 chars
    * (`MAX_LIBRARY_PROJECT_NOTES_CHARS`). Undefined for notes-less/v1 records.

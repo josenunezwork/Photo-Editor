@@ -583,9 +583,8 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   const restored = projectById(await library.listProjects(), project.id);
   expect(restored.documents[0]).toMatchObject(seededIdentity);
 
-  // Delete is local-only on a standalone build. Confirm by keyboard after the
-  // dialog opens, then assert the durable bridge list has removed only the
-  // original project and left the imported archive available.
+  // Delete retains the local project until an explicit permanent removal.
+  // Confirm by keyboard, then restore through the immediate Undo action.
   await detail.getByRole('button', { name: 'Project options' }).click();
   await page.locator('[data-project-detail-delete]').click();
   const deleteDialog = page.getByRole('alertdialog', {
@@ -598,21 +597,13 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   await deleteButton.focus();
   await page.keyboard.press('Enter');
   await expect(deleteDialog).toBeHidden();
-  const cleanupNotice = page.getByRole('region', { name: 'Project cleanup' });
-  await expect(cleanupNotice).toBeVisible();
-  await expect(cleanupNotice.getByRole('status')).toHaveText(
-    'The project was deleted. Its saved series drafts still need cleanup on this device.',
-  );
-  await expect(
-    cleanupNotice.getByRole('button', { name: 'Retry Cleanup', exact: true }),
-  ).toBeVisible();
-  await expect
-    .poll(async () =>
-      (await library.listProjects()).some(
-        (candidate) => candidate.id === project.id,
-      ),
-    )
-    .toBe(false);
+  const deletedNotice = page.locator('[data-project-deleted-notice]');
+  await expect(deletedNotice).toBeVisible();
+  await expect(deletedNotice.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+  // Recently deleted retains the durable project and every saved version.
+  expect(projectById(await library.listProjects(), project.id).documents[0]).toMatchObject(seededIdentity);
+  await deletedNotice.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.locator(`[data-project-card="${project.id}"]`)).toBeVisible();
   await expect
     .poll(async () =>
       (await library.listProjects()).some(
