@@ -23,7 +23,21 @@ function renderer() {
     }),
     isLayerResourcePaged: (id: string) => cold.has(id),
   };
-  return { resident, cold, renderer: { resources, getSourceRevision: () => 0, invalidateLayerCache: vi.fn() } as unknown as Compositor };
+  const prepareForDocumentPaging = vi.fn();
+  const releaseDocumentPagingResources = vi.fn();
+  return {
+    resident,
+    cold,
+    prepareForDocumentPaging,
+    releaseDocumentPagingResources,
+    renderer: {
+      resources,
+      getSourceRevision: () => 0,
+      invalidateLayerCache: vi.fn(),
+      prepareForDocumentPaging,
+      releaseDocumentPagingResources,
+    } as unknown as Compositor,
+  };
 }
 
 describe('shared full-size photo visits', () => {
@@ -212,6 +226,34 @@ it('releases group effect caches without requiring an unmasked group to own a so
   expect(fake.renderer.invalidateLayerCache).toHaveBeenCalledWith(group.id);
 });
 
+it('materializes lazy backups before paging and releases staging textures only after paging succeeds', async () => {
+  const fake = renderer();
+  const document = createBlankDocument(6000, 4000);
+  const layerId = document.layers[0]!.id;
+  useEditorStore.getState().setDocument(document);
+  fake.resident.add(layerId);
+  const order: string[] = [];
+  fake.prepareForDocumentPaging.mockImplementation(() => { order.push('prepare'); });
+  fake.releaseDocumentPagingResources.mockImplementation((_docId: string, _ids: readonly string[], all: boolean) => {
+    order.push(all ? 'release-all' : 'release-owned');
+  });
+  vi.mocked(fake.renderer.resources.pageLayerResource).mockImplementation(async id => {
+    order.push(`page:${id}`);
+    fake.resident.delete(id);
+    fake.cold.add(id);
+    return true;
+  });
+
+  await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
+  expect(order).toEqual(['prepare', `page:${layerId}`, 'release-all']);
+
+  // Inactive paging uses owned-only release and never releases when a page write throws.
+  order.length = 0;
+  await hydrateDocumentResources(fake.renderer, document);
+  useEditorStore.getState().setDocument(createBlankDocument(6000, 4000));
+  await pageInactiveDocument(fake.renderer, document);
+  expect(order).toEqual(['prepare', `page:${layerId}`, 'release-owned']);
+});
 
 it('reuses a bounded composite preview without a full-size readback', async () => {
   const document = createBlankDocument(6000, 4000);

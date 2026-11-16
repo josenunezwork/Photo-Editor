@@ -28,7 +28,7 @@ function bridgeRecorder() {
   } satisfies LayerResourceBridge;
 }
 
-function event(type: 'pointerdown' | 'pointermove' | 'pointercancel', x: number, y: number): PointerEvent<HTMLElement> {
+function event(type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel', x: number, y: number): PointerEvent<HTMLElement> {
   const target = document.createElement('div');
   target.getBoundingClientRect = () => new DOMRect(0, 0, 96, 96);
   target.setPointerCapture = vi.fn();
@@ -43,7 +43,7 @@ function useHarness(schedulePaintFrameFlush?: (flush: () => void) => void): Retu
   const containerRef = useRef(document.createElement('div'));
   const ports: CanvasInteractionPorts = {
     state, containerRef, compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
-    document: editor.document, viewport: editor.viewport, activeTool: 'brush', activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
+    document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool, activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor, showRulers: false, showGuides: false, snapToGuides: false,
     openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor, beginInlineTextEdit: vi.fn(() => false), commitInlineTextEdit: vi.fn(), inlineTextEdit: null,
     showZoomReadout: vi.fn(), setViewport: editor.setViewport, zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide, deleteGuide: editor.deleteGuide,
@@ -57,7 +57,7 @@ function useHarness(schedulePaintFrameFlush?: (flush: () => void) => void): Retu
 describe('brush changed-since-flush uploads', () => {
   beforeEach(() => {
     useEditorStore.getState().setDocument(null);
-    useEditorStore.setState({ resourceBridge: null, viewport: { zoom: 1, panX: 0, panY: 0 }, foregroundColor: '#ffffff', toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 6, brushFlow: 100, brushOpacity: 100, brushSpacing: 100, brushSmoothing: 0, symmetryMode: 'both' } });
+    useEditorStore.setState({ activeTool: 'brush', resourceBridge: null, viewport: { zoom: 1, panX: 0, panY: 0 }, foregroundColor: '#ffffff', toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 6, brushFlow: 100, brushOpacity: 100, brushSpacing: 100, brushSmoothing: 0, symmetryMode: 'both' } });
   });
   afterEach(() => useEditorStore.getState().setResourceBridge(null));
 
@@ -211,6 +211,153 @@ describe('brush changed-since-flush uploads', () => {
     expect(bridge.applyCoverageRegion).not.toHaveBeenCalled();
 
     act(() => result.current.endPointer(event('pointercancel', 34, 20)));
+    unmount();
+  });
+
+  it('flushes a pending async PBO stroke commit synchronously on immediate Undo and tab session capture', () => {
+    vi.useFakeTimers();
+    try {
+      const finishCalls: number[] = [];
+      const cancelCalls: number[] = [];
+      const restoreDrawableTilesChecked = vi.fn<NonNullable<LayerResourceBridge['restoreDrawableTilesChecked']>>();
+      const beginCaptureDrawableTilePairAsync = vi.fn<NonNullable<LayerResourceBridge['beginCaptureDrawableTilePairAsync']>>(
+        (_layerId, _kind, _beforeId, _afterId, rects) => ({
+          pollReady: () => false,
+          finishSync: () => {
+            finishCalls.push(rects.length);
+            return {
+              before: rects.map((r) => ({
+                version: 1 as const,
+                storage: 'rgba16f-half' as const,
+                role: 'resource-color' as const,
+                x: r.x,
+                y: r.y,
+                glY: 2000 - (r.y + r.height),
+                width: r.width,
+                height: r.height,
+                data: new Uint16Array(r.width * r.height * 4).fill(1),
+              })),
+              after: rects.map((r) => ({
+                version: 1 as const,
+                storage: 'rgba16f-half' as const,
+                role: 'resource-color' as const,
+                x: r.x,
+                y: r.y,
+                glY: 2000 - (r.y + r.height),
+                width: r.width,
+                height: r.height,
+                data: new Uint16Array(r.width * r.height * 4).fill(2),
+              })),
+            };
+          },
+          cancel: () => { cancelCalls.push(1); },
+        }),
+      );
+      const bridge: LayerResourceBridge = {
+        ...bridgeRecorder(),
+        applyGpuBrushDabs: vi.fn(() => true),
+        beginLazyLayerBackup: vi.fn(() => true),
+        beginCaptureDrawableTilePairAsync,
+        restoreDrawableTilesChecked,
+      };
+      const firstPhoto = createBlankDocument(2500, 2000, 'photo-1');
+      const secondPhoto = createBlankDocument(2500, 2000, 'photo-2');
+      useEditorStore.setState({
+        resourceBridge: bridge,
+        document: firstPhoto,
+        toolOptions: { ...useEditorStore.getState().toolOptions, symmetryMode: 'off', brushSize: 20, brushSpacing: 25, brushSmoothing: 0 },
+      });
+      const { result, unmount } = renderHook(useHarness);
+
+      // Stroke 1: immediate Undo before the 2 ms PBO poll timer fires must settle and undo the stroke.
+      act(() => {
+        result.current.onPointerDown(event('pointerdown', 40, 40));
+        result.current.endPointer(event('pointerup', 40, 40));
+      });
+      expect(beginCaptureDrawableTilePairAsync).toHaveBeenCalledTimes(1);
+      expect(finishCalls).toHaveLength(0);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+      act(() => useEditorStore.getState().undo());
+      expect(finishCalls).toHaveLength(1);
+      expect(restoreDrawableTilesChecked).toHaveBeenCalledTimes(1);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+
+      // Stroke 2: immediate tab switch (`captureDocumentSession` + `setDocument`) just after pointer-up
+      // must keep Stroke 2 on `photo-1`'s session History and leave `photo-2` clean.
+      act(() => {
+        result.current.onPointerDown(event('pointerdown', 60, 60));
+        result.current.endPointer(event('pointerup', 60, 60));
+      });
+      expect(beginCaptureDrawableTilePairAsync).toHaveBeenCalledTimes(2);
+      expect(finishCalls).toHaveLength(1);
+
+      let capturedFirstSession!: ReturnType<ReturnType<typeof useEditorStore.getState>['captureDocumentSession']>;
+      act(() => {
+        capturedFirstSession = useEditorStore.getState().captureDocumentSession();
+        useEditorStore.getState().setDocument(secondPhoto);
+      });
+      expect(finishCalls).toHaveLength(2);
+      expect(capturedFirstSession.history.undoStack).toHaveLength(1);
+      expect(useEditorStore.getState().document?.id).toBe(secondPhoto.id);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+      act(() => { vi.advanceTimersByTime(20); });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(cancelCalls).toHaveLength(0);
+
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('erases a layer mask toward 0 regardless of foreground color and settles grid tiles without CPU rasterization', () => {
+    const applyGpuBrushDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>(() => true);
+    const captureDrawableTiles = vi.fn<NonNullable<LayerResourceBridge['captureDrawableTiles']>>((_layerId, _kind, sourceId, rects) =>
+      rects.map((r) => ({
+        version: 1 as const,
+        storage: 'rgba8' as const,
+        role: 'resource-mask' as const,
+        x: r.x,
+        y: r.y,
+        glY: 512 - (r.y + r.height),
+        width: r.width,
+        height: r.height,
+        data: new Uint8Array(r.width * r.height * 4).fill(sourceId === baseLayer.id ? 64 : 255),
+      })),
+    );
+    const bridge: LayerResourceBridge = {
+      ...bridgeRecorder(),
+      applyGpuBrushDabs,
+      captureDrawableTiles,
+      restoreDrawableTilesChecked: vi.fn(),
+    };
+    const rawDoc = createBlankDocument(512, 512, 'mask-erase');
+    const baseLayer = { ...rawDoc.layers[0]!, hasMask: true, maskEnabled: true };
+    const maskedDoc = { ...rawDoc, layers: [baseLayer] };
+    useEditorStore.setState({
+      activeTool: 'eraser',
+      foregroundColor: '#ffffff',
+      resourceBridge: bridge,
+      document: maskedDoc,
+      activeEditTarget: { kind: 'mask', layerId: baseLayer.id },
+      toolOptions: { ...useEditorStore.getState().toolOptions, symmetryMode: 'off', brushSize: 20, brushSpacing: 25, brushSmoothing: 0 },
+    });
+    const { result, unmount } = renderHook(useHarness);
+
+    act(() => {
+      result.current.onPointerDown(event('pointerdown', 48, 48));
+      result.current.endPointer(event('pointerup', 48, 48));
+    });
+
+    expect(applyGpuBrushDabs).toHaveBeenCalledTimes(1);
+    expect(applyGpuBrushDabs.mock.calls[0]?.[1]).toBe('mask');
+    expect(applyGpuBrushDabs.mock.calls[0]?.[9]).toEqual([0, 0, 0, 1]);
+    expect(captureDrawableTiles).toHaveBeenCalledTimes(2);
+    expect(captureDrawableTiles.mock.calls[0]?.[3]).toEqual([{ x: 0, y: 0, width: 256, height: 256 }]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     unmount();
   });
 });

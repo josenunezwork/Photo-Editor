@@ -46,10 +46,25 @@ export const RASTER_MATRIX_TOOLS = [
   'filter-on-selection',
 ] as const;
 
-export type MatrixToolId = (typeof RASTER_MATRIX_TOOLS)[number];
+export const NATIVE_RASTER_MATRIX_TOOLS = [
+  ...RASTER_MATRIX_TOOLS,
+  'clone-merged',
+] as const;
 
-export interface MatrixPairFailure {
-  readonly pair: `${MatrixToolId} → ${MatrixToolId}`;
+export const MASK_MATRIX_TOOLS = [
+  'brush',
+  'brush-soft',
+  'pencil',
+  'eraser',
+  'bucket-fill',
+  'gradient',
+] as const;
+
+export type MatrixToolId = (typeof NATIVE_RASTER_MATRIX_TOOLS)[number];
+export type MaskMatrixToolId = (typeof MASK_MATRIX_TOOLS)[number];
+
+export interface MatrixPairFailure<Tool extends string = MatrixToolId> {
+  readonly pair: `${Tool} → ${Tool}`;
   readonly stage: string;
   readonly detail: string;
 }
@@ -61,6 +76,7 @@ export interface MatrixBackend {
   readonly bridge: LayerResourceBridge;
   resetLayerPixels(layerId: string, pixels: Uint8Array): void;
   captureRawWords(layerId: string, rect?: { x: number; y: number; width: number; height: number }): ArrayBufferView;
+  captureRawMaskWords?(layerId: string, rect?: { x: number; y: number; width: number; height: number }): ArrayBufferView;
   dispose(): void;
 }
 
@@ -74,6 +90,8 @@ export function createCompositorMatrixBackend(compositor: Compositor, width: num
       compositor.captureDrawableTiles(layerId, kind, sourceId, rects, opts),
     captureDrawableTilePair: (layerId: string, kind: 'layer' | 'mask', beforeId: string, afterId: string, rects: readonly { x: number; y: number; width: number; height: number }[], opts?: CaptureRawTextureTilesOptions) =>
       compositor.captureDrawableTilePair(layerId, kind, beforeId, afterId, rects, opts),
+    beginCaptureDrawableTilePairAsync: (layerId, kind, beforeId, afterId, rects, opts) =>
+      compositor.beginCaptureDrawableTilePairAsync(layerId, kind, beforeId, afterId, rects, opts),
     restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
     restoreDrawableTilesChecked: (layerId, kind, desired, expected) =>
       compositor.restoreDrawableTilesChecked(layerId, kind, desired, expected),
@@ -128,6 +146,8 @@ export function createCompositorMatrixBackend(compositor: Compositor, width: num
     resetLayerPixels: (layerId, pixels) => compositor.uploadPixelsToLayer(layerId, width, height, pixels),
     captureRawWords: (layerId, rect = { x: 0, y: 0, width, height }) =>
       compositor.captureDrawableTiles(layerId, 'layer', layerId, [rect], { preferHalfFloat: true })[0]!.data.slice(),
+    captureRawMaskWords: (layerId, rect = { x: 0, y: 0, width, height }) =>
+      compositor.captureDrawableTiles(layerId, 'mask', layerId, [rect])[0]!.data.slice(),
     dispose: () => compositor.dispose(),
   };
 }
@@ -149,6 +169,12 @@ export function buildMatrixFixturePixels(width: number, height: number): Uint8Ar
         basePixels[idx + 1] = (y * 9 + 40) & 255;
         basePixels[idx + 2] = ((x + y) * 3) & 255;
         basePixels[idx + 3] = 137;
+      } else if (x >= 520 && x < 740 && y >= 120 && y < 340) {
+        // Transparent window over the lower backdrop layer so Sample Merged Clone must composite across layers.
+        basePixels[idx] = 0;
+        basePixels[idx + 1] = 0;
+        basePixels[idx + 2] = 0;
+        basePixels[idx + 3] = 0;
       } else if (x >= 216 && x < 312 && y >= 216 && y < 312) {
         // Overlap arena straddling the (256, 256) four-tile intersection: textured red-dominant warm colours.
         const wave = (x * 19 + y * 23) % 44;
@@ -214,6 +240,30 @@ function rawWordsEqual(a: ArrayBufferView, b: ArrayBufferView): boolean {
 
 function describeFirstDiff(expected: ArrayBufferView, actual: ArrayBufferView, width: number, height: number): string {
   const bytesPerPixel = expected.byteLength / (width * height);
+  if (bytesPerPixel === 4) {
+    const u8e = new Uint8Array(expected.buffer, expected.byteOffset, expected.byteLength);
+    const u8a = new Uint8Array(actual.buffer, actual.byteOffset, actual.byteLength);
+    let count = 0;
+    let sample = '';
+    for (let px = 0; px < width * height; px += 1) {
+      const base = px * 4;
+      if (
+        u8e[base] !== u8a[base]
+        || u8e[base + 1] !== u8a[base + 1]
+        || u8e[base + 2] !== u8a[base + 2]
+        || u8e[base + 3] !== u8a[base + 3]
+      ) {
+        if (count === 0) {
+          const x = px % width;
+          const glRow = Math.floor(px / width);
+          const y = height - 1 - glRow;
+          sample = `first at (${x},${y}): actual [${u8a[base]},${u8a[base + 1]},${u8a[base + 2]},${u8a[base + 3]}] != expected [${u8e[base]},${u8e[base + 1]},${u8e[base + 2]},${u8e[base + 3]}]`;
+        }
+        count += 1;
+      }
+    }
+    return `${count} pixels differ (${sample})`;
+  }
   if (bytesPerPixel === 8) {
     const u16e = new Uint16Array(expected.buffer, expected.byteOffset, expected.byteLength >>> 1);
     const u16a = new Uint16Array(actual.buffer, actual.byteOffset, actual.byteLength >>> 1);
@@ -470,6 +520,23 @@ export function executeOrderedToolPairMatrix(
 
   const layer: Layer = createRasterLayer({ id: 'matrix-layer', name: 'Matrix Layer', width, height });
   const basePixels = buildMatrixFixturePixels(width, height);
+  const hasMergedClone = toolIds.includes('clone-merged');
+  const backdropLayer: Layer | null = hasMergedClone
+    ? createRasterLayer({ id: 'matrix-backdrop', name: 'Matrix Backdrop', width, height })
+    : null;
+  if (backdropLayer) {
+    const backdropPixels = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const idx = (y * width + x) * 4;
+        backdropPixels[idx] = 30 + ((x * 9 + y * 13) % 190);
+        backdropPixels[idx + 1] = 180 + ((x * 3 + y * 7) % 70);
+        backdropPixels[idx + 2] = 200 + ((x * 5 + y * 11) % 55);
+        backdropPixels[idx + 3] = 255;
+      }
+    }
+    backend.resetLayerPixels(backdropLayer.id, backdropPixels);
+  }
 
   let latestApi: ReturnType<typeof useCanvasInteraction> | null = null;
   let latestState: ReturnType<typeof useCanvasInteractionState> | null = null;
@@ -604,7 +671,9 @@ export function executeOrderedToolPairMatrix(
       });
     });
     if (activeTool === 'clone' || activeTool === 'heal') {
-      latestState!.cloneSourceRef.current = { x: 96, y: 96 };
+      latestState!.cloneSourceRef.current = extraOptions?.cloneSampleMerged
+        ? { x: 600, y: 200 }
+        : { x: 96, y: 96 };
       latestState!.cloneAlignedOffsetRef.current = null;
     }
     flushSync(() => { latestApi!.onPointerDown(makePointerEvent(stageEl, 'pointerdown', from.x, from.y, pointerId)); });
@@ -643,6 +712,9 @@ export function executeOrderedToolPairMatrix(
         return;
       case 'clone':
         runStrokeGesture('clone', from, to, pointerId, { brushOpacity: 85, brushSize: 20 });
+        return;
+      case 'clone-merged':
+        runStrokeGesture('clone', from, to, pointerId, { brushOpacity: 85, brushSize: 20, cloneSampleMerged: true });
         return;
       case 'heal':
         runStrokeGesture('heal', from, to, pointerId, { brushOpacity: 90, brushSize: 18, healAutomatic: false });
@@ -846,7 +918,7 @@ export function executeOrderedToolPairMatrix(
           : null;
         const pairDoc = {
           ...createBlankDocument(width, height, pairLabel),
-          layers: [layer],
+          layers: backdropLayer ? [backdropLayer, layer] : [layer],
           activeLayerId: layer.id,
           selection,
         };
@@ -912,6 +984,272 @@ export function executeOrderedToolPairMatrix(
           const afterRedoB = backend.captureRawWords(layer.id);
           if (!rawWordsEqual(s2, afterRedoB)) {
             failures.push({ pair: pairLabel, stage: 'redo-B-pixels', detail: describeFirstDiff(s2, afterRedoB, width, height) });
+            continue;
+          }
+
+          passed += 1;
+        } catch (error) {
+          failures.push({
+            pair: pairLabel,
+            stage: 'thrown',
+            detail: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    }
+    return { total: toolIds.length * toolIds.length, passed, failures };
+  } finally {
+    root.unmount();
+    useEditorStore.getState().setResourceBridge(null);
+    host.remove();
+  }
+}
+
+export function executeOrderedMaskToolPairMatrix(
+  backend: MatrixBackend,
+  toolIds: readonly MaskMatrixToolId[] = MASK_MATRIX_TOOLS,
+): { total: number; passed: number; failures: MatrixPairFailure<MaskMatrixToolId>[] } {
+  const { width, height, compositor, bridge } = backend;
+  if (!backend.captureRawMaskWords) {
+    throw new Error('Mask matrix requires native mask tile capture on the MatrixBackend.');
+  }
+  const captureMaskWords = (layerId: string) => backend.captureRawMaskWords!(layerId);
+  const host = globalThis.document.createElement('div');
+  globalThis.document.body.appendChild(host);
+  const stageEl = globalThis.document.createElement('div');
+  stageEl.getBoundingClientRect = () => new DOMRect(0, 0, width, height);
+  stageEl.setPointerCapture = () => undefined;
+  stageEl.releasePointerCapture = () => undefined;
+  stageEl.hasPointerCapture = () => true;
+
+  const layer: Layer = {
+    ...createRasterLayer({ id: 'matrix-masked-layer', name: 'Masked Layer', width, height }),
+    hasMask: true,
+    maskEnabled: true,
+  };
+  const basePixels = buildMatrixFixturePixels(width, height);
+  backend.resetLayerPixels(layer.id, basePixels);
+  bridge.createMask(layer, 1);
+
+  const baseMaskCoverage = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      baseMaskCoverage[y * width + x] = 0.25 + (((x * 7 + y * 11) % 60) / 100);
+    }
+  }
+  const resetMask = () => {
+    bridge.uploadMask(layer.id, width, height, baseMaskCoverage);
+  };
+
+  let latestApi: ReturnType<typeof useCanvasInteraction> | null = null;
+  function Harness() {
+    const state = useCanvasInteractionState();
+    const editor = useEditorStore();
+    const containerRef = useRef<HTMLElement | null>(stageEl);
+    const compositorRef = useRef(compositor);
+    const dirtyRef = useRef(false);
+    const tabBusyRef = useRef(false);
+    latestApi = useCanvasInteraction({
+      state,
+      containerRef,
+      compositorRef,
+      dirtyRef,
+      tabOperationBusyRef: tabBusyRef,
+      document: editor.document,
+      viewport: editor.viewport,
+      activeTool: editor.activeTool,
+      activeEditTarget: editor.activeEditTarget,
+      toolOptions: editor.toolOptions,
+      foregroundColor: editor.foregroundColor,
+      backgroundColor: editor.backgroundColor,
+      showRulers: false,
+      showGuides: false,
+      snapToGuides: false,
+      openImageInDocumentTab: async () => undefined,
+      showToast: () => undefined,
+      setCursor: () => undefined,
+      beginInlineTextEdit: () => false,
+      commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
+      inlineTextEdit: null,
+      showZoomReadout: () => undefined,
+      setViewport: editor.setViewport,
+      zoomAtPoint: editor.zoomAtPoint,
+      addGuide: editor.addGuide,
+      moveGuide: editor.moveGuide,
+      deleteGuide: editor.deleteGuide,
+      applySelection: editor.applySelection,
+      previewDocument: editor.previewDocument,
+      commitDocumentChange: editor.commitDocumentChange,
+      executeManualDocumentGeometry: () => undefined,
+      commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+      setForegroundColor: editor.setForegroundColor,
+      setBackgroundColor: editor.setBackgroundColor,
+      recordPickedColor: editor.recordPickedColor,
+      activeRasterLayer: resolveActiveRasterLayer,
+    });
+    return null;
+  }
+
+  const runMaskGesture = (
+    activeTool: EditorState['activeTool'],
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    pointerId: number,
+    extraOptions: Partial<EditorState['toolOptions']>,
+    fg: string,
+  ) => {
+    flushSync(() => {
+      useEditorStore.setState({
+        activeTool,
+        foregroundColor: fg,
+        backgroundColor: '#101010',
+        toolOptions: {
+          ...useEditorStore.getState().toolOptions,
+          brushSize: 24,
+          brushHardness: activeTool === 'pencil' ? 100 : 65,
+          brushOpacity: 90,
+          brushFlow: 75,
+          brushSpacing: 15,
+          brushSmoothing: 0,
+          paintBlendMode: 'normal',
+          symmetryMode: 'off',
+          fillOpacity: 85,
+          bucketThreshold: 55,
+          bucketContiguous: true,
+          bucketSampleMerged: false,
+          ...extraOptions,
+        },
+      });
+    });
+    flushSync(() => { latestApi!.onPointerDown(makePointerEvent(stageEl, 'pointerdown', from.x, from.y, pointerId)); });
+    if (activeTool !== 'bucket') {
+      const steps = 6;
+      for (let i = 1; i <= steps; i += 1) {
+        const t = i / steps;
+        flushSync(() => {
+          latestApi!.onPointerMove(
+            makePointerEvent(stageEl, 'pointermove', from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, pointerId),
+          );
+        });
+      }
+    }
+    flushSync(() => { latestApi!.endPointer(makePointerEvent(stageEl, 'pointerup', to.x, to.y, pointerId)); });
+  };
+
+  const invokeMaskTool = (tool: MaskMatrixToolId, slot: 'A' | 'B') => {
+    const from = slot === 'A' ? { x: 234, y: 268 } : { x: 248, y: 244 };
+    const to = slot === 'A' ? { x: 270, y: 236 } : { x: 288, y: 286 };
+    const pointerId = slot === 'A' ? 31 : 42;
+    switch (tool) {
+      case 'brush':
+        runMaskGesture('brush', from, to, pointerId, { brushSize: 26, brushHardness: 70 }, slot === 'A' ? '#f4f4f4' : '#121212');
+        return;
+      case 'brush-soft':
+        runMaskGesture('brush', from, to, pointerId, { brushSize: 220, brushHardness: 0, brushOpacity: 80 }, slot === 'A' ? '#ffffff' : '#080808');
+        return;
+      case 'pencil':
+        runMaskGesture('pencil', from, to, pointerId, { brushSize: 18, brushOpacity: 100, brushFlow: 100 }, slot === 'A' ? '#e8e8e8' : '#181818');
+        return;
+      case 'eraser':
+        // Foreground is deliberately bright white so Eraser must ignore foreground luma and erase toward 0.
+        runMaskGesture('eraser', from, to, pointerId, { brushSize: 22, brushOpacity: 95, brushFlow: 90 }, '#ffffff');
+        return;
+      case 'bucket-fill': {
+        const pt = slot === 'A' ? { x: 250, y: 250 } : { x: 282, y: 282 };
+        runMaskGesture('bucket', pt, pt, pointerId, { bucketThreshold: 60, fillOpacity: 80 }, slot === 'A' ? '#fafafa' : '#050505');
+        return;
+      }
+      case 'gradient':
+        runMaskGesture('gradient', from, to, pointerId, { fillOpacity: 75 }, slot === 'A' ? '#ffffff' : '#000000');
+        return;
+    }
+  };
+
+  const root = createRoot(host);
+  flushSync(() => { root.render(createElement(Harness)); });
+
+  const failures: MatrixPairFailure<MaskMatrixToolId>[] = [];
+  let passed = 0;
+  const untouchedLayerWords = backend.captureRawWords(layer.id);
+
+  try {
+    for (const toolA of toolIds) {
+      for (const toolB of toolIds) {
+        const pairLabel = `${toolA} → ${toolB}` as const;
+        resetMask();
+        const pairDoc = {
+          ...createBlankDocument(width, height, `mask:${pairLabel}`),
+          layers: [layer],
+          activeLayerId: layer.id,
+        };
+        flushSync(() => {
+          useEditorStore.getState().setDocument(pairDoc);
+          useEditorStore.setState({
+            resourceBridge: bridge,
+            activeEditTarget: { layerId: layer.id, kind: 'mask' },
+            viewport: { zoom: 1, panX: 0, panY: 0 },
+          });
+        });
+
+        try {
+          const m0 = captureMaskWords(layer.id);
+          const undo0 = useEditorStore.getState().history.undoStack.length;
+
+          invokeMaskTool(toolA, 'A');
+          const undo1 = useEditorStore.getState().history.undoStack.length;
+          if (undo1 !== undo0 + 1) {
+            failures.push({ pair: pairLabel, stage: 'apply-A-history', detail: `expected undo depth ${undo0 + 1}, got ${undo1}` });
+            continue;
+          }
+          const m1 = captureMaskWords(layer.id);
+          if (rawWordsEqual(m0, m1)) {
+            failures.push({ pair: pairLabel, stage: 'apply-A-mask', detail: 'mask tool A produced no mask change' });
+            continue;
+          }
+
+          invokeMaskTool(toolB, 'B');
+          const undo2 = useEditorStore.getState().history.undoStack.length;
+          if (undo2 !== undo0 + 2) {
+            failures.push({ pair: pairLabel, stage: 'apply-B-history', detail: `expected undo depth ${undo0 + 2}, got ${undo2}` });
+            continue;
+          }
+          const m2 = captureMaskWords(layer.id);
+          if (rawWordsEqual(m1, m2)) {
+            failures.push({ pair: pairLabel, stage: 'apply-B-mask', detail: 'mask tool B produced no mask change' });
+            continue;
+          }
+
+          const layerAfterStrokes = backend.captureRawWords(layer.id);
+          if (!rawWordsEqual(untouchedLayerWords, layerAfterStrokes)) {
+            failures.push({ pair: pairLabel, stage: 'layer-untouched', detail: describeFirstDiff(untouchedLayerWords, layerAfterStrokes, width, height) });
+            continue;
+          }
+
+          useEditorStore.getState().undo();
+          const afterUndoB = captureMaskWords(layer.id);
+          if (!rawWordsEqual(m1, afterUndoB)) {
+            failures.push({ pair: pairLabel, stage: 'undo-B-mask', detail: describeFirstDiff(m1, afterUndoB, width, height) });
+            continue;
+          }
+
+          useEditorStore.getState().undo();
+          const afterUndoA = captureMaskWords(layer.id);
+          if (!rawWordsEqual(m0, afterUndoA)) {
+            failures.push({ pair: pairLabel, stage: 'undo-A-mask', detail: describeFirstDiff(m0, afterUndoA, width, height) });
+            continue;
+          }
+
+          useEditorStore.getState().redo();
+          const afterRedoA = captureMaskWords(layer.id);
+          if (!rawWordsEqual(m1, afterRedoA)) {
+            failures.push({ pair: pairLabel, stage: 'redo-A-mask', detail: describeFirstDiff(m1, afterRedoA, width, height) });
+            continue;
+          }
+
+          useEditorStore.getState().redo();
+          const afterRedoB = captureMaskWords(layer.id);
+          if (!rawWordsEqual(m2, afterRedoB)) {
+            failures.push({ pair: pairLabel, stage: 'redo-B-mask', detail: describeFirstDiff(m2, afterRedoB, width, height) });
             continue;
           }
 

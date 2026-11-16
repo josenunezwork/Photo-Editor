@@ -2,7 +2,7 @@ import type { Document } from '@/model/Document';
 import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
 import type { BlendMode } from '@/model/types';
 
-import type { DrawableKind } from './Compositor';
+import type { CompositeReadbackWitnessV1, DrawableKind } from './Compositor';
 import type { RegionRect } from './compositeDirtyRegion';
 import type { GLCaps, GLTextureFormats } from './gl/context';
 import { Framebuffer } from './gl/framebuffer';
@@ -318,12 +318,21 @@ export interface GpuPaintHost {
   sourceTexture(id: string): Texture | null;
   drawableTexture(layerId: string, kind: DrawableKind): Texture | null;
   materializeLayerPreviewTexture(layerId: string): void;
-  ensureLazyBackupBeforeRegionWrite(backupId: string, layerId: string, writeRect: RegionRect, extraReadRect?: RegionRect | null): void;
+  ensureLazyBackupBeforeRegionWrite(
+    backupId: string,
+    layerId: string,
+    kind: DrawableKind,
+    writeRect: RegionRect,
+    extraReadRect?: RegionRect | null,
+  ): void;
   setPaintCoverageUniforms(kind: DrawableKind, erase: boolean, effect: PaintCoverageEffect | undefined, program: Program): void;
   paintChannelWrite(kind: DrawableKind): [number, number, number, number];
   bumpLayerSourceRevisionRegion(layerId: string, kind: DrawableKind, rect: RegionRect): void;
   /** The document's merged pixels as one document-sized texture. */
   mergedSampleTexture(document: Document): Texture;
+  /** Witness of the inputs `mergedSampleTexture` reads, so an unchanged document reuses the staged copy. */
+  captureMergedWitness(document: Document): CompositeReadbackWitnessV1 | null;
+  mergedWitnessMatches(witness: CompositeReadbackWitnessV1, document: Document): boolean;
   copyTexture(source: Texture, destination: Texture): void;
 }
 
@@ -341,6 +350,8 @@ export class GpuPaintEvaluator {
   private gpuCoverageTexture: Texture | null = null;
   private gpuCoverageScratchTexture: Texture | null = null;
   private cloneMergedSourceTexture: Texture | null = null;
+  private cloneMergedDocumentId: string | null = null;
+  private cloneMergedWitness: CompositeReadbackWitnessV1 | null = null;
   private gpuCoverageState: {
     strokeKey: string;
     scale: number;
@@ -371,7 +382,19 @@ export class GpuPaintEvaluator {
     this.gpuCoverageScratchTexture = null;
     this.cloneMergedSourceTexture?.destroy();
     this.cloneMergedSourceTexture = null;
+    this.cloneMergedDocumentId = null;
+    this.cloneMergedWitness = null;
     this.gpuCoverageState = null;
+  }
+
+  /** Frees the staged merged Clone source when it belongs to a document that is paging out. */
+  releaseCloneMergedSourceFor(documentId: string): void {
+    if (this.cloneMergedSourceTexture && this.cloneMergedDocumentId === documentId) {
+      this.cloneMergedSourceTexture.destroy();
+      this.cloneMergedSourceTexture = null;
+      this.cloneMergedDocumentId = null;
+      this.cloneMergedWitness = null;
+    }
   }
 
   /** Retained bytes: coverage is `R16F` when float color buffers exist, the merged source uses `formats`. */
@@ -731,11 +754,28 @@ export class GpuPaintEvaluator {
       return false;
     }
     try {
+      for (const layer of document.layers) {
+        if (layer.type === 'raster' && layer.visible) {
+          this.host.materializeLayerPreviewTexture(layer.id);
+        }
+      }
+      let merged = this.cloneMergedSourceTexture;
+      if (
+        merged
+        && this.cloneMergedWitness
+        && merged.width === document.width
+        && merged.height === document.height
+        && merged.internalFormat === this.formats.internalFormat
+        && merged.format === this.formats.format
+        && merged.type === this.formats.type
+        && this.host.mergedWitnessMatches(this.cloneMergedWitness, document)
+      ) {
+        return true;
+      }
       const source = this.host.mergedSampleTexture(document);
       if (source.width !== document.width || source.height !== document.height) {
         return false;
       }
-      let merged = this.cloneMergedSourceTexture;
       if (
         !merged
         || merged.internalFormat !== this.formats.internalFormat
@@ -757,8 +797,11 @@ export class GpuPaintEvaluator {
         merged.resize(document.width, document.height);
       }
       this.host.copyTexture(source, merged);
+      this.cloneMergedDocumentId = document.id;
+      this.cloneMergedWitness = this.host.captureMergedWitness(document);
       return true;
     } catch {
+      this.cloneMergedWitness = null;
       return false;
     }
   }
@@ -802,9 +845,7 @@ export class GpuPaintEvaluator {
     if (rw <= 0 || rh <= 0) {
       return true;
     }
-    if (kind === 'layer') {
-      this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, { x: rx, y: ry, w: rw, h: rh });
-    }
+    this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, { x: rx, y: ry, w: rw, h: rh });
     const programs = this.ensurePrograms();
     const stamped = this.stampGpuDabsIntoCoverage(
       strokeKey,
@@ -903,7 +944,7 @@ export class GpuPaintEvaluator {
           w: rw + 2,
           h: rh + 2,
         };
-    this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, { x: rx, y: ry, w: rw, h: rh }, extraReadRect);
+    this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, 'layer', { x: rx, y: ry, w: rw, h: rh }, extraReadRect);
 
     const programs = this.ensurePrograms();
     const stamped = this.stampGpuDabsIntoCoverage(

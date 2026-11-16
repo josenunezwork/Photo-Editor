@@ -222,6 +222,7 @@ export class CompositorReadback {
   private rgba8MatchProgram: Program | null = null;
   private nativeBitExactMatchProgram: Program | null = null;
   private matchReduceProgram: Program | null = null;
+  private regionReadbackTarget: Framebuffer | null = null;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -232,8 +233,36 @@ export class CompositorReadback {
     this.regionSampleProgram = new Program(gl, fullscreenVertexShader, regionSampleFragmentShader);
   }
 
+  releaseTransientResources(): void {
+    this.regionReadbackTarget?.destroy();
+    this.regionReadbackTarget = null;
+  }
+
+  warm(sampleTexture: Texture): void {
+    if (this.disposed || this.regionReadbackTarget || sampleTexture.width < 1 || sampleTexture.height < 1) {
+      return;
+    }
+    try {
+      this.withGlState(() => {
+        if (this.gl.getError() !== this.gl.NO_ERROR) return;
+        this.gl.disable(this.gl.SCISSOR_TEST);
+        this.regionReadbackTarget = Framebuffer.create(this.gl, {
+          width: 128, height: 128, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+          type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+        });
+        this.regionReadbackTarget.bind();
+        this.gl.viewport(0, 0, 1, 1);
+        this.renderRegionSample(sampleTexture, 0, 0, 1, 1, sampleTexture.width, sampleTexture.height, false);
+        this.gl.flush();
+      });
+    } catch {
+      this.releaseTransientResources();
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.releaseTransientResources();
     this.thumbnailProgram.destroy();
     this.pixelSampleProgram.destroy();
     this.regionSampleProgram.destroy();
@@ -311,17 +340,33 @@ export class CompositorReadback {
     this.withGlState(() => {
       this.assertNoGlError('before regional texture readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
-      const target = Framebuffer.create(this.gl, {
-        width, height, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
-        type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
-      });
+      const canReuse = width <= 1024 && height <= 1024;
+      let target: Framebuffer;
+      if (canReuse) {
+        if (!this.regionReadbackTarget || this.regionReadbackTarget.texture.width < width || this.regionReadbackTarget.texture.height < height) {
+          const allocW = Math.min(1024, Math.max(this.regionReadbackTarget?.texture.width ?? 0, Math.ceil(width / 128) * 128));
+          const allocH = Math.min(1024, Math.max(this.regionReadbackTarget?.texture.height ?? 0, Math.ceil(height / 128) * 128));
+          this.regionReadbackTarget?.destroy();
+          this.regionReadbackTarget = Framebuffer.create(this.gl, {
+            width: allocW, height: allocH, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+            type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+          });
+        }
+        target = this.regionReadbackTarget;
+      } else {
+        target = Framebuffer.create(this.gl, {
+          width, height, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+          type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+        });
+      }
       try {
         target.bind();
+        this.gl.viewport(0, 0, width, height);
         this.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly);
         this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
         this.assertNoGlError('during regional texture readback');
       } finally {
-        target.destroy();
+        if (!canReuse) target.destroy();
       }
     });
     return { width, height, data };

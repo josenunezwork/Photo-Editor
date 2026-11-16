@@ -38,7 +38,9 @@ export async function hydrateDocumentResources(renderer: Compositor, document: D
 /** History owns its existing backup IDs; paging changes neither its commands nor their disposal lifetime. */
 export async function pageInactiveDocument(renderer: Compositor, document: Document): Promise<void> {
   if (useEditorStore.getState().document?.id === document.id) return;
-  for (const id of documentResourceIds(renderer, document)) {
+  const ids = documentResourceIds(renderer, document);
+  renderer.prepareForDocumentPaging?.(document.id, ids);
+  for (const id of ids) {
     if (useEditorStore.getState().document?.id === document.id) return;
     if (renderer.resources.isLayerResourcePaged(id)) continue;
     try { await renderer.resources.pageLayerResource(id, () => useEditorStore.getState().document?.id !== document.id, renderer.getSourceRevision(id)); }
@@ -48,6 +50,7 @@ export async function pageInactiveDocument(renderer: Compositor, document: Docum
     }
     renderer.invalidateLayerCache(id);
   }
+  renderer.releaseDocumentPagingResources?.(document.id, ids, false);
   failedPages.get(renderer)?.delete(document.id);
 }
 
@@ -86,6 +89,7 @@ export async function pageTransitionDocument(renderer: Compositor, document: Doc
     releaseAskDocumentForPaging(document.id);
     await spillDocumentHistory(history);
     const ids = [...new Set([...document.layers.filter(layer => layer.type === 'raster' || layer.hasMask).map(layer => layer.id), ...renderer.resources.residentLayerResourceIds(document.id)])];
+    renderer.prepareForDocumentPaging?.(document.id, ids);
     renderer.resources.rememberDocumentResourceIds(document.id, ids);
     for (const id of ids) {
       if (!ownsTransition()) throw new Error('The document changed while preparing its local page.');
@@ -96,6 +100,7 @@ export async function pageTransitionDocument(renderer: Compositor, document: Doc
     for (const layer of document.layers) {
       if (!ids.includes(layer.id)) renderer.invalidateLayerCache(layer.id);
     }
+    renderer.releaseDocumentPagingResources?.(document.id, ids, true);
   } catch (error) {
     // A multi-layer write can fail after earlier layers released their textures.
     // Restore them before the caller releases its editing fence.

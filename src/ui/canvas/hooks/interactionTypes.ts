@@ -143,8 +143,18 @@ export interface SmudgeSession {
   height: number;
   backupId: string;
   stroke: SmudgeStroke;
+  sourceSnapshot?: ReturnType<Compositor['createRasterStrokeSource']>;
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+  frameFlush?: {
+    flushedOnce: boolean;
+    pendingFrameFlush: boolean;
+    dirtyRef: { current: boolean };
+    scheduleFrameFlush?: (flush: () => void) => void;
+    presentNow?: () => void;
+    pendingAsyncCommitRef?: { current: { settleSync: () => void; cancel: () => void } | null };
+    isActive: () => boolean;
+  } | null;
   /** See {@link ConvolveSession.wholeDrawableRewrite}. */
   wholeDrawableRewrite?: boolean;
 }

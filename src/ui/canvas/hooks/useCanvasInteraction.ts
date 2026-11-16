@@ -95,11 +95,12 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
-import { useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
+import { registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
 import {
   allStrokeDabs,
   beginBrushStroke,
   clearPendingStrokeBounds,
+  combinedStrokeCoveredGridTileRects,
   combinedStrokeDirtyRect,
   combinedPendingStrokeDirtyRect,
   combinedStrokeTightTileRects,
@@ -124,7 +125,14 @@ import { blendHealChannel, healRegion } from '@/tools/paint/heal';
 import { findSpotHealSource, spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
-import { beginSmudgeStroke, extendSmudgeStroke, smudgeStrokeDirtyRect, type SmudgeOptions } from '@/tools/paint/smudge';
+import {
+  beginSmudgeStroke,
+  consumeSmudgePendingRegion,
+  extendSmudgeStroke,
+  materializeSmudgePixels,
+  smudgeStrokeDirtyRect,
+  type SmudgeOptions,
+} from '@/tools/paint/smudge';
 import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   type WandSelectOptions,
@@ -314,6 +322,14 @@ const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set
 /** Tools whose dabs the GPU evaluates once `Compositor.loadGpuPaint` has fetched the evaluator. */
 const GPU_DAB_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge']);
 
+/** Tools whose first stroke is pre-warmed on hover: the GPU dab tools plus the stroke tools that stage a backup. */
+const STROKE_BACKUP_WARM_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
+  ...GPU_DAB_TOOLS,
+  'smudge',
+  'blurSharpen',
+  'heal',
+]);
+
 /**
  * Every tool that writes a layer's pixels. A Smart Object refuses all of them, which is the entire
  * contract the marker buys — transforms, adjustments, masks, styles, opacity, and blend mode are
@@ -411,6 +427,7 @@ function flushGpuCloneSession(
   target: DrawableTarget,
   opacity: number,
   forceSync = false,
+  presentAfter = forceSync,
 ): boolean {
   const gpu = session.gpuClone;
   if (!gpu) {
@@ -422,7 +439,7 @@ function flushGpuCloneSession(
       gpu.scheduleFrameFlush(() => {
         if (!gpu.isActive()) return;
         gpu.pendingFrameFlush = false;
-        flushGpuCloneSession(session, target, opacity, true);
+        flushGpuCloneSession(session, target, opacity, true, false);
       });
     }
     return true;
@@ -437,7 +454,7 @@ function flushGpuCloneSession(
   const dabs = consumePendingStrokeDabs([session.stroke]);
   if (!rect || dabs.length === 0) {
     session.outputPixels = strokeHasCoverage(session.stroke) ? GPU_CLONE_VISIBLE_SENTINEL : GPU_CLONE_EMPTY_SENTINEL;
-    if (forceSync && wasFlushedOnce) {
+    if (presentAfter && wasFlushedOnce) {
       gpu.presentNow?.();
     }
     return true;
@@ -463,7 +480,7 @@ function flushGpuCloneSession(
   clearPendingStrokeBounds([session.stroke]);
   gpu.dirtyRef.current = true;
   session.outputPixels = strokeHasCoverage(session.stroke) ? GPU_CLONE_VISIBLE_SENTINEL : GPU_CLONE_EMPTY_SENTINEL;
-  if (forceSync && wasFlushedOnce) {
+  if (presentAfter && wasFlushedOnce) {
     gpu.presentNow?.();
   }
   return true;
@@ -502,7 +519,7 @@ function tileRectsNearCoverage(
   });
 }
 
-const ASYNC_TILE_COMMIT_MIN_AREA = 200_000;
+const ASYNC_TILE_COMMIT_MIN_AREA = 1_000_000;
 const ASYNC_TILE_COMMIT_MIN_DRAWABLE_PIXELS = 4_000_000;
 
 function tryScheduleAsyncLayerTileCommit<Witness>(
@@ -530,11 +547,13 @@ function tryScheduleAsyncLayerTileCommit<Witness>(
   ) {
     return false;
   }
-  const bridge = useEditorStore.getState().resourceBridge;
+  const store = useEditorStore.getState();
+  const bridge = store.resourceBridge;
   if (!bridge?.beginCaptureDrawableTilePairAsync || !bridge.restoreDrawableTilesChecked) {
     return false;
   }
   pendingRef.current?.settleSync();
+  const expectedDocumentId = useEditorStore.getState().document?.id ?? null;
   const capture = bridge.beginCaptureDrawableTilePairAsync(
     target.layer.id,
     'layer',
@@ -552,15 +571,24 @@ function tryScheduleAsyncLayerTileCommit<Witness>(
   }
   let timer: ReturnType<typeof setTimeout> | null = null;
   let done = false;
+  let unregisterFromStore: (() => void) | null = null;
   const finishNow = () => {
     if (done) return;
     done = true;
+    unregisterFromStore?.();
+    unregisterFromStore = null;
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
     }
     if (pendingRef.current === entry) {
       pendingRef.current = null;
+    }
+    const currentDocumentId = useEditorStore.getState().document?.id ?? null;
+    if (expectedDocumentId !== null && currentDocumentId !== expectedDocumentId) {
+      capture.cancel();
+      onSettled?.(null);
+      return;
     }
     const { before, after } = capture.finishSync();
     if (
@@ -587,6 +615,8 @@ function tryScheduleAsyncLayerTileCommit<Witness>(
   const cancel = () => {
     if (done) return;
     done = true;
+    unregisterFromStore?.();
+    unregisterFromStore = null;
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
@@ -608,6 +638,7 @@ function tryScheduleAsyncLayerTileCommit<Witness>(
   };
   const entry: PendingAsyncTileCommit = { settleSync: finishNow, cancel };
   pendingRef.current = entry;
+  unregisterFromStore = registerPendingRasterCommit(finishNow);
   timer = setTimeout(poll, 2);
   return true;
 }
@@ -623,6 +654,66 @@ function tryScheduleCloneAsyncCommit(
   if (!pendingRef || !rects) {
     return false;
   }
+  return tryScheduleAsyncLayerTileCommit(
+    pendingRef as MutableRefObject<PendingAsyncTileCommit | null>,
+    target,
+    session.backupId,
+    rects,
+    label,
+    ports.commitRegionTileCommand,
+    { consumesFreshCanvas: true },
+    false,
+  );
+}
+
+function flushSmudgeSession(
+  session: SmudgeSession,
+  target: DrawableTarget,
+  applyImageReplaceScoped: ApplyImageReplaceScopedPort,
+  forceSync = false,
+  presentAfter = forceSync,
+): void {
+  const flush = session.frameFlush;
+  if (flush && !forceSync && flush.flushedOnce && flush.scheduleFrameFlush) {
+    if (!flush.pendingFrameFlush) {
+      flush.pendingFrameFlush = true;
+      flush.scheduleFrameFlush(() => {
+        flush.pendingFrameFlush = false;
+        if (!flush.isActive()) return;
+        flushSmudgeSession(session, target, applyImageReplaceScoped, true, false);
+      });
+    }
+    return;
+  }
+  if (flush) flush.pendingFrameFlush = false;
+  const pending = consumeSmudgePendingRegion(session.stroke);
+  if (!pending) return;
+  const wasFlushedOnce = flush?.flushedOnce ?? false;
+  if (!applyImageReplaceScoped(target, session.backupId, pending.rect, pending.pixels)) {
+    session.wholeDrawableRewrite = true;
+    if (pending.pixels.byteLength !== target.width * target.height * 4) {
+      const full = materializeSmudgePixels(session.stroke);
+      applyImageReplaceScoped(target, session.backupId, { x: 0, y: 0, w: target.width, h: target.height }, full);
+    }
+  }
+  if (flush) {
+    flush.flushedOnce = true;
+    if (presentAfter && wasFlushedOnce) {
+      flush.presentNow?.();
+    }
+  }
+}
+
+function tryScheduleSmudgeAsyncCommit(
+  ports: SmudgeFinishPorts,
+  session: SmudgeSession,
+  target: DrawableTarget,
+  dirtyRect: PixelRegionRect,
+  label: string,
+): boolean {
+  const pendingRef = session.frameFlush?.pendingAsyncCommitRef;
+  if (!pendingRef) return false;
+  const rects = regionTileRects(dirtyRect, target.width, target.height);
   return tryScheduleAsyncLayerTileCommit(
     pendingRef as MutableRefObject<PendingAsyncTileCommit | null>,
     target,
@@ -1006,6 +1097,7 @@ interface SmudgeBeginPorts {
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly copyTarget: CopyTargetPort;
   readonly options: () => SmudgeOptions;
+  readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
 }
 
 interface SmudgeFramePorts {
@@ -1264,13 +1356,22 @@ const smudgeSessionMachine = createLayerSessionMachine<
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
     const point = documentToSourcePoint(target.layer, docPoint);
     if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
-    const sourcePixels = compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) return null;
-
     const backupId = createId('smudge-backup');
     ports.copyTarget(target, backupId);
+    const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
+    const sourcePixels = sourceSnapshot
+      ? { width: target.width, height: target.height, data: new Uint8Array(0) }
+      : compositor.readLayerPixelsSrgb(target.layer);
+    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) {
+      sourceSnapshot?.dispose();
+      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+      return null;
+    }
     const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
-    const stroke = beginSmudgeStroke(sourcePixels.data, target.width, target.height, target.layer, initial, ports.options(), currentDocument.selection);
+    const stroke = beginSmudgeStroke(
+      sourcePixels.data, target.width, target.height, target.layer, initial, ports.options(), currentDocument.selection,
+      sourceSnapshot ? (rect) => sourceSnapshot.readRegion(rect)?.data ?? null : undefined,
+    );
     const session: SmudgeSession = {
       pointerId: event.pointerId,
       layerId: target.layer.id,
@@ -1278,16 +1379,16 @@ const smudgeSessionMachine = createLayerSessionMachine<
       height: target.height,
       backupId,
       stroke,
+      sourceSnapshot,
       smoother: createSmoother(initial),
       lastRaw: initial,
+      frameFlush: ports.paintFrameFlushPortRef ? { flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, presentNow: ports.paintFrameFlushPortRef.current.presentPaintFrameNow, pendingAsyncCommitRef: ports.paintFrameFlushPortRef.current.pendingAsyncCommitRef, isActive: () => _sessionRef.current === session } : null,
     };
     return {
       kind: 'session',
       target,
       session,
-      apply: () => applyScopedRasterFrame(
-        session, target, ports.applyImageReplaceScoped, smudgeStrokeDirtyRect(session.stroke), session.stroke.pixels,
-      ),
+      apply: () => flushSmudgeSession(session, target, ports.applyImageReplaceScoped, true),
     };
   },
   motion: {
@@ -1295,18 +1396,15 @@ const smudgeSessionMachine = createLayerSessionMachine<
     smoothing: (ports) => ports.smoothing,
     applySample: (ports, session, target, sample) => {
       extendSmudgeStroke(session.stroke, sample, ports.options());
-      applyScopedRasterFrame(
-        session,
-        target,
-        ports.applyImageReplaceScoped,
-        smudgeStrokeDirtyRect(session.stroke),
-        session.stroke.pixels,
-      );
+      flushSmudgeSession(session, target, ports.applyImageReplaceScoped);
     },
   },
   planFinish: (ports, session, target) => {
+    flushSmudgeSession(session, target, ports.applyImageReplaceScoped, true);
+    session.sourceSnapshot?.dispose();
     if (!session.wholeDrawableRewrite && !smudgeStrokeDirtyRect(session.stroke)) return { kind: 'discard' };
     const dirtyRect = session.wholeDrawableRewrite ? null : smudgeStrokeDirtyRect(session.stroke);
+    if (dirtyRect && tryScheduleSmudgeAsyncCommit(ports, session, target, dirtyRect, 'Smudge stroke')) return { kind: 'discard' };
     const plan = ports.planTileHistory(
       target,
       session.backupId,
@@ -1654,7 +1752,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
   useEffect(() => () => {
     pendingAsyncCommitRef.current?.settleSync();
-  }, [document?.id]);
+  }, []);
   // UI/runtime identity belongs here rather than in the reusable paint model.
   const brushFlushStateRef = useRef(new WeakMap<BrushStroke, BrushFlushState>());
   const initialBrushChannelsRef = useRef(useEditorStore.getState().channelTarget);
@@ -1936,7 +2034,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const applyCoverage = useCallback(
     (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100, effect?: PaintCoverageEffect, colorHex = foregroundColor) => {
       const fg = hexToRgba(colorHex);
-      const maskValue = lumaSrgb(fg);
+      const maskValue = erase ? 0 : lumaSrgb(fg);
       const color = target.kind === 'mask'
         ? [maskValue, maskValue, maskValue, 1] as const
         : rgbaToLinearTuple(fg);
@@ -1969,7 +2067,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       effect?: PaintCoverageEffect,
     ) => {
       const fg = hexToRgba(foregroundColor);
-      const maskValue = lumaSrgb(fg);
+      const maskValue = erase ? 0 : lumaSrgb(fg);
       const color = target.kind === 'mask'
         ? [maskValue, maskValue, maskValue, 1] as const
         : rgbaToLinearTuple(fg);
@@ -2037,7 +2135,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const restyle = mustRestyleFullStroke || previousFlush === undefined;
           const dabs = restyle ? allStrokeDabs(strokes) : consumePendingStrokeDabs(strokes);
           const fg = hexToRgba(foregroundColor);
-          const maskValue = lumaSrgb(fg);
+          const maskValue = erase ? 0 : lumaSrgb(fg);
           const color = target.kind === 'mask'
             ? [maskValue, maskValue, maskValue, 1] as const
             : rgbaToLinearTuple(fg);
@@ -2547,8 +2645,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // complete, retain exact 256px CPU tile pairs instead of two full GPU
       // drawable copies in history.
       if (dirtyRect) {
-        const fastLayerRects = target.kind === 'layer' ? combinedStrokeTightTileRects(allStrokes) : null;
-        const rects = fastLayerRects ?? (() => {
+        const fastRects = target.kind === 'layer'
+          ? combinedStrokeTightTileRects(allStrokes)
+          : combinedStrokeCoveredGridTileRects(allStrokes, target.width, target.height);
+        const rects = fastRects ?? (() => {
           const coverageSource = strokeCoverageSource(session.stroke);
           if (session.gpuStrokeKey) {
             // GPU dabs bleed past the CPU footprint; keep every cell they can reach, untightened.
@@ -3129,11 +3229,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return true;
       }
 
-      if (applyImageRegion(target, sourceId, rect, imagePixelsRegion(pixels, target.width, rect), 1, true)) {
+      const subPixels = pixels.byteLength === rect.w * rect.h * 4 && (rect.w !== target.width || rect.h !== target.height)
+        ? pixels
+        : imagePixelsRegion(pixels, target.width, rect);
+      if (applyImageRegion(target, sourceId, rect, subPixels, 1, true)) {
         return true;
       }
 
-      applyImage(target, pixels, 1, true);
+      if (pixels.byteLength === target.width * target.height * 4) {
+        applyImage(target, pixels, 1, true);
+      }
       return false;
     },
     [applyImage, applyImageRegion],
@@ -3169,7 +3274,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const beginSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => smudgeSessionMachine.begin(
     smudgeRef, getDrawableTarget,
-    { applyImageReplaceScoped, compositorRef, copyTarget, options: smudgeOptions },
+    { applyImageReplaceScoped, compositorRef, copyTarget, options: smudgeOptions, paintFrameFlushPortRef },
     event, docPoint,
   ), [applyImageReplaceScoped, compositorRef, copyTarget, getDrawableTarget, smudgeOptions, smudgeRef]);
 
@@ -4839,6 +4944,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (smudge) {
       bridge?.restoreLayer(smudge.backupId, smudge.layerId);
+      smudge.sourceSnapshot?.dispose();
       bridge?.disposeBackup(smudge.backupId);
       smudgeRef.current = null;
     }
@@ -4954,7 +5060,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    const hadPendingAsyncCommit = pendingAsyncCommitRef.current !== null;
     pendingAsyncCommitRef.current?.settleSync();
+    const currentDocument = hadPendingAsyncCommit ? (useEditorStore.getState().document ?? document) : document;
     zoomRegionGesture?.preparePointer(event.pointerId);
     if (tabOperationBusyRef.current) {
       straightPaintGesture?.retire();
@@ -5257,6 +5365,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (activeTool === 'heal') useEditorStore.getState().updateToolOptions({ healAutomatic: false });
         cloneSourceRef.current = docPoint;
         cloneAlignedOffsetRef.current = null;
+        const snapshotState = useEditorStore.getState();
+        if (activeTool === 'clone' && snapshotState.document && snapshotState.toolOptions.cloneSampleMerged) {
+          snapshotState.resourceBridge?.stageCloneMergedSource?.(snapshotState.document);
+        }
         showToast(activeTool === 'heal' ? 'Heal source set' : 'Clone source set', 'success');
         event.preventDefault();
         return;
@@ -5455,7 +5567,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       moveRef.current = {
         pointerId: event.pointerId,
-        before: document,
+        before: currentDocument ?? document,
         layerId: layer.id,
         start: docPoint,
         offset: layer.offset,
@@ -5701,7 +5813,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           distort: toolOptions.transformMode === 'distort' || event.ctrlKey || event.metaKey,
           lockAspect: !layer.text && !layer.vector,
           layerId: layer.id,
-          before: document,
+          before: currentDocument ?? document,
           start: docPoint,
           current: docPoint,
           rect,
@@ -5723,7 +5835,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         type: 'transform',
         mode: rotate ? 'rotate' : 'scale',
         layerId: layer.id,
-        before: document,
+        before: currentDocument ?? document,
         start,
         current: docPoint,
         // A quad layer's rotate arc spins its corners instead of the scalar angle.
@@ -5905,11 +6017,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (
       event.buttons === 0
       && compositorRef.current?.warmStrokeBackup
-      && GPU_DAB_TOOLS.has(activeTool)
+      && STROKE_BACKUP_WARM_TOOLS.has(activeTool)
     ) {
       const hoverTarget = getDrawableTarget();
-      if (hoverTarget?.kind === 'layer') {
-        compositorRef.current.warmStrokeBackup(hoverTarget.layer.id);
+      if (hoverTarget) {
+        compositorRef.current.warmStrokeBackup(hoverTarget.layer.id, hoverTarget.kind);
+      }
+      if (activeTool === 'clone' && document && toolOptions.cloneSampleMerged && cloneSourceRef.current !== null) {
+        useEditorStore.getState().resourceBridge?.stageCloneMergedSource?.(document);
       }
     }
 
@@ -6322,6 +6437,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (smudge?.pointerId === event.pointerId) {
         bridge?.restoreLayer(smudge.backupId, smudge.layerId);
+        smudge.sourceSnapshot?.dispose();
         bridge?.disposeBackup(smudge.backupId);
         smudgeRef.current = null;
       }

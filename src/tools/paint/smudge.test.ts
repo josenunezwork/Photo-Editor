@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { applySmudgeDab, beginSmudgeStroke } from './smudge';
+import {
+  applySmudgeDab,
+  beginSmudgeStroke,
+  consumeSmudgePendingRegion,
+  extendSmudgeStroke,
+  materializeSmudgePixels,
+} from './smudge';
 
 const geometry = {
   offset: { x: 0, y: 0 },
@@ -29,5 +35,59 @@ describe('Smudge paint', () => {
     const stroke = beginSmudgeStroke(pixels, 3, 1, geometry, { x: 0.5, y: 0.5, pressure: 1 }, options, selection);
     applySmudgeDab(stroke, { x: 1.5, y: 0.5, pressure: 1 }, { ...options, rate: 100 });
     expect(stroke.pixels.slice(4, 8)).toEqual(pixels.slice(4, 8));
+  });
+
+  it('produces bit-identical pixels across multi-tile strokes with demand-paged readRegion and incremental pending regions', () => {
+    const width = 600;
+    const height = 400;
+    const base = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const idx = (y * width + x) * 4;
+        base[idx] = (x * 13 + y * 7) & 255;
+        base[idx + 1] = (x * 5 + y * 19 + 40) & 255;
+        base[idx + 2] = (x * 11 + y * 3 + 90) & 255;
+        base[idx + 3] = 255;
+      }
+    }
+    const largeGeo = { offset: { x: 0, y: 0 }, rotation: 0, size: { w: width, h: height }, sourceSize: { w: width, h: height } };
+    const options = { size: 48, hardness: 35, spacing: 25, rate: 65 };
+    let regionReads = 0;
+    const readRegion = (rect: { x: number; y: number; w: number; h: number }) => {
+      regionReads += 1;
+      const out = new Uint8Array(rect.w * rect.h * 4);
+      const rowBytes = rect.w * 4;
+      for (let row = 0; row < rect.h; row += 1) {
+        const src = ((rect.y + row) * width + rect.x) * 4;
+        out.set(base.subarray(src, src + rowBytes), row * rowBytes);
+      }
+      return out;
+    };
+
+    const flat = beginSmudgeStroke(base, width, height, largeGeo, { x: 220, y: 210, pressure: 0.9 }, options, null);
+    const tiled = beginSmudgeStroke(new Uint8Array(0), width, height, largeGeo, { x: 220, y: 210, pressure: 0.9 }, options, null, readRegion);
+
+    const gpuCanvas = base.slice();
+    const applyPending = () => {
+      const pending = consumeSmudgePendingRegion(tiled);
+      if (!pending) return;
+      const { rect, pixels: sub } = pending;
+      const rowBytes = rect.w * 4;
+      for (let row = 0; row < rect.h; row += 1) {
+        const dst = ((rect.y + row) * width + rect.x) * 4;
+        gpuCanvas.set(sub.subarray(row * rowBytes, (row + 1) * rowBytes), dst);
+      }
+    };
+    applyPending();
+
+    // Cross the (256, 256) four-tile intersection diagonally.
+    extendSmudgeStroke(flat, { x: 310, y: 295, pressure: 0.8 }, options);
+    extendSmudgeStroke(tiled, { x: 310, y: 295, pressure: 0.8 }, options);
+    applyPending();
+
+    expect(regionReads).toBeLessThanOrEqual(4);
+    expect(gpuCanvas).toEqual(flat.pixels);
+    regionReads = 0;
+    expect(materializeSmudgePixels(tiled)).toEqual(flat.pixels);
   });
 });
