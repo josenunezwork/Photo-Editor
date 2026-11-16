@@ -3,7 +3,7 @@ import {
   ownValue,
   type AgentImageInspectionMetric,
   type AgentImageInspectionV1,
-} from './agentImageInspection';
+} from './agentImageInspectionProtocol';
 
 /*
  * AX30 — deterministic local edit critics.

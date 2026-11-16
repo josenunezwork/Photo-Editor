@@ -48,13 +48,13 @@ const AGENT_REVIEWED_REGION_KEYLESS_SOURCE = 'local-planner' as const satisfies 
  * would make one lane's edit silently move the other lane's fence.
  */
 const AGENT_OPERATOR_RELEASE_KEYLESS_SOURCE = 'local-planner' as const satisfies AgentRunSourceV1;
-import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from './agentImageInspection';
+import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from './agentImageInspectionProtocol';
 import { parseAgentLayerTransformV1, type AgentLayerTransformV1 } from './layer/agentLayerTransform';
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from './agentRasterTransform';
 import { getOpDefinition } from '@/engine/ops/registry';
 import { useEditorStore } from '@/state/editorStore';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
-import { parseAgentManageEffectV1, type AgentEffectParamV1, type AgentManageEffectV1 } from './agentEffect';
+import { agentEffectAddStatedParamsV1, parseAgentManageEffectV1, type AgentEffectParamV1, type AgentManageEffectV1 } from './agentEffect';
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1 } from './selection/agentSelection';
 import { EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES } from './execution/agentExactDocumentFingerprintBudget';
 import { parseAgentManageLayerStackV1, type AgentManageLayerStackV1 } from './layer/agentLayerStack';
@@ -1281,8 +1281,11 @@ function goalExplicitlyAllowsEffect(
     const params = effect.params ?? {};
     // Defaults are local implementation details. An add may carry no params
     // only for a truly parameterless op; otherwise every registry setting
-    // must be named and bound by the user.
-    if (Object.keys(params).length !== definition.params.length) return false;
+    // must be named and bound by the user. Vignette placement is the one
+    // all-or-none group (`agentEffectAddStatedParamsV1`): absent, the add is
+    // the centred vignette the goal grammar has always described.
+    const stated = agentEffectAddStatedParamsV1(effect.op, params);
+    if (Object.keys(params).length !== stated.length) return false;
     if (effect.op === 'gaussian-blur') {
       const radius = params.stdDevX;
       const numeric = releasedMagnitude
@@ -1294,7 +1297,7 @@ function goalExplicitlyAllowsEffect(
       return effectOpacityIsExplicit(normalized, effect, releasedMagnitude);
     }
     const siblingLabels = definition.params.map((spec) => spec.label.replace(/([a-z])([A-Z])/gu, '$1 $2').toLocaleLowerCase('en-US'));
-    if (!definition.params.every((spec) => Object.prototype.hasOwnProperty.call(params, spec.name)
+    if (!stated.every((spec) => Object.prototype.hasOwnProperty.call(params, spec.name)
       && effectParameterIsExplicit(normalized, spec.name, spec.label, params[spec.name]!, siblingLabels, releasedMagnitude))) return false;
   } else {
     const ordinal = effect.effectIndex === 0 ? '(?:first|1st|one)' : effect.effectIndex === 1 ? '(?:second|2nd|two)' : effect.effectIndex === 2 ? '(?:third|3rd|three)' : null;

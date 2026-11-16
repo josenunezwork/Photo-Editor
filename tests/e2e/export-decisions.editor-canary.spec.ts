@@ -82,11 +82,10 @@ test('Export previews actual pixels, applies delivery presets and matches downlo
   await page.keyboard.press('ControlOrMeta+Shift+E');
   const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
   await expect(dialog.locator('[data-export-preview]')).toHaveAttribute('data-export-preview', 'ready');
-  await dialog.getByRole('button', { name: EXPORT_FLOW_COPY.actualPixels, exact: true }).click();
   await expect(dialog.getByRole('button', { name: EXPORT_FLOW_COPY.fit, exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await dialog.getByRole('button', { name: EXPORT_FLOW_COPY.web, exact: true }).click();
-  await expect(dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata, exact: true })).toHaveValue('strip-all');
-  await dialog.getByRole('button', { name: EXPORT_FLOW_COPY.full, exact: true }).click();
+  await dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets, exact: true }).selectOption('web');
+  await expect(dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata, exact: true })).toHaveValue('strip-location');
+  await dialog.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets, exact: true }).selectOption('jpeg');
   await expect(dialog.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge, exact: true })).toHaveValue(String(Math.max(before.document!.width, before.document!.height)));
   await dialog.getByRole('combobox', { name: 'Export format', exact: true }).click();
   await page.getByRole('option', { name: 'JPEG', exact: true }).click();

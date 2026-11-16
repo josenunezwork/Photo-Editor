@@ -36,6 +36,13 @@ import {
 } from './useCanvasInteraction';
 import type { InlineTextEditState } from './interactionTypes';
 
+const selectionMath = vi.hoisted(() => ({ loaded: false, module: {}, load: vi.fn<() => Promise<unknown>>() }));
+vi.mock('@/tools/select/wandSelectionMathLoader', () => ({
+  loadWandSelectionMath: () => selectionMath.load(),
+  wandSelectionMathIfLoaded: () => selectionMath.loaded ? selectionMath.module : null,
+}));
+
+
 function resourceBridge(): LayerResourceBridge {
   return {
     createLayer: vi.fn(), duplicateLayer: vi.fn(), disposeLayer: vi.fn(), disposeBackup: vi.fn(),
@@ -80,6 +87,7 @@ interface HarnessProps {
   readonly showToast: CanvasInteractionPorts['showToast'];
   /** Clone reads the compositor before it reaches its source-point refusal. */
   readonly compositor?: Compositor;
+  readonly beginWandBusyOverlay?: CanvasInteractionPorts['beginWandBusyOverlay'];
   readonly beginInlineTextEdit?: CanvasInteractionPorts['beginInlineTextEdit'];
   readonly commitInlineTextEdit?: CanvasInteractionPorts['commitInlineTextEdit'];
   readonly inlineTextEdit?: InlineTextEditState | null;
@@ -109,6 +117,7 @@ function useHarness(props: HarnessProps): ReturnType<typeof useCanvasInteraction
     snapToGuides: false,
     openImageInDocumentTab: async () => undefined,
     showToast: props.showToast,
+    beginWandBusyOverlay: props.beginWandBusyOverlay,
     setCursor: editor.setCursor,
     beginInlineTextEdit: props.beginInlineTextEdit ?? vi.fn(() => false),
     commitInlineTextEdit: props.commitInlineTextEdit ?? vi.fn(),
@@ -484,5 +493,32 @@ describe('the clone source can be set without an Alt key', () => {
     expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);
 
     unmount();
+  });
+});
+
+describe('first-use selection cancellation', () => {
+  it('lets Escape retire the loading gesture before its import can read or publish pixels', async () => {
+    const doc = createBlankDocument(64, 64, 'Loading selection');
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ hubOpen: false, resourceBridge: resourceBridge(), viewport: { zoom: 1, panX: 0, panY: 0 } });
+    selectionMath.loaded = false;
+    let resolveLoad: (module: unknown) => void = () => undefined;
+    selectionMath.load.mockReturnValue(new Promise(resolve => { resolveLoad = resolve; }));
+    const read = vi.fn(() => null);
+    const compositor = { readLayerPixelsSrgb: read, readCompositePixelsSrgb: read } as unknown as Compositor;
+    const finish = vi.fn();
+    const begin = vi.fn(() => finish);
+    const history = useEditorStore.getState().history;
+    const { result, unmount } = renderHook(() => useHarness({ activeTool: 'wand', showToast: vi.fn(), compositor, beginWandBusyOverlay: begin }));
+    act(() => result.current.onPointerDown(pointerDown(4, 4)));
+    expect(selectionMath.load).toHaveBeenCalled();
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true })));
+    expect(finish).toHaveBeenCalledOnce();
+    await act(async () => { selectionMath.loaded = true; resolveLoad(selectionMath.module); });
+    expect(read).not.toHaveBeenCalled();
+    expect(finish).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history).toBe(history);
+    unmount();
+    useEditorStore.getState().setResourceBridge(null);
   });
 });

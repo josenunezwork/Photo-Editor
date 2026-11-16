@@ -68,7 +68,7 @@ export function mapCreativeAssignmentTreatmentV1(
       params = { intensity: unit(admitted.grainPermille), size: 1, monochrome: true };
       break;
     case 'vignette':
-      params = { amount: unit(admitted.vignettePermille), midpoint: 0.5, roundness: 0.5, feather: 0.4 };
+      params = { amount: unit(admitted.vignettePermille), midpoint: admitted.centerXPermille === undefined ? .5 : .38, roundness: admitted.centerXPermille === undefined ? .5 : 1, feather: admitted.centerXPermille === undefined ? .4 : .55, centerX: unit(admitted.centerXPermille ?? 500), centerY: unit(admitted.centerYPermille ?? 500), radiusX: unit(admitted.radiusXPermille ?? 1000), radiusY: unit(admitted.radiusYPermille ?? 1000) };
       break;
     case 'exposure':
       params = { exposure: unit(admitted.exposureMilliEv), blackLevel: 0 };

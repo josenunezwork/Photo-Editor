@@ -180,7 +180,7 @@ describe('saveProject refusals', () => {
     await expect(result.current.saveProject('poster.gimpshop', undefined, (reason) => reported.push(reason), receipt)).resolves.toBe(true);
     expect(reported).toEqual([]);
     expect(receipt).toHaveBeenCalledExactlyOnceWith({
-      fileName: 'poster.gimpshop', delivery: 'download-requested', editorCompletion: 'complete',
+      fileName: 'poster.gimpshop', delivery: 'download-requested', editorCompletion: 'complete', byteSize: 3, savedAt: expect.any(Number),
     });
   });
 
@@ -217,7 +217,7 @@ describe('saveProject refusals', () => {
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     await expect(result.current.saveProject('poster.gimpshop', undefined, vi.fn(), receipt)).resolves.toBe(false);
     expect(receipt).toHaveBeenCalledExactlyOnceWith({
-      fileName: 'poster.gimpshop', delivery: 'download-unconfirmed', editorCompletion: 'needs-review', reason: 'Browser delivery failed.',
+      fileName: 'poster.gimpshop', delivery: 'download-unconfirmed', editorCompletion: 'needs-review', byteSize: 3, savedAt: expect.any(Number), reason: 'Browser delivery failed.',
     });
     expect(useEditorStore.getState().dirty).toBe(true);
   });

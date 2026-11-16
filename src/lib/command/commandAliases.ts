@@ -181,12 +181,12 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'merge selected as hdr (exposure fusion)': 'hdr merge exposure blend bracketed bracket fusion mertens tone map dynamic range combine photos',
   'focus stack selected layers': 'focus stack sharpness depth of field macro bracket combine photos all in focus',
   'stamp visible': 'merge visible composite snapshot new layer flatten copy',
-  'reveal all': 'add white layer mask create reveal mask white visible',
+  'add mask': 'add white layer mask create reveal all mask white visible',
   'hide all': 'add black layer mask create hide mask black concealed',
   'reveal selection': 'add mask from selection mask selection create selection mask reveal selected',
   'hide selection': 'hide mask selection inverted conceal selected',
-  'enable layer mask': 'turn on mask activate',
-  'disable layer mask': 'turn off mask deactivate',
+  'enable layer mask': 'turn on mask activate enable the mask',
+  'disable layer mask': 'turn off mask deactivate hide the mask',
   'apply layer mask': 'commit bake mask pixels',
   'delete layer mask': 'remove discard mask',
 
@@ -362,7 +362,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
 export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'gaussian blur': ['blur'],
   'blur / sharpen brush': ['blur brush', 'sharpen brush', 'blur and sharpen', 'blur sharpen brush', 'sharpen the eyes', 'sharpen eyes'],
-  'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise'],
+  'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise', 'make it less grainy', 'less grainy', 'less grain', 'reduce grain'],
   'free transform': ['straighten it', 'level the horizon'],
   'crop: square (1:1)': ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram'],
   'crop: 4:3': ['crop 4:3'],
@@ -377,41 +377,61 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'prepare image sizes': ['resize for instagram', 'resize for facebook', 'resize for web', 'resize for email'],
   'export for web': ['export as jpeg', 'export as jpg', 'export as png', 'export as webp', 'save as jpeg', 'download as jpg'],
   'rotate 90° ccw': ['rotate left'],
-  'rotate 90° cw': ['rotate right', 'turn it'],
+  // Bare "rotate" keeps meaning the quarter turn now that the shorter-titled Rotate 180° sits beside it.
+  'rotate 90° cw': ['rotate right', 'turn it', 'rotate'],
   'rotate layer 90° ccw': ['rotate left'],
   'rotate layer 90° cw': ['rotate right', 'turn it'],
   'add text layer': ['add text', 'write on it'],
   'canvas size': ['add a border', 'frame it'],
   'image size': ['make it smaller', 'shrink it'],
   'fit on screen': ['fit to screen'],
-  // The four create rows are titled Reveal/Hide inside Layer > Masks; a search for the noun still lists them first.
-  'reveal all': ['mask', 'add mask', 'layer mask'],
+  // Enabled actions rank ahead of disabled creation rows when the active layer already has a mask.
+  'add mask': ['mask', 'add mask', 'layer mask'],
   'hide all': ['mask', 'add mask', 'layer mask'],
   'reveal selection': ['mask', 'add mask', 'layer mask'],
   'hide selection': ['mask', 'add mask', 'layer mask'],
+  'show mask alone': ['mask', 'view mask', 'show the mask'],
+  'invert mask': ['mask', 'invert the mask'],
+  'disable layer mask': ['mask', 'hide the mask', 'disable the mask'],
+  'enable layer mask': ['mask', 'enable the mask'],
+  'mask to selection': ['turn the mask into a selection', 'select the mask'],
+  'copy mask to layer': ['copy the mask to this layer', 'copy mask to another layer'],
+  'copy mask': ['copy the mask'],
+  'paste mask': ['paste the mask'],
+  'feather mask': ['feather the mask'],
+  'mask density': ['change mask density'],
   'show before/after effects': ['compare', 'before and after'],
   'hide before/after effects': ['compare', 'before and after'],
 };
 
-function stripPhraseFiller(query: string): string {
-  return query
+/** Articles carry no command meaning; content words remain available to the coverage check. */
+export function commandWordsWithoutArticles(query: string): string {
+  return normalizeTitle(query).replace(/\b(?:the|a|an)\b/gu, ' ').replace(/\s+/gu, ' ').trim();
+}
+
+export function normalizeCommandPhrase(query: string): string {
+  return commandWordsWithoutArticles(normalizeTitle(query)
     .replace(/^(?:please |can you |could you )+/u, '')
     .replace(/ please$/u, '')
     .replace(/\b(?:it|this|that|(?:my|this|the) (?:photo|image|picture)) /gu, '')
     .replace(/ (?:it|this|that|(?:my|this|the) (?:photo|image|picture))$/u, '')
-    .replace(/\bthe noise\b/gu, 'noise');
+  );
+}
+
+const PHRASE_TITLES = new Map<string, string[]>();
+for (const [title, phrases] of Object.entries(COMMAND_PHRASES)) {
+  for (const phrase of phrases) {
+    const key = normalizeCommandPhrase(phrase);
+    const titles = PHRASE_TITLES.get(key) ?? [];
+    if (!titles.includes(title)) titles.push(title);
+    PHRASE_TITLES.set(key, titles);
+  }
 }
 
 /** Lower ranks name the photo before its individual layers, without changing command ids. */
 export function commandPhraseRank(title: string, query: string): number | null {
-  const normalizedQuery = normalizeTitle(query);
-  let titles = Object.keys(COMMAND_PHRASES).filter(key => COMMAND_PHRASES[key].includes(normalizedQuery));
-  if (titles.length === 0) {
-    const stripped = stripPhraseFiller(normalizedQuery);
-    if (stripped !== normalizedQuery) {
-      titles = Object.keys(COMMAND_PHRASES).filter(key => COMMAND_PHRASES[key].includes(stripped));
-    }
-  }
+  const normalizedQuery = normalizeCommandPhrase(query);
+  const titles = PHRASE_TITLES.get(normalizedQuery) ?? [];
   const rank = titles.indexOf(normalizeTitle(title));
   return rank < 0 ? null : rank;
 }
@@ -428,4 +448,9 @@ export function commandAliasKeywords(title: string): string | undefined {
     .replace(/^focus properties panel$/, 'focus inspector panel')
     .replace(/^toggle (scopes|navigator) panel$/, 'hide $1 panel');
   return COMMAND_ALIASES[key];
+}
+
+/** Ask and Search Commands read noise wording through the same complete-phrase matcher. */
+export function isNoiseReductionRequest(query: string): boolean {
+  return commandPhraseRank('Denoise (Non-Local Means)', query) !== null;
 }

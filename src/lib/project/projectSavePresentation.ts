@@ -30,6 +30,9 @@ export function projectSavePresentationOutcome(outcome: Readonly<ProjectSaveOutc
     fileName: projectSavePresentationText(outcome.fileName),
     delivery: outcome.delivery,
     editorCompletion: outcome.editorCompletion,
+    ...(outcome.byteSize === undefined ? {} : { byteSize: outcome.byteSize }),
+    ...(outcome.savedAt === undefined ? {} : { savedAt: outcome.savedAt }),
+    ...(outcome.folderName === undefined ? {} : { folderName: projectSavePresentationText(outcome.folderName) }),
     ...(outcome.reason === undefined ? {} : { reason: projectSavePresentationText(outcome.reason, 2048) }),
   });
 }

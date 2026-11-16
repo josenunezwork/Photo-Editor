@@ -198,7 +198,7 @@ test('CP18 public Ask: a real external selection revokes Keep and retains unsubm
   await expect(host.locator('form button[type="submit"]')).toBeDisabled();
 });
 
-test('CP18 public Ask: explicit second-photo admission recovers from a stale draft without publishing it', async ({ page }, testInfo) => {
+test('CP18 public Ask: separate conversations follow the active photo and reuse a draft locally', async ({ page }, testInfo) => {
   await openFreshEditor(page);
   const first = await importCcFixture(page, 'CP18 first source');
   const host = await openPublicAsk(page);
@@ -206,19 +206,24 @@ test('CP18 public Ask: explicit second-photo admission recovers from a stale dra
   await host.locator('[data-ask-composer="true"]').fill('Make it brighter');
   const second = await openCpFixtureAsDocument(page, 'CP18 explicitly chosen second source');
   expect(second.id).not.toBe(first.id);
-  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeDisabled();
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
+  await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('');
+  await expect(host.getByRole('button', { name: ASK_COPY.reconcile, exact: true })).toHaveCount(0);
+  await submitPublicAsk(page, 'same for the other photo');
+  expect(await readCcDocument(page)).toEqual(second);
+  await page.getByRole('tab').nth(0).click();
+  await expect(page.locator('nav[data-document-tabs-busy]')).toHaveAttribute('data-document-tabs-busy', 'false');
   await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('Make it brighter');
-  const reconcile = host.getByRole('button', { name: ASK_COPY.reconcile, exact: true });
-  await expectCcHitTarget(reconcile);
-  await reconcile.click();
-  await expect(host.locator('form button[type="submit"]')).toBeEnabled();
-  expect(await readCcDocument(page)).toEqual(second);
-  await submitPublicAsk(page, 'Make it brighter');
-  expect(await readCcDocument(page)).toEqual(second);
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
+  expect(await readCcDocument(page)).toEqual(first);
+  await page.getByRole('tab').nth(1).click();
+  await expect(page.locator('nav[data-document-tabs-busy]')).toHaveAttribute('data-document-tabs-busy', 'false');
+  await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('');
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
   const kept = await keepPublicAsk(page, 1);
   expect(kept.id).toBe(second.id);
   expect(kept.layers[0]!.sourceHash).toBe(second.layers[0]!.sourceHash);
-  expect(kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)).toEqual(['exposure']);
+  expect(kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)).toEqual(['color-temperature']);
   await attachCpEvidence(testInfo, 'source-switch-receipts.json', JSON.stringify({ first, second, kept }), 'application/json');
 });
 
@@ -505,7 +510,7 @@ test('Ask drafts a named recipe or a look together with its finishing operation'
   const source = await importCcFixture(page, 'Ask combinations');
   const host = await openPublicAsk(page);
   for (const [request, reply, effects] of [
-    ['noir with vignette', 'Noir, with a vignette', ['brightness-contrast', 'vibrance', 'vignette']],
+    ['noir with vignette', 'Noir, with a vignette', ['curves', 'brightness-contrast', 'vibrance', 'vignette']],
     ['golden hour with grain', 'Golden hour, with grain', ['exposure', 'color-temperature', 'vibrance', 'film-grain']],
   ] as const) {
     const beforeDraft = await readCcDocument(page);
@@ -958,7 +963,7 @@ test('Enhance is absent when the selected area needs an unsupported regional ton
 });
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
-  test(`Ask opens quietly with a photo and remembers a real close at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
+  test(`Ask opens focused with a photo and remembers a real close at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     await openFreshEditor(page, { showAskOnPhotoOpen: true });
     await page.evaluate(async () => {
@@ -981,7 +986,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const composer = host.locator('[data-ask-composer="true"]');
     await expect(composer).toBeVisible();
     await expect(page.locator('#editor-panel-dock')).toBeVisible();
-    await expect(composer).not.toBeFocused();
+    await expect(composer).toBeFocused();
     await expect(host.locator('[data-ask-starters]')).toBeVisible();
     expect((await readCcDocument(page))?.undo).toBe(0);
     const observation = await page.evaluate(async () => {

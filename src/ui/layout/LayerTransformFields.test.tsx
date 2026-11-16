@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
-import { activeLayerOf } from '@/model/Layer';
+import { activeLayerOf, createTextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
@@ -20,7 +20,11 @@ beforeEach(() => {
 afterEach(cleanup);
 function fields() {
   const layer = activeLayerOf(useEditorStore.getState().document)!;
-  render(<CanvasActionsProvider><TooltipProvider><LayerTransformFields layer={layer} /></TooltipProvider></CanvasActionsProvider>);
+  function LiveFields() {
+    const current = useEditorStore((state) => activeLayerOf(state.document))!;
+    return <LayerTransformFields layer={current} showPosition />;
+  }
+  render(<CanvasActionsProvider><TooltipProvider><LiveFields /></TooltipProvider></CanvasActionsProvider>);
   return layer;
 }
 function enter(name: string, value: string) {
@@ -45,12 +49,13 @@ it('commits linked dimensions once, with exact undo; Escape cancels', () => {
   expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual(layer.size);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
 });
-it('accepts percentages of source dimensions and independent axes', () => {
+it('offers a source-relative scale percentage and independent pixel dimensions', () => {
   fields();
-  fireEvent.click(screen.getByRole('checkbox', { name: copy.linked }));
-  fireEvent.click(screen.getByRole('radio', { name: copy.percent }));
-  enter(copy.width, '50');
-  expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual({ w: 50, h: 80 });
+  enter(copy.scalePercent, '50');
+  expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual({ w: 50, h: 40 });
+  fireEvent.click(screen.getByRole('button', { name: copy.linked }));
+  enter(copy.height, '60');
+  expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual({ w: 50, h: 60 });
 });
 it('retires a numeric draft when another document edit wins', () => {
   const layer = fields();
@@ -64,13 +69,65 @@ it('retires a numeric draft when another document edit wins', () => {
   expect(useEditorStore.getState().document).toBe(before);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
 });
-it('exposes all four corner coordinates in distort mode', () => {
+it('exposes all four corner coordinates after perspective, even in scale mode', () => {
+  const layer = activeLayerOf(useEditorStore.getState().document)!;
+  act(() => useEditorStore.getState().setLayerCorner(layer.id, 0, { x: 5, y: 0 }));
   fields();
-  fireEvent.click(screen.getByRole('radio', { name: copy.distort }));
+  fireEvent.click(screen.getByText(copy.cornerDisclosure));
   for (const corner of copy.corners) {
     expect(screen.getByRole('spinbutton', { name: corner + ' X' })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: corner + ' Y' })).toBeTruthy();
   }
   enter(copy.corners[0] + ' X', '10');
   expect(activeLayerOf(useEditorStore.getState().document)?.quad?.corners[0].x).toBe(10);
+});
+
+it('rounds only the readout and accumulates arrow steps into one blur commit', () => {
+  const layer = activeLayerOf(useEditorStore.getState().document)!;
+  act(() => useEditorStore.getState().setLayerSize(layer.id, { w: 100.12345, h: 80.54321 }));
+  fields();
+  const width = screen.getByRole('spinbutton', { name: copy.width });
+  expect((width as HTMLInputElement).value).toBe('100.1');
+  width.focus();
+  fireEvent.change(width, { target: { value: '100.1' } });
+  fireEvent.keyDown(width, { key: 'Enter' });
+  expect(activeLayerOf(useEditorStore.getState().document)?.size.w).toBe(100.12345);
+  const depth = useEditorStore.getState().history.undoStack.length;
+  width.focus();
+  fireEvent.keyDown(width, { key: 'ArrowUp' });
+  fireEvent.keyDown(width, { key: 'ArrowUp', shiftKey: true });
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
+  fireEvent.blur(width);
+  expect(activeLayerOf(useEditorStore.getState().document)?.size.w).toBe(111.12345);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
+});
+it('commits corner Y and Inspector angle once each and preserves exact undo', () => {
+  const layer = activeLayerOf(useEditorStore.getState().document)!;
+  act(() => useEditorStore.getState().setLayerCorner(layer.id, 0, { x: 5.12345, y: 2.12345 }));
+  fields();
+  fireEvent.click(screen.getByText(copy.cornerDisclosure));
+  const before = useEditorStore.getState().document;
+  const depth = useEditorStore.getState().history.undoStack.length;
+  enter(copy.corners[0] + ' Y', '3.98765');
+  expect(activeLayerOf(useEditorStore.getState().document)?.quad?.corners[0].y).toBe(3.98765);
+  enter(copy.angle, '30');
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 2);
+  act(() => useEditorStore.getState().undo());
+  act(() => useEditorStore.getState().undo());
+  expect(useEditorStore.getState().document).toEqual(before);
+});
+
+it('resizes editable text without baking its source or text content', () => {
+  const document = useEditorStore.getState().document!;
+  const layer = activeLayerOf(document)!;
+  layer.text = { ...createTextContent(100, 80), content: 'Editable text' };
+  fields();
+  const text = layer.text;
+  const source = layer.sourceSize;
+  enter(copy.width, '125.6789');
+  const resized = activeLayerOf(useEditorStore.getState().document)!;
+  expect(resized.size.w).toBe(125.6789);
+  expect(resized.size.h).toBeCloseTo(100.54312);
+  expect(resized.text).toBe(text);
+  expect(resized.sourceSize).toBe(source);
 });

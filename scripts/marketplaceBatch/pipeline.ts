@@ -23,7 +23,7 @@ import { buildCsv } from './csv';
 import { decodeSource } from './decode';
 import { encodeOutput, redecode } from './exportImage';
 import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
-import { borderDifferenceMask, encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
+import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
 
 export const MARKETPLACE_BATCH_CLI_REVISION = 'marketplace-batch-cli-v1';
 const INPUT_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png']);
@@ -353,28 +353,12 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
         for (let i = 0; i < pixels; i++) for (let c = 0; c < 3; c++) foreground[i * 3 + c] = mask.local.foreground[i * 4 + c]!;
         return { id: 'local', ok: true, alphaF32Base64: b64(Float32Array.from(mask.local.alpha, value => value / 255)), foregroundRgbBase64: b64(foreground), measurements: mask.local.evidence };
       }
-      return child.request({ width: source.width, height: source.height, rgbaBase64: b64(rgba), maskBase64: mask.mask ? b64(mask.mask) : null, options: { bgHint: mask.route === 'border-flood' ? 'white' : 'auto' } });
+      return child.request({ width: source.width, height: source.height, rgbaBase64: b64(rgba), maskBase64: mask.mask ? b64(mask.mask) : null, options: { bgHint: 'auto' } });
     };
-    if (args.holePolicy === 'preserve' && coarse.route === 'border-flood') {
-      const local = retainProductSource(raster, 'hole-policy-preserve: no qualified matte; source retained');
-      coarse = { route: 'source-retained', local, mask: local.alpha, status: 'uncertain', reason: local.evidence.reasons[0]!, notes: coarse.notes };
-    }
     // The polarity test on the final matte: a flood or a mask that kept the backdrop is not a product.
     const matteSanity = (response: Awaited<ReturnType<typeof cutoutRequest>>) => (response.ok ? judgeMatte(float32(response.alphaF32Base64, pixels, 'alphaF32Base64'), source) : null);
     let cut = await time('cutout', () => cutoutRequest(coarse));
-    let sanity = matteSanity(cut);
-    if (coarse.route === 'border-flood' && (!cut.ok || sanity?.sane === false)) {
-      // The border-colour flood found no clean background or kept the backdrop (cluttered scene,
-      // SAM off or empty): fall back to the border-difference saliency mask so the image is still
-      // produced and judged.
-      const mask = borderDifferenceMask(raster);
-      if (mask) {
-        const why = cut.ok ? 'border flood failed the polarity test (' + String(sanity?.reason) + ')' : 'border flood failed (' + String(cut.error) + ')';
-        coarse = { route: 'border-difference', mask, status: 'uncertain', reason: coarse.reason ?? 'nonuniform-background: heuristic candidate needs review', notes: [...coarse.notes, why + '; border-difference saliency mask'] };
-        cut = await time('cutout', () => cutoutRequest(coarse));
-        sanity = matteSanity(cut);
-      }
-    }
+    const sanity = matteSanity(cut);
     if (sanity && (sanity.coverage > 0.85 || sanity.borderContact > 0.2) && coarse.route !== 'alpha-input' && coarse.route !== 'mask-dir' && !coarse.local) {
       const local = retainProductSource(raster, 'frame-or-background-subject: source retained without cropping');
       coarse = { route: 'source-retained', local, mask: local.alpha, status: 'uncertain', reason: local.evidence.reasons[0]!, notes: [...coarse.notes, 'unsafe crop retained at full frame'] };

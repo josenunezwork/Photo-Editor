@@ -1,3 +1,5 @@
+import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
+import { openMaskCommand } from '@/ui/dialogs/maskCommandStore';
 import { createPortal } from 'react-dom';
 import { MaskProperties } from './MaskProperties';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
@@ -310,6 +312,7 @@ function contextMenuItems(
   hasSelection: boolean,
   selected: boolean,
   selectedLayerCount: number,
+  hasMaskClipboard: boolean,
 ): LayerContextMenuItem[] {
   const maskCreateOptions = layerMaskCreateOptions(layer, hasSelection);
   const mergeDownMeta = layerMergeDownActionMeta(document, layer);
@@ -786,6 +789,22 @@ function contextMenuItems(
       disabledReason: maskCreateOptions[2]?.disabledReason,
     },
     { label: maskCreateOptions[3]!.label, action: 'mask-selection-inverted', disabled: maskCreateOptions[3]!.disabled, disabledReason: maskCreateOptions[3]!.disabledReason },
+    ...(['replace', 'add', 'subtract', 'intersect'] as const).map(mode => ({
+      label: mode === 'replace' ? MASK_COMMAND_COPY.selection : MASK_COMMAND_COPY[mode], action: 'mask-select-' + mode,
+      disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask,
+    })),
+    { label: MASK_COMMAND_COPY.copy, action: 'mask-copy', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
+    { label: MASK_COMMAND_COPY.paste, action: 'mask-paste', disabled: layer.locked || !hasMaskClipboard,
+      disabledReason: layer.locked ? MASK_COMMAND_COPY.locked : MASK_COMMAND_COPY.noClipboard },
+    { label: MASK_COMMAND_COPY.copyTo, action: 'mask-copy-to', disabled: !layer.hasMask || !document.layers.some(candidate => candidate.id !== layer.id && !candidate.locked),
+      disabledReason: !layer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noDestination },
+    ...(['feather', 'density'] as const).map(kind => ({ label: MASK_COMMAND_COPY[kind], action: 'mask-' + kind,
+      disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask })),
+    { label: MASK_COMMAND_COPY.refine, action: 'mask-refine', disabled: !hasSelection, disabledReason: MASK_COMMAND_COPY.noSelection },
+    { label: 'Invert Mask', action: 'mask-invert', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
+    { label: layer.maskLinked ? 'Unlink Mask' : 'Link Mask', action: 'mask-link', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
+    { label: 'Show Mask Alone', action: 'mask-alone', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
+    { label: 'Show Mask Overlay', action: 'mask-overlay', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
     {
       label: layer.maskEnabled ? 'Disable mask' : 'Enable mask',
       action: 'mask-toggle',
@@ -1833,7 +1852,7 @@ export function LayersPanel() {
       query: panel?.getAttribute('data-layer-search-query') ?? null,
       color: panel?.getAttribute('data-layer-color-filter') ?? null,
       filterKey: panel?.getAttribute('data-layer-filter-key') ?? null,
-    });
+    }, actions?.showToast);
   };
   const requestMergeDown = (layer: Layer) => {
     activateLayerForAction(layer.id);
@@ -2010,6 +2029,19 @@ export function LayersPanel() {
     if (action === 'mask-black') addLayerMask('black');
     if (action === 'mask-selection') addLayerMask('selection');
     if (action === 'mask-selection-inverted') addLayerMask('selection-inverted');
+    const maskState = useEditorStore.getState();
+    if (action === 'mask-select-replace') maskState.selectFromActiveLayerMask();
+    if (action === 'mask-select-add') maskState.selectFromActiveLayerMask('add');
+    if (action === 'mask-select-subtract') maskState.selectFromActiveLayerMask('subtract');
+    if (action === 'mask-select-intersect') maskState.selectFromActiveLayerMask('intersect');
+    if (action === 'mask-copy') maskState.copyLayerMaskToClipboard(layer.id);
+    if (action === 'mask-paste') maskState.pasteLayerMask(layer.id);
+    if (action === 'mask-copy-to') openMaskCommand('copyTo', layer.id);
+    if (action === 'mask-feather' || action === 'mask-density') openMaskCommand(action === 'mask-feather' ? 'feather' : 'density', layer.id);
+    if (action === 'mask-refine') actions?.openSelectionRefinement('feather');
+    if (action === 'mask-invert') maskState.setLayerMaskProperties(layer.id, { inverted: !layer.maskProperties?.inverted });
+    if (action === 'mask-link') maskState.toggleLayerMaskLinked(layer.id);
+    if ((action === 'mask-alone' || action === 'mask-overlay') && maskState.document) useMaskViewStore.getState().toggle(maskState.document.id, layer.id, action === 'mask-alone' ? 'alone' : 'overlay');
     if (action === 'mask-toggle') toggleLayerMaskEnabled(layer.id);
     if (action === 'mask-apply') requestMaskReview(layer, 'apply');
     if (action === 'mask-delete') requestMaskReview(layer, 'delete');
@@ -2782,9 +2814,10 @@ function LayerContextMenuBody({
   selected: boolean;
   selectedLayerCount: number;
 }) {
+  const maskClipboard = useEditorStore(state => state.maskClipboard);
   return (
     <LayerContextMenuEntries
-      items={contextMenuItems(document, layer, hasSelection, selected, selectedLayerCount)}
+      items={contextMenuItems(document, layer, hasSelection, selected, selectedLayerCount, Boolean(maskClipboard))}
       layer={layer}
       onContextAction={onContextAction}
     />

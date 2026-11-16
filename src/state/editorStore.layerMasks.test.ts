@@ -30,6 +30,7 @@ const state = () => useEditorStore.getState();
 const layer = (id = 'a') => state().document!.layers.find(layer => layer.id === id)!;
 
 beforeEach(() => {
+  state().maskClipboard = null;
   vi.clearAllMocks(); masks.clear(); backups.clear(); pixels.clear(); pixelBackups.clear();
   state().setDocument(createDocument({ name: 'Masks', width: 2, height: 1, activeLayerId: 'a',
     layers: ['a', 'b'].map(id => createRasterLayer({ id, name: id, width: 2, height: 1 })) }));
@@ -145,6 +146,39 @@ describe('layer mask history', () => {
     expect(() => state().copyLayerMask('a', 'b')).toThrow('upload failed');
     expect(state().document).toBe(before); expect(state().history.undoStack).toHaveLength(count);
     expect(masks.get('b')).toEqual(new Float32Array([0, 0]));
+  });
+
+  it('copies a snapshot without History, then pastes with one exact Undo/Redo after the source changes', () => {
+    state().addLayerMask('white'); masks.set('a', new Float32Array([0.2, 0.8]));
+    state().setLayerMaskProperties('a', { inverted: true, feather: 8, density: 0.4 });
+    const copied = state().document; const count = state().history.undoStack.length;
+    state().copyLayerMaskToClipboard('a');
+    expect(state().document).toBe(copied); expect(state().history.undoStack).toHaveLength(count);
+    masks.set('a', new Float32Array([0, 0])); state().setLayerMaskProperties('a', { density: 1 });
+    state().setActiveLayer('b'); const before = state().document; const entries = state().history.undoStack.length;
+    state().pasteLayerMask('b');
+    expect(masks.get('b')).toEqual(new Float32Array([0.2, 0.8]));
+    expect(layer('b').maskProperties).toMatchObject({ inverted: true, feather: 8, density: 0.4 });
+    expect(state().history.undoStack).toHaveLength(entries + 1);
+    state().undo(); expect(state().document).toBe(before); expect(masks.has('b')).toBe(false);
+    state().redo(); expect(masks.get('b')).toEqual(new Float32Array([0.2, 0.8]));
+  });
+
+  it('refuses Paste without coverage or onto a locked layer before publishing resources or History', () => {
+    const original = state().document; state().pasteLayerMask('b'); expect(state().document).toBe(original);
+    state().addLayerMask('white'); state().copyLayerMaskToClipboard('a');
+    state().setDocument({ ...state().document!, layers: state().document!.layers.map(layer => layer.id === 'b' ? { ...layer, locked: true } : layer) });
+    const before = state().document; const count = state().history.undoStack.length;
+    state().pasteLayerMask('b'); expect(state().document).toBe(before); expect(masks.has('b')).toBe(false);
+    expect(state().history.undoStack).toHaveLength(count);
+  });
+
+  it('pastes over a disabled mask and restores its exact bytes, properties and enabled state', () => {
+    state().addLayerMask('white'); state().copyLayerMaskToClipboard('a');
+    state().setActiveLayer('b'); state().addLayerMask('black'); state().setLayerMaskProperties('b', { feather: 3, density: 0.8 });
+    state().toggleLayerMaskEnabled('b'); const before = state().document;
+    state().pasteLayerMask('b'); expect(layer('b').maskEnabled).toBe(true); expect(layer('b').maskProperties).toBeUndefined();
+    state().undo(); expect(state().document).toBe(before); expect(masks.get('b')).toEqual(new Float32Array([0, 0]));
   });
 
   it('leaves an unlinked mask in place during numeric and alignment moves, with exact Undo', () => {

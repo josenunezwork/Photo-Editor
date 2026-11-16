@@ -43,8 +43,7 @@ describe('layerPlacementSlice', () => {
   });
 
   it('reads the document through the get port before fitting, and stays silent without one', () => {
-    // fitLayerToBounds and fillLayerToBounds are the only placement actions that read `get`: they
-    // compute the fitted rect outside the command so an already-fitted layer costs no history.
+    // Fitting resolves geometry before committing so an already-fitted layer costs no history.
     const commitDocumentChange = vi.fn();
     const empty = createLayerPlacementSlice({ get: () => ({ document: null }), commitDocumentChange });
 
@@ -111,4 +110,53 @@ it('resizes perspective geometry, rejects invalid corners, and makes repeated si
   slice.fillLayerToBounds('active');
   expect(Math.min(...document.layers[0]!.quad!.corners.map((p) => p.y))).toBeCloseTo(0);
   expect(Math.max(...document.layers[0]!.quad!.corners.map((p) => p.y))).toBeCloseTo(80);
+});
+
+it('never calls the commit port for unchanged, rejected, locked or unsupported numeric geometry', () => {
+  const document = placementDocument();
+  const commitDocumentChange = vi.fn();
+  const slice = createLayerPlacementSlice({ get: () => ({ document }), commitDocumentChange });
+  slice.setLayerSize('active', { w: 40, h: 30 });
+  slice.setLayerRotation('active', 0);
+  slice.setLayerOffset('active', { x: 0, y: 0 });
+  slice.setLayerCorner('active', 0, { x: 0, y: 0 });
+  slice.setLayerCorner('active', 0, { x: 40, y: 0 });
+  slice.setLayerSize('active', { w: 0, h: 30 });
+  slice.setLayerSize('missing', { w: 80, h: 60 });
+  document.layers[0]!.locked = true;
+  slice.setLayerSize('active', { w: 80, h: 60 });
+  slice.setLayerRotation('active', 1);
+  document.layers[0]!.locked = false;
+  document.layers[0]!.type = 'group';
+  slice.setLayerSize('active', { w: 80, h: 60 });
+  expect(commitDocumentChange).not.toHaveBeenCalled();
+});
+
+it.each(['w', 'h'] as const)('changes exact %s independently and scales both axes in one command', (axis) => {
+  let document = placementDocument();
+  const before = document;
+  const entries: Document[] = [];
+  const slice = createLayerPlacementSlice({ get: () => ({ document }), commitDocumentChange: (_label, map) => {
+    entries.push(document);
+    document = map(document);
+  } });
+  slice.setLayerSize('active', { ...document.layers[0]!.size, [axis]: 60.12345 });
+  expect(document.layers[0]!.size[axis]).toBe(60.12345);
+  expect(document.layers[0]!.size[axis === 'w' ? 'h' : 'w']).toBe(axis === 'w' ? 30 : 40);
+  expect(entries).toEqual([before]);
+  const size = document.layers[0]!.size;
+  slice.setLayerSize('active', { w: size.w * 1.125, h: size.h * 1.125 });
+  expect(document.layers[0]!.size).toEqual({ w: size.w * 1.125, h: size.h * 1.125 });
+  expect(entries).toHaveLength(2);
+});
+
+it.each([0, 1, 2, 3])('edits both coordinates of corner %i with one command per edit', (index) => {
+  let document = placementDocument();
+  const commitDocumentChange = vi.fn((_label: string, map: (doc: Document) => Document) => { document = map(document); });
+  const slice = createLayerPlacementSlice({ get: () => ({ document }), commitDocumentChange });
+  const corners = [{ x: 2.12345, y: 3.12345 }, { x: 43.23456, y: 2.23456 }, { x: 42.34567, y: 33.34567 }, { x: 1.45678, y: 32.45678 }];
+  slice.setLayerCorner('active', index, corners[index]!);
+  expect(document.layers[0]!.quad?.corners[index]).toEqual(corners[index]);
+  slice.setLayerCorner('active', index, corners[index]!);
+  expect(commitDocumentChange).toHaveBeenCalledTimes(1);
 });

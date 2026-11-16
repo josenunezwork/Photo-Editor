@@ -83,6 +83,7 @@ const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'wand-select-host',
   'photoshop',
   'photoshop-vendor',
+  'gpu-paint',
   'text-format',
   'color-comparison',
   'library-organization',
@@ -195,6 +196,48 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/src/engine/CompositorExtra.ts')).toBeUndefined();
     expect(manualChunkForPinnedSource('/project/src/ui/layout/AppShell.tsx')).toBeUndefined();
     expect(manualChunkForPinnedSource('/project/node_modules/react/index.js')).toBeUndefined();
+  });
+
+  it('keeps selection and inspection calculations out of the boot co-location set', () => {
+    for (const path of [
+      'src/tools/select/fuzzy.ts',
+      'src/lib/automation/agent/agentImageInspection.ts',
+      'src/lib/automation/agent/selection/agentColorRangeSelection.ts',
+    ]) {
+      expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
+    }
+    expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/agentImageInspection.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/execution/agentExactResourceCommand.ts')).toBe('agent-run');
+  });
+
+  it('co-locates the asynchronous readback pieces fetched together for layer thumbnails', () => {
+    for (const file of ['asyncTextureReadback', 'TextureUploadVerifier', 'layerThumbnailRetention']) {
+      expect(manualChunkForPinnedSource('/project/src/engine/' + file + '.ts')).toBe('compositor-readback-async');
+    }
+    expect(emittedChunkFileName('compositor-readback-async')).toBe('assets/[name]-[hash].js');
+    const manifest = JSON.parse(buildPrecacheManifest(['assets/compositor-readback-async-abc123.js'])) as string[];
+    expect(manifest).toContain('./assets/compositor-readback-async-abc123.js');
+  });
+
+  it('keeps Color Range out of the idle dialog warmer while precaching its complete first-use surface', () => {
+    for (const file of ['ColorRangeDialogHost.tsx', 'ColorRangeDialog.tsx', 'colorRangeSelection.ts']) {
+      expect(manualChunkForPinnedSource('/project/src/ui/dialogs/' + file)).toBe('color-range-dialog');
+    }
+    expect(emittedChunkFileName('color-range-dialog')).toBe('assets/[name]-[hash].js');
+  });
+
+  it('loads undo tile serialization and storage together without changing offline availability', () => {
+    for (const file of ['regionTileSpillSerialization', 'regionTileSpillStorage']) {
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/pixelOps/' + file + '.ts')).toBe('undo-tile-spill');
+    }
+    expect(emittedChunkFileName('undo-tile-spill')).toBe('assets/[name]-[hash].js');
+  });
+
+  it('fetches Wand calculation and its first outline together, retaining installed offline selection', () => {
+    for (const path of ['src/ui/canvas/overlay/selectionOutline.ts', 'src/tools/select/wandSelectionMath.ts', 'src/tools/select/wandReducedPreview.ts', 'src/tools/select/fuzzy.ts']) {
+      expect(manualChunkForPinnedSource('/project/' + path)).toBe('native-selection');
+    }
+    expect(emittedChunkFileName('native-selection')).toBe('assets/[name]-[hash].js');
   });
 
   it('keeps only the first-draft controls in the dedicated Agent chunk', () => {
@@ -744,6 +787,9 @@ describe('manualChunks dispatches every source pin through the shared resolver',
 });
 
 const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
+  'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts': ['marketplace-batch', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts': ['local-segmentation', 'agent-run'],
@@ -1025,6 +1071,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
+  { chunk: 'gpu-paint', match: 'exact', path: 'src/engine/gpuPaint.ts' },
   { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },

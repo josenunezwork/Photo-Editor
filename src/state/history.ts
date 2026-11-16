@@ -103,14 +103,57 @@ const ADJUSTMENT_LABEL_TERMS = [
   'lens flare',
   'light leak',
   'layer style',
+  'ask:',
+  'dehaze',
+  'invert',
+  'posterize',
+  'solarize',
+  'sepia',
+  'threshold',
+  'hue',
+  'desaturate',
+  'retinex',
+  'equalize',
+  'denoise',
+  'canny',
+  'crosshatch',
+  'stipple',
+  'low poly',
+  'pixel art',
+  'median',
+  'normal map',
+  'superpixel',
+  'quantize',
+  'pixel sort',
+  'kuwahara',
+  'diffusion',
+  '3d lut',
+  'filter',
+  'tone',
+  'spread',
+  'edge detect',
+  'twirl',
+  'ripple',
+  'waves',
+  'pinch',
+  'lens',
+  'polar coordinates',
+  'chromatic aberration',
+  'film grain',
+  'kaleidoscope',
+  'tilt-shift',
+  'scanlines',
+  'high pass',
+  'clouds',
+  'glitch',
 ] as const;
 
 const FILL_LABEL_TERMS = ['fill', 'bucket', 'gradient'] as const;
 const FILE_LABEL_TERMS = ['open', 'save', 'export', 'import', 'place', 'paste', 'clipboard', 'project', 'sample'] as const;
-const LAYER_LABEL_TERMS = ['layer', 'group', 'blend mode', 'text'] as const;
+const LAYER_LABEL_TERMS = ['layer', 'group', 'blend mode', 'text', 'flatten', 'merge', 'stamp', 'smart object', 'rasterize', 'clipping', 'blend if'] as const;
 const MASK_LABEL_TERMS = ['mask'] as const;
-const PAINT_LABEL_TERMS = ['brush', 'pencil', 'paint', 'erase', 'eraser', 'clone'] as const;
-const SELECTION_LABEL_TERMS = ['selection', 'select', 'feather', 'grow', 'shrink', 'border'] as const;
+const PAINT_LABEL_TERMS = ['brush', 'pencil', 'paint', 'erase', 'eraser', 'clone', 'dodge', 'burn', 'sponge', 'smudge', 'liquify', 'heal', 'healing'] as const;
+const SELECTION_LABEL_TERMS = ['selection', 'select', 'feather', 'grow', 'shrink', 'border', 'deselect', 'marquee', 'lasso', 'wand', 'subject', 'sky'] as const;
 const TRANSFORM_LABEL_TERMS = [
   'transform',
   'move',

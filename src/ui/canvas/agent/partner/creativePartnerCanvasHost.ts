@@ -1,4 +1,5 @@
-import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
+import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
@@ -49,6 +50,20 @@ import { askStarterModelKey, askStarterPhotoContentKey, renderAskStarterThumbnai
 import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1,
   CreativePartnerRegionReviewV1, CreativePartnerSelectedAreaControlsV1, CreativePartnerSelectedAreaViewV1, CreativePartnerSourceRefusalDetailV1,
   CreativePartnerStarterThumbnailsJobV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Session Contracts — Progressive display, dependency ports, and admission constants are the host's public shape.
+//   2. Session State and Source Guards — Frames, taste captures, photo statistics, and environment currency share one closure.
+//   3. Kept-appearance Protection — Held and proposed protection, freezing against the kept graph, and its controls stay session state.
+//   4. Context, Stages, and Provider — Context host, local stages, and provider host read the same native adapter and frames.
+//   5. Coordinator and Review Lifecycle — The assignment coordinator, series source, demonstration, review, and subscriptions bind together.
+//   6. Background Preparation — Quiet-time admission prepares a source that only an explicit send may claim.
+//   7. Selected Area and Subject Background — Selection coverage, the selected-area view, and lazy subject-background loading target regions.
+//   8. Public Session — The frozen session object exposes every control over the state above.
+// Search for "── N." to jump. Readers that parse this file as text: scripts/vite.config.chunk-policy.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Session Contracts ─────────────────────────────────────────────────────
 
 function yieldForLargePhotoPaint(pixels: number): Promise<void> {
   if (pixels < 5_000_000 || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
@@ -113,6 +128,8 @@ type NativeFrame = Readonly<{ attempt: CreativeAssignmentAttemptV1; frame: Creat
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 
 
+// ── 2. Session State and Source Guards ───────────────────────────────────────
+
 /** One private composition. Opening it captures nothing; explicit admission binds a real source. */
 export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanvasDependenciesV1): CreativePartnerCanvasSessionWithProgressiveV1 {
   const starterAudition = createAskStarterAudition(ports);
@@ -175,6 +192,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
 
   const read = (): Environment | null => { try { return ports.readEnvironment(); } catch { return null; } };
   const photoStatistics = createCreativePartnerPhotoStatistics(read);
+  type PhotoSnapshot = NonNullable<ReturnType<typeof photoStatistics.peek>>;
+  const lookStatisticsCache = new WeakMap<object, { cutout: object | null; statistics: PhotoSnapshot['whole'] }>();
+  const lookStatistics = (snapshot: PhotoSnapshot) => {
+    const whole = snapshot.whole;
+    if (!whole) return null;
+    const cutout = subjectBackground?.peekWorking() ?? null;
+    const cached = lookStatisticsCache.get(whole);
+    if (cached?.cutout === cutout) return cached.statistics;
+    const statistics = analyseLookPhoto(snapshot.sample, whole, cutout);
+    lookStatisticsCache.set(whole, { cutout, statistics });
+    return statistics;
+  };
   /**
    * UX14 A. Asked only after the adapter refused: is the reason a single raster's transparent pixels? A photo with
    * transparency was answered as an unsupported request, which sent people looking for other words. This reads the
@@ -277,6 +306,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
    */
   const progressiveChannel: CreativePartnerCanvasProgressiveChannelV1 = Object.freeze({ get: liveProgressive,
     subscribe(listener: () => void) { progressiveListeners.add(listener); return () => { progressiveListeners.delete(listener); }; } });
+
+  // ── 3. Kept-appearance Protection ──────────────────────────────────────────
 
   /**
    * The ongoing protected appearance (CP0 §3, CP1 §9, ADR 0082). It is deliberately
@@ -449,6 +480,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
   });
 
+  // ── 4. Context, Stages, and Provider ───────────────────────────────────────
+
   const context = createCreativePartnerContextHostV1({ assignment: () => controller,
     changed: () => { nativeReview = null; reviewFrameId = null; clearProgressive(); clearRegion(); clearTaste(); provider.invalidate(); },
   });
@@ -554,7 +587,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         });
         if (interpreted?.code === 'interpreted' && lightBackgroundRegion && !automaticProtectionOff) {
           if (explicitArea) automaticProtectionOff = true;
-          // Anything the relocation left on the whole photo (a vignette beside other edits) stays protected.
+          // Colour corrections retain the automatic protection; an explicit mood keeps its whole-photo scope.
           else interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true);
         }
       }
@@ -704,7 +737,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           : interpretCreativeAssignmentLocallyV1({ ...unmasked, graph: interpretGraph, scope: interpretScope,
             subjectBackgroundCapability: adapter?.getSubjectBackgroundCapability() ?? unmasked.subjectBackgroundCapability,
             text: wholeFrame.text, conversation,
-            photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
+            photoStatistics: sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null,
             regionPhotoStatistics: regionStatistics,
             hasMarkedTarget: Boolean(markedAreaRegion) || Boolean(sample?.source.document.selection) });
         if (interpreted.code === 'interpreted') {
@@ -721,7 +754,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               },
             };
           }
-          if (!markedAreaRegion && !automaticProtectionOff && !wholeFrame.includingBackground && !lightBackgroundRegion && sample
+          if (!markedAreaRegion && !automaticProtectionOff && !wholeFrame.includingBackground && !lookRequestsMood(request.text) && !lightBackgroundRegion && sample
             && request.scope.kind === 'whole-photo' && adapter
             && request.graph.regions.length === 0
             && interpreted.graph.operations.some(operation => operation.scope.kind === 'whole-photo')
@@ -827,6 +860,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return refused('stale-frame');
     },
   });
+
+  // ── 5. Coordinator and Review Lifecycle ────────────────────────────────────
+
   const controller = createCreativeAssignmentCoordinatorV1({ sessionId, assignmentId, source: null, graph: null,
     stages: provider.composition.stages, coverage: provider.composition.coverage,
     getOrigin: provider.composition.getOrigin,
@@ -997,6 +1033,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
     releasePreview: releaseReviewedPreview,
   });
+
+  // ── 6. Background Preparation ──────────────────────────────────────────────
+
   /**
    * MAGIC1 S1 — background admission. While Ask is open on a photo, the photo is read back and
    * identified (the adapter's admission: the streamed native source digest and its resource
@@ -1089,6 +1128,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     return adapter && prepared === held && !held.recovery && preparedMatches(held, read()) && adapter.sourceIsCurrent() ? adapter : null;
   };
   schedulePreparation();
+
+  // ── 7. Selected Area and Subject Background ────────────────────────────────
 
   /**
    * MAGIC1 T — the person's selection as Ask's target; contract on `CreativePartnerSelectedAreaControlsV1`.
@@ -1241,6 +1282,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     if (disposed) subjectBackground.dispose();
     return subjectBackground;
   });
+
+  // ── 8. Public Session ──────────────────────────────────────────────────────
+
   const session: CreativePartnerCanvasSessionWithProgressiveV1 = {
     prepareSource: () => { preparationEnabled = true; schedulePreparation(); },
     pausePreparation: () => { preparationEnabled = false; discardPrepared(); photoStatistics.invalidate(); },
@@ -1348,7 +1392,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     subscribePhotoStatistics: photoStatistics.subscribe,
     peekPhotoStatistics() {
       const sample = photoStatistics.peek();
-      return sample ? sample.source.document.selection ? sample.selected : sample.whole : null;
+      return sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null;
     },
     peekStarterThumbnailKey() {
       if (disposed || recovering || publishing) return null;
@@ -1405,7 +1449,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (publishing || currentRegion || preparingReview) return refused('busy');
       const sample = !automaticProtectionOff ? photoStatistics.peek() : null;
       const reference = sample ? analyseLightBackground(sample.sample) : null;
-      const lightMask = sample && reference ? lightBackgroundSubjectMask(sample.sample, reference, subjectBackground?.peekWorking()) : null;
+      const lightMask = sample && reference && !lookRequestsMood(options?.text ?? '') && !graph.operations.some(operation => operation.kind === 'vignette') ? lightBackgroundSubjectMask(sample.sample, reference, subjectBackground?.peekWorking()) : null;
       if (!native && controller.client.getView().currentDraft === null) {
         return starterAudition.show(graph, options?.presentation ?? { visualLabel: COPY.draftPreview, announceShown: '', announceCleared: '' }, lightMask);
       }

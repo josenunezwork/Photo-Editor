@@ -4,7 +4,7 @@
 export const HEAL_MAX_RADIUS = 96;
 
 /** Mirrors `SPOT_HEAL_AUTOMATIC_MAX_RADIUS`: the largest radius that finds its own source. */
-export const HEAL_AUTOMATIC_MAX_RADIUS = 16;
+export const HEAL_AUTOMATIC_MAX_RADIUS = 48;
 
 /** The widest footprint a healing dab can change, whatever the Size slider says. */
 export const HEAL_MAX_DIAMETER = HEAL_MAX_RADIUS * 2;

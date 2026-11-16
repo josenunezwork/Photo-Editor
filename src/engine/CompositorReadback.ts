@@ -1,3 +1,5 @@
+import { waitGpuFenceAsync } from './gl/waitGpuFence';
+import type { AsyncReadbackPorts } from './asyncTextureReadback';
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import { Framebuffer } from './gl/framebuffer';
@@ -88,53 +90,7 @@ void main() {
 }
 `;
 
-// Exhaustive GPU texel-by-texel round-trip verification for async checked layer
-// and mask installs. Each output fragment inspects an 8x8 block of source texels
-// so Keep never stalls on a document-sized synchronous CPU readPixels + byte scan.
-const rgba8MatchFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-uniform sampler2D uInstalled;
-uniform sampler2D uUpload;
-uniform vec2 uSize;
-uniform int uMaskAlpha8;
-out vec4 outColor;
-${colorManagementGLSL}
-void main() {
-  ivec2 size = ivec2(uSize);
-  ivec2 base = ivec2(gl_FragCoord.xy) * 8;
-  float ok = 1.0;
-  for (int dy = 0; dy < 8; dy += 1) {
-    int y = base.y + dy;
-    if (y >= size.y) continue;
-    int installedY = size.y - 1 - y;
-    for (int dx = 0; dx < 8; dx += 1) {
-      int x = base.x + dx;
-      if (x >= size.x) continue;
-      if (uMaskAlpha8 == 1) {
-        float exp255 = floor(texelFetch(uUpload, ivec2(x, y), 0).r * 255.0 + 0.5);
-        vec4 act255 = floor(texelFetch(uInstalled, ivec2(x, installedY), 0) * 255.0 + 0.5);
-        vec4 diff = abs(act255 - vec4(exp255, exp255, exp255, 255.0));
-        if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
-          ok = 0.0;
-        }
-      } else {
-        vec4 expected = texelFetch(uUpload, ivec2(x, y), 0);
-        vec4 actualLin = texelFetch(uInstalled, ivec2(x, installedY), 0);
-        vec4 actualSrgb = vec4(linear_to_srgb(clamp(actualLin.rgb, 0.0, 1.0)), clamp(actualLin.a, 0.0, 1.0));
-        vec4 exp255 = floor(expected * 255.0 + 0.5);
-        vec4 diff = abs(actualSrgb * 255.0 - exp255);
-        if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
-          ok = 0.0;
-        }
-      }
-    }
-  }
-  outColor = vec4(ok, ok, ok, 1.0);
-}
-`;
-
-const matchReduceFragmentShader = `#version 300 es
+export const matchReduceFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D uSource;
@@ -195,7 +151,7 @@ export interface PendingPboRead {
   byteLength: number;
 }
 
-function encodeThumbnailDataUrl(pixels: Uint8ClampedArray, width: number, height: number): string | null {
+export function encodeThumbnailDataUrl(pixels: Uint8ClampedArray, width: number, height: number): string | null {
   const flipped = new Uint8ClampedArray(pixels.length);
   const rowBytes = width * 4;
   for (let y = 0; y < height; y += 1) {
@@ -210,38 +166,13 @@ function encodeThumbnailDataUrl(pixels: Uint8ClampedArray, width: number, height
   return canvas.toDataURL('image/png');
 }
 
-function waitGpuFenceAsync(
-  gl: WebGL2RenderingContext,
-  sync: WebGLSync,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
-    const poll = () => {
-      if (signal?.aborted || gl.isContextLost()) {
-        resolve(false);
-        return;
-      }
-      const status = gl.clientWaitSync(sync, 0, 0);
-      if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) {
-        resolve(true);
-        return;
-      }
-      if (status === gl.WAIT_FAILED) {
-        resolve(false);
-        return;
-      }
-      setTimeout(poll, 2);
-    };
-    poll();
-  });
-}
-
 /** Owns the incidental GPU-to-CPU and Canvas2D encoding boundary. */
 export class CompositorReadback {
+  private disposed = false;
   private readonly thumbnailProgram: Program;
   private readonly pixelSampleProgram: Program;
   private readonly regionSampleProgram: Program;
-  private rgba8MatchProgram: Program | null = null;
+  private uploadVerifier: import('./TextureUploadVerifier').TextureUploadVerifier | null = null;
   private nativeBitExactMatchProgram: Program | null = null;
   private matchReduceProgram: Program | null = null;
 
@@ -255,11 +186,12 @@ export class CompositorReadback {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.thumbnailProgram.destroy();
     this.pixelSampleProgram.destroy();
     this.regionSampleProgram.destroy();
-    this.rgba8MatchProgram?.destroy();
-    this.rgba8MatchProgram = null;
+    this.uploadVerifier?.dispose();
+    this.uploadVerifier = null;
     this.nativeBitExactMatchProgram?.destroy();
     this.nativeBitExactMatchProgram = null;
     this.matchReduceProgram?.destroy();
@@ -300,124 +232,9 @@ export class CompositorReadback {
     maskOnly: boolean,
     signal?: AbortSignal,
   ): Promise<ReadbackPixels | null> {
-    if (signal?.aborted) return null;
-    const byteLength = checkedRgba8BufferByteLength(width, height, 'Readback image');
-    const gl = this.gl;
-    if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
-      return this.readTextureSrgb(texture, width, height, maskOnly);
-    }
-
-    const pbos: Array<{ pbo: WebGLBuffer | null; byteOffset: number; byteLength: number }> = [];
-    let sync: WebGLSync | null = null;
-    try {
-      const exactSize = width === texture.width && height === texture.height;
-      const rowBytes = width * 4;
-      const maxStripRows = exactSize
-        ? Math.max(1, Math.min(height, Math.floor(33_554_432 / Math.max(4, rowBytes))))
-        : height;
-
-      this.withGlState(() => {
-        this.assertNoGlError('before async texture readback');
-        gl.disable(gl.SCISSOR_TEST);
-        const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-        const target = Framebuffer.create(gl, {
-          width,
-          height: maxStripRows,
-          internalFormat: gl.RGBA8,
-          format: gl.RGBA,
-          type: gl.UNSIGNED_BYTE,
-          filter: gl.NEAREST,
-          wrap: gl.CLAMP_TO_EDGE,
-        });
-        try {
-          if (exactSize) {
-            for (let stripY = 0; stripY < height; stripY += maxStripRows) {
-              const rows = Math.min(maxStripRows, height - stripY);
-              const stripBytes = rows * rowBytes;
-              target.bind();
-              gl.viewport(0, 0, width, rows);
-              this.renderRegionSample(texture, 0, stripY, width, rows, width, height, maskOnly);
-              const pbo = gl.createBuffer();
-              if (!pbo) throw new Error('Unable to create PIXEL_PACK_BUFFER.');
-              pbos.push({ pbo, byteOffset: stripY * rowBytes, byteLength: stripBytes });
-              gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-              gl.bufferData(gl.PIXEL_PACK_BUFFER, stripBytes, gl.STREAM_READ);
-              gl.readPixels(0, 0, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-            }
-          } else {
-            target.bind();
-            this.renderThumbnail(texture, maskOnly, false);
-            const pbo = gl.createBuffer();
-            if (!pbo) throw new Error('Unable to create PIXEL_PACK_BUFFER.');
-            pbos.push({ pbo, byteOffset: 0, byteLength });
-            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-            gl.bufferData(gl.PIXEL_PACK_BUFFER, byteLength, gl.STREAM_READ);
-            gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-          }
-
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
-          sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-          if (!sync) throw new Error('Unable to create GPU fence sync.');
-          gl.flush();
-          this.assertNoGlError('during async texture readback submission');
-        } finally {
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
-          target.destroy();
-        }
-      });
-
-      const signaled = await waitGpuFenceAsync(gl, sync!, signal);
-      if (!signaled || signal?.aborted || gl.isContextLost()) {
-        return null;
-      }
-
-      const data = new Uint8Array(byteLength);
-      let sliceStart = typeof performance !== 'undefined' ? performance.now() : 0;
-
-      for (let index = 0; index < pbos.length; index += 1) {
-        const entry = pbos[index]!;
-        if (!entry.pbo) continue;
-        const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-        try {
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, entry.pbo);
-          gl.getBufferSubData(
-            gl.PIXEL_PACK_BUFFER,
-            0,
-            data.subarray(entry.byteOffset, entry.byteOffset + entry.byteLength),
-          );
-        } finally {
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
-          try { gl.deleteBuffer(entry.pbo); } catch { /* Ignore cleanup on lost context. */ }
-          entry.pbo = null;
-        }
-
-        const now = typeof performance !== 'undefined' ? performance.now() : 0;
-        if (index + 1 < pbos.length && now - sliceStart > 24) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-          if (signal?.aborted || gl.isContextLost()) {
-            return null;
-          }
-          sliceStart = typeof performance !== 'undefined' ? performance.now() : 0;
-        }
-      }
-
-      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
-        return null;
-      }
-      return { width, height, data };
-    } catch {
-      return null;
-    } finally {
-      if (sync) {
-        try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
-      }
-      for (const entry of pbos) {
-        if (entry.pbo) {
-          try { gl.deleteBuffer(entry.pbo); } catch { /* Ignore cleanup on lost context. */ }
-          entry.pbo = null;
-        }
-      }
-    }
+    const readback = await import('./asyncTextureReadback').catch(() => null);
+    if (!readback || this.disposed) return null;
+    return readback.readTextureSrgbAsync(this.asyncReadbackPorts(), texture, width, height, maskOnly, signal);
   }
 
   /**
@@ -475,120 +292,9 @@ export class CompositorReadback {
     signal?: AbortSignal,
     regions?: readonly { x: number; y: number; w: number; h: number }[],
   ): Promise<ReadbackPixels | null> {
-    if (signal?.aborted) return null;
-    const x = Math.floor(rect.x);
-    const y = Math.floor(rect.y);
-    const width = Math.ceil(rect.w);
-    const height = Math.ceil(rect.h);
-    if (!Number.isSafeInteger(sourceWidth) || !Number.isSafeInteger(sourceHeight)
-      || sourceWidth <= 0 || sourceHeight <= 0 || texture.width !== sourceWidth || texture.height !== sourceHeight
-      || x < 0 || y < 0 || width <= 0 || height <= 0 || (!regions && (x + width > sourceWidth || y + height > sourceHeight))) {
-      return null;
-    }
-    if (regions && (regions.length < 1 || regions.length > 64 || regions.some(region =>
-      ![region.x, region.y, region.w, region.h].every(Number.isSafeInteger)
-      || region.x < 0 || region.y < 0 || region.w !== regions[0]!.w || region.h !== regions[0]!.h
-      || region.w < 1 || region.h < 1 || region.x + region.w > sourceWidth || region.y + region.h > sourceHeight))) return null;
-    if (regions && regions.length > 1 && width * height > 262_144) {
-      const edgeWidth = regions[0]!.w, edgeHeight = regions[0]!.h;
-      const columns = width / edgeWidth;
-      if (!Number.isInteger(columns) || height % edgeHeight !== 0 || regions.length > columns * height / edgeHeight) return null;
-      const batchSize = Math.max(1, Math.floor(262_144 / (edgeWidth * edgeHeight)));
-      const data = new Uint8Array(checkedRgba8BufferByteLength(width, height, 'Sample atlas'));
-      // Small independent PBO submissions bound driver stalls as well as JavaScript copies.
-      for (let offset = 0; offset < regions.length; offset += batchSize) {
-        if (signal?.aborted) return null;
-        const batch = regions.slice(offset, offset + batchSize);
-        const pixels = await this.readTextureRegionSrgbAsync(texture, sourceWidth, sourceHeight,
-          { x: 0, y: 0, w: edgeWidth * batch.length, h: edgeHeight }, maskOnly, signal, batch);
-        if (!pixels) return null;
-        for (let index = 0; index < batch.length; index += 1) {
-          const tile = offset + index;
-          for (let row = 0; row < edgeHeight; row += 1) data.set(
-            pixels.data.subarray((row * pixels.width + index * edgeWidth) * 4, (row * pixels.width + (index + 1) * edgeWidth) * 4),
-            ((Math.floor(tile / columns) * edgeHeight + row) * width + tile % columns * edgeWidth) * 4);
-        }
-        await new Promise<void>(resolve => setTimeout(resolve, 0));
-      }
-      return { width, height, data };
-    }
-    const gl = this.gl;
-    if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
-      if (!regions) return this.readTextureRegionSrgb(texture, sourceWidth, sourceHeight, rect, maskOnly);
-      const data = new Uint8Array(width * height * 4);
-      const columns = width / regions[0]!.w;
-      for (const [index, region] of regions.entries()) {
-        const tile = this.readTextureRegionSrgb(texture, sourceWidth, sourceHeight, region, maskOnly);
-        if (!tile) return null;
-        for (let row = 0; row < region.h; row += 1) data.set(tile.data.subarray(row * region.w * 4, (row + 1) * region.w * 4),
-          ((Math.floor(index / columns) * region.h + row) * width + index % columns * region.w) * 4);
-      }
-      return { width, height, data };
-    }
-    const byteLength = checkedRgba8BufferByteLength(width, height, 'Regional readback image');
-    let pbo: WebGLBuffer | null = null;
-    let sync: WebGLSync | null = null;
-    try {
-      this.withGlState(() => {
-        this.assertNoGlError('before async regional texture readback');
-        gl.disable(gl.SCISSOR_TEST);
-        const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-        const target = Framebuffer.create(gl, {
-          width, height, internalFormat: gl.RGBA8, format: gl.RGBA,
-          type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
-        });
-        try {
-          target.bind();
-          if (regions) {
-            const columns = width / regions[0]!.w;
-            for (const [index, region] of regions.entries()) {
-              const targetX = index % columns * region.w, targetY = Math.floor(index / columns) * region.h;
-              gl.viewport(targetX, targetY, region.w, region.h);
-              this.renderRegionSample(texture, region.x, region.y, region.w, region.h, sourceWidth, sourceHeight, maskOnly, targetX, targetY);
-            }
-          } else this.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly);
-          pbo = gl.createBuffer();
-          if (!pbo) throw new Error('Unable to create PIXEL_PACK_BUFFER.');
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-          gl.bufferData(gl.PIXEL_PACK_BUFFER, byteLength, gl.STREAM_READ);
-          gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
-          sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-          if (!sync) throw new Error('Unable to create GPU fence sync.');
-          gl.flush();
-          this.assertNoGlError('during async regional texture readback submission');
-        } finally {
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
-          target.destroy();
-        }
-      });
-
-      const signaled = await waitGpuFenceAsync(gl, sync!, signal);
-      if (!signaled || signal?.aborted || gl.isContextLost()) {
-        return null;
-      }
-      const data = new Uint8Array(byteLength);
-      const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-      try {
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
-      } finally {
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
-      }
-      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
-        return null;
-      }
-      return { width, height, data };
-    } catch {
-      return null;
-    } finally {
-      if (sync) {
-        try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
-      }
-      if (pbo) {
-        try { gl.deleteBuffer(pbo); } catch { /* Ignore cleanup on lost context. */ }
-      }
-    }
+    const readback = await import('./asyncTextureReadback').catch(() => null);
+    if (!readback || this.disposed) return null;
+    return readback.readTextureRegionSrgbAsync(this.asyncReadbackPorts(), texture, sourceWidth, sourceHeight, rect, maskOnly, signal, regions);
   }
 
   /**
@@ -629,112 +335,15 @@ export class CompositorReadback {
     maskAlpha8: boolean,
     signal?: AbortSignal,
   ): Promise<boolean> {
-    const gl = this.gl;
-    if (signal?.aborted || gl.isContextLost()
-      || installed.width !== width || installed.height !== height
-      || upload.width !== width || upload.height !== height
-      || typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
-      return false;
-    }
-    let pbo: WebGLBuffer | null = null;
-    let sync: WebGLSync | null = null;
-    let finalCount = 0;
-    try {
-      this.withGlState(() => {
-        if (gl.getError() !== gl.NO_ERROR) throw new Error('gl-error-before-verify');
-        gl.disable(gl.SCISSOR_TEST);
-        gl.activeTexture(gl.TEXTURE1);
-        const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
-        const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-        const targets: Framebuffer[] = [];
-        try {
-          this.rgba8MatchProgram ??= new Program(gl, fullscreenVertexShader, rgba8MatchFragmentShader);
-          let curW = Math.max(1, Math.ceil(width / 8));
-          let curH = Math.max(1, Math.ceil(height / 8));
-          let current = Framebuffer.create(gl, {
-            width: curW, height: curH, internalFormat: gl.RGBA8, format: gl.RGBA,
-            type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
-          });
-          targets.push(current);
-          current.bind();
-          this.rgba8MatchProgram.use();
-          installed.bind(0);
-          upload.bind(1);
-          this.rgba8MatchProgram.setUniform('uInstalled', { kind: 'sampler2D', value: 0 });
-          this.rgba8MatchProgram.setUniform('uUpload', { kind: 'sampler2D', value: 1 });
-          this.rgba8MatchProgram.setUniform('uSize', [width, height]);
-          this.rgba8MatchProgram.setUniform('uMaskAlpha8', { kind: 'int', value: maskAlpha8 ? 1 : 0 });
-          this.quad.drawFullscreen(this.rgba8MatchProgram);
-
-          while (curW > 64 || curH > 64) {
-            this.matchReduceProgram ??= new Program(gl, fullscreenVertexShader, matchReduceFragmentShader);
-            const nextW = Math.max(1, Math.ceil(curW / 8));
-            const nextH = Math.max(1, Math.ceil(curH / 8));
-            const next = Framebuffer.create(gl, {
-              width: nextW, height: nextH, internalFormat: gl.RGBA8, format: gl.RGBA,
-              type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
-            });
-            targets.push(next);
-            next.bind();
-            this.matchReduceProgram.use();
-            current.texture.bind(0);
-            this.matchReduceProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-            this.matchReduceProgram.setUniform('uSize', [curW, curH]);
-            this.quad.drawFullscreen(this.matchReduceProgram);
-            current = next;
-            curW = nextW;
-            curH = nextH;
-          }
-
-          finalCount = curW * curH;
-          current.bind();
-          pbo = gl.createBuffer();
-          if (!pbo) throw new Error('pbo-alloc-failed');
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-          gl.bufferData(gl.PIXEL_PACK_BUFFER, finalCount * 4, gl.STREAM_READ);
-          gl.readPixels(0, 0, curW, curH, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
-          sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-          if (!sync) throw new Error('fence-failed');
-          gl.flush();
-          if (gl.getError() !== gl.NO_ERROR) throw new Error('gl-error-during-verify');
-        } finally {
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
-          gl.activeTexture(gl.TEXTURE1);
-          gl.bindTexture(gl.TEXTURE_2D, prevTex1);
-          for (const t of targets) t.destroy();
-        }
-      });
-
-      const signaled = await waitGpuFenceAsync(gl, sync!, signal);
-      if (!signaled || signal?.aborted || gl.isContextLost() || finalCount <= 0) {
-        return false;
-      }
-      const reduced = new Uint8Array(finalCount * 4);
-      const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-      try {
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, reduced);
-      } finally {
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
-      }
-      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
-        return false;
-      }
-      for (let i = 0; i < reduced.length; i += 4) {
-        if (reduced[i] !== 255) return false;
-      }
-      return true;
-    } catch {
-      return false;
-    } finally {
-      if (sync) {
-        try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
-      }
-      if (pbo) {
-        try { gl.deleteBuffer(pbo); } catch { /* Ignore cleanup on lost context. */ }
-      }
-    }
+    const module = await import('./TextureUploadVerifier').catch(() => null);
+    if (!module || this.disposed) return false;
+    const { TextureUploadVerifier } = module;
+    this.uploadVerifier ??= new TextureUploadVerifier({
+      gl: this.gl,
+      quad: this.quad,
+      withGlState: operation => this.withGlState(operation),
+    });
+    return this.uploadVerifier.verify(installed, upload, width, height, maskAlpha8, signal);
   }
 
   /**
@@ -974,29 +583,9 @@ export class CompositorReadback {
     height: number,
     signal?: AbortSignal,
   ): Promise<string | null> {
-    if (signal?.aborted) return null;
-    const gl = this.gl;
-    if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
-      return this.captureThumbnail(texture, maskOnly, width, height);
-    }
-    let pending: PendingPboRead | null = null;
-    this.withGlState(() => {
-      const target = Framebuffer.create(gl, {
-        width, height, internalFormat: gl.RGBA8, format: gl.RGBA,
-        type: gl.UNSIGNED_BYTE, filter: gl.LINEAR, wrap: gl.CLAMP_TO_EDGE,
-      });
-      try {
-        target.bind();
-        this.renderThumbnail(texture, maskOnly);
-        pending = this.submitBoundFramebufferPboRead(width, height);
-      } finally {
-        target.destroy();
-      }
-    });
-    if (!pending) return null;
-    const raw = await this.finishPboReadRgba8Async(pending, signal);
-    if (!raw) return null;
-    return encodeThumbnailDataUrl(new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength), width, height);
+    const readback = await import('./asyncTextureReadback').catch(() => null);
+    if (!readback || this.disposed) return null;
+    return readback.captureThumbnailAsync(this.asyncReadbackPorts(), texture, maskOnly, width, height, signal);
   }
 
   submitBoundFramebufferPboRead(width: number, height: number): PendingPboRead | null {
@@ -1099,6 +688,21 @@ export class CompositorReadback {
     this.quad.drawFullscreen(this.regionSampleProgram);
   }
 
+  private asyncReadbackPorts(): AsyncReadbackPorts {
+    return {
+      gl: this.gl,
+      withGlState: (operation) => this.withGlState(operation),
+      assertNoGlError: (stage) => this.assertNoGlError(stage),
+      readTextureSrgb: (...args) => this.readTextureSrgb(...args),
+      readTextureRegionSrgb: (...args) => this.readTextureRegionSrgb(...args),
+      renderRegionSample: (...args) => this.renderRegionSample(...args),
+      renderThumbnail: (...args) => this.renderThumbnail(...args),
+      captureThumbnail: (...args) => this.captureThumbnail(...args),
+      submitBoundFramebufferPboRead: (...args) => this.submitBoundFramebufferPboRead(...args),
+      finishPboReadRgba8Async: (...args) => this.finishPboReadRgba8Async(...args),
+    };
+  }
+
   private assertPixelCoordinate(texture: Texture, x: number, y: number): void {
     if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= texture.width || y >= texture.height) {
       throw new Error('Pixel readback coordinate is outside the source texture.');
@@ -1185,184 +789,4 @@ export function quantizeFloatRgbaToU16(
   }
 }
 
-/**
- * Layer-thumbnail retention. GL-free on purpose — the caller supplies the
- * resource proof and the readback, so the retention rules stay unit-testable
- * in the Node lanes while the GPU half above is exercised in a real browser.
- *
- * {@link CompositorReadback.captureThumbnail} is a synchronous `readPixels`
- * plus a row flip, a second buffer, an `ImageData` copy and a PNG encode, and
- * a committed document revision advances for selection-only and metadata-only
- * edits that move no pixel source at all. Re-reading every layer on every
- * revision is therefore mostly waste. This planner keeps each encoded image
- * next to the resource proof it was read under and re-reads only the entries
- * whose proof no longer holds.
- */
-
-/** The encoded images the layers panel shows for one layer. */
-export interface RetainedThumbnailImage {
-  layer?: string;
-  mask?: string;
-}
-
-/** One retained image and the resource proof it was read under. */
-export interface RetainedLayerThumbnail<Witness> {
-  witness: Witness | null;
-  image: RetainedThumbnailImage;
-}
-
-export interface LayerThumbnailRetentionPorts<Witness> {
-  /**
-   * A proof of the layer's current pixel sources, or `null` when none can be
-   * taken. `null` means "unprovable", never "unchanged": an entry retained
-   * under a null witness is always re-read.
-   */
-  captureWitness(layerId: string): Witness | null;
-  /** True only while `witness` still proves its layer's sources are unwritten. */
-  witnessCurrent(witness: Witness): boolean;
-  /** The synchronous GPU readback this planner exists to avoid repeating. */
-  captureImage(layerId: string): RetainedThumbnailImage;
-}
-
-export interface LayerThumbnailRetentionResult {
-  /** The full id → image map for the requested layers. */
-  images: Record<string, RetainedThumbnailImage>;
-  /** True when an image or the id set changed, so the caller must publish. */
-  changed: boolean;
-  /** The layers that were actually read back — the cost this planner reports. */
-  readbackLayerIds: readonly string[];
-}
-
-function retainedThumbnailImagesEqual(left: RetainedThumbnailImage, right: RetainedThumbnailImage): boolean {
-  return left.layer === right.layer && left.mask === right.mask;
-}
-
-/**
- * Re-reads only the thumbnails whose resource proof no longer holds, drops
- * entries for ids that left the document, and reports whether anything the
- * caller published has actually changed. `retained` is updated in place.
- */
-export function retainLayerThumbnails<Witness>(
-  layerIds: readonly string[],
-  retained: Map<string, RetainedLayerThumbnail<Witness>>,
-  ports: LayerThumbnailRetentionPorts<Witness>,
-): LayerThumbnailRetentionResult {
-  const images: Record<string, RetainedThumbnailImage> = {};
-  const readbackLayerIds: string[] = [];
-  const live = new Set<string>();
-  let changed = false;
-
-  for (const layerId of layerIds) {
-    live.add(layerId);
-    const entry = retained.get(layerId);
-
-    if (entry && entry.witness !== null && ports.witnessCurrent(entry.witness)) {
-      images[layerId] = entry.image;
-      continue;
-    }
-
-    readbackLayerIds.push(layerId);
-    // The proof is taken before the readback so it describes the sources the
-    // readback is about to read. Taking it afterwards could retain an image
-    // under a proof for a state the image does not show.
-    const witness = ports.captureWitness(layerId);
-    const image = ports.captureImage(layerId);
-
-    if (entry && retainedThumbnailImagesEqual(entry.image, image)) {
-      // Identical pixels under a fresh proof — a layer with no pixel source to
-      // prove, or a re-encode that reproduced the same PNG. Keep the published
-      // object so an unchanged panel is not asked to re-render.
-      entry.witness = witness;
-      images[layerId] = entry.image;
-      continue;
-    }
-
-    retained.set(layerId, { witness, image });
-    images[layerId] = image;
-    changed = true;
-  }
-
-  for (const layerId of [...retained.keys()]) {
-    if (!live.has(layerId)) {
-      retained.delete(layerId);
-      changed = true;
-    }
-  }
-
-  return { images, changed, readbackLayerIds };
-}
-
-export interface AsyncLayerThumbnailRetentionPorts<Witness> {
-  captureWitness(layerId: string): Witness | null;
-  witnessCurrent(witness: Witness): boolean;
-  captureImage(layerId: string): Promise<RetainedThumbnailImage>;
-}
-
-/**
- * Asynchronous sibling of {@link retainLayerThumbnails} for PBO + fenceSync
- * readbacks. Returns `null` if aborted before completion without mutating
- * `retained`.
- */
-export async function retainLayerThumbnailsAsync<Witness>(
-  layerIds: readonly string[],
-  retained: Map<string, RetainedLayerThumbnail<Witness>>,
-  ports: AsyncLayerThumbnailRetentionPorts<Witness>,
-  signal?: AbortSignal,
-): Promise<LayerThumbnailRetentionResult | null> {
-  const images: Record<string, RetainedThumbnailImage> = {};
-  const readbackLayerIds: string[] = [];
-  const live = new Set<string>();
-  const pending: Array<{
-    layerId: string;
-    entry: RetainedLayerThumbnail<Witness> | undefined;
-    witness: Witness | null;
-    promise: Promise<RetainedThumbnailImage>;
-  }> = [];
-  let changed = false;
-
-  for (const layerId of layerIds) {
-    live.add(layerId);
-    const entry = retained.get(layerId);
-
-    if (entry && entry.witness !== null && ports.witnessCurrent(entry.witness)) {
-      images[layerId] = entry.image;
-      continue;
-    }
-
-    readbackLayerIds.push(layerId);
-    const witness = ports.captureWitness(layerId);
-    pending.push({
-      layerId,
-      entry,
-      witness,
-      promise: ports.captureImage(layerId),
-    });
-  }
-
-  const resolvedImages = await Promise.all(pending.map((item) => item.promise));
-  if (signal?.aborted) {
-    return null;
-  }
-
-  for (let index = 0; index < pending.length; index += 1) {
-    const { layerId, entry, witness } = pending[index]!;
-    const image = resolvedImages[index]!;
-    if (entry && retainedThumbnailImagesEqual(entry.image, image)) {
-      entry.witness = witness;
-      images[layerId] = entry.image;
-      continue;
-    }
-    retained.set(layerId, { witness, image });
-    images[layerId] = image;
-    changed = true;
-  }
-
-  for (const layerId of [...retained.keys()]) {
-    if (!live.has(layerId)) {
-      retained.delete(layerId);
-      changed = true;
-    }
-  }
-
-  return { images, changed, readbackLayerIds };
-}
+export type { RetainedLayerThumbnail, RetainedThumbnailImage } from './layerThumbnailRetention';

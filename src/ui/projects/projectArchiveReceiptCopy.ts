@@ -1,3 +1,4 @@
+import { formatBytes } from '@/lib/document/documentStats';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ProjectArchiveReceipt, ProjectArchiveRequestStatus } from './projectArchiveReceiptModel';
 
@@ -53,7 +54,7 @@ export function projectArchiveSourceCounts(receipt: ProjectArchiveReceipt): stri
 }
 
 export function projectArchiveByteCount(bytes: number): string {
-  return countNoun(bytes, 'byte');
+  return formatBytes(bytes);
 }
 
 export function projectArchiveRowSize(width: number, height: number): string {

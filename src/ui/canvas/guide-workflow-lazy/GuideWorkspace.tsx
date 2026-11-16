@@ -1,13 +1,14 @@
-import { useId, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 
+import type { GuideOrientation } from '@/model/Guide';
 import type { GuideWorkspaceProps } from '@/ui/canvas/overlay/guideWorkflowTypes';
 import { dialogSurfaceClass, DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { GUIDE_WORKFLOW_COPY as COPY, guideBoundsText, guideDeleteText, guideInventoryText, guideRowText } from './guideWorkflowCopy';
-import type { GuideFilter } from './guideWorkflowModel';
+import { nudgeGuideCoordinate, type GuideFilter } from './guideWorkflowModel';
 import { useGuideWorkflow } from './useGuideWorkflow';
 
 const BUTTON = 'focus-ring rounded border border-border bg-input px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
@@ -15,12 +16,23 @@ const BUTTON = 'focus-ring rounded border border-border bg-input px-3 py-2 text-
 export function GuideWorkspace(props: GuideWorkspaceProps) {
   const workflow = useGuideWorkflow(props);
   const surfaceRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const focusFieldOnSelectRef = useRef(false);
   const composingRef = useRef(false);
   const descriptionId = useId();
   const fieldId = useId();
   const { draft, inventory, editable } = workflow;
   const selected = draft.selected;
   const dirty = selected !== null && draft.coordinate !== selected.position.toString();
+  useLayoutEffect(() => {
+    if (!focusFieldOnSelectRef.current) return;
+    focusFieldOnSelectRef.current = false;
+    if (selected) fieldRef.current?.focus();
+  }, [selected]);
+  const addGuide = (orientation: GuideOrientation) => {
+    focusFieldOnSelectRef.current = true;
+    workflow.add(orientation);
+  };
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open) props.close(); }}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
@@ -59,15 +71,15 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
           </div>
           {!inventory.valid ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] text-primary" role="status">{inventory.reason === 'unavailable' ? COPY.unavailable : COPY.invalid}</p> : null}
           <div className="max-h-[240px] space-y-1 overflow-y-auto rounded border border-border p-1" role="group" aria-label={COPY.title}>
-            {inventory.rows.map((row) => <button key={row.id} className={BUTTON + ' flex w-full flex-wrap items-center justify-between gap-1 text-left' + (selected?.id === row.id ? ' border-accent bg-accent-surface' : '')}
+            {inventory.rows.map((row) => <button key={row.id} data-guide-id={row.id} className={BUTTON + ' flex w-full flex-wrap items-center justify-between gap-1 text-left' + (selected?.id === row.id ? ' border-accent bg-accent-surface' : '')}
               aria-pressed={selected?.id === row.id} disabled={!editable || draft.deleteReview} onClick={() => workflow.choose(row)} type="button">
               <span className="numeric">{guideRowText(row)}</span>
             </button>)}
             {inventory.valid && inventory.total === 0 ? <p className="p-2 text-[12px] text-secondary">{COPY.empty}</p> : null}
             {inventory.valid && inventory.total === 0 ? <div className="space-y-2 p-2">
               <div className="flex flex-wrap gap-2">
-                <button className={BUTTON} disabled={!editable} onClick={() => workflow.add('horizontal')} type="button">{COPY.addHorizontal}</button>
-                <button className={BUTTON} disabled={!editable} onClick={() => workflow.add('vertical')} type="button">{COPY.addVertical}</button>
+                <button className={BUTTON} disabled={!editable} onClick={() => addGuide('horizontal')} type="button">{COPY.addHorizontal}</button>
+                <button className={BUTTON} disabled={!editable} onClick={() => addGuide('vertical')} type="button">{COPY.addVertical}</button>
               </div>
               <p className="text-[12px] text-secondary">{COPY.rulerHint}</p>
             </div> : null}
@@ -76,13 +88,10 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             <button className={BUTTON} disabled={inventory.page === 0} onClick={() => workflow.setPage(inventory.page - 1)} type="button">{COPY.previous}</button>
             <button className={BUTTON} disabled={inventory.page + 1 >= inventory.pages} onClick={() => workflow.setPage(inventory.page + 1)} type="button">{COPY.next}</button>
           </div>
-          {selected ? <div className="space-y-2 rounded border border-border bg-panel-raised p-3">
+          {selected ? <div data-guide-id={selected.id} className="space-y-2 rounded border border-border bg-panel-raised p-3">
             <p className="numeric text-[12px] text-primary">{guideRowText(selected)}</p>
-            <details className="text-[11px] text-secondary"><summary className="focus-ring cursor-pointer">{COPY.diagnostics}</summary>
-              <p className="break-all">{COPY.identity}: {selected.id}</p>
-            </details>
             <label className="block text-[12px] text-secondary" htmlFor={fieldId}>{selected.orientation === 'vertical' ? COPY.positionX : COPY.positionY}</label>
-            <input id={fieldId} form="" type="text" inputMode="decimal" maxLength={64} value={draft.coordinate}
+            <input ref={fieldRef} id={fieldId} form="" type="text" inputMode="text" maxLength={64} value={draft.coordinate}
               disabled={!editable || draft.deleteReview} data-draft-active={dirty ? 'true' : undefined}
               aria-invalid={dirty && !workflow.coordinateValid || undefined} aria-describedby={descriptionId}
               className="focus-ring numeric w-full rounded border border-control bg-input px-3 py-2 text-[13px] text-primary disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
@@ -90,6 +99,14 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
               onCompositionEnd={() => { composingRef.current = false; }} onKeyDown={(event) => {
                 event.stopPropagation();
                 if (event.nativeEvent.isComposing || event.keyCode === 229 || composingRef.current) return;
+                if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  if (!editable || draft.deleteReview) return;
+                  const delta = (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1);
+                  const next = nudgeGuideCoordinate(draft.coordinate, selected, props.visit, delta);
+                  if (next !== null) workflow.setCoordinate(next.toString());
+                  return;
+                }
                 if (event.key === 'Escape' && dirty) { event.preventDefault(); workflow.resetCoordinate(); }
                 if (event.key === 'Enter') { event.preventDefault(); if (editable && workflow.coordinateValid) workflow.move(); }
               }} />

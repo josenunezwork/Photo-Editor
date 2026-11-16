@@ -89,7 +89,7 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
   const options = configuration.labels.map((label, index) => ({ label, value: String(index) }));
 
   return <div className="space-y-3">
-    <div className="space-y-1"
+    <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2"
       onPointerDownCapture={event => {
         if (!isComposing()) return;
         event.preventDefault();
@@ -114,7 +114,7 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
           selectorRef.current?.focus({ preventScroll: true });
         }} />
     </div>
-    <div className="space-y-3 rounded border border-border bg-panel-raised p-2" role="group" aria-label={rangeLabel}>
+    <div className="space-y-2 rounded border border-border bg-panel-raised p-2" role="group" aria-label={rangeLabel}>
       {parameters.map(({ spec, value }) => <ArraySliderEntryControl
         createGesture={createGesture(spec.name)}
         displayLabel={node.type === 'hue-saturation' && (spec.name === 'hue' || spec.name === 'saturation' || spec.name === 'lightness')

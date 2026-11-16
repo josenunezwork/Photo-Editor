@@ -5,7 +5,7 @@ import {
   retainLayerThumbnailsAsync,
   type RetainedLayerThumbnail,
   type RetainedThumbnailImage,
-} from './CompositorReadback';
+} from './layerThumbnailRetention';
 
 /**
  * A stand-in for the engine's layer residency proof. `generation` moves when

@@ -50,10 +50,10 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 //   • all `dist/assets/*.js` combined:                  953.51 kB gzip across 31 chunks
 //
 // What each budget means — they answer different questions:
-//   • ENTRY fences the hub's cold boot. 340 kB is ~26% above the measured
-//     269.05: room for normal churn, red before an eagerly-imported subsystem
-//     lands. Lowered from 420 (the pre-split monolith's fence) so the win the
-//     splits bought cannot silently erode back.
+//   • ENTRY fences the hub's cold boot. The owner's 320 kB ceiling catches
+//     renewed entry growth after the first-use splits. The constant below
+//     records the measured baseline; the stronger boot fence also includes
+//     preloaded shared chunks.
 //   • BOOT fences everything index.html loads before first paint (the entry
 //     `<script>` plus every `<link rel="modulepreload">`). ENTRY alone would
 //     miss a regression that merely shuffles weight into a preloaded vendor
@@ -101,7 +101,10 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 // entry chunk's sourcemap must therefore contain no sources from the
 // directories Lanes A and B evicted.
 const KB = 1000;
-export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
+// First-use editor splits recover boot headroom; the owner requests an earlier entry fence.
+// The baseline entry is 296.87 kB on Node 26.12.1 / zlib 1.2.12; 320 kB catches drift
+// without raising the stronger boot or install fences.
+export const ENTRY_GZIP_BUDGET_BYTES = 320 * KB;
 // Owner decision, 2026-09-09: raise the boot allowance to 700 kB for development
 // headroom. The largest recorded RF2 boot is 530.47 kB, which left only 0.53 kB
 // under the previous 531 and leaves 169.53 kB under this cap. After considering
@@ -112,7 +115,15 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 // stay intact.
 // Prior values (520 -> 521 -> 522 -> 524 -> 528 -> 531) and their arguments:
 // docs/plan/18-bundle-fence-history.md § 1.
-export const BOOT_GZIP_BUDGET_BYTES = 700 * KB;
+// The owner tightens the boot fence after deferring Projects, selection outlines,
+// async readback, undo spill and feature calculations from the 694.34 kB baseline.
+// Install precache still charges the offline editor splits; only agent-exclusive
+// implementations join the already reviewed Agent on-demand family.
+// ADR 0145: the synchronous stroke path for 24–50 MP brushing (tile commits, stroke backups,
+// dab batching, the CPU dab rasteriser) must be resident before the first stroke, so the
+// boot fence moves to 695 kB (measured 689.49 kB on Node 24.20.0). The GPU dab evaluator
+// is first-use (`gpu-paint-lazy/`); nothing dormant joined boot.
+export const BOOT_GZIP_BUDGET_BYTES = 695 * KB;
 // Install cost includes all service-worker JavaScript, even deferred editor surfaces.
 // Moving bytes between families does not exempt them from their source-shape, privacy or
 // first-use requirements. The 1220 -> 1460 kB attribution: docs/plan/18-bundle-fence-history.md § 6.
@@ -123,7 +134,9 @@ export const BOOT_GZIP_BUDGET_BYTES = 700 * KB;
 // After the move install precache measures 1416.60 kB, below the accepted
 // <= 1425 kB target, with a 1460 kB ceiling.
 // Entry and boot ceilings stay fixed; PSD bytes are charged to first use below.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1460 * KB;
+// ADR 0145: install precache moves to 1495 kB (measured 1485.33 kB): the same stroke code,
+// look photo analysis that menu looks need with Ask closed, and small first-use dialogs.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1495 * KB;
 // Ask is fetched on first open, so its aggregate does not add startup or
 // install-precache bytes. At the planning session's measured 374.7 kB gzip,
 // the 375 kB ceiling encourages shorter code instead of better on-device work.
@@ -291,6 +304,24 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
 // Boot-level is strictly stronger than entry-level. Ban the evicted graphs,
 // not directories (bundle-audit playbook §4).
 export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
+  // Feature implementations may not return through a preloaded shared chunk.
+  'src/lib/medianCut.',
+  'src/lib/matchColor.',
+  'src/tools/paint/redEye.',
+  'src/ui/layout/DocumentNavigatorBody.',
+  'src/ui/hub/ProjectsSection.',
+  'src/ui/canvas/overlay/selectionOutline.',
+  'src/engine/layerThumbnailRetention.',
+  'src/engine/asyncTextureReadback.',
+  'src/engine/TextureUploadVerifier.',
+  'src/ui/canvas/pixelOps/regionTileSpillStorage.',
+  'src/ui/canvas/pixelOps/regionTileSpillSerialization.',
+  'src/tools/select/fuzzy.',
+  'src/tools/select/wandReducedPreview.',
+  'src/ui/dialogs/colorRangeSelection.',
+  'src/ui/canvas/overlay/RecoveryReviewDialog.',
+  'src/lib/automation/agent/agentImageInspection.',
+  'src/lib/automation/agent/execution/agentExactResourceCommand.',
   'src/lib/image/open.',
   'src/lib/image/colorProfile.',
   'src/lib/image/fastHeaderProbe.',
@@ -582,6 +613,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'wand-select-host-',
   'photoshop-',
   'photoshop-vendor-',
+  'gpu-paint-',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -641,6 +673,10 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'wand-select-host-lazy/',
   'photoshop-lazy/',
   'photoshop-vendor-lazy/',
+  // GPU brush and Clone dab evaluation, fetched when a paint tool is first chosen.
+  // Strokes fall back to CPU coverage until it has arrived, so painting works
+  // offline before the first fetch; it is not an install cost.
+  'gpu-paint-lazy/',
   'text-format-lazy/',
   'color-comparison-lazy/',
   'library-organization-lazy/',
@@ -763,6 +799,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'wand-select-host-lazy',
   'photoshop-lazy',
   'photoshop-vendor-lazy',
+  'gpu-paint-lazy',
   'text-format-lazy',
   'color-comparison-lazy',
   'library-organization-lazy',

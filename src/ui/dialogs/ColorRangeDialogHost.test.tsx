@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { colorRangeSelectionFromPixels } from './colorRangeSelection';
 import { readFileSync } from 'node:fs';
 
 import { StrictMode } from 'react';
@@ -47,7 +48,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { ColorRangeDialogHost } from '@/ui/dialogs/ColorRangeDialogHost';
 import { COLOR_RANGE_SAMPLE_ERROR } from '@/ui/dialogs/colorRangeDialogCopy';
 import {
-  colorRangeSelectionFromPixels,
   openColorRangeDialog,
   useColorRangeDialogStore,
 } from '@/ui/dialogs/colorRangeDialogStore';

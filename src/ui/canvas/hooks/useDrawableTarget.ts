@@ -33,6 +33,7 @@ export function useDrawableTarget(ports: DrawableTargetPorts): () => DrawableTar
 export interface DrawableBackupPort {
   readonly copyLayer: (layerId: string, backupId: string) => void;
   readonly stageLayerBackup?: (layerId: string, backupId: string) => void;
+  readonly beginLazyLayerBackup?: (layerId: string, backupId: string) => void;
   readonly copyMask: (layerId: string, backupId: string) => void;
   readonly restoreLayer: (backupId: string, layerId: string) => void;
   readonly restoreMask: (backupId: string, layerId: string) => void;
@@ -43,7 +44,8 @@ export function copyDrawableTarget(bridge: DrawableBackupPort | null | undefined
     // A mask gesture is starting: its undo tiles are stored deflated, so fetch the codec now.
     warmRegionTileCodec();
     bridge?.copyMask(target.layer.id, backupId);
-  } else if (bridge?.stageLayerBackup) bridge.stageLayerBackup(target.layer.id, backupId);
+  } else if (bridge?.beginLazyLayerBackup) bridge.beginLazyLayerBackup(target.layer.id, backupId);
+  else if (bridge?.stageLayerBackup) bridge.stageLayerBackup(target.layer.id, backupId);
   else bridge?.copyLayer(target.layer.id, backupId);
 }
 

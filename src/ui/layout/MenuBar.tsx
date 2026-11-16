@@ -1,3 +1,5 @@
+import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
+import { useMaskCommandStore, runMaskCommand } from '@/ui/dialogs/maskCommandStore';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
@@ -20,7 +22,7 @@ import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/cl
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/shell/editorHandoff';
-import { exportExtension, saveTextFile, type ExportFormat } from '@/lib/export/encode';
+import { exportFileNameDraft, saveTextFile, type ExportFormat } from '@/lib/export/encode';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
@@ -124,7 +126,6 @@ import { createOpenFileResult, useCanvasActions, type CanvasActions } from '@/ui
 import { geometryEditNotReadyMessage, geometryEditRotate180Label } from '@/ui/canvas/geometryEditCopy';
 import { ContextualActionBarMount } from '@/ui/canvas/overlay/ContextualActionBarMount';
 import {
-  colorRangeSelectionFromPixels,
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,
 } from '@/ui/dialogs/colorRangeDialogStore';
@@ -136,6 +137,7 @@ import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestor
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
+const MaskCommandDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/MaskCommandDialog')).MaskCommandDialog }), 'Mask Properties');
 const ClearHistoryDialog = retryableSurface(async () => ({
   default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
 }), 'Clear History');
@@ -228,7 +230,7 @@ const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMen
 const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
 const PhotoActionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).PhotoActionDialog }), 'Photo Action');
 const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files');
-const ColorRangeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ColorRangeDialog }), 'Color Range');
+const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range');
 const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }), 'Saved Selection');
 const EditorHandoffFallbackDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).EditorHandoffFallbackDialog }), 'Editor Handoff Fallback');
 const SaveProjectAsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SaveProjectAsDialog }), 'Save Project As');
@@ -357,12 +359,6 @@ const pickerPaletteOptions = [
 function projectFileNameDraft(documentName: string): string {
   const trimmed = documentName.trim() || 'Untitled';
   return /\.gimpshop$/i.test(trimmed) ? trimmed : trimmed + '.gimpshop';
-}
-
-function exportFileNameDraft(documentName: string, format: ExportFormat): string {
-  const trimmed = documentName.trim() || 'Untitled';
-  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp|pdf)$/i, '');
-  return withoutExtension + '.' + exportExtension(format);
 }
 
 function includeAutomationInWorkspaceReset(
@@ -607,6 +603,7 @@ export function MenuBar() {
   const [exportDialogMounted, setExportDialogMounted] = useState(false);
   // Same latch for the `menuBarDialogs` group.
   const [menuDialogsMounted, setMenuDialogsMounted] = useState(false);
+  const [colorRangeDialogMounted, setColorRangeDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
   const [newGuideDialogOpen, setNewGuideDialogOpen] = useState(false);
@@ -687,6 +684,8 @@ export function MenuBar() {
   const [exportBackground, setExportBackground] = useState<'transparent' | 'white' | 'black'>('transparent');
   const [exportFileName, setExportFileName] = useState('Untitled.png');
   const [newLayerName, setNewLayerName] = useState('Layer 1');
+  const maskCommandRequest = useMaskCommandStore(state => state.request);
+  const maskClipboard = useEditorStore(state => state.maskClipboard);
   const [newLayerFill, setNewLayerFill] = useState<LayerFill>('transparent');
   const [newGroupName, setNewGroupName] = useState('Group 1');
   const [renameLayerName, setRenameLayerName] = useState('');
@@ -720,6 +719,10 @@ export function MenuBar() {
     || savedSelectionDialogMode !== null || handoffFallbackText !== null || saveAsDialogOpen
     || preferencesDialogOpen || shortcutsDialogOpen || aboutDialogOpen || layerUngroupReviewOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
+
+  useEffect(() => {
+    if (colorRangeDialogOpen) setColorRangeDialogMounted(true);
+  }, [colorRangeDialogOpen]);
 
   useEffect(() => {
     if (menuDialogOpenRequested) {
@@ -1007,6 +1010,12 @@ export function MenuBar() {
     }
   }, [exportFormat]);
 
+  const quickExportLast = useCallback(async () => {
+    if (!actions) return;
+    const { runQuickExport } = await import('@/ui/dialogs/quickExport');
+    await runQuickExport(actions, openExportDialog);
+  }, [actions, openExportDialog]);
+
   const openLayeredExport = useCallback((mode: LayeredExportMode) => {
     const source = useEditorStore.getState().document;
     if (!source) return;
@@ -1093,8 +1102,8 @@ export function MenuBar() {
 
     setDeleteLayerId(null);
     setMergeDownLayerId(null);
-    requestLayerMaskReview('apply', layer.id);
-  }, []);
+    requestLayerMaskReview('apply', layer.id, undefined, actions?.showToast);
+  }, [actions?.showToast]);
 
   const openDeleteLayerMaskDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
@@ -1106,8 +1115,8 @@ export function MenuBar() {
 
     setDeleteLayerId(null);
     setMergeDownLayerId(null);
-    requestLayerMaskReview('delete', layer.id);
-  }, []);
+    requestLayerMaskReview('delete', layer.id, undefined, actions?.showToast);
+  }, [actions?.showToast]);
 
   const openCropToSelectionDialog = useCallback(() => {
     if (!cropToSelectionSummary(useEditorStore.getState().document)) {
@@ -1323,13 +1332,17 @@ export function MenuBar() {
    * its sentence, so a caller that sent a fully valid record can tell a refusal
    * from an internal crash without pattern-matching English.
    */
-  const runColorRangeWithParameters = useCallback((parameters: EditorCommandParameters) => {
+  const runColorRangeWithParameters = useCallback(async (parameters: EditorCommandParameters) => {
     const before = useEditorStore.getState().document;
 
     if (!before) {
       return { code: 'run-document-missing', reason: 'Color Range needs an open document.', status: 'no-op' } as const;
     }
 
+    const { colorRangeSelectionFromPixels } = await import('@/ui/dialogs/colorRangeSelection');
+    if (useEditorStore.getState().document !== before) {
+      return { code: 'run-document-missing', reason: 'Color Range needs an open document.', status: 'no-op' } as const;
+    }
     const pixels = actions?.sampleMergedPixels() ?? null;
 
     if (!pixels) {
@@ -1924,10 +1937,17 @@ export function MenuBar() {
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
+      quickExport: () => { void quickExportLast(); },
       openMergeDown: openMergeDownDialog,
+      openUngroupLayer: () => {
+        const layer = activeLayerOf(useEditorStore.getState().document);
+        if (layer?.type === 'group') requestLayerUngroupReview(layer.id);
+      },
+      openImageSize: () => setScaleDialogOpen(true),
+      openCanvasSize: () => setCanvasDialogOpen(true),
       copyEditorHandoffPack,
     }),
-    [copyEditorHandoffPack, openExportDialog, openMergeDownDialog, openNewDialog, openNewLayerDialog],
+    [copyEditorHandoffPack, openExportDialog, quickExportLast, openMergeDownDialog, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -1987,8 +2007,18 @@ export function MenuBar() {
   // If you add a menu item that reads new local state, add that state here too —
   // `editorCommandCatalogPin` gates the command surface's shape, not its freshness.
   const menusWithDisabledReasons = useMemo(() => {
+    const effectShortcuts: Partial<Record<AdjustmentOpType, string>> = {
+      levels: SHORTCUTS.levels,
+      curves: SHORTCUTS.curves,
+      'hue-saturation': SHORTCUTS.hueSaturation,
+      'color-balance': SHORTCUTS.colorBalance,
+      'invert-perceptual': SHORTCUTS.invertColors,
+      desaturate: SHORTCUTS.desaturate,
+    };
+
     const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
       label,
+      shortcut: effectShortcuts[type],
       disabled: !canAddEffect,
       ...menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type)),
     });
@@ -2323,6 +2353,7 @@ export function MenuBar() {
               { label: 'Export Photoshop (.psd)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
             ],
           },
+          { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
           { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
           {
             commandAliasTitle: 'Export As',
@@ -2535,14 +2566,14 @@ export function MenuBar() {
           { label: '-' },
           ...opItemsForCategories(['Tone', 'Color']),
           { label: '-' },
-          { label: 'Image Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
+          { label: 'Image Size…', opensDialog: true, shortcut: SHORTCUTS.imageSize, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
           { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
-          { label: 'Canvas Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
+          { label: 'Canvas Size…', opensDialog: true, shortcut: SHORTCUTS.canvasSize, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
           { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('horizontal'), actions) },
           { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('vertical'), actions) },
           { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
           { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
-          { label: geometryEditRotate180Label, disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
+          { label: geometryEditRotate180Label, commandId: 'editor.image.rotate-180', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
           { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
           { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
           { label: '-' },
@@ -2595,7 +2626,7 @@ export function MenuBar() {
             ],
           },
           { label: '-' },
-          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
+          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
           { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
           { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
@@ -2673,13 +2704,13 @@ export function MenuBar() {
               },
             ],
           },
-          { label: 'Move Layer Up', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
-          { label: 'Move Layer Down', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
+          { label: 'Move Layer Up', shortcut: SHORTCUTS.moveLayerUp, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
+          { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
           {
             label: 'Move to Boundary',
             children: [
-              { label: 'Move Layer to Top', disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(1) },
-              { label: 'Move Layer to Bottom', disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(-1) },
+              { label: 'Move Layer to Top', shortcut: SHORTCUTS.moveLayerToTop, disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(1) },
+              { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(-1) },
             ],
           },
           {
@@ -2740,6 +2771,7 @@ export function MenuBar() {
                         ? 'Place the layer above a raster layer or group first'
                         : undefined,
                     label: activeLayer?.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
+                    shortcut: SHORTCUTS.toggleClippingMask,
                     onSelect: () => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow),
                   },
                 ],
@@ -3017,7 +3049,7 @@ export function MenuBar() {
                 disabledReason: menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => groupActiveLayer(),
               },
-              { label: 'Ungroup Layer', opensDialog: true, disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
+              { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
               {
                 label: collapseAllGroupsMeta.label,
                 disabled: collapseAllGroupsMeta.disabled,
@@ -3049,13 +3081,15 @@ export function MenuBar() {
           {
             label: 'Masks',
             children: [
-              maskItem('Reveal All', 'white'),
+              maskItem('Add Mask', 'white'),
               maskItem('Hide All', 'black'),
               maskItem('Reveal Selection', 'selection'),
               maskItem('Hide Selection', 'selection-inverted'),
               { label: '-' },
               {
-                label: 'Mask to Selection',
+                label: MASK_COMMAND_COPY.selection,
+                commandId: 'editor.layer.mask-to-selection',
+                sideEffect: 'reversible-edit',
                 disabled: !activeLayer?.hasMask,
                 // 'Mask to Selection' matches neither of the mask branches in
                 // paletteDisabledReason (it is the one row in this submenu whose
@@ -3077,17 +3111,42 @@ export function MenuBar() {
                   }
                 },
               },
+              ...(['add', 'subtract', 'intersect'] as const).map(mode => ({
+                commandId: 'editor.layer.mask-selection-' + mode,
+                label: MASK_COMMAND_COPY[mode], sideEffect: 'reversible-edit' as const,
+                disabled: !activeLayer?.hasMask,
+                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                onSelect: () => selectFromActiveLayerMask(mode),
+              })),
+              { commandId: 'editor.layer.mask-copy', label: MASK_COMMAND_COPY.copy, sideEffect: 'read', disabled: !activeLayer?.hasMask,
+                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                onSelect: () => activeLayer && useEditorStore.getState().copyLayerMaskToClipboard(activeLayer.id) },
+              { commandId: 'editor.layer.mask-paste', label: MASK_COMMAND_COPY.paste, sideEffect: 'reversible-edit', disabled: !activeLayer || activeLayer.locked || !maskClipboard,
+                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : activeLayer.locked ? MASK_COMMAND_COPY.locked : MASK_COMMAND_COPY.noClipboard,
+                onSelect: () => activeLayer && useEditorStore.getState().pasteLayerMask(activeLayer.id) },
+              { commandId: 'editor.layer.mask-copy-to-layer', label: MASK_COMMAND_COPY.copyTo, sideEffect: 'reversible-edit', opensDialog: true, managesFocusOnClose: true,
+                disabled: !activeLayer?.hasMask || !document?.layers.some(layer => layer.id !== activeLayer.id && !layer.locked),
+                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : !activeLayer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noDestination,
+                onSelect: (parameters?: unknown) => activeLayer && runMaskCommand('copyTo', activeLayer.id, parameters) },
+              ...(['feather', 'density'] as const).map(kind => ({ commandId: 'editor.layer.mask-' + kind,
+                label: MASK_COMMAND_COPY[kind], sideEffect: 'reversible-edit' as const, opensDialog: true, managesFocusOnClose: true,
+                disabled: !activeLayer?.hasMask, disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+                onSelect: (parameters?: unknown) => activeLayer && runMaskCommand(kind, activeLayer.id, parameters) })),
+              { commandId: 'editor.layer.mask-refine-selection', label: MASK_COMMAND_COPY.refine, sideEffect: 'view', opensDialog: true, managesFocusOnClose: true,
+                disabled: !hasSelection, disabledReason: MASK_COMMAND_COPY.noSelection, onSelect: () => openSelectionAdjustDialog('feather') },
               { label: '-' },
               {
                 commandId: 'editor.layer.toggle-layer-mask',
                 label: activeLayer?.maskEnabled === false ? 'Enable Layer Mask' : 'Disable Layer Mask',
+                sideEffect: 'reversible-edit',
+                disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
                 disabled: !activeLayer?.hasMask,
                 onSelect: () => activeLayer && toggleLayerMaskEnabled(activeLayer.id),
               },
-              { commandId: 'editor.layer.invert-mask', label: 'Invert Mask', disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().setLayerMaskProperties(activeLayer.id, { inverted: !activeLayer.maskProperties?.inverted }) },
-              { commandId: 'editor.layer.toggle-mask-link', label: activeLayer?.maskLinked === false ? 'Link Mask' : 'Unlink Mask', disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().toggleLayerMaskLinked(activeLayer.id) },
-              { commandId: 'editor.layer.show-mask-alone', label: 'Show Mask Alone', sideEffect: 'view', disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'alone') },
-              { commandId: 'editor.layer.show-mask-overlay', label: 'Show Mask Overlay', sideEffect: 'view', shortcut: SHORTCUTS.peekBeforeEffects, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'overlay') },
+              { commandId: 'editor.layer.invert-mask', label: 'Invert Mask', sideEffect: 'reversible-edit', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().setLayerMaskProperties(activeLayer.id, { inverted: !activeLayer.maskProperties?.inverted }) },
+              { commandId: 'editor.layer.toggle-mask-link', label: activeLayer?.maskLinked === false ? 'Link Mask' : 'Unlink Mask', sideEffect: 'reversible-edit', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().toggleLayerMaskLinked(activeLayer.id) },
+              { commandId: 'editor.layer.show-mask-alone', label: 'Show Mask Alone', sideEffect: 'view', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'alone') },
+              { commandId: 'editor.layer.show-mask-overlay', label: 'Show Mask Overlay', sideEffect: 'view', disabledReason: !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, shortcut: SHORTCUTS.peekBeforeEffects, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'overlay') },
               { label: 'Apply Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !canApplyMask, onSelect: openApplyLayerMaskDialog },
               { label: 'Delete Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !activeLayer?.hasMask, onSelect: openDeleteLayerMaskDialog },
             ],
@@ -3495,11 +3554,11 @@ export function MenuBar() {
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
-    openExportDialog, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
+    openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
     openDocumentNavigator,
-    quickMaskActive,
+    maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, redo, redoLabel, resetLayerTransform,
     rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
@@ -3738,10 +3797,7 @@ export function MenuBar() {
     let completed = 0;
 
     for (const [index, target] of targets.entries()) {
-      // Stopping is checked here and nowhere deeper. A single composite render
-      // plus its encode is not interruptible, and `exportCompositeWithMetadata`
-      // is deliberately NOT given the signal: a Stop that could orphan a
-      // half-written file would make the count this reports a lie.
+      // The worker can be terminated before delivery; already requested downloads remain counted.
       if (controls.signal.aborted) {
         break;
       }
@@ -3757,11 +3813,22 @@ export function MenuBar() {
         ...(target.metadata ? { metadata: target.metadata } : {}),
         quality: target.quality ?? submission.quality,
         scale: target.scale,
+        ...(target.squareSize !== undefined ? { squareSize: target.squareSize } : {}),
+        ...(target.metadataPolicy ? { metadataPolicy: target.metadataPolicy } : {}),
+        signal: controls.signal,
         scope,
         sourceExpectation,
       });
       controls.onDelivery(index, delivery);
       if (delivery.status !== 'download-requested') return;
+      const { saveLastExportPreset } = await import('@/lib/export/quickPresets');
+      saveLastExportPreset({ id: 'last-used', name: 'Last used', format: target.format,
+        quality: target.quality ?? submission.quality, background: target.background, metadataPolicy: target.metadataPolicy ?? 'strip-location',
+        fileName: target.fileName, sourceName: useEditorStore.getState().document?.name, maxBytes: target.maxBytes,
+        metadata: target.metadata, scope, bitDepth: target.bitDepth,
+        ...(scope !== 'document' ? { scopedScale: target.scale } : {}),
+        size: target.squareSize !== undefined ? { kind: 'square', pixels: target.squareSize }
+          : target.scale === 1 ? { kind: 'full' } : { kind: 'long-edge', pixels: Math.max(target.width, target.height) } });
       completed += 1;
       controls.onProgress(completed, targets.length, null);
     }
@@ -3822,6 +3889,7 @@ export function MenuBar() {
 
   return (
     <>
+      {maskCommandRequest ? <Suspense fallback={null}><MaskCommandDialog key={maskCommandRequest.kind + maskCommandRequest.layerId} request={maskCommandRequest} /></Suspense> : null}
       {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
       {marketplaceBatchOpen ? <Suspense fallback={null}><MarketplaceBatchDialog onClose={() => setMarketplaceBatchOpen(false)} sourceDocument={document} canvasActions={actions} /></Suspense> : null}
       {documentNavigatorVisit ? (
@@ -3930,7 +3998,7 @@ export function MenuBar() {
               <LocalAgentRunShortcut onOpen={openAgentRunWorkspace} disabled={legacyRunActive} />
             </Suspense>
           ) : null}
-          <HostedAccountButton />
+          {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
           <Tooltip
             content={(
               <span className="block max-w-[230px]">
@@ -4180,7 +4248,7 @@ export function MenuBar() {
             orientation={newGuideOrientation}
             position={newGuidePosition}
           />
-          <ColorRangeDialog loadOpen={colorRangeDialogOpen} onLoadClose={() => useColorRangeDialogStore.getState().closeDialog()} />
+          {colorRangeDialogOpen || colorRangeDialogMounted ? <ColorRangeDialog loadOpen={colorRangeDialogOpen} onLoadClose={() => useColorRangeDialogStore.getState().closeDialog()} /> : null}
           <SavedSelectionDialog loadOpen={savedSelectionDialogMode !== null} onLoadClose={() => useEditorStore.getState().openSavedSelectionDialog(null)} />
           <RecentFilesDialog
             entries={recentFiles}

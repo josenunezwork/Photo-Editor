@@ -449,6 +449,10 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'midpoint', label: 'Midpoint', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'roundness', label: 'Roundness', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'feather', label: 'Feather', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 0.4 },
+      { name: 'centerX', label: 'Centre X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'centerY', label: 'Centre Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'radiusX', label: 'Horizontal radius', kind: 'slider', min: 0.001, max: 2, step: 0.01, defaultValue: 1 },
+      { name: 'radiusY', label: 'Vertical radius', kind: 'slider', min: 0.001, max: 2, step: 0.01, defaultValue: 1 },
     ],
   },
   'emboss': {

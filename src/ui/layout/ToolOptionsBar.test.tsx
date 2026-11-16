@@ -9,6 +9,7 @@ import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { centeredCropRect } from '@/tools/cropPresets';
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
 import * as brushTipLibrary from '@/lib/shell/brushTipLibrary';
 import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHints';
@@ -984,7 +985,7 @@ describe('paint controls', () => {
     expect(screen.getByRole('radio', { name: toolOptionsBarCopy.healSampledLabel }).getAttribute('data-state')).toBe('on');
     await user.click(screen.getByRole('radio', { name: toolOptionsBarCopy.healAutomaticLabel }));
     expect(useEditorStore.getState().toolOptions.healAutomatic).toBe(true);
-    expect(screen.getByRole('slider', { name: 'Brush size' }).getAttribute('aria-valuemax')).toBe('32');
+    expect(screen.getByRole('slider', { name: 'Brush size' }).getAttribute('aria-valuemax')).toBe('96');
   });
 
   it('shows and adjusts the actual healing diameter even after selecting a larger brush', () => {
@@ -1371,6 +1372,22 @@ describe('preset and specialist controls', () => {
     expect(disabledX.getAttribute('aria-disabled')).toBe('true');
     expect(disabledX.getAttribute('tabindex')).toBe('0');
     expect(screen.getByRole('spinbutton', { name: new RegExp(`Unlock ${layer.name} to edit rotation angle`) }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('shows pixel size and scale inline and buffers shifted arrow steps until settlement', () => {
+    renderReadyBar('transform');
+    const layer = activeLayerOf(useEditorStore.getState().document)!;
+    expect(screen.getByRole('spinbutton', { name: transformGeometryCopy.width })).not.toBeNull();
+    expect(screen.getByRole('spinbutton', { name: transformGeometryCopy.height })).not.toBeNull();
+    expect(screen.getByRole('spinbutton', { name: transformGeometryCopy.scalePercent })).not.toBeNull();
+    const x = screen.getByRole('spinbutton', { name: `Set X position for ${layer.name}` });
+    const depth = useEditorStore.getState().history.undoStack.length;
+    fireEvent.keyDown(x, { key: 'ArrowUp' });
+    fireEvent.keyDown(x, { key: 'ArrowUp', shiftKey: true });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
+    fireEvent.keyDown(x, { key: 'Enter' });
+    expect(activeLayerOf(useEditorStore.getState().document)?.offset.x).toBe(11);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
   });
 
   it('rotates the authoritative corners when Angle is entered after perspective', () => {

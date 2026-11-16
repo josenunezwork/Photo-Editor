@@ -11,7 +11,9 @@ vi.mock('./layerMaskReviewStore', async () => {
   return {
     useLayerMaskReviewStore: store,
     admitLayerMaskReviewPresentation: () => true,
-    bindLayerMaskReviewContent: vi.fn(), focusLayerMaskReviewCancel: vi.fn(),
+    bindLayerMaskReviewContent: vi.fn(), focusLayerMaskReviewAction: vi.fn(),
+    hasLayerMaskConsequences: (facts: LayerMaskReview['facts']) =>
+      facts.effects > 0 || facts.styles > 0 || facts.kind === 'group' || !!facts.base || facts.dependents > 0,
     captureLayerMaskReviewFocus: () => null,
     closeLayerMaskReview: vi.fn(() => store.setState({ review: null })),
     confirmLayerMaskReview: vi.fn(() => store.setState((state) => ({ review: state.review
@@ -37,13 +39,23 @@ describe('Apply Mask confirmation', () => {
     expect(screen.getByRole('dialog').querySelector('dl')).toBeNull();
     expect(screen.queryByText(COPY.effects(0))).toBeNull();
   });
-  it('shows only the unusual consequences that exist', () => {
+  it('shows only the consequences that exist and caps height at 320px', () => {
     useLayerMaskReviewStore.setState({ review: review({ effects: 1, dependents: 2 }) });
     render(<LayerMaskReviewDialogHost />);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('max-h-[min(320px,calc(100vh-24px))]');
     expect(screen.getByText(COPY.effects(1))).toBeTruthy();
     expect(screen.getByText(COPY.effectsApply)).toBeTruthy();
     expect(screen.getByText(COPY.dependents(2))).toBeTruthy();
+    expect(screen.queryByText(COPY.effects(0))).toBeNull();
     expect(screen.queryByText(COPY.styles(0))).toBeNull();
+    expect((screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement).type).toBe('submit');
+  });
+  it('cancels on Escape', () => {
+    useLayerMaskReviewStore.setState({ review: review({ effects: 1 }) });
+    render(<LayerMaskReviewDialogHost />);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(closeLayerMaskReview).toHaveBeenCalledTimes(1);
   });
   it('returns to the canvas after confirmed success without a completion dialog', () => {
     render(<LayerMaskReviewDialogHost />);

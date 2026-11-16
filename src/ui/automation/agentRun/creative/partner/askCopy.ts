@@ -8,10 +8,30 @@ import type { AskRequestDraftRefusal } from './askPresentationTypes';
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
 export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-2 text-[12px] font-medium text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50';
 
+const formatEngineSnippet = (request: string): string => {
+  const cleaned = request.trim().replace(/\s+/g, ' ');
+  return cleaned.length > 60 ? `${cleaned.slice(0, 59).trimEnd()}…` : cleaned;
+};
+
 export const ASK_COPY = Object.freeze({
+  requestNotApplied: (reason: string) => `That request wasn’t applied. ${reason} Keep keeps the draft you see; try another request to change it.`,
   discarded: 'Discarded',
   engineDisconnected: 'Connect the optional image engine to try this change.',
+  enginePromptForRequest: (request: string) => {
+    const snippet = formatEngineSnippet(request);
+    return snippet
+      ? `The optional image engine can try “${snippet}”, and nothing is sent until you choose.`
+      : 'The optional image engine can try this change, and nothing is sent until you choose.';
+  },
+  engineOneLineLink: (request: string) => {
+    const snippet = formatEngineSnippet(request);
+    return snippet
+      ? `Try “${snippet}” with the image engine…`
+      : 'Try this with the image engine…';
+  },
   connectEngine: 'Connect Image Engine…',
+  clickSpot: 'Click the spot',
+  spotRepaired: 'Spot repaired',
   editorTools: 'That’s a tool in the editor.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,
@@ -59,7 +79,8 @@ export const ASK_COPY = Object.freeze({
   withdraw: 'Remove',
   draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
-  kept: 'Kept', keptReceipt: 'Kept.', undoKeep: 'Undo',
+  export: 'Export…', exportUnavailable: 'Export could not open. Try File → Export for Web.',
+  kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
   keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',
   keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',

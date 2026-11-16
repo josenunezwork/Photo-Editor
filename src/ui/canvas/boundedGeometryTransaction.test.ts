@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
-import { executeBoundedGeometry, type BoundedGeometryHost } from './boundedGeometryTransaction';
+import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import { executeBoundedGeometry, GEOMETRY_PROGRESS_DELAY_MS, type BoundedGeometryHost } from './boundedGeometryTransaction';
 import { useEditorStore } from '@/state/editorStore';
 import { GeometryTextureAllocationError } from '@/engine/boundedDocumentGeometry';
 import type { Compositor } from '@/engine/Compositor';
@@ -10,39 +11,165 @@ import { geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditRe
 
 vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: vi.fn() } }));
 
-function harness() {
-  const before = createDocument({ name: 'Photo', width: 1200, height: 1000, layers: [createRasterLayer({ name: 'Photo', width: 1200, height: 1000 })] });
-  const plan = planDocumentGeometry(before, { kind: 'flip-horizontal' });
+function harness(operation: DocumentGeometryOperation = { kind: 'scale-image', width: 900, height: 750 }, layerCount = 1) {
+  const layers = Array.from({ length: layerCount }, (_, index) =>
+    createRasterLayer({ id: `layer-${index}`, name: `Photo ${index}`, width: 1200, height: 1000 }),
+  );
+  const before = createDocument({ name: 'Photo', width: 1200, height: 1000, layers });
+  const plan = planDocumentGeometry(before, operation);
   if (plan.kind !== 'planned') throw new Error('Expected plan.');
   const checkpoint: import('@/engine/boundedDocumentGeometry').GeometryCheckpoint = [];
-  const adapter = { validateTargets: vi.fn(), capture: vi.fn().mockResolvedValue(checkpoint), transform: vi.fn().mockResolvedValue(undefined), matchesAsync: vi.fn().mockResolvedValue(true),
-    restoreAsync: vi.fn().mockResolvedValue(undefined), witness: vi.fn(() => () => true), matches: vi.fn(() => true), restore: vi.fn() };
-  const runtime = { prepareBoundedDocumentGeometry: vi.fn().mockResolvedValue(adapter), isContextLost: () => false, finishBoundedDocumentGeometry: vi.fn() };
-  const state = { document: before, resourceBridge: {}, history: { estimatedMemoryBytes: 0 },
-    acquireDocumentIsolation: vi.fn(() => ({})), releaseDocumentIsolation: vi.fn((_token, verify: () => boolean) => { if (!verify()) throw new Error('Invalid publication.'); }),
-    quarantineDocumentIsolation: vi.fn(), commitCompletedDocumentResourceCommand: vi.fn((_label, _before, after) => { state.document = { ...after, revision: before.revision + 1 }; return {}; }) };
+  const adapter = {
+    validateTargets: vi.fn(),
+    capture: vi.fn().mockResolvedValue(checkpoint),
+    transform: vi.fn().mockImplementation(async (work, _step, onLayerReplaced?: (count: number) => void) => {
+      onLayerReplaced?.(work.beforePlan.length);
+    }),
+    transformSync: vi.fn().mockImplementation((work, onLayerReplaced?: (count: number) => void) => {
+      onLayerReplaced?.(work.beforePlan.length);
+    }),
+    matchesPlan: vi.fn(() => true),
+    matchesAsync: vi.fn().mockResolvedValue(true),
+    restoreAsync: vi.fn().mockResolvedValue(undefined),
+    witness: vi.fn(() => () => true),
+    matches: vi.fn(() => true),
+    restore: vi.fn(),
+  };
+  const runtime = {
+    prepareBoundedDocumentGeometry: vi.fn().mockResolvedValue(adapter),
+    createBoundedDocumentGeometry: vi.fn(() => adapter),
+    isContextLost: () => false,
+    finishBoundedDocumentGeometry: vi.fn(),
+  };
+  let capturedRedo: (() => void) | null = null;
+  let capturedUndo: (() => void) | null = null;
+  let capturedOptions: Record<string, unknown> | undefined;
+  const state = {
+    document: before,
+    resourceBridge: {},
+    history: { estimatedMemoryBytes: 0 },
+    acquireDocumentIsolation: vi.fn(() => ({})),
+    releaseDocumentIsolation: vi.fn((_token, verify: () => boolean) => { if (!verify()) throw new Error('Invalid publication.'); }),
+    quarantineDocumentIsolation: vi.fn(),
+    commitCompletedDocumentResourceCommand: vi.fn((_label, _before, after, redo: () => void, undo: () => void, _backups, _bytes, options) => {
+      capturedRedo = redo;
+      capturedUndo = undo;
+      capturedOptions = options;
+      state.document = { ...after, revision: before.revision + 1 };
+      return {};
+    }),
+  };
   vi.mocked(useEditorStore.getState).mockImplementation(() => state as unknown as ReturnType<typeof useEditorStore.getState>);
-  const host: BoundedGeometryHost = { runtime: runtime as unknown as Compositor, precision: 'float16', currentRuntime: () => runtime as unknown as Compositor,
-    plan, isEditing: () => false, pauseRendering: vi.fn(), busy: vi.fn(), toast: vi.fn() };
-  return { host, adapter, state, before };
+  const host: BoundedGeometryHost = {
+    runtime: runtime as unknown as Compositor,
+    precision: 'float16',
+    currentRuntime: () => runtime as unknown as Compositor,
+    plan,
+    isEditing: () => false,
+    pauseRendering: vi.fn(),
+    busy: vi.fn(),
+    toast: vi.fn(),
+  };
+  return {
+    host,
+    adapter,
+    runtime,
+    state,
+    before,
+    getRedo: () => capturedRedo,
+    getUndo: () => capturedUndo,
+    getOptions: () => capturedOptions,
+  };
 }
 
 beforeEach(() => vi.clearAllMocks());
 
 describe('bounded geometry transaction publication and recovery', () => {
-  it('publishes exactly one command after disk capture, transformation and exact verification', async () => {
-    const { host, adapter, state } = harness();
+  it('applies invertible flips and rotations without pixel checkpoints or progress flash, and replays via inverse GPU work', async () => {
+    const { host, adapter, state, getUndo, getRedo, getOptions } = harness({ kind: 'rotate-90-cw' }, 3);
     await executeBoundedGeometry(host);
-    expect(adapter.capture).toHaveBeenCalledTimes(2);
+
+    expect(adapter.capture).not.toHaveBeenCalled();
+    expect(adapter.transform).toHaveBeenCalledTimes(1);
     expect(state.commitCompletedDocumentResourceCommand).toHaveBeenCalledTimes(1);
-    expect(adapter.matchesAsync.mock.invocationCallOrder[0]).toBeLessThan(state.commitCompletedDocumentResourceCommand.mock.invocationCallOrder[0]!);
+    expect(getOptions()?.spillController).toBeUndefined();
+    expect(state.releaseDocumentIsolation).toHaveBeenCalledTimes(1);
+    expect(state.quarantineDocumentIsolation).not.toHaveBeenCalled();
+    // Fast completion stays silent except for the final clear in finally.
+    expect(host.busy).toHaveBeenCalledTimes(1);
+    expect(host.busy).toHaveBeenLastCalledWith(null, null);
+
+    getUndo()!();
+    expect(adapter.transformSync).toHaveBeenCalledTimes(1);
+    expect(adapter.transformSync.mock.calls[0]![0]).toMatchObject({
+      operation: { kind: 'rotate-90-ccw' },
+    });
+
+    getRedo()!();
+    expect(adapter.transformSync).toHaveBeenCalledTimes(2);
+    expect(adapter.transformSync.mock.calls[1]![0]).toMatchObject({
+      operation: { kind: 'rotate-90-cw' },
+    });
+  });
+
+  it('rolls back only the replaced prefix of layers when an invertible transform cancels mid-flight', async () => {
+    const { host, adapter, state, before } = harness({ kind: 'rotate-90-cw' }, 3);
+    const clock = vi.spyOn(performance, 'now');
+    let now = 0;
+    clock.mockImplementation(() => {
+      now += GEOMETRY_PROGRESS_DELAY_MS + 50;
+      return now;
+    });
+    const cancellableHost = {
+      ...host,
+      busy: vi.fn((_label: string | null, cancel: (() => void) | null) => cancel?.()),
+    };
+    adapter.transform.mockImplementation(async (_work, step, onLayerReplaced?: (count: number) => void) => {
+      onLayerReplaced?.(1);
+      await step();
+    });
+    try {
+      await executeBoundedGeometry(cancellableHost);
+      expect(adapter.capture).not.toHaveBeenCalled();
+      expect(adapter.transformSync).toHaveBeenCalledTimes(1);
+      const rollbackWork = adapter.transformSync.mock.calls[0]![0];
+      expect(rollbackWork.operation).toEqual({ kind: 'rotate-90-ccw' });
+      expect(rollbackWork.beforePlan).toHaveLength(1);
+      expect(rollbackWork.beforePlan[0]!.layerId).toBe('layer-0');
+      expect(state.document).toBe(before);
+      expect(state.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
+      expect(state.quarantineDocumentIsolation).not.toHaveBeenCalled();
+      expect(host.toast).toHaveBeenCalledWith(geometryEditCancelledMessage(host.plan.operation), 'info');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('captures only the predecessor checkpoint for lossy downsize, restores it on Undo, and re-runs GPU transform on Redo', async () => {
+    const { host, adapter, state, getUndo, getRedo, getOptions } = harness({ kind: 'scale-image', width: 900, height: 750 });
+    await executeBoundedGeometry(host);
+
+    expect(adapter.capture).toHaveBeenCalledTimes(1);
+    expect(state.commitCompletedDocumentResourceCommand).toHaveBeenCalledTimes(1);
+    expect(getOptions()?.spillController).toBeDefined();
+    expect(adapter.matchesPlan.mock.invocationCallOrder[0]).toBeLessThan(state.commitCompletedDocumentResourceCommand.mock.invocationCallOrder[0]!);
     expect(state.releaseDocumentIsolation).toHaveBeenCalledTimes(1);
     expect(state.quarantineDocumentIsolation).not.toHaveBeenCalled();
     expect(host.pauseRendering).toHaveBeenLastCalledWith(false);
+
+    getUndo()!();
+    expect(adapter.restore).toHaveBeenCalledTimes(1);
+
+    getRedo()!();
+    expect(adapter.transformSync).toHaveBeenCalledTimes(1);
+    expect(adapter.transformSync.mock.calls[0]![0]).toMatchObject({
+      operation: { kind: 'scale-image', width: 900, height: 750 },
+    });
   });
-  it('rolls back before publication when the transformed pixels cannot be verified', async () => {
+
+  it('rolls back before publication when the transformed targets cannot be verified', async () => {
     const { host, adapter, state, before } = harness();
-    adapter.matchesAsync.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    adapter.matchesPlan.mockReturnValueOnce(false).mockReturnValueOnce(true);
     await executeBoundedGeometry(host);
     expect(adapter.restoreAsync).toHaveBeenCalledTimes(1);
     expect(state.document).toBe(before);
@@ -50,20 +177,25 @@ describe('bounded geometry transaction publication and recovery', () => {
     expect(state.quarantineDocumentIsolation).not.toHaveBeenCalled();
     expect(host.toast).toHaveBeenCalledWith(geometryEditFailedMessage(host.plan.operation), 'error');
   });
+
   it('quarantines an inexact rollback instead of releasing an editing lease', async () => {
     const { host, adapter, state } = harness();
-    adapter.matchesAsync.mockResolvedValue(false);
+    adapter.matchesPlan.mockReturnValue(false);
     await executeBoundedGeometry(host);
     expect(state.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
     expect(state.releaseDocumentIsolation).not.toHaveBeenCalled();
     expect(state.quarantineDocumentIsolation).toHaveBeenCalledTimes(1);
     expect(host.toast).toHaveBeenCalledWith(geometryEditRecoveryRequiredMessage(host.plan.operation), 'error');
   });
-  it('cancels a long transform and restores the predecessor without adding History', async () => {
+
+  it('cancels a long lossy transform and restores the predecessor without adding History', async () => {
     const { host, adapter, state, before } = harness();
     const clock = vi.spyOn(performance, 'now');
     let now = 0;
-    clock.mockImplementation(() => now += 400);
+    clock.mockImplementation(() => {
+      now += GEOMETRY_PROGRESS_DELAY_MS + 50;
+      return now;
+    });
     const cancellableHost = { ...host, busy: vi.fn((_label: string | null, cancel: (() => void) | null) => cancel?.()) };
     adapter.transform.mockImplementation(async (_work, step) => { await step(); });
     try {
@@ -72,7 +204,9 @@ describe('bounded geometry transaction publication and recovery', () => {
       expect(state.document).toBe(before);
       expect(state.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
       expect(host.toast).toHaveBeenCalledWith(geometryEditCancelledMessage(host.plan.operation), 'info');
-    } finally { clock.mockRestore(); }
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
 

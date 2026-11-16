@@ -115,6 +115,7 @@ import {
   autoEnhanceHistogramRefusalMessage,
   type AutoEnhanceCommandLabel,
 } from '@/lib/shell/autoEnhanceCopy';
+import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
@@ -269,6 +270,7 @@ export interface LayerBatchNamingRequest {
 }
 
 export interface TextSpliceCommitRequest {
+  readonly layout?: import('@/lib/text/textDraft').TextDraftLayout;
   /** Exact source object captured when the local text transaction began. */
   readonly expectedDocument: Document;
   readonly documentId: string;
@@ -475,6 +477,71 @@ export interface LayerResourceBridge {
   captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
   getPerfStats: () => PerfStats | null;
   runBenchmark: (iterations?: number) => BenchmarkResult | null;
+  /** Demand-paged GPU stroke backup reusing a single recycled texture slot. */
+  beginLazyLayerBackup?: (sourceId: string, targetId: string) => boolean;
+  stageCloneMergedSource?: (document: Document) => boolean;
+  applyGpuBrushDabs?: (
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    strokeKey: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    dabs: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly radiusX: number;
+      readonly radiusY: number;
+      readonly flow: number;
+      readonly hardness: number;
+      readonly pencil: boolean;
+    }[],
+    restyle: boolean,
+    color: readonly [number, number, number, number],
+    opacity: number,
+    erase?: boolean,
+    blendMode?: BlendMode,
+    effect?: PaintCoverageEffect,
+  ) => boolean;
+  applyGpuCloneDabs?: (
+    layerId: string,
+    backupId: string,
+    strokeKey: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    dabs: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly radiusX: number;
+      readonly radiusY: number;
+      readonly flow: number;
+      readonly hardness: number;
+      readonly pencil: boolean;
+    }[],
+    restyle: boolean,
+    opacity: number,
+    sampleMerged: boolean,
+    sampleOffset: { readonly x: number; readonly y: number },
+    layerGeometry: {
+      readonly offset: { readonly x: number; readonly y: number };
+      readonly rotation: number;
+      readonly size: { readonly w: number; readonly h: number };
+    },
+  ) => boolean;
+  beginCaptureDrawableTilePairAsync?: (
+    layerId: string,
+    kind: DrawableKind,
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ) => {
+    pollReady: () => boolean;
+    finishSync: () => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
+    cancel: () => void;
+  } | null;
 }
 
 /** Allocate transparent GPU resources for the raster layers in a newly created blank document. */
@@ -1223,6 +1290,9 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   applyLayerMask: (layerId: string) => void;
   setLayerMaskProperties: (layerId: string, properties: MaskProperties) => void;
   toggleLayerMaskLinked: (layerId: string) => void;
+  maskClipboard: { selection: Selection; properties: Layer['maskProperties']; enabled: boolean } | null;
+  copyLayerMaskToClipboard: (sourceId: string) => void;
+  pasteLayerMask: (targetId: string, snapshot?: NonNullable<EditorState['maskClipboard']>) => void;
   copyLayerMask: (sourceId: string, targetId: string) => void;
   /**
    * Menu selection commands report empty coverage; an explicit combine mode
@@ -1592,6 +1662,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   let activeHistoryTransaction: Command | null = null;
   let activeHistoryReplay: ActiveHistoryReplay | null = null;
   let activeCommandDocumentPublication: CommandDocumentPublicationAttempt | null = null;
+  let historyJumpDepth = 0;
   const historyTransactionSentinel: Command = { label: 'History transition', do: () => undefined, undo: () => undefined };
   let documentReplacementEpoch = 0;
   let activeDocumentTransition: {
@@ -3337,6 +3408,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     activeEditTarget: null,
     vectorSelection: null,
     resourceBridge: null,
+    maskClipboard: null,
     acquireDocumentTransition: () => {
       // A transition baseline must be a settled, complete session rather than
       // a subscriber-observed midpoint of an undo/redo or command publish.
@@ -4669,7 +4741,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           } finally {
             activeHistoryTransaction = null;
           }
+          if (historyJumpDepth === 0) {
+            if (historyJumpDepth === 0) {
           try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
+        }
+          }
       }
     },
     redo: () => {
@@ -4838,7 +4914,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         } finally {
           activeHistoryTransaction = null;
         }
-        try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
+        if (historyJumpDepth === 0) {
+          try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
+        }
       }
     },
     jumpToHistory: (entryIndex) => {
@@ -4850,6 +4928,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // as ordinary Undo/Redo. Holding a stale local history while command
       // closures notify subscribers can otherwise double-apply an inverse or
       // overwrite a subscriber's follow-up command at the final set().
+      historyJumpDepth += 1;
+      try {
       while (get().history.undoStack.length > targetUndoLength) {
         const currentUndo = get().history.undoStack;
         const nextToUndo = currentUndo[currentUndo.length - 1];
@@ -4882,6 +4962,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         get().redo();
         if (get().history === before) {
           break;
+        }
+      }
+      } finally {
+        historyJumpDepth -= 1;
+        if (historyJumpDepth === 0) {
+          try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
         }
       }
     },
@@ -5754,6 +5840,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }));
 
       const command: Command = {
+        icon: 'adjustment',
         label: 'Add ' + label,
         do: () => {
           setDocumentFromCommand(after);
@@ -5799,6 +5886,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const nodes = instantiateOpPresetNodes(
         captured,
         opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
+        measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256)),
       );
       if (nodes.length === 0) return;
 
@@ -6283,14 +6371,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               result.status = 'final-content-mismatch';
               return document;
             }
-            if (textContentEquivalent(replayed.text, layer.text)) {
+            const size = layerSourceSize(layer);
+            const finalText = request.layout ? normalizeTextUpdate(replayed.text, {
+              ...Object.prototype.hasOwnProperty.call(request.layout, 'boxWidth') ? { boxWidth: request.layout.boxWidth } : {},
+              ...Object.prototype.hasOwnProperty.call(request.layout, 'boxHeight') ? { boxHeight: request.layout.boxHeight } : {},
+              overflow: request.layout.overflow, fontSize: request.layout.fontSize,
+            }, size.w, size.h) : replayed.text;
+            if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';
               return document;
             }
 
             result.status = 'committed';
             result.after = updateLayer(document, layerId, (current) => (
-              current.text && !current.locked ? { ...current, text: replayed.text } : current
+              current.text && !current.locked ? { ...current, text: finalText } : current
             ));
             return result.after;
           },
@@ -6983,27 +7077,49 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       runDocumentCommand('Link layer mask', document => updateLayer(document, layerId, layer =>
         layer.hasMask ? { ...layer, maskLinked: !layer.maskLinked } : layer));
     },
-    copyLayerMask: (sourceId, targetId) => {
+    copyLayerMaskToClipboard: (sourceId) => {
       const before = get().document;
       const source = findLayerById(before?.layers, sourceId);
-      const target = findLayerById(before?.layers, targetId);
       const bridge = get().resourceBridge;
-      if (!before || !source?.hasMask || !target || target.locked || sourceId === targetId || !bridge?.readMaskPixels) return;
+      if (!before || !source?.hasMask || !bridge?.readMaskPixels) return;
       const pixels = bridge.readMaskPixels(source);
       if (!pixels) return;
       const data = new Float32Array(pixels.width * pixels.height);
       for (let i = 0; i < data.length; i += 1) data[i] = (pixels.data[i * 4] ?? 0) / 255;
       const selection = sourceSelectionToDocument(createSelectionFromMask(pixels.width, pixels.height, data), maskGeometry(source), before);
+      if (get().document !== before || get().resourceBridge !== bridge) return;
+      set({ maskClipboard: { selection, properties: source.maskProperties ? { ...source.maskProperties, offset: undefined } : undefined, enabled: source.maskEnabled } });
+    },
+    copyLayerMask: (sourceId, targetId) => {
+      if (sourceId === targetId) return;
+      const before = get().document;
+      const source = findLayerById(before?.layers, sourceId);
+      const bridge = get().resourceBridge;
+      if (!before || !source?.hasMask || !bridge?.readMaskPixels) return;
+      const pixels = bridge.readMaskPixels(source);
+      if (!pixels) return;
+      const data = new Float32Array(pixels.width * pixels.height);
+      for (let i = 0; i < data.length; i += 1) data[i] = (pixels.data[i * 4] ?? 0) / 255;
+      const selection = sourceSelectionToDocument(createSelectionFromMask(pixels.width, pixels.height, data), maskGeometry(source), before);
+      if (get().document !== before || get().resourceBridge !== bridge) return;
+      get().pasteLayerMask(targetId, { selection, properties: source.maskProperties ? { ...source.maskProperties, offset: undefined } : undefined, enabled: source.maskEnabled });
+    },
+    pasteLayerMask: (targetId, snapshot = get().maskClipboard ?? undefined) => {
+      const before = get().document;
+      const target = findLayerById(before?.layers, targetId);
+      const bridge = get().resourceBridge;
+      if (!before || !snapshot || !target || target.locked || !bridge?.readMaskPixels) return;
+      const selection = snapshot.selection;
       const mapped = documentSelectionToSource(selection, target);
       const previous = target.hasMask ? bridge.readMaskPixels(target) : null;
       if (target.hasMask && !previous) return;
       const previousData = previous ? new Float32Array(previous.width * previous.height) : null;
       if (previous && previousData) for (let i = 0; i < previousData.length; i += 1) previousData[i] = (previous.data[i * 4] ?? 0) / 255;
       if (get().document !== before || get().resourceBridge !== bridge) return;
-      const after = updateLayer(before, targetId, layer => ({ ...layer, hasMask: true, maskEnabled: source.maskEnabled, maskLinked: true,
-        maskProperties: source.maskProperties ? { ...source.maskProperties, offset: undefined } : undefined }));
+      const after = updateLayer(before, targetId, layer => ({ ...layer, hasMask: true, maskEnabled: snapshot.enabled, maskLinked: true,
+        maskProperties: snapshot.properties ? { ...snapshot.properties } : undefined }));
       if (!admitDocumentGrowthOrWarn(before, after)) return;
-      runDocumentCommand('Copy layer mask', () => after, () => {
+      runDocumentCommand(snapshot === get().maskClipboard ? 'Paste layer mask' : 'Copy layer mask', () => after, () => {
         const live = get().resourceBridge;
         if (!live) throw new Error('The canvas backing store is unavailable for mask copy.');
         try {

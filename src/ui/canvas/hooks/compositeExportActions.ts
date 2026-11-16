@@ -101,7 +101,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     showToast,
   } = ports;
 
-  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
+  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
 
@@ -119,6 +119,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
 
       let captureStarted = false;
       try {
+        if (signal?.aborted) throw new Error('Export canceled.');
         validateExportMaxBytes(maxBytes);
         if (format === 'tiff' && bitDepth === 16) {
           // Deep-color path (ADR 0017): float readback, quantize, lazy 16-bit
@@ -146,12 +147,14 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
             matte16,
             ...(metadata ? { metadata } : {}),
             resolution: currentDocument.dpi,
-          });
+          }, signal);
+          if (signal?.aborted) throw new Error('Export canceled.');
           assertExportByteLimit(deepBlob.size, maxBytes);
           const deepFileName = requestedFileName
             ? normalizeExportFileName(requestedFileName, format)
             : normalizeExportFileName(currentDocument.name, format);
           await beforeDownload?.();
+          if (signal?.aborted) throw new Error('Export canceled.');
           if (delivery) delivery.current = { status: 'request-unconfirmed', fileName: deepFileName };
           downloadBlob(deepBlob, deepFileName);
           if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName, byteSize: deepBlob.size };
@@ -168,30 +171,35 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         const capturedRevision = currentDocument.revision;
         const pixels = await scopedExportPixelsAsync(compositor, currentDocument, scope, () => {
           const current = useEditorStore.getState();
-          return current.document === currentDocument && currentDocument.revision === capturedRevision;
+          return !signal?.aborted && current.document === currentDocument && currentDocument.revision === capturedRevision;
         });
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
         const flattenAlpha = background === 'white' || background === 'black';
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
-        const blob = await encodePixelsToBlob(pixels, { format, metadata, metadataPolicy, preset, resize, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha }, true);
+        const blob = await encodePixelsToBlob(pixels, { format, metadata, metadataPolicy, preset, resize, squareSize, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha }, true, signal);
+        if (signal?.aborted) throw new Error('Export canceled.');
         assertExportByteLimit(blob.size, maxBytes);
         const fileName = requestedFileName
           ? normalizeExportFileName(requestedFileName, format)
           : normalizeExportFileName(currentDocument.name, format);
-        // Encoding can monopolize the main thread long enough for an
-        // automation lease to expire. Re-establish its durable fence before
-        // the irrevocable browser download/recent/toast side effects.
+        // A long encode can outlive an automation lease. Re-establish its durable
+        // fence before the browser download, recent entry and completion notice.
         await beforeDownload?.();
+        if (signal?.aborted) throw new Error('Export canceled.');
         if (delivery) delivery.current = { status: 'request-unconfirmed', fileName };
         downloadBlob(blob, fileName);
         if (delivery) delivery.current = { status: 'download-requested', fileName, byteSize: blob.size };
         rememberRecentFile(fileName, 'export');
-        showToast(`Exported ${fileName}`, 'success');
+        if (typeof URL.createObjectURL === 'function') {
+          const previewUrl = URL.createObjectURL(blob);
+          window.setTimeout(() => URL.revokeObjectURL(previewUrl), 60_000);
+          showToast(`Exported ${fileName}`, 'success', { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
+        } else showToast(`Exported ${fileName}`, 'success');
       } catch (error) {
         // The human adapter publishes its classified receipt in the dialog.
-        if (delivery) throw error;
+        if (delivery) throw signal?.aborted ? new Error('Export canceled.') : error;
         if (sourceExpectation && !captureStarted && error instanceof ExportSourceChangedError) throw error;
         const failure = error instanceof Error && !(error instanceof ExportSourceChangedError) ? error : new Error('Export failed.');
         showToast(failure.message, 'error');

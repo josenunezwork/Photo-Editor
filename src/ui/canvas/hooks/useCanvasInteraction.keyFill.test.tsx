@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react';
+import { useRef } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { activeLayerOf } from '@/model/Layer';
+import { createBlankDocument } from '@/model/Document';
+import { createSelectionFromMask } from '@/model/Selection';
+import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
+import {
+  useCanvasInteraction,
+  useCanvasInteractionState,
+  type CanvasInteractionPorts,
+} from './useCanvasInteraction';
+
+function bridgeRecorder() {
+  return {
+    createLayer: vi.fn(), duplicateLayer: vi.fn(), disposeLayer: vi.fn(), disposeBackup: vi.fn(),
+    flipLayer: vi.fn(), rotateLayer: vi.fn(), clearLayer: vi.fn(), createMask: vi.fn(), deleteMask: vi.fn(),
+    copyLayer: vi.fn(), restoreLayer: vi.fn(), replaceLayer: vi.fn(), copyMask: vi.fn(), restoreMask: vi.fn(), replaceMask: vi.fn(), uploadMask: vi.fn(), applyMask: vi.fn(),
+    applyCoverage: vi.fn<LayerResourceBridge['applyCoverage']>(), applyCoverageRegion: vi.fn(), applyImage: vi.fn(), applyDisplacementWarp: vi.fn(), resampleDrawable: vi.fn(),
+    invalidateEffectCache: vi.fn(), invalidateEffectCaches: vi.fn(), captureHistogram: vi.fn(() => null), captureCompositeSample: vi.fn(() => null), getPerfStats: vi.fn(() => null), runBenchmark: vi.fn(() => null),
+  } satisfies LayerResourceBridge;
+}
+
+function useHarness() {
+  const state = useCanvasInteractionState();
+  const editor = useEditorStore();
+  const containerRef = useRef(document.createElement('div'));
+  const ports: CanvasInteractionPorts = {
+    state, containerRef, compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
+    document: editor.document, viewport: editor.viewport, activeTool: 'move', activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
+    foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor, showRulers: false, showGuides: false, snapToGuides: false,
+    openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor, beginInlineTextEdit: vi.fn(() => false), commitInlineTextEdit: vi.fn(), inlineTextEdit: null,
+    showZoomReadout: vi.fn(), setViewport: editor.setViewport, zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide, deleteGuide: editor.deleteGuide,
+    applySelection: editor.applySelection, previewDocument: editor.previewDocument, commitDocumentChange: editor.commitDocumentChange, executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+    setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor, recordPickedColor: editor.recordPickedColor, activeRasterLayer: (source) => activeLayerOf(source),
+  };
+  return useCanvasInteraction(ports);
+}
+
+describe('Delete and Backspace selection clear and fill behaviours', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({
+      resourceBridge: null,
+      foregroundColor: '#ff0000',
+      backgroundColor: '#0000ff',
+    });
+  });
+
+  afterEach(() => {
+    useEditorStore.getState().setResourceBridge(null);
+  });
+
+  it('clears selected pixels on Delete, fills foreground on Alt+Backspace, and fills background on Cmd+Backspace', () => {
+    const bridge = bridgeRecorder();
+    const doc = createBlankDocument(8, 8, 'fill-test');
+    const selectionMask = new Float32Array(64);
+    selectionMask[0] = 1;
+    const withSelection = {
+      ...doc,
+      selection: createSelectionFromMask(8, 8, selectionMask),
+    };
+    useEditorStore.setState({ resourceBridge: bridge, document: withSelection });
+    const { unmount } = renderHook(useHarness);
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+    });
+    expect(bridge.applyCoverage).toHaveBeenLastCalledWith(
+      expect.any(String),
+      'layer',
+      8,
+      8,
+      expect.any(Uint8Array),
+      expect.any(Array),
+      1,
+      true,
+      'normal',
+      undefined,
+    );
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Delete Selected Pixels');
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', altKey: true, bubbles: true, cancelable: true }));
+    });
+    expect(bridge.applyCoverage).toHaveBeenLastCalledWith(
+      expect.any(String),
+      'layer',
+      8,
+      8,
+      expect.any(Uint8Array),
+      [1, 0, 0, 1],
+      1,
+      false,
+      'normal',
+      undefined,
+    );
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Fill with Foreground Color');
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', metaKey: true, bubbles: true, cancelable: true }));
+    });
+    expect(bridge.applyCoverage).toHaveBeenLastCalledWith(
+      expect.any(String),
+      'layer',
+      8,
+      8,
+      expect.any(Uint8Array),
+      [0, 0, 1, 1],
+      1,
+      false,
+      'normal',
+      undefined,
+    );
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Fill with Background Color');
+
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    const beforeCalls = bridge.applyCoverage.mock.calls.length;
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', altKey: true, bubbles: true, cancelable: true }));
+    });
+    expect(bridge.applyCoverage.mock.calls.length).toBe(beforeCalls);
+    input.remove();
+
+    unmount();
+  });
+});

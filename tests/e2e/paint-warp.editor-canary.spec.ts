@@ -1,3 +1,4 @@
+import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import {
   type ProjectManifest,
@@ -194,7 +195,7 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
   const before = await editor.evaluate((node) => {
     const preview = node.parentElement?.querySelector<HTMLElement>('[data-inline-text-layout-preview="true"]');
     if (!preview) throw new Error('The inline text layout preview is missing.');
-    return { parent: node.parentElement?.parentElement?.getBoundingClientRect(), editor: node.parentElement?.parentElement?.getBoundingClientRect(), preview: preview.getBoundingClientRect(), font: Number.parseFloat(getComputedStyle(preview).fontSize), caret: preview.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect() };
+    return { parent: node.parentElement?.parentElement?.getBoundingClientRect(), editor: node.parentElement?.parentElement?.getBoundingClientRect(), preview: preview.getBoundingClientRect(), font: Number(node.closest('[data-inline-text-effective-font-size]')?.getAttribute('data-inline-text-effective-font-size')), caret: preview.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect() };
   });
   await editor.press('ControlOrMeta+A');
   const selected = await editor.evaluate((node) => ({
@@ -217,7 +218,7 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
     const preview = node.parentElement?.querySelector<HTMLElement>('[data-inline-text-layout-preview="true"]');
     if (!preview) throw new Error('The inline text layout preview is missing.');
     return {
-      font: Number.parseFloat(getComputedStyle(preview).fontSize),
+      font: Number(node.closest('[data-inline-text-effective-font-size]')?.getAttribute('data-inline-text-effective-font-size')),
       caret: node.parentElement?.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect(),
     };
   });
@@ -230,7 +231,16 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
   expect(collapsedCaret?.height).toBeGreaterThan(0);
   expect(after.font).toBeLessThan(before.font);
   expect(after.caret?.height).toBeGreaterThan(0);
+  const undoBefore = (await getStatus(page)).history.undoCount;
+  const previewPixels = await page.locator('[data-inline-text-pixels="true"]').evaluate((node) => {
+    const preview = node as HTMLCanvasElement;
+    const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 180;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(preview, 24 + Number.parseFloat(preview.style.left), 32 + Number.parseFloat(preview.style.top));
+    return Array.from(context.getImageData(0, 0, 320, 180).data);
+  });
   await page.getByRole('button', { name: 'Commit' }).click();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
   await settleRender(page);
   await expect(page.locator('[data-inline-text-layout-preview="true"]')).toHaveCount(0);
   const committed = await page.evaluate(async () => {
@@ -248,8 +258,9 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
         minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
       }
     }
-    return { text: layer.text, sourceSize: layer.sourceSize, size: layer.size, rasterBounds: { minX, minY, maxX, maxY } };
+    return { pixels: Array.from(pixels), text: layer.text, sourceSize: layer.sourceSize, size: layer.size, rasterBounds: { minX, minY, maxX, maxY } };
   });
+  expect(sha256(new Uint8Array(committed?.pixels ?? []))).toBe(sha256(new Uint8Array(previewPixels)));
   expect(committed?.text.content).toBe(draft);
   expect(committed?.text).toMatchObject({ boxWidth: 120, boxHeight: 34, overflow: 'auto-fit', x: 24, y: 32 });
   expect(committed?.sourceSize).toEqual({ w: 320, h: 180 });
@@ -259,6 +270,84 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
   expect(committed!.rasterBounds.minY).toBeGreaterThanOrEqual(32);
   expect(committed!.rasterBounds.maxX).toBeLessThan(24 + 120);
   expect(committed!.rasterBounds.maxY).toBeLessThan(32 + 34);
+  await page.mouse.dblclick(origin.x + 2, origin.y + 2);
+  await expect(editor).toHaveValue(draft);
+  await expect(page.locator('[data-inline-text-effective-font-size]')).toHaveAttribute('data-inline-text-effective-font-size', String(after.font));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
+  const undone = await page.evaluate(async () => {
+    const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    return useEditorStore.getState().document?.layers.find(layer => layer.text)?.text;
+  });
+  expect(undone).toMatchObject({ content: 'Short', boxWidth: 120, boxHeight: 34 });
+  browserErrors.assertClean();
+});
+
+test('dragged inline text wraps, resizes, fits and commits its entire draft once at both zooms', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page.evaluate(async () => {
+    const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    useEditorStore.getState().newDocument(1200, 800, 'transparent');
+    useEditorStore.getState().setHubOpen(false);
+    useEditorStore.getState().updateToolOptions({ textFontSize: 30 });
+  });
+  await page.getByRole('button', { name: /^Text tool/ }).click();
+  for (const zoom of [1, 0.33]) {
+    await page.evaluate(async (zoom) => {
+      const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+      useEditorStore.getState().setViewport({ zoom, panX: 80, panY: 70 });
+    }, zoom);
+    const historyBefore = (await getStatus(page)).history.undoCount;
+    const from = await documentCornerOnScreen(page, 60, 70);
+    const to = await documentCornerOnScreen(page, 360, 170);
+    await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps: 5 }); await page.mouse.up();
+    const input = page.locator('[data-inline-text-input]');
+    await expect(input).toBeVisible();
+    const draft = 'A long first line that wraps inside this text box\nAnother long line that also wraps at the same width\nA third line makes the short box overflow';
+    await page.keyboard.insertText(draft);
+    await expect(input).toHaveValue(draft);
+    const box = page.locator('[data-inline-text-effective-font-size]');
+    await expect(box).toHaveAttribute('data-inline-text-overflow', 'true');
+    expect((await getStatus(page)).history.undoCount).toBe(historyBefore);
+    const resize = page.getByRole('button', { name: inlineTextBoxCopy.resize });
+    const handle = await resize.boundingBox();
+    if (!handle) throw new Error('Text resize handle missing.');
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down(); await page.mouse.move(handle.x + handle.width / 2 + 40 * zoom, handle.y + handle.height / 2 + 15 * zoom, { steps: 3 }); await page.mouse.up();
+    await page.getByLabel('Text font size', { exact: true }).fill('32');
+    await page.getByLabel('Text font size', { exact: true }).press('Enter');
+    await expect(box).toHaveAttribute('data-inline-text-effective-font-size', '32');
+    await page.getByRole('button', { name: inlineTextBoxCopy.fit }).click();
+    await expect(box).toHaveAttribute('data-inline-text-overflow', 'false');
+    const geometry = await box.evaluate(node => ({ width: (node as HTMLElement).style.width, height: (node as HTMLElement).style.height }));
+    await input.press('ArrowLeft');
+    await expect(page.locator('[data-inline-text-caret]')).toBeVisible();
+    const preview = await page.locator('[data-inline-text-pixels]').evaluate(node => {
+      const canvas = node as HTMLCanvasElement;
+      return { pixels: Array.from(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data), width: canvas.width, height: canvas.height, left: Number.parseFloat(canvas.style.left), top: Number.parseFloat(canvas.style.top) };
+    });
+    await page.getByRole('button', { name: 'Commit', exact: true }).click();
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore + 1);
+    const committed = await page.evaluate(async preview => {
+      const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+      const { renderTextToPixels } = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('@/lib/text/text');
+      const layer = useEditorStore.getState().document!.layers.find(layer => layer.text)!;
+      const text = layer.text!;
+      const pixels = renderTextToPixels({ ...text, x: -preview.left, y: -preview.top }, preview.width, preview.height);
+      return { pixels: Array.from(pixels), text };
+    }, preview);
+    expect(sha256(new Uint8Array(committed.pixels))).toBe(sha256(new Uint8Array(preview.pixels)));
+    expect(committed.text).toMatchObject({ content: draft, x: 60, y: 70, boxWidth: Number.parseFloat(geometry.width), boxHeight: Number.parseFloat(geometry.height) });
+    await page.mouse.click(from.x + 2, from.y + 2);
+    await expect(input).toHaveValue(draft);
+    expect(await box.evaluate(node => ({ width: (node as HTMLElement).style.width, height: (node as HTMLElement).style.height }))).toEqual(geometry);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore);
+    expect((await getStatus(page)).structure.layerCount).toBe(1);
+  }
   browserErrors.assertClean();
 });
 
@@ -377,6 +466,131 @@ test('tonal and effect brushes dispatch from real shortcuts, change pixels, and 
     const undone = await canvasArtifact(page, testInfo, tool + '-undone');
     expectCanvasArtifactsEqual(undone, before);
   }
+
+  browserErrors.assertClean();
+});
+
+test('overlapping smudge and pencil strokes undo and redo bit-exact through tile history', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  // 768x768 keeps a four-tile (256px) footprint under the half-drawable tile-history
+  // budget while tonalBrushPsdPixels exercises zero-alpha, semi-transparent, and opaque texels.
+  const pixels = tonalBrushPsdPixels(768, 768);
+  const psd: Psd = {
+    children: [{ imageData: pixels, name: 'Smudge pencil overlap' }],
+    height: pixels.height,
+    imageData: pixels,
+    width: pixels.width,
+  };
+  const psdPath = testInfo.outputPath('smudge-pencil-overlap.psd');
+  await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
+  await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('smudge-pencil-overlap');
+  await expect.poll(async () => {
+    const box = await page.locator('#canvas-workspace').boundingBox();
+    return Boolean(box && box.width > 200 && box.height > 200);
+  }).toBe(true);
+  await settleRender(page);
+
+  const captureHalfFloatDigest = () => page.evaluate(async () => {
+    const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const state = useEditorStore.getState();
+    const doc = state.document;
+    const layerId = doc?.activeLayerId;
+    const tile = doc && layerId
+      ? state.resourceBridge?.captureDrawableTiles?.(
+          layerId,
+          'layer',
+          layerId,
+          [{ x: 0, y: 0, width: doc.width, height: doc.height }],
+          { preferHalfFloat: true },
+        )[0]
+      : undefined;
+    if (!tile) throw new Error('Active layer tile snapshot is unavailable.');
+    const bytes = new Uint8Array(tile.data.buffer, tile.data.byteOffset, tile.data.byteLength);
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < bytes.length; i += 1) {
+      h1 = Math.imul(h1 ^ bytes[i]!, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ ((bytes[i]! + (i & 0xff)) & 0xff), 0x85ebca6b) >>> 0;
+    }
+    return `${tile.storage}:${bytes.byteLength}:${h1.toString(16).padStart(8, '0')}:${h2.toString(16).padStart(8, '0')}`;
+  });
+
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const before = await canvasArtifact(page, testInfo, 'smudge-pencil-before');
+  const digestBefore = await captureHalfFloatDigest();
+  const undoBefore = (await getStatus(page)).history.undoCount;
+
+  await page.keyboard.press('u');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('smudge');
+  const smudgeStart = await documentPointOnScreen(page, 18, 240);
+  const smudgeEnd = await documentPointOnScreen(page, 286, 276);
+  await page.mouse.move(smudgeStart.x, smudgeStart.y);
+  await page.mouse.down();
+  await page.mouse.move(smudgeEnd.x, smudgeEnd.y, { steps: 14 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const afterSmudge = await canvasArtifact(page, testInfo, 'smudge-pencil-after-smudge');
+  const digestAfterSmudge = await captureHalfFloatDigest();
+  expect(digestAfterSmudge).not.toBe(digestBefore);
+  expect(afterSmudge.hash).not.toBe(before.hash);
+
+  await page.keyboard.press('n');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('pencil');
+  const pencilStart = await documentPointOnScreen(page, 14, 276);
+  const pencilEnd = await documentPointOnScreen(page, 284, 236);
+  await page.mouse.move(pencilStart.x, pencilStart.y);
+  await page.mouse.down();
+  await page.mouse.move(pencilEnd.x, pencilEnd.y, { steps: 14 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const afterPencil = await canvasArtifact(page, testInfo, 'smudge-pencil-after-pencil');
+  const digestAfterPencil = await captureHalfFloatDigest();
+  expect(digestAfterPencil).not.toBe(digestAfterSmudge);
+  expect(afterPencil.hash).not.toBe(afterSmudge.hash);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 1,
+    undoCount: undoBefore + 1,
+  });
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestAfterSmudge);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-undo-1'), afterSmudge);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 2,
+    undoCount: undoBefore,
+  });
+  await expect(page.getByText(/Raster history restore refused/)).toHaveCount(0);
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestBefore);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-undo-2'), before);
+
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 1,
+    undoCount: undoBefore + 1,
+  });
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestAfterSmudge);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-redo-1'), afterSmudge);
+
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({
+    redoCount: 0,
+    undoCount: undoBefore + 2,
+  });
+  await settleRender(page);
+  expect(await captureHalfFloatDigest()).toBe(digestAfterPencil);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'smudge-pencil-redo-2'), afterPencil);
 
   browserErrors.assertClean();
 });

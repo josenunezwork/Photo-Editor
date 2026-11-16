@@ -26,7 +26,7 @@ describe('healReadout', () => {
 
   it('clamps the repaired diameter to the painted cap', () => {
     expect(healEffectiveDiameter(48)).toBe(48);
-    expect(healEffectiveDiameter(512, true)).toBe(32);
+    expect(healEffectiveDiameter(512, true)).toBe(96);
     expect(healEffectiveDiameter(HEAL_MAX_DIAMETER)).toBe(HEAL_MAX_DIAMETER);
     expect(healEffectiveDiameter(256)).toBe(HEAL_MAX_DIAMETER);
     expect(healEffectiveDiameter(0)).toBe(1);

@@ -554,15 +554,20 @@ describe('Ask production workspace host', () => {
         && !(element.parentElement?.closest('details:not([open])') && !element.closest('summary'));
       const root = document.querySelector('[data-ask-experience="true"]')!;
       const visible = (selector: string) => [...root.querySelectorAll(selector)].filter(shown);
+      expect(root.querySelector('[data-engine-estimate]')).toBeNull();
+      expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.copy })).toBeNull();
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => starter.label), ...ASK_IMAGE_STARTERS.map(starter => starter.label), ENGINE_CONNECTION_COPY.copy, ASK_COPY.submit, '1', '3', ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
+        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => starter.label), ...ASK_IMAGE_STARTERS.map(starter => starter.label), ASK_COPY.submit, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
+      const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+      expect(options.contains(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }))).toBe(true);
+      expect(options.querySelectorAll('[aria-pressed]')).not.toHaveLength(0);
       expect(visible('input, textarea, select')).toEqual([composer]);
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreMoods, ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.launch })).toBeNull();
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
 
-      // Sent: the request is answered with the layer notice and the engine's status line, each with its one button.
+      // The request names its layer limit; optional engine setup keeps its place in More Options.
       fireEvent.change(composer, { target: { value: 'Put it on white' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       expect(await screen.findByText(askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 7, editableLayers: 1, layerReason: 'layer-topology' }))).toBeTruthy();
@@ -585,11 +590,12 @@ describe('Ask production workspace host', () => {
     const { dispatch, admitSource } = sessionFixture();
     useEditorStore.setState({ document: null });
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
-    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    let composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Warmer overall' } });
     expect(admitSource).not.toHaveBeenCalled();
     const document = createBlankDocument(9, 5, 'Portrait');
     act(() => useEditorStore.setState({ document }));
+    composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     expect(admitSource).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
@@ -623,10 +629,11 @@ describe('Ask production workspace host', () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch, admitSource } = sessionFixture();
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
-    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    let composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     try {
       act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }));
+      composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       fireEvent.change(composer, { target: { value: 'Put it on white' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       const task = await screen.findByTestId('engine-task');
@@ -645,10 +652,11 @@ describe('Ask production workspace host', () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch, admitSource } = sessionFixture();
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
-    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    let composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     try {
       act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }));
+      composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       fireEvent.change(composer, { target: { value: words } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       if (route === 'device') {
@@ -672,10 +680,11 @@ describe('Ask production workspace host', () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch } = sessionFixture();
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
-    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    let composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     try {
       act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
       act(() => { useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }); useEditorStore.getState().addLayer({ name: 'Second' }); });
+      composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       fireEvent.change(composer, { target: { value: 'Warmer' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       await waitFor(() => expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: 'Warmer' })));
@@ -861,7 +870,7 @@ describe('Ask production workspace host', () => {
     fireEvent.change(composer, { target: { value: 'Make the glass card navy' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
     expect(dispatch).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.getAllByText(ASK_COPY.engineDisconnected).length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('Make the glass card navy')).length).toBeGreaterThan(0));
     expect(screen.queryByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeNull();
     expect(screen.queryByTestId('engine-task')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
@@ -1082,7 +1091,7 @@ it.each([[9, 5], [4000, 3000]])('explains a typed subject request refused at sou
   admitSource.mockResolvedValue({ code: 'refused', reason: 'unsupported', source: 'translucent' });
   useEditorStore.setState({ document: createBlankDocument(width, height, 'Transparent photo') });
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
-  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  let composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: 'blur the background' } });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
   await waitFor(() => expect(screen.getAllByText(SUBJECT_BACKGROUND_REFUSAL_COPY.translucent).length).toBeGreaterThan(0));
@@ -1093,6 +1102,7 @@ it.each([[9, 5], [4000, 3000]])('explains a typed subject request refused at sou
   expect(screen.queryByText(ASK_COPY.quickEditsNeedOpaque)).toBeNull();
   expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
   act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Next photo') }));
+  composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   expect(screen.queryByText(SUBJECT_BACKGROUND_REFUSAL_COPY.translucent)).toBeNull();
   fireEvent.change(composer, { target: { value: 'Make it warmer' } });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
@@ -1175,8 +1185,11 @@ it.each(['focus', 'hover', 'click'] as const)('defers automatic thumbnail and pr
   else if (gesture === 'hover') fireEvent.pointerOver(rendered.container.querySelector('[data-ask-starter]')!);
   else fireEvent.click(composer);
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-  expect(actions.sampleMergedPixels).toHaveBeenCalledOnce();
+  expect(actions.sampleMergedPixels).not.toHaveBeenCalled();
   expect(session.prepareSource).toHaveBeenCalledOnce();
+  rendered.rerender(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(actions.sampleMergedPixels).toHaveBeenCalledOnce();
   vi.useRealTimers();
 });
 
@@ -1186,7 +1199,7 @@ it('requires a fresh interaction for a later automatically opened photo', async 
   useAgentWorkspaceStore.setState({ automatic: true });
   useEditorStore.setState({ document: createBlankDocument(8, 8, 'First photo') });
   const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
-  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  let composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.focus(composer);
   expect(session.prepareSource).toHaveBeenCalledOnce();
   rendered.rerender(<CreativePartnerWorkspaceHost active={false} presentation="column" />);
@@ -1194,6 +1207,7 @@ it('requires a fresh interaction for a later automatically opened photo', async 
   vi.mocked(session.prepareSource).mockClear();
   act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Next photo') }));
   rendered.rerender(<CreativePartnerWorkspaceHost active presentation="column" />);
+  composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   expect(session.prepareSource).not.toHaveBeenCalled();
   fireEvent.click(composer);
   expect(session.prepareSource).toHaveBeenCalledOnce();
@@ -1316,4 +1330,61 @@ it('finishes one ranked batch across plain and no-op callbacks without restartin
   fireEvent.change(composer, { target: { value: 'Make it brighter' } });
   expect(jobs.at(-1)!.signal.aborted).toBe(true);
   rendered.unmount();
+});
+
+it('switches conversation and composer with the document and disposes each outgoing native session', async () => {
+  const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
+  const { createEmptyDocumentTab } = await import('@/lib/document/documentTabs');
+  const a = createBlankDocument(8, 8, 'A'), b = createBlankDocument(8, 8, 'B');
+  const original = sessionFixture();
+  const sessions: CreativePartnerCanvasSessionV1[] = [];
+  actions.createCreativePartnerSession.mockImplementation(async () => {
+    const session = { ...original.session, dispose: vi.fn() };
+    sessions.push(session);
+    return session;
+  });
+  useEditorStore.setState({ document: a });
+  useDocumentTabsStore.setState({ tabs: [a, b].map(document => ({ ...createEmptyDocumentTab(document.id), kind: 'document', session: { ...useEditorStore.getState().captureDocumentSession(), document } })) });
+  try {
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const first = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(first, { target: { value: 'Words for A' } });
+    expect(screen.getByLabelText(ASK_COPY.source).textContent).toBe('A');
+    act(() => useEditorStore.setState({ document: b }));
+    const second = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    expect((second as HTMLTextAreaElement).value).toBe('');
+    expect(sessions[0]!.dispose).toHaveBeenCalled();
+    expect(screen.getByLabelText(ASK_COPY.source).textContent).toBe('B');
+    fireEvent.change(second, { target: { value: 'Words for B' } });
+    expect((screen.getByRole('button', { name: ASK_COPY.submit }) as HTMLButtonElement).disabled).toBe(false);
+    act(() => useEditorStore.setState({ document: a }));
+    const returned = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    expect((returned as HTMLTextAreaElement).value).toBe('Words for A');
+    expect(sessions[1]!.dispose).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: ASK_COPY.reconcile })).toBeNull();
+  } finally { useDocumentTabsStore.setState({ tabs: [], activeTabId: null }); }
+});
+
+it('focuses an automatically opened composer without starting photo pixel preparation', async () => {
+  const { session } = sessionFixture();
+  session.prepareSource = vi.fn();
+  session.renderStarterThumbnails = vi.fn(async () => undefined);
+  useAgentWorkspaceStore.setState({ automatic: true });
+  useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
+  vi.useFakeTimers();
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await act(async () => { await Promise.resolve(); });
+  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
+  composer.setAttribute('data-workspace-opening-focus', 'true');
+  fireEvent.focus(composer);
+  composer.removeAttribute('data-workspace-opening-focus');
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(actions.sampleMergedPixels).not.toHaveBeenCalled();
+  expect(session.prepareSource).not.toHaveBeenCalled();
+  expect(session.renderStarterThumbnails).not.toHaveBeenCalled();
+  fireEvent.click(composer);
+  expect(session.prepareSource).toHaveBeenCalledOnce();
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(session.renderStarterThumbnails).toHaveBeenCalled();
+  vi.useRealTimers();
 });

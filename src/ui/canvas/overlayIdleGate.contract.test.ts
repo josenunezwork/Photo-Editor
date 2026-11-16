@@ -15,7 +15,7 @@ const CANVAS_VIEW = readFileSync(new URL('./CanvasView.tsx', import.meta.url), '
 function overlayEffectSource(): string {
   const start = CANVAS_VIEW.indexOf('let frame = 0;\n    const overlay = overlayRef.current;');
   expect(start, 'the overlay effect landmark moved — re-anchor this scan').toBeGreaterThan(-1);
-  const end = CANVAS_VIEW.indexOf('return () => window.cancelAnimationFrame(frame);', start);
+  const end = CANVAS_VIEW.indexOf('return () => {\n      window.cancelAnimationFrame(frame);', start);
   expect(end, 'the overlay effect teardown landmark moved — re-anchor this scan').toBeGreaterThan(start);
   return CANVAS_VIEW.slice(start, end);
 }
@@ -30,6 +30,14 @@ const SIGNATURE_EXEMPT_REFS = new Map<string, string>([
   // The effect's OWN tint cache: written only at :~3290 and inside drawQuickMaskTint,
   // both within this effect, so it can never change behind the loop's back.
   ['quickMaskTintRef', "the effect's own quick-mask tint cache"],
+  // A memo of source pixels keyed by document revision, layer, sample rect and size. Every
+  // input to that key that can move between frames (cursor, clone source, aligned offset)
+  // is already in the signature, and a document edit repaints through the effect's
+  // dependencies, so the memo never changes what a skipped frame would have drawn.
+  ['cloneCursorPreviewRef', 'a pixel memo keyed by inputs the signature already covers'],
+  // Read only inside the clone preview's memo callback, which runs when the memo key changes;
+  // the renderer is the pixel source, not an input that decides whether the overlay repaints.
+  ['compositorRef', 'the pixel source for the clone preview memo, read only on a key change'],
 ]);
 
 function signature(overrides: Partial<OverlayLiveSignature> = {}): OverlayLiveSignature {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildHoleMaskFromCoverage, healRegion } from './heal';
+import { blendHealChannel, buildHoleMaskFromCoverage, healRegion } from './heal';
 
 describe('buildHoleMaskFromCoverage', () => {
   it('marks covered pixels inside the rect as holes', () => {
@@ -148,5 +148,31 @@ describe('healRegion', () => {
         expect(Math.abs(out[(y * w + x) * 4] - 150)).toBeLessThanOrEqual(1);
       }
     }
+  });
+});
+
+
+describe('linear-light healing', () => {
+  it('corrects large tone differences without clipping the signed membrane', () => {
+    const source = grey(9, 9, () => 15);
+    const destination = grey(9, 9, () => 240);
+    const mask = borderBoundaryMask(9, 9);
+    const healed = healRegion(source, destination, mask, 9, 9, { linearLight: true });
+    expect(healed[(4 * 9 + 4) * 4]).toBe(240);
+    expect(healed[0]).toBe(15);
+    expect(healed[3]).toBe(255);
+  });
+
+  it('keeps source texture and ignores the covered defect when matching tone', () => {
+    const source = grey(17, 17, (x, y) => 140 + ((x + y) % 2) * 20);
+    const destination = grey(17, 17, (x, y) => x > 4 && x < 12 && y > 4 && y < 12 ? 20 : 140 + ((x + y) % 2) * 20);
+    const healed = healRegion(source, destination, borderBoundaryMask(17, 17), 17, 17, { linearLight: true });
+    expect(healed).toEqual(source);
+  });
+
+  it('feathers in linear light and retains exact endpoints', () => {
+    expect(blendHealChannel(0, 255, 0.5)).toBe(188);
+    expect(blendHealChannel(22, 200, 0)).toBe(22);
+    expect(blendHealChannel(22, 200, 1)).toBe(200);
   });
 });

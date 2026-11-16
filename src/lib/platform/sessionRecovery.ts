@@ -35,12 +35,25 @@ import {
 } from './recoverySavedSelections';
 
 import {
+  decodeRecoveryPixelResourceAsync,
+  encodeRecoveryPixelResourceAsync,
+} from './recoveryResourceClient';
+import {
+  expandMask8ToRgba8,
+  mask8ToFloat32,
+  quantizeSelectionToMask8,
+  rgba8MaskToFloat32,
+  validRecoveryResourceDimensions,
+  type RecoveryPixelResourceFormat,
+} from './recoveryResourceHash';
+import {
   DEFAULT_TILE_SIZE,
   IndexedDbTileStore,
   blitRgbaTiles,
-  extractRgbaTiles,
+  type RecoveryResourceDocumentSnapshot,
+  type RecoveryResourceReadSpec,
+  type StoredRecoveryResourceRecord,
   type TileDocumentRecord,
-  type TileDocumentResourceSave,
   type TileDocumentSnapshot,
   type TileResourceReadSpec,
 } from './tileStore';
@@ -157,6 +170,9 @@ export interface RecoveryTileReference {
   resourceId: string;
   tileSize: number;
   width: number;
+  contentHash?: string;
+  format?: RecoveryPixelResourceFormat;
+  byteLength?: number;
 }
 
 export interface RecoveryLayerTileReferences {
@@ -208,11 +224,13 @@ export interface SaveTiledRecoverySessionOptions {
   savedSelections?: readonly SavedSelection[];
   /** Revalidate both document and saved-selection array identity before capture/readback. */
   isCurrent?: () => boolean;
-  readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null;
-  readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null;
+  readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
+  readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   /** Optional revision tokens letting unchanged GPU resources retain their stored tile manifests without readback. */
   readLayerPixelRevision?: (layer: Layer) => string | null;
   readMaskPixelRevision?: (layer: Layer) => string | null;
+  /** True when readback buffers are freshly allocated per call and may be transferred zero-copy to the compression worker. */
+  transferReadbackBuffers?: boolean;
   tabId: string;
   viewport: Viewport;
 }
@@ -231,21 +249,26 @@ export interface TiledRecoverySaveResult {
   status: TiledRecoverySaveStatus;
   unchangedTiles: number;
   writtenTiles: number;
+  writtenBytes?: number;
+  reusedResources?: number;
+  writtenResources?: number;
+  collectedResources?: number;
+  elapsedMs?: number;
 }
 
 // ── 2. Storage ownership ─────────────────────────────────────────
 
-export const MAX_RECOVERY_RECORD_BYTES = 1024 * 1024 * 1024;
-export const MAX_RECOVERY_AGGREGATE_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_LEGACY_RECOVERY_RECORD_BYTES = 256 * 1024 * 1024;
 /**
  * Recovery records retained across the session. Coupled to `MAX_DOCUMENT_TABS`: a tab with no
  * record gets no crash checkpoint and reports "Not protected", so this must never sit below the tab
- * cap. `MAX_RECOVERY_AGGREGATE_BYTES` is the real ceiling and binds independently of the count.
+ * cap. Origin storage headroom (`navigator.storage.estimate()`) bounds total stored bytes.
  * See the note on `MAX_DOCUMENT_TABS`; `documentTabs.capCoupling.test.ts` pins it.
  */
 export const MAX_RECOVERY_SESSION_RECORDS = 24;
 export const MAX_RECOVERY_METADATA_BYTES = 4 * 1024 * 1024;
+const MAX_BINARY_METADATA_BYTES = 256 * 1024 * 1024;
+const EAGER_SNAPSHOT_DECODE_MAX_RAW_BYTES = 16 * 1024 * 1024;
 
 interface SavedTabResourceState {
   checkpointId: string;
@@ -458,14 +481,9 @@ export async function saveRecoverySession(archive: Uint8Array, meta: SessionReco
         const session = tiledSessionFromRecord(candidate);
         return session && session.tabId !== tabId;
       });
-      const replacingBytes = records.find((candidate) => (candidate.tabId ?? KEY) === tabId)?.archive.byteLength ?? 0;
       const otherCount = records.filter((candidate) => (candidate.tabId ?? KEY) !== tabId).length;
-      const aggregateBytes = records.reduce((total, candidate) => total + candidate.archive.byteLength, 0)
-        - replacingBytes
-        + archive.byteLength
-        + tiledRecords.reduce((total, candidate) => total + finiteStoredBytes(candidate.estimatedBytes), 0);
 
-      if (otherCount + tiledRecords.length + 1 > MAX_RECOVERY_SESSION_RECORDS || aggregateBytes > MAX_RECOVERY_AGGREGATE_BYTES) {
+      if (otherCount + tiledRecords.length + 1 > MAX_RECOVERY_SESSION_RECORDS) {
         return;
       }
 
@@ -478,8 +496,9 @@ export async function saveRecoverySession(archive: Uint8Array, meta: SessionReco
 
 /**
  * Saves one complete dirty-tab checkpoint. GPU readbacks are deferred until
- * after object-identity and storage-budget checks, then every tile/document mutation
- * commits atomically in the tile database.
+ * after object-identity and storage-budget checks, then every pixel resource is
+ * written as a content-addressed compressed record before the checkpoint
+ * metadata record commits atomically.
  *
  * The outcome is published to `autosaveStatus` here rather than at the call
  * site: that caller's per-tab catch is deliberately empty so one tab's storage
@@ -490,8 +509,36 @@ export async function saveTiledRecoverySession(
   options: SaveTiledRecoverySessionOptions,
 ): Promise<TiledRecoverySaveResult> {
   const result = await runTiledRecoverySave(options);
-  reportAutosaveOutcome(options.tabId, result.status);
+  reportAutosaveOutcome(options.tabId, result.status, options.document.name);
   return result;
+}
+
+function nowMilliseconds(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function elapsedMilliseconds(startedAt: number): number {
+  return Math.max(0, Math.round((nowMilliseconds() - startedAt) * 100) / 100);
+}
+
+async function readOriginStorageHeadroomBytes(): Promise<number | null> {
+  if (typeof navigator === 'undefined') return null;
+  const storage = navigator.storage;
+  if (!storage || typeof storage.estimate !== 'function') return null;
+  try {
+    const estimate = await storage.estimate();
+    const quota = estimate?.quota;
+    const usage = estimate?.usage ?? 0;
+    if (typeof quota !== 'number' || !Number.isFinite(quota) || quota <= 0) {
+      return null;
+    }
+    const safeUsage = typeof usage === 'number' && Number.isFinite(usage) && usage >= 0 ? usage : 0;
+    return Math.max(0, Math.floor(quota - safeUsage));
+  } catch {
+    return null;
+  }
 }
 
 async function runTiledRecoverySave({
@@ -502,11 +549,13 @@ async function runTiledRecoverySave({
   readMaskPixels,
   readLayerPixelRevision,
   readMaskPixelRevision,
+  transferReadbackBuffers = false,
   tabId,
   viewport,
 }: SaveTiledRecoverySessionOptions): Promise<TiledRecoverySaveResult> {
+  const startedAt = nowMilliseconds();
   if (!idbAvailable()) {
-    return emptySaveResult('unavailable');
+    return { ...emptySaveResult('unavailable'), elapsedMs: elapsedMilliseconds(startedAt) };
   }
 
   try {
@@ -515,7 +564,7 @@ async function runTiledRecoverySave({
       const previousRecord = await tileStore.loadDocument<unknown>(tileDocumentId);
 
       if (isCurrent && !isCurrent()) {
-        return emptySaveResult('superseded');
+        return { ...emptySaveResult('superseded'), elapsedMs: elapsedMilliseconds(startedAt) };
       }
 
       const previousSession = previousRecord ? tiledSessionFromRecord(previousRecord) : null;
@@ -530,23 +579,33 @@ async function runTiledRecoverySave({
           status: 'unchanged',
           unchangedTiles: 0,
           writtenTiles: 0,
+          writtenBytes: 0,
+          reusedResources: 0,
+          writtenResources: 0,
+          collectedResources: 0,
+          elapsedMs: elapsedMilliseconds(startedAt),
         };
       }
 
+      if (!documentDimensionsHoldable(document)) {
+        return { ...emptySaveResult('limit'), elapsedMs: elapsedMilliseconds(startedAt) };
+      }
+
       const documentMetadata = cloneDocumentMetadata(document);
-      const layerResources = buildLayerReferences(document);
-      const selectionResource = document.selection
+      const placeholderLayerResources = buildLayerReferences(document);
+      const placeholderSelectionResource = document.selection
         ? createTileReference(selectionResourceId(), document.selection.width, document.selection.height)
         : null;
       const savedAt = Date.now();
       const checkpointId = createRecoveryCheckpointId();
-      const storedSession: StoredTiledSession = {
+      const capturedSavedSelections = captureRecoverySavedSelections(savedSelections);
+      const initialSession: StoredTiledSession = {
         checkpointId,
         kind: TILED_PAYLOAD_KIND,
         document: documentMetadata,
-        layerResources,
-        savedSelections: captureRecoverySavedSelections(savedSelections),
-        selectionResource,
+        layerResources: placeholderLayerResources,
+        savedSelections: capturedSavedSelections,
+        selectionResource: placeholderSelectionResource,
         tabId,
         tileDocumentId,
         viewport: cloneViewport(viewport),
@@ -556,17 +615,19 @@ async function runTiledRecoverySave({
         layerCount: document.layers.length,
         savedAt,
       };
-      const estimatedBytes = estimateTiledSessionBytes(storedSession);
+      const initialEstimatedBytes = estimateTiledSessionBytes(initialSession);
 
-      if (!(await tiledSessionFitsBudget(tabId, tileDocumentId, estimatedBytes))) {
-        return { ...emptySaveResult('limit'), estimatedBytes };
+      if (!Number.isFinite(initialEstimatedBytes) || !(await sessionCountFitsLimit(tabId, tileDocumentId))) {
+        return { ...emptySaveResult('limit'), estimatedBytes: initialEstimatedBytes, elapsedMs: elapsedMilliseconds(startedAt) };
       }
 
-      // Budget checks await IndexedDB and therefore permit UI edits to
-      // interleave. Revalidate object identity at the last possible point;
-      // readbacks and tile extraction below are synchronous.
       if (isCurrent && !isCurrent()) {
-        return { ...emptySaveResult('superseded'), estimatedBytes };
+        return { ...emptySaveResult('superseded'), estimatedBytes: initialEstimatedBytes, elapsedMs: elapsedMilliseconds(startedAt) };
+      }
+
+      const knownHashes = await tileStore.listResourceKeys();
+      if (isCurrent && !isCurrent()) {
+        return { ...emptySaveResult('superseded'), estimatedBytes: initialEstimatedBytes, elapsedMs: elapsedMilliseconds(startedAt) };
       }
 
       const committedState = (
@@ -577,33 +638,117 @@ async function runTiledRecoverySave({
         ? { previousSession, state: previousCapture }
         : null;
 
-      const capturedResources = captureTileResources(
+      const captured = await captureContentAddressedResources({
         document,
-        tileDocumentId,
         savedAt,
+        isCurrent,
         readLayerPixels,
         readMaskPixels,
         readLayerPixelRevision,
         readMaskPixelRevision,
+        transferReadbackBuffers,
         committedState,
-      );
-      const resources = capturedResources.resources;
-      const resourceIds = resources.map(({ checkpoint }) => checkpoint.layerId);
-      const record: TileDocumentRecord<StoredTiledSession> = {
-        documentId: tileDocumentId,
-        estimatedBytes,
-        payload: storedSession,
-        resourceIds,
-        savedAt,
-        sessionKey: tabId,
-        version: 1,
+        knownHashes,
+      });
+
+      if (captured.superseded) {
+        return { ...emptySaveResult('superseded'), estimatedBytes: initialEstimatedBytes, elapsedMs: elapsedMilliseconds(startedAt) };
+      }
+
+      const storedSession: StoredTiledSession = {
+        ...initialSession,
+        layerResources: captured.layerResources,
+        selectionResource: captured.selectionResource,
       };
-      const result = await tileStore.saveDocument(record, resources);
+      const estimatedBytes = estimateTiledSessionBytes(storedSession);
+      if (!Number.isFinite(estimatedBytes)) {
+        return { ...emptySaveResult('limit'), estimatedBytes, elapsedMs: elapsedMilliseconds(startedAt) };
+      }
+      const metadataRecordBytes = checkpointMetadataRecordBytes(storedSession);
+      const newResourceBytes = [...captured.pendingWrites.values()].reduce(
+        (sum, item) => sum + item.byteLength,
+        0,
+      );
+      const requiredNewBytes = newResourceBytes + metadataRecordBytes;
+
+      let collectedResources = 0;
+      const initialHeadroom = await readOriginStorageHeadroomBytes();
+      if (initialHeadroom !== null && initialHeadroom < requiredNewBytes) {
+        const gcBeforeQuota = await tileStore.collectUnreferencedResources().catch(() => ({ deletedCount: 0 }));
+        collectedResources += gcBeforeQuota.deletedCount;
+        const headroomAfterGc = await readOriginStorageHeadroomBytes();
+        if (headroomAfterGc !== null && headroomAfterGc < requiredNewBytes) {
+          return {
+            ...emptySaveResult('quota'),
+            estimatedBytes,
+            collectedResources,
+            elapsedMs: elapsedMilliseconds(startedAt),
+          };
+        }
+      }
+
+      if (isCurrent && !isCurrent()) {
+        return { ...emptySaveResult('superseded'), estimatedBytes, collectedResources, elapsedMs: elapsedMilliseconds(startedAt) };
+      }
+
+      const requiredHashes = collectSessionResourceHashes(storedSession);
+      const unpin = tileStore.pinInFlightResources(requiredHashes);
+      let writtenResources = 0;
+      let reusedResources = captured.reusedResources;
+      let writtenBytes = 0;
+      let committed = false;
+
+      try {
+        for (const pending of captured.pendingWrites.values()) {
+          const writeResult = await tileStore.putResource(pending);
+          if (writeResult.written) {
+            writtenResources += 1;
+            writtenBytes += writeResult.byteLength;
+          } else {
+            reusedResources += 1;
+          }
+        }
+
+        if (isCurrent && !isCurrent()) {
+          return {
+            ...emptySaveResult('superseded'),
+            estimatedBytes,
+            writtenBytes,
+            reusedResources,
+            writtenResources,
+            collectedResources,
+            elapsedMs: elapsedMilliseconds(startedAt),
+          };
+        }
+
+        const record: TileDocumentRecord<StoredTiledSession> = {
+          documentId: tileDocumentId,
+          estimatedBytes,
+          payload: storedSession,
+          resourceIds: captured.resourceIds,
+          resourceHashes: requiredHashes,
+          savedAt,
+          sessionKey: tabId,
+          version: 1,
+        };
+        await tileStore.commitResourceDocument(record, requiredHashes);
+        committed = true;
+        writtenBytes += metadataRecordBytes;
+      } finally {
+        unpin();
+        if (!committed && writtenResources > 0) {
+          await tileStore.collectUnreferencedResources().catch(() => undefined);
+        }
+      }
+
+      const gcAfterCommit = await tileStore.collectUnreferencedResources().catch(() => ({ deletedCount: 0 }));
+      collectedResources += gcAfterCommit.deletedCount;
+
       lastSavedDocumentByTab.set(tabId, {
         checkpointId,
         document,
-        layerMaskRevisions: capturedResources.layerMaskRevisions,
-        layerSourceRevisions: capturedResources.layerSourceRevisions,
+        layerMaskRevisions: captured.layerMaskRevisions,
+        layerSourceRevisions: captured.layerSourceRevisions,
         savedSelections: new WeakRef(savedSelections),
         selectionData: document.selection ? new WeakRef(document.selection.data) : null,
         selectionHeight: document.selection?.height ?? 0,
@@ -619,14 +764,22 @@ async function runTiledRecoverySave({
       return {
         estimatedBytes,
         status: 'saved',
-        unchangedTiles: result.unchanged,
-        writtenTiles: result.written,
+        unchangedTiles: reusedResources,
+        writtenTiles: writtenResources,
+        writtenBytes,
+        reusedResources,
+        writtenResources,
+        collectedResources,
+        elapsedMs: elapsedMilliseconds(startedAt),
       };
     });
   } catch (error) {
     // Storage exhaustion is the one failure a user can act on, so it must not
     // collapse into the generic code alongside genuinely unknown faults.
-    return emptySaveResult(isQuotaExceededError(error) ? 'quota' : 'failed');
+    return {
+      ...emptySaveResult(isQuotaExceededError(error) ? 'quota' : 'failed'),
+      elapsedMs: elapsedMilliseconds(startedAt),
+    };
   }
 }
 
@@ -724,9 +877,19 @@ export async function loadRecoverySessions(
 }
 
 const tiledRecoverySnapshotBrand = Symbol('tiled-recovery-snapshot');
+const consumeRecoveryPixelsAsyncBrand = Symbol('consume-recovery-pixels-async');
+const consumeRecoveryMaskFloat32Brand = Symbol('consume-recovery-mask-float32');
+
+export interface RecoveryMaskFloat32Pixels {
+  data: Float32Array;
+  height: number;
+  width: number;
+}
 
 export interface TiledRecoverySnapshot {
   readonly [tiledRecoverySnapshotBrand]: true;
+  readonly [consumeRecoveryPixelsAsyncBrand]: (reference: RecoveryTileReference) => Promise<RecoveryReadbackPixels | null>;
+  readonly [consumeRecoveryMaskFloat32Brand]: (reference: RecoveryTileReference) => Promise<RecoveryMaskFloat32Pixels | null>;
   readonly session: StoredTiledSession;
   /** Selected-record admission does not assess global stored bytes or record count. */
   readonly globalInventoryBudget: 'unassessed';
@@ -740,13 +903,18 @@ function releaseTileSnapshot(snapshot: TileDocumentSnapshot): void {
   snapshot.record.payload = null;
 }
 
+function releaseResourceSnapshot(snapshot: RecoveryResourceDocumentSnapshot): void {
+  snapshot.resourcesByHash.clear();
+  snapshot.record.payload = null;
+}
+
 /**
  * Count escaped UTF-8 metadata incrementally, without serializing the graph.
  * Binary values charge their complete backing storage separately. Undefined
  * object fields conservatively cost a null field, so traversal stays bounded
  * even when JSON would omit every field. Unsupported structures fail closed.
  */
-function recoverySnapshotBytes(session: StoredTiledSession): number {
+function checkpointMetadataRecordBytes(session: StoredTiledSession): number {
   try {
     let metadataBytes = 0;
     let binaryBytes = 0;
@@ -786,8 +954,8 @@ function recoverySnapshotBytes(session: StoredTiledSession): number {
         : value instanceof ArrayBuffer ? value.byteLength
           : value instanceof Blob ? value.size : null;
       if (bytes !== null) {
-        if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_RECOVERY_RECORD_BYTES - binaryBytes) {
-          throw new Error('Recovery binary metadata exceeds the record budget.');
+        if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_BINARY_METADATA_BYTES - binaryBytes) {
+          throw new Error('Recovery binary metadata exceeds the metadata budget.');
         }
         binaryBytes += bytes;
         addMetadata(15 + String(bytes).length);
@@ -828,39 +996,43 @@ function recoverySnapshotBytes(session: StoredTiledSession): number {
       ancestors.delete(value);
     };
     visit(session);
-    let total = metadataBytes;
-    const addRecord = (bytes: number) => {
-      if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_RECOVERY_RECORD_BYTES - total) {
-        throw new Error('Recovery snapshot exceeds the record budget.');
-      }
-      total += bytes;
-    };
-    addRecord(binaryBytes);
-    addRecord(tileReferenceBytes(session.selectionResource, { singleChannel: true }));
-    for (let index = 0; index < session.layerResources.length; index += 1) {
-      const refs = session.layerResources[index]!;
-      const layer = Array.isArray(session.document.layers) ? session.document.layers[index] : undefined;
-      const sparseProcedural = Boolean(layer && (layer.text !== undefined || layer.vector !== undefined));
-      addRecord(tileReferenceBytes(refs.source, { sparseProcedural }));
-      addRecord(tileReferenceBytes(refs.mask, { singleChannel: true }));
+    if (!validRecoveryResourceDimensions(session.width, session.height)) {
+      throw new Error('Recovery document dimensions exceed supported editor bounds.');
     }
-    return total;
+    if (session.selectionResource && !validRecoveryResourceDimensions(session.selectionResource.width, session.selectionResource.height)) {
+      throw new Error('Recovery selection dimensions exceed supported editor bounds.');
+    }
+    for (const refs of session.layerResources) {
+      if (refs.source && !validRecoveryResourceDimensions(refs.source.width, refs.source.height)) {
+        throw new Error('Recovery layer source dimensions exceed supported editor bounds.');
+      }
+      if (refs.mask && !validRecoveryResourceDimensions(refs.mask.width, refs.mask.height)) {
+        throw new Error('Recovery layer mask dimensions exceed supported editor bounds.');
+      }
+    }
+    const total = metadataBytes + binaryBytes;
+    return Number.isSafeInteger(total) ? total : Number.POSITIVE_INFINITY;
   } catch { return Number.POSITIVE_INFINITY; }
 }
 
-function recoverySnapshotReferences(session: StoredTiledSession): TileResourceReadSpec[] | null {
+type AdmittedSnapshotReferences =
+  | { readonly mode: 'empty' }
+  | { readonly mode: 'resource-records'; readonly specs: readonly RecoveryResourceReadSpec[] }
+  | { readonly mode: 'legacy-tiles'; readonly specs: readonly TileResourceReadSpec[] };
+
+function recoverySnapshotReferences(session: StoredTiledSession): AdmittedSnapshotReferences | null {
   const layers = session.document.layers;
   if (session.width !== session.document.width || session.height !== session.document.height
     || !Number.isSafeInteger(session.width) || !Number.isSafeInteger(session.height)
     || session.layerCount !== layers.length || session.layerResources.length !== layers.length
     || new Set(layers.map((layer) => layer.id)).size !== layers.length) return null;
   const expected = buildLayerReferences(session.document as Document);
-  const result: TileResourceReadSpec[] = [];
+  const collected: RecoveryTileReference[] = [];
   const sameReference = (actual: RecoveryTileReference | null, wanted: RecoveryTileReference | null) => {
     if (!actual || !wanted) return actual === wanted;
     if (actual.resourceId !== wanted.resourceId || actual.width !== wanted.width
       || actual.height !== wanted.height || actual.tileSize !== wanted.tileSize) return false;
-    result.push({ ...actual });
+    collected.push(actual);
     return true;
   };
   for (let index = 0; index < expected.length; index += 1) {
@@ -874,7 +1046,37 @@ function recoverySnapshotReferences(session: StoredTiledSession): TileResourceRe
     || selection.width !== session.document.width || selection.height !== session.document.height)) return null;
   if (!sameReference(session.selectionResource, selection
     ? createTileReference(selectionResourceId(), selection.width, selection.height) : null)) return null;
-  return result;
+
+  if (collected.length === 0) {
+    return { mode: 'empty' };
+  }
+  const withHashes = collected.filter((ref) => typeof ref.contentHash === 'string' && ref.contentHash.length > 0);
+  if (withHashes.length === collected.length) {
+    const specs: RecoveryResourceReadSpec[] = [];
+    for (const ref of collected) {
+      if (!ref.contentHash || (ref.format !== 'rgba8' && ref.format !== 'mask8')) return null;
+      specs.push({
+        resourceId: ref.resourceId,
+        contentHash: ref.contentHash,
+        format: ref.format,
+        width: ref.width,
+        height: ref.height,
+      });
+    }
+    return { mode: 'resource-records', specs };
+  }
+  if (withHashes.length === 0) {
+    return {
+      mode: 'legacy-tiles',
+      specs: collected.map((ref) => ({
+        resourceId: ref.resourceId,
+        width: ref.width,
+        height: ref.height,
+        tileSize: ref.tileSize,
+      })),
+    };
+  }
+  return null;
 }
 
 function sameRecoveryBytes(left: Uint8Array, right: Uint8Array): boolean {
@@ -911,61 +1113,64 @@ function sameRecoveryMetadata(left: unknown, right: unknown, blobs: Array<readon
   ));
 }
 
+async function verifyLegacyOfferMatch(
+  legacyOffer: StoredTiledSession | null,
+  session: StoredTiledSession,
+): Promise<boolean> {
+  if (!legacyOffer) return true;
+  const normalizedOffer = await normalizeStoredTiledSession(legacyOffer);
+  const blobs: Array<readonly [Blob, Blob]> = [];
+  if (!Number.isFinite(checkpointMetadataRecordBytes(normalizedOffer))
+    || !sameRecoveryMetadata(normalizedOffer, session, blobs)) {
+    return false;
+  }
+  for (const [left, right] of blobs) {
+    if (!sameRecoveryBytes(new Uint8Array(await left.arrayBuffer()), new Uint8Array(await right.arrayBuffer()))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Capture offered identity before yielding; admit selected metadata/budgets
- * before tile reads. Global inventory remains unassessed; writer budgets are
- * independent of this read. No-ID records prove one coherent capture plus
- * normalized description, not historical pixel identity the writer never kept.
+ * before resource reads. Supports both content-addressed resource records and
+ * older tile-manifest checkpoints on disk.
  */
 export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Promise<TiledRecoverySnapshot | null> {
-  let captured: TileDocumentSnapshot | null = null;
+  let capturedTiles: TileDocumentSnapshot | null = null;
+  let capturedResources: RecoveryResourceDocumentSnapshot | null = null;
   try {
-    if (!idbAvailable() || !isStoredTiledSession(offered)
+    const offeredRefs = isStoredTiledSession(offered) ? recoverySnapshotReferences(offered) : null;
+    if (!idbAvailable() || !offeredRefs
       || offered.tileDocumentId !== recoveryTileDocumentId(offered.tabId)
       || (offered.checkpointId !== undefined && !recoveryCheckpointWitnessFromOffer(offered))
-      || recoverySnapshotBytes(offered) > MAX_RECOVERY_RECORD_BYTES
-      || !recoverySnapshotReferences(offered)) return null;
+      || !Number.isFinite(checkpointMetadataRecordBytes(offered))) return null;
     const witness = recoveryCheckpointWitnessFromOffer(offered);
     const tabId = offered.tabId;
     const tileDocumentId = offered.tileDocumentId;
     const legacyOffer = witness ? null : structuredClone(offered);
     await recoveryMutationQueue;
-    captured = await tileStore.loadDocumentSnapshotIf(tileDocumentId, (record) => {
-      const session = tiledSessionFromRecord(record);
-      if (!session || record.version !== 1 || record.savedAt !== session.savedAt
-        || session.tabId !== tabId || session.tileDocumentId !== tileDocumentId
-        || (witness ? session.checkpointId !== witness.checkpointId : session.checkpointId !== undefined)) return null;
-      if (recoverySnapshotBytes(session) > MAX_RECOVERY_RECORD_BYTES) return null;
-      return recoverySnapshotReferences(session);
-    });
-    if (!captured) return null;
-    const session = await normalizeStoredTiledSession(captured.record.payload as StoredTiledSession);
-    if (recoverySnapshotBytes(session) > MAX_RECOVERY_RECORD_BYTES) {
-      releaseTileSnapshot(captured);
-      return null;
-    }
-    if (legacyOffer) {
-      const normalizedOffer = await normalizeStoredTiledSession(legacyOffer);
-      const blobs: Array<readonly [Blob, Blob]> = [];
-      if (recoverySnapshotBytes(normalizedOffer) > MAX_RECOVERY_RECORD_BYTES
-        || !sameRecoveryMetadata(normalizedOffer, session, blobs)) {
-        releaseTileSnapshot(captured);
+
+    if (offeredRefs.mode === 'legacy-tiles') {
+      capturedTiles = await tileStore.loadDocumentSnapshotIf(tileDocumentId, (record) => {
+        const session = tiledSessionFromRecord(record);
+        if (!session || record.version !== 1 || record.savedAt !== session.savedAt
+          || session.tabId !== tabId || session.tileDocumentId !== tileDocumentId
+          || (witness ? session.checkpointId !== witness.checkpointId : session.checkpointId !== undefined)) return null;
+        if (!Number.isFinite(checkpointMetadataRecordBytes(session))) return null;
+        const admitted = recoverySnapshotReferences(session);
+        return admitted?.mode === 'legacy-tiles' ? admitted.specs : null;
+      });
+      if (!capturedTiles) return null;
+      const session = await normalizeStoredTiledSession(capturedTiles.record.payload as StoredTiledSession);
+      if (!Number.isFinite(checkpointMetadataRecordBytes(session)) || !(await verifyLegacyOfferMatch(legacyOffer, session))) {
+        releaseTileSnapshot(capturedTiles);
         return null;
       }
-      for (const [left, right] of blobs) {
-        if (!sameRecoveryBytes(new Uint8Array(await left.arrayBuffer()), new Uint8Array(await right.arrayBuffer()))) {
-          releaseTileSnapshot(captured);
-          return null;
-        }
-      }
-    }
-    captured.record.payload = null;
-    const resources = captured.resources;
-    return Object.freeze({
-      [tiledRecoverySnapshotBrand]: true as const,
-      session,
-      globalInventoryBudget: 'unassessed' as const,
-      consume(reference: RecoveryTileReference): RecoveryReadbackPixels | null {
+      capturedTiles.record.payload = null;
+      const resources = capturedTiles.resources;
+      const consumeLegacy = (reference: RecoveryTileReference): RecoveryReadbackPixels | null => {
         const loaded = resources.get(reference.resourceId);
         if (!loaded || loaded.manifest.width !== reference.width || loaded.manifest.height !== reference.height
           || loaded.manifest.tileSize !== reference.tileSize) return null;
@@ -974,14 +1179,200 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
           return { data: blitRgbaTiles(loaded.tiles, reference.width, reference.height, reference.tileSize),
             height: reference.height, width: reference.width };
         } finally { loaded.tiles.length = 0; }
+      };
+      return Object.freeze({
+        [tiledRecoverySnapshotBrand]: true as const,
+        [consumeRecoveryPixelsAsyncBrand]: async (reference: RecoveryTileReference) => consumeLegacy(reference),
+        [consumeRecoveryMaskFloat32Brand]: async (reference: RecoveryTileReference) => {
+          const pixels = consumeLegacy(reference);
+          if (!pixels) return null;
+          return {
+            data: rgba8MaskToFloat32(pixels.data, pixels.width, pixels.height),
+            height: pixels.height,
+            width: pixels.width,
+          };
+        },
+        session,
+        globalInventoryBudget: 'unassessed' as const,
+        consume: consumeLegacy,
+        release() {
+          for (const resource of resources.values()) resource.tiles.length = 0;
+          resources.clear();
+        },
+      });
+    }
+
+    capturedResources = await tileStore.loadResourceDocumentSnapshotIf(tileDocumentId, (record) => {
+      const session = tiledSessionFromRecord(record);
+      if (!session || record.version !== 1 || record.savedAt !== session.savedAt
+        || session.tabId !== tabId || session.tileDocumentId !== tileDocumentId
+        || (witness ? session.checkpointId !== witness.checkpointId : session.checkpointId !== undefined)) return null;
+      if (!Number.isFinite(checkpointMetadataRecordBytes(session))) return null;
+      const admitted = recoverySnapshotReferences(session);
+      if (!admitted || admitted.mode === 'legacy-tiles') return null;
+      return admitted.mode === 'empty' ? [] : admitted.specs;
+    });
+    if (!capturedResources) return null;
+    const session = await normalizeStoredTiledSession(capturedResources.record.payload as StoredTiledSession);
+    if (!Number.isFinite(checkpointMetadataRecordBytes(session)) || !(await verifyLegacyOfferMatch(legacyOffer, session))) {
+      releaseResourceSnapshot(capturedResources);
+      return null;
+    }
+    capturedResources.record.payload = null;
+
+    const specsByResourceId = new Map<string, RecoveryResourceReadSpec>();
+    const refCountByHash = new Map<string, number>();
+    for (const spec of capturedResources.specs) {
+      specsByResourceId.set(spec.resourceId, spec);
+      refCountByHash.set(spec.contentHash, (refCountByHash.get(spec.contentHash) ?? 0) + 1);
+    }
+
+    const resourcesByHash = capturedResources.resourcesByHash;
+    const codec = resourcesByHash.size > 0 ? await import('./recoveryResourceCodec') : null;
+    const eagerDecodedByHash = new Map<string, { format: RecoveryPixelResourceFormat; width: number; height: number; data: Uint8Array }>();
+
+    let uniqueRawBytes = 0;
+    for (const stored of resourcesByHash.values()) {
+      uniqueRawBytes += stored.rawByteLength;
+    }
+    if (codec && uniqueRawBytes > 0 && uniqueRawBytes <= EAGER_SNAPSHOT_DECODE_MAX_RAW_BYTES) {
+      for (const [hash, stored] of resourcesByHash) {
+        const decoded = codec.decodeRecoveryPixelResource({
+          contentHash: stored.contentHash,
+          format: stored.format,
+          width: stored.width,
+          height: stored.height,
+          rawByteLength: stored.rawByteLength,
+          compression: stored.compression,
+          compressedChecksum: stored.compressedChecksum,
+          compressed: stored.compressed,
+        });
+        if (!decoded) {
+          eagerDecodedByHash.clear();
+          resourcesByHash.clear();
+          return null;
+        }
+        eagerDecodedByHash.set(hash, decoded);
+      }
+      resourcesByHash.clear();
+    }
+
+    const matchSpec = (reference: RecoveryTileReference): { spec: RecoveryResourceReadSpec; remainingAfter: number } | null => {
+      const spec = specsByResourceId.get(reference.resourceId);
+      if (!spec || reference.width !== spec.width || reference.height !== spec.height
+        || reference.tileSize !== DEFAULT_TILE_SIZE
+        || (reference.contentHash !== undefined && reference.contentHash !== spec.contentHash)) {
+        return null;
+      }
+      specsByResourceId.delete(reference.resourceId);
+      const nextCount = (refCountByHash.get(spec.contentHash) ?? 1) - 1;
+      if (nextCount <= 0) refCountByHash.delete(spec.contentHash);
+      else refCountByHash.set(spec.contentHash, nextCount);
+      return { spec, remainingAfter: Math.max(0, nextCount) };
+    };
+
+    const takeRawSync = (reference: RecoveryTileReference): { format: RecoveryPixelResourceFormat; width: number; height: number; data: Uint8Array } | null => {
+      const matched = matchSpec(reference);
+      if (!matched) return null;
+      const { spec, remainingAfter } = matched;
+      const eager = eagerDecodedByHash.get(spec.contentHash);
+      if (eager) {
+        if (remainingAfter === 0) {
+          eagerDecodedByHash.delete(spec.contentHash);
+          return eager;
+        }
+        return { ...eager, data: eager.data.slice() };
+      }
+      const stored = resourcesByHash.get(spec.contentHash);
+      if (!stored || !codec) return null;
+      if (remainingAfter === 0) {
+        resourcesByHash.delete(spec.contentHash);
+      }
+      return codec.decodeRecoveryPixelResource({
+        contentHash: stored.contentHash,
+        format: stored.format,
+        width: stored.width,
+        height: stored.height,
+        rawByteLength: stored.rawByteLength,
+        compression: stored.compression,
+        compressedChecksum: stored.compressedChecksum,
+        compressed: stored.compressed,
+      });
+    };
+
+    const takeRawAsync = async (reference: RecoveryTileReference): Promise<{ format: RecoveryPixelResourceFormat; width: number; height: number; data: Uint8Array } | null> => {
+      const matched = matchSpec(reference);
+      if (!matched) return null;
+      const { spec, remainingAfter } = matched;
+      const eager = eagerDecodedByHash.get(spec.contentHash);
+      if (eager) {
+        if (remainingAfter === 0) {
+          eagerDecodedByHash.delete(spec.contentHash);
+          return eager;
+        }
+        return { ...eager, data: eager.data.slice() };
+      }
+      const stored = resourcesByHash.get(spec.contentHash);
+      if (!stored) return null;
+      if (remainingAfter === 0) {
+        resourcesByHash.delete(spec.contentHash);
+      }
+      return decodeRecoveryPixelResourceAsync({
+        contentHash: stored.contentHash,
+        format: stored.format,
+        width: stored.width,
+        height: stored.height,
+        rawByteLength: stored.rawByteLength,
+        compression: stored.compression,
+        compressedChecksum: stored.compressedChecksum,
+        compressed: stored.compressed,
+        transferInput: remainingAfter === 0,
+      });
+    };
+
+    return Object.freeze({
+      [tiledRecoverySnapshotBrand]: true as const,
+      [consumeRecoveryPixelsAsyncBrand]: async (reference: RecoveryTileReference): Promise<RecoveryReadbackPixels | null> => {
+        const raw = await takeRawAsync(reference);
+        if (!raw) return null;
+        return {
+          data: raw.format === 'mask8' ? expandMask8ToRgba8(raw.data) : raw.data,
+          height: raw.height,
+          width: raw.width,
+        };
+      },
+      [consumeRecoveryMaskFloat32Brand]: async (reference: RecoveryTileReference): Promise<RecoveryMaskFloat32Pixels | null> => {
+        const raw = await takeRawAsync(reference);
+        if (!raw) return null;
+        return {
+          data: raw.format === 'mask8'
+            ? mask8ToFloat32(raw.data)
+            : rgba8MaskToFloat32(raw.data, raw.width, raw.height),
+          height: raw.height,
+          width: raw.width,
+        };
+      },
+      session,
+      globalInventoryBudget: 'unassessed' as const,
+      consume(reference: RecoveryTileReference): RecoveryReadbackPixels | null {
+        const raw = takeRawSync(reference);
+        if (!raw) return null;
+        return {
+          data: raw.format === 'mask8' ? expandMask8ToRgba8(raw.data) : raw.data,
+          height: raw.height,
+          width: raw.width,
+        };
       },
       release() {
-        for (const resource of resources.values()) resource.tiles.length = 0;
-        resources.clear();
+        specsByResourceId.clear();
+        refCountByHash.clear();
+        eagerDecodedByHash.clear();
+        resourcesByHash.clear();
       },
     });
   } catch {
-    if (captured) releaseTileSnapshot(captured);
+    if (capturedTiles) releaseTileSnapshot(capturedTiles);
+    if (capturedResources) releaseResourceSnapshot(capturedResources);
     return null;
   }
 }
@@ -992,7 +1383,17 @@ export async function loadTiledRecoveryPixels(
   reference: RecoveryTileReference,
 ): Promise<RecoveryReadbackPixels | null> {
   if (snapshot?.[tiledRecoverySnapshotBrand] !== true) return null;
-  try { return snapshot.consume(reference); }
+  try { return await snapshot[consumeRecoveryPixelsAsyncBrand](reference); }
+  catch { return null; }
+}
+
+/** Consumes an 8-bit or legacy RGBA8 mask resource directly into Float32 coverage. */
+export async function loadTiledRecoveryMaskFloat32(
+  snapshot: TiledRecoverySnapshot,
+  reference: RecoveryTileReference,
+): Promise<RecoveryMaskFloat32Pixels | null> {
+  if (snapshot?.[tiledRecoverySnapshotBrand] !== true) return null;
+  try { return await snapshot[consumeRecoveryMaskFloat32Brand](reference); }
   catch { return null; }
 }
 
@@ -1253,7 +1654,16 @@ export function recoveryAgeLabel(savedAt: number, now: number): string {
 }
 
 function emptySaveResult(status: TiledRecoverySaveStatus): TiledRecoverySaveResult {
-  return { estimatedBytes: 0, status, unchangedTiles: 0, writtenTiles: 0 };
+  return {
+    estimatedBytes: 0,
+    status,
+    unchangedTiles: 0,
+    writtenTiles: 0,
+    writtenBytes: 0,
+    reusedResources: 0,
+    writtenResources: 0,
+    collectedResources: 0,
+  };
 }
 
 function cloneViewport(viewport: Viewport): Viewport {
@@ -1320,72 +1730,177 @@ function buildLayerReferences(document: Document): RecoveryLayerTileReferences[]
   });
 }
 
-function createTileReference(resourceId: string, width: number, height: number): RecoveryTileReference {
-  return { height, resourceId, tileSize: DEFAULT_TILE_SIZE, width };
+function createTileReference(
+  resourceId: string,
+  width: number,
+  height: number,
+  resourceMeta?: { contentHash: string; format: RecoveryPixelResourceFormat; byteLength?: number },
+): RecoveryTileReference {
+  if (!resourceMeta) {
+    return { height, resourceId, tileSize: DEFAULT_TILE_SIZE, width };
+  }
+  return {
+    height,
+    resourceId,
+    tileSize: DEFAULT_TILE_SIZE,
+    width,
+    contentHash: resourceMeta.contentHash,
+    format: resourceMeta.format,
+    ...(resourceMeta.byteLength !== undefined ? { byteLength: resourceMeta.byteLength } : {}),
+  };
 }
 
-function hasMatchingCommittedReference(
+function hasRetainableCommittedResource(
   reference: RecoveryTileReference | null | undefined,
   resourceId: string,
   width: number,
   height: number,
-): boolean {
+  knownHashes: ReadonlySet<string>,
+): reference is RecoveryTileReference & { contentHash: string; format: RecoveryPixelResourceFormat } {
   return Boolean(
     reference
     && reference.resourceId === resourceId
     && reference.width === width
     && reference.height === height
-    && reference.tileSize === DEFAULT_TILE_SIZE,
+    && reference.tileSize === DEFAULT_TILE_SIZE
+    && typeof reference.contentHash === 'string'
+    && reference.contentHash.length > 0
+    && (reference.format === 'rgba8' || reference.format === 'mask8')
+    && knownHashes.has(reference.contentHash),
   );
 }
 
-function createRetainedResourceSave(
-  documentId: string,
-  resourceId: string,
-  width: number,
-  height: number,
-  revision: number,
-  savedAt: number,
-): TileDocumentResourceSave {
-  return {
-    checkpoint: {
-      documentId,
-      height,
-      layerId: resourceId,
-      revision,
-      savedAt,
-      tileSize: DEFAULT_TILE_SIZE,
-      width,
-    },
-  };
+function documentDimensionsHoldable(document: Document): boolean {
+  if (!validRecoveryResourceDimensions(document.width, document.height)) {
+    return false;
+  }
+  for (const layer of document.layers) {
+    if (layer.type === 'raster' || layer.hasMask) {
+      const size = layerSourceSize(layer);
+      if (!validRecoveryResourceDimensions(size.w, size.h)) {
+        return false;
+      }
+    }
+  }
+  if (document.selection && !validRecoveryResourceDimensions(document.selection.width, document.selection.height)) {
+    return false;
+  }
+  return true;
 }
 
-function captureTileResources(
-  document: Document,
-  tileDocumentId: string,
-  savedAt: number,
-  readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null,
-  readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null,
-  readLayerPixelRevision?: (layer: Layer) => string | null,
-  readMaskPixelRevision?: (layer: Layer) => string | null,
-  committedState?: { previousSession: StoredTiledSession; state: SavedTabResourceState } | null,
-): {
-  layerMaskRevisions: Map<string, string>;
+function collectSessionResourceHashes(session: StoredTiledSession): string[] {
+  const hashes = new Set<string>();
+  for (const entry of session.layerResources) {
+    if (entry.source?.contentHash) hashes.add(entry.source.contentHash);
+    if (entry.mask?.contentHash) hashes.add(entry.mask.contentHash);
+  }
+  if (session.selectionResource?.contentHash) {
+    hashes.add(session.selectionResource.contentHash);
+  }
+  return [...hashes];
+}
+
+async function captureContentAddressedResources({
+  document,
+  savedAt,
+  isCurrent,
+  readLayerPixels,
+  readMaskPixels,
+  readLayerPixelRevision,
+  readMaskPixelRevision,
+  transferReadbackBuffers,
+  committedState,
+  knownHashes,
+}: {
+  document: Document;
+  savedAt: number;
+  isCurrent?: () => boolean;
+  readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
+  readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
+  readLayerPixelRevision?: (layer: Layer) => string | null;
+  readMaskPixelRevision?: (layer: Layer) => string | null;
+  transferReadbackBuffers: boolean;
+  committedState: { previousSession: StoredTiledSession; state: SavedTabResourceState } | null;
+  knownHashes: Set<string>;
+}): Promise<{
+  superseded: boolean;
+  layerResources: RecoveryLayerTileReferences[];
+  selectionResource: RecoveryTileReference | null;
+  resourceIds: string[];
+  pendingWrites: Map<string, StoredRecoveryResourceRecord>;
+  reusedResources: number;
   layerSourceRevisions: Map<string, string>;
-  resources: TileDocumentResourceSave[];
-} {
-  const resources: TileDocumentResourceSave[] = [];
+  layerMaskRevisions: Map<string, string>;
+}> {
+  const layerResources: RecoveryLayerTileReferences[] = [];
+  const resourceIds: string[] = [];
+  const pendingWrites = new Map<string, StoredRecoveryResourceRecord>();
   const layerSourceRevisions = new Map<string, string>();
   const layerMaskRevisions = new Map<string, string>();
+  let reusedResources = 0;
+
   const previousByLayerId = new Map<string, RecoveryLayerTileReferences>(
     committedState
       ? committedState.previousSession.layerResources.map((refs) => [refs.layerId, refs])
       : [],
   );
 
+  const aborted = () => ({
+    superseded: true,
+    layerResources: [],
+    selectionResource: null,
+    resourceIds: [],
+    pendingWrites: new Map<string, StoredRecoveryResourceRecord>(),
+    reusedResources: 0,
+    layerSourceRevisions: new Map<string, string>(),
+    layerMaskRevisions: new Map<string, string>(),
+  });
+
+  const recordEncodedResource = (
+    resourceId: string,
+    width: number,
+    height: number,
+    encoded: Awaited<ReturnType<typeof encodeRecoveryPixelResourceAsync>>,
+  ): RecoveryTileReference => {
+    resourceIds.push(resourceId);
+    if (encoded.alreadyStored || pendingWrites.has(encoded.contentHash)) {
+      reusedResources += 1;
+      const existingPending = pendingWrites.get(encoded.contentHash);
+      return createTileReference(resourceId, width, height, {
+        contentHash: encoded.contentHash,
+        format: encoded.format,
+        ...(existingPending ? { byteLength: existingPending.byteLength } : {}),
+      });
+    }
+    const compressedBytes = encoded.compressed!;
+    const blob = new Blob([
+      new Uint8Array(compressedBytes.buffer as ArrayBuffer, compressedBytes.byteOffset, compressedBytes.byteLength),
+    ]);
+    pendingWrites.set(encoded.contentHash, {
+      contentHash: encoded.contentHash,
+      format: encoded.format,
+      width,
+      height,
+      rawByteLength: encoded.rawByteLength,
+      byteLength: encoded.byteLength,
+      compression: encoded.compression,
+      compressedChecksum: encoded.compressedChecksum,
+      data: blob,
+      savedAt,
+    });
+    knownHashes.add(encoded.contentHash);
+    return createTileReference(resourceId, width, height, {
+      contentHash: encoded.contentHash,
+      format: encoded.format,
+      byteLength: encoded.byteLength,
+    });
+  };
+
   for (const layer of document.layers) {
     const sourceSize = layerSourceSize(layer);
     const previousRefs = previousByLayerId.get(layer.id);
+    let sourceRef: RecoveryTileReference | null = null;
+    let maskRef: RecoveryTileReference | null = null;
 
     if (layer.type === 'raster') {
       const resourceId = layerSourceResourceId(layer.id);
@@ -1393,32 +1908,29 @@ function captureTileResources(
       if (
         sourceRevision !== null
         && committedState?.state.layerSourceRevisions.get(layer.id) === sourceRevision
-        && hasMatchingCommittedReference(previousRefs?.source, resourceId, sourceSize.w, sourceSize.h)
+        && hasRetainableCommittedResource(previousRefs?.source, resourceId, sourceSize.w, sourceSize.h, knownHashes)
       ) {
         layerSourceRevisions.set(layer.id, sourceRevision);
-        resources.push(createRetainedResourceSave(
-          tileDocumentId,
-          resourceId,
-          sourceSize.w,
-          sourceSize.h,
-          document.revision,
-          savedAt,
-        ));
+        resourceIds.push(resourceId);
+        reusedResources += 1;
+        sourceRef = { ...previousRefs!.source! };
       } else {
-        const pixels = readLayerPixels(layer);
+        if (isCurrent && !isCurrent()) return aborted();
+        const pixels = await readLayerPixels(layer);
+        if (isCurrent && !isCurrent()) return aborted();
         assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `layer "${layer.name}"`);
         if (sourceRevision !== null) {
           layerSourceRevisions.set(layer.id, sourceRevision);
         }
-        resources.push(createResourceSave(
-          tileDocumentId,
-          resourceId,
-          sourceSize.w,
-          sourceSize.h,
-          document.revision,
-          savedAt,
-          pixels.data,
-        ));
+        const encoded = await encodeRecoveryPixelResourceAsync({
+          kind: 'rgba8',
+          width: sourceSize.w,
+          height: sourceSize.h,
+          pixels: pixels.data,
+          knownHashes,
+          transferInput: transferReadbackBuffers,
+        });
+        sourceRef = recordEncodedResource(resourceId, sourceSize.w, sourceSize.h, encoded);
       }
     }
 
@@ -1428,36 +1940,40 @@ function captureTileResources(
       if (
         maskRevision !== null
         && committedState?.state.layerMaskRevisions.get(layer.id) === maskRevision
-        && hasMatchingCommittedReference(previousRefs?.mask, resourceId, sourceSize.w, sourceSize.h)
+        && hasRetainableCommittedResource(previousRefs?.mask, resourceId, sourceSize.w, sourceSize.h, knownHashes)
       ) {
         layerMaskRevisions.set(layer.id, maskRevision);
-        resources.push(createRetainedResourceSave(
-          tileDocumentId,
-          resourceId,
-          sourceSize.w,
-          sourceSize.h,
-          document.revision,
-          savedAt,
-        ));
+        resourceIds.push(resourceId);
+        reusedResources += 1;
+        maskRef = { ...previousRefs!.mask! };
       } else {
-        const pixels = readMaskPixels(layer);
+        if (isCurrent && !isCurrent()) return aborted();
+        const pixels = await readMaskPixels(layer);
+        if (isCurrent && !isCurrent()) return aborted();
         assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `mask "${layer.name}"`);
         if (maskRevision !== null) {
           layerMaskRevisions.set(layer.id, maskRevision);
         }
-        resources.push(createResourceSave(
-          tileDocumentId,
-          resourceId,
-          sourceSize.w,
-          sourceSize.h,
-          document.revision,
-          savedAt,
-          pixels.data,
-        ));
+        const encoded = await encodeRecoveryPixelResourceAsync({
+          kind: 'mask-rgba8',
+          width: sourceSize.w,
+          height: sourceSize.h,
+          pixels: pixels.data,
+          knownHashes,
+          transferInput: transferReadbackBuffers,
+        });
+        maskRef = recordEncodedResource(resourceId, sourceSize.w, sourceSize.h, encoded);
       }
     }
+
+    layerResources.push({
+      layerId: layer.id,
+      source: sourceRef,
+      mask: maskRef,
+    });
   }
 
+  let selectionResource: RecoveryTileReference | null = null;
   if (document.selection) {
     const resourceId = selectionResourceId();
     const selWidth = document.selection.width;
@@ -1467,58 +1983,35 @@ function captureTileResources(
       && committedState.state.selectionData?.deref() === document.selection.data
       && committedState.state.selectionWidth === selWidth
       && committedState.state.selectionHeight === selHeight
-      && hasMatchingCommittedReference(committedState.previousSession.selectionResource, resourceId, selWidth, selHeight)
+      && hasRetainableCommittedResource(committedState.previousSession.selectionResource, resourceId, selWidth, selHeight, knownHashes)
     ) {
-      resources.push(createRetainedResourceSave(
-        tileDocumentId,
-        resourceId,
-        selWidth,
-        selHeight,
-        document.revision,
-        savedAt,
-      ));
+      resourceIds.push(resourceId);
+      reusedResources += 1;
+      selectionResource = { ...committedState.previousSession.selectionResource };
     } else {
-      const rgba = maskToRgba8(selWidth, selHeight, document.selection.data);
-      resources.push(createResourceSave(
-        tileDocumentId,
-        resourceId,
-        selWidth,
-        selHeight,
-        document.revision,
-        savedAt,
-        rgba,
-      ));
+      if (isCurrent && !isCurrent()) return aborted();
+      const mask8 = quantizeSelectionToMask8(selWidth, selHeight, document.selection.data);
+      const encoded = await encodeRecoveryPixelResourceAsync({
+        kind: 'mask8',
+        width: selWidth,
+        height: selHeight,
+        pixels: mask8,
+        knownHashes,
+        transferInput: true,
+      });
+      selectionResource = recordEncodedResource(resourceId, selWidth, selHeight, encoded);
     }
   }
 
   return {
-    layerMaskRevisions,
+    superseded: false,
+    layerResources,
+    selectionResource,
+    resourceIds,
+    pendingWrites,
+    reusedResources,
     layerSourceRevisions,
-    resources,
-  };
-}
-
-function createResourceSave(
-  documentId: string,
-  resourceId: string,
-  width: number,
-  height: number,
-  revision: number,
-  savedAt: number,
-  pixels: Uint8Array,
-): TileDocumentResourceSave {
-  return {
-    checkpoint: {
-      documentId,
-      height,
-      layerId: resourceId,
-      revision,
-      savedAt,
-      tileSize: DEFAULT_TILE_SIZE,
-      width,
-    },
-    mode: 'replace',
-    tiles: extractRgbaTiles(pixels, width, height, undefined, DEFAULT_TILE_SIZE),
+    layerMaskRevisions,
   };
 }
 
@@ -1533,33 +2026,43 @@ function assertReadbackMatches(
   }
 }
 
-function maskToRgba8(width: number, height: number, data: Float32Array): Uint8Array {
-  const pixels = new Uint8Array(width * height * 4);
-
-  for (let index = 0; index < data.length; index += 1) {
-    const value = Math.round(Math.min(1, Math.max(0, data[index] ?? 0)) * 255);
-    const offset = index * 4;
-    pixels[offset] = value;
-    pixels[offset + 1] = value;
-    pixels[offset + 2] = value;
-    pixels[offset + 3] = 255;
-  }
-
-  return pixels;
-}
-
 export function estimateTiledSessionBytes(session: StoredTiledSession): number {
   let pixelBytes = 0;
+  const countedHashes = new Set<string>();
+
+  const countReference = (
+    reference: RecoveryTileReference | null,
+    options: { singleChannel?: boolean; sparseProcedural?: boolean } = {},
+  ): number => {
+    if (!reference) return 0;
+    if (!validRecoveryResourceDimensions(reference.width, reference.height)) {
+      return Number.POSITIVE_INFINITY;
+    }
+    if (reference.contentHash !== undefined) {
+      if (countedHashes.has(reference.contentHash)) {
+        return 0;
+      }
+      countedHashes.add(reference.contentHash);
+      if (reference.byteLength !== undefined) {
+        return reference.byteLength;
+      }
+      return tileReferenceBytes(reference, {
+        singleChannel: reference.format === 'mask8' || options.singleChannel,
+        sparseProcedural: options.sparseProcedural,
+      });
+    }
+    return tileReferenceBytes(reference, options);
+  };
 
   for (let index = 0; index < session.layerResources.length; index += 1) {
     const refs = session.layerResources[index]!;
     const layer = Array.isArray(session.document.layers) ? session.document.layers[index] : undefined;
     const sparseProcedural = Boolean(layer && (layer.text !== undefined || layer.vector !== undefined));
-    pixelBytes += tileReferenceBytes(refs.source, { sparseProcedural });
-    pixelBytes += tileReferenceBytes(refs.mask, { singleChannel: true });
+    pixelBytes += countReference(refs.source, { sparseProcedural });
+    pixelBytes += countReference(refs.mask, { singleChannel: true });
   }
 
-  pixelBytes += tileReferenceBytes(session.selectionResource, { singleChannel: true });
+  pixelBytes += countReference(session.selectionResource, { singleChannel: true });
   const embeddedProfileBytes = session.document.embeddedColorProfile?.byteLength ?? 0;
   // A record written before LUT assets existed carries no map and no LUT bytes.
   const lutBytes = session.document.lutAssets ? documentLutAssetBytes(session.document.lutAssets) : 0;
@@ -1582,7 +2085,7 @@ function tileReferenceBytes(
   reference: RecoveryTileReference | null,
   options: { singleChannel?: boolean; sparseProcedural?: boolean } = {},
 ): number {
-  if (!reference || !validDimension(reference.width) || !validDimension(reference.height)) {
+  if (!reference || !validRecoveryResourceDimensions(reference.width, reference.height)) {
     return reference ? Number.POSITIVE_INFINITY : 0;
   }
 
@@ -1596,11 +2099,7 @@ function tileReferenceBytes(
   return Number.isSafeInteger(bytes) ? bytes : Number.POSITIVE_INFINITY;
 }
 
-async function tiledSessionFitsBudget(tabId: string, tileDocumentId: string, estimatedBytes: number): Promise<boolean> {
-  if (!Number.isFinite(estimatedBytes) || estimatedBytes <= 0 || estimatedBytes > MAX_RECOVERY_RECORD_BYTES) {
-    return false;
-  }
-
+async function sessionCountFitsLimit(tabId: string, tileDocumentId: string): Promise<boolean> {
   const [tiledRecords, legacyValues] = await Promise.all([
     tileStore.loadDocuments<unknown>(),
     loadLegacySessionsUnsafe(),
@@ -1610,15 +2109,8 @@ async function tiledSessionFitsBudget(tabId: string, tileDocumentId: string, est
     isLegacyStoredSession(value) && (value.tabId ?? KEY) !== tabId
   )) as LegacyStoredSession[];
   const recordCount = otherTiled.length + otherLegacy.length + 1;
-  const aggregateBytes = estimatedBytes
-    + otherTiled.reduce((total, record) => total + finiteStoredBytes(record.estimatedBytes), 0)
-    + otherLegacy.reduce((total, session) => total + session.archive.byteLength, 0);
 
-  return recordCount <= MAX_RECOVERY_SESSION_RECORDS && aggregateBytes <= MAX_RECOVERY_AGGREGATE_BYTES;
-}
-
-function finiteStoredBytes(value: number): number {
-  return Number.isFinite(value) && value >= 0 ? value : MAX_RECOVERY_RECORD_BYTES + 1;
+  return recordCount <= MAX_RECOVERY_SESSION_RECORDS;
 }
 
 function tiledSessionFromRecord(record: TileDocumentRecord<unknown>): StoredTiledSession | null {
@@ -1693,11 +2185,23 @@ function isLayerReferences(value: unknown): value is RecoveryLayerTileReferences
 function isTileReference(value: unknown): value is RecoveryTileReference {
   if (!value || typeof value !== 'object') return false;
   const reference = value as Partial<RecoveryTileReference>;
-  return typeof reference.resourceId === 'string'
-    && reference.resourceId.length > 0
-    && validDimension(reference.width)
-    && validDimension(reference.height)
-    && reference.tileSize === DEFAULT_TILE_SIZE;
+  if (
+    typeof reference.resourceId !== 'string'
+    || reference.resourceId.length === 0
+    || !validDimension(reference.width)
+    || !validDimension(reference.height)
+    || reference.tileSize !== DEFAULT_TILE_SIZE
+  ) {
+    return false;
+  }
+  if (reference.contentHash !== undefined) {
+    if (typeof reference.contentHash !== 'string' || reference.contentHash.length === 0) return false;
+    if (reference.format !== 'rgba8' && reference.format !== 'mask8') return false;
+    if (reference.byteLength !== undefined && (!Number.isSafeInteger(reference.byteLength) || reference.byteLength <= 0)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function validViewport(value: unknown): value is Viewport {

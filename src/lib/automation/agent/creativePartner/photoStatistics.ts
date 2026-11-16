@@ -2,6 +2,9 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
 /** Local composite estimates, never provider input or preservation evidence (ADR 0103). */
 export interface PhotoStatistics {
+  readonly subjectBounds?: Readonly<{ x: number; y: number; width: number; height: number }>;
+  readonly subjectDarkFraction?: number;
+  readonly subjectLowLuminance?: number;
   readonly sampleCount: number;
   readonly colorRangeFractions?: readonly number[];
   readonly medianLuminance: number;

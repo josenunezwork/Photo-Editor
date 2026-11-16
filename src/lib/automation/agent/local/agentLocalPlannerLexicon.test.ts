@@ -816,6 +816,25 @@ describe('buildAgentLocalPlannerProposalV1 — registry effect intents (IMP38)',
       'Add a vignette effect to the whole image with amount -0.3 and feather 0.6.',
       noLayerContext,
     )).toEqual({ ok: false, reason: 'incomplete-command' });
+    // Placement is never read from words: the add carries none of it and stays centred.
+    for (const name of ['centerX', 'centerY', 'radiusX', 'radiusY']) expect(Object.hasOwn(build.args.params as object, name)).toBe(false);
+  });
+
+  it('admits unstated vignette placement only as the centred default, all four or none', () => {
+    const entry = intentById('adjust-vignette');
+    const status = editorStatus();
+    const classify = (params: Record<string, number>, goal = entry.exampleGoal) => classifyAgentExecutionCall(
+      { name: 'gimpshop.manage_effect', arguments: { action: 'add', target: 'document', op: 'vignette', params } },
+      { activeLayerHandle: 'layer-1', basedOnStatus: status, goal, status },
+    ).code;
+    const stated = { amount: -0.3, midpoint: 0.5, roundness: 0.5, feather: 0.6 };
+    expect(classify(stated)).toBe('allowed_effect');
+    // A placement the goal never stated is not the agent's to choose, default-valued or not.
+    expect(classify({ ...stated, centerX: 0.3 })).toBe('effect_goal_unproven');
+    expect(classify({ ...stated, centerX: 0.5, centerY: 0.5, radiusX: 1, radiusY: 1 })).toBe('effect_goal_unproven');
+    // The four classic settings are still each owed.
+    expect(classify({ amount: -0.3, midpoint: 0.5, roundness: 0.5 })).toBe('effect_goal_unproven');
+    expect(classify({ amount: -0.3, midpoint: 0.5, roundness: 0.5, centerX: 0.5 })).toBe('effect_goal_unproven');
   });
 
   it('derives the clarity direction from the goal-stated amount sign, both ways', () => {

@@ -258,6 +258,16 @@ first; the released-source assertion runs in `gate:full` only; Ask journeys over
 gate after an infrastructure change still takes about 18 minutes; a gate for an ordinary change has not been timed yet.
 Open: background blur has no real-portrait evidence; the engine's one-sentence description still says "candidate".
 
+**MAGIC9 — limits, waits and dialogs met on real photographs (2026-11-15 to 2026-11-16).** Thirty-five lanes landed on
+local main: Ask follow-ups, more everyday phrasings and white-background protection; fast wand, export, sampling and
+subject cutouts; opening large photos and a second photo without the memory refusal; tiled Image Size, Flip and Rotate
+on 24–50 MP documents; recovery that keeps up with layered work; exact Undo across raster tools; Curves, layer mask and
+Free Transform controls; quieter dialogs and notifications; a Layers panel that shows rows; start-up weight cut to
+670 kB boot against a 680 kB limit. Decisions are in ADR 0143. Checked on the merged tree: typecheck, lint, docs,
+comments, pins, production build, bundle and chunk load. Not yet run on the merged tree: the landing gate and the
+browser suites. `gate-green` not moved; nothing pushed. Open: flip and rotate take about 26 s at 24 MP; a 50 MP 2×
+enlargement is refused; the brush-speed lane is still being reconciled with the Undo rule; no paid engine check.
+
 **MAGIC8 — load-order guard, per-photo starting tiles, non-blocking engine Keep, mood roll-off and fast cutouts
 (2026-11-15).** The gate's bundle step loads every built chunk and fails on a load-order crash; Ask shows three starting
 tiles chosen for the photo, with colour-removing looks limited to one (ADR 0126); engine Keep on a large photo no longer

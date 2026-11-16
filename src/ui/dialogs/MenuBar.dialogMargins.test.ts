@@ -49,9 +49,9 @@ describe('MenuBar dialog margins', () => {
   });
 
   it('mounts the store-owned Color Range host with only its load-retry props', () => {
-    expect(barrelSource).toContain(
-      "export { ColorRangeDialogHost as ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialogHost';",
-    );
+    // Color Range loads on first use straight from its host, not through the shared dialog group.
+    expect(menuBarSource).toContain("import('@/ui/dialogs/ColorRangeDialogHost')");
+    expect(barrelSource).not.toContain('ColorRangeDialogHost');
     expect(menuBarSource).toContain('<ColorRangeDialog loadOpen={colorRangeDialogOpen} onLoadClose={() => useColorRangeDialogStore.getState().closeDialog()} />');
     expect(menuBarSource).not.toContain('const [colorRangeSettings');
     expect(menuBarSource).not.toContain('const colorRangePixelsRef');

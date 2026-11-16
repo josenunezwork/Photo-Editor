@@ -41,7 +41,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         : <div aria-hidden="true" className="h-14 w-20 rounded border border-dashed border-border" />}
       <p className="text-[12px] leading-4 text-secondary">{COPY.photoMeaning}</p>
     </div>
-    <p data-engine-estimate="true" className="w-fit rounded-full border border-border px-2 py-1 text-[11px] text-secondary">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, imageServiceDisclosure ? null : estimate.costMicros)}</p>
+    <p data-engine-estimate="true" className="w-fit rounded-full border border-border px-2 py-1 text-[11px] text-secondary">{connected ? ENGINE_CONNECTION_COPY.estimate(estimate.minutes, imageServiceDisclosure ? null : estimate.costMicros) : ENGINE_CONNECTION_COPY.checking}</p>
     {connected ? <p data-general-image-send-recipient="true" className="text-[12px] leading-5 text-primary">{COPY.recipient(`${worker.provider} / ${worker.model}`, generalImageModelMoney(maxModelCostMicros))}</p>
       : <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.connecting}</p>}
     {imageServiceDisclosure ? <p className="text-[12px] leading-5 text-primary">{imageServiceDisclosure}</p> : null}

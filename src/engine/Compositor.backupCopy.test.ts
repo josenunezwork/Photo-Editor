@@ -4,6 +4,7 @@ import { Compositor } from './Compositor';
 import {
   captureRawTextureTilePair,
   captureRawTextureTiles,
+  mergeContiguousTileRects,
   rawTextureTilesByteLength,
   rawTextureTilesEqual,
   restoreRawTextureTiles,
@@ -359,5 +360,73 @@ describe('coalesced multi-tile history readback', () => {
       { x: 4080, y: 4080, width: 16, height: 16 },
     ]);
     expect(reads).toHaveLength(2);
+  });
+
+  it('merges contiguous 64px subtiles into strips without changing covered area', () => {
+    const subtiles: Array<{ x: number; y: number; width: number; height: number }> = [];
+    for (let y = 0; y < 256; y += 64) {
+      for (let x = 0; x < 640; x += 64) {
+        subtiles.push({ x, y, width: 64, height: 64 });
+      }
+    }
+    const merged = mergeContiguousTileRects(subtiles, 256);
+    expect(merged).toEqual([{ x: 0, y: 0, width: 640, height: 256 }]);
+    const origArea = subtiles.reduce((sum, r) => sum + r.width * r.height, 0);
+    const mergedArea = merged.reduce((sum, r) => sum + r.width * r.height, 0);
+    expect(mergedArea).toBe(origArea);
+  });
+
+  it('recycles demand-paged backup textures across strokes without upfront fullscreen copy', () => {
+    const copyTexture = vi.fn();
+    const createLayerTexture = vi.fn();
+    const adoptLayerTexture = vi.fn();
+    const sourceTex = { width: 8000, height: 6000, internalFormat: 1, format: 5, type: 8, handle: {} } as unknown as Texture;
+    const backupTex = { width: 8000, height: 6000, internalFormat: 1, format: 5, type: 8, handle: {}, destroy: vi.fn() } as unknown as Texture;
+    const textures = new Map<string, Texture>([['photo', sourceTex]]);
+
+    const compositor = Object.create(Compositor.prototype) as Record<string, unknown> & {
+      beginLazyLayerBackup: (sourceId: string, targetId: string) => boolean;
+      disposeBackupResource: (backupId: string) => void;
+      recycledBackupTexture: Texture | null;
+      lazyLayerBackups: Map<string, unknown>;
+    };
+    compositor.gl = { blitFramebuffer: vi.fn() };
+    compositor.lazyLayerBackups = new Map();
+    compositor.recycledBackupTexture = null;
+    compositor.copyTexture = copyTexture;
+    compositor.materializeLazyBackup = vi.fn();
+    compositor.materializeLayerPreviewTexture = vi.fn();
+    compositor.bumpLayerSourceRevision = vi.fn();
+    compositor.sourceRevisions = new Map();
+    compositor.resources = {
+      getTexture: (id: string) => textures.get(id) ?? null,
+      createLayerTexture: (id: string) => {
+        createLayerTexture(id);
+        textures.set(id, backupTex);
+        return backupTex;
+      },
+      adoptLayerTexture: (id: string, tex: Texture) => {
+        adoptLayerTexture(id, tex);
+        textures.set(id, tex);
+        return tex;
+      },
+      takeLayerTexture: (id: string) => {
+        const t = textures.get(id) ?? null;
+        textures.delete(id);
+        return t;
+      },
+      dispose: vi.fn(),
+    };
+
+    expect(compositor.beginLazyLayerBackup('photo', 'backup-1')).toBe(true);
+    expect(copyTexture).not.toHaveBeenCalled();
+    expect(createLayerTexture).toHaveBeenCalledExactlyOnceWith('backup-1');
+
+    compositor.disposeBackupResource('backup-1');
+    expect(compositor.recycledBackupTexture).toBe(backupTex);
+
+    expect(compositor.beginLazyLayerBackup('photo', 'backup-2')).toBe(true);
+    expect(createLayerTexture).toHaveBeenCalledTimes(1);
+    expect(adoptLayerTexture).toHaveBeenCalledExactlyOnceWith('backup-2', backupTex);
   });
 });

@@ -30,7 +30,7 @@
 import { getOpDefinition } from '@/engine/ops/registry';
 import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
 import type { AgentAdjustmentOpV1 } from '@/lib/automation/agent/agentAdjustment';
-import { AGENT_EFFECT_OPS_V1, type AgentEffectOpV1 } from '@/lib/automation/agent/agentEffect';
+import { AGENT_EFFECT_OPS_V1, agentEffectAddStatedParamsV1, type AgentEffectOpV1 } from '@/lib/automation/agent/agentEffect';
 import type { AgentImageInspectionMetric } from '@/lib/automation/agent/agentImageInspection';
 import { AGENT_LAYER_MASK_OPERATIONS_V1 } from '@/lib/automation/agent/layer/agentLayerMask';
 import type { AgentOutcomeMetricV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
@@ -908,9 +908,10 @@ const AMOUNT_IDENTITY_EFFECT_OPS: readonly AgentEffectOpV1[] = freeze([
  * with a friendlier refusal.
  */
 function buildEffectAdd(op: AgentEffectOpV1, goal: string): AgentLocalPlannerBuildV1 {
-  const definition = getOpDefinition(op);
   const params: Record<string, number> = Object.create(null);
-  for (const spec of definition.params) {
+  // Vignette placement is never read from goal text: omitted, it keeps the
+  // centred default, which is the one placement the policy admits unstated.
+  for (const spec of agentEffectAddStatedParamsV1(op)) {
     // The intent table only admits fully numeric ops; a non-numeric spec here
     // means the registry changed under us, and the honest answer is refusal.
     if (spec.kind !== 'slider' && spec.kind !== 'angle') return buildFailure('incomplete-command');
@@ -1105,6 +1106,12 @@ const TERMINAL_REFUSAL = freeze({ kind: 'terminal-refusal' } as const);
 
 
 
+/** The settings goal text may bind: an effect add never reads vignette placement from words. */
+function goalParamSpecsV1(intent: AgentLocalPlannerIntentV1): ReturnType<typeof agentEffectAddStatedParamsV1> {
+  if (intent.adjustmentOp) return getOpDefinition(intent.adjustmentOp).params;
+  return intent.effectOp ? agentEffectAddStatedParamsV1(intent.effectOp) : [];
+}
+
 function numericParameterNamesV1(
   text: string,
   intent: AgentLocalPlannerIntentV1,
@@ -1114,7 +1121,7 @@ function numericParameterNamesV1(
   if (!operation) return [];
   const normalized = normalizeAgentLocalPlannerGoalTextV1(text);
   const names: string[] = [];
-  for (const spec of getOpDefinition(operation).params) {
+  for (const spec of goalParamSpecsV1(intent)) {
     if (spec.kind !== 'slider' && spec.kind !== 'angle') continue;
     const label = spacedParamName(spec.name);
     const unit = spec.name === 'exposure' ? '(?:stops?)' : '';
@@ -1139,7 +1146,7 @@ function hasRepeatedNumericBindingV1(
   const operation = intent.adjustmentOp ?? intent.effectOp;
   if (!operation) return false;
   const normalized = normalizeAgentLocalPlannerGoalTextV1(text);
-  const fields = getOpDefinition(operation).params
+  const fields = goalParamSpecsV1(intent)
     .filter((spec) => spec.kind === 'slider' || spec.kind === 'angle')
     .map((spec) =>
       scanNumericBindings(
@@ -1162,15 +1169,15 @@ function hasCompleteCommandV1(
 ): boolean {
   const operation = intent.adjustmentOp ?? intent.effectOp;
   if (!operation) return false;
-  const definition = getOpDefinition(operation);
+  const specs = goalParamSpecsV1(intent);
   const bound = numericParameterNamesV1(text, intent).length;
   // Adjustment builders accept one bound numeric parameter; effect builders
   // require every registry parameter before policy can admit them. A
   // zero-parameter effect is complete only as an explicit imperative.
   return intent.adjustmentOp
     ? bound > 0
-    : definition.params.length > 0
-      ? bound === definition.params.length
+    : specs.length > 0
+      ? bound === specs.length
       : hasDirectCommandClause(
           normalizeAgentLocalPlannerGoalTextV1(text),
           ['add', 'apply', 'use'],

@@ -15,7 +15,13 @@ it('explains the optional engine and reports clipboard failure with a next step'
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
   expect(screen.getByText(COPY.absent)).toBeTruthy();
+  expect(screen.queryByText(COPY.command)).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.copy })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  expect(screen.getByText(COPY.setup)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.copy }));
   expect(await screen.findByText(COPY.copyFailed)).toBeTruthy();
   expect(writeText).toHaveBeenCalledExactlyOnceWith(COPY.command);
+  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  expect(screen.queryByText(COPY.command)).toBeNull();
 });
