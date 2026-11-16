@@ -72,16 +72,14 @@ void main() {
       float ang = phase + TWO_PI * float(dir) / 12.0;
       vec2 uv = clamp(vUv + vec2(cos(ang), sin(ang)) * dist * uTexelSize, vec2(0.0), vec2(1.0));
       float nm = texture(uMask, uv).r;
-      if (nm >= 0.94) {
+      if (nm >= 0.96) {
         vec3 s = clamp(texture(uSource, uv).rgb, 0.0, 1.0);
         bgSum += s * ringW;
         bgW += ringW;
-      } else if (nm <= 0.06) {
+      } else if (nm <= 0.04) {
         vec3 s = clamp(texture(uSource, uv).rgb, 0.0, 1.0);
-        float sim = 1.0 / (0.08 + length(s - cSrc));
-        float w = ringW * sim;
-        fgSum += s * w;
-        fgW += w;
+        fgSum += s * ringW;
+        fgW += ringW;
       }
     }
   }
@@ -105,11 +103,21 @@ void main() {
       } else {
         // Thin wisps (alpha < 0.35) lean smoothly on local interior hair/subject colour so dividing by
         // small alpha never amplifies JPEG/sensor noise into opposite-hue fringes.
-        float trustUnmix = smoothstep(0.08, 0.38, alpha);
+        float trustUnmix = smoothstep(0.08, 0.42, alpha);
         vec3 blended = mix(fgLin, unmixed, trustUnmix);
         vec3 lo = min(fgLin, cSrc) * 0.45;
         vec3 hi = min(vec3(1.0), max(fgLin, cSrc) * 1.18 + vec3(0.02));
         hatFg = clamp(blended, lo, hi);
+        // Suppress residual chromatic wall spill along the background's non-neutral colour axis.
+        vec3 bgExcess = max(vec3(0.0), bgLin - vec3(min(bgLin.r, min(bgLin.g, bgLin.b))));
+        float bgSat = length(bgExcess);
+        if (bgSat > 0.025) {
+          vec3 spillAxis = bgExcess / bgSat;
+          float spillProj = dot(hatFg - fgLin, spillAxis);
+          if (spillProj > 0.0) {
+            hatFg = clamp(hatFg - spillAxis * spillProj * smoothstep(0.95, 0.20, alpha), vec3(0.0), vec3(1.0));
+          }
+        }
       }
     } else {
       hatFg = unmixed;

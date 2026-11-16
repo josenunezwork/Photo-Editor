@@ -638,9 +638,9 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
 // load these pixel helpers.
 
 /**
- * Tightens low-alpha outer spill (`alpha <= 56`) where pixel colour matches the local exterior
- * background much closer than the local interior subject, preventing a faint ghost rim around solid
- * edges on pure white or transparent backdrops while leaving genuine hair strands untouched.
+ * Tightens outer boundary spill (`alpha <= 220`) where pixel colour matches the local exterior
+ * background much closer than the eroded interior subject, removing coloured wall pockets and ghost
+ * rims on solid or transparent backdrops while leaving genuine hair strands untouched.
  */
 export function tightenSubjectEdgeSpill(
   width: number,
@@ -652,17 +652,36 @@ export function tightenSubjectEdgeSpill(
     return subjectAlpha.slice();
   }
   const out = subjectAlpha.slice();
-  const radius = Math.max(2, Math.min(7, Math.round(Math.min(width, height) * 0.0045)));
+  const radius = Math.max(3, Math.min(10, Math.round(Math.min(width, height) * 0.007)));
   const step = Math.max(1, Math.floor(radius / 2));
+  const coreOffset = Math.max(1, Math.min(5, Math.round(radius * 0.5)));
+
+  const core = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const idx = row + x;
+      if (subjectAlpha[idx]! < 238) continue;
+      if (
+        subjectAlpha[Math.max(0, y - coreOffset) * width + x]! >= 210
+        && subjectAlpha[Math.min(height - 1, y + coreOffset) * width + x]! >= 210
+        && subjectAlpha[row + Math.max(0, x - coreOffset)]! >= 210
+        && subjectAlpha[row + Math.min(width - 1, x + coreOffset)]! >= 210
+      ) {
+        core[idx] = 1;
+      }
+    }
+  }
 
   for (let y = 0; y < height; y += 1) {
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
       const idx = row + x;
       const a = subjectAlpha[idx]!;
-      if (a === 0 || a > 56) continue;
+      if (a === 0 || a > 220) continue;
 
       let fgR = 0, fgG = 0, fgB = 0, fgN = 0;
+      let fbR = 0, fbG = 0, fbB = 0, fbN = 0;
       let bgR = 0, bgG = 0, bgB = 0, bgN = 0;
       const y0 = Math.max(0, y - radius), y1 = Math.min(height - 1, y + radius);
       const x0 = Math.max(0, x - radius), x1 = Math.min(width - 1, x + radius);
@@ -671,14 +690,20 @@ export function tightenSubjectEdgeSpill(
         for (let nx = x0; nx <= x1; nx += step) {
           const ni = nrow + nx;
           const na = subjectAlpha[ni]!;
-          if (na >= 235) {
+          if (core[ni]) {
             const o = ni * 4;
             fgR += rgba[o]!; fgG += rgba[o + 1]!; fgB += rgba[o + 2]!; fgN += 1;
-          } else if (na <= 6) {
+          } else if (na >= 235) {
+            const o = ni * 4;
+            fbR += rgba[o]!; fbG += rgba[o + 1]!; fbB += rgba[o + 2]!; fbN += 1;
+          } else if (na <= 8) {
             const o = ni * 4;
             bgR += rgba[o]!; bgG += rgba[o + 1]!; bgB += rgba[o + 2]!; bgN += 1;
           }
         }
+      }
+      if (fgN === 0 && fbN > 0) {
+        fgR = fbR; fgG = fbG; fgB = fbB; fgN = fbN;
       }
       if (fgN === 0 || bgN === 0) continue;
       fgR /= fgN; fgG /= fgN; fgB /= fgN;
@@ -690,8 +715,15 @@ export function tightenSubjectEdgeSpill(
       const pr = rgba[po]!, pg = rgba[po + 1]!, pb = rgba[po + 2]!;
       const distBg = Math.hypot(pr - bgR, pg - bgG, pb - bgB);
       const distFg = Math.hypot(pr - fgR, pg - fgG, pb - fgB);
-      if (distBg <= 14 && distBg * 2.5 < distFg) {
-        const keepRatio = Math.max(0, Math.min(1, (distBg - 5) / 9));
+      if (a <= 96) {
+        const maxBgDist = Math.max(16, sep * 0.22);
+        if (distBg <= maxBgDist && distBg * 2.3 < distFg) {
+          const floor = Math.max(5, sep * 0.07);
+          const keepRatio = Math.max(0, Math.min(1, (distBg - floor) / Math.max(9, maxBgDist - floor)));
+          out[idx] = Math.round(a * keepRatio);
+        }
+      } else if (bgN >= 3 && distBg <= Math.max(15, sep * 0.18) && distBg * 2.8 < distFg) {
+        const keepRatio = Math.max(0, Math.min(1, (distBg - 6) / 11));
         out[idx] = Math.round(a * keepRatio);
       }
     }

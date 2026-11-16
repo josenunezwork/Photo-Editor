@@ -45,14 +45,35 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
   const colors = new Uint8Array(coarse.length * 3);
   const coarseLinear = new Float32Array(coarse.length * 3);
   const fromCoarse = alpha.length === coarse.length;
+  const subStepX = width >= gw * 12 && height >= gh * 12 ? Math.max(1, Math.floor(width / (gw * 5))) : 0;
+  const subStepY = subStepX > 0 ? Math.max(1, Math.floor(height / (gh * 5))) : 0;
   for (let y = 0; y < gh; y += 1) {
-    const py = Math.min(height - 1, Math.floor((y + 0.5) * height / gh)) * width;
+    const cyPx = Math.min(height - 1, Math.floor((y + 0.5) * height / gh));
+    const py = cyPx * width;
     for (let x = 0; x < gw; x += 1) {
       const index = y * gw + x;
-      const pixel = py + Math.min(width - 1, Math.floor((x + 0.5) * width / gw));
+      const cxPx = Math.min(width - 1, Math.floor((x + 0.5) * width / gw));
+      const pixel = py + cxPx;
       coarse[index] = alpha[fromCoarse ? index : pixel]!;
-      const p4 = pixel * 4, c3 = index * 3;
-      const r = rgba[p4]!, g = rgba[p4 + 1]!, b = rgba[p4 + 2]!;
+      const c3 = index * 3;
+      let r: number, g: number, b: number;
+      if (subStepX > 0) {
+        let sr = 0, sg = 0, sb = 0;
+        for (let syOff = -1; syOff <= 1; syOff += 1) {
+          const sy = Math.max(0, Math.min(height - 1, cyPx + syOff * subStepY)) * width;
+          for (let sxOff = -1; sxOff <= 1; sxOff += 1) {
+            const sx = Math.max(0, Math.min(width - 1, cxPx + sxOff * subStepX));
+            const sp4 = (sy + sx) * 4;
+            sr += rgba[sp4]!; sg += rgba[sp4 + 1]!; sb += rgba[sp4 + 2]!;
+          }
+        }
+        r = Math.floor((sr + 4) / 9);
+        g = Math.floor((sg + 4) / 9);
+        b = Math.floor((sb + 4) / 9);
+      } else {
+        const p4 = pixel * 4;
+        r = rgba[p4]!; g = rgba[p4 + 1]!; b = rgba[p4 + 2]!;
+      }
       colors[c3] = r; colors[c3 + 1] = g; colors[c3 + 2] = b;
       coarseLinear[c3] = linear[r]!; coarseLinear[c3 + 1] = linear[g]!; coarseLinear[c3 + 2] = linear[b]!;
     }
@@ -86,7 +107,7 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
     const gy = Math.max(0, Math.min(gh - 1, (y + 0.5) * scaleY - 0.5));
     const y0 = Math.floor(gy), y1 = Math.min(gh - 1, y0 + 1), fy = gy - y0;
     const row0 = y0 * gw, row1 = y1 * gw;
-    const yyMin = Math.max(0, y0 - 1), yyMax = Math.min(gh - 1, y0 + 2);
+    const yyMin = Math.max(0, y0 - 2), yyMax = Math.min(gh - 1, y0 + 2);
     const dstRow = y * width;
 
     for (let s = 0; s < spanCount; s += 1) {
@@ -94,21 +115,22 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
       const x0 = spanX0[s]!, x1 = spanX1[s]!;
       const c00 = coarse[row0 + x0]!, c01 = coarse[row0 + x1]!;
       const c10 = coarse[row1 + x0]!, c11 = coarse[row1 + x1]!;
-      if (c00 === 0 && c01 === 0 && c10 === 0 && c11 === 0) continue;
-
-      const xxMin = Math.max(0, x0 - 1), xxMax = Math.min(gw - 1, x0 + 2);
-      if (c00 === 255 && c01 === 255 && c10 === 255 && c11 === 255) {
-        let stencilAllOpaque = true;
-        for (let yy = yyMin; yy <= yyMax && stencilAllOpaque; yy += 1) {
-          const sRow = yy * gw;
-          for (let xx = xxMin; xx <= xxMax; xx += 1) {
-            if (coarse[sRow + xx] !== 255) { stencilAllOpaque = false; break; }
-          }
+      const xxMin = Math.max(0, x0 - 2), xxMax = Math.min(gw - 1, x0 + 2);
+      let stencilAllZero = true;
+      let stencilAllOpaque = true;
+      for (let yy = yyMin; yy <= yyMax; yy += 1) {
+        const sRow = yy * gw;
+        for (let xx = xxMin; xx <= xxMax; xx += 1) {
+          const cv = coarse[sRow + xx]!;
+          if (cv !== 0) stencilAllZero = false;
+          if (cv !== 255) stencilAllOpaque = false;
         }
-        if (stencilAllOpaque) {
-          output.fill(255, dstRow + startX, dstRow + endX);
-          continue;
-        }
+        if (!stencilAllZero && !stencilAllOpaque) break;
+      }
+      if (stencilAllZero) continue;
+      if (stencilAllOpaque) {
+        output.fill(255, dstRow + startX, dstRow + endX);
+        continue;
       }
 
       for (let x = startX; x < endX; x += 1) {
@@ -117,10 +139,32 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
         const bottom = c10 * (1 - fx) + c11 * fx;
         const smooth = top * (1 - fy) + bottom * fy;
         const index = dstRow + x;
-        if (smooth === 0 || smooth === 255) { output[index] = smooth; continue; }
         const gx = gxTable[x]!;
         const pixel = index * 4, red = rgba[pixel]!, green = rgba[pixel + 1]!, blue = rgba[pixel + 2]!;
+        let bSpaceW = 0, bSpaceR = 0, bSpaceG = 0, bSpaceB = 0;
+        for (let yy = yyMin; yy <= yyMax; yy += 1) {
+          const dy2 = (yy - gy) * (yy - gy);
+          const sRow = yy * gw;
+          for (let xx = xxMin; xx <= xxMax; xx += 1) {
+            const sample = sRow + xx;
+            const bgFrac = 1 - coarse[sample]! / 255;
+            if (bgFrac <= 0) continue;
+            const spatial = (xx - gx) * (xx - gx) + dy2;
+            const sw = spatialWeights[Math.min(32, Math.round(spatial * 2))]! * bgFrac;
+            const c3 = sample * 3;
+            bSpaceW += sw;
+            bSpaceR += sw * coarseLinear[c3]!;
+            bSpaceG += sw * coarseLinear[c3 + 1]!;
+            bSpaceB += sw * coarseLinear[c3 + 2]!;
+          }
+        }
+        const hasBgRef = bSpaceW > 0.00001;
+        const refBgR = hasBgRef ? bSpaceR / bSpaceW : 0;
+        const refBgG = hasBgRef ? bSpaceG / bSpaceW : 0;
+        const refBgB = hasBgRef ? bSpaceB / bSpaceW : 0;
+
         let weighted = 0, total = 0, fw = 0, bw = 0, fr = 0, fg = 0, fb = 0, br = 0, bg = 0, bb = 0;
+        let fTrueW = 0, fTrueR = 0, fTrueG = 0, fTrueB = 0;
         for (let yy = yyMin; yy <= yyMax; yy += 1) {
           const dy2 = (yy - gy) * (yy - gy);
           const sRow = yy * gw;
@@ -128,8 +172,8 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
             const sample = sRow + xx, color = sample * 3;
             const dr = red - colors[color]!, dg = green - colors[color + 1]!, db = blue - colors[color + 2]!;
             const spatial = (xx - gx) * (xx - gx) + dy2;
-            const weight = rangeWeights[Math.min(6099, (dr * dr + dg * dg + db * db) >>> 5)]!
-              * spatialWeights[Math.min(32, Math.round(spatial * 2))]!;
+            const spWeight = spatialWeights[Math.min(32, Math.round(spatial * 2))]!;
+            const weight = rangeWeights[Math.min(6099, (dr * dr + dg * dg + db * db) >>> 5)]! * spWeight;
             const sampleAlpha = coarse[sample]!;
             total += weight; weighted += weight * sampleAlpha;
             const lr = coarseLinear[color]!, lg = coarseLinear[color + 1]!, lb = coarseLinear[color + 2]!;
@@ -138,16 +182,64 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
             fw += foreground; bw += background;
             fr += foreground * lr; fg += foreground * lg; fb += foreground * lb;
             br += background * lr; bg += background * lg; bb += background * lb;
+            if (fraction > 0 && hasBgRef) {
+              const cellBgDist = Math.hypot(lr - refBgR, lg - refBgG, lb - refBgB);
+              const distinct = Math.max(0.02, Math.min(1, cellBgDist / 0.08));
+              const tw = spWeight * fraction * distinct;
+              fTrueW += tw;
+              fTrueR += tw * lr; fTrueG += tw * lg; fTrueB += tw * lb;
+            }
           }
         }
-        let value = total > 0.00001 ? weighted / total : smooth;
-        if (fw > 0 && bw > 0) {
-          br /= bw; bg /= bw; bb /= bw;
-          const rr = fr / fw - br, gg = fg / fw - bg, bl = fb / fw - bb;
+        let value = smooth === 0 || smooth === 255 ? smooth : (total > 0.00001 ? weighted / total : smooth);
+        const useTrueEndpoints = hasBgRef && fTrueW > 0.00001;
+        if ((fw > 0 && bw > 0) || useTrueEndpoints) {
+          const bMeanR = bw > bSpaceW * 0.1 && bw > 0 ? br / bw : refBgR;
+          const bMeanG = bw > bSpaceW * 0.1 && bw > 0 ? bg / bw : refBgG;
+          const bMeanB = bw > bSpaceW * 0.1 && bw > 0 ? bb / bw : refBgB;
+          let fMeanR = fw > 0 ? fr / fw : fTrueR / fTrueW;
+          let fMeanG = fw > 0 ? fg / fw : fTrueG / fTrueW;
+          let fMeanB = fw > 0 ? fb / fw : fTrueB / fTrueW;
+          if (useTrueEndpoints) {
+            const rawContrast = (fMeanR - bMeanR) ** 2 + (fMeanG - bMeanG) ** 2 + (fMeanB - bMeanB) ** 2;
+            const trueR = fTrueR / fTrueW, trueG = fTrueG / fTrueW, trueB = fTrueB / fTrueW;
+            const trueContrast = (trueR - refBgR) ** 2 + (trueG - refBgG) ** 2 + (trueB - refBgB) ** 2;
+            if (rawContrast <= minContrast && trueContrast > minContrast) {
+              fMeanR = trueR; fMeanG = trueG; fMeanB = trueB;
+            }
+          }
+          const rr = fMeanR - bMeanR, gg = fMeanG - bMeanG, bl = fMeanB - bMeanB;
           const contrast = rr * rr + gg * gg + bl * bl;
-          // A colour line estimates partial coverage; low contrast retains the spatial estimate.
-          if (contrast > minContrast) value = 255 * Math.max(0, Math.min(1,
-            ((linear[red]! - br) * rr + (linear[green]! - bg) * gg + (linear[blue]! - bb) * bl) / contrast));
+          // A colour line estimates partial coverage; spatial-colour bounds erode concave background pockets
+          // and suppress exterior flecks while keeping collinear partial-coverage ramps unchanged.
+          if (contrast > minContrast) {
+            const pr = linear[red]!, pg = linear[green]!, pb = linear[blue]!;
+            const proj = Math.max(0, Math.min(1, ((pr - bMeanR) * rr + (pg - bMeanG) * gg + (pb - bMeanB) * bl) / contrast));
+            const dBg = Math.hypot(pr - bMeanR, pg - bMeanG, pb - bMeanB);
+            const dFg = Math.hypot(fMeanR - pr, fMeanG - pg, fMeanB - pb);
+            const affinity = Math.max(0, Math.min(1, ((dBg - dFg) / Math.max(0.04, dBg + dFg)) * 0.5 + 0.5));
+            const lineAlpha = 255 * proj;
+            if (smooth <= 0.5) {
+              const recover = Math.max(0, Math.min(1, (affinity - 0.74) / 0.18))
+                * Math.max(0, Math.min(1, (dBg - 0.085) / 0.08));
+              const spatialSupport = Math.max(0, Math.min(1, (weighted / Math.max(0.00001, total)) / 92));
+              value = lineAlpha * recover * spatialSupport;
+            } else if (smooth >= 254.5) {
+              const pocket = Math.max(0, Math.min(1, (0.32 - affinity) / 0.22))
+                * Math.max(0, Math.min(1, (Math.sqrt(contrast) - 0.09) / 0.09));
+              value = 255 * (1 - pocket) + lineAlpha * pocket;
+            } else {
+              const sNorm = smooth / 255;
+              if (sNorm < 0.28 && dBg < 0.032 && affinity < 0.30) {
+                value = 0;
+              } else if (sNorm < 0.28) {
+                const fleckGuard = Math.max(sNorm * 0.55, Math.max(0, Math.min(1, (dBg - 0.024) / 0.045)));
+                value = lineAlpha * fleckGuard;
+              } else {
+                value = lineAlpha;
+              }
+            }
+          }
         }
         output[index] = Math.round(value);
       }
@@ -379,4 +471,92 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
     }
   }
   return blurDeltaSum / (w * h) <= 1.35;
+}
+
+export type SubjectMatteConfidenceV1 = 'high' | 'low';
+
+/**
+ * Flags automatic portrait-model cutouts on non-face, non-plain-background scenes where the mask
+ * hugs a side border (such as a cropped passerby beside a product display), misses the central
+ * frame, or lacks local colour separation across its contour so Ask can request one-click subject
+ * confirmation instead of keeping the wrong area.
+ */
+export function assessSubjectMatteConfidenceV1(input: {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+  readonly subjectAlpha: Uint8Array;
+  readonly method?: 'portrait' | 'plain-background';
+  readonly hasFace: boolean;
+}): SubjectMatteConfidenceV1 {
+  const { width, height, rgba, subjectAlpha, method, hasFace } = input;
+  if (method !== 'portrait' || hasFace) return 'high';
+  if (width < 16 || height < 16 || rgba.length !== width * height * 4 || subjectAlpha.length !== width * height) {
+    return 'high';
+  }
+
+  const cx0 = Math.floor(width * 0.28), cx1 = Math.ceil(width * 0.72);
+  const cy0 = Math.floor(height * 0.22), cy1 = Math.ceil(height * 0.78);
+  const centerArea = Math.max(1, (cx1 - cx0) * (cy1 - cy0));
+
+  let subjectCount = 0;
+  let sumX = 0;
+  let centerHit = 0;
+  let leftBorder = 0;
+  let rightBorder = 0;
+  let fgR = 0, fgG = 0, fgB = 0, fgN = 0;
+  let bgR = 0, bgG = 0, bgB = 0, bgN = 0;
+  const collar = Math.max(2, Math.min(8, Math.round(Math.min(width, height) * 0.008)));
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    if (subjectAlpha[row]! >= 128) leftBorder += 1;
+    if (subjectAlpha[row + width - 1]! >= 128) rightBorder += 1;
+    const inCenterY = y >= cy0 && y < cy1;
+    for (let x = 0; x < width; x += 1) {
+      const idx = row + x;
+      const a = subjectAlpha[idx]!;
+      if (a >= 128) {
+        subjectCount += 1;
+        sumX += x;
+        if (inCenterY && x >= cx0 && x < cx1) centerHit += 1;
+      }
+      if (x >= collar && x < width - collar && y >= collar && y < height - collar && ((x + y) & 1) === 0) {
+        if (a >= 220) {
+          const nearOut = subjectAlpha[idx - collar]! <= 32 || subjectAlpha[idx + collar]! <= 32
+            || subjectAlpha[idx - collar * width]! <= 32 || subjectAlpha[idx + collar * width]! <= 32;
+          if (nearOut) {
+            const o = idx * 4;
+            fgR += rgba[o]!; fgG += rgba[o + 1]!; fgB += rgba[o + 2]!; fgN += 1;
+          }
+        } else if (a <= 24) {
+          const nearIn = subjectAlpha[idx - collar]! >= 200 || subjectAlpha[idx + collar]! >= 200
+            || subjectAlpha[idx - collar * width]! >= 200 || subjectAlpha[idx + collar * width]! >= 200;
+          if (nearIn) {
+            const o = idx * 4;
+            bgR += rgba[o]!; bgG += rgba[o + 1]!; bgB += rgba[o + 2]!; bgN += 1;
+          }
+        }
+      }
+    }
+  }
+
+  const total = width * height;
+  const coverage = subjectCount / total;
+  if (coverage < 0.025 || coverage > 0.80) return 'low';
+
+  const centerCoverage = centerHit / centerArea;
+  const centroidX = subjectCount > 0 ? sumX / subjectCount / width : 0.5;
+  const leftFrac = leftBorder / height;
+  const rightFrac = rightBorder / height;
+
+  if (centerCoverage < 0.12) return 'low';
+  if ((leftFrac > 0.22 && centroidX < 0.30) || (rightFrac > 0.22 && centroidX > 0.70)) return 'low';
+
+  if (fgN >= 12 && bgN >= 12) {
+    const sep = Math.hypot(fgR / fgN - bgR / bgN, fgG / fgN - bgG / bgN, fgB / fgN - bgB / bgN);
+    if (sep < 18) return 'low';
+  }
+
+  return 'high';
 }

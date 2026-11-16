@@ -7,6 +7,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
@@ -713,20 +714,30 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const priorBackgroundRegion = subjectBackgroundRegions.get('background');
         for (const target of targets) {
           const isColorFillReplacement = target.target === 'background' && target.operations.some(op => op.kind === 'color-fill');
+          const markedSubject = (target.target === 'subject' || target.target === 'background') && hasMarkedAskArea
+            ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height)
+            : null;
+          const confirmedTargetAlpha = markedSubject
+            ? (target.target === 'background' ? regionComplementMaskV1(markedSubject) : markedSubject)
+            : null;
           const draggedFace = target.target === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
-          const replacementBg = isColorFillReplacement ? await preparation.resolveReplacementBackground(signal) : null;
-          if (isColorFillReplacement && !replacementBg) {
-            return refused(signal.aborted ? 'cancelled' : 'unsupported');
+          const replacementBg = isColorFillReplacement && !confirmedTargetAlpha ? await preparation.resolveReplacementBackground(signal) : null;
+          if (isColorFillReplacement && !confirmedTargetAlpha && !replacementBg) {
+            if (signal.aborted) return refused('cancelled');
+            if (preparation.isSubjectLowConfidence() && !preparation.getFailure()) return faceNeedsAreaInterpretation();
+            return refused('unsupported');
           }
-          const customAlpha = draggedFace ?? replacementBg;
+          const customAlpha = confirmedTargetAlpha ?? draggedFace ?? replacementBg;
           const customDigest = customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null;
           let region = subjectBackgroundRegions.get(target.target);
           if (customDigest && region?.maskDigest !== customDigest) region = undefined;
           if (!region) {
-            const resolved = customAlpha ? { alpha8: customAlpha } : await preparation.resolvePrepared(target.target, signal);
+            const resolved: { readonly alpha8: Uint8Array; readonly precomputed?: Awaited<ReturnType<typeof preparation.resolvePrepared>> extends infer R ? R extends { precomputed?: infer P } ? P : undefined : undefined } | null = customAlpha
+              ? { alpha8: customAlpha }
+              : await preparation.resolvePrepared(target.target, signal);
             if (!resolved) {
               if (signal.aborted) return refused('cancelled');
-              if (target.target === 'face' && !preparation.getFailure()) return faceNeedsAreaInterpretation();
+              if ((target.target === 'face' || preparation.isSubjectLowConfidence()) && !preparation.getFailure()) return faceNeedsAreaInterpretation();
               return refused('unsupported');
             }
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');

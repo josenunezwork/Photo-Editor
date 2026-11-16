@@ -21,6 +21,7 @@ import {
 } from './area/askAreaState';
 import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
 import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { useEditorStore } from '@/state/editorStore';
 import { AskDecisionSlot } from './AskDecisionSlot';
@@ -266,11 +267,14 @@ export function AskExperience(props: AskExperienceProps) {
   const regionDraftWords = needsAreaClauses.length > 0
     ? needsAreaClauses.map(clause => clause.wording)
     : (latestWords.trim().length > 0 ? [latestWords] : []);
-  const canDraftInRegion = needsAreaHint && regionDraftWords.length > 0
-    && regionDraftWords.every(words => canDraftCreativeAssignmentInRegionV1(words, view.source ?? undefined));
+  const needsSubjectPointConfirm = needsAreaHint && regionDraftWords.length > 0
+    && regionDraftWords.every(words => readSubjectBackgroundRequest(words, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true);
+  const canDraftInRegion = needsSubjectPointConfirm || (needsAreaHint && regionDraftWords.length > 0
+    && regionDraftWords.every(words => canDraftCreativeAssignmentInRegionV1(words, view.source ?? undefined)));
   const toolWords = view.brief?.clauses.filter(clause => clause.support === 'unsupported' || clause.support === 'guided'
     || clause.support === 'needs-clarification'
-    || (clause.support === 'needs-target' && !canDraftCreativeAssignmentInRegionV1(clause.wording, view.source ?? undefined))).map(clause => clause.wording) ?? [];
+    || (clause.support === 'needs-target' && !canDraftCreativeAssignmentInRegionV1(clause.wording, view.source ?? undefined)
+      && !(readSubjectBackgroundRequest(clause.wording, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true))).map(clause => clause.wording) ?? [];
   if (toolWords.length === 0 && (onDeviceCannot || (currentFailure === ASK_REFUSAL_COPY['needs-target'] && !canDraftInRegion))) toolWords.push(latestWords || engineWords);
   const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
@@ -662,9 +666,10 @@ export function AskExperience(props: AskExperienceProps) {
         key: replyRequestKey,
         text: latestWords,
         prompt: replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
+        mode: needsSubjectPointConfirm ? 'point' : 'brush',
       });
     }
-  }, [canDraftInRegion, hasOpenPhoto, latestWords, presentation, replyLine, replyRequestKey, replySettled, taskWorkspaceActive]);
+  }, [canDraftInRegion, hasOpenPhoto, latestWords, needsSubjectPointConfirm, presentation, replyLine, replyRequestKey, replySettled, taskWorkspaceActive]);
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
@@ -734,12 +739,13 @@ export function AskExperience(props: AskExperienceProps) {
                 key: replyRequestKey,
                 text: latestWords,
                 prompt: replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
+                mode: needsSubjectPointConfirm ? 'point' : 'brush',
               });
             } else {
               if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
-              setAskAreaToolMode('brush');
+              setAskAreaToolMode(needsSubjectPointConfirm ? 'point' : 'brush');
             }
-          }}>{ASK_COPY.brushAreaOnPhoto}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} /> : null}</>} /> : null}
+          }}>{needsSubjectPointConfirm ? ASK_COPY.pointSubjectOnPhoto : ASK_COPY.brushAreaOnPhoto}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} /> : null}</>} /> : null}
         {hasTools && engineReply && !onSendToEngine ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>
         {view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}

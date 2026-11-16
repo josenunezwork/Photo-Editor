@@ -1264,6 +1264,42 @@ it('auto-arms one-gesture live region marking for part-targeted requests without
   expect(onDraftChange).not.toHaveBeenCalled();
 });
 
+it('auto-arms one-click Point mode to confirm the subject when a background replacement matte has low confidence', () => {
+  act(() => {
+    resetAskAreaState();
+  });
+  const base = creativeAssignmentViewFixtureV1();
+  const clause = { ...base.brief!.clauses[0]!, wording: 'make the background white', support: 'needs-target' as const };
+  const view = {
+    ...base,
+    brief: { ...base.brief!, clauses: [clause] },
+    refusal: null,
+    reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: 'Click the subject on the photo to confirm what to keep.' },
+  };
+  render(
+    <AskExperience
+      {...props({
+        view,
+        messages: [{ id: 'one', role: 'user', text: 'make the background white' }],
+        onConnectEngine: vi.fn(),
+      })}
+    />,
+  );
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Click the subject on the photo to confirm what to keep.');
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(getAskAreaRawState().toolMode).toBe('point');
+  expect(getAskAreaRawState().pendingRequest).toMatchObject({
+    text: 'make the background white',
+    prompt: 'Click the subject on the photo to confirm what to keep.',
+    mode: 'point',
+  });
+  act(() => {
+    cancelAskAreaPendingRequest();
+  });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.pointSubjectOnPhoto }));
+  expect(getAskAreaRawState().toolMode).toBe('point');
+});
+
 it('keeps background starters reachable as plain buttons before thumbnails arrive, fills thumbnails on arrival, shows progress with Stop when chosen early, and explains no-subject with aria-disabled', () => {
   const onInput = vi.fn();
   const baseView = creativeAssignmentViewFixtureV1({ brief: null });

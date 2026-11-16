@@ -56,6 +56,7 @@ type CachedCutoutVersion =
       readonly details: CutoutDetailMask | null;
       readonly faceGrid: FaceConfidenceGridV1 | null;
       readonly backgroundFeatureless: boolean;
+      readonly lowConfidence: boolean;
       expandedSubjectMask: Uint8Array | null;
       fullSubjectMask: Uint8Array | null;
     }
@@ -145,6 +146,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let replacementBackgroundMask: Uint8Array | null = null;
   let fullPending: Promise<void> | null = null;
   let backgroundFeatureless = false;
+  let lowConfidence = false;
   let status: SubjectBackgroundStatus = 'idle';
   let disposed = false;
 
@@ -155,7 +157,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       : a.identity === b.identity && a.revision === b.revision);
 
   function invalidate() {
-    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; status = 'idle';
+    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; lowConfidence = false; status = 'idle';
   }
 
   function prepare() {
@@ -186,6 +188,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       }
       controller = new AbortController();
       backgroundFeatureless = cached.backgroundFeatureless;
+      lowConfidence = cached.lowConfidence;
       working = { width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha };
       details = cached.details;
       faceGrid = cached.faceGrid;
@@ -222,7 +225,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           return;
         }
         if (!isCurrent()) return;
-        const [rawOutcome, { isBackgroundFeaturelessV1 }] = await Promise.all([
+        const [rawOutcome, { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1 }] = await Promise.all([
           ports.cutout(workingSource, rgba, abort.signal),
           import('./subjectCutoutRefinement'),
         ]);
@@ -254,6 +257,14 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
         working = { width: workingSource.width, height: workingSource.height, alpha };
         backgroundFeatureless = isBackgroundFeaturelessV1(workingSource.width, workingSource.height, rgba, alpha);
+        lowConfidence = assessSubjectMatteConfidenceV1({
+          width: workingSource.width,
+          height: workingSource.height,
+          rgba,
+          subjectAlpha: alpha,
+          method: cutoutMethod,
+          hasFace: faceGrid !== null,
+        }) === 'low';
         if (preview) {
           if (cutoutMethod === 'plain-background' || rawSeed?.length === workingSource.width * workingSource.height) {
             seedGrid = { width: workingSource.width, height: workingSource.height };
@@ -286,6 +297,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             details,
             faceGrid,
             backgroundFeatureless,
+            lowConfidence,
             expandedSubjectMask: fullMask ? null : mask,
             fullSubjectMask: fullMask,
           });
@@ -301,6 +313,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     invalidate,
     getStatus(): SubjectBackgroundStatus { if (!matches(source, ports.read())) invalidate(); return status; },
     hasFace(): boolean { if (!matches(source, ports.read())) invalidate(); return faceGrid !== null; },
+    isSubjectLowConfidence(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && lowConfidence; },
     isBackgroundFeatureless(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && backgroundFeatureless; },
     hasRefinedMask(): boolean {
       const current = ports.read();
@@ -435,6 +448,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const work = await preparation.getWorking(signal);
       const expected = source;
       if (!work || !expected || signal.aborted || disposed || !matches(expected, ports.read())) return null;
+      if (lowConfidence) return null;
       if (replacementBackgroundMask && replacementBackgroundMask.length === expected.width * expected.height) {
         return replacementBackgroundMask.slice();
       }
@@ -458,7 +472,9 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       } else {
         subjectFull = subjectFull.slice();
         for (let i = 0; i < subjectFull.length; i += 1) {
-          if (tightenedFull[i] === 0 && subjectFull[i]! <= 44) subjectFull[i] = 0;
+          const tf = tightenedFull[i]!;
+          if (tf === 0 && subjectFull[i]! <= 190) subjectFull[i] = 0;
+          else if (tf < subjectFull[i]! && tf <= 140) subjectFull[i] = tf;
         }
       }
       if (shadowWorking) {

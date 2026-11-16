@@ -60,6 +60,7 @@ export const ASK_COPY = Object.freeze({
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
   markArea: 'Mark Area',
   brushAreaOnPhoto: 'Brush on Photo',
+  pointSubjectOnPhoto: 'Click Subject on Photo',
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
   composerExample: 'Try “make it brighter”',
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',

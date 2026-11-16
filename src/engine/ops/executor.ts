@@ -2050,7 +2050,7 @@ export class OpExecutor {
     const refMin = this.docCoordFrame
       ? Math.min(this.docCoordFrame.fullWidth, this.docCoordFrame.fullHeight)
       : Math.min(width, height);
-    const searchRadius = Math.max(2.5, Math.min(18, Math.round(refMin * 0.0045)));
+    const searchRadius = Math.max(3.5, Math.min(28, Math.round(refMin * 0.007)));
     target.bind();
     program.use();
     source.bind(0);
