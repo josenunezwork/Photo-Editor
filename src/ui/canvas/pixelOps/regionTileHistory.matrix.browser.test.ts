@@ -27,8 +27,15 @@ async function runLargePhotoSmudgePencilInBrowser(page: Page) {
   });
 }
 
-async function runMatrixInBrowser(page: Page) {
-  return page.evaluate(async () => {
+/**
+ * A 240 px fully soft tip makes the GPU stroke pass evaluate coverage on its coarsest
+ * (4x) grid and upsample it, so the pass reaches texels beyond the exact dab footprint.
+ * Undo must still return every texel of the layer, bit for bit.
+ */
+const SOFT_TIP_TOOLS = ['brush', 'eraser', 'clone', 'dodge-burn', 'sponge'] as const;
+
+async function runMatrixInBrowser(page: Page, softTip = false) {
+  return page.evaluate(async ({ softTip, softTools }) => {
     const { Compositor } = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
     const harness = await (0, eval)(
       'import("/src/test/rasterTileHistoryMatrixHarness.ts")',
@@ -42,13 +49,16 @@ async function runMatrixInBrowser(page: Page) {
     const compositor = new Compositor(canvas);
     const backend = harness.createCompositorMatrixBackend(compositor, width, height);
     try {
-      const outcome = harness.executeOrderedToolPairMatrix(backend);
+      await harness.prepareRasterMatrix();
+      const outcome = softTip
+        ? harness.executeOrderedToolPairMatrix(backend, softTools, { brushSize: 240, brushHardness: 0 })
+        : harness.executeOrderedToolPairMatrix(backend);
       return { ...outcome, glError: canvas.getContext('webgl2')?.getError() ?? -1 };
     } finally {
       backend.dispose();
       canvas.remove();
     }
-  });
+  }, { softTip, softTools: [...SOFT_TIP_TOOLS] });
 }
 
 describe('raster tile history ordered overlapping tool matrix (native WebGL2)', () => {
@@ -93,6 +103,24 @@ describe('raster tile history ordered overlapping tool matrix (native WebGL2)', 
         const result = await runMatrixInBrowser(page);
         expect(result.failures).toEqual([]);
         expect(result.passed).toBe(RASTER_MATRIX_TOOLS.length * RASTER_MATRIX_TOOLS.length);
+        expect(result.glError).toBe(0);
+      } finally {
+        await page.close();
+      }
+    } finally {
+      await close();
+    }
+  }, 180_000);
+
+  it('keeps Undo bit-exact when GPU strokes composite coarse, upsampled coverage from a large soft tip', async () => {
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    try {
+      const page = await browser.newPage();
+      try {
+        await page.goto(url);
+        const result = await runMatrixInBrowser(page, true);
+        expect(result.failures).toEqual([]);
+        expect(result.passed).toBe(SOFT_TIP_TOOLS.length * SOFT_TIP_TOOLS.length);
         expect(result.glError).toBe(0);
       } finally {
         await page.close();

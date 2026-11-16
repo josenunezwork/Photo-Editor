@@ -260,8 +260,10 @@ describe('FboPool idle retirement drive', () => {
   const canvasView = readFileSync(new URL('../../ui/canvas/CanvasView.tsx', import.meta.url), 'utf8');
 
   it('runs from the render loop on the frames that composite nothing', () => {
-    const start = canvasView.indexOf('const render = (nowMs: number) => {');
+    const start = canvasView.indexOf('const renderFrame = (nowMs: number) => {');
     expect(start, 'the render callback must take the rAF timestamp').toBeGreaterThanOrEqual(0);
+    // The frame body is `renderFrame` (paint flushes also present through it between rAF
+    // ticks); the `render` wrapper after it is what reschedules.
     const end = canvasView.indexOf('frame = window.requestAnimationFrame(render);', start);
     expect(end, 'the render callback must reschedule itself').toBeGreaterThan(start);
 
@@ -280,7 +282,7 @@ describe('FboPool idle retirement drive', () => {
     // and the reschedule that keeps the canvas alive sits outside the
     // composite's try/catch — so an escape from the retirement branch would
     // freeze every future frame. Reclaiming memory must never cost that.
-    const start = canvasView.indexOf('const render = (nowMs: number) => {');
+    const start = canvasView.indexOf('const renderFrame = (nowMs: number) => {');
     const end = canvasView.indexOf('frame = window.requestAnimationFrame(render);', start);
     const loop = canvasView.slice(start, end);
 

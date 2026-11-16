@@ -37,7 +37,7 @@ function event(type: 'pointerdown' | 'pointermove' | 'pointercancel', x: number,
   return { type, button: 0, buttons: 1, clientX: x, clientY: y, currentTarget: target, pointerId: 19, pointerType: 'mouse', pressure: 0.5, preventDefault: vi.fn() } as unknown as PointerEvent<HTMLElement>;
 }
 
-function useHarness(): ReturnType<typeof useCanvasInteraction> {
+function useHarness(schedulePaintFrameFlush?: (flush: () => void) => void): ReturnType<typeof useCanvasInteraction> {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
   const containerRef = useRef(document.createElement('div'));
@@ -49,6 +49,7 @@ function useHarness(): ReturnType<typeof useCanvasInteraction> {
     showZoomReadout: vi.fn(), setViewport: editor.setViewport, zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide, deleteGuide: editor.deleteGuide,
     applySelection: editor.applySelection, previewDocument: editor.previewDocument, commitDocumentChange: editor.commitDocumentChange, executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
     setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor, recordPickedColor: editor.recordPickedColor, activeRasterLayer: (source) => activeLayerOf(source),
+    schedulePaintFrameFlush,
   };
   return useCanvasInteraction(ports);
 }
@@ -164,6 +165,52 @@ describe('brush changed-since-flush uploads', () => {
     act(() => result.current.onPointerMove(event('pointermove', 60, 12)));
     expect(nextBridge.applyCoverageRegion.mock.calls.at(-1)?.[5]).toEqual(initial);
     act(() => result.current.endPointer(event('pointercancel', 60, 12)));
+    unmount();
+  });
+
+  it('batches coalesced pointer moves into one per-frame GPU dab flush', () => {
+    const applyGpuBrushDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>(() => true);
+    const bridge = { ...bridgeRecorder(), applyGpuBrushDabs };
+    useEditorStore.setState({
+      resourceBridge: bridge,
+      document: createBlankDocument(96, 96, 'gpu-batch'),
+      toolOptions: { ...useEditorStore.getState().toolOptions, symmetryMode: 'off', brushSize: 6, brushSpacing: 100, brushSmoothing: 0 },
+    });
+    let pendingFlush: (() => void) | null = null;
+    const schedulePaintFrameFlush = vi.fn((flush: () => void) => { pendingFlush = flush; });
+    const { result, unmount } = renderHook(() => useHarness(schedulePaintFrameFlush));
+
+    // Pointer-down flushes the opening dab immediately.
+    act(() => result.current.onPointerDown(event('pointerdown', 10, 20)));
+    expect(applyGpuBrushDabs).toHaveBeenCalledTimes(1);
+    expect(applyGpuBrushDabs.mock.calls[0]?.[7]).toHaveLength(1);
+    expect(applyGpuBrushDabs.mock.calls[0]?.[8]).toBe(true);
+
+    // Two intra-frame pointermoves, the first carrying 3 coalesced samples, schedule a single rAF flush.
+    const coalescedMove = {
+      ...event('pointermove', 28, 20),
+      nativeEvent: {
+        getCoalescedEvents: () => [
+          { clientX: 16, clientY: 20, pointerType: 'mouse', pressure: 0.5 },
+          { clientX: 22, clientY: 20, pointerType: 'mouse', pressure: 0.5 },
+          { clientX: 28, clientY: 20, pointerType: 'mouse', pressure: 0.5 },
+        ],
+      },
+    } as unknown as PointerEvent<HTMLElement>;
+    act(() => {
+      result.current.onPointerMove(coalescedMove);
+      result.current.onPointerMove(event('pointermove', 34, 20));
+    });
+    expect(applyGpuBrushDabs).toHaveBeenCalledTimes(1);
+    expect(schedulePaintFrameFlush).toHaveBeenCalledTimes(1);
+
+    act(() => pendingFlush?.());
+    expect(applyGpuBrushDabs).toHaveBeenCalledTimes(2);
+    expect(applyGpuBrushDabs.mock.calls[1]?.[7].length).toBeGreaterThanOrEqual(4);
+    expect(applyGpuBrushDabs.mock.calls[1]?.[8]).toBe(false);
+    expect(bridge.applyCoverageRegion).not.toHaveBeenCalled();
+
+    act(() => result.current.endPointer(event('pointercancel', 34, 20)));
     unmount();
   });
 });

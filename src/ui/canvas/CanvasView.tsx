@@ -1645,6 +1645,26 @@ export function CanvasView() {
   const previousViewportRef = useRef<{ panX: number; panY: number; zoom: number } | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
+  const pendingPaintFlushRef = useRef<(() => void) | null>(null);
+  const renderNowRef = useRef<((nowMs: number) => void) | null>(null);
+  const lastPresentAtRef = useRef(0);
+  const presentPaintFrameNow = useCallback(() => {
+    if (dirtyRef.current || pendingPaintFlushRef.current) {
+      renderNowRef.current?.(performance.now());
+    }
+  }, []);
+  const schedulePaintFrameFlush = useCallback((flush: () => void) => {
+    const now = performance.now();
+    if (renderNowRef.current && now - lastPresentAtRef.current >= 5.5) {
+      pendingPaintFlushRef.current = null;
+      flush();
+      if (dirtyRef.current) {
+        renderNowRef.current(now);
+      }
+      return;
+    }
+    pendingPaintFlushRef.current = flush;
+  }, []);
   // Committed-selection quick-mask tint, cached per (selection identity,
   // viewport, canvas size) and refreshed in place while a stroke is live.
   // `strokeRevision` remembers the last stroke revision painted into the tint;
@@ -3366,6 +3386,8 @@ export function CanvasView() {
         captureDrawableTiles: (layerId, kind, sourceId, rects, options) => compositor.captureDrawableTiles(layerId, kind, sourceId, rects, options),
         captureDrawableTilePair: (layerId, kind, beforeId, afterId, rects, options) =>
           compositor.captureDrawableTilePair(layerId, kind, beforeId, afterId, rects, options),
+        beginCaptureDrawableTilePairAsync: (layerId, kind, beforeId, afterId, rects, options) =>
+          compositor.beginCaptureDrawableTilePairAsync(layerId, kind, beforeId, afterId, rects, options),
         restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
         restoreDrawableTilesChecked: (layerId, kind, desired, expectedCurrent) => compositor.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent),
         flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),
@@ -3377,6 +3399,7 @@ export function CanvasView() {
         deleteMask: (layerId) => compositor.deleteMaskResource(layerId),
         copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         stageLayerBackup: (sourceId, targetId) => compositor.stageLayerBackup(sourceId, targetId),
+        beginLazyLayerBackup: (sourceId, targetId) => compositor.beginLazyLayerBackup(sourceId, targetId),
         restoreLayer: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
         copyLayerChecked: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
@@ -3394,6 +3417,11 @@ export function CanvasView() {
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
         applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect),
+        stageCloneMergedSource: (targetDoc) => compositor.stageCloneMergedSource(targetDoc),
+        applyGpuBrushDabs: (layerId, kind, backupId, strokeKey, width, height, rect, dabs, restyle, color, opacity, erase, blendMode, effect) =>
+          compositor.applyGpuBrushDabsToDrawable(layerId, kind, backupId, strokeKey, width, height, rect, dabs, restyle, color, opacity, erase, blendMode, effect),
+        applyGpuCloneDabs: (layerId, backupId, strokeKey, width, height, rect, dabs, restyle, opacity, sampleMerged, sampleOffset, layerGeometry) =>
+          compositor.applyGpuCloneDabsToDrawable(layerId, backupId, strokeKey, width, height, rect, dabs, restyle, opacity, sampleMerged, sampleOffset, layerGeometry),
         applyImage: (layerId, kind, width, height, pixels, opacity, replace) =>
           compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace),
         applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace) =>
@@ -3556,7 +3584,12 @@ export function CanvasView() {
     /** Latched by a throwing idle retirement; see the branch that sets it. */
     let retirementFailed = false;
 
-    const render = (nowMs: number) => {
+    const renderFrame = (nowMs: number) => {
+      const pendingPaintFlush = pendingPaintFlushRef.current;
+      if (pendingPaintFlush) {
+        pendingPaintFlushRef.current = null;
+        pendingPaintFlush();
+      }
       const compositor = compositorRef.current;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost()
@@ -3689,6 +3722,7 @@ export function CanvasView() {
           }
 
           dirtyRef.current = false;
+          lastPresentAtRef.current = nowMs;
           if (
             latest.document
             && !useEditorStore.getState().hubOpen
@@ -3728,13 +3762,18 @@ export function CanvasView() {
           setEngineError(engineFailureState(errorMessage(error, 'Releasing idle GPU memory failed.')));
         }
       }
+    };
 
+    renderNowRef.current = renderFrame;
+    const render = (nowMs: number) => {
+      renderFrame(nowMs);
       frame = window.requestAnimationFrame(render);
     };
 
     frame = window.requestAnimationFrame(render);
 
     return () => {
+      renderNowRef.current = null;
       if (interactiveSettleTimer !== null) {
         window.clearTimeout(interactiveSettleTimer);
       }
@@ -9821,10 +9860,12 @@ export function CanvasView() {
     inlineTextEdit,
     moveGuide,
     openImageInDocumentTab,
+    presentPaintFrameNow,
     previewDocument,
     previewSelectionOverlay,
     recordPickedColor,
     resolveWandWorkerHost,
+    schedulePaintFrameFlush,
     selectionSourceCacheRef,
     setBackgroundColor,
     setCursor,
@@ -9890,7 +9931,13 @@ export function CanvasView() {
     }
 
     onPointerDown(event);
-  }, [addAnnotation, annotationPlacementActive, canvasPointerBoundary, document, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
+    if (
+      dirtyRef.current
+      && (canvasInteractionState.strokeRef.current !== null || canvasInteractionState.cloneRef.current !== null)
+    ) {
+      renderNowRef.current?.(performance.now());
+    }
+  }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
   const horizontalRulerTicks = document && showRulers
     ? buildRulerTicks({
         documentLength: document.width,

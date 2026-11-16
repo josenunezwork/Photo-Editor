@@ -6,6 +6,7 @@ import { ResourceManager } from '@/engine/ResourceManager';
 import type { Layer } from '@/model/Layer';
 import {
   executeOrderedToolPairMatrix,
+  prepareRasterMatrix,
   RASTER_MATRIX_TOOLS,
   type MatrixBackend,
 } from '@/test/rasterTileHistoryMatrixHarness';
@@ -678,9 +679,10 @@ function createFaithfulHalfFloatMatrixBackend(width: number, height: number): Ma
 }
 
 describe('raster tile history ordered overlapping tool matrix (unit + ResourceManager)', () => {
-  it('undoes and redoes every ordered overlapping pair across all 14 raster tools with bit-exact half-float pixels', () => {
+  it('undoes and redoes every ordered overlapping pair across all 14 raster tools with bit-exact half-float pixels', async () => {
     const backend = createFaithfulHalfFloatMatrixBackend(768, 768);
     try {
+      await prepareRasterMatrix();
       const result = executeOrderedToolPairMatrix(backend);
       expect(result.failures).toEqual([]);
       expect(result.passed).toBe(RASTER_MATRIX_TOOLS.length * RASTER_MATRIX_TOOLS.length);
