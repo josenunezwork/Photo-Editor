@@ -1,4 +1,5 @@
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { consolidateCreativeAssignmentClausesV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
 import { readSteeringFollowUpPhraseV1 } from './steeringPhrases';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
@@ -35,13 +36,27 @@ export const CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1 = 8;
  * where the budget above is spent, it is bounded by that budget by construction.
  */
 export type CreativeAssignmentSubmittedInterpretationV1 =
-  Extract<Result, { code: 'interpreted' }> & Readonly<{ submittedClauseIds: readonly string[] }>;
+  Extract<Result, { code: 'interpreted' }> & Readonly<{
+    submittedClauseIds: readonly string[];
+    clauseBudgetExceeded?: boolean;
+    appliedWordings?: readonly string[];
+    overflowWordings?: readonly string[];
+  }>;
 /** Reads a stated submitted set. A set that is unreadable or over budget is no statement at all. */
 export function creativeAssignmentSubmittedClauseIdsV1(value: unknown): readonly string[] | null {
   const stated = (value as Readonly<{ submittedClauseIds?: unknown }> | null | undefined)?.submittedClauseIds;
   return Array.isArray(stated) && stated.length > 0 && stated.length <= CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1
     && stated.every((id): id is string => typeof id === 'string' && id.length > 0)
     && new Set(stated).size === stated.length ? Object.freeze([...stated]) : null;
+}
+/** Reads the overflow wordings left out when an over-budget request applied its fitting prefix. */
+export function creativeAssignmentClauseBudgetOverflowV1(value: unknown): readonly string[] | null {
+  const candidate = value as Readonly<{ clauseBudgetExceeded?: unknown; overflowWordings?: unknown }> | null | undefined;
+  if (candidate?.clauseBudgetExceeded !== true) return null;
+  const overflow = candidate.overflowWordings;
+  return Array.isArray(overflow) && overflow.every((item): item is string => typeof item === 'string')
+    ? Object.freeze([...overflow])
+    : Object.freeze([]);
 }
 const sameScope = (a: CreativeAssignmentScopeV1, b: CreativeAssignmentScopeV1): boolean => a.kind === b.kind && (a.kind === 'whole-photo' || b.kind === 'region' && a.regionId === b.regionId);
 const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'whole-photo' ? 'global' : `region:${scope.regionId}`;
@@ -1221,10 +1236,10 @@ export function isCreativeAssignmentInspectionQuestionV1(wording: string): boole
 type WordedItem = ParsedItem & Readonly<{ wording: string }>;
 
 /** Combine independent fields in a native slot, but never guess between opposite directions. */
-function combineClauses(words: readonly string[], request: InterpretInput): readonly WordedItem[] {
+function combineClauses(words: readonly string[], request: InterpretInput, allowOverBudget = false): readonly WordedItem[] {
   const singleClause = words.length === 1;
   const parsed = words.flatMap(wording => parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause).map(item => ({ wording, ...item })));
-  if (parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
+  if (!allowOverBudget && parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
   const groups = new Map<string, WordedItem[]>();
   for (const item of parsed) {
     if (!item.operation || item.support !== 'executable') continue;
@@ -1308,19 +1323,67 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
   // Wording that splits into nothing at all is not a request this grammar can read; it was never
   // a budget question, so it does not borrow a budget's answer either.
   if (words.length === 0) return refuse('invalid-input');
-  // CP0 §35 / R101: the eight-clause canonical budget is a semantic limit on ONE submission.
-  // This is where it is spent, and it is the only place the words a person just wrote are capped.
-  // R110: it is a limit on how much of a request one submission may carry, not on what this device
-  // can hold, so it refuses in its own words and `capacity` keeps its resource meaning.
-  if (words.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return refuse('clause-budget');
-  // A recipe, a look or a follow-up names several operations; each is its own clause with the same words.
-  const parsed = combineClauses(words, request);
-  if (parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return refuse('clause-budget');
+  const isSteeringFollowUp = route === 'local' && words.length === 1 && creativeAssignmentContextualFollowUpV1(words[0]!, request) !== null;
+  let activeWords = words;
+  let parsed = combineClauses(activeWords, request, isSteeringFollowUp);
+  let clauseBudgetExceeded = false;
+  let appliedWordings: readonly string[] | undefined;
+  let overflowWordings: readonly string[] | undefined;
+  if (!isSteeringFollowUp && (activeWords.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1 || parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1)) {
+    if (route === 'model') return refuse('clause-budget');
+    const distinctWordings = new Set(activeWords.map(wording => stripClauseEdges(wording)));
+    if (distinctWordings.size <= 1) {
+      return refuse('clause-budget');
+    }
+    const chosenWords: string[] = [];
+    const skippedWords: string[] = [];
+    for (const candidateWord of activeWords) {
+      const candidateSet = [...chosenWords, candidateWord];
+      if (candidateSet.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) {
+        skippedWords.push(candidateWord);
+        continue;
+      }
+      const candidateParsed = combineClauses(candidateSet, request);
+      if (
+        candidateParsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1
+        || !candidateParsed.every(item => item.support === 'executable' && item.operation !== null)
+      ) {
+        skippedWords.push(candidateWord);
+        continue;
+      }
+      const probeOps = [...graph.operations];
+      const probeKeys = new Set<string>();
+      for (let i = 0; i < candidateParsed.length; i += 1) {
+        const item = candidateParsed[i]!;
+        const key = `${scopeKey(item.scope)}:${item.operation!.kind}`;
+        probeKeys.add(key);
+        const slot = probeOps.findIndex(op => op.kind === item.operation!.kind && sameScope(op.scope, item.scope));
+        const instanceId = slot >= 0 ? probeOps[slot]!.instanceId : `owned-${attempt.intentRevision}-${i}`;
+        const built: CreativeAssignmentOperationV1 = { ...item.operation!, scope: { ...item.scope }, instanceId };
+        if (item.remove) { if (slot >= 0) probeOps.splice(slot, 1); }
+        else if (slot >= 0) probeOps[slot] = built; else probeOps.push(built);
+      }
+      pruneNeutralCarriedOperationsV1(probeOps, probeKeys, CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1);
+      sortOperations(graph, probeOps);
+      if (probeOps.length <= 8 && parseCreativeAssignmentGraphV1({ ...graph, operations: probeOps })) {
+        chosenWords.push(candidateWord);
+      } else {
+        skippedWords.push(candidateWord);
+      }
+    }
+    if (chosenWords.length === 0) return refuse('clause-budget');
+    activeWords = chosenWords;
+    parsed = combineClauses(activeWords, request);
+    clauseBudgetExceeded = true;
+    appliedWordings = Object.freeze(chosenWords);
+    overflowWordings = Object.freeze(skippedWords);
+  }
   const counts = new Map<string, number>();
   for (const item of parsed) if (item.operation) { const key = `${scopeKey(item.scope)}:${item.operation.kind}`; counts.set(key, (counts.get(key) ?? 0) + 1); }
   const operations = [...graph.operations];
   const clauses: CreativeAssignmentClauseV1[] = brief.clauses.filter(clause => clause.support !== 'already-satisfied');
   const submittedIds = new Set<string>();
+  const submittedSlotKeys = new Set<string>();
   for (let index = 0; index < parsed.length; index++) {
     const item = parsed[index]!;
     const duplicate = item.operation !== null && (counts.get(`${scopeKey(item.scope)}:${item.operation.kind}`) ?? 0) > 1;
@@ -1339,13 +1402,14 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       submittedIds.add(clauseId);
     }
     if (route === 'model' || support !== 'executable' || !item.operation) continue;
+    submittedSlotKeys.add(`${scopeKey(item.scope)}:${item.operation.kind}`);
     const slot = operations.findIndex(operation => operation.kind === item.operation!.kind && sameScope(operation.scope, item.scope));
     const instanceId = slot >= 0 ? operations[slot]!.instanceId : `owned-${attempt.intentRevision}-${index}`;
     const operation: CreativeAssignmentOperationV1 = { ...item.operation, scope: { ...item.scope }, instanceId };
     if (item.remove) { if (slot >= 0) operations.splice(slot, 1); }
     else if (slot >= 0) operations[slot] = operation; else operations.push(operation);
   }
-  const followKind = route === 'local' && words.length === 1 ? creativeAssignmentFollowUpV1(words[0]!)?.kind : undefined;
+  const followKind = route === 'local' && activeWords.length === 1 ? creativeAssignmentFollowUpV1(activeWords[0]!)?.kind : undefined;
   if (followKind === 'first' || followKind === 'reset' || followKind === 'undo') {
     for (let i = clauses.length - 1; i >= 0; i -= 1) {
       const c = clauses[i]!;
@@ -1360,27 +1424,22 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     const vigPrev = clauses.findIndex(c => c.operation?.kind === 'vignette' && c.scope.kind === 'whole-photo');
     const id = vigPrev >= 0 ? clauses[vigPrev]!.clauseId : resetId;
     const resetClause: CreativeAssignmentClauseV1 = {
-      clauseId: id, wording: words[0]!, required: true, acceptanceMethod: 'mechanical',
+      clauseId: id, wording: activeWords[0]!, required: true, acceptanceMethod: 'mechanical',
       operation: { kind: 'vignette', vignettePermille: 0 }, scope: { kind: 'whole-photo' },
       support: 'executable', assessment: 'unattempted', dependsOn: [], conflictsWith: [],
     };
     if (vigPrev >= 0) clauses[vigPrev] = resetClause; else clauses.push(resetClause);
     submittedIds.add(id);
   }
-  // R101: clauses carried in from earlier submissions (`.codex/cp1-ask-experience.md` § 5) stay
-  // listed with their unmet
-  // state, so they may not spend this submission's budget — eight accumulated carries must not
-  // refuse the next executable request outright, which is what counting the whole brief did.
-  // They keep a budget of their own so the brief stays bounded, and nothing is evicted: over it
-  // the request is refused, and explicit withdrawal is how a person makes room.
-  const carried = clauses.filter(clause => !submittedIds.has(clause.clauseId));
-  // R110 again: the carried clauses have a budget of their own, and running out of it is the same
-  // kind of fact as running out of this submission's — a request that asks for more than the
-  // workflow can hold at once, answered by splitting it or withdrawing a part.
-  if (carried.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return refuse('clause-budget');
-  // The native graph's own operation bound, which the graph parser enforces next: a draft that
-  // cannot hold another treatment, which no amount of re-wording or withdrawal changes.
+  pruneNeutralCarriedOperationsV1(operations, submittedSlotKeys, CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1);
   if (operations.length > 8) return refuse('capacity');
+  const boundedSubmitted = [...submittedIds].slice(0, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1);
+  const consolidatedClauses = consolidateCreativeAssignmentClausesV1({
+    clauses,
+    operations,
+    submittedIds: new Set(boundedSubmitted),
+    syncCarriedExecutableToGraph: route === 'local',
+  });
   let nextRegions = graph.regions;
   if (followKind === 'undo' || followKind === 'first' || followKind === 'reset') {
     const targetRegions = (followKind === 'undo'
@@ -1396,10 +1455,16 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     nextRegions = graph.regions.filter(r => r.provenance !== 'local-match' || usedIds.has(r.regionId));
   }
   sortOperations({ ...graph, regions: nextRegions }, operations);
-  const nextGraph = parseCreativeAssignmentGraphV1({ ...graph, regions: nextRegions, operations }), nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses });
+  const nextGraph = parseCreativeAssignmentGraphV1({ ...graph, regions: nextRegions, operations });
+  const nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses: consolidatedClauses });
   if (!nextGraph || !nextBrief) return refuse('invalid-input');
-  // R112: the ids this submission asked for travel with the interpretation that decided them.
-  return { code: 'interpreted', brief: nextBrief, graph: nextGraph, submittedClauseIds: Object.freeze([...submittedIds]) };
+  return {
+    code: 'interpreted',
+    brief: nextBrief,
+    graph: nextGraph,
+    submittedClauseIds: Object.freeze(boundedSubmitted),
+    ...(clauseBudgetExceeded ? { clauseBudgetExceeded: true, appliedWordings, overflowWordings } : {}),
+  };
 }
 
 export function interpretCreativeAssignmentLocallyV1(input: InterpretInput): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {

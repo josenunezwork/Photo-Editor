@@ -78,6 +78,11 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyThere: 'The draft already looks like that.',
   /** MAGIC1 L3: "black and white film" drafts black and white; the film look (grain, vignette) is in Looks. */
   filmInLooks: (label: string) => `For grain and a vignette too, use “${label}” in Looks`,
+  appliedPartialBudget: (applied: string, leftOut: readonly string[]) =>
+    `Applied ${lower(applied)}; left out ${joinWords(leftOut.map(wording => `“${wording}”`), 'and')}.`,
+  keptEarlierDraft: (draftText: string) =>
+    `Kept the earlier draft (${lower(draftText)}); nothing from this request was applied.`,
+  nothingNewApplied: 'Nothing from this request was applied.',
 });
 
 type Words = Readonly<{ quality: string; more: string; less: string; lessOfMore: string; lessOfLess: string }>;
@@ -175,6 +180,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   text: string; before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1; undone?: boolean;
   /** MAGIC1 L2: clauses of this request Ask could not do; named after the description, and carried as `skipped`. */
   skipped?: readonly string[];
+  overflow?: readonly string[];
   requestedScope?: CreativeAssignmentScopeV1;
   targetForRegion?: (region: CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
 }>): CreativeAssignmentReplyV1 | null {
@@ -211,6 +217,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   })();
   const parts = Object.freeze(singleIntentListed.map(item => item.part));
   const skipped = Object.freeze([...new Set((input.skipped ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
+  const overflow = Object.freeze([...new Set((input.overflow ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
   const requests = readSubjectBackgroundRequest(input.text, 'local');
   const scope = changes[0]?.scope;
   const region = scope?.kind === 'region' ? after.regions.find(item => item.regionId === scope.regionId)
@@ -220,9 +227,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     && region?.provenance === 'local-match'
     ? retainedReplyTargetV1(before, after, input.targetForRegion) ?? (requests?.length === 1 ? requests[0]!.target : null) : null;
   const reply = (description: string): CreativeAssignmentReplyV1 => {
-    const text = target ? copy.scoped(target, description) : description;
+    const scopedText = target ? copy.scoped(target, description) : description;
+    const text = overflow.length > 0 ? copy.appliedPartialBudget(scopedText, overflow) : scopedText;
     return Object.freeze(skipped.length > 0
-      ? { kind: 'draft' as const, text: `${text}. ${copy.skipped(skipped)}`, parts, skipped }
+      ? { kind: 'draft' as const, text: `${text}${text.endsWith('.') ? '' : '.'} ${copy.skipped(skipped)}`, parts, skipped }
       : { kind: 'draft' as const, text, parts });
   };
   if (input.undone === true) return reply(copy.undone(wording));
@@ -447,6 +455,12 @@ export function describeCreativeAssignmentUnchangedHintV1(operations: readonly C
 /** MAGIC1 L2 item 3: the reply for a draft that now equals the kept photo. Keep is refused for it. */
 export function describeCreativeAssignmentBackToPhotoReplyV1(): CreativeAssignmentReplyV1 {
   return Object.freeze({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToPhoto, parts: Object.freeze([]) });
+}
+
+/** States what remains applied when an over-budget request produces no new executable change. */
+export function describeCreativeAssignmentClauseBudgetHintV1(activeDraftReplyText: string | null): CreativeAssignmentReplyV1 {
+  const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  return hintOf('already-there', activeDraftReplyText ? copy.keptEarlierDraft(activeDraftReplyText) : copy.nothingNewApplied);
 }
 
 /** A measured no-op leaves the current preview and its Keep decision untouched. */

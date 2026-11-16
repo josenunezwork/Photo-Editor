@@ -1,4 +1,6 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { consolidateCreativeAssignmentClausesV1, pruneNeutralCarriedOperationsV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
+import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -109,6 +111,7 @@ export function interpretSubjectBackgroundRequestV1(
   const operations = [...request.graph.operations];
   const clauses = [...request.brief.clauses];
   const submittedClauseIds: string[] = [];
+  const submittedSlotKeys = new Set<string>();
   let index = 0;
   for (const description of descriptions) {
     const binding = bindings.find(entry => entry.target === description.target);
@@ -116,6 +119,7 @@ export function interpretSubjectBackgroundRequestV1(
     if (!regions.some(region => region.regionId === binding.region.regionId)) regions.push(binding.region);
     const regionId = binding.region.regionId;
     for (const value of description.operations) {
+      submittedSlotKeys.add(`region:${regionId}:${value.kind}`);
       const previous = clauses.findIndex(clause => clause.operation?.kind === value.kind && clause.scope.kind === 'region' && clause.scope.regionId === regionId);
       const clauseId = previous < 0 ? `intent-${request.attempt.intentRevision}-${index}` : clauses[previous]!.clauseId;
       const slot = operations.findIndex(operation => operation.kind === value.kind && operation.scope.kind === 'region' && operation.scope.regionId === regionId);
@@ -127,13 +131,20 @@ export function interpretSubjectBackgroundRequestV1(
       index++;
     }
   }
-  const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights'];
+  pruneNeutralCarriedOperationsV1(operations, submittedSlotKeys, CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1);
+  const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
   const scopeOrder = (scope: typeof operations[number]['scope']): number => {
     if (scope.kind === 'whole-photo') return -1;
     return regions.findIndex(region => region.regionId === scope.regionId);
   };
   operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
+  const boundedSubmitted = submittedClauseIds.slice(0, 8);
+  const consolidatedClauses = consolidateCreativeAssignmentClausesV1({
+    clauses,
+    operations,
+    submittedIds: new Set(boundedSubmitted),
+  });
   const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions, operations });
-  const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses });
-  return graph && brief ? { code: 'interpreted', graph, brief, submittedClauseIds } : { code: 'refused', reason: 'capacity' };
+  const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidatedClauses });
+  return graph && brief ? { code: 'interpreted', graph, brief, submittedClauseIds: boundedSubmitted } : { code: 'refused', reason: 'capacity' };
 }

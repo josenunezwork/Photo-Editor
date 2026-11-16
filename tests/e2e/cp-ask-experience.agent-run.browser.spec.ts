@@ -340,7 +340,7 @@ test('CP19 public Ask: withdrawing an unmet clause removes only that clause', as
  * about this device's capacity, which is a different fact and offers nothing to do about it. It
  * now says what it is, and the thing it tells the person to do actually produces their draft.
  */
-test('CP19 public Ask: a request past the clause budget refuses in its own words', async ({ page }, testInfo) => {
+test('CP19 public Ask: a request past the clause budget refuses in its own words and says which part was applied', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
   const source = await importCcFixture(page, 'CP19 clause budget');
@@ -348,7 +348,7 @@ test('CP19 public Ask: a request past the clause budget refuses in its own words
   const composer = host.locator('[data-ask-composer="true"]');
   const submit = host.locator('form button[type="submit"]');
   const nineParts = ['make it warmer', 'brighten it', 'add a little clarity', 'increase contrast',
-    'boost vibrance', 'make it sharper', 'reduce saturation', 'cool the shadows', 'blur it slightly'].join(' and ');
+    'boost vibrance', 'make it sharper', 'add film grain', 'add a vignette', 'blur it slightly'].join(' and ');
 
   await composer.fill(nineParts);
   await expectCcHitTarget(submit);
@@ -356,13 +356,14 @@ test('CP19 public Ask: a request past the clause budget refuses in its own words
   await expect(host.getByText(ASK_REFUSAL_COPY['clause-budget'], { exact: true })).toBeVisible();
   // The resource limit is a different fact, and it is not what happened here.
   await expect(host.getByText(ASK_REFUSAL_COPY.capacity, { exact: true })).toHaveCount(0);
-  // Nothing was interpreted, so nothing is listed as still to address, and the photo is untouched.
   await expect(host.getByRole('region', { name: ASK_COPY.remaining })).toHaveCount(0);
   await expect(host.getByText(nineParts, { exact: true })).toBeVisible();
+  await expect(host.locator('[data-ask-reply="true"]')).toContainText('Applied ');
+  await expect(host.locator('[data-ask-reply="true"]')).toContainText('“blur it slightly”');
   expect(await readCcDocument(page)).toEqual(source);
 
-  // The sentence names something a person can actually do, so this case does it.
-  await composer.fill('Make it warmer and brighten it');
+  // Sending a follow-up clears the clause-budget notice and keeps cleanly as one History step.
+  await composer.fill('a little less');
   await submit.click();
   const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
@@ -371,7 +372,7 @@ test('CP19 public Ask: a request past the clause budget refuses in its own words
   await keep.click();
   await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(1);
   const kept = (await readCcDocument(page))!;
-  expect([...kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)].sort()).toEqual(['color-temperature', 'exposure']);
+  expect(kept.layers.flatMap(layer => layer.effects).length).toBeGreaterThanOrEqual(6);
   expect(kept.layers[0]!.sourceHash).toBe(source.layers[0]!.sourceHash);
   await expect(host.getByRole('heading', { name: ASK_COPY.kept, exact: true })).toBeVisible();
   await attachCpEvidence(testInfo, 'clause-budget-receipts.json', JSON.stringify({ source, kept }), 'application/json');

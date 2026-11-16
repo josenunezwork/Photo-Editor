@@ -1,4 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { consolidateCreativeAssignmentClausesV1, pruneNeutralCarriedOperationsV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { creativeAssignmentOperationSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import {
@@ -308,6 +309,7 @@ export function relocateDraftOperationsToScopeV1(input: Readonly<{
   const probeGraph: CreativeAssignmentGraphV1 = { ...request.graph, regions, operations };
 
   const submittedIds: string[] = [];
+  const submittedSlotKeys = new Set<string>();
   const nextClauses: CreativeAssignmentClauseV1[] = request.brief.clauses.filter(clause => {
     if (clause.support !== 'executable' || !clause.operation) return true;
     return base.operations.some(op => op.kind === clause.operation!.kind && sameScope(op.scope, clause.scope)
@@ -341,12 +343,14 @@ export function relocateDraftOperationsToScopeV1(input: Readonly<{
       conflictsWith: [],
     });
     if (support === 'executable') {
+      submittedSlotKeys.add(`${scopeForOp.kind === 'whole-photo' ? 'global' : `region:${scopeForOp.regionId}`}:${kind}`);
       const slot = operations.findIndex(item => item.kind === kind && sameScope(item.scope, scopeForOp));
       const built: CreativeAssignmentOperationV1 = { ...entry.value, scope: { ...scopeForOp }, instanceId: entry.instanceId };
       if (slot >= 0) operations[slot] = built; else operations.push(built);
     }
   }
 
+  pruneNeutralCarriedOperationsV1(operations, submittedSlotKeys, AMOUNT_FIELDS);
   const usedRegionIds = new Set<string>(
     operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
   );
@@ -358,8 +362,14 @@ export function relocateDraftOperationsToScopeV1(input: Readonly<{
     s.kind === 'whole-photo' ? -1 : keptRegions.findIndex(r => r.regionId === s.regionId);
   operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
 
+  const boundedSubmitted = submittedIds.slice(0, 8);
+  const consolidatedClauses = consolidateCreativeAssignmentClausesV1({
+    clauses: nextClauses,
+    operations,
+    submittedIds: new Set(boundedSubmitted),
+  });
   const nextGraph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: keptRegions, operations });
-  const nextBrief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: nextClauses });
+  const nextBrief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidatedClauses });
   if (!nextGraph || !nextBrief) return { code: 'refused', reason: 'invalid-input' };
-  return { code: 'interpreted', brief: nextBrief, graph: nextGraph, submittedClauseIds: Object.freeze(submittedIds) };
+  return { code: 'interpreted', brief: nextBrief, graph: nextGraph, submittedClauseIds: Object.freeze(boundedSubmitted) };
 }

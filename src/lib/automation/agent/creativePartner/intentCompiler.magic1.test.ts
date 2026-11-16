@@ -155,7 +155,10 @@ describe('MAGIC1 L4: more ways to say it, from one table', () => {
   });
   it('treats every operation of a recipe as its own clause and counts them against the submission budget', () => {
     expect(interpret(request('make it pop')).brief.clauses.map(clause => clause.wording)).toEqual(['make it pop', 'make it pop']);
-    expect(interpretCreativeAssignmentLocallyV1(request('make it moody, vintage and cinematic'))).toEqual({ code: 'refused', reason: 'clause-budget' });
+    const threeRecipes = interpret(request('make it moody, vintage and cinematic'));
+    expect(threeRecipes.clauseBudgetExceeded).toBe(true);
+    expect(threeRecipes.appliedWordings).toEqual(['make it moody', 'vintage']);
+    expect(threeRecipes.overflowWordings).toEqual(['cinematic']);
   });
 });
 
