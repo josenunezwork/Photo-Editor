@@ -1274,4 +1274,109 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     expect(adopted.map(item => item.target)).toEqual(['subject', 'left', 'left']);
     expect(adopted[2]!.alpha8[20 * 60 + 2]).toBe(255);
   });
+
+  it('replaces non-white backgrounds with a masked color-fill and preserves gentle cleanup on near-white backdrops', async () => {
+    // 1. Teal background (rgb 40, 125, 130) with central subject -> solid white color-fill replacement.
+    const colored = fixture(40, 30);
+    const tealData = new Uint8Array(40 * 30 * 4);
+    const subjectAlpha = new Uint8Array(40 * 30);
+    for (let y = 0; y < 30; y++) {
+      for (let x = 0; x < 40; x++) {
+        const inside = x >= 12 && x < 28 && y >= 6 && y < 26;
+        subjectAlpha[y * 40 + x] = inside ? 255 : 0;
+        tealData.set(inside ? [190, 140, 115, 255] : [40, 125, 130, 255], (y * 40 + x) * 4);
+      }
+    }
+    colored.environment.renderer = {
+      captureCompositeSample: () => ({ width: 40, height: 30, data: tealData }),
+      deepColorReadbackSupported: () => false,
+    } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha: subjectAlpha, method: 'portrait' });
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(colored.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region = {
+        regionId: 'bg-replace',
+        acceptanceId: 'bg-accept',
+        source: attempt.source,
+        referenceBranchId: 'b',
+        referenceFrameId: 'f',
+        width: 40,
+        height: 30,
+        mapping: 'identity-v1' as const,
+        maskGeneration: 0,
+        maskDigest: reviewedSelectionAlpha8DigestV1(40, 30, alpha8)!,
+        provenance: 'local-match' as const,
+        polarity: 'edit-inside' as const,
+      };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    colored.adapter.getSubjectBackgroundCapability = () => capability;
+    await colored.session.admitSource(colored.document);
+    colored.session.client.dispatch({ type: 'submit', text: 'make the background white', context: colored.session.client.getView().inputContext });
+    await vi.waitFor(() => expect(colored.session.client.getView().publicationReview).not.toBeNull());
+    expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
+      expect.objectContaining({
+        kind: 'color-fill',
+        opacityPermille: 1000,
+        redByte: 255,
+        greenByte: 255,
+        blueByte: 255,
+        transparentPermille: 0,
+      }),
+    ]);
+    expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'White background' });
+
+    // Steer to named colour ("light grey") and then "transparent".
+    colored.session.client.dispatch({ type: 'steer', text: 'make the background light grey', context: colored.session.client.getView().inputContext! });
+    await vi.waitFor(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Light grey background' }));
+    expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
+      expect.objectContaining({ kind: 'color-fill', redByte: 226, greenByte: 228, blueByte: 231, transparentPermille: 0 }),
+    ]);
+
+    colored.session.client.dispatch({ type: 'steer', text: 'make the background transparent', context: colored.session.client.getView().inputContext! });
+    await vi.waitFor(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Transparent background' }));
+    expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
+      expect.objectContaining({ kind: 'color-fill', opacityPermille: 1000, transparentPermille: 1000 }),
+    ]);
+
+    // 2. Already near-white background (rgb 242, 242, 240) -> gentle exposure + desaturation clean-up (ADR 0140).
+    const nearWhite = fixture(40, 30);
+    const whiteData = new Uint8Array(40 * 30 * 4);
+    for (let y = 0; y < 30; y++) {
+      for (let x = 0; x < 40; x++) {
+        const inside = x >= 12 && x < 28 && y >= 6 && y < 26;
+        whiteData.set(inside ? [190, 50, 50, 255] : [242, 242, 240, 255], (y * 40 + x) * 4);
+      }
+    }
+    nearWhite.environment.renderer = {
+      captureCompositeSample: () => ({ width: 40, height: 30, data: whiteData }),
+      deepColorReadbackSupported: () => false,
+    } as unknown as Compositor;
+    let whiteCap: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(nearWhite.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region = {
+        regionId: 'bg-clean',
+        acceptanceId: 'bg-clean-accept',
+        source: attempt.source,
+        referenceBranchId: 'b',
+        referenceFrameId: 'f',
+        width: 40,
+        height: 30,
+        mapping: 'identity-v1' as const,
+        maskGeneration: 0,
+        maskDigest: reviewedSelectionAlpha8DigestV1(40, 30, alpha8)!,
+        provenance: 'local-match' as const,
+        polarity: 'edit-inside' as const,
+      };
+      whiteCap = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: whiteCap! };
+    });
+    nearWhite.adapter.getSubjectBackgroundCapability = () => whiteCap;
+    await nearWhite.session.admitSource(nearWhite.document);
+    nearWhite.session.client.dispatch({ type: 'submit', text: 'make the background white', context: nearWhite.session.client.getView().inputContext });
+    await vi.waitFor(() => expect(nearWhite.session.client.getView().publicationReview).not.toBeNull());
+    expect(nearWhite.session.client.getView().currentDraft!.graph.operations.map(op => op.kind)).toEqual(['exposure', 'vibrance']);
+    expect(nearWhite.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Background cleaner and whiter' });
+  });
 });

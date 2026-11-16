@@ -557,8 +557,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!await proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
         isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
         onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;
+      const allowTranslucent = built.document.layers.some(layer => layer.visible && layer.type === 'adjustment'
+        && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
+        && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
       const keptDigest = provenNativeDigest ?? (await digestCreativePartnerNativeFrameV1({ renderer, document: built.document,
-        width: sourceDocument.width, height: sourceDocument.height, storage, localPreview: true,
+        width: sourceDocument.width, height: sourceDocument.height, storage, localPreview: true, allowTranslucent,
         isCurrent: () => current(c) && c.releasedForKeep && absent(c) }))?.nativeDigest ?? null;
       if (!keptDigest || !c.proof) return false;
       c.proof = { ...c.proof, nativeDigest: keptDigest };

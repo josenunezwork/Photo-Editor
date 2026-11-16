@@ -3,6 +3,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/
 import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
 import { regionMaskIsAdmittedV1, regionGridIsAdmittedV1, regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import type { SubjectBackgroundTarget } from './subjectBackgroundRequest';
+import { extractProductContactShadowAlpha8V1, tightenReplacementEdgeSpillV1, upsampleAlpha8BilinearV1 } from './backgroundReplacement';
 import { upsampleFaceConfidenceGridAlpha8V1, type FaceConfidenceGridV1 } from './faceRegionMask';
 import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
 
@@ -140,6 +141,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let details: CutoutDetailMask | null = null;
   let faceGrid: FaceConfidenceGridV1 | null = null;
   let fullMask: Uint8Array | null = null;
+  let replacementBackgroundMask: Uint8Array | null = null;
   let fullPending: Promise<void> | null = null;
   let backgroundFeatureless = false;
   let status: SubjectBackgroundStatus = 'idle';
@@ -152,7 +154,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       : a.identity === b.identity && a.revision === b.revision);
 
   function invalidate() {
-    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; seed = null; seedGrid = null; fullMask = null; fullPending = null; pending = null; backgroundFeatureless = false; status = 'idle';
+    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; status = 'idle';
   }
 
   function prepare() {
@@ -411,6 +413,47 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       await preparation.getWorking(signal);
       if (signal.aborted || disposed) return null;
       return preparation.forKeep(target, 'local', signal);
+    },
+    async getReplacementBackground(signal: AbortSignal): Promise<Uint8Array | null> {
+      const work = await preparation.getWorking(signal);
+      const expected = source;
+      if (!work || !expected || signal.aborted || disposed || !matches(expected, ports.read())) return null;
+      if (replacementBackgroundMask && replacementBackgroundMask.length === expected.width * expected.height) {
+        return replacementBackgroundMask.slice();
+      }
+      const large = !regionGridIsAdmittedV1(expected.width, expected.height);
+      const preview = (large || expected.sourceTier === 'S1') && ports.capturePreview ? ports.capturePreview(expected) : null;
+      const workingPixels = preview ? preview.data : ports.capture(expected);
+      const validPixels = workingPixels && workingPixels.length === work.width * work.height * 4 ? workingPixels : null;
+      const tightenedWorking = validPixels
+        ? tightenReplacementEdgeSpillV1(work.width, work.height, validPixels, work.alpha)
+        : work.alpha;
+      const shadowWorking = validPixels
+        ? extractProductContactShadowAlpha8V1(work.width, work.height, validPixels, work.alpha, { hasFace: faceGrid !== null })
+        : null;
+
+      let subjectFull = await preparation.forKeep('subject', 'local', signal);
+      if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
+
+      const tightenedFull = upsampleAlpha8BilinearV1(tightenedWorking, work.width, work.height, expected.width, expected.height);
+      if (!subjectFull) {
+        subjectFull = tightenedFull;
+      } else {
+        subjectFull = subjectFull.slice();
+        for (let i = 0; i < subjectFull.length; i += 1) {
+          if (tightenedFull[i] === 0 && subjectFull[i]! <= 44) subjectFull[i] = 0;
+        }
+      }
+      if (shadowWorking) {
+        const shadowFull = upsampleAlpha8BilinearV1(shadowWorking, work.width, work.height, expected.width, expected.height);
+        for (let i = 0; i < subjectFull.length; i += 1) {
+          if (shadowFull[i]! > subjectFull[i]!) subjectFull[i] = shadowFull[i]!;
+        }
+      }
+      const bgMask = regionComplementMaskV1(subjectFull);
+      if (!regionMaskIsAdmittedV1(bgMask, expected.width, expected.height, Number.MAX_SAFE_INTEGER)) return null;
+      replacementBackgroundMask = bgMask;
+      return bgMask.slice();
     },
     dispose() { disposed = true; invalidate(); },
   };

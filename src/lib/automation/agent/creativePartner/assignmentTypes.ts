@@ -36,7 +36,8 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'sepia'; sepiaPermille: number }>
   | Readonly<{ kind: 'glow'; glowPermille: number }>
   | Readonly<{ kind: 'invert'; enabled?: boolean }>
-  | Readonly<{ kind: 'shadows-highlights'; shadowsPermille: number; highlightsPermille: number }>;
+  | Readonly<{ kind: 'shadows-highlights'; shadowsPermille: number; highlightsPermille: number }>
+  | Readonly<{ kind: 'color-fill'; redByte: number; greenByte: number; blueByte: number; opacityPermille: number; transparentPermille: number }>;
 /** Parameters are absolute per semantic instance. An absent node differs from explicit zero. */
 export type CreativeAssignmentOperationV1 = CreativeAssignmentOperationValueV1 & Readonly<{
   instanceId: string;

@@ -1,5 +1,6 @@
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
+import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './photoStatistics';
@@ -26,6 +27,9 @@ const TARGET_LABEL: Readonly<Record<DraftScopeRegionTargetV1, string>> = Object.
 export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   scoped: (target: DraftScopeRegionTargetV1, description: string) => `${TARGET_LABEL[target]} ${lower(description)}`,
   backgroundWhitened: 'Cleaner and whiter',
+  backgroundReplaced: (label: string, percent?: number) => percent !== undefined && percent < 100
+    ? `${label} background, ${percent} %`
+    : `${label} background`,
   subjectStandOut: 'Brought out with more contrast and colour',
   subjectPopped: 'Brought out the subject and dimmed the background',
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
@@ -110,6 +114,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   amountPermille: fwl('clarity', 'More clarity', 'Softer', 'clarity', 'soft'),
   stdDevMilliPixels: fw('blur', 'Blurred'),
   scalePermille: fw('sharpness', 'Sharper', 'Less sharp', 'less sharp', 'sharper'),
+  opacityPermille: fw('background fill', 'Filled'),
 });
 const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
   'Lifted shadows and recovered highlights': 'Less shadow lift and highlight recovery',
@@ -241,6 +246,17 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   if (target && changes.length === 1 && changes[0]!.field === 'saturationPermille' && changes[0]!.to === -1000) {
     return reply(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label!);
+  }
+  if (target === 'background' && changes.some(change => change.kind === 'color-fill')) {
+    const fillOp = after.operations.find(op => op.kind === 'color-fill' && op.scope.kind === 'region');
+    if (fillOp && fillOp.kind === 'color-fill') {
+      const label = describeColorFillLabelV1(fillOp.redByte, fillOp.greenByte, fillOp.blueByte, fillOp.transparentPermille);
+      const pct = Math.round(fillOp.opacityPermille / 10);
+      const text = copy.backgroundReplaced(label, pct);
+      return Object.freeze(skipped.length > 0
+        ? { kind: 'draft' as const, text: `${text}. ${copy.skipped(skipped)}`, parts, skipped }
+        : { kind: 'draft' as const, text, parts });
+    }
   }
   if (!follow && target === 'background' && requests?.length === 1
     && changes.some(change => change.field === 'exposureMilliEv' && change.to > change.from)

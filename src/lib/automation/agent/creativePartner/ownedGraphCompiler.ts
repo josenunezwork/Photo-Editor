@@ -93,6 +93,7 @@ function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: 
   const nodes: AdjustmentNode[] = [];
   for (let index = 0; index < operations.length; index++) {
     const operation = operations[index]!, id = ids[index]!;
+    if (operation.kind === 'color-fill' && (!regional || !subjectBackground || operations.length !== 1)) return null;
     if (regional && !(CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 as readonly string[]).includes(operation.kind)
       && !(subjectBackground && (CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 as readonly string[]).includes(operation.kind))) return null;
     if (regional && !subjectBackground && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
@@ -103,6 +104,13 @@ function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: 
     if (!node) return null;
     scaleCreativeAssignmentNodeV1(node, documentUnitInstanceIds === undefined || documentUnitInstanceIds.includes(operation.instanceId) ? documentScale : 1);
     if (subjectBackground && operation.kind === 'gaussian-blur') node.params = { ...node.params, subjectSafeMask: true };
+    if (subjectBackground && operation.kind === 'color-fill') {
+      node.params = {
+        ...node.params,
+        subjectSafeMask: true,
+        ...(operation.transparentPermille >= 500 ? { transparent: true } : {}),
+      };
+    }
     previous = order; nodes.push(node);
   }
   return nodes;

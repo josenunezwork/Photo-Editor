@@ -467,8 +467,17 @@ export function AskExperience(props: AskExperienceProps) {
     <span id={`${id}-keep-reason`} className="sr-only">{view.decision?.kind === 'partial' && keepControl.canKeep ? ASK_COPY.keepPartialDetail : keepControl.reason}</span>
     {keepControl.failure ? <span className="text-[12px] leading-5 text-primary">{keepControl.failure}</span> : null}
   </> : null;
-  const keptAction = kept && !undone && (keptUndo?.available || props.onApplyToOtherPhotos)
-    ? <>{keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : null}{props.onApplyToOtherPhotos ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onApplyToOtherPhotos}>{ASK_SET_COPY.action}</button> : null}</> : null;
+  const draftHasTransparentCutout = view.currentDraft?.graph.operations.some(
+    op => op.kind === 'color-fill' && op.opacityPermille > 0 && op.transparentPermille >= 500,
+  ) ?? false;
+  const retainedTransparentCutout = useRef(false);
+  if (view.currentDraft !== null) retainedTransparentCutout.current = draftHasTransparentCutout;
+  if (view.currentDraft === null && view.publication !== 'committed' && view.publication !== 'committing') retainedTransparentCutout.current = false;
+  const resolveExportCommand = () => (props.getEditorCommands?.() ?? props.editorCommands ?? [])
+    .find(entry => entry.id === 'editor.file.export-as' && entry.enabled);
+  const canExportPng = !taskWorkspaceActive && retainedTransparentCutout.current && Boolean(resolveExportCommand());
+  const keptAction = kept && !undone && (keptUndo?.available || canExportPng || props.onApplyToOtherPhotos)
+    ? <>{keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : null}{canExportPng ? <button type="button" data-ask-export-png="true" className={ASK_CONTROL_CLASS} onClick={() => { resolveExportCommand()?.run(); }}>{ASK_COPY.exportPng}</button> : null}{props.onApplyToOtherPhotos ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onApplyToOtherPhotos}>{ASK_SET_COPY.action}</button> : null}</> : null;
   const engineOneLineLink = enginePrompt.kind === 'one-line' ? (
     <button key="engine-one-line-link" type="button" data-ask-engine-link="true"
       className="focus-ring w-fit border-0 bg-transparent p-0 text-left text-[12px] leading-5 text-secondary underline underline-offset-2 hover:text-primary"

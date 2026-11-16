@@ -3,6 +3,7 @@ import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
+import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
@@ -604,24 +605,39 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       }
       if (!interpreted && targets && native) {
         let studioLightBackground = false;
-        if (targets.length > 1 && request.attempt.origin === 'local') {
+        let nearWhiteBackground = false;
+        const replacementIntent = request.attempt.origin === 'local' ? readBackgroundReplacementRequestV1(request.text) : null;
+        if ((targets.length > 1 || replacementIntent?.isWhiteStudio) && request.attempt.origin === 'local') {
           const sample = await readSample();
           if (signal.aborted) return refused('cancelled');
           studioLightBackground = sample?.whole ? isStudioLightBackground(sample.whole) : false;
-          if (studioLightBackground) {
-            targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, { studioLightBackground: true }) ?? targets;
+          if (replacementIntent?.isWhiteStudio && sample?.sample) {
+            const lightRef = analyseLightBackground(sample.sample);
+            nearWhiteBackground = Boolean(lightRef && (lightRef.rgb[0] + lightRef.rgb[1] + lightRef.rgb[2]) / 3 >= 225);
+          }
+          if (studioLightBackground || nearWhiteBackground) {
+            targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, {
+              studioLightBackground,
+              nearWhiteBackground,
+            }) ?? targets;
           }
         }
         const adapter = native;
         const preparation = await loadSubjectBackground();
         const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1 }[] = [];
         for (const target of targets) {
+          const isColorFillReplacement = target.target === 'background' && target.operations.some(op => op.kind === 'color-fill');
           const draggedFace = target.target === 'face' ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
-          const draggedDigest = draggedFace ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, draggedFace) : null;
+          const replacementBg = isColorFillReplacement ? await preparation.resolveReplacementBackground(signal) : null;
+          if (isColorFillReplacement && !replacementBg) {
+            return refused(signal.aborted ? 'cancelled' : 'unsupported');
+          }
+          const customAlpha = draggedFace ?? replacementBg;
+          const customDigest = customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null;
           let region = subjectBackgroundRegions.get(target.target);
-          if (draggedDigest && region?.maskDigest !== draggedDigest) region = undefined;
+          if (customDigest && region?.maskDigest !== customDigest) region = undefined;
           if (!region) {
-            const alpha8 = draggedFace ?? await preparation.resolve(target.target, signal);
+            const alpha8 = customAlpha ?? await preparation.resolve(target.target, signal);
             if (!alpha8) {
               if (signal.aborted) return refused('cancelled');
               if (target.target === 'face' && !preparation.getFailure()) return faceNeedsAreaInterpretation();
@@ -632,8 +648,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               attempt: request.attempt,
               target: target.target,
               alpha8,
-              forKeep: draggedFace
-                ? async () => draggedFace
+              forKeep: customAlpha
+                ? async () => customAlpha
                 : keepSignal => preparation.forKeep(target.target, keepSignal),
             }, signal);
             if (admitted.code !== 'accepted') return admitted;
@@ -646,6 +662,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ...request,
           subjectBackgroundCapability: adapter.getSubjectBackgroundCapability(),
           studioLightBackground,
+          nearWhiteBackground,
         }, bindings);
       } else if (!interpreted) {
         const sample = await readSample();

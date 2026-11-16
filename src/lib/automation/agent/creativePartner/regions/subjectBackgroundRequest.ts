@@ -1,3 +1,4 @@
+import { readBackgroundReplacementRequestV1 } from './backgroundReplacement';
 import { subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -13,7 +14,7 @@ export function readSubjectBackgroundRequest(
   wording: string,
   origin: CreativeAssignmentAttemptV1['origin'],
   size?: Readonly<{ width: number; height: number }>,
-  options?: Readonly<{ studioLightBackground?: boolean }>,
+  options?: Readonly<{ studioLightBackground?: boolean; nearWhiteBackground?: boolean }>,
 ): readonly SubjectBackgroundRequest[] | null {
   if (origin !== 'local' || typeof wording !== 'string' || wording.length > 2000) return null;
   const text = wording.toLowerCase().trim().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ')
@@ -74,11 +75,22 @@ export function readSubjectBackgroundRequest(
   if (new RegExp(`^(?:(?:brighten|lighten) ${background}|make ${background} (?:brighter|lighter)|(?:brighter|lighter) background)$`, 'u').test(text)) {
     return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
   }
-  if (new RegExp(`^(?:make ${background} (?:pure )?white|(?:pure |clean )?white background)$`, 'u').test(text)) {
-    return Object.freeze([at('background', [
-      { kind: 'exposure', exposureMilliEv: 350 },
-      { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -600 },
-    ])]);
+  const replacement = readBackgroundReplacementRequestV1(wording);
+  if (replacement) {
+    if (replacement.isWhiteStudio && options?.nearWhiteBackground === true) {
+      return Object.freeze([at('background', [
+        { kind: 'exposure', exposureMilliEv: 350 },
+        { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -600 },
+      ])]);
+    }
+    return Object.freeze([at('background', [{
+      kind: 'color-fill',
+      redByte: replacement.rgb[0],
+      greenByte: replacement.rgb[1],
+      blueByte: replacement.rgb[2],
+      opacityPermille: 1000,
+      transparentPermille: replacement.kind === 'transparent' ? 1000 : 0,
+    }])]);
   }
   if (new RegExp(`^(?:(?:whiten|clean up) ${background}|make ${background} (?:whiter|cleaner)|(?:whiter|cleaner) background)$`, 'u').test(text)) {
     return Object.freeze([at('background', [
@@ -130,14 +142,17 @@ export function isBackgroundBlurOnlyRequestV1(wording: string, origin: CreativeA
 
 /** Build a graph only from regions privately admitted for this source by the native host. */
 export function interpretSubjectBackgroundRequestV1(
-  request: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentStageRequestV1 & Readonly<{ text: string; studioLightBackground?: boolean }>,
+  request: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentStageRequestV1 & Readonly<{ text: string; studioLightBackground?: boolean; nearWhiteBackground?: boolean }>,
   bindings: readonly Readonly<{ target: SubjectBackgroundTarget; region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1 }>[],
 ): import('@/lib/automation/agent/creativePartner/intentCompiler').CreativeAssignmentSubmittedInterpretationV1 | import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRefusedV1 {
-  const descriptions = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, { studioLightBackground: request.studioLightBackground });
+  const descriptions = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, {
+    studioLightBackground: request.studioLightBackground,
+    nearWhiteBackground: request.nearWhiteBackground,
+  });
   if (!descriptions || descriptions.length !== bindings.length) return { code: 'refused', reason: 'invalid-input' };
   const regions = [...request.graph.regions];
-  const operations = [...request.graph.operations];
-  const clauses = [...request.brief.clauses];
+  let operations = [...request.graph.operations];
+  let clauses = [...request.brief.clauses];
   const submittedClauseIds: string[] = [];
   let index = 0;
   for (const description of descriptions) {
@@ -145,6 +160,14 @@ export function interpretSubjectBackgroundRequestV1(
     if (!binding || !subjectBackgroundCapabilityAdmitsV1(request.subjectBackgroundCapability, request.attempt.origin, binding.region)) return { code: 'refused', reason: 'stale-region' };
     if (!regions.some(region => region.regionId === binding.region.regionId)) regions.push(binding.region);
     const regionId = binding.region.regionId;
+    const replacingBackground = description.target === 'background' && description.operations.some(op => op.kind === 'color-fill');
+    if (replacingBackground) {
+      operations = operations.filter(op => !(op.scope.kind === 'region' && op.scope.regionId === regionId && op.kind !== 'color-fill'));
+      clauses = clauses.filter(c => !(c.scope.kind === 'region' && c.scope.regionId === regionId && c.operation?.kind !== 'color-fill'));
+    } else if (description.target === 'background') {
+      operations = operations.filter(op => !(op.scope.kind === 'region' && op.scope.regionId === regionId && op.kind === 'color-fill'));
+      clauses = clauses.filter(c => !(c.scope.kind === 'region' && c.scope.regionId === regionId && c.operation?.kind === 'color-fill'));
+    }
     for (const value of description.operations) {
       const previous = clauses.findIndex(clause => clause.operation?.kind === value.kind && clause.scope.kind === 'region' && clause.scope.regionId === regionId);
       const clauseId = previous < 0 ? `intent-${request.attempt.intentRevision}-${index}` : clauses[previous]!.clauseId;
@@ -157,13 +180,18 @@ export function interpretSubjectBackgroundRequestV1(
       index++;
     }
   }
-  const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights'];
+  const referencedIds = new Set<string>([
+    ...operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
+    ...(request.graph.protection ? [request.graph.protection.regionId] : []),
+  ]);
+  const activeRegions = regions.filter(r => r.provenance !== 'local-match' || referencedIds.has(r.regionId));
+  const order = ['exposure', 'curves', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights', 'color-range', 'split-tone', 'color-fill'];
   const scopeOrder = (scope: typeof operations[number]['scope']): number => {
     if (scope.kind === 'whole-photo') return -1;
-    return regions.findIndex(region => region.regionId === scope.regionId);
+    return activeRegions.findIndex(region => region.regionId === scope.regionId);
   };
   operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
-  const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions, operations });
+  const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: activeRegions, operations });
   const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses });
   return graph && brief ? { code: 'interpreted', graph, brief, submittedClauseIds } : { code: 'refused', reason: 'capacity' };
 }

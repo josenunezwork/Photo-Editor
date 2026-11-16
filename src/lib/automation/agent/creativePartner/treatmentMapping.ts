@@ -98,6 +98,14 @@ export function mapCreativeAssignmentTreatmentV1(
     case 'sharpen':
       params = { stdDev: unit(admitted.stdDevMilliPixels), scale: unit(admitted.scalePermille), threshold: unit(admitted.thresholdPermille) };
       break;
+    case 'color-fill': {
+      const hex = (n: number) => n.toString(16).padStart(2, '0');
+      params = {
+        color: `#${hex(admitted.redByte)}${hex(admitted.greenByte)}${hex(admitted.blueByte)}`,
+        opacity: unit(admitted.opacityPermille),
+      };
+      break;
+    }
     default: return null;
   }
   const specs = getOpDefinition(type).params;

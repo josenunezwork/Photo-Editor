@@ -100,6 +100,13 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   'shadows-highlights': [pm('shadowsPermille'), pm('highlightsPermille')],
   'color-range': COLOR_FIELDS.map(pm),
   'split-tone': [pm('splitTonePermille')],
+  'color-fill': [
+    ['redByte', 0, 255],
+    ['greenByte', 0, 255],
+    ['blueByte', 0, 255],
+    ['opacityPermille', 0, 1000],
+    ['transparentPermille', 0, 1000],
+  ],
 });
 /** MAGIC1 L1/L2: the on-device field ranges, read by the local grammar to hold a stepped value inside them. */
 export const CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 = OP_PARAMS;

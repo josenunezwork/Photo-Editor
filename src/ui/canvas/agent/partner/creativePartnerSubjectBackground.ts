@@ -66,6 +66,24 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     prepare,
     propose,
     resolve,
+    async resolveReplacementBackground(signal: AbortSignal) {
+      failure = null;
+      if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
+      const source = ports.read();
+      const mask = await cache.getReplacementBackground(signal);
+      if (disposed || signal.aborted || !ports.isLocal()) return null;
+      if (!admitted() || !source || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
+        failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
+      }
+      if (!mask) {
+        const status = cache.getStatus();
+        failure = status === 'no-subject' || status === 'too-large' || status === 'unavailable'
+          ? SUBJECT_BACKGROUND_REFUSAL_COPY[status]
+          : source.sourceTier === 'S4' ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered
+            : status === 'translucent' ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported;
+      }
+      return mask;
+    },
     peekWorking: () => (!disposed && ports.isLocal() ? cache.peekWorking() : null),
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
     getStatus: () => cache.getStatus(),

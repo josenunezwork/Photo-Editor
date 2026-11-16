@@ -32,6 +32,7 @@ export interface CreativePartnerStreamedNativeFrameV1 {
  */
 export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
   renderer: Compositor; document: Document; width: number; height: number; localPreview?: boolean;
+  allowTranslucent?: boolean;
   storage: 'rgba16f-float32' | 'rgba8'; isCurrent: () => boolean;
 }>): Promise<CreativePartnerStreamedNativeFrameV1 | null> {
   const { renderer, document, width, height, storage } = input;
@@ -59,7 +60,11 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
       && width * height > CREATIVE_MAX_SOURCE_PIXELS_V1
       && typeof renderer.reduceCreativeNativeCapture === 'function'
     ) {
-      const reduced = await renderer.reduceCreativeNativeCapture(ticket, { signal: controller.signal, isCurrent: current });
+      const reduced = await renderer.reduceCreativeNativeCapture(ticket, {
+        signal: controller.signal,
+        isCurrent: current,
+        allowTranslucent: input.allowTranslucent,
+      });
       if (!reduced || !revalidate() || !current()) return null;
       return Object.freeze({
         nativeDigest: reduced.nativeDigest,
@@ -69,7 +74,7 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
         reservedWorkingBytes: reduced.reservedWorkingBytes,
       });
     }
-    const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current, revalidate, localPreview: input.localPreview,
+    const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current, revalidate, localPreview: input.localPreview, allowTranslucent: input.allowTranslucent,
       // R88/R106. The digest tallies the pixels each read reports, and the report is the Compositor's
       // own: its readback validates the tile it is handed against the capture texture's own grid,
       // refuses one that does not belong to it, and returns the extent of the rectangle it issued.
@@ -112,13 +117,45 @@ export function creativePartnerMaskedSampleBoundV1(outside: number, inside: numb
   return arithmetic + quantum;
 }
 
-function maskedFrameValid(frame: RawTextureSnapshot | null, width: number, height: number, storage: 'rgba16f-float32' | 'rgba8'): frame is RawTextureSnapshot {
+function isTransparentFillStageLayer(layer: Document['layers'][number] | undefined): boolean {
+  return Boolean(
+    layer && layer.type === 'adjustment' && layer.effects.length === 1
+    && layer.effects[0]!.type === 'color-fill' && layer.effects[0]!.params.subjectSafeMask === true
+    && layer.effects[0]!.params.transparent === true,
+  );
+}
+
+function maskedFrameValid(frame: RawTextureSnapshot | null, width: number, height: number, storage: 'rgba16f-float32' | 'rgba8', allowTranslucent = false): frame is RawTextureSnapshot {
   if (![width, height].every(value => Number.isSafeInteger(value) && value > 0) || !frame || frame.version !== 1 || frame.role !== 'resource-color' || frame.origin !== 'webgl-lower-left' || frame.storage !== storage || frame.width !== width || frame.height !== height
     || frame.data.length !== width * height * 4 || (storage === 'rgba8' ? !(frame.data instanceof Uint8Array) : !(frame.data instanceof Float32Array))) return false;
   const maximum = storage === 'rgba8' ? 255 : 65504;
+  const maxAlpha = storage === 'rgba8' ? 255 : 1;
   for (let i = 0; i < frame.data.length; i++) {
     const value = frame.data[i]!;
-    if (!Number.isFinite(value) || Math.abs(value) > maximum || i % 4 === 3 && value !== (storage === 'rgba8' ? 255 : 1)) return false;
+    if (!Number.isFinite(value) || Math.abs(value) > maximum) return false;
+    if (i % 4 === 3 && (allowTranslucent ? value < 0 || value > maxAlpha : value !== maxAlpha)) return false;
+  }
+  return true;
+}
+
+function transparentStageFramesMatch(outside: RawTextureSnapshot, inside: RawTextureSnapshot, candidate: RawTextureSnapshot, alpha8: Uint8Array): boolean {
+  const { width, height, storage } = candidate;
+  if (storage !== 'rgba8' && storage !== 'rgba16f-float32' || alpha8.length !== width * height
+    || !maskedFrameValid(outside, width, height, storage, true) || !maskedFrameValid(inside, width, height, storage, true)
+    || !maskedFrameValid(candidate, width, height, storage, true)) return false;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const mask = alpha8[(height - 1 - y) * width + x]!;
+    const offset = (y * width + x) * 4;
+    if (mask === 0) {
+      for (let channel = 0; channel < 4; channel++) {
+        if (candidate.data[offset + channel] !== outside.data[offset + channel]) return false;
+      }
+    } else {
+      if (candidate.data[offset + 3]! < 0 || candidate.data[offset + 3]! > outside.data[offset + 3]!) return false;
+      for (let channel = 0; channel < 4; channel++) {
+        if (candidate.data[offset + channel] !== inside.data[offset + channel]) return false;
+      }
+    }
   }
   return true;
 }
@@ -204,15 +241,16 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
     // A whole-photo masked graph has nothing to compare stage by stage, so its evidence streams
     // through the capture lease. Ordered regions and frozen protection compare complete frames and
     // still hold them.
+    const finalAllowsTranslucent = compiled.document.layers.some(layer => layer.visible && isTransparentFillStageLayer(layer));
     let final: RawTextureSnapshot | null = null;
     let nativeDigest: string | null = null;
     if (compiled.proofStages.length === 0 && !protection) {
-      const streamed = await digestCreativePartnerNativeFrameV1({ renderer, document: compiled.document, width, height, storage, isCurrent: input.isCurrent });
+      const streamed = await digestCreativePartnerNativeFrameV1({ renderer, document: compiled.document, width, height, storage, allowTranslucent: finalAllowsTranslucent, isCurrent: input.isCurrent });
       if (!streamed || !input.isCurrent()) return null;
       nativeDigest = streamed.nativeDigest;
     } else {
       final = capture(compiled.document);
-      if (!maskedFrameValid(final, width, height, storage) || !input.isCurrent()) return null;
+      if (!maskedFrameValid(final, width, height, storage, finalAllowsTranslucent) || !input.isCurrent()) return null;
     }
     let previousIndex = -1;
     for (let stageIndex = 0; stageIndex < compiled.proofStages.length; stageIndex++) {
@@ -233,7 +271,10 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
       const outside = capture(outsideDocument);
       renderer.invalidate(); const inside = renderer.captureCreativeNativeSnapshot(insideDocument, undefined, layer.id);
       const candidate = index === compiled.document.layers.length - 1 ? final : capture(stageDocument);
-      if (!outside || !inside || !candidate || !input.isCurrent() || !creativePartnerMaskedFramesMatchV1(outside, inside, candidate, mask.alpha8)) return null;
+      const stageMatches = isTransparentFillStageLayer(layer)
+        ? Boolean(outside && inside && candidate && transparentStageFramesMatch(outside, inside, candidate, mask.alpha8))
+        : Boolean(outside && inside && candidate && creativePartnerMaskedFramesMatchV1(outside, inside, candidate, mask.alpha8));
+      if (!input.isCurrent() || !stageMatches) return null;
     }
     if (protection) {
       const resource = compiled.resourcePlan[compiled.resourcePlan.length - 1]!;

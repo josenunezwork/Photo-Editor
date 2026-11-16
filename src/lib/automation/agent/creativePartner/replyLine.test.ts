@@ -178,6 +178,9 @@ describe('computed subject and background replies', () => {
     ['brighten the subject', { kind: 'exposure', exposureMilliEv: 350 }, 'Subject brighter, +0.35 EV'],
     ['brighten the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Face brighter, +0.35 EV'],
     ['brighten just the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Face brighter, +0.35 EV'],
+    ['make the background white', { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 }, 'White background'],
+    ['make the background light grey', { kind: 'color-fill', redByte: 226, greenByte: 228, blueByte: 231, opacityPermille: 1000, transparentPermille: 0 }, 'Light grey background'],
+    ['make the background transparent', { kind: 'color-fill', redByte: 0, greenByte: 0, blueByte: 0, opacityPermille: 1000, transparentPermille: 1000 }, 'Transparent background'],
     ['colour pop', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }, 'Background black and white'],
   ] satisfies readonly (readonly [string, CreativeAssignmentOperationValueV1, string])[])('names the computed target for %s', (text, operation, expected) => {
     expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: regional(operation) })?.text).toBe(expected);
