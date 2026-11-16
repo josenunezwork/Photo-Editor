@@ -210,3 +210,12 @@ it('names the photo open in an overlay without replacing the start surface or it
   expect(screen.queryByText(START_SECTION_COPY.openingPhoto)).toBeNull();
   expect(screen.getByRole('button', { name: emptyCanvasActionMeta('open').label })).toBe(open);
 });
+
+it('reserves the desktop title width while the initial library destination settles', () => {
+  renderHub();
+  const heading = document.getElementById('project-hub')!.querySelector('h1')!;
+  expect(heading.className).toContain('sm:w-20');
+  expect(heading.className).toContain('sm:shrink-0');
+  useLibraryStore.setState({ hydrated: true });
+  expect(document.getElementById('project-hub')!.querySelector('h1')).toBe(heading);
+});
