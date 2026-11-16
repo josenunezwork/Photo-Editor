@@ -46,12 +46,21 @@ afterEach(() => {
 });
 
 describe('InstantEffectPill', () => {
+  it('More increases the filter at its default and fallback explicitly names opacity', async () => {
+    await run(() => store().addEffectToActiveLayer('gaussian-blur'));
+    fireEvent.click(screen.getByRole('button', { name: 'More Gaussian Blur' }));
+    expect(pill()?.textContent).toContain('Radius 2 px');
+    expect(effects()[0]?.params).toMatchObject({ stdDevX: 2, stdDevY: 2 });
+    await run(() => store().addEffectToActiveLayer('invert-perceptual'));
+    expect(pill()?.textContent).toContain('Opacity 100%');
+  });
+
   it('answers a menu filter with its name, strength, Less, More and Undo, without taking focus', async () => {
     expect(pill()).toBeNull();
     await run(() => store().addEffectToActiveLayer('gaussian-blur'));
     expect(pill()?.textContent).toContain('Gaussian Blur');
-    expect(pill()?.textContent).toContain('100%');
-    expect(screen.getByRole('button', { name: 'More Gaussian Blur' })).toHaveProperty('disabled', true);
+    expect(pill()?.textContent).toContain('Radius 1.5 px');
+    expect(screen.getByRole('button', { name: 'More Gaussian Blur' })).toHaveProperty('disabled', false);
     expect(screen.getByRole('button', { name: 'Less Gaussian Blur' })).toHaveProperty('disabled', false);
     expect(globalThis.document.activeElement).toBe(workspace);
     // A mouse press on the pill leaves focus where it was (default prevented).
@@ -66,11 +75,12 @@ describe('InstantEffectPill', () => {
   it('Less publishes one History command per press and the pill follows the effect', async () => {
     await run(() => store().addEffectToActiveLayer('gaussian-blur'));
     for (let press = 0; press < 3; press += 1) fireEvent.click(screen.getByRole('button', { name: 'Less Gaussian Blur' }));
-    expect(labels()).toEqual(['Add Gaussian Blur', 'Change effect opacity', 'Change effect opacity', 'Change effect opacity']);
-    expect(effects()[0]?.opacity).toBeCloseTo(0.4);
-    expect(pill()?.textContent).toContain('40%');
+    expect(labels()).toEqual(['Add Gaussian Blur', 'Gaussian Blur: Size X, Size Y', 'Gaussian Blur: Size X, Size Y', 'Gaussian Blur: Size X, Size Y']);
+    expect(effects()[0]?.params).toMatchObject({ stdDevX: 0, stdDevY: 0 });
+    expect(effects()[0]?.opacity ?? 1).toBe(1);
+    expect(pill()?.textContent).toContain('Radius 0 px');
     fireEvent.click(screen.getByRole('button', { name: 'More Gaussian Blur' }));
-    expect(effects()[0]?.opacity).toBeCloseTo(0.6);
+    expect(effects()[0]?.params).toMatchObject({ stdDevX: 0.5, stdDevY: 0.5 });
   });
 
   it('Undo removes the effect and every step, and the pill with it', async () => {
@@ -150,7 +160,7 @@ describe('navigation and announcements', () => {
     const changes: MutationRecord[] = [];
     const observer = new MutationObserver((records) => changes.push(...records));
     observer.observe(live, { subtree: true, childList: true, characterData: true });
-    await run(() => fireEvent.click(screen.getByRole('button', { name: 'Less Exposure' })));
+    await run(() => fireEvent.click(screen.getByRole('button', { name: 'More Exposure' })));
     observer.disconnect();
     expect(changes).toEqual([]);
     expect(globalThis.document.activeElement).toBe(workspace);
