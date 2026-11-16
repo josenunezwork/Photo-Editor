@@ -607,6 +607,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'wand-select-host-',
   'photoshop-',
   'photoshop-vendor-',
+  'gpu-paint-',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -666,6 +667,10 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'wand-select-host-lazy/',
   'photoshop-lazy/',
   'photoshop-vendor-lazy/',
+  // GPU brush and Clone dab evaluation, fetched when a paint tool is first chosen.
+  // Strokes fall back to CPU coverage until it has arrived, so painting works
+  // offline before the first fetch; it is not an install cost.
+  'gpu-paint-lazy/',
   'text-format-lazy/',
   'color-comparison-lazy/',
   'library-organization-lazy/',
@@ -788,6 +793,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'wand-select-host-lazy',
   'photoshop-lazy',
   'photoshop-vendor-lazy',
+  'gpu-paint-lazy',
   'text-format-lazy',
   'color-comparison-lazy',
   'library-organization-lazy',

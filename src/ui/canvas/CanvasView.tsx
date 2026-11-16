@@ -3388,6 +3388,8 @@ export function CanvasView() {
         setEngineError(engineDegradedState(contextRestoreFailure ?? 'unknown checkpoint error'));
       }
       contextRestorePendingRef.current = false;
+      const applyGpuBrushDabs: LayerResourceBridge['applyGpuBrushDabs'] = (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs);
+      const applyGpuCloneDabs: LayerResourceBridge['applyGpuCloneDabs'] = (...dabs) => compositor.applyGpuCloneDabsToDrawable(...dabs);
       setResourceBridge({
         executeManualDocumentGeometry: (operation) => manualDocumentGeometryRef.current?.(operation),
         createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
@@ -3436,10 +3438,14 @@ export function CanvasView() {
         applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect),
         stageCloneMergedSource: (targetDoc) => compositor.stageCloneMergedSource(targetDoc),
-        applyGpuBrushDabs: (layerId, kind, backupId, strokeKey, width, height, rect, dabs, restyle, color, opacity, erase, blendMode, effect) =>
-          compositor.applyGpuBrushDabsToDrawable(layerId, kind, backupId, strokeKey, width, height, rect, dabs, restyle, color, opacity, erase, blendMode, effect),
-        applyGpuCloneDabs: (layerId, backupId, strokeKey, width, height, rect, dabs, restyle, opacity, sampleMerged, sampleOffset, layerGeometry) =>
-          compositor.applyGpuCloneDabsToDrawable(layerId, backupId, strokeKey, width, height, rect, dabs, restyle, opacity, sampleMerged, sampleOffset, layerGeometry),
+        // Offered only once the first-use GPU dab evaluator has loaded: a stroke picks
+        // its GPU or CPU path at pointer-down by whether these exist.
+        get applyGpuBrushDabs() {
+          return compositor.gpuPaintReady ? applyGpuBrushDabs : undefined;
+        },
+        get applyGpuCloneDabs() {
+          return compositor.gpuPaintReady ? applyGpuCloneDabs : undefined;
+        },
         applyImage: (layerId, kind, width, height, pixels, opacity, replace) =>
           compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace),
         applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace) =>

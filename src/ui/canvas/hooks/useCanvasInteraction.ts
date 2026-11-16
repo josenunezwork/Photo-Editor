@@ -302,6 +302,9 @@ const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set
  * The refusal is deliberately at the gesture, not in `getDrawableTarget`: returning no target would
  * refuse silently, and Photoshop tells you why and offers the way out.
  */
+/** Tools whose dabs the GPU evaluates once `Compositor.loadGpuPaint` has fetched the evaluator. */
+const GPU_DAB_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge']);
+
 const SMART_OBJECT_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
   ...QUICK_MASK_REFUSED_TOOLS,
   'brush',
@@ -2565,6 +2568,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     },
     [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, straightPaintGesture, strokeRef, toolOptions],
   );
+
+  // GPU dab evaluation is fetched when a tool that uses it is first chosen, so it
+  // is ready before the first stroke; a stroke that still beats it paints on the CPU.
+  useEffect(() => {
+    if (GPU_DAB_TOOLS.has(activeTool)) void compositorRef.current?.loadGpuPaint?.();
+  }, [activeTool, compositorRef]);
 
   // One quiet refusal hint per quick-mask session: the flag re-arms whenever the
   // mode toggles, so re-entering quick mask explains itself again exactly once.
@@ -5740,7 +5749,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (
       event.buttons === 0
       && compositorRef.current?.warmStrokeBackup
-      && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'dodgeBurn' || activeTool === 'sponge')
+      && GPU_DAB_TOOLS.has(activeTool)
     ) {
       const hoverTarget = getDrawableTarget();
       if (hoverTarget?.kind === 'layer') {
