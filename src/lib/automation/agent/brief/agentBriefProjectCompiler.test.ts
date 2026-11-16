@@ -7,7 +7,6 @@ import type {
 
 import {
   MAX_PROJECT_BRIEF_GOAL_BLOCK_CHARS,
-  PROJECT_BRIEF_NEGATIVE_CONSTRUCTION,
   compileLibraryProjectBriefGoalBlockV1,
   inspectLibraryProjectBriefGoalBlockV1,
 } from './agentBriefProjectCompiler';
@@ -53,26 +52,12 @@ describe('standing project brief goal compiler', () => {
       'Success checks: Balanced exposure; Print ready contrast\n' +
       'Settled: Square crop; Subtle grain; Soft vignette',
     );
-    expect(
-      PROJECT_BRIEF_NEGATIVE_CONSTRUCTION.test(
-        compiled!.normalize('NFKC').toLocaleLowerCase('en-US'),
-      ),
-    ).toBe(false);
   });
 
-  it('refuses a negative construction instead of emitting it', () => {
-    expect(
-      compileLibraryProjectBriefGoalBlockV1(
-        'Autumn Portraits',
-        brief({ avoid: ['no blown highlights'] }),
-      ),
-    ).toBeNull();
-    expect(
-      inspectLibraryProjectBriefGoalBlockV1(
-        'Autumn Portraits',
-        brief({ avoid: ['no blown highlights'] }),
-      ),
-    ).toEqual({ ok: false, code: 'constraints' });
+  it('accepts natural negative constraints as human-authored context', () => {
+    const result = inspectLibraryProjectBriefGoalBlockV1('Autumn Portraits', brief({ avoid: ['Do not change brand labels.'] }));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.text).toContain('Constraints: Do not change brand labels.');
   });
 
   it('refuses rather than truncating an otherwise safe block over its reserved share', () => {

@@ -8,13 +8,6 @@ import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalS
 /** Half of the visible 2,000-character goal composer stays free for the operator. */
 export const MAX_PROJECT_BRIEF_GOAL_BLOCK_CHARS = 1_000;
 
-/**
- * Deliberately duplicated from `agentExecutionPolicy.ts` rather than imported.
- * ADR 0024 keeps that execution graph in a separate first-use chunk; the pin
- * test beside the compiler makes this copy fail closed when the policy changes.
- */
-export const PROJECT_BRIEF_NEGATIVE_CONSTRUCTION = /\b(?:do\s+not|don['’]t|dont|never|avoid|without|no|not|cannot|can['’]t|cant|except|unless|if|or|refuse|refused|refusing|decline|declined|declining|prohibit|prohibited|prohibiting|forbid|forbade|forbidden|forbidding|reject|rejected|rejecting)\b/u;
-
 const FORBIDDEN_AUTHORITY_TEXT = /\b(?:reference|ref)[ _-]?(?:id|[a-f0-9]{6,})\b|\b(?:token|consent|approval|authority|credential|provider|api[ _-]?key|secret)\b/iu;
 const LOCATOR_FILE_OR_OPAQUE_ID = /(?:\b[a-z][a-z0-9+.-]{1,31}:(?=\S)|(?:^|[\s"'([{])(?:~[\\/]|[A-Za-z]:[\\/]|\.{1,2}[\\/]|\/[^\s]+|\\\\[^\\\s]+\\[^\s]+|[A-Za-z0-9][A-Za-z0-9._-]*(?:[\\/][A-Za-z0-9._-]+)+)|\b[A-Za-z0-9][A-Za-z0-9_-]*\.[A-Za-z][A-Za-z0-9_-]{1,15}\b|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b|\b(?:[A-Za-z][A-Za-z0-9_-]{0,32}[_-][A-Za-z0-9_-]{16,}|[a-f0-9]{32,64}|[A-Za-z0-9_-]{48,})\b)/iu;
 
@@ -37,12 +30,10 @@ function safeText(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const normalized = value.replace(/\s+/gu, ' ').trim().replace(/\.\.\./gu, '…');
   if (normalized.length === 0) return '';
-  const screened = normalized.normalize('NFKC').toLocaleLowerCase('en-US');
   return normalized.length <= 512
     && inspectPortableStringSafety(normalized, 512).safe
     && !FORBIDDEN_AUTHORITY_TEXT.test(normalized)
     && !LOCATOR_FILE_OR_OPAQUE_ID.test(normalized)
-    && !PROJECT_BRIEF_NEGATIVE_CONSTRUCTION.test(screened)
     ? normalized
     : null;
 }

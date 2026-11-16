@@ -14,7 +14,6 @@ import type {
 } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
-  PROJECT_BRIEF_NEGATIVE_CONSTRUCTION,
   inspectLibraryProjectBriefGoalBlockV1,
   type LibraryProjectBriefGoalFailureV1,
 } from '@/lib/automation/agent/brief/agentBriefProjectCompiler';
@@ -22,12 +21,7 @@ import {
 const BRIEF_SAVE_DELAY_MS = 600;
 const EMPTY_PROJECT_DECISIONS: readonly LibraryProjectDecisionV1[] = Object.freeze([]);
 
-interface ProjectBriefDraftV1 {
-  readonly objective: string;
-  readonly keep: string;
-  readonly avoid: string;
-  readonly successChecks: string;
-}
+import { readProjectBriefDraft, retainProjectBriefDraft, discardProjectBriefDraft, type ProjectBriefDraft as ProjectBriefDraftV1 } from './projectBriefDrafts';
 
 type EditorNotice = Readonly<{
   readonly tone: 'error' | 'success' | 'neutral';
@@ -101,25 +95,6 @@ function storageError(draft: ProjectBriefDraftV1): string | null {
   return null;
 }
 
-function hasNegativeConstruction(
-  projectName: string,
-  draft: ProjectBriefDraftV1,
-  decisions: readonly LibraryProjectDecisionV1[],
-): boolean {
-  const value = [
-    projectName,
-    draft.objective,
-    draft.keep,
-    draft.avoid,
-    draft.successChecks,
-    ...decisions
-      .filter((decision) => decision.verdict === 'kept')
-      .slice(-3)
-      .map((decision) => decision.note),
-  ].join('\n').normalize('NFKC').toLocaleLowerCase('en-US');
-  return PROJECT_BRIEF_NEGATIVE_CONSTRUCTION.test(value);
-}
-
 function compilerFailureCopy(code: LibraryProjectBriefGoalFailureV1): string {
   if (code === 'empty') {
     return 'Add an objective, a brief line, or a kept decision before briefing the agent.';
@@ -128,7 +103,7 @@ function compilerFailureCopy(code: LibraryProjectBriefGoalFailureV1): string {
     return 'Shorten the brief so its goal block stays within 1,000 characters.';
   }
   if (code === 'settled') {
-    return 'A kept decision cannot enter the goal. Record a newer kept decision using plain positive phrasing.';
+    return 'A kept decision cannot enter the goal. Record a newer kept decision using plain wording.';
   }
   if (code === 'project-name') {
     return 'Rename the project with plain local text before briefing the agent.';
@@ -160,7 +135,7 @@ export function AgentProjectBriefEditor({
   const clearProjectBrief = useLibraryStore((state) => state.clearProjectBrief);
   const appendProjectDecision = useLibraryStore((state) => state.appendProjectDecision);
 
-  const [draft, setDraft] = useState<ProjectBriefDraftV1>(() => draftFromBrief(brief));
+  const [draft, setDraft] = useState<ProjectBriefDraftV1>(() => readProjectBriefDraft(projectId) ?? draftFromBrief(brief));
   const [decisionNote, setDecisionNote] = useState('');
   const [decisionVerdict, setDecisionVerdict] = useState<LibraryProjectDecisionV1['verdict']>('kept');
   const [decisionBusy, setDecisionBusy] = useState(false);
@@ -216,6 +191,7 @@ export function AgentProjectBriefEditor({
         } else {
           await clearProjectBrief(pending.projectId);
         }
+        discardProjectBriefDraft(pending.projectId, pending.draft);
         if (mounted.current && pending.revision === draftRevision.current) {
           setPersistenceError(null);
         }
@@ -255,7 +231,6 @@ export function AgentProjectBriefEditor({
       nextBrief,
       storageError: storageError(draft),
       inspection: inspectLibraryProjectBriefGoalBlockV1(projectName, nextBrief, decisions),
-      negative: hasNegativeConstruction(projectName, draft, decisions),
     };
   }, [brief?.updatedAt, decisions, draft, projectName]);
 
@@ -263,6 +238,7 @@ export function AgentProjectBriefEditor({
     const revision = draftRevision.current + 1;
     draftRevision.current = revision;
     draftRef.current = next;
+    retainProjectBriefDraft(projectId, next);
     setDraft(next);
     setNotice(null);
     setPersistenceError(null);
@@ -285,11 +261,7 @@ export function AgentProjectBriefEditor({
   };
 
   const invalidCopy = evaluation.storageError
-    ?? (evaluation.negative
-      ? 'Rephrase each brief line as what you want, not what you don’t.'
-      : evaluation.inspection.ok
-        ? null
-        : compilerFailureCopy(evaluation.inspection.code));
+    ?? (evaluation.inspection.ok ? null : compilerFailureCopy(evaluation.inspection.code));
   const clearBrief = async () => {
     if (closeRequest.current || clearBusy) return;
     const preClearRevision = draftRevision.current;
@@ -303,6 +275,7 @@ export function AgentProjectBriefEditor({
     try {
       await saveInFlight.current;
       await clearProjectBrief(projectId);
+      discardProjectBriefDraft(projectId);
       const clearedDraft = draftFromBrief(undefined);
       draftRef.current = clearedDraft;
       setDraft(clearedDraft);
@@ -483,7 +456,7 @@ export function AgentProjectBriefEditor({
           data-project-brief-validation="error"
           role="alert"
         >
-          {invalidCopy}
+          {`Not saved yet: ${invalidCopy} Your draft stays here when you switch projects.`}
         </p>
       ) : null}
       {persistenceError ? (

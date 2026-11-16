@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { discardProjectBriefDraft } from './projectBriefDrafts';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -76,6 +77,8 @@ function renderEditor(input: ProjectProp = project()) {
 }
 
 beforeEach(() => {
+  discardProjectBriefDraft('project-1');
+  discardProjectBriefDraft('project-2');
   vi.clearAllMocks();
   editorState.document = null;
   libraryState.appendProjectDecision.mockResolvedValue(undefined);
@@ -177,12 +180,12 @@ describe('AgentProjectBriefEditor', () => {
     renderEditor();
     const constraints = screen.getByLabelText('Project brief constraints');
     fireEvent.change(constraints, { target: { value: 'Highlight detail remains visible' } });
-    fireEvent.change(constraints, { target: { value: 'no blown highlights' } });
+    fireEvent.change(constraints, { target: { value: 'https://example.com/private' } });
     act(() => vi.advanceTimersByTime(1_000));
 
-    expect((constraints as HTMLTextAreaElement).value).toBe('no blown highlights');
+    expect((constraints as HTMLTextAreaElement).value).toBe('https://example.com/private');
     expect(libraryState.setProjectBrief).not.toHaveBeenCalled();
-    expect(screen.getByText('Rephrase each brief line as what you want, not what you don’t.')).not.toBeNull();
+    expect(screen.getByText(/Not saved yet:/)).not.toBeNull();
 
   });
 
@@ -244,4 +247,22 @@ describe('AgentProjectBriefEditor', () => {
     await waitFor(() => expect(note.value).toBe(''));
   });
 
+});
+
+it('retains invalid drafts per project across leaving and returning', () => {
+  const first = renderEditor();
+  fireEvent.change(screen.getByLabelText('Project brief constraints'), { target: { value: 'x'.repeat(241) } });
+  first.unmount();
+  const second = renderEditor(project({ id: 'project-2' }));
+  expect((screen.getByLabelText('Project brief constraints') as HTMLTextAreaElement).value).toBe('');
+  second.unmount();
+  renderEditor();
+  expect((screen.getByLabelText('Project brief constraints') as HTMLTextAreaElement).value).toBe('x'.repeat(241));
+  expect(screen.getByText(/Not saved yet:/)).toBeTruthy();
+});
+it('saves ordinary negative constraints', async () => {
+  renderEditor();
+  fireEvent.change(screen.getByLabelText('Project brief constraints'), { target: { value: 'Do not change brand labels.' } });
+  fireEvent.blur(screen.getByLabelText('Project brief constraints'));
+  await waitFor(() => expect(libraryState.setProjectBrief).toHaveBeenCalledWith('project-1', expect.objectContaining({ avoid: ['Do not change brand labels.'] })));
 });
