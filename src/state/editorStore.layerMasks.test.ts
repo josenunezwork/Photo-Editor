@@ -147,6 +147,19 @@ describe('layer mask history', () => {
     expect(masks.get('b')).toEqual(new Float32Array([0, 0]));
   });
 
+  it('leaves an unlinked mask in place during numeric and alignment moves, with exact Undo', () => {
+    state().addLayerMask('white'); state().toggleLayerMaskLinked('a');
+    const before = state().document;
+    state().setLayerOffset('a', { x: 5, y: 3 });
+    expect(layer().offset).toEqual({ x: 5, y: 3 });
+    expect(layer().maskProperties?.offset).toEqual({ x: -5, y: -3 });
+    state().undo(); expect(state().document).toBe(before);
+    state().setLayerOffset('a', { x: 5, y: 3 }); state().centerLayer('a');
+    expect(layer().offset).toEqual({ x: 0, y: 0 });
+    expect(layer().maskProperties?.offset).toEqual({ x: 0, y: 0 });
+    state().undo(); expect(layer().maskProperties?.offset).toEqual({ x: -5, y: -3 });
+  });
+
   it('unlinks mask and pixel movement independently, preserving each gesture in one command', () => {
     state().addLayerMask('white'); const linked = state().document;
     state().toggleLayerMaskLinked('a'); expect(layer().maskLinked).toBe(false);
