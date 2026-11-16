@@ -968,8 +968,9 @@ it('shows one disconnected-engine reply, announces it once, and waits for the co
   const base = creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'Old fallback' } });
   const input = props({ view: base, messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: connect });
   const mounted = render(<AskExperience {...input} />);
-  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.engineDisconnected);
-  expect(document.querySelector('[role="status"]')?.textContent).toBe(ASK_COPY.engineDisconnected);
+  const expected = ASK_COPY.enginePromptForRequest('Add a red balloon');
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(expected);
+  expect(document.querySelector('[role="status"]')?.textContent).toBe(expected);
   expect(screen.queryByText('Old fallback')).toBeNull();
   expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
   expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
@@ -979,20 +980,34 @@ it('shows one disconnected-engine reply, announces it once, and waits for the co
   expect(document.querySelector('[role="status"]')!.firstChild).toBe(live);
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
   expect(connect).toHaveBeenCalledExactlyOnceWith('Add a red balloon');
+  // A second generation request in the same conversation collapses to a one-line link.
+  mounted.rerender(<AskExperience {...input} messages={[
+    { id: 'one', role: 'user', text: 'Add a red balloon', reply: expected },
+    { id: 'two', role: 'user', text: 'Remove the lamppost' },
+  ]} />);
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  const link = screen.getByRole('button', { name: ASK_COPY.engineOneLineLink('Remove the lamppost') });
+  fireEvent.click(link);
+  expect(connect).toHaveBeenLastCalledWith('Remove the lamppost');
 });
 
-it('keeps a mixed draft and its unmet work visible with the connect action', async () => {
+it('keeps a mixed draft and its unmet work visible with a one-line link for the rest', async () => {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const connect = vi.fn();
   const unmet = { ...checked.brief!.clauses[0]!, clauseId: 'balloon', wording: 'Add a red balloon', support: 'unsupported' as const, operation: null };
   const input = props({ view: { ...checked, refusal: null, reply: { kind: 'draft', text: 'Warmer; balloon not changed', parts: [], skipped: ['Add a red balloon'] }, brief: { ...checked.brief!, clauses: [...checked.brief!.clauses, unmet] } },
-    messages: [{ id: 'one', role: 'user', text: 'Warmer and add a red balloon' }], onConnectEngine: vi.fn() });
+    messages: [{ id: 'one', role: 'user', text: 'Warmer and add a red balloon' }], onConnectEngine: connect });
   const mounted = render(<AskExperience {...input} />);
   expect(screen.getByRole('region', { name: ASK_COPY.remaining })).toBeTruthy();
-  expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
   expect(screen.getByRole('button', { name: ASK_COPY.keep })).toBeTruthy();
+  const remainderLink = screen.getByRole('button', { name: ASK_COPY.engineOneLineLink('Add a red balloon') });
+  fireEvent.click(remainderLink);
+  expect(connect).toHaveBeenCalledExactlyOnceWith('Add a red balloon');
   mounted.rerender(<AskExperience {...input} view={{ ...input.view, reply: { kind: 'draft', text: 'More contrast', parts: [] } }}
     messages={[...input.messages!, { id: 'two', role: 'user', text: 'More contrast' }]} />);
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(document.querySelector('[data-ask-engine-link]')).toBeNull();
   expect(screen.getByRole('region', { name: ASK_COPY.remaining })).toBeTruthy();
 });
 
@@ -1002,7 +1017,7 @@ it('answers an unsupported follow-up once while preserving the older draft', asy
   render(<AskExperience {...props({ view: { ...checked, refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'Old fallback' },
     brief: { ...checked.brief!, clauses: [...checked.brief!.clauses, unmet] } },
     messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: vi.fn() })} />);
-  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.engineDisconnected);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.enginePromptForRequest('Add a red balloon'));
   expect(screen.queryByText('Old fallback')).toBeNull();
   expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
   expect(screen.getAllByRole('button', { name: ASK_COPY.connectEngine })).toHaveLength(1);
@@ -1015,7 +1030,8 @@ it('keeps Undo beside the receipt after keeping a mixed result', async () => {
     reply: { kind: 'draft', text: 'Warmer', parts: [], skipped: ['Add a balloon'] } },
     messages: [{ id: 'one', role: 'user', text: 'Warmer and add a balloon' }],
     onConnectEngine: vi.fn(), keptUndo: { available: true, undone: false, onUndo } })} />);
-  expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(screen.getByRole('button', { name: ASK_COPY.engineOneLineLink('Add a balloon') })).toBeTruthy();
   expect(screen.queryByRole('button', { name: ASK_COPY.keepPartial })).toBeNull();
   expect(screen.getByRole('status').textContent).toBe(ASK_ANNOUNCEMENT_COPY.committed);
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
@@ -1189,6 +1205,7 @@ it('offers editor tools without asking to connect the disconnected image engine'
   );
   expect(screen.getByRole('button', { name: crop.title })).toBeTruthy();
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(document.querySelector('[data-ask-engine-entry]')?.hasAttribute('hidden')).toBe(true);
   expect(screen.getAllByText(ASK_COPY.editorTools).filter(element => !element.closest('.sr-only'))).toHaveLength(1);
 });
 
