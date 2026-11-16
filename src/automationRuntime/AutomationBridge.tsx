@@ -541,7 +541,7 @@ function createAutomationBridgeInstance({
     const { dispatchOpenAiAutomationBrowserRunEvent, runOpenAiAutomationBrowserMockEdit } =
       await loadOpenAiAutomationBrowser();
     const run = await runOpenAiAutomationBrowserMockEdit({
-      createDocument: () => void executor.createBlankDocumentInSession(session, {
+      createDocument: () => executor.createBlankDocumentInSession(session, {
         dpi: 72,
         height: 1080,
         name: 'OpenAI mock instructed edit',
@@ -696,7 +696,7 @@ function createAutomationBridgeInstance({
         await loadOpenAiAutomationBrowser();
       const instruction = openAiAutomationSmokeInstruction('denoise');
       const run = await runOpenAiAutomationBrowserMockSmoke({
-        createDocument: () => void executor.createBlankDocumentInSession(session, {
+        createDocument: () => executor.createBlankDocumentInSession(session, {
           dpi: 72,
           height: 128,
           name: 'OpenAI mock smoke',
