@@ -42,6 +42,7 @@ async function runMatrixInBrowser(page: Page) {
     const compositor = new Compositor(canvas);
     const backend = harness.createCompositorMatrixBackend(compositor, width, height);
     try {
+      await harness.loadRasterMatrixFirstUseModules();
       const outcome = harness.executeOrderedToolPairMatrix(backend);
       return { ...outcome, glError: canvas.getContext('webgl2')?.getError() ?? -1 };
     } finally {

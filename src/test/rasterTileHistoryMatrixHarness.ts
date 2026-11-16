@@ -14,6 +14,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 import { removeRedEyeRegion } from '@/tools/paint/redEye';
 import { selectByColor } from '@/tools/select/fuzzy';
+import { loadWandSelectionMath } from '@/tools/select/wandSelectionMathLoader';
 import { useCanvasInteraction, useCanvasInteractionState } from '@/ui/canvas/hooks/useCanvasInteraction';
 import { eraseCoverageForTarget } from '@/ui/canvas/overlay/overlayPainters';
 import { commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
@@ -433,6 +434,16 @@ export function runSmudgePencilLargePhotoSequence(backend: MatrixBackend) {
     useEditorStore.getState().setResourceBridge(null);
     host.remove();
   }
+}
+
+/**
+ * Bucket fill borrows the Magic Wand maths, which the editor imports on first
+ * use: a first click waits for the module and fills afterwards. The matrix
+ * drives every tool synchronously, so it loads that module before the first
+ * pair rather than measuring the one-time wait as a missing history entry.
+ */
+export async function loadRasterMatrixFirstUseModules(): Promise<void> {
+  await loadWandSelectionMath();
 }
 
 export function executeOrderedToolPairMatrix(
