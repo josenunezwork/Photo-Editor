@@ -1,3 +1,4 @@
+import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
@@ -187,6 +188,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   workspaceRef.current = documentWorkspace;
   const conversation = documentWorkspace.conversation;
   const multiplePhotos = useDocumentTabsStore(state => state.tabs.filter(tab => tab.kind === 'document').length > 1);
+  const tabBusy = useDocumentTabsStore(state => state.busy);
   const replayAbort = useRef<AbortController | null>(null);
   const [restoring, setRestoring] = useState(conversation.pending.length > 0);
   const automatic = useAgentWorkspaceStore(state => state.automatic);
@@ -454,7 +456,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, []);
 
   useEffect(() => {
-    if (!active || sessionRef.current) return;
+    if (!active || tabBusy || sessionRef.current) return;
     const create = actionsRef.current?.createCreativePartnerSession;
     if (!create) { setFailure(COPY.unavailable); return; }
     const sequence = ++startSequence.current;
@@ -467,7 +469,17 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setView(next.client.getView());
     }).catch(() => { if (mounted.current && sequence === startSequence.current) setFailure(COPY.unavailable); });
     return () => { if (startSequence.current === sequence) startSequence.current += 1; };
-  }, [active, automatic, factoryAvailable, retry]);
+  }, [active, automatic, factoryAvailable, retry, tabBusy]);
+
+  useEffect(() => {
+    if (!currentDocumentId) return;
+    return observeAskDocumentPageOut(currentDocumentId, () => {
+      replayAbort.current?.abort();
+      sessionRef.current?.dispose();
+      sessionRef.current = null;
+      setSession(null); setView(null);
+    });
+  }, [currentDocumentId]);
 
   useEffect(() => useEditorStore.subscribe((next, previous) => {
     if (next.document?.id !== previous.document?.id) {
@@ -632,6 +644,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const recordSubmission = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>, generation: number) => {
     conversation.generation++;
+    conversation.strength = null;
     conversation.pending = input.type === 'submit' ? [input.text] : [...conversation.pending, input.text];
     conversation.candidate = input.type === 'submit' ? [input.text] : [...conversation.candidate, input.text];
     recordMessage(input.text);
@@ -709,6 +722,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
     const result = live.client.dispatch(input);
     if (result.code === 'accepted' && input.type !== 'submit' && input.type !== 'steer') conversation.generation++;
+    if (result.code === 'accepted' && input.type === 'set-strength') conversation.strength = input.percent;
     if (input.type === 'dismiss-preview' && result.code === 'accepted') {
       conversation.pending = [];
       setMessages(current => settleAskMessages(current, 'discard'));
@@ -787,13 +801,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (abort.signal.aborted || !isCurrent()) return false;
       if (record) {
         conversation.generation++;
+        conversation.strength = null;
         conversation.pending = []; conversation.candidate = [];
         setMessages(current => settleAskMessages(current, 'discard'));
       }
       const success = await replayAskPhotoRequests(live, requests, abort.signal, isCurrent, record ? text => {
         conversation.pending = [...conversation.pending, text]; conversation.candidate = [...conversation.candidate, text];
         recordMessage(text);
-      } : undefined);
+      } : undefined, record ? null : conversation.strength);
       if (success && record) conversation.sequence = [...requests];
       if (isCurrent() && !abort.signal.aborted) {
         publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
@@ -919,6 +934,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
     else if (outcome.code === 'committed' && mounted.current) {
       conversation.pending = [];
+      conversation.strength = null;
       conversation.generation++;
       setMessages(current => settleAskMessages(current, 'keep'));
       setSetLookReceipt(null);

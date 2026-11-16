@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
@@ -75,7 +76,7 @@ describe('useGeneralImageKeptUndo (MAGIC1 E4)', () => {
 
 it('retains a photo’s own Undo across paging and a keyed Ask host remount', () => {
   const memory: import('./useGeneralImageKeptUndo').GeneralImageKeptUndoMemory = { offer: null };
-  const first = renderHook(() => useGeneralImageKeptUndo(memory));
+  const first = renderHook(() => useGeneralImageKeptUndo(memory), { wrapper: StrictMode });
   const before = first.result.current.before();
   const layerId = keep();
   act(() => { first.result.current.admit(before, layerId); });
@@ -84,7 +85,7 @@ it('retains a photo’s own Undo across paging and a keyed Ask host remount', ()
   expect(first.result.current.available).toBe(false);
   first.unmount();
   act(() => useEditorStore.getState().restoreDocumentSession(photo));
-  const returning = renderHook(() => useGeneralImageKeptUndo(memory));
+  const returning = renderHook(() => useGeneralImageKeptUndo(memory), { wrapper: StrictMode });
   expect(returning.result.current.available).toBe(true);
   act(() => { expect(returning.result.current.undo()).toBe(true); });
   expect(useEditorStore.getState().document!.layers.some(layer => layer.id === layerId)).toBe(false);

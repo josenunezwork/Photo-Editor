@@ -20,7 +20,7 @@ describe('Ask photo conversations', () => {
     expect(a.text).toBe('a little less');
     expect(a.pending).toEqual(['make it warmer']);
     expect(store.previousSequence()).toEqual(['fix the lighting']);
-    expect(Object.keys(a).sort()).toEqual(['candidate', 'generation', 'keptUndo', 'messages', 'pending', 'sequence', 'text']);
+    expect(Object.keys(a).sort()).toEqual(['candidate', 'generation', 'keptUndo', 'messages', 'pending', 'sequence', 'strength', 'text']);
   });
 
   it('forgets a closed photo even when recovery later restores its document id', () => {
@@ -57,7 +57,7 @@ it('recompiles a reused request sequence using the current photo’s own measure
   const dispatches: string[][] = [];
   for (const brightness of [45, 145]) {
     let graph: CreativeAssignmentGraphV1 = { ...checked.currentDraft!.graph, operations: [], regions: [], protection: null };
-    let view = { ...checked, brief: null, currentDraft: null } as typeof checked;
+    let view = { ...checked, brief: null, currentDraft: null, inputContext: null } as typeof checked;
     const words: string[] = [];
     const rgba = new Uint8Array(32 * 32 * 4);
     for (let offset = 0; offset < rgba.length; offset += 4) { rgba.fill(brightness, offset, offset + 3); rgba[offset + 3] = 255; }
@@ -65,6 +65,7 @@ it('recompiles a reused request sequence using the current photo’s own measure
     const dispatch = vi.fn<CreativePartnerCanvasSessionV1['client']['dispatch']>(input => {
       if (input.type !== 'submit' && input.type !== 'steer') throw new Error('Only ordinary requests may replay.');
       words.push(input.type);
+      if (words.length === 1) expect(input.context).toBeNull();
       const result = interpretCreativeAssignmentLocallyV1({ attempt: { ...creativeAssignmentAttemptFixtureV1(), intentRevision: words.length }, brief: { ...creativeAssignmentBriefFixtureV1(), intentRevision: words.length, clauses: [] },
         graph, currentDraft: null, scope: { kind: 'whole-photo' }, text: input.text, photoStatistics });
       if (result.code !== 'interpreted') throw new Error(result.reason);
@@ -93,4 +94,12 @@ it('cancels queued follow-ups when the photo switches, without publishing anythi
   expect(await replay).toBe(false);
   expect(dispatch).toHaveBeenCalledTimes(1);
   expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+it('restores the photo’s chosen strength after recompiling its request sequence', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
+  const session = { client: { getView: () => checked, dispatch, subscribe: () => () => {} } } as unknown as CreativePartnerCanvasSessionV1;
+  expect(await replayAskPhotoRequests(session, ['make it warmer'], new AbortController().signal, () => true, undefined, 75)).toBe(true);
+  expect(dispatch).toHaveBeenLastCalledWith({ type: 'set-strength', percent: 75, context: checked.inputContext });
 });

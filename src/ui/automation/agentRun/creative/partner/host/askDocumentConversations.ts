@@ -3,6 +3,7 @@ import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPr
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 
 export interface AskDocumentConversation {
+  strength: number | null;
   generation: number;
   readonly keptUndo: GeneralImageKeptUndoMemory;
   text: string;
@@ -12,7 +13,7 @@ export interface AskDocumentConversation {
   pending: readonly string[];
 }
 
-/** Only words survive paging. Native frames, reviews and provider grants belong to the active photo. */
+/** Only words and control values survive paging. Native frames, reviews and provider grants belong to the active photo. */
 export class AskDocumentConversations {
   private readonly documents = new Map<string, AskDocumentConversation>();
   private active: string | null = null;
@@ -27,7 +28,7 @@ export class AskDocumentConversations {
     if (id !== this.active) { this.previous = this.active; this.active = id; }
     let conversation = this.documents.get(id);
     if (!conversation) {
-      conversation = { generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [] };
+      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [] };
       this.documents.set(id, conversation);
     }
     return conversation;
@@ -49,6 +50,25 @@ export function askPhotoReuseRequest(text: string): 'previous' | 'all' | null {
   return /^(?:same for (?:the other photo|this one)|do the same here|apply that to this one|same edit|same as before|copy the look from the last photo)$/u.test(words) ? 'previous' : null;
 }
 
+function waitForAskPhotoDraft(session: CreativePartnerCanvasSessionV1, signal: AbortSignal, current: () => boolean): Promise<boolean> {
+  return new Promise<boolean>(resolve => {
+    let unsubscribe = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (success: boolean) => { unsubscribe(); clearTimeout(timer); signal.removeEventListener('abort', cancel); resolve(success); };
+    const cancel = () => finish(false);
+    const inspect = () => {
+      if (!current()) { finish(false); return; }
+      const next = session.client.getView();
+      if (next.sourceStatus !== 'current' || next.refusal || next.execution === 'stopped') finish(false);
+      else if (next.execution === 'idle' || next.execution === 'awaiting-choice') finish(next.currentDraft !== null);
+    };
+    unsubscribe = session.client.subscribe(inspect);
+    signal.addEventListener('abort', cancel, { once: true });
+    timer = setTimeout(cancel, 120_000);
+    inspect();
+  });
+}
+
 /** Every step enters the ordinary planner again; no graph or photo measurements transfer. */
 export async function replayAskPhotoRequests(
   session: CreativePartnerCanvasSessionV1,
@@ -56,32 +76,25 @@ export async function replayAskPhotoRequests(
   signal: AbortSignal,
   isCurrent: () => boolean,
   onRequest?: (text: string) => void,
+  strength: number | null = null,
 ): Promise<boolean> {
   const current = () => !signal.aborted && isCurrent();
   for (const text of requests) {
     if (!current()) return false;
     const view = session.client.getView();
-    if (!view.inputContext || view.sourceStatus !== 'current') return false;
-    const result = session.client.dispatch({ type: view.brief ? 'steer' : 'submit', text, context: view.inputContext });
+    if (!view.source || view.sourceStatus !== 'current') return false;
+    const result = session.client.dispatch(view.brief && view.inputContext
+      ? { type: 'steer', text, context: view.inputContext } : { type: 'submit', text, context: view.inputContext });
     if (result.code === 'refused') return false;
     onRequest?.(text);
-    const settled = await new Promise<boolean>(resolve => {
-      let unsubscribe = () => {};
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const finish = (success: boolean) => { unsubscribe(); clearTimeout(timer); signal.removeEventListener('abort', cancel); resolve(success); };
-      const cancel = () => finish(false);
-      const inspect = () => {
-        if (!current()) { finish(false); return; }
-        const next = session.client.getView();
-        if (next.sourceStatus !== 'current' || next.refusal || next.execution === 'stopped') finish(false);
-        else if (next.execution === 'idle' || next.execution === 'awaiting-choice') finish(next.currentDraft !== null);
-      };
-      unsubscribe = session.client.subscribe(inspect);
-      signal.addEventListener('abort', cancel, { once: true });
-      timer = setTimeout(cancel, 120_000);
-      inspect();
-    });
+    const settled = await waitForAskPhotoDraft(session, signal, current);
     if (!settled) return false;
+  }
+  if (strength !== null && current()) {
+    const view = session.client.getView();
+    if (!view.inputContext) return false;
+    const result = session.client.dispatch({ type: 'set-strength', percent: strength, context: view.inputContext });
+    if (result.code === 'refused' || !await waitForAskPhotoDraft(session, signal, current)) return false;
   }
   return current();
 }

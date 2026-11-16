@@ -34,6 +34,10 @@ export function useGeneralImageKeptUndo(memory?: GeneralImageKeptUndoMemory) {
   const [offer, setOffer] = useState<KeptUndoOffer | null>(memory?.offer ?? null);
   const retire = useCallback(() => { offerRef.current = null; setOffer(null); if (memory) memory.offer = null; }, [memory]);
   useEffect(() => {
+    if (memory) offerRef.current = memory.offer;
+    return () => { offerRef.current = null; };
+  }, [memory]);
+  useEffect(() => {
     if (!offer) return undefined;
     const validate = () => {
       const current = offerRef.current, state = useEditorStore.getState();
@@ -43,7 +47,6 @@ export function useGeneralImageKeptUndo(memory?: GeneralImageKeptUndoMemory) {
     validate();
     return useEditorStore.subscribe(validate);
   }, [offer, retire, memory]);
-  useEffect(() => () => { offerRef.current = null; }, []);
 
   /** Read before Keep is asked for. */
   const before = useCallback((): GeneralImageKeptUndoBefore => {
