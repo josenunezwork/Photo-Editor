@@ -599,7 +599,7 @@ describe('useDocumentLifecycle close ordering', () => {
     useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
     const ports = lifecyclePorts(source);
     const dispose = vi.fn();
-    const clearLayer = vi.fn(() => { throw new Error('Framebuffer is incomplete.'); });
+    const clearLayer = vi.fn((layerId: string) => { throw new Error(`Framebuffer is incomplete for ${layerId}.`); });
     ports.compositorRef.current = { caps: { maxTextureSize: 16384 }, resources: { createLayerTexture: vi.fn(), dispose }, clearLayer, invalidate: vi.fn() } as never;
     const published: unknown[] = [];
     const observe = useEditorStore.subscribe(state => { if (state.document !== source) published.push(state.document); });
