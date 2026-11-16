@@ -1,7 +1,7 @@
 import { subjectBackgroundCapabilityAdmitsV1, type SubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
 import type { CreativeAssignmentNativeStrategyV1 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
-import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 } from './treatmentMapping';
+import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1 } from './treatmentMapping';
 import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentSourceV1, CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from './assignmentValidation';
 
 export type CreativeAssignmentReleaseProfileIdV1 = 'w1-local-v1' | 'whole-photo-seven-v1' | 'masked-pointwise-v1';
@@ -131,7 +131,7 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
    */
   'w1-local-v1': Object.freeze({
     profileId: 'w1-local-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0'] as const),
-    wholePhotoOperations: CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1,
+    wholePhotoOperations: CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1,
     maximumRegionBindings: 1, maximumProtectedAppearances: 0, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: null,
     streamedTierQualification: null, admission: 'existing-bounded-release',
     nativeEvidence: Object.freeze({ boundary: 'factory', width: 9, height: 5, precisionModes, evidenceCommit: '1d81bac5', caseCount: 2 }),
@@ -168,7 +168,7 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
    */
   'masked-pointwise-v1': Object.freeze({
     profileId: 'masked-pointwise-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S2', 'S3'] as const),
-    wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1,
+    wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1,
     maximumRegionBindings: 3, maximumProtectedAppearances: 1, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: 3_000_000,
     streamedTierQualification: null, admission: 'native-and-resource-qualified',
     nativeEvidence: Object.freeze({ boundary: 'compositor-core', width: 9, height: 5, precisionModes, evidenceCommit: 'f0763c32', caseCount: 24 }),
@@ -222,11 +222,14 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   if (source.sourceTier === 'S1' && !tierQualified && !localNative) return 'guided';
   if (!(profile.sourceTiers.includes(source.sourceTier) || localNative && (source.sourceTier === 'S1' || privateGraph && source.sourceTier === 'S4')) || source.width * source.height > maximumPixels
     || (graph.protection === null ? 0 : 1) > profile.maximumProtectedAppearances || graph.regions.length > profile.maximumRegionBindings) return 'guided';
-  const operations = localNative ? scope.kind === 'whole-photo' ? CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 : profile.localOperations : tierQualified ? streamed!.operations
+  const localAttempt = input.attemptOrigin === 'local';
+  const operations = localNative ? scope.kind === 'whole-photo' ? CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 : CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1
+    : localAttempt && scope.kind === 'region' ? CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1
+    : tierQualified ? streamed!.operations
     : scope.kind === 'whole-photo' ? profile.wholePhotoOperations : profile.localOperations;
   const privateRegion = scope.kind === 'region' && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, graph.regions.find(region => region.regionId === scope.regionId));
   const privateOperation = privateRegion && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind);
-  if ((!operations.includes(operation.kind) && !privateOperation) || (!privateRegion && operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1'))) return 'guided';
+  if ((!operations.includes(operation.kind) && !privateOperation) || (!privateRegion && !localAttempt && operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1'))) return 'guided';
   if (scope.kind === 'region' && !graph.regions.some(region => region.regionId === scope.regionId && region.polarity === 'edit-inside')) return 'needs-target';
   return 'executable';
 }

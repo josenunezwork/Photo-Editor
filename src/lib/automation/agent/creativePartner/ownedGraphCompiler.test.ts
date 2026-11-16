@@ -610,4 +610,69 @@ describe('document-relative on-device nodes', () => {
     expect(compileCreativeAssignmentGraphV1(large(6000, 'model')).code).toBe('refused');
     expect(compileCreativeAssignmentGraphV1(large(8064, 'local')).code).toBe('compiled');
   });
+  it.each(['gaussian-blur', 'sharpen'] as const)('compiles local regional %s and tone operations to masked adjustments with scaled document units', spatial => {
+    const width = 4500, height = 3000;
+    const document = createDocument({
+      id: 'photo', name: 'photo', width, height,
+      layers: [createRasterLayer({ id: 'base', name: 'photo', width, height })],
+    });
+    const accepted: CreativeAssignmentRegionV1 = {
+      ...region(),
+      width, height,
+      maskDigest: `a8:${width}x${height}:${width * height}:1000:255000`,
+      source: { ...region().source, sourceTier: 'S1', width, height },
+    };
+    const operations: CreativeAssignmentOperationV1[] = [
+      { instanceId: 'bright', scope: { kind: 'region', regionId: accepted.regionId }, kind: 'exposure', exposureMilliEv: 240 },
+      { instanceId: 'desat', scope: { kind: 'region', regionId: accepted.regionId }, kind: 'vibrance', vibrancePermille: 0, saturationPermille: -350 },
+      { instanceId: 'soft', scope: { kind: 'region', regionId: accepted.regionId }, kind: 'clarity', amountPermille: -240, radiusPixels: 12 },
+      spatial === 'gaussian-blur'
+        ? { instanceId: 'spatial', scope: { kind: 'region', regionId: accepted.regionId }, kind: 'gaussian-blur', stdDevMilliPixels: 3000 }
+        : { instanceId: 'spatial', scope: { kind: 'region', regionId: accepted.regionId }, kind: 'sharpen', stdDevMilliPixels: 900, scalePermille: 900, thresholdPermille: 0 },
+    ];
+    const regionalGraph: CreativeAssignmentGraphV1 = { ...graph(true), regions: [accepted], operations };
+    const ownedIds: CreativeAssignmentNativeIdsV1 = {
+      strategy: 'masked-adjustment-v1',
+      baseLayerId: 'base',
+      adjustmentLayerId: null,
+      globalEffects: [],
+      regionAdjustments: [{
+        regionId: accepted.regionId,
+        layerId: 'preview-eyes',
+        effects: operations.map((op, index) => ({ instanceId: op.instanceId, effectId: `preview-effect-${index}` })),
+      }],
+      protectionLayerId: null,
+    };
+    const localCompiled = compile({
+      sourceDocument: document,
+      anchorDocument: document,
+      graph: regionalGraph,
+      ownedIds,
+      regions: [accepted],
+      attemptOrigin: 'local',
+    });
+    expect(localCompiled.document.layers).toHaveLength(2);
+    expect(localCompiled.document.layers[1]).toMatchObject({
+      id: 'preview-eyes',
+      type: 'adjustment',
+      hasMask: true,
+      effects: [
+        { type: 'exposure', params: { exposure: 0.24, blackLevel: 0 } },
+        { type: 'vibrance', params: { vibrance: 0, saturation: -0.35 } },
+        { type: 'clarity', params: { amount: -0.24, radius: 36 } },
+        spatial === 'gaussian-blur'
+          ? { type: 'gaussian-blur', params: { stdDevX: 9, stdDevY: 9 } }
+          : { type: 'sharpen', params: { stdDev: 2.7, scale: 0.9, threshold: 0 } },
+      ],
+    });
+    expect(localCompiled.proofRequirements).toEqual(['whole-photo-exact', 'preserve-complement']);
+    expect(compileCreativeAssignmentGraphV1({
+      sourceDocument: document,
+      anchorDocument: document,
+      graph: regionalGraph,
+      ownedIds,
+      regions: [accepted],
+      attemptOrigin: 'model',
+    }).code).toBe('refused');
+  });
 });

@@ -12,7 +12,7 @@ import type {
 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentDefaultReleaseProfileV1, creativeAssignmentStreamedTierAdmitsV1 } from './capabilityRelease';
-import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
+import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1, mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 import { parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import { classifyCreativePartnerExistingGraphV1 } from './existingGraphAdmission';
 import { preservesCreativePartnerExistingGraphV1, snapshotCreativePartnerExistingGraphV1 } from './existingGraphSnapshot';
@@ -87,22 +87,32 @@ function sameModel(left: unknown, right: unknown, depth = 0): boolean {
   });
 }
 
-function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: readonly EffectId[], regional = false, subjectBackground = false, documentScale = 1, documentUnitInstanceIds?: readonly string[]): AdjustmentNode[] | null {
+function mappedStage(
+  operations: readonly CreativeAssignmentOperationV1[],
+  ids: readonly EffectId[],
+  regional = false,
+  subjectBackground = false,
+  documentScale = 1,
+  documentUnitInstanceIds?: readonly string[],
+  localAttempt = false,
+  subjectSafeBlur = subjectBackground,
+): AdjustmentNode[] | null {
   if (operations.length !== ids.length || operations.length > 8) return null;
+  const regionalOperations = localAttempt ? CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 : CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1;
   let previous = -1;
   const nodes: AdjustmentNode[] = [];
   for (let index = 0; index < operations.length; index++) {
     const operation = operations[index]!, id = ids[index]!;
-    if (regional && !(CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 as readonly string[]).includes(operation.kind)
+    if (regional && !(regionalOperations as readonly string[]).includes(operation.kind)
       && !(subjectBackground && (CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 as readonly string[]).includes(operation.kind))) return null;
-    if (regional && !subjectBackground && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
+    if (regional && !subjectBackground && !localAttempt && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
     const order = CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.indexOf(operation.kind);
     if (order <= previous || id.instanceId !== operation.instanceId) return null;
     const { instanceId: _instance, scope: _scope, ...value } = operation;
     const node = mapCreativeAssignmentTreatmentV1(value, id.effectId);
     if (!node) return null;
     scaleCreativeAssignmentNodeV1(node, documentUnitInstanceIds === undefined || documentUnitInstanceIds.includes(operation.instanceId) ? documentScale : 1);
-    if (subjectBackground && operation.kind === 'gaussian-blur') node.params = { ...node.params, subjectSafeMask: true };
+    if (subjectSafeBlur && operation.kind === 'gaussian-blur') node.params = { ...node.params, subjectSafeMask: true };
     previous = order; nodes.push(node);
   }
   return nodes;
@@ -181,8 +191,9 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     }
     const globals = graph.operations.filter(operation => operation.scope.kind === 'whole-photo');
     const locals = graph.operations.filter(operation => operation.scope.kind === 'region');
-    const documentScale = input.documentUnitInstanceIds !== undefined || input.attemptOrigin === 'local' ? Math.max(source.width, source.height) / 1500 : 1;
-    const globalEffects = mappedStage(globals, ids.globalEffects, false, false, documentScale, input.documentUnitInstanceIds);
+    const localAttempt = input.attemptOrigin === 'local';
+    const documentScale = input.documentUnitInstanceIds !== undefined || localAttempt ? Math.max(source.width, source.height) / 1500 : 1;
+    const globalEffects = mappedStage(globals, ids.globalEffects, false, false, documentScale, input.documentUnitInstanceIds, localAttempt, false);
     if (!globalEffects) return refused('unsupported');
     const document = structuredClone(source);
     document.revision = anchor.revision;
@@ -198,7 +209,8 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       if (region.regionId !== adjustment.regionId) return refused('stale-region');
       const scoped = locals.filter(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId);
       const localSubjectBackground = subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region);
-      const effects = mappedStage(scoped, adjustment.effects, true, localSubjectBackground, documentScale, input.documentUnitInstanceIds);
+      const subjectSafeBlur = localSubjectBackground && region.provenance === 'local-match';
+      const effects = mappedStage(scoped, adjustment.effects, true, localSubjectBackground, documentScale, input.documentUnitInstanceIds, localAttempt, subjectSafeBlur);
       if (!effects) return refused('unsupported');
       const layer = createAdjustmentLayer({ id: adjustment.layerId, name: source.name, width: source.width, height: source.height, effects });
       layer.hasMask = true;

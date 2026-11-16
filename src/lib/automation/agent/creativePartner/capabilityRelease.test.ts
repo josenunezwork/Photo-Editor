@@ -195,3 +195,31 @@ it.each([[4032, 3024], [6000, 4000], [8064, 6048]])('admits local native finishi
   expect(creativeAssignmentGraphSupportV1({ source, graph, attemptOrigin: 'model' }).support).toBe('guided');
   expect(creativeAssignmentGraphSupportV1({ source, graph }).support).toBe('guided');
 });
+
+it.each([
+  { kind: 'sharpen' as const, stdDevMilliPixels: 900, scalePermille: 900, thresholdPermille: 0 },
+  { kind: 'gaussian-blur' as const, stdDevMilliPixels: 3000 },
+  { kind: 'clarity' as const, amountPermille: -240, radiusPixels: 12 },
+  { kind: 'brightness-contrast' as const, brightnessPermille: 0, contrastPermille: 200 },
+  { kind: 'vibrance' as const, vibrancePermille: 0, saturationPermille: -350 },
+  { kind: 'temperature' as const, temperaturePermille: 300, tintPermille: -60 },
+])('admits on-device spatial and tone operations inside an accepted region without widening model profiles: %j', value => {
+  const base = creativeAssignmentGraphFixtureV1();
+  const source = { ...creativeAssignmentSourceFixtureV1(), sourceTier: 'S1' as const, width: 4000, height: 3000 };
+  const region = {
+    ...base.regions[0]!,
+    width: 4000,
+    height: 3000,
+    maskDigest: 'a8:4000x3000:12000000:1000:255000',
+    source,
+  };
+  const graph = {
+    ...base,
+    regions: [region],
+    protection: null,
+    operations: [{ ...value, instanceId: 'regional-op', scope: { kind: 'region' as const, regionId: region.regionId } }],
+  };
+  expect(creativeAssignmentGraphSupportV1({ source, graph, attemptOrigin: 'local' }).support).toBe('executable');
+  expect(creativeAssignmentGraphSupportV1({ source, graph, attemptOrigin: 'model' }).support).toBe('guided');
+  expect(creativeAssignmentGraphSupportV1({ source, graph }).support).toBe('guided');
+});
