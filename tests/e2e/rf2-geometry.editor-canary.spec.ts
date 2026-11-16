@@ -407,6 +407,55 @@ test('RF2 native Crop tool drag and Enter commit translate the document without 
   errors.assertClean();
 });
 
+test('Inspector rotation after a perspective edit rotates the corners once and Undo restores them exactly', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openCompactLayerPanelDocument(page);
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await page.getByRole('treegrid', { name: 'Layers' }).getByRole('row', { name: 'Hero glass card', exact: true }).click();
+  await page.getByRole('button', { name: /^Free Transform tool/ }).click();
+  const inspector = page.getByRole('button', { name: /^(?:Expand|Collapse) Inspector panel/ });
+  if ((await inspector.getAttribute('aria-expanded')) !== 'true') await inspector.click();
+  const position = page.getByRole('button', { name: /^Position & transform/ });
+  if ((await position.getAttribute('aria-expanded')) !== 'true') await position.click();
+  // Install perspective through the native action; this case owns the Inspector's real input path.
+  const before = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const layer = state.document?.layers.find((candidate) => candidate.name === 'Hero glass card');
+    if (!layer) throw new Error('The perspective layer is missing.');
+    state.setLayerCorner(layer.id, 0, { x: layer.offset.x + 13, y: layer.offset.y + 9 });
+    const next = useEditorStore.getState();
+    return { layer: next.document?.layers.find((candidate) => candidate.id === layer.id), depth: next.history.undoStack.length };
+  });
+  await settleRender(page);
+  const pixels = await fullCanvasArtifact(page, testInfo, 'inspector-perspective-before-angle');
+  const angle = page.getByRole('spinbutton', { name: 'Layer rotation degrees', exact: true });
+  await angle.fill('30');
+  await angle.press('Enter');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(before.depth + 1);
+  const rotated = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().document?.layers.find((candidate) => candidate.name === 'Hero glass card');
+  });
+  expect(rotated?.rotation).toBeCloseTo(Math.PI / 6);
+  expect(rotated?.quad).not.toEqual(before.layer?.quad);
+  await settleRender(page);
+  expect((await fullCanvasArtifact(page, testInfo, 'inspector-perspective-after-angle')).hash).not.toBe(pixels.hash);
+  await angle.fill('30');
+  await angle.press('Enter');
+  expect((await getStatus(page)).history.undoCount).toBe(before.depth + 1);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().document?.layers.find((candidate) => candidate.name === 'Hero glass card');
+  })).toEqual(before.layer);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await fullCanvasArtifact(page, testInfo, 'inspector-perspective-angle-undo'), pixels);
+  errors.assertClean();
+});
+
 test('RF2 rotated editable text and vector layers retain a perspective quad and survive save/reopen', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);

@@ -36,14 +36,19 @@ export function LayerTransformNumberInput({ value, onCommit, onFocus, ...props }
       setDraft(String(props.min === undefined ? next : Math.max(Number(props.min), next)));
     }
   };
-  return <NumberInput
-    {...props}
-    data-draft-active={draft === null ? undefined : 'true'}
-    onBlur={(event) => settle(event.currentTarget)}
-    onChange={(event) => setDraft(event.currentTarget.value)}
-    onFocus={onFocus}
-    onKeyDown={keyDown}
-    step="any"
-    value={draft ?? shown}
-  />;
+  return (
+    <div className="min-w-0 [&>label]:gap-1 [&>label>span]:min-w-0">
+      <NumberInput
+        {...props}
+        className="!px-1"
+        data-draft-active={draft === null ? undefined : 'true'}
+        onBlur={(event) => settle(event.currentTarget)}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onFocus={onFocus}
+        onKeyDown={keyDown}
+        step="any"
+        value={draft ?? shown}
+      />
+    </div>
+  );
 }
