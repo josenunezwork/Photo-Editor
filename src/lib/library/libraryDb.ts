@@ -2199,6 +2199,10 @@ export function isLibraryProject(value: unknown): value is LibraryProject {
     && projectBriefStorageError(project.brief) === null
     && projectDecisionsStorageError(project.decisions) === null
     && (project.colorTag === undefined || (typeof project.colorTag === 'string' && PROJECT_COLOR_TAG_SET.has(project.colorTag)))
+    && (project.editingSession === undefined || (isRecord(project.editingSession)
+      && Array.isArray(project.editingSession.documentIds) && project.editingSession.documentIds.length <= 24
+      && project.editingSession.documentIds.every(isNonEmptyString)
+      && (project.editingSession.activeDocumentId === undefined || typeof project.editingSession.activeDocumentId === 'string')))
     && isOptionalFiniteNumber(project.archivedAt)
     && isOptionalFiniteNumber(project.deletedAt)
     && isOptionalFiniteNumber(project.lastOpenedAt)

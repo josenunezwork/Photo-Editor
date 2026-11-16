@@ -342,6 +342,7 @@ interface LibraryState {
   archiveProject: (id: string, archived: boolean) => Promise<void>;
   permanentlyDeleteProject: (id: string, expectedDeletedAt?: number) => Promise<void>;
   lastDeletedProjectId: string | null;
+  setProjectEditingSession: (id: string, session: NonNullable<LibraryProject['editingSession']>) => Promise<void>;
   /** Appends a document ref to a project (bumps `updatedAt`) and persists it. */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
   /** Removes a document ref and returns the native result after cache publication. */
@@ -796,6 +797,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       hubProjectId: state.hubProjectId === id ? null : state.hubProjectId,
       projectAutomationProjectId: state.projectAutomationProjectId === id ? null : state.projectAutomationProjectId,
     }));
+  },
+
+  setProjectEditingSession: async (id, session) => {
+    const result = await mutateProject(id, project => ({ ...project, editingSession: session }));
+    set(state => ({ projects: applyProjectMutation(state.projects, id, result, true) }));
   },
 
   restoreDeletedProject: async id => {

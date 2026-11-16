@@ -1,3 +1,5 @@
+import { projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
+import { useProjectEditingSession } from './useProjectEditingSession';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -468,6 +470,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     project, liveDocument: activeDocument, actions, blocked: openSessionBlocked,
     reserve: selection.reserveWork, isCurrentView: selection.isCurrentView,
   });
+  useProjectEditingSession(project, openSession.sessions);
   const clearPhotoQuery = photoQuery.clear;
   useLayoutEffect(() => {
     if (!inspectionRequest || inspectionRequest.projectId !== project.id) return;
@@ -742,12 +745,12 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     return projectDocumentToFile(ref);
   };
 
-  const handleOpenDocument = async (ref: LibraryDocumentRef, requestedProject = project) => {
+  const handleOpenDocument = async (ref: LibraryDocumentRef, requestedProject = project, keepHubOpen = false): Promise<boolean> => {
     if (!actions || documentWorkRef.current || ref.source.kind === 'placeholder') {
-      return;
+      return false;
     }
     const attempt = documentOpenWorkflow.begin(requestedProject, ref);
-    if (!attempt) return;
+    if (!attempt) return false;
     warmEditorEntry();
     const hadTransitionFrame = Boolean(ref.thumbnail);
     if (ref.thumbnail) {
@@ -760,7 +763,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openTabLimit)) {
           actions.showToast(PROJECT_DETAIL_COPY.openTabLimit, 'error');
         }
-        return;
+        return false;
       }
       if (ref.source.kind === 'snapshot') {
         const opened = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { preserveHubOnOpen: true });
@@ -769,7 +772,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           if (currentView && (!Object.hasOwn(opened, 'failureReported') || opened.failureReported !== true)) {
             actions.showToast(opened.reason, 'error');
           }
-          return;
+          return false;
         }
         // `openLibrarySnapshotInTab` has now completed, so the active editor
         // document is the exact hydrated snapshot. Record the same linkage the
@@ -781,17 +784,19 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openPixelsUnavailable)) {
             actions.showToast(PROJECT_DETAIL_COPY.openPixelsUnavailable, 'error');
           }
-          return;
+          return false;
         }
         const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true });
         if (!opened.opened) {
           documentOpenWorkflow.report(attempt, 'not-opened');
-          return;
+          return false;
         }
       }
+      const openedDocument = useEditorStore.getState().document;
+      if (openedDocument) rememberProjectDocumentLink(openedDocument.id, { projectId: requestedProject.id, refId: ref.id });
       didOpen = true;
       void touchProjectOpened(requestedProject.id, ref.id);
-      documentOpenWorkflow.opened(attempt);
+      if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
     } catch (error) {
       const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openDocumentFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
@@ -801,6 +806,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       }
       if (documentOpenWorkflow.finish(attempt)) setWorking(false);
     }
+    return didOpen;
   };
 
   // Open a saved version as a NON-DESTRUCTIVE copy in a new tab. Reuses the exact
@@ -1379,6 +1385,23 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             </button>
           </Tooltip>
         ) : null}
+        <button type="button" data-project-continue="true"
+          aria-disabled={openSessionBlocked || project.documents.length === 0}
+          title={project.documents.length === 0 ? PROJECT_CONTEXT_RETURN_COPY.noPhotos : undefined}
+          className="focus-ring inline-flex h-8 shrink-0 items-center rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:opacity-40"
+          onClick={event => {
+            if (openSessionBlocked) return;
+            const target = projectContinueTarget(project, openSession.sessions);
+            if (target) { openSession.begin([target], event.currentTarget); return; }
+            const requestedId = project.id;
+            const sources = projectContinueSources(project);
+            void reopenProjectSources(sources,
+              () => useEditorStore.getState().hubOpen && useLibraryStore.getState().hubProjectId === requestedId,
+              (ref, keepHubOpen) => handleOpenDocument(ref, project, keepHubOpen)).then(completed => {
+                if (completed) return useLibraryStore.getState().setProjectEditingSession(requestedId,
+                  { documentIds: sources.map(ref => ref.id), activeDocumentId: sources.at(-1)?.id });
+              }).catch(() => {});
+          }}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button>
         <button type="button" aria-expanded={contextOpen} aria-controls="project-context-return"
           className={`focus-ring inline-flex h-8 shrink-0 items-center rounded border px-3 text-[12px] font-semibold transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${project.documents.length > 0 ? 'border-action-border bg-action text-white hover:bg-action-hover' : 'border-border bg-panel-raised text-primary hover:bg-hover'}`}
           onClick={() => setContextOpen(open => !open)}>{PROJECT_CONTEXT_RETURN_COPY.title}</button>

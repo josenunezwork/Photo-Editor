@@ -242,6 +242,7 @@ export interface LibraryProject {
   updatedAt: number;
   documents: LibraryDocumentRef[];
   /** Local lifecycle states retain every source and saved version. */
+  editingSession?: { documentIds: string[]; activeDocumentId?: string };
   archivedAt?: number;
   deletedAt?: number;
   /**
