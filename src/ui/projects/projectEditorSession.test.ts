@@ -41,3 +41,20 @@ it('does not call the initial decoded linked revision an edit', () => {
   expect(projectSessionHasUnsavedEdit(ref, session)).toBe(false);
   expect(projectSessionHasUnsavedEdit(ref, { ...session, document: { ...document, revision: document.revision + 1 } })).toBe(true);
 });
+
+it('keeps a live edit visible when an unchanged copy is opened later, and prefers the active edit', () => {
+  const baseline = useEditorStore.getState();
+  const original = makeSingleLayerDocument();
+  const edited = { ...original, revision: original.revision + 1 };
+  const later = makeSingleLayerDocument();
+  rememberProjectDocumentLink(edited.id, { projectId: 'p', refId: 'r', revisionAtOpen: original.revision });
+  rememberProjectDocumentLink(later.id, { projectId: 'p', refId: 'r', revisionAtOpen: later.revision });
+  try {
+    useEditorStore.setState({ document: edited });
+    const session = useEditorStore.getState().captureDocumentSession();
+    const tabs = [{ ...createEmptyDocumentTab('edited'), session }, createEmptyDocumentTab('later')];
+    expect(projectEditorSession('p', 'r', tabs, 'later', later)?.document).toBe(edited);
+    const activeEdit = { ...later, revision: later.revision + 1 };
+    expect(projectEditorSession('p', 'r', tabs, 'later', activeEdit)?.document).toBe(activeEdit);
+  } finally { useEditorStore.setState(baseline, true); }
+});

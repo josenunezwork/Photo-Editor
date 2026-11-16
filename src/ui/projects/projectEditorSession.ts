@@ -4,15 +4,18 @@ import type { Document } from '@/model/Document';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { getProjectDocumentLink } from './projectDocumentLinkage';
 
-/** Resolves only live tabs: a remembered id alone never makes a closed edit available. */
+/** An original opened later never hides a live edit; closed tabs cannot supply an appearance. */
 export function projectEditorSession(projectId: string, refId: string, tabs: readonly DocumentTabSession[], activeTabId: string | null, live: Document | null) {
-  for (const tab of [...tabs].reverse()) {
+  const sessions = [...tabs].reverse().flatMap(tab => {
     const document = tab.id === activeTabId ? live : tab.session?.document;
-    if (!document) continue;
+    if (!document) return [];
     const link = getProjectDocumentLink(document.id);
-    if (link?.projectId === projectId && link.refId === refId) return { tabId: tab.id, document, preview: tab.preview, revisionAtOpen: link.revisionAtOpen };
-  }
-  return null;
+    return link?.projectId === projectId && link.refId === refId
+      ? [{ tabId: tab.id, document, preview: tab.preview, revisionAtOpen: link.revisionAtOpen }] : [];
+  });
+  const edited = sessions.filter(session => session.revisionAtOpen !== undefined && session.document.revision !== session.revisionAtOpen);
+  return edited.find(session => session.tabId === activeTabId) ?? edited[0]
+    ?? sessions.find(session => session.tabId === activeTabId) ?? sessions[0] ?? null;
 }
 
 /** Tab previews are local 1024px PNGs; the smaller durable-metadata budget does not apply to them. */

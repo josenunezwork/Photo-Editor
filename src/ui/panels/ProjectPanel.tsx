@@ -377,8 +377,7 @@ export function ProjectPanel() {
       ) : (
         <ul className="space-y-2" data-project-list="true">
           {projects.map((project) => {
-            // The snapshot ref (in THIS project) the active document was opened
-            // from, if any — gates the per-project "Save version" button.
+            // The associated item in this project enables Save Version for the active document.
             const linkedRef =
               activeLink && activeLink.projectId === project.id
                 ? project.documents.find(

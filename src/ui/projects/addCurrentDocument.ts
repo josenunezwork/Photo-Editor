@@ -80,6 +80,6 @@ export async function addCurrentDocument({
   await addDocumentToProject(projectId, ref);
   // Link the live document to the snapshot ref it was just captured into, so the
   // Pro dock's "Save version" action lights up immediately without a reopen.
-  rememberProjectDocumentLink(document.id, { projectId, refId: ref.id });
+  rememberProjectDocumentLink(document.id, { projectId, refId: ref.id, revisionAtOpen: document.revision });
   return ref;
 }

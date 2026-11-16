@@ -2,7 +2,6 @@ import type { Document } from '@/model/Document';
 import type { LibraryDocumentRef, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
-import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -14,6 +13,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
   if (!project || project.documents.find(item => item.id === ref.id) !== ref) throw new Error(COPY.changed);
   const current = () => useEditorStore.getState().document === document;
+  const { planCapacitySafeProjectDocumentVersionV1 } = await import('@/lib/library/libraryVersionActions');
   if (!current()) throw new Error(COPY.changed);
   const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
   const thumbnail = await captureFittingLibraryThumbnail(async () => (await actions.snapshotComposite({ maxEdge: 192, ...request }))?.dataUrl ?? null);
