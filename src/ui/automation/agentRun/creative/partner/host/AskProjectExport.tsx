@@ -61,10 +61,10 @@ export function AskProjectExport({ plan, actions, active, onReply }: Readonly<{
       {(['edited', 'originals'] as const).map(value => <label key={value} className="flex min-h-8 items-center gap-2"><input type="radio" name={`ask-export-${plan.id}`} checked={choice === value} onChange={() => setChoice(value)} />{COPY[value]}</label>)}
     </fieldset> : null}
     {!workflow.view || failed ? <button type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={!plan.photos.length || hasBoth && !choice} onClick={() => { void run(); }}>{COPY.export}</button> : null}
-    {!done ? <ProjectBatchExportStatus view={workflow.view} onStop={workflow.stop} /> : <p role="status" className="font-medium">{COPY.exported(workflow.view?.requested ?? 0)}</p>}
+    {!done ? <ProjectBatchExportStatus compact view={workflow.view} onStop={workflow.stop} /> : <p role="status" className="font-medium">{COPY.exported(workflow.view?.requested ?? 0)}</p>}
     {failed ? <p role="alert">{COPY.exportFailed}</p> : null}
     {!running && files.length ? <><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setRevealed(value => !value)} aria-expanded={revealed}>{COPY.reveal}</button>
-      {revealed ? <div className="grid max-h-40 gap-1 overflow-y-auto"><p>{COPY.revealMeaning}</p>{files.map(({ file, name }) => <button key={name} type="button" className="focus-ring truncate text-left underline" aria-label={`${COPY.downloadAgain}: ${name}`} onClick={() => { void import('@/lib/export/encode').then(({ downloadBlob }) => downloadBlob(file, name)); }}>{name}</button>)}</div> : null}
+      {revealed ? <div className="max-h-40 space-y-1 overflow-y-auto"><p>{COPY.revealMeaning}</p>{files.map(({ file, name }) => <button key={name} type="button" className="focus-ring block min-h-8 w-full truncate text-left underline" aria-label={`${COPY.downloadAgain}: ${name}`} onClick={() => { void import('@/lib/export/encode').then(({ downloadBlob }) => downloadBlob(file, name)); }}>{name}</button>)}</div> : null}
     </> : null}
   </section>;
 }

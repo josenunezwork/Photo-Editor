@@ -388,6 +388,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return next;
     });
   }, [conversation]);
+  const briefRules = mapProjectBriefRules(currentAskProject()?.brief);
+  const briefRefusal = view?.refusal === 'unsupported' ? briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked
+    : briefRules.protectWhiteBackground ? ASK_PROJECT_COPY.whiteBlocked : null : null;
+  useEffect(() => { if (briefRefusal) retainReply(briefRefusal, false); }, [briefRefusal, retainReply, messages.length]);
   const [peekRequested, setPeekRequested] = useState(false);
   const demonstrationForeground = active && !peekRequested
     && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
@@ -1267,7 +1271,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         </> : null}
       </div> : null}
       {documentWorkspace.batchControls}
-      <AskExperience projectRequest={projectWorkspace ? { matches: text => askProjectExportRequest(text) !== null, submit: text => { projectWorkspace.requestExport(text); changeDraft({ text: '', context: null }); } } : undefined} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
+      <AskExperience projectReplyOverride={briefRefusal} projectRequest={projectWorkspace ? { matches: text => askProjectExportRequest(text) !== null, submit: text => { projectWorkspace.requestExport(text); changeDraft({ text: '', context: null }); } } : undefined} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,

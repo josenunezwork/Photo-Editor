@@ -24,5 +24,5 @@ export const ASK_PROJECT_COPY = {
   local: 'Conversation saved on this device',
   storageFailed: 'This conversation could not be saved on this device.',
   photoUnavailable: 'Photo no longer in this project',
-  affected: (count: number) => `${countNoun(count, 'photo')} affected`,
+  affected: (count: number) => `${countNoun(count, 'photo')} in this request`,
 };

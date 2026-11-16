@@ -138,6 +138,7 @@ export interface AskSlots {
 }
 
 export interface AskExperienceProps {
+  readonly projectReplyOverride?: string | null;
   readonly projectRequest?: Readonly<{ matches: (text: string) => boolean; submit: (text: string) => void }>;
   readonly editorCommands?: readonly PaletteCommand[];
   readonly getEditorCommands?: () => readonly PaletteCommand[];

@@ -1039,7 +1039,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
     taste: {
       async render(request, signal) {
-      if (projectBriefGraphBlock(mapProjectBriefRules(currentAskProject()?.brief), request.draft.graph, lightBackgroundRegion?.regionId ?? null)) return refused('unsupported');
+        if (projectBriefGraphBlock(mapProjectBriefRules(currentAskProject()?.brief), request.draft.graph, lightBackgroundRegion?.regionId ?? null)) return refused('unsupported');
         const result = await stages.render(request, signal);
         if (result.code !== 'draft-ready' || !native) return result;
         const retainedBytes = [...tasteCaptures.values()].reduce((total, capture) => total + capture.pixels.data.byteLength, 0);

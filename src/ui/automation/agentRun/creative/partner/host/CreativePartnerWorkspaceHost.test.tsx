@@ -1543,3 +1543,19 @@ it('routes a project export without source admission, keeps its transcript on re
   expect(localStorage.getItem(askProjectConversationKey(project.id, 1))).toBeNull();
   mounted.unmount();
 });
+
+
+it('explains and retains a standing-brief refusal without offering the engine', async () => {
+  sessionFixture(null, { refusal: 'unsupported' });
+  const project = { id: 'brief-answer-test', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [],
+    brief: { objective: '', keep: ['Never change label colours'], avoid: [], successChecks: [], updatedAt: 1 } };
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  const { writeAskProjectConversation } = await import('./askProjectConversations');
+  writeAskProjectConversation(askProjectConversationKey(project.id, 1), [{ id: 'r', role: 'user', text: 'warmer' }]);
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await waitFor(() => expect([...document.querySelectorAll('[role="status"]')].some(node => node.textContent === ASK_PROJECT_COPY.briefBlocked)).toBe(true));
+  await waitFor(() => expect(localStorage.getItem(askProjectConversationKey(project.id, 1))).toContain(ASK_PROJECT_COPY.briefBlocked));
+  expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_PROJECT_COPY.briefBlocked);
+  expect(screen.queryByText(ASK_COPY.editorTools)).toBeNull();
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+});
