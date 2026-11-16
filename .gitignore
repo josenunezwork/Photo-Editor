@@ -46,3 +46,4 @@ tests/fixtures/photos/*
 
 # Local cutout mask and full-resolution photograph review evidence.
 /.artifacts/cutoutholes/
+/.artifacts/askgeo/

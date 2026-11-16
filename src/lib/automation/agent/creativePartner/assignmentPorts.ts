@@ -5,7 +5,7 @@ import type { CreativeAssignmentViewV1 } from './assignmentView';
 import type {
   CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1,
   CreativeAssignmentDraftV1, CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1,
-  CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentRefusalV1, CreativeAssignmentRefusedV1,
+  CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentRefusedV1,
   CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentInputContextV1, ProjectContextMaterialV1,
 } from './assignmentTypes';
 
@@ -151,6 +151,8 @@ export interface CreativeAssignmentControllerV1 {
     /** Optional acknowledging alternative to `notify` for `context-installed`. Absent on hosts that
      * predate the acknowledgment contract; those keep the fire-and-forget `notify` path. */
     installContext?(event: Extract<CreativeAssignmentHostEventV1, { type: 'context-installed' }>): CreativeAssignmentContextInstallationResultV1;
+    /** Repositions an unkept whole-photo crop draft on the canvas without recording a chat message. */
+    repositionCrop?(crop: Extract<CreativeAssignmentOperationValueV1, { kind: 'crop' }>): boolean;
     dispose(): void;
   }>;
 }

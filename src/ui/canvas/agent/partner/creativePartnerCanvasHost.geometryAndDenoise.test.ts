@@ -1,0 +1,563 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Compositor } from '@/engine/Compositor';
+import {
+  materializeDocumentGeometryPlan,
+  planDocumentGeometry,
+  type DocumentGeometryOperation,
+} from '@/lib/document/documentGeometry';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
+import {
+  createCreativePartnerCanvasSessionV1,
+  type CreativePartnerCanvasDependenciesV1,
+  type CreativePartnerCanvasSessionWithProgressiveV1,
+} from './creativePartnerCanvasHost';
+
+const subjectCutout = vi.hoisted(() => ({ compute: vi.fn() }));
+vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({ computeSubjectCutout: subjectCutout.compute }));
+
+const sessions: CreativePartnerCanvasSessionWithProgressiveV1[] = [];
+
+afterEach(() => {
+  for (const session of sessions.splice(0)) session.dispose();
+  useEditorStore.getState().setDocument(null);
+  vi.clearAllMocks();
+});
+
+function flipTopLeftToGlLowerLeft(rgba: Uint8Array, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(rgba.length);
+  const stride = width * 4;
+  for (let y = 0; y < height; y++) {
+    out.set(rgba.subarray((height - 1 - y) * stride, (height - y) * stride), y * stride);
+  }
+  return out;
+}
+
+function downsampleRgba8(src: Uint8Array, srcW: number, srcH: number, maxEdge: number): { width: number; height: number; data: Uint8Array } {
+  const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
+  const width = Math.max(1, Math.round(srcW * scale));
+  const height = Math.max(1, Math.round(srcH * scale));
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const sy = Math.min(srcH - 1, Math.floor((y * srcH) / height));
+    for (let x = 0; x < width; x++) {
+      const sx = Math.min(srcW - 1, Math.floor((x * srcW) / width));
+      const si = (sy * srcW + sx) * 4;
+      const di = (y * width + x) * 4;
+      data[di] = src[si]!;
+      data[di + 1] = src[si + 1]!;
+      data[di + 2] = src[si + 2]!;
+      data[di + 3] = src[si + 3]!;
+    }
+  }
+  return { width, height, data };
+}
+
+function cropTopLeftRgba8(src: Uint8Array, srcW: number, srcH: number, x: number, y: number, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h * 4);
+  for (let row = 0; row < h; row++) {
+    const sy = Math.max(0, Math.min(srcH - 1, y + row));
+    for (let col = 0; col < w; col++) {
+      const sx = Math.max(0, Math.min(srcW - 1, x + col));
+      const si = (sy * srcW + sx) * 4;
+      const di = (row * w + col) * 4;
+      out[di] = src[si]!;
+      out[di + 1] = src[si + 1]!;
+      out[di + 2] = src[si + 2]!;
+      out[di + 3] = src[si + 3]!;
+    }
+  }
+  return out;
+}
+
+function createRealSessionHarness(options: {
+  width: number;
+  height: number;
+  pixels?: Uint8Array;
+}) {
+  const { width, height } = options;
+  const initialPixels = new Uint8Array(width * height * 4);
+  if (options.pixels) {
+    initialPixels.set(options.pixels);
+  } else {
+    for (let i = 0; i < initialPixels.length; i += 4) {
+      initialPixels[i] = 120;
+      initialPixels[i + 1] = 130;
+      initialPixels[i + 2] = 140;
+      initialPixels[i + 3] = 255;
+    }
+  }
+
+  const layerStore = new Map<string, { width: number; height: number; data: Uint8Array }>();
+  layerStore.set('base', { width, height, data: initialPixels });
+
+  const initialDoc = createDocument({
+    id: 'photo-doc',
+    name: 'Photo',
+    width,
+    height,
+    layers: [createRasterLayer({ id: 'base', name: 'Background', width, height })],
+    activeLayerId: 'base',
+  });
+  useEditorStore.getState().setDocument(initialDoc);
+
+  let lease = '';
+  let serial = 0;
+  let live: DisplayedTransientFrameV1 | null = null;
+  let shownPreviewDocument: Document | null = null;
+  const captures = new Set<object>();
+
+  const currentBase = () => layerStore.get('base')!;
+
+  const renderer = {
+    resources: { getMask: () => null },
+    deepColorReadbackSupported: () => false,
+    captureLayerResourceWitness: () => ({}),
+    layerResourceWitnessMatches: () => true,
+    layerResourceAbsent: (id: string) => !layerStore.has(id),
+    isContextLost: () => false,
+    invalidate: vi.fn(),
+    captureCompositeSample: (_doc: Document, maxEdge: number) => {
+      const base = currentBase();
+      return downsampleRgba8(base.data, base.width, base.height, maxEdge);
+    },
+    readLayerPixelsSrgb: (layer: { id: string }) => {
+      const entry = layerStore.get(layer.id);
+      if (!entry) return null;
+      return { width: entry.width, height: entry.height, data: new Uint8Array(entry.data) };
+    },
+    uploadPixelsToLayer: vi.fn((layerId: string, w: number, h: number, data: Uint8Array) => {
+      layerStore.set(layerId, { width: w, height: h, data: new Uint8Array(data) });
+    }),
+    disposeLayerResource: vi.fn((layerId: string) => {
+      layerStore.delete(layerId);
+    }),
+    openCreativeNativeCapture: async () => {
+      const base = currentBase();
+      const glBytes = flipTopLeftToGlLowerLeft(base.data, base.width, base.height);
+      const ticket = {
+        token: Object.freeze({}),
+        width: base.width,
+        height: base.height,
+        storage: 'rgba8' as const,
+        retainedBytes: glBytes.byteLength,
+        glBytes,
+      };
+      captures.add(ticket);
+      return ticket;
+    },
+    readCreativeNativeCaptureTileInto: async (
+      rawTicket: unknown,
+      req: { tile: { x: number; glY: number; width: number; height: number }; target: Uint8Array | Float32Array },
+    ) => {
+      const ticket = rawTicket as { width: number; glBytes: Uint8Array };
+      if (!captures.has(ticket) || !(req.target instanceof Uint8Array)) return false;
+      for (let row = 0; row < req.tile.height; row++) {
+        const from = ((req.tile.glY + row) * ticket.width + req.tile.x) * 4;
+        req.target.set(ticket.glBytes.subarray(from, from + req.tile.width * 4), row * req.tile.width * 4);
+      }
+      return req.tile.width * req.tile.height;
+    },
+    async readCreativeNativeCaptureTilesInto(
+      rawTicket: unknown,
+      req: { reads: readonly { tile: { x: number; glY: number; width: number; height: number }; target: Uint8Array | Float32Array }[] },
+    ) {
+      const counts: number[] = [];
+      for (const read of req.reads) {
+        const n = await (renderer as unknown as {
+          readCreativeNativeCaptureTileInto: (t: unknown, r: unknown) => Promise<number | false>;
+        }).readCreativeNativeCaptureTileInto(rawTicket, read);
+        if (n === false) return false;
+        counts.push(n);
+      }
+      return counts;
+    },
+    creativeNativeCaptureIsCurrent: (ticket: object) => captures.has(ticket),
+    releaseCreativeNativeCapture: (ticket: object) => {
+      captures.delete(ticket);
+    },
+  } as unknown as Compositor;
+
+  const bridge = {
+    copyLayerChecked: vi.fn((sourceId: string, targetId: string) => {
+      const src = layerStore.get(sourceId);
+      if (!src) return false;
+      layerStore.set(targetId, { width: src.width, height: src.height, data: new Uint8Array(src.data) });
+      return true;
+    }),
+    restoreLayerChecked: vi.fn((sourceId: string, targetId: string) => {
+      const src = layerStore.get(sourceId);
+      if (!src) return false;
+      layerStore.set(targetId, { width: src.width, height: src.height, data: new Uint8Array(src.data) });
+      return true;
+    }),
+    restoreLayer: vi.fn((sourceId: string, targetId: string) => {
+      const src = layerStore.get(sourceId);
+      if (src) layerStore.set(targetId, { width: src.width, height: src.height, data: new Uint8Array(src.data) });
+    }),
+    disposeBackup: vi.fn((id: string) => {
+      layerStore.delete(id);
+    }),
+  } as unknown as LayerResourceBridge;
+
+  useEditorStore.getState().setResourceBridge(bridge);
+
+  const commitDocumentGeometry = vi.fn(async (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document) => {
+    const state = useEditorStore.getState();
+    const before = state.document;
+    if (!before || operation.kind !== 'crop') return false;
+    const plan = planDocumentGeometry(before, operation);
+    if (plan.kind !== 'planned') return false;
+    const rawAfter = materializeDocumentGeometryPlan(plan, before);
+    if (!rawAfter) return false;
+    const after = afterTransform ? afterTransform(rawAfter) : rawAfter;
+    const prevBase = currentBase();
+    const nextPixels = cropTopLeftRgba8(
+      prevBase.data,
+      prevBase.width,
+      prevBase.height,
+      operation.x,
+      operation.y,
+      after.width,
+      after.height,
+    );
+    const prevSnapshot = { width: prevBase.width, height: prevBase.height, data: new Uint8Array(prevBase.data) };
+    const nextSnapshot = { width: after.width, height: after.height, data: nextPixels };
+    layerStore.set('base', nextSnapshot);
+    const witness = state.commitCompletedDocumentResourceCommand(
+      operation.angle ? 'Straighten' : 'Crop Image',
+      before,
+      after,
+      () => { layerStore.set('base', nextSnapshot); },
+      () => { layerStore.set('base', prevSnapshot); },
+    );
+    return witness !== null;
+  });
+
+  const denoiseCalls: Array<{ width: number; height: number; strength: number }> = [];
+  const runDenoiseKernel = vi.fn(async (rgba: Uint8Array, w: number, h: number, strength: number) => {
+    denoiseCalls.push({ width: w, height: h, strength });
+    const smoothed = new Uint8Array(rgba.length);
+    const blend = Math.min(1, strength / 64);
+    for (let i = 0; i < rgba.length; i += 4) {
+      // Deterministic smoothing towards 128 proportional to NLM filter parameter h.
+      smoothed[i] = Math.round(rgba[i]! * (1 - blend) + 128 * blend);
+      smoothed[i + 1] = Math.round(rgba[i + 1]! * (1 - blend) + 128 * blend);
+      smoothed[i + 2] = Math.round(rgba[i + 2]! * (1 - blend) + 128 * blend);
+      smoothed[i + 3] = rgba[i + 3]!;
+    }
+    return smoothed;
+  });
+
+  let onClear: (() => void) | undefined;
+  const deps: CreativePartnerCanvasDependenciesV1 = {
+    deferPreparation: true,
+    readEnvironment: () => {
+      const s = useEditorStore.getState();
+      return s.document
+        ? { document: s.document, history: s.history, renderer, bridge, documentEpoch: 1, contextGeneration: 1 }
+        : null;
+    },
+    previewTransientDocument: vi.fn(req => {
+      if (req.kind === 'show') {
+        lease = `lease-${++serial}`;
+        shownPreviewDocument = req.previewDocument;
+        onClear = () => req.onCleared?.('owner-cleared');
+        const currentDoc = useEditorStore.getState().document!;
+        live = {
+          lease: {},
+          ownerToken: req.ownerToken,
+          leaseToken: lease,
+          frameSequence: serial,
+          documentId: currentDoc.id,
+          sourceRevision: currentDoc.revision,
+          transientRenderRevision: -serial - 1,
+        };
+        return { code: 'shown' as const, leaseToken: lease };
+      }
+      if (req.leaseToken !== lease) return { code: 'stale' as const };
+      live = null;
+      shownPreviewDocument = null;
+      const cb = onClear;
+      onClear = undefined;
+      cb?.();
+      return { code: 'cleared' as const };
+    }),
+    previewTransientResources: () => ({ code: 'installed' as const, installedLayerIds: [] }),
+    awaitDisplayedTransientFrame: async (_owner, token) => (live?.leaseToken === token ? live : null),
+    commitDocumentGeometry,
+    runDenoiseKernel,
+    liveFrame: () => live,
+    markDirty: vi.fn(),
+    requestRegion: vi.fn(async () => null),
+    previewRegion: vi.fn(),
+    subscribeRuntimeInvalidation: () => () => undefined,
+  };
+
+  const session = createCreativePartnerCanvasSessionV1(deps);
+  sessions.push(session);
+
+  return {
+    session,
+    layerStore,
+    commitDocumentGeometry,
+    runDenoiseKernel,
+    denoiseCalls,
+    shownPreview: () => shownPreviewDocument,
+  };
+}
+
+function createTiltedHorizonPixels(width: number, height: number, tiltDegrees: number): Uint8Array {
+  const data = new Uint8Array(width * height * 4);
+  const slope = Math.tan((tiltDegrees * Math.PI) / 180);
+  const cx = width / 2;
+  const cy = height / 2;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const horizonY = cy + (x - cx) * slope;
+      const sky = y < horizonY;
+      const i = (y * width + x) * 4;
+      data[i] = sky ? 215 : 42;
+      data[i + 1] = sky ? 225 : 48;
+      data[i + 2] = sky ? 240 : 52;
+      data[i + 3] = 255;
+    }
+  }
+  return data;
+}
+
+describe('Ask crop, straighten and denoise end-to-end through the canvas host', () => {
+  it('places crop around available subject bounds, repositions and steers follow-ups without History, and commits 1 Undoable History command on Keep', async () => {
+    const h = createRealSessionHarness({ width: 400, height: 300 });
+    // Subject sits near the right side of the frame (x in [250, 350], y in [60, 240]).
+    const alpha = new Uint8Array(400 * 300);
+    for (let y = 60; y < 240; y++) {
+      for (let x = 250; x < 350; x++) alpha[y * 400 + x] = 255;
+    }
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+    expect(await h.session.subjectBackground!.prepare()).toBe('ready');
+
+    const historyBefore = useEditorStore.getState().history.undoStack.length;
+    expect(
+      h.session.client.dispatch({
+        type: 'submit',
+        text: 'crop it for Instagram',
+        context: h.session.client.getView().inputContext,
+      }).code,
+    ).toBe('accepted');
+
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    const firstCrop = h.session.client.getView().currentDraft!.graph.operations[0]!;
+    expect(firstCrop.kind).toBe('crop');
+    if (firstCrop.kind === 'crop') {
+      // Landscape 400x300 Instagram crop chooses 1:1 (300x300) and shifts right to keep subject [250, 350] inside.
+      expect(firstCrop.aspectWidth).toBe(1);
+      expect(firstCrop.aspectHeight).toBe(1);
+      expect(400 - firstCrop.leftPixels - firstCrop.rightPixels).toBe(300);
+      expect(firstCrop.leftPixels).toBeGreaterThan(50);
+    }
+    // Nothing changed in the document or History during preview.
+    expect(useEditorStore.getState().document?.width).toBe(400);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(historyBefore);
+
+    // Dragging the draft frame updates the draft crop to x = 24 without mutating History.
+    expect(h.session.repositionCrop?.({ x: 24, y: 0 })).toBe(true);
+    await vi.waitFor(() =>
+      expect(h.session.client.getView().currentDraft?.graph.operations[0]).toMatchObject({
+        kind: 'crop',
+        leftPixels: 24,
+        rightPixels: 76,
+      }),
+    );
+
+    // Follow-up "a bit tighter" tightens the crop while keeping 1:1 aspect.
+    expect(
+      h.session.client.dispatch({
+        type: 'steer',
+        text: 'a bit tighter',
+        context: h.session.client.getView().inputContext!,
+      }).code,
+    ).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().execution).toBe('idle'));
+    const tighterCrop = h.session.client.getView().currentDraft!.graph.operations[0]!;
+    expect(tighterCrop.kind).toBe('crop');
+    if (tighterCrop.kind === 'crop') {
+      const w = 400 - tighterCrop.leftPixels - tighterCrop.rightPixels;
+      const ch = 300 - tighterCrop.topPixels - tighterCrop.bottomPixels;
+      expect(w).toBeLessThan(300);
+      expect(w).toBe(ch);
+    }
+
+    // Follow-up "wider" opens it back out; "make it landscape" switches to 16:9 on a 400x300 source (3:2 is close, let's check aspectWidth > aspectHeight).
+    expect(
+      h.session.client.dispatch({
+        type: 'steer',
+        text: 'make it landscape',
+        context: h.session.client.getView().inputContext!,
+      }).code,
+    ).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    const landscapeCrop = h.session.client.getView().currentDraft!.graph.operations[0]!;
+    expect(landscapeCrop.kind).toBe('crop');
+    if (landscapeCrop.kind === 'crop') {
+      expect(landscapeCrop.aspectWidth).toBeGreaterThan(landscapeCrop.aspectHeight);
+    }
+
+    // Keep commits exactly one History command and updates document dimensions.
+    const review = h.session.client.getView().publicationReview!;
+    const keepRes = await h.session.keep(review);
+    expect(keepRes.code).toBe('committed');
+    expect(h.commitDocumentGeometry).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(historyBefore + 1);
+    expect(useEditorStore.getState().document!.height).toBeLessThan(300);
+
+    // Exact Undo restores 400x300 in one step.
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.width).toBe(400);
+    expect(useEditorStore.getState().document!.height).toBe(300);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(historyBefore);
+  });
+
+  it('estimates horizon tilt for "straighten it", previews rotated auto-cropped layer, nudges by 0.25°, and commits 1 History command on Keep', async () => {
+    const pixels = createTiltedHorizonPixels(360, 240, 4.0);
+    const h = createRealSessionHarness({ width: 360, height: 240, pixels });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+
+    expect(
+      h.session.client.dispatch({
+        type: 'submit',
+        text: 'straighten it',
+        context: h.session.client.getView().inputContext,
+      }).code,
+    ).toBe('accepted');
+
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    const op0 = h.session.client.getView().currentDraft!.graph.operations[0]!;
+    expect(op0.kind).toBe('straighten');
+    const initialMillidegrees = op0.kind === 'straighten' ? op0.angleMillidegrees : 0;
+    // Correcting a +4° downward-right slope rotates by roughly -4° (-4000 millidegrees).
+    expect(Math.abs(initialMillidegrees + 4000)).toBeLessThan(800);
+
+    // Transient preview document rotates and scales the base layer to auto-crop corners without mutating source.
+    const previewBase = h.shownPreview()?.layers[0];
+    expect(previewBase?.type).toBe('raster');
+    if (previewBase?.type === 'raster') {
+      expect(previewBase.rotation).not.toBe(0);
+      expect(previewBase.size.w).toBeGreaterThan(360);
+    }
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+
+    // Steer "More" nudges magnitude by +250 millidegrees (0.25°).
+    expect(
+      h.session.client.dispatch({
+        type: 'steer',
+        text: 'More',
+        context: h.session.client.getView().inputContext!,
+      }).code,
+    ).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().execution).toBe('idle'));
+    const opMore = h.session.client.getView().currentDraft!.graph.operations[0]!;
+    expect(opMore).toMatchObject({
+      kind: 'straighten',
+      angleMillidegrees: initialMillidegrees + Math.sign(initialMillidegrees) * 250,
+    });
+
+    // Keep commits 1 History command with non-zero rotation angle and auto-cropped interior rect.
+    const review = h.session.client.getView().publicationReview!;
+    const keepRes = await h.session.keep(review);
+    expect(keepRes.code).toBe('committed');
+    expect(h.commitDocumentGeometry).toHaveBeenCalledTimes(1);
+    const committedOp = h.commitDocumentGeometry.mock.calls[0]![0];
+    expect(committedOp.kind).toBe('crop');
+    if (committedOp.kind === 'crop') {
+      expect(committedOp.angle).toBeCloseTo((initialMillidegrees + Math.sign(initialMillidegrees) * 250) * Math.PI / 180_000, 5);
+      expect(committedOp.width).toBeLessThan(360);
+      expect(committedOp.height).toBeLessThan(240);
+    }
+    expect(useEditorStore.getState().history.undoStack.length).toBe(1);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.width).toBe(360);
+    expect(useEditorStore.getState().document!.height).toBe(240);
+  });
+
+  it('refuses "straighten it" honestly when no confident line exists on the photo', async () => {
+    const h = createRealSessionHarness({ width: 200, height: 150 });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+
+    expect(
+      h.session.client.dispatch({
+        type: 'submit',
+        text: 'straighten it',
+        context: h.session.client.getView().inputContext,
+      }).code,
+    ).toBe('accepted');
+
+    await vi.waitFor(() => expect(h.session.client.getView().execution).toBe('idle'));
+    const view = h.session.client.getView();
+    expect(view.currentDraft).toBeNull();
+    expect(view.reply).toEqual({
+      kind: 'hint',
+      reason: 'not-understood',
+      text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noStraightenLine,
+    });
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+  });
+
+  it('previews "reduce noise" at 640-px draft resolution, steers strength, and applies full-size denoise on Keep as 1 History command', async () => {
+    const noisy = new Uint8Array(960 * 720 * 4);
+    for (let i = 0; i < noisy.length; i += 4) {
+      const v = (i / 4) % 2 === 0 ? 40 : 220;
+      noisy[i] = v;
+      noisy[i + 1] = v;
+      noisy[i + 2] = v;
+      noisy[i + 3] = 255;
+    }
+    const h = createRealSessionHarness({ width: 960, height: 720, pixels: noisy });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+
+    expect(
+      h.session.client.dispatch({
+        type: 'submit',
+        text: 'reduce noise',
+        context: h.session.client.getView().inputContext,
+      }).code,
+    ).toBe('accepted');
+
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    // Preview ran at 640x480 draft resolution (500 permille -> NLM h = 32), leaving the 960x720 base pixels and History untouched.
+    expect(h.denoiseCalls).toEqual([{ width: 640, height: 480, strength: 32 }]);
+    expect(h.layerStore.get('base')!.data[0]).toBe(40);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+
+    // Steer "more" increases denoise strength (750 permille -> NLM h = 48) and re-renders at draft resolution.
+    expect(
+      h.session.client.dispatch({
+        type: 'steer',
+        text: 'more',
+        context: h.session.client.getView().inputContext!,
+      }).code,
+    ).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    expect(h.denoiseCalls.at(-1)).toEqual({ width: 640, height: 480, strength: 48 });
+
+    // Keep runs full-size 960x720 denoise and commits 1 History command.
+    const review = h.session.client.getView().publicationReview!;
+    const keepRes = await h.session.keep(review);
+    expect(keepRes.code).toBe('committed');
+    expect(h.denoiseCalls.at(-1)).toEqual({ width: 960, height: 720, strength: 48 });
+    expect(useEditorStore.getState().history.undoStack.length).toBe(1);
+    expect(h.layerStore.get('base')!.data[0]).not.toBe(40);
+
+    // One Undo restores the exact original noisy pixels.
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+    expect(h.layerStore.get('base')!.data[0]).toBe(40);
+    expect(h.layerStore.get('base')!.data[4]).toBe(220);
+  });
+});

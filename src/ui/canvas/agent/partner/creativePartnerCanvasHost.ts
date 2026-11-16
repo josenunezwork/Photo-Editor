@@ -16,6 +16,18 @@ import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import {
+  cropOperationFromRectV1,
+  cropRectFromOperationV1,
+  findWholePhotoCropV1,
+  isStraightenRequestV1,
+  subjectBoundsFromAlphaMaskV1,
+  type CreativeAssignmentStraightenProposalV1,
+  type CreativeAssignmentSubjectBoundsV1,
+} from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
+import { proposeStraighten } from '@/tools/autoStraighten';
+import { cropOutputRect } from '@/tools/cropGeometry';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentFrameV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
@@ -92,7 +104,7 @@ export interface CreativePartnerCanvasSessionWithProgressiveV1 extends CreativeP
 }
 
 export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartnerCandidateAdapterDependenciesV1,
-  'readEnvironment' | 'previewTransientDocument' | 'previewTransientResources' | 'awaitDisplayedTransientFrame' | 'liveFrame' | 'markDirty'> {
+  'readEnvironment' | 'previewTransientDocument' | 'previewTransientResources' | 'awaitDisplayedTransientFrame' | 'commitDocumentGeometry' | 'runDenoiseKernel' | 'liveFrame' | 'markDirty'> {
   readonly reviewRegion?: (controller: RegionReviewControllerV1 | null) => void;
   readonly deferPreparation?: boolean;
   readonly requestRegion: (signal: AbortSignal) => Promise<readonly PointShape[] | null>;
@@ -637,17 +649,55 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ...(talk.firstStep ? { firstStep: unmaskStep(talk.firstStep) } : {}),
           ...(talk.baselineGraph ? { baselineGraph: unmaskGraph(talk.baselineGraph) } : {}),
         } : talk;
+        let straightenProposal: CreativeAssignmentStraightenProposalV1 | null = null;
+        if (request.attempt.origin === 'local' && isStraightenRequestV1(wholeFrame.text)) {
+          const live = read();
+          if (live) {
+            try {
+              live.renderer.invalidate();
+              const tiltSample = live.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(live.document), 384);
+              ports.markDirty();
+              const proposal = proposeStraighten(tiltSample);
+              straightenProposal = proposal
+                ? { confident: true, angleMillidegrees: Math.round(((proposal.angle * 180_000) / Math.PI) / 250) * 250 }
+                : { confident: false };
+            } catch {
+              straightenProposal = { confident: false };
+            }
+          }
+        }
+        let subjectBounds: CreativeAssignmentSubjectBoundsV1 | null = null;
+        if (request.attempt.origin === 'local') {
+          const cachedCutout = subjectBackground?.peekWorking() ?? null;
+          if (cachedCutout) {
+            subjectBounds = subjectBoundsFromAlphaMaskV1(
+              cachedCutout.alpha, cachedCutout.width, cachedCutout.height,
+              request.attempt.source.width, request.attempt.source.height,
+            );
+          } else if (sample) {
+            const reference = analyseLightBackground(sample.sample);
+            if (reference) {
+              const lightMask = lightBackgroundSubjectMask(sample.sample, reference, null);
+              subjectBounds = subjectBoundsFromAlphaMaskV1(
+                lightMask.alpha, lightMask.width, lightMask.height,
+                request.attempt.source.width, request.attempt.source.height,
+              );
+            }
+          }
+        }
         interpreted = wholeFrame.includingBackground && !wholeFrame.text && region
           ? { ...unmasked, code: 'interpreted', submittedClauseIds: unmasked.brief.clauses.map(clause => clause.clauseId) }
           : interpretCreativeAssignmentLocallyV1({ ...unmasked, text: wholeFrame.text, conversation,
             photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
             regionPhotoStatistics: regionStatistics,
-            hasMarkedTarget: Boolean(sample?.source.document.selection) });
+            hasMarkedTarget: Boolean(sample?.source.document.selection),
+            subjectBounds,
+            straightenProposal });
         if (interpreted.code === 'interpreted') {
           if (!automaticProtectionOff && !wholeFrame.includingBackground && !lightBackgroundRegion && sample
             && request.scope.kind === 'whole-photo' && adapter
             && request.graph.regions.length === 0
-            && interpreted.graph.operations.some(operation => operation.scope.kind === 'whole-photo')
+            && interpreted.graph.operations.some(operation => operation.scope.kind === 'whole-photo' && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind))
             && interpreted.brief.clauses.every(clause => clause.support === 'executable' || clause.support === 'already-satisfied')) {
             const reference = analyseLightBackground(sample.sample);
             if (reference) {
@@ -1379,6 +1429,26 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return Object.freeze(before);
     },
     readKeptLookEffects: () => keptGraph()?.nativeEffects ?? null,
+    repositionCrop(position) {
+      if (disposed || recovering || publishing || currentRegion || !native || !environmentCurrent()) return false;
+      const view = controller.client.getView();
+      const draft = view.currentDraft;
+      const source = view.source;
+      if (!draft || !source || view.sourceStatus !== 'current') return false;
+      const curCrop = findWholePhotoCropV1(draft.graph);
+      if (!curCrop) return false;
+      const curRect = cropRectFromOperationV1(source, curCrop);
+      const straightenOp = draft.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
+      const angle = straightenOp?.kind === 'straighten' ? (straightenOp.angleMillidegrees * Math.PI) / 180_000 : 0;
+      const clamped = cropOutputRect(
+        { x: position.x, y: position.y, w: curRect.w, h: curRect.h },
+        source,
+        angle,
+        true,
+      );
+      const nextCrop = cropOperationFromRectV1(source, clamped, curRect.aspectWidth, curRect.aspectHeight);
+      return controller.host.repositionCrop?.(nextCrop) ?? false;
+    },
     async keep(review) {
       releaseReviewedPreview();
       const view = controller.client.getView();

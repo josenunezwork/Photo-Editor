@@ -2,6 +2,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { GeometryTextureAllocationError, boundedGeometryPeakBytes, disposeGeometryCheckpoint, geometryCheckpointControllers, type GeometryCheckpoint } from '@/engine/boundedDocumentGeometry';
 import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
 import { materializeDocumentGeometryPlan, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
+import type { Document } from '@/model/Document';
 import { estimateDocumentRetainedBytes, formatBytes } from '@/lib/document/documentTabs';
 import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
@@ -15,6 +16,7 @@ export interface BoundedGeometryHost {
   readonly precision: 'float16' | 'uint8';
   readonly currentRuntime: () => Compositor | null;
   readonly plan: DocumentGeometryPlan;
+  readonly afterTransform?: (after: Document) => Document;
   readonly isEditing: () => boolean;
   readonly pauseRendering: (paused: boolean) => void;
   readonly busy: (label: string | null, cancel: (() => void) | null) => void;
@@ -48,7 +50,8 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       : geometryEditFailedMessage(host.plan.operation), 'error');
     return;
   }
-  const after = materializeDocumentGeometryPlan(host.plan, before);
+  const rawAfter = materializeDocumentGeometryPlan(host.plan, before);
+  const after = rawAfter && host.afterTransform ? host.afterTransform(rawAfter) : rawAfter;
   if (!after) return;
   const token = initial.acquireDocumentIsolation(before.id, { mode: 'strict' });
   const controller = new AbortController();
