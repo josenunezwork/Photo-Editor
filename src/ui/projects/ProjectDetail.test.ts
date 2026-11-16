@@ -9,7 +9,6 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   AUTOMATE_PROJECT_INGEST_BUSY_REASON,
   canAutomateProject,
-  cullControlsVisibilityClass,
   EMPTY_PROJECT_PRIMARY_MESSAGE,
   EMPTY_PROJECT_SECONDARY_MESSAGE,
   PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME,
@@ -211,13 +210,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);
   });
 
-  it('keeps unrated cull controls visible on coarse pointers and hover-revealed on fine pointers', () => {
-    expect(cullControlsVisibilityClass(null)).toContain('group-hover:opacity-100');
-    expect(cullControlsVisibilityClass(null)).toContain('group-focus-within:opacity-100');
-    expect(cullControlsVisibilityClass(null)).toContain('[@media(pointer:coarse)]:opacity-100');
-    expect(cullControlsVisibilityClass(3)).toBe('');
-  });
-
   it('links a Hub-opened snapshot only after its tab hydrated, never for failed or handle opens', () => {
     const links: Array<{ documentId: string; projectId: string; refId: string }> = [];
     const remember = (documentId: string, link: { projectId: string; refId: string }) => links.push({ documentId, ...link });
@@ -290,12 +282,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectRenameOutcome id="project-detail-rename-outcome" workflow={rename} />');
   });
 
-  it('shares the typed-first account-bound cloud deletion retry projection', () => {
-    expect(PROJECT_DETAIL_SOURCE).toContain(
-      'retainedCloudCopyState(project, accountBoundDisabled)',
-    );
-    expect(PROJECT_DETAIL_SOURCE).not.toContain(
-      "project.sync?.lastError?.startsWith('Cloud copy deletion failed:')",
-    );
+  it('moves local projects to trash without deleting their Cloud backup', () => {
+    const confirmation = PROJECT_DETAIL_SOURCE.slice(PROJECT_DETAIL_SOURCE.indexOf('  const confirmDelete ='), PROJECT_DETAIL_SOURCE.indexOf('  const confirmRemoveDocument ='));
+    expect(confirmation).toContain('await deleteProject(project.id)');
+    expect(confirmation).not.toContain('deleteLocalAndCloudProject');
+    expect(PROJECT_DETAIL_SOURCE).not.toContain('data-project-delete-cloud');
   });
 });

@@ -496,6 +496,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     pendingLookPresetRef.current = null;
   }, []);
 
+  const previewLookPreset = actions?.previewLookPreset;
   const stopLookPresetPreview = useCallback((presetId?: string) => {
     const currentPresetId = previewingLookPresetIdRef.current;
     const pendingPresetId = pendingLookPresetIdRef.current;
@@ -515,13 +516,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     }
 
     if (currentPresetId && previewingLookLayerIdRef.current) {
-      actions?.previewLookPreset({
+      previewLookPreset?.({
         kind: 'hide',
         layerId: previewingLookLayerIdRef.current,
         presetId: currentPresetId,
       });
     } else if (!presetId) {
-      actions?.previewLookPreset({ kind: 'clear' });
+      previewLookPreset?.({ kind: 'clear' });
     }
 
     previewingLookPresetIdRef.current = null;
@@ -529,7 +530,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     previewingLookLayerIdRef.current = null;
     setPreviewingLookPresetId(null);
     return true;
-  }, [actions, cancelPendingLookPreview]);
+  }, [previewLookPreset, cancelPendingLookPreview]);
 
   useEffect(() => {
     const resetAuxiliaryLayout = () => {
@@ -598,7 +599,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       cancelPendingLookPreview();
       stopOwnLookPresetPreview();
     };
-  }, [actions, cancelPendingLookPreview, stopOwnLookPresetPreview]);
+  }, [cancelPendingLookPreview, stopOwnLookPresetPreview]);
 
   useEffect(() => {
     hoveredLookPresetIdRef.current = null;

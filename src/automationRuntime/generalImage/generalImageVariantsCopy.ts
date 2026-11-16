@@ -16,6 +16,7 @@ export const GENERAL_IMAGE_VARIANTS_COPY = {
   revokedFeedback: 'Image variants were stopped for a new direction. Re-plan before dispatching work.',
   withdrawn: 'The queued direction was withdrawn. The image-variant batch is still being stopped.',
   admitted: (count: number, imageMicros: number, reviewMicros: number, selectorMicros: number) => `${countNoun(count, 'image variant')} admitted: up to ${money(imageMicros)} for images, ${money(reviewMicros)} for initial expert reviews and ${money(selectorMicros)} for one conditional selection call (${money(imageMicros + reviewMicros + selectorMicros)} total), within the existing allowance.`,
-  armFailed: (kind: string, dispatch: string) => `An image variant failed (${kind}; ${dispatch}).`,
+  spendingLimit: 'This image request exceeds its spending allowance. Raise the image limit or use a less expensive image service before trying again.',
+  armFailed: (kind: string, dispatch: string) => kind === 'billing' && dispatch === 'notSent' ? 'This image request exceeds its spending allowance. Nothing was sent.' : `An image variant failed (${kind}; ${dispatch}).`,
   settled: (count: number) => `${countNoun(count, 'image-variant outcome')} settled before independent review.`,
 } as const;

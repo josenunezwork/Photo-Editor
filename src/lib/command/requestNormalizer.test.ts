@@ -3,7 +3,7 @@ import { readColorTreatment } from '@/lib/automation/agent/creativePartner/color
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackground';
-import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readDraftScopeFollowUpV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { askEditorCommands } from './askEditorCommands';

@@ -1,8 +1,6 @@
 import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackground';
-import {
-  autoCorrectionKind,
-  type PhotoStatistics,
-} from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import {
   interpretCreativeAssignmentLocallyV1,
   isCreativeAssignmentInspectionQuestionV1,

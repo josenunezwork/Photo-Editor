@@ -63,7 +63,7 @@ import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHo
 import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
 import { reviewedAreasMatchV1, type ReviewedAreaInspectionResultV1, type ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
 import { askStarterModelKey, askStarterPhotoContentKey, renderAskStarterThumbnailsBatchV1 } from './askStarterThumbnails';
-import { isAskInputPending, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
+import { isAskInputPending, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1,
   CreativePartnerRegionReviewV1, CreativePartnerSelectedAreaControlsV1, CreativePartnerSelectedAreaViewV1, CreativePartnerSourceRefusalDetailV1,

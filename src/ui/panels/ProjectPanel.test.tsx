@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { projectDeleteConfirmationBody } from '@/ui/projects/projectDeleteCopy';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import {
   PROJECT_BUSY_REFUSAL,
@@ -393,7 +394,7 @@ describe('ProjectPanel', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete project Campaign' }));
     const deleteDialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
-    expect(deleteDialog.textContent).toContain('Delete the project “Campaign”? Its 0 document references will be removed. The original files stay on your device.');
+    expect(deleteDialog.textContent).toContain(projectDeleteConfirmationBody({ name: 'Campaign', documents: [] }));
     await user.click(within(deleteDialog).getByRole('button', { name: 'Delete Project' }));
     expect(deleteProject).toHaveBeenCalledWith('project-1');
   });

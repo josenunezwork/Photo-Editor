@@ -23,6 +23,7 @@ import {
   RASTER_HISTORY_TILE_SIZE,
   pruneIdenticalRawTextureTilePairs,
   rawTextureTilesByteLength,
+  rawTextureTilesEqual,
   tileRectsForDirtyRect,
   type RawTextureTileSnapshot,
 } from '@/engine/gl/rawTextureTileSnapshot';
@@ -577,6 +578,32 @@ export function planRegionTileHistory(
       kind,
     )
     : { status: 'unavailable' };
+}
+
+/** Compare full-drawable fallbacks one tile pair at a time without retaining a full CPU copy. */
+export function drawableMatchesBackup(
+  ports: RegionTileCapturePorts | null | undefined,
+  beforeSourceId: string,
+  afterSourceId: string,
+  width: number,
+  height: number,
+): boolean {
+  if (!ports || !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return false;
+  try {
+    for (let y = 0; y < height; y += RASTER_HISTORY_TILE_SIZE) {
+      for (let x = 0; x < width; x += RASTER_HISTORY_TILE_SIZE) {
+        const rect = { x, y, width: Math.min(RASTER_HISTORY_TILE_SIZE, width - x), height: Math.min(RASTER_HISTORY_TILE_SIZE, height - y) };
+        const pair = ports.captureTilePair?.(beforeSourceId, afterSourceId, [rect]) ?? {
+          before: ports.captureTiles(beforeSourceId, [rect]), after: ports.captureTiles(afterSourceId, [rect]),
+        };
+        const tile = pair.before[0];
+        if (pair.before.length !== 1 || pair.after.length !== 1 || !tile
+          || tile.x !== x || tile.y !== y || tile.width !== rect.width || tile.height !== rect.height
+          || tile.data.byteLength === 0 || !rawTextureTilesEqual(pair.before, pair.after)) return false;
+      }
+    }
+    return true;
+  } catch { return false; }
 }
 
 /**

@@ -1,3 +1,5 @@
+import { registerPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
@@ -72,6 +74,38 @@ function subject(overrides: Partial<ConstructorParameters<typeof AutomationMutat
 }
 
 describe('AutomationMutationExecutor', () => {
+  it('refuses every mutation entry while full resolution is pending and allows a retry after upgrade', async () => {
+    let resolve!: () => void;
+    registerPendingFullResolutionUpgrade('photo', new Promise<void>(done => { resolve = done; }));
+    const run = vi.fn();
+    const open = vi.fn();
+    const task = vi.fn();
+    const { executor, runtime, createBlankDocument } = subject({
+      getStatus: () => revisionStatus(1),
+      getEditorCommands: () => [parameterCommand(run)],
+      openImageDataUrl: open, openProjectDocument: open, runTaskPack: task,
+    });
+    try {
+      const calls = [
+        () => executor.createBlankDocument({ width: 10, height: 10 }),
+        () => executor.openImageDataUrl({ dataUrl: 'data:image/png;base64,AAAA', name: 'Photo' }),
+        () => executor.openProjectDocument('project', 'ref'),
+        () => executor.correctPhotoTone({} as Parameters<typeof executor.correctPhotoTone>[0]),
+        () => executor.runEditorCommand({ id: 'editor.select.color-range', parameters: colorRangeParameters }),
+        () => executor.runRecipe(recipe),
+        () => executor.runRecipeVariants(recipe, []),
+        () => executor.runTaskPack('task'),
+      ];
+      for (const call of calls) await expect(call()).rejects.toThrow(FULL_RESOLUTION_COPY.pending);
+      expect(run).not.toHaveBeenCalled(); expect(open).not.toHaveBeenCalled(); expect(task).not.toHaveBeenCalled();
+      expect(createBlankDocument).not.toHaveBeenCalled();
+      expect(runtime.editor.addTextLayer).not.toHaveBeenCalled();
+      resolve(); await Promise.resolve();
+      await executor.createBlankDocument({ width: 10, height: 10 });
+      expect(createBlankDocument).toHaveBeenCalledOnce();
+    } finally { resolve(); forgetFullResolutionUpgrade('photo'); }
+  });
+
   it.each([false, true])('reports a witnessed parameterized command as completed (asynchronous: %s)', async (asynchronous) => {
     let revision = 1;
     const run = () => {

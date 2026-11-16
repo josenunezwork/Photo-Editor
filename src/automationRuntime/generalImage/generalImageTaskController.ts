@@ -1,4 +1,5 @@
 import { canPreparePixelsInWorker, preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
+import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 import { GeneralImageImageVariantsReviewHolds, createGeneralImageVariantsBatch, createGeneralImageVariantsRevocation, generalImageVariantsCapacity, generalImageVariantsRevokeRelease, runGeneralImageVariants, type GeneralImageVariantsBatchState, type GeneralImageVariantsRevocation } from './generalImageVariants';
@@ -1057,6 +1058,12 @@ export function createGeneralImageTaskController(
         return result.proposal;
       }
       catch (error) {
+        if (error instanceof GeneralImageUnsentModelRequestError && live(run) && view.assignmentId === reservation.assignmentId && view.taskId === current.taskId) {
+          modelReserved -= reservation.ceiling; taskModelReserved -= reservation.ceiling;
+          if (current.routing.route === 'repair') repairModelCalls -= 1;
+          set({ modelCalls: view.modelCalls - 1, modelCostMicros: modelReserved });
+          throw error;
+        }
         if (error instanceof GeneralImageModelTurnError && error.reason === 'invalid-model-receipt') {
           if (!live(run) || view.assignmentId !== reservation.assignmentId || view.taskId !== current.taskId || view.intentRevision !== current.intentEpoch) return null;
           modelReceiptInvalid = true;
@@ -1223,7 +1230,7 @@ export function createGeneralImageTaskController(
       ...(repairAvailable() && repair && workingContext() ? { repairInput: workingInputs.repairPlanning(repair, workingContext()!) } : {}),
       ...(!observedRead && input.sharePreviews && isGeneralImageWorkerFeatureReady(status, 'native-adjustment') && canvas.stageNativeAdjustmentStep ? { nativeAdjustmentStep: { version: 'general-image-native-adjustment-step-v1' as const, bases: nativeAvailable() ? ['ORIGINAL' as const, 'CURRENT' as const] : ['ORIGINAL' as const], remainingOperations: Math.max(0, GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments) } } : {}),
       ...(referenceCapability && originalReferenceSharing ? { originalReference: referenceCapability, originalReferenceAdmission: originalReferenceSharing.admission, originalReferenceEligible: workingAvailable() || repairAvailable() } : {}),
-      ...(parseGeneralImageImageVariantsCapability(status?.imageVariants)?.ready === true ? { imageVariants: variantsCapacity(status?.modelRouting[routingReason === 'routine' ? 'routine' : 'repair'].maxCostMicrosPerCall ?? 0)! } : {}),
+      ...(input.sharePreviews && imageServiceCapacity() && !refusalGuard.imageEditsDisabled() && parseGeneralImageImageVariantsCapability(status?.imageVariants)?.ready === true ? { imageVariants: variantsCapacity(status?.modelRouting[routingReason === 'routine' ? 'routine' : 'repair'].maxCostMicrosPerCall ?? 0)! } : {}),
       imageServicesAllowed: imageServiceCapacity() && !refusalGuard.imageEditsDisabled(), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}),
       maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: input.sharePreviews,
@@ -2089,6 +2096,7 @@ export function createGeneralImageTaskController(
         const ceiling = refreshed.imageCeilingMicros;
         const batch = createGeneralImageVariantsBatch({ requestId: makeTaskId(), taskId: task, intentEpoch: requestRevision }, count, ceiling);
         const eligible = () => current() && !batch.revoked;
+        let imageBoundMicros = 0;
         assignmentReserved += count * ceiling; taskImageCeilings += count * ceiling; taskImageCalls += count;
         variantBatch.state = batch;
         if (humanOptions) {
@@ -2096,7 +2104,7 @@ export function createGeneralImageTaskController(
           for (const candidate of view.candidates) { workingInputs.forget(candidate.id); candidatePrograms.delete(candidate.id); candidateLedgerShapes.delete(candidate.id); candidateEffectiveMasks.delete(candidate.id); }
           set({ candidates: [], selectedCandidateId: null, incumbentCandidateId: null, partialPreview: null });
         }
-        set({ phase: 'experimenting', humanCandidates: humanOptions, imageVariantsPending: true, imageCostMicros: assignmentReserved, activeRequirementIds: Object.freeze(claimed) });
+        set({ phase: 'experimenting', humanCandidates: humanOptions, humanCandidateBatch: undefined, imageVariantsPending: true, imageCostMicros: assignmentReserved, activeRequirementIds: Object.freeze(claimed) });
         journal('plan', VARIANTS_COPY.admitted(count, count * ceiling, humanOptions ? 0 : count * refreshed.expertReviewCeilingMicros, humanOptions ? 0 : refreshed.selectorCeilingMicros));
         variantBatch.active = true;
         let outcome: Awaited<ReturnType<typeof runGeneralImageVariants>>;
@@ -2122,6 +2130,9 @@ export function createGeneralImageTaskController(
               batch.imagesAccounted = true;
               for (const arm of result.outcomes) {
                 assignmentReserved -= ceiling - arm.receipt.retainedMicros;
+                if (arm.kind === 'candidate') taskImageCeilings -= ceiling - arm.receipt.retainedMicros;
+                // The worker's computed per-image bound, which prices a retry of this batch.
+                if (arm.kind === 'candidate') imageBoundMicros = Math.max(imageBoundMicros, arm.receipt.reservedMicros);
                 if (arm.receipt.dispatch === 'notSent') { taskImageCeilings -= ceiling; taskImageCalls -= 1; }
                 if (arm.kind === 'failed') { if (arm.failure.kind === 'auth' || arm.failure.kind === 'billing' || arm.failure.kind === 'model-unavailable') imageServiceBlocked = arm.failure.kind; const detail = VARIANTS_COPY.armFailed(arm.failure.kind, arm.failure.dispatch); recordAttempt('image-edit', 'failed', claimed, null, detail); journal('failure', detail); }
               }
@@ -2171,7 +2182,10 @@ export function createGeneralImageTaskController(
         }
         if (!current() || outcome.kind === 'stale') { feedback = VARIANTS_COPY.stale; continue; }
         settleCycle();
-        if (outcome.kind === 'human') { running = false; set({ phase: 'partial', terminalReason: 'planner-complete', summary: outcome.summary, question: null }); recordTask('partial'); return; }
+        if (outcome.kind === 'human') {
+          const phase = outcome.ready === outcome.requested ? 'ready' : 'partial';
+          running = false; set({ phase, humanCandidateBatch: { requested: outcome.requested, ready: outcome.ready, ...(imageBoundMicros > 0 ? { imageBoundMicros } : {}) }, terminalReason: 'planner-complete', summary: outcome.summary, question: null }); recordTask(phase); return;
+        }
         const choice = outcome.kind === 'selected' ? outcome.candidate : null;
         const selected = choice ? view.candidates.find(candidate => candidate.id === choice.id && candidate.pixels === choice.pixels) ?? null : null;
         if (!selected || !workingInputs.available(selected, context)) { const summary = outcome.kind === 'selected' ? VARIANTS_COPY.partial : outcome.summary; running = false; set({ phase: 'partial', terminalReason: 'variants-partial', summary, question: null }); settleWithMinorDelivery(summary); recordTask('partial'); return; }
@@ -2838,8 +2852,8 @@ export function createGeneralImageTaskController(
           if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved) { fail(runEpoch, 'invalid-receipt', 'The image service returned an invalid charge.'); return; }
           if (pendingMethod && (!service.method || service.method.contentDigest !== pendingMethod.execution.contentDigest || service.method.invocationDigest !== pendingMethod.execution.invocationDigest || service.method.serviceContextDigest !== pendingMethod.execution.serviceContextDigest)) { fail(runEpoch, 'invalid-receipt', 'The image service returned an invalid method receipt.'); return; }
           if (!pendingMethod && service.method !== undefined) { fail(runEpoch, 'invalid-receipt', 'The image service returned an unexpected method receipt.'); return; }
-          // A reported charge settles this live reservation; the worker grant still consumes its full ceiling.
-          if (service.costStatus === 'reported') { assignmentReserved -= reserved - service.chargedMicros; set({ imageCostMicros: assignmentReserved }); }
+          // A validated charge settles the hold to the adapter's computed bound or reported cost.
+          if (service.costStatus === 'reported' || service.costStatus === 'upper-bound') { assignmentReserved -= reserved - service.chargedMicros; taskImageCeilings -= reserved - service.chargedMicros; set({ imageCostMicros: assignmentReserved }); }
           if (workingBase && !preservesGeneralImageWorkingInput(source, workingBase, service.pixels, mask, repairSelection ? repairSelection.footprint : mask)) { const detail = repairSelection ? REPAIR_COPY.protection : WORKING_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, detail); journal('failure', detail); feedback = detail; continue; }
           const servicePixels = !workingBase && !service.workingOutput && serviceMask !== null && proposal.maskAssetId === serviceMask.id ? clampServiceCandidateOutsideMask(serviceSource, service.pixels, serviceMask) : service.pixels;
           result = { kind: 'candidate', pixels: servicePixels, ...(service.workingOutput ? { workingOutput: service.workingOutput } : {}), report: { summary: service.summary, measurements: service.measurements } };
@@ -2853,7 +2867,7 @@ export function createGeneralImageTaskController(
           if (released) { assignmentReserved -= reserved; taskImageCeilings -= reserved; }
           const blocked = classified && (classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable');
           if (blocked) imageServiceBlocked = classified.kind;
-          const reason = blocked ? `Image service unavailable (${classified.kind}); fix its setup before starting a new task.` : 'The image-service call failed.';
+          const reason = classified?.kind === 'billing' && classified.dispatch === 'notSent' ? VARIANTS_COPY.spendingLimit : blocked ? `Image service unavailable (${classified.kind}); fix its setup before starting a new task.` : 'The image-service call failed.';
           const accounting = released ? 'The request was not sent; its reservation was released.' : 'Its reservation remains spent.';
           set({ activeRequirementIds: [], imageCostMicros: assignmentReserved });
           recordAttempt(attemptKind, 'failed', claimed, null, `${reason} ${accounting}`, null, requestRevision);

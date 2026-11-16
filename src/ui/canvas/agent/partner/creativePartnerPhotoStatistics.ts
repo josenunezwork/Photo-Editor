@@ -1,6 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { Compositor } from '@/engine/Compositor';
-import { isAskUserTyping, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
+import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { askStarterModelKey } from './askStarterThumbnails';

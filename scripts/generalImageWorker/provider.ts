@@ -1,3 +1,4 @@
+import { openAIImageCostBound } from './imagePrices';
 import { createImageVariantSelectorProvider } from './imageVariantSelectorProvider';
 import type { GeneralImageImageVariantSelectionBackend } from '@/lib/automation/generalImage/imageVariantTypes';
 import { requestProviderPreflight } from './providerPreflight';
@@ -297,7 +298,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
   async function editImages(request: GeneralImageServiceRequest, count: 1 | 3, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<readonly GeneralImageServiceResult[]> {
     if (!key || imageService === null) throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');
     const configuredCap = imageService.maxCostMicrosPerCall;
-    if (!finiteInteger(request.maxCostMicros, configuredCap, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');
+    if (!finiteInteger(request.maxCostMicros, 1, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');
     const geometry = imageEditGeometry(request.source.width, request.source.height);
     const sourcePixels = decodeGeneralImagePixels(request.source);
     const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
@@ -317,6 +318,19 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     }
     form.append('image[]', pngBlob(geometry.width, geometry.height, paddedSource), 'source.png');
     if (localMask !== null) form.set('mask', pngBlob(geometry.width, geometry.height, externalMask(localMask, request.source.width, request.source.height, geometry)), 'mask.png');
+    if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    let counted: unknown;
+    try {
+      counted = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: form.get('model'), input: [{ role: 'user', content: [
+        { type: 'input_text', text: form.get('prompt') },
+        ...await Promise.all([...form.getAll('image[]'), ...(form.has('mask') ? [form.get('mask')!] : [])].map(async image => ({ type: 'input_image', image_url: 'data:image/png;base64,' + Buffer.from(await (image as Blob).arrayBuffer()).toString('base64'), detail: 'high' }))),
+      ] }] }) }, fetcher, signal, maximumResponseBytes: 65_536 });
+    } catch { throw new ImageServiceFailure('input', 'notSent', 'The image request cannot be priced because its input token count is unavailable.'); }
+    const totalBound = isRecord(counted) && finiteInteger(counted.input_tokens, 0, 10_000_000)
+      ? openAIImageCostBound({ model: String(form.get('model')), width: geometry.width, height: geometry.height, quality: 'auto', count, inputTokens: counted.input_tokens, partialImages: streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0 }) : null;
+    if (totalBound === null) throw new ImageServiceFailure('input', 'notSent', 'This image model or request has no reviewed price bound.');
+    const reservedMicros = Math.ceil(totalBound / count);
+    if (reservedMicros > configuredCap || reservedMicros > request.maxCostMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs ${String(reservedMicros)} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`);
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     let response: Response;
     try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal, headers: { Authorization: 'Bearer ' + key }, body: form }); }
@@ -397,7 +411,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
       return {
         pixels,
-        summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: { ...restored.measurements, ...guarded.measurements }, chargedMicros: configuredCap, costStatus: 'upper-bound',
+        summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: { ...restored.measurements, ...guarded.measurements }, chargedMicros: reservedMicros, costStatus: 'upper-bound',
       };
     }));
   }

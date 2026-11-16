@@ -230,3 +230,27 @@ Model, image-service, and total allowances cover the whole collection. Collectio
 Reservations and conservative holds are upper estimates, not invoices. Failed or uncertain requests can retain reservations; reopening or resuming does not create a fresh allowance. The provider determines actual charges. A budget hold calls for inspecting remaining limits and retained outcomes, rather than assuming another request can run.
 
 Storage and job quotas can also pause or prevent work. Deliver retained outputs when storage is full, and review older local jobs before starting another. A quota pause, verified image result, completed file write, and successful visual edit are separate facts.
+
+## Check the workflow without a provider
+
+Run `npm run engine -- --provider replay --origin http://127.0.0.1:5173` beside the agentic editor.
+Replay ignores saved engine settings, needs neither Docker nor credentials, and makes no provider requests.
+The editor labels it **Replay engine — no real generation**, including while a task is working.
+Connect from Ask, choose **3** options, allow previews and the fixture image service, and set an image allowance of
+at least $0.30. Send a request: this replays the same warming scenario as the engine candidate e2e fixtures,
+regardless of the words entered. The amounts in the fixture are simulated; nothing is billed.
+The scenario exercises setup, pairing again, cancellation, result delivery, selection, Keep and Undo.
+It is a workflow check, not a preview of a model's image quality. Unsupported operations are refused locally.
+Stop the replay engine with Ctrl+C before starting a real engine on the same port.
+For an isolated test listener, replay also accepts `--port`; the editor's normal connection stays on port 48732.
+
+Image requests are priced before generation using the dated standard-price table in
+`scripts/generalImageWorker/imagePrices.ts`. OpenAI requests require a successful input token count, reserve the
+maximum quality for `auto`, and include all requested images and streaming partials. If the count or model price
+is unavailable, or the computed bound exceeds the configured ceiling or remaining allowance, generation is refused.
+Gemini reserves its bounded input, thinking, output and image costs. A successful result records that computed
+bound, rather than the configured ceiling. No cache discount is assumed. The configured limits are unchanged.
+
+Browser pairings expire after 24 hours without use. New connections evict the oldest idle pairing at capacity;
+active requests and live tasks remain protected. If all sessions are busy, Ask reports that the engine has too many
+connections and suggests restarting it.

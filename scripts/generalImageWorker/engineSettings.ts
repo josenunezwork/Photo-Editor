@@ -13,6 +13,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
@@ -132,13 +133,13 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
   const runtime = await ports.exists(socket) && await ports.command('docker', ['--host', `unix://${socket}`, 'version', '--format', '{{.Server.Version}}']).then(() => true, () => false);
   checks.push(runtime ? { name: 'Container runtime', ok: true, detail: `Reachable at ${socket}.` }
     : { name: 'Container runtime', ok: false, detail: `Nothing answers at ${socket}.`, fix: 'Start the container runtime (for example: colima start --profile gimpshop-image-agent), or set docker-socket to its socket path.' });
-  const image = flag(args, 'docker-image');
+  const image = flag(args, 'docker-image') ?? GENERAL_IMAGE_DOCKER_IMAGE;
   let imageId: string | null = null;
   if (image && runtime) {
     imageId = await ports.command('docker', ['--host', `unix://${socket}`, 'image', 'inspect', '--format', '{{.Id}}', image]).then(out => out.trim(), () => null);
-    checks.push(imageId !== null ? { name: 'Sandbox image', ok: true, detail: `${image} is present.` } : { name: 'Sandbox image', ok: false, detail: `${image} is not in the container runtime.`, fix: 'Build or load that image, or remove the docker-image setting to use the default.' });
+    checks.push(imageId !== null ? { name: 'Sandbox image', ok: true, detail: `${image} is present.` } : { name: 'Sandbox image', ok: false, detail: `${image} is not in the container runtime.`, fix: 'Build or load that image, or set docker-image to an installed sandbox image.' });
   }
-  checks.push(await namedHelpersCheck(flag(args, 'qualified-python-tools'), image, runtime, imageId, ports));
+  checks.push(await namedHelpersCheck(flag(args, 'qualified-python-tools'), flag(args, 'docker-image'), runtime, imageId, ports));
   const sam = (['sam31-python', 'sam31-checkpoint', 'sam31-code-root'] as const).map(name => [name, flag(args, name)] as const);
   if (sam.every(([, value]) => value === null)) checks.push({ name: 'Object detection', ok: true, detail: 'Not configured: tasks run without detected object regions.' });
   else {

@@ -2,7 +2,7 @@ import { IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IM
 import { canPreparePixelsInWorker, preparePixelsInWorker } from './pixelPreparationClient';
 import { parseGeneralImagePhotoWarmupRequest, parseGeneralImagePhotoWarmupResult } from './photoWarmup';
 import { createGeneralImageStatusRequest } from './statusRequest';
-import { GeneralImageWorkerHttpError } from './errors';
+import { GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
 import { parseGeneralImageImageVariantOutcome, parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from './imageVariantProtocol';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
@@ -57,7 +57,15 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function createTransport(pairingUri: string) {
+function createTransport(pairingUri: string, onTransportFailure?: () => void) {
+  async function connectedFetch(url: string, init: RequestInit): Promise<Response> {
+    try { return await fetch(url, init); }
+    catch (error) { if (!init.signal?.aborted || init.signal.reason?.name === 'TimeoutError') onTransportFailure?.(); throw error; }
+  }
+  async function readPart(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal) {
+    try { return await reader.read(); }
+    catch (error) { if (!signal.aborted || signal.reason?.name === 'TimeoutError') onTransportFailure?.(); throw error; }
+  }
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
   let binaryTransport = false;
   const knownRasters = new Set<string>();
@@ -98,7 +106,7 @@ function createTransport(pairingUri: string) {
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
     const headers = { Authorization: `Bearer ${pairing!.token}`, ...(payload === null ? {} : { 'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json' }) };
     for (let attempt = 0; ; attempt += 1) {
-      const response = await fetch(`${pairing!.origin}/v1/${path}`, {
+      const response = await connectedFetch(`${pairing!.origin}/v1/${path}`, {
         method: payload === null ? 'GET' : 'POST',
         headers, body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store',
         signal: requestSignal,
@@ -115,7 +123,7 @@ function createTransport(pairingUri: string) {
       let size = 0; let content = ''; let value: unknown;
       try {
         for (;;) {
-          const part = await reader.read();
+          const part = await readPart(reader, requestSignal);
           if (part.done) break;
           size += part.value.byteLength;
           if (size > maxResponseBytes) throw new Error('The image worker response exceeds the limit.');
@@ -164,7 +172,7 @@ function createTransport(pairingUri: string) {
     const headers = { Authorization: `Bearer ${pairing!.token}`, 'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json', Accept: 'application/x-ndjson, application/json' };
     const maxStreamBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 1);
     for (let attempt = 0; ; attempt += 1) {
-      const response = await fetch(`${pairing!.origin}/v1/${path}`, {
+      const response = await connectedFetch(`${pairing!.origin}/v1/${path}`, {
         method: 'POST', headers, body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: requestSignal,
       });
       const contentType = (response.headers.get('Content-Type') ?? '').toLowerCase();
@@ -179,7 +187,7 @@ function createTransport(pairingUri: string) {
         let size = 0; let content = ''; let value: unknown;
         try {
           for (;;) {
-            const part = await reader.read();
+            const part = await readPart(reader, requestSignal);
             if (part.done) break;
             size += part.value.byteLength;
             if (size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
@@ -226,7 +234,7 @@ function createTransport(pairingUri: string) {
       };
       try {
         for (;;) {
-          const part = await reader.read();
+          const part = await readPart(reader, requestSignal);
           if (part.done) break;
           size += part.value.byteLength;
           if (size > maxStreamBytes) throw new Error('The image worker response exceeds the limit.');
@@ -257,12 +265,12 @@ function createTransport(pairingUri: string) {
     if (value === null) throw new Error(GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE);
     return value;
   }
-  return { request, requestImageEdit, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal, response => { if (response.headers.get(IMAGE_PACKET_HEADER) === IMAGE_PACKET_VERSION) binaryTransport = true; rememberRasters(response); }) };
+  return { request, requestImageEdit, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal, onTransportFailure, response => { if (response.headers.get(IMAGE_PACKET_HEADER) === IMAGE_PACKET_VERSION) binaryTransport = true; rememberRasters(response); }) };
 }
 
 /** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */
-export function createGeneralImageWorkerClient(pairingUri: string): GeneralImageWorkerPort {
-  const { request, requestImageEdit, admitted, sendable, statusRequest } = createTransport(pairingUri);
+export function createGeneralImageWorkerClient(pairingUri: string, onTransportFailure?: () => void): GeneralImageWorkerPort {
+  const { request, requestImageEdit, admitted, sendable, statusRequest } = createTransport(pairingUri, onTransportFailure);
   return {
     ...createGeneralImageDiagnosticCandidateClient(request),
     ...createGeneralImageNativeAdjustmentClient(request),
@@ -318,8 +326,12 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     },
     async activateWorkingInput(input, signal) { const sent = sendable(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
     async propose(input, signal) {
-      const sent = input.imageVariants !== undefined || input.modelCallCapacity !== undefined || input.originalReference !== undefined || input.originalReferenceAdmission !== undefined || input.originalReferenceEligible !== undefined || input.diagnosticCandidate !== undefined || input.diagnosticCandidateSelection !== undefined || input.diagnosticCandidateTarget !== undefined || input.diagnosticCandidates !== undefined || input.currentRegionInput !== undefined || input.localRepairInput !== undefined || input.repairReviewVersion !== undefined || input.repairInput !== undefined || input.qualityEvidence !== undefined ? sendable(parseGeneralImageModelRequest(input)) : input;
-      if (sent.qualityEvidence && !await verifyGeneralImageQualityReviewContext(sent.qualityEvidence, sent.previews, sent.qualityEvidence, () => !signal.aborted)) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      let sent: typeof input;
+      try { sent = input.imageVariants !== undefined || input.modelCallCapacity !== undefined || input.originalReference !== undefined || input.originalReferenceAdmission !== undefined || input.originalReferenceEligible !== undefined || input.diagnosticCandidate !== undefined || input.diagnosticCandidateSelection !== undefined || input.diagnosticCandidateTarget !== undefined || input.diagnosticCandidates !== undefined || input.currentRegionInput !== undefined || input.localRepairInput !== undefined || input.repairReviewVersion !== undefined || input.repairInput !== undefined || input.qualityEvidence !== undefined ? sendable(parseGeneralImageModelRequest(input)) : input; } catch { throw new GeneralImageUnsentModelRequestError(); }
+      try {
+        if (sent.qualityEvidence && !await verifyGeneralImageQualityReviewContext(sent.qualityEvidence, sent.previews, sent.qualityEvidence, () => !signal.aborted)) throw new GeneralImageUnsentModelRequestError();
+        if (new TextEncoder().encode(JSON.stringify(sent)).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new GeneralImageUnsentModelRequestError();
+      } catch { throw new GeneralImageUnsentModelRequestError(); }
       let wire: unknown;
       try { wire = await request('turn', sent, signal); }
       catch (error) { if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-model-receipt'); throw error; }

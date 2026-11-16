@@ -3,7 +3,7 @@ import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
 import type { CutoutDetailMask } from './cutoutDetails';
 import { cutoutBorderStatistics, removeEnclosedBackground } from './cutoutDetails';
 import { dilate, erode, labelComponents } from './morphology';
-import { maskSanity } from './subject';
+import { maskSanity } from './maskSanity';
 
 export interface CutoutAssessment { valid: boolean; coverage: number; mainBodyShare: number }
 

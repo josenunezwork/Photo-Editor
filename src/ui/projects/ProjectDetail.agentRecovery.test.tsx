@@ -10,6 +10,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
+import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
 import { PROJECT_ARCHIVE_RECEIPT_COPY } from './projectArchiveReceiptCopy';
@@ -50,6 +51,7 @@ function mount(onBack = vi.fn()) {
 }
 
 beforeEach(async () => {
+  localStorage.clear();
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('IDBKeyRange', IDBKeyRange);
   await saveProject(project);
@@ -68,6 +70,7 @@ describe('Project Detail saved recovery', () => {
     const user = userEvent.setup();
     mount();
     const description = projectVersionDescription(project.documents[0].versions![0], 1, 1);
+    if (screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }).getAttribute('aria-expanded') !== 'true') await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
     await user.click(screen.getByRole('button', { name: 'Versions of Portrait (1)' }));
     await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersion(description) }));
     const dialog = screen.getByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle });
@@ -75,6 +78,7 @@ describe('Project Detail saved recovery', () => {
     await user.click(within(dialog).getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionCancel }));
     expect(await loadProjectStrict(project.id)).toEqual(project);
 
+    if (screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }).getAttribute('aria-expanded') !== 'true') await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
     await user.click(screen.getByRole('button', { name: 'Versions of Portrait (1)' }));
     await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersion(description) }));
     await user.click(within(screen.getByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionTitle }));
@@ -126,4 +130,39 @@ describe('Project Detail saved recovery', () => {
     expect(await loadProjectStrict(project.id)).toEqual(project);
   });
 
+});
+
+
+describe('photo name persistence', () => {
+  it('retains Undo after a confirmed rename even if refreshing the grid cache fails', async () => {
+    const user = userEvent.setup();
+    useLibraryStore.setState({ applySyncProjectPostimage: () => { throw new Error('Cache listener failed'); } });
+    mount();
+    await user.dblClick(document.querySelector('[data-project-doc-title]')!);
+    const dialog = screen.getByRole('dialog', { name: PROJECT_GRID_COPY.rename });
+    await user.clear(within(dialog).getByRole('textbox'));
+    await user.type(within(dialog).getByRole('textbox'), 'Renamed');
+    await user.click(within(dialog).getByRole('button', { name: PROJECT_GRID_COPY.save }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.rename })).toBeNull());
+    expect((await loadProjectStrict(project.id))?.documents[0].title).toBe('Renamed');
+    expect(screen.getByText(PROJECT_GRID_COPY.refresh)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.undo }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: PROJECT_GRID_COPY.undo })).toBeNull());
+    expect((await loadProjectStrict(project.id))?.documents).toEqual(project.documents);
+  });
+
+  it('renames and undoes display names through the actual stored project', async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.dblClick(document.querySelector('[data-project-doc-title]')!);
+    const dialog = screen.getByRole('dialog', { name: PROJECT_GRID_COPY.rename });
+    await user.clear(within(dialog).getByRole('textbox'));
+    await user.type(within(dialog).getByRole('textbox'), 'Spring 1');
+    await user.click(within(dialog).getByRole('button', { name: PROJECT_GRID_COPY.save }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.rename })).toBeNull());
+    expect((await loadProjectStrict(project.id))?.documents[0].title).toBe('Spring 1');
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.undo }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: PROJECT_GRID_COPY.undo })).toBeNull());
+    expect((await loadProjectStrict(project.id))?.documents).toEqual(project.documents);
+  });
 });

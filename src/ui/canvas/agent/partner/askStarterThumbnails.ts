@@ -1,6 +1,6 @@
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
 import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, lookRequestsMood, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
-import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
+import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { subjectPhotoModelKey, subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 import { ASK_STARTER_THUMBNAIL_CSS_PX } from '@/engine/askDraftPreview';
@@ -8,10 +8,10 @@ import type { DraftThumbnailSampler, ReadbackPixels } from '@/engine/Compositor'
 import { creativeStreamedSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/creativePartner/existingGraphAdmission';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import {
   analysePhotoStatistics,
   autoCorrection,
-  autoCorrectionKind,
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type {

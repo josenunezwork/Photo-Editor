@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,7 +10,7 @@ import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
 
@@ -42,6 +43,9 @@ vi.mock('@/lib/library/bulkIngest', () => ({
 }));
 
 import { ingestFilesToProject } from '@/lib/library/bulkIngest';
+import { writeProjectGridView } from './projectGridViewState';
+import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
+import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
@@ -94,9 +98,16 @@ function project(id = 'project-1', documents: LibraryDocumentRef[] = [versionedD
   return { id, name: 'Portrait project', createdAt: 1, updatedAt: 1, documents };
 }
 
-function renderDetail(shown: LibraryProject) {
+function InstallActions({ actions }: { actions: CanvasActions }) {
+  const registry = useCanvasActionsRegistry();
+  useEffect(() => { registry.setActions(actions); }, [actions, registry.setActions]);
+  return null;
+}
+
+function renderDetail(shown: LibraryProject, actions?: CanvasActions) {
   return render(
     <CanvasActionsProvider>
+      {actions ? <InstallActions actions={actions} /> : null}
       <HostedAccessGate>
         <TooltipProvider>
           <ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined} project={shown} />
@@ -136,6 +147,8 @@ function controlledAnimationFrames() {
 beforeEach(() => {
   discardProjectNotesDraft('project-1');
   discardProjectNotesDraft('project-2');
+  localStorage.clear();
+  Element.prototype.scrollIntoView = vi.fn();
   ingest.mockClear();
   getHandle.mockReset();
   useEditorStore.setState({ hubOpen: true });
@@ -146,6 +159,7 @@ describe('Project Detail import ownership', () => {
   it('makes an unavailable saved source keyboard reachable without opening it', async () => {
     const ref: LibraryDocumentRef = { ...versionedDocument(), source: { kind: 'placeholder', reason: 'remote-pending' } };
     renderDetail(project('project-1', [ref]));
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
     const launcher = document.querySelector<HTMLButtonElement>('[data-project-doc-open="ref-1"]');
     if (!launcher) throw new Error('Missing saved-source launcher');
     expect(launcher.getAttribute('aria-label')).toContain(PROJECT_OPEN_SESSION_COPY.savedSourceLabel(ref.title));
@@ -276,6 +290,7 @@ describe('Project Detail confirmation recovery', () => {
     const user = userEvent.setup();
     renderDetail(project());
 
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
     await user.click(screen.getByRole('button', { name: 'Remove Portrait from project' }));
     const confirm = await screen.findByRole('button', { name: 'Remove Document' });
     await user.click(confirm);
@@ -294,6 +309,7 @@ describe('Project Detail confirmation recovery', () => {
     const user = userEvent.setup();
     const original = project();
     const rendered = renderDetail(original);
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
     await user.click(screen.getByRole('button', { name: 'Versions of Portrait (2)' }));
     await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersion(projectVersionDescription(original.documents[0].versions![0], 1, 2)) }));
 
@@ -474,5 +490,98 @@ describe('Project Detail entry focus ownership', () => {
       view.unmount();
       frames.restore();
     }
+  });
+});
+
+
+describe('photo manager grid', () => {
+  it('selects through the whole photo and moves selection with arrows, rates and flags with Cull keys', async () => {
+    const second = { ...versionedDocument(), id: 'ref-2', title: 'Second photo' };
+    const shown = project('project-1', [versionedDocument(), second]);
+    useLibraryStore.setState({ projects: [shown] });
+    const rating = vi.fn(async () => ({ status: 'changed' as const, project: shown }));
+    const flag = vi.fn(async () => ({ status: 'changed' as const, project: shown }));
+    useLibraryStore.setState({ setDocumentRating: rating, setDocumentFlag: flag });
+    renderDetail(shown);
+    const first = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
+    expect(first).not.toBeNull();
+    fireEvent.click(first);
+    expect(first.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    const next = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-2"]')!;
+    expect(document.activeElement).toBe(next);
+    fireEvent.keyDown(next, { key: '5' });
+    await waitFor(() => expect(rating).toHaveBeenCalledWith('project-1', 'ref-2', 5));
+    await waitFor(() => expect(next.disabled).toBe(false));
+    fireEvent.keyDown(next, { key: 'p' });
+    await waitFor(() => expect(flag).toHaveBeenCalledWith('project-1', 'ref-2', 'pick'));
+    await waitFor(() => expect(next.disabled).toBe(false));
+    fireEvent.keyDown(next, { key: 'x' });
+    await waitFor(() => expect(flag).toHaveBeenCalledWith('project-1', 'ref-2', 'reject'));
+  });
+
+  it('rates through the nonmodal photo details without treating it as a blocking dialog', async () => {
+    const shown = project();
+    const rating = vi.fn(async () => ({ status: 'changed' as const, project: shown }));
+    useLibraryStore.setState({ setDocumentRating: rating });
+    renderDetail(shown);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
+    await user.click(screen.getByRole('button', { name: 'Rate Portrait 4 stars' }));
+    await waitFor(() => expect(rating).toHaveBeenCalledWith('project-1', 'ref-1', 4));
+  });
+
+  it('includes selected photos hidden by a filter in an F2 bulk rename', async () => {
+    const shown = project('project-1', [versionedDocument(), { ...versionedDocument(), id: 'ref-2', title: 'Second photo' }]);
+    useLibraryStore.setState({ projects: [shown] });
+    writeProjectGridView('project-1', { selected: ['ref-1', 'ref-2'], query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'Port' } });
+    renderDetail(shown);
+    fireEvent.keyDown(document.querySelector('[data-project-photo-target]')!, { key: 'F2' });
+    expect((await screen.findByRole('textbox', { name: PROJECT_GRID_COPY.pattern }) as HTMLInputElement).value).toBe('Photo {n}');
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('opens with a photo double click or Enter, while a single click only selects', async () => {
+    const open = vi.fn(async () => ({ opened: false, reason: 'Test declined opening' }));
+    const actions = { canAddDocumentTab: true, openLibrarySnapshotInTab: open, showToast: vi.fn() } as unknown as CanvasActions;
+    renderDetail(project(), actions);
+    const target = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
+    expect(target).not.toBeNull();
+    fireEvent.click(target);
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.doubleClick(target);
+    await waitFor(() => expect(open).toHaveBeenCalledWith('head', 'Portrait', { preserveHubOnOpen: true }));
+    await waitFor(() => expect(target.disabled).toBe(false));
+    fireEvent.keyDown(target, { key: 'Enter' });
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+  });
+
+  it('opens rename with F2 or the name, and toggles a fitted quick look with Space', async () => {
+    renderDetail(project());
+    const target = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
+    expect(target).not.toBeNull();
+    fireEvent.keyDown(target, { key: 'F2' });
+    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.rename })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.doubleClick(document.querySelector('[data-project-doc-title]')!);
+    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.rename })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(target, { key: ' ' });
+    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: ' ' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('keeps filters, sort and selection across an editor visit and remount', async () => {
+    const shown = project();
+    const view = renderDetail(shown);
+    const target = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
+    expect(target).not.toBeNull();
+    fireEvent.click(target);
+    fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'Port' } });
+    view.unmount();
+    renderDetail(shown);
+    expect((document.querySelector('[data-project-photo-title]') as HTMLInputElement).value).toBe('Port');
+    expect(document.querySelector('[data-project-photo-target]')?.getAttribute('aria-pressed')).toBe('true');
   });
 });

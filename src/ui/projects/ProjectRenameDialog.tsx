@@ -15,15 +15,15 @@ export function ProjectRenameOutcome({ workflow, id }: { workflow: ProjectRename
     <div aria-atomic="true" aria-live="polite" className={uncertain
       ? 'rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary'
       : 'text-[12px] leading-5 text-secondary'} role="status">
-      {shown.phase === 'pending' ? <><p className="font-medium text-primary">{COPY.pending}</p><p>{COPY.pendingNotice}</p></>
+      {shown.phase === 'pending' ? <><p className="font-medium text-primary">{COPY.pending}</p><details><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.pendingNotice}</p></details></>
         : shown.phase === 'checking' ? <p>{COPY.checking}</p>
         : shown.phase === 'saved' ? <><p>{COPY.saved(shown.storedName ?? shown.name)}</p>
           {shown.storedName !== shown.name ? <p>{COPY.current(shown.name)}</p> : null}</>
         : shown.phase === 'unconfirmed' ? <><p className="font-medium">{COPY.unconfirmed}</p><p>{COPY.unconfirmedBody}</p></>
-        : shown.phase === 'matched' ? <><p className="font-medium">{COPY.matched}</p><p>{COPY.matchedNotice}</p></>
-        : shown.phase === 'different' ? <><p className="font-medium">{COPY.different}</p><p>{COPY.differentNotice}</p></>
-        : shown.phase === 'missing' ? <><p className="font-medium">{COPY.missing}</p><p>{COPY.missingNotice}</p></>
-        : <><p className="font-medium">{COPY.unreadable}</p><p>{COPY.unreadableNotice}</p></>}
+        : shown.phase === 'matched' ? <><p className="font-medium">{COPY.matched}</p><details><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.matchedNotice}</p></details></>
+        : shown.phase === 'different' ? <><p className="font-medium">{COPY.different}</p><details><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.differentNotice}</p></details></>
+        : shown.phase === 'missing' ? <><p className="font-medium">{COPY.missing}</p><details><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.missingNotice}</p></details></>
+        : <><p className="font-medium">{COPY.unreadable}</p><details><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.unreadableNotice}</p></details></>}
       {shown.requestedName && shown.phase !== 'saved' ? <p className="mt-2 break-words">{COPY.requested(shown.requestedName)}</p> : null}
       {shown.storedName !== null && shown.phase !== 'saved' ? <p className="break-words">{COPY.stored(shown.storedName)}</p> : null}
     </div>

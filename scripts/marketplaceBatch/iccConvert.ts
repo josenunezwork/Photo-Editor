@@ -94,7 +94,7 @@ function srgbEotf(x: number): number {
 export function inspectEmbeddedColorTransform(containerBytes: Uint8Array): IccInspectOutcome {
   const extracted = extractColorProfileFromBytes(containerBytes);
   if (!extracted.data) {
-    return { kind: 'untagged-or-srgb', profileName: extracted.summary.source === 'srgb-chunk' ? extracted.summary.name : null };
+    return { kind: 'untagged-or-srgb', profileName: extracted.summary.source === 'declared-srgb' ? extracted.summary.name : null };
   }
   const icc = extracted.data;
   const profileName = extracted.summary.name;

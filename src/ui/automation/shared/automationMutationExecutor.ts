@@ -1,3 +1,4 @@
+import { assertFullResolutionReady } from '@/lib/image/fullResolution';
 import type { TonePolicy } from '@/lib/automation/recipe/tonePolicySchema';
 import type { ToneReport } from '@/lib/automation/agent/creativePartner/tonePolicy';
 import type { AutomationCreateAndRunRecipeJsonPayload, AutomationCreateAndRunRecipeJsonVariantsPayload, AutomationCreateBlankDocumentPayload, AutomationOpenImageDataUrlPayload } from '@/lib/automation/recipe/commands';
@@ -44,6 +45,12 @@ export interface EditorCommandAutomationResult {
 
 export class AutomationMutationExecutor {
   constructor(private readonly deps: AutomationMutationExecutorDeps) {}
+
+  private assertMutationReady(): void {
+    this.deps.assertDocumentTransitionIdle();
+    // Refusing releases the session instead of holding its lock over the decode.
+    assertFullResolutionReady(this.deps.getStatus().document?.id);
+  }
 
   /** Use only for a composite caller (for example a mock multi-round run). */
   withSession<T>(work: (session: AutomationRuntimeSession) => Promise<T> | T): Promise<T> {
@@ -95,7 +102,7 @@ export class AutomationMutationExecutor {
   }
 
   async createBlankDocumentInSession(_session: AutomationRuntimeSession, payload: AutomationCreateBlankDocumentPayload): Promise<AutomationEditorStatus> {
-    this.deps.assertDocumentTransitionIdle();
+    this.assertMutationReady();
     return this.deps.createBlankDocument(payload);
   }
 
@@ -120,24 +127,24 @@ export class AutomationMutationExecutor {
   }
 
   async openImageDataUrlInSession(_session: AutomationRuntimeSession, payload: AutomationOpenImageDataUrlPayload): Promise<AutomationEditorStatus> {
-    this.deps.assertDocumentTransitionIdle();
+    this.assertMutationReady();
     return this.deps.openImageDataUrl(payload);
   }
 
   async openProjectDocumentInSession(_session: AutomationRuntimeSession, projectId: string, documentId: string): Promise<AutomationEditorStatus> {
-    this.deps.assertDocumentTransitionIdle();
+    this.assertMutationReady();
     return this.deps.openProjectDocument(projectId, documentId);
   }
 
   async correctPhotoToneInSession(policy: TonePolicy): Promise<ToneReport> {
-    this.deps.assertDocumentTransitionIdle();
+    this.assertMutationReady();
     const { correctPhotoTone } = await import('./correctPhotoTone');
-    this.deps.assertDocumentTransitionIdle();
+    this.assertMutationReady();
     return correctPhotoTone(policy);
   }
 
   async runEditorCommandInSession(_session: AutomationRuntimeSession, request: AutomationEditorCommandRunRequest): Promise<EditorCommandAutomationResult> {
-    this.deps.assertDocumentTransitionIdle();
+    this.assertMutationReady();
     // Preparation intentionally happens after acquisition: enabled/disabled state
     // may have changed while this command waited in the queue.
     const prepared = prepareEditorCommandExecution(this.deps.getEditorCommands(), request);
@@ -171,7 +178,7 @@ export class AutomationMutationExecutor {
     variables: AutomationRecipeVariables = {},
     reportSource: AutomationReportSource = 'browser-api',
   ): Promise<AutomationRunResult> {
-    this.deps.assertDocumentTransitionIdle();
+    this.assertMutationReady();
     const result = await session.runRecipe(recipe, this.deps.runtime, variables);
     this.deps.publishReport('run', result, reportSource);
     return result;
@@ -182,7 +189,7 @@ export class AutomationMutationExecutor {
     artifact: AiTreatmentPlanArtifact,
     reportSource: AutomationReportSource = 'browser-api',
   ): Promise<AutomationRunResult> {
-    this.deps.assertDocumentTransitionIdle();
+    this.assertMutationReady();
     const result = await session.runRecipe(artifact.recipeSnapshot, this.deps.runtime, {}, undefined, aiTreatmentPlanLookPresetSnapshots(artifact));
     this.deps.publishReport('run', result, reportSource, {
       kind: 'ai-treatment-plan-replay',
@@ -197,7 +204,7 @@ export class AutomationMutationExecutor {
     jobs: AutomationVariantJob[],
     reportSource: AutomationReportSource = 'browser-api',
   ): Promise<AutomationVariantRunResult> {
-    this.deps.assertDocumentTransitionIdle();
+    this.assertMutationReady();
     const result = await session.runVariantQueue(recipe, jobs, this.deps.runtime);
     this.deps.publishReport('variants', result, reportSource);
     return result;
@@ -208,7 +215,7 @@ export class AutomationMutationExecutor {
     id: string,
     reportSource: AutomationReportSource = 'browser-api',
   ): Promise<AutomationRunResult | AutomationVariantRunResult> {
-    this.deps.assertDocumentTransitionIdle();
+    this.assertMutationReady();
     return this.deps.runTaskPack(id, session, reportSource);
   }
 

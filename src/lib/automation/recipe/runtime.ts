@@ -1,3 +1,4 @@
+import { assertFullResolutionReady } from '@/lib/image/fullResolution';
 import type { AutomationCanvasActions, AutomationDocumentLease, AutomationDocumentMutationAuthority, AutomationExecutionAuthority, AutomationTransientDocumentLease, CanvasActionOutcome, CanvasMutationOptions, CompositeSnapshot, CompositeSnapshotRequest, ExportRequest, SizeRequest } from '@/lib/automation/agent/canvasPort';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
@@ -490,6 +491,10 @@ async function runAutomationStep(
   let outcome: CanvasActionOutcome | undefined;
   const mutationStep = step.type === 'apply-look-preset' || step.type === 'apply-photo-action' || step.type === 'add-text-layer' || step.type === 'resize-canvas' || isAutomationMintedRecipeStep(step);
   const documentWitnessBefore = mutationStep ? runtime.editor.getDocumentWitness?.() : undefined;
+  if (step.type !== 'operator-note' && step.type !== 'fit-to-window'
+    && step.type !== 'set-foreground-color' && step.type !== 'set-background-color') {
+    assertFullResolutionReady(runtime.editor.getDocumentWitness?.()?.documentId);
+  }
 
   if (step.type === 'apply-look-preset') {
     const historySnapshot = step.snapshot ? materializeLookPresetSnapshotV1(step.snapshot) : undefined;

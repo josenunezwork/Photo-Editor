@@ -1,3 +1,5 @@
+import { PNG } from 'pngjs';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { expect, test, type Page } from '@playwright/test';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import type { LayerOpacityToken } from '@/state/layerOpacityDraft';
@@ -84,6 +86,84 @@ async function instrumentCreateBlankDocument(page: Page): Promise<void> {
     };
   });
 }
+
+test('refuses direct, DOM and recipe edits until a large photo reaches full resolution', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page.evaluate(() => {
+    const state = window as Window & { __fullDecodeHeld?: boolean; __releaseFullDecode?: () => void };
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      private readonly decode: boolean;
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.decode = String(url).includes('/decode.worker');
+      }
+      override postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions): void {
+        if (this.decode && (message as { preview?: boolean }).preview === false) {
+          state.__fullDecodeHeld = true;
+          state.__releaseFullDecode = () => {
+            delete state.__releaseFullDecode;
+            super.postMessage(message, transfer as StructuredSerializeOptions);
+          };
+        } else super.postMessage(message, transfer as StructuredSerializeOptions);
+      }
+    };
+  });
+  const png = new PNG({ width: 4000, height: 3000 });
+  for (let i = 0; i < png.data.length; i += 4) {
+    png.data[i] = (i / 4) % 2 ? 240 : 32;
+    png.data[i + 1] = 96; png.data[i + 2] = 160; png.data[i + 3] = 255;
+  }
+  try {
+    await page.locator('#canvas-workspace input[type="file"][accept*=".gimpshop"]').setInputFiles({
+      buffer: PNG.sync.write(png), mimeType: 'image/png', name: 'full-resolution-gate.png',
+    });
+    await expect.poll(() => page.evaluate(() => Boolean((window as Window & { __fullDecodeHeld?: boolean }).__fullDecodeHeld))).toBe(true);
+    await expect.poll(async () => (await getStatus(page)).document?.width).toBe(4000);
+    const before = await getStatus(page);
+    const failures = await page.evaluate(async () => {
+      const api = window.gimpshopAutomation!;
+      const direct = await api.runEditorCommand({ id: 'editor.layer.duplicate-layer' }).then(() => null, (error: Error) => error.message);
+      const recipe = await api.runRecipeJson(JSON.stringify({
+        id: 'full-resolution-proof', name: 'Full Resolution Proof', description: 'Keep original pixels.', loop: 'proofing-handoff', tags: [],
+        steps: [{ type: 'apply-look-preset', presetId: 'vivid' }],
+      })).then(() => null, (error: Error) => error.message);
+      const dom = await new Promise<string | null>(resolve => {
+        const listener = (event: Event) => {
+          const detail = (event as CustomEvent<{ id: string; ok: boolean; error?: string }>).detail;
+          if (detail.id !== 'full-resolution-dom') return;
+          window.removeEventListener('gimpshop:automation-result', listener);
+          resolve(detail.ok ? null : detail.error ?? 'Missing refusal reason.');
+        };
+        window.addEventListener('gimpshop:automation-result', listener);
+        window.dispatchEvent(new CustomEvent('gimpshop:automation-command', { detail: {
+          id: 'full-resolution-dom', command: 'run-editor-command', payload: { id: 'editor.layer.duplicate-layer' },
+        } }));
+      });
+      return { direct, recipe, dom };
+    });
+    expect(failures).toEqual({ direct: FULL_RESOLUTION_COPY.pending, recipe: FULL_RESOLUTION_COPY.pending, dom: FULL_RESOLUTION_COPY.pending });
+    const blocked = await getStatus(page);
+    expect(blocked.document).toEqual(before.document);
+    expect(blocked.history).toEqual(before.history);
+    expect(blocked.structure).toEqual(before.structure);
+    await page.evaluate(async () => {
+      (window as Window & { __releaseFullDecode?: () => void }).__releaseFullDecode?.();
+      const { awaitPendingFullResolutionUpgrade } = await import('/src/lib/image/fullResolution.ts');
+      await awaitPendingFullResolutionUpgrade(window.gimpshopAutomation!.getStatus().document!.id);
+    });
+    const result = await page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.layer.duplicate-layer' }));
+    expect(result.outcome).toBe('completed');
+    expect(result.status.history.undoCount).toBe(before.history.undoCount + 1);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(before.history.undoCount);
+  } finally {
+    await page.evaluate(() => (window as Window & { __releaseFullDecode?: () => void }).__releaseFullDecode?.());
+    browserErrors.assertClean();
+  }
+});
 
 test('holds the editor mutation gate across same-origin pages and releases one queued mutation', async ({ page }) => {
   const pageAErrors = collectBrowserErrors(page);

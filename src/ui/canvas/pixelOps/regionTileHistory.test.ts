@@ -5,6 +5,7 @@ import { captureRawTextureTiles, rawTileGlY, type RawTextureTileSnapshot } from 
 import { loadRegionTileCodec } from './regionTileCodec';
 import {
   clampRegionRect,
+  drawableMatchesBackup,
   coverageBytesDirtyRect,
   createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
@@ -390,5 +391,28 @@ describe('region geometry helpers', () => {
     const [, , restoredBefore, expectedAfter] = restoreDrawableTilesChecked.mock.calls[0]!;
     expect(restoredBefore).toEqual(plan.diff.before);
     expect(expectedAfter).toEqual(plan.diff.after);
+  });
+});
+
+describe('full-drawable no-op comparison', () => {
+  it('compares exact values in bounded tile pairs, including a partial edge', () => {
+    const source = new FakeDrawable(300, 270, () => 0.25);
+    const capture = vi.fn((_id: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => source.capture(rects));
+    expect(drawableMatchesBackup({ captureTiles: capture }, 'backup', 'live', 300, 270)).toBe(true);
+    expect(capture).toHaveBeenCalledTimes(8);
+    expect(capture.mock.calls.at(-1)?.[1]).toEqual([{ x: 256, y: 256, width: 44, height: 14 }]);
+  });
+  it('keeps history for a changed native value and stops at the first changed tile', () => {
+    const before = new FakeDrawable(300, 270, () => 0.25);
+    const after = new FakeDrawable(300, 270, () => 0.25);
+    after.data[0] = 0.25001;
+    const capture = vi.fn((id: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => (id === 'backup' ? before : after).capture(rects));
+    expect(drawableMatchesBackup({ captureTiles: capture }, 'backup', 'live', 300, 270)).toBe(false);
+    expect(capture).toHaveBeenCalledTimes(2);
+  });
+  it('keeps history when capture is missing, incomplete or fails', () => {
+    expect(drawableMatchesBackup(null, 'backup', 'live', 2, 2)).toBe(false);
+    expect(drawableMatchesBackup({ captureTiles: () => [] }, 'backup', 'live', 2, 2)).toBe(false);
+    expect(drawableMatchesBackup({ captureTiles: () => { throw new Error('Readback unavailable'); } }, 'backup', 'live', 2, 2)).toBe(false);
   });
 });
