@@ -186,3 +186,22 @@ describe('Ask mask commands', () => {
 it.each(['remove the spot', 'remove this blemish', 'clean up the dust'])('hands %s to the existing heal tool', words => {
   expect(askEditorCommands(commands, words).map(command => command.id)).toEqual(['tool.heal']);
 });
+
+it.each(['reduce the noise', 'reduce a noise', 'reduce an noise', 'reduce noise', 'make it less grainy', 'less grain', 'clean up the noise', 'denoise'])('offers the same denoise command for %s', words => {
+  expect(askEditorCommands(commands, words).map(command => command.title)).toEqual(['Denoise (Non-Local Means)']);
+});
+
+it.each([
+  ['add the text', 'Add Text Layer'], ['export as a jpeg', 'Export for Web'],
+  ['turn the mask into the selection', 'Mask to Selection'], ['crop to a square', 'Crop: Square (1:1)'],
+])('ignores articles consistently for %s', (words, title) => {
+  expect(askEditorCommands(commands, words)[0]?.title).toBe(title);
+});
+
+it.each(['remove the car', 'reduce noise only in the sky', 'make a grain silo', 'add the text and remove the car'])('preserves unmatched meaning in %s', words => {
+  expect(askEditorCommands(commands, words)).toEqual([]);
+});
+
+it.each([['the curves', 'Curves'], ['a vibrance', 'Vibrance'], ['an exposure', 'Exposure']])('ignores articles for uncurated command titles in %s', (words, title) => {
+  expect(askEditorCommands(commands, words)[0]?.title).toBe(title);
+});

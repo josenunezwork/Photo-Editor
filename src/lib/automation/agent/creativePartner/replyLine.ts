@@ -1,3 +1,4 @@
+import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
@@ -59,6 +60,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the colour: ${details}`,
+  smallCastCorrection: (cast: ColourCast, details: string) => `I couldn’t measure a strong ${cast === 'neutral' ? 'colour' : cast} cast; here’s a small correction: ${details}`,
   wholePhotoCorrection: 'Based on the whole photo',
   splitToneQuality: 'split toning',
   absentColor: (range: string) => `I couldn’t find much ${range} in this photo.`,
@@ -270,6 +272,14 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (input.undone === true) return reply(copy.undone(undoneChanges(changes), target), false);
   if (readWholeFrameLook(input.text).includingBackground) return reply(copy.includingBackground);
   if (changes.length === 0) return reply(copy.noChange);
+  const cast = readColourCastRequest(input.text);
+  if (cast) {
+    const colourChanges = changes.filter(change => change.kind === 'temperature');
+    const details = singleIntentListed.map(item => `${item.words} ${amount(item.change)}`).join(', ');
+    const small = colourChanges.every(change => Math.abs(change.to - change.from)
+      <= (change.field === 'temperaturePermille' ? CAST_SMALL_TEMPERATURE : CAST_SMALL_TINT));
+    return reply(small ? copy.smallCastCorrection(cast, details) : copy.correctedColour(details));
+  }
   const correctionKind = autoCorrectionKind(input.text);
   if (correctionKind) {
     const tempMag = Math.abs(changes.find(item => item.field === 'temperaturePermille')?.to ?? 0);

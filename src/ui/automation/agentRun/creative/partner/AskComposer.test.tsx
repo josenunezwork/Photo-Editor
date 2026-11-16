@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { TooltipProvider } from '@/ui/primitives';
-import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
 import { createRef, useState, type ReactElement } from 'react';
 import { cleanup, fireEvent, render as renderUnwrapped, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -271,7 +270,6 @@ describe('AskComposer compact presentation', () => {
     expect(send.parentElement?.tabIndex).toBe(0);
     expect(send.parentElement?.className).toContain('absolute');
     expect(send.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    expect(screen.getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel }).querySelectorAll('button')).toHaveLength(2);
     const tools = field.closest('form')!.lastElementChild!;
     expect(tools.className).toContain('h-8');
     expect(tools.childElementCount).toBe(2);
@@ -320,18 +318,7 @@ describe('AskComposer compact presentation', () => {
     expect(screen.queryByText(ASK_COPY.shortcut)).toBeNull();
   });
 
-  it('offers image-engine candidate options only when agentic providers are built in', () => {
-    render(<AskComposer {...props()} />);
-    expect(screen.getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeTruthy();
-    cleanup();
-    vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
-    try {
-      render(<AskComposer {...props()} />);
-      expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
-    } finally {
-      vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
-    }
-  });
+
 });
 
 /**
@@ -378,7 +365,7 @@ describe('AskComposer accessible name', () => {
   expect(ready.getAttribute('title')).toBe(ASK_COPY.submit);
 });
 
-it('keeps image-engine count options out of the empty photo entry', () => {
-  render(<AskComposer {...props({ hasPhoto: false })} />);
-  expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
+it('keeps the request composer focused on words and send', () => {
+  render(<AskComposer {...props()} />);
+  expect(screen.getAllByRole('button')).toHaveLength(1);
 });

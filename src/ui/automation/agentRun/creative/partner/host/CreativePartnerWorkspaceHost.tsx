@@ -205,15 +205,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
   const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
   const engineOffer = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.getOffer : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.getOffer : getNullEngineValue);
-  // A picture of the open photo for the empty panel: read once when Ask opens or the document changes, on this device only.
+  // The review sheet covers the canvas; the desktop column already shows the photo and needs no second capture.
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (!active || !preparationEnabled || currentDocumentId === null) { setPhotoPreviewUrl(null); return undefined; }
+    if (!active || !preparationEnabled || presentation !== 'sheet-review' || currentDocumentId === null) { setPhotoPreviewUrl(null); return undefined; }
     // After paint and after edits settle, so neither opening Ask nor a Keep is held up by the readback, and the
     // picture is of the photo as it is now (a live run showed the pre-Keep photo after a Keep).
     const timer = window.setTimeout(() => { setPhotoPreviewUrl(createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actionsRef.current?.sampleMergedPixels, 480), 480)); }, 300);
     return () => window.clearTimeout(timer);
-  }, [active, preparationEnabled, currentDocumentId, currentDocumentRevision]);
+  }, [active, preparationEnabled, presentation, currentDocumentId, currentDocumentRevision]);
   const showEditorPanels = useAgentWorkspaceStore(state => state.showEditorPanels);
   const returnToWorkspace = useAgentWorkspaceStore(state => state.returnToWorkspace);
   const peek = useAgentWorkspacePeek();
@@ -597,7 +597,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   );
   const subjectBackgroundEligible = askSubjectStartersEligible(currentDocumentRevision);
   const { starterThumbnails, onMoreMoodsOpenChange } = useAskStarterThumbnails({
-    active,
+    active: active && preparationEnabled,
     startersVisible,
     area: areaStarters,
     subjectBackgroundEligible,
@@ -966,7 +966,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return workspaceRef.current.register({ prepare: requests => photoPortRef.current.prepare(requests), keep: () => photoPortRef.current.keep() });
   }, [session, restoring]);
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
-    onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')) setInteractedPhoto(currentDocumentId); }}
+    onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')
+      && !event.target.hasAttribute('data-workspace-opening-focus')) setInteractedPhoto(currentDocumentId); }}
     onPointerOver={event => { if (event.target instanceof Element && event.target.closest('[data-ask-starter]')) setInteractedPhoto(currentDocumentId); }}
     onClickCapture={event => {
       // The sheet can open a different photo; capturing its checkbox click would reset the controlled input before Change.
