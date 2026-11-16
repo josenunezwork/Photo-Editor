@@ -26,7 +26,7 @@ import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/par
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
-import { isAskUserTyping, noteAskUserInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
+import { isAskUserTyping, noteAskUserInput } from '@/lib/shell/askIdleScheduler';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentRefusalV1, ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';

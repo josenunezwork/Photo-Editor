@@ -1,6 +1,6 @@
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
 import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, lookRequestsMood, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
-import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
+import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { subjectPhotoModelKey, subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 import { ASK_STARTER_THUMBNAIL_CSS_PX } from '@/engine/askDraftPreview';

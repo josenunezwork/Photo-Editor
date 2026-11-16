@@ -1,4 +1,4 @@
-import { runChunkedAskRange, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
+import { runChunkedAskRange, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { LightBackgroundMask, LightBackgroundReference } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import {
