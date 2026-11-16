@@ -22,6 +22,52 @@ export interface DocumentGeometryResourceWork {
   readonly operation: DocumentGeometryOperation;
 }
 
+export type InvertibleDocumentGeometryOperation = Extract<
+  DocumentGeometryOperation,
+  { readonly kind: 'flip-horizontal' | 'flip-vertical' | 'rotate-90-cw' | 'rotate-90-ccw' | 'rotate-180' }
+>;
+
+/** Pure pixel permutations invert without checkpoints; resampling and canvas clipping cannot. */
+export function inverseDocumentGeometryOperation(
+  operation: DocumentGeometryOperation,
+): InvertibleDocumentGeometryOperation | null {
+  switch (operation.kind) {
+    case 'flip-horizontal': return Object.freeze({ kind: 'flip-horizontal' });
+    case 'flip-vertical': return Object.freeze({ kind: 'flip-vertical' });
+    case 'rotate-90-cw': return Object.freeze({ kind: 'rotate-90-ccw' });
+    case 'rotate-90-ccw': return Object.freeze({ kind: 'rotate-90-cw' });
+    case 'rotate-180': return Object.freeze({ kind: 'rotate-180' });
+    case 'scale-image':
+    case 'crop':
+    case 'resize-canvas':
+      return null;
+  }
+}
+
+export function inverseDocumentGeometryResourceWork(
+  work: DocumentGeometryResourceWork,
+): DocumentGeometryResourceWork | null {
+  const inverse = inverseDocumentGeometryOperation(work.operation);
+  if (!inverse) return null;
+  return Object.freeze({
+    beforePlan: work.afterPlan,
+    afterPlan: work.beforePlan,
+    operation: inverse,
+  });
+}
+
+export function sliceDocumentGeometryResourceWork(
+  work: DocumentGeometryResourceWork,
+  start: number,
+  end: number,
+): DocumentGeometryResourceWork {
+  return Object.freeze({
+    beforePlan: work.beforePlan.slice(start, end),
+    afterPlan: work.afterPlan.slice(start, end),
+    operation: work.operation,
+  });
+}
+
 export interface DocumentGeometryResourceByteAccounting {
   /** Both history checkpoints retained by one reversible command. */
   readonly retainedCpuBytes: number;
