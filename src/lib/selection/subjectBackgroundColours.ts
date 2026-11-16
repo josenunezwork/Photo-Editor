@@ -1,4 +1,4 @@
-// Background colour words shared by Ask's requests and the batch pipeline (`subjectBackgroundFill.ts`).
+// Background colour words shared by Ask's requests and the batch pipeline.
 
 /**
  * A background colour named in words: a solid sRGB8 colour or a transparent cut-out. `isWhiteStudio`

@@ -609,14 +609,24 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/morphology.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/cutoutDetails.ts' },
+  // The cutout's mask polarity test and the matte preparation Ask's background replacement runs
+  // import no batch code, so the segmentation root reaches them without a static edge into
+  // `marketplace-batch` (which reads Agent copy).
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/maskSanity.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectMattePreparation.ts' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/ui/projects/marketplace-batch-lazy/' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/lib/marketplace/' },
+  // The batch fill (framing, layout, decontamination) belongs to the batch path; only Ask's colour
+  // words and the matte preparation leave it, and both live in their own modules.
+  { chunk: 'marketplace-batch', match: 'exact', path: 'src/lib/selection/subjectBackgroundFill.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'marketplace-batch', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts' },
   // Ask's lazy adapter stays here: it reads Agent copy, which the shared cutout root must not import.
   { chunk: 'marketplace-batch', match: 'exact', path: 'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts' },
+  // The face confidence grid comes from the same local model pass; Ask's face scoping reads it from here.
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectMask.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectPhotoKey.ts' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
@@ -864,6 +874,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSourceOpacity.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts' },
+  // Ask's colour words; the batch fill does not read them.
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/selection/subjectBackgroundColours.ts' },
   // Geometry execution enters CanvasView only through its reviewed dynamic
   // import. Its static Agent-family dependencies otherwise form an assets/
   // chunk that cannot resolve after an offline install, so bind this exact

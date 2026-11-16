@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { nearestBackgroundColourLabel, resolveBackgroundColourName } from './subjectBackgroundColours';
 import {
   extractGroundedContactShadowAlpha8,
-  nearestBackgroundColourLabel,
-  resolveBackgroundColourName,
   tightenSubjectEdgeSpill,
   upsampleAlpha8Bilinear,
   frameSubjectOnBackground,

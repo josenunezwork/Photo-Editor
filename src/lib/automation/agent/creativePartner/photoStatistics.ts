@@ -1,5 +1,3 @@
-import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
-import { repairAskSpellingV1 } from './spellingRepair';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
 /** Local composite estimates, never provider input or preservation evidence (ADR 0103). */
@@ -36,20 +34,6 @@ export interface PhotoStatistics {
 export type AutoCorrectionKind = 'all' | 'light' | 'colour';
 export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
 
-const AUTO_CORRECTION_TARGET = '(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot))';
-const AUTO_CORRECTION_ALL_RE = new RegExp(
-  `^(?:enhance|auto enhance|auto|auto fix|enhance ${AUTO_CORRECTION_TARGET}|(?:fix|improve) ${AUTO_CORRECTION_TARGET}|make ${AUTO_CORRECTION_TARGET} (?:better|look (?:good|better|great|nice|professional)))$`,
-  'u',
-);
-
-/** Whole phrases only: unconsumed meaning must keep the existing unserved response. */
-export function autoCorrectionKind(text: string): AutoCorrectionKind | null {
-  const words = stripConversationalEdgesV1(repairAskSpellingV1(text).text);
-  if (AUTO_CORRECTION_ALL_RE.test(words)) return 'all';
-  if (/^fix (?:the )?(?:lighting|exposure)$/u.test(words)) return 'light';
-  if (/^(?:(?:fix|correct) (?:the )?(?:colou?rs|white balance)|remove (?:the |a )?colou?r cast|balance (?:the )?colou?rs)$/u.test(words)) return 'colour';
-  return null;
-}
 const linear = (value: number): number => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 const srgb = (value: number): number => value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055;
 const LINEAR = Float64Array.from({ length: 256 }, (_, i) => linear(i / 255));

@@ -8,10 +8,10 @@ import type { DraftThumbnailSampler, ReadbackPixels } from '@/engine/Compositor'
 import { creativeStreamedSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/creativePartner/existingGraphAdmission';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import {
   analysePhotoStatistics,
   autoCorrection,
-  autoCorrectionKind,
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type {

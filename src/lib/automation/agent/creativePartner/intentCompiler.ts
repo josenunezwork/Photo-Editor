@@ -10,8 +10,9 @@ import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
+import { autoCorrectionKind } from './autoCorrectionRequest';
 import {
-  autoCorrection, autoCorrectionKind, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
+  autoCorrection, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv, safeTemperaturePermille, safeTintPermille, solveSafeContrast, srgbByteToLinear, type PhotoStatistics,
 } from './photoStatistics';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';

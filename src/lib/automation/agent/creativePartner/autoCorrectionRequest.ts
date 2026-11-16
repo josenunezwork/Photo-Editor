@@ -1,0 +1,22 @@
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import type { AutoCorrectionKind } from './photoStatistics';
+import { repairAskSpellingV1 } from './spellingRepair';
+
+// Ask's reading of an everyday "fix it" request. It lives apart from `photoStatistics.ts`, which the
+// editor's built-in looks install-precache, so the spelling repair and request wording stay in the
+// Ask download.
+
+const AUTO_CORRECTION_TARGET = '(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot))';
+const AUTO_CORRECTION_ALL_RE = new RegExp(
+  `^(?:enhance|auto enhance|auto|auto fix|enhance ${AUTO_CORRECTION_TARGET}|(?:fix|improve) ${AUTO_CORRECTION_TARGET}|make ${AUTO_CORRECTION_TARGET} (?:better|look (?:good|better|great|nice|professional)))$`,
+  'u',
+);
+
+/** Whole phrases only: unconsumed meaning must keep the existing unserved response. */
+export function autoCorrectionKind(text: string): AutoCorrectionKind | null {
+  const words = stripConversationalEdgesV1(repairAskSpellingV1(text).text);
+  if (AUTO_CORRECTION_ALL_RE.test(words)) return 'all';
+  if (/^fix (?:the )?(?:lighting|exposure)$/u.test(words)) return 'light';
+  if (/^(?:(?:fix|correct) (?:the )?(?:colou?rs|white balance)|remove (?:the |a )?colou?r cast|balance (?:the )?colou?rs)$/u.test(words)) return 'colour';
+  return null;
+}
