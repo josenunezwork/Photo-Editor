@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,7 +23,7 @@ afterEach(() => {
 });
 
 function notice(id: number, tone: EditorNotification['tone']): EditorNotification {
-  return { createdAt: id, id, message: tone + ' notice.', tone };
+  return { ...operationNotificationPolicy(null, 'info'), createdAt: id, id, message: tone + ' notice.', tone };
 }
 
 function card(message: string): HTMLElement {
@@ -40,11 +41,11 @@ describe('toast state families', () => {
    * icon only, never on the label text.
    */
   it('keeps success, error and info on three separate measured families', () => {
-    render(
+    const view = render(
       <TooltipProvider>
         <div id="canvas-workspace" tabIndex={-1}>
           <NotificationCenter
-            active={[notice(1, 'success'), notice(2, 'error'), notice(3, 'info')]}
+            active={[notice(1, 'success'), notice(2, 'error')]}
             history={[notice(1, 'success')]}
             onClearHistory={vi.fn()}
             onDismiss={vi.fn()}
@@ -62,11 +63,12 @@ describe('toast state families', () => {
     expect(error.className).toContain('bg-danger-surface-strong');
     expect(error.className).toContain('border-danger');
 
-    expect(card('info notice.').className).toContain('bg-panel');
 
     // The label stays on the neutral text token in every tone; only the frame
     // and the glyph carry the state hue.
     expect(success.className).toContain('text-primary');
     expect(success.querySelector('svg')?.classList.contains('text-success')).toBe(true);
+    view.rerender(<TooltipProvider><NotificationCenter active={[notice(3, 'info')]} history={[]} onClearHistory={vi.fn()} onDismiss={vi.fn()} /></TooltipProvider>);
+    expect(card('info notice.').className).toContain('bg-panel');
   });
 });
