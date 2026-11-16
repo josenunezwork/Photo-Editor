@@ -9,6 +9,7 @@ import { createRasterSourceProvenance } from './sourceProvenance';
 import { declaresNoColorTransform } from './srgbSource';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { PNG_SIGNATURE } from './encodedDimensions';
+import { decodeImageInWorker } from './decodeWorkerClient';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 
 export interface OpenedImage {
@@ -168,6 +169,17 @@ async function openImageFileInternal(
   const sourceProvenancePromise = createRasterSourceProvenance(file, sourceImportMode, content);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize);
 
+  const workerSurface = await decodeImageInWorker({ file, ...target, preview: false });
+  if (workerSurface) {
+    return {
+      ...workerSurface, width: target.width, height: target.height,
+      originalWidth: dimensions.width, originalHeight: dimensions.height,
+      name: file.name.replace(/\.[^.]+$/, '') || 'Imported image', resized: target.resized,
+      colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
+      dpi, sourceProvenance: await sourceProvenancePromise,
+    };
+  }
+
   if (!target.resized && PNG_SIGNATURE.every((byte, index) => sourceBytes[index] === byte)) {
     const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
     if (canDecodePngWithoutColorConversion(sourceBytes)) {
@@ -216,6 +228,15 @@ async function decodeFullResolutionBitmap(
   target: { width: number; height: number; resized: boolean },
   sourceBytes: Uint8Array,
 ): Promise<TexImageSource> {
+  const workerSurface = await decodeImageInWorker({ file, ...target, preview: false });
+  if (workerSurface) return workerSurface.bitmap;
+  if (!target.resized && PNG_SIGNATURE.every((byte, index) => sourceBytes[index] === byte)) {
+    const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
+    if (canDecodePngWithoutColorConversion(sourceBytes)) {
+      const pixels = await decodePngPixels(sourceBytes);
+      return new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' });
+    }
+  }
   const decodedBitmap = await createImageBitmap(file, {
     colorSpaceConversion: 'default',
     imageOrientation: 'from-image',
@@ -351,11 +372,14 @@ function drawCanvasSourceToSrgbSurface(source: CanvasImageSource, width: number,
 function progressiveDecoderMime(file: File): string | null {
   const lower = file.name.toLowerCase();
   if (file.type === 'image/jpeg' || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (file.type === 'image/png' || lower.endsWith('.png')) return 'image/png';
   if (file.type === 'image/webp' || lower.endsWith('.webp')) return 'image/webp';
   return null;
 }
 
 async function decodePreviewSurface(file: File, width: number, height: number): Promise<TexImageSource> {
+  const workerSurface = await decodeImageInWorker({ file, width, height, resized: true, preview: true });
+  if (workerSurface) return workerSurface.bitmap;
   const Decoder = (globalThis as { ImageDecoder?: BrowserImageDecoderConstructor }).ImageDecoder;
   const mime = progressiveDecoderMime(file);
   if (typeof Decoder === 'function' && typeof document !== 'undefined' && typeof file.stream === 'function' && mime) {
@@ -472,7 +496,6 @@ export async function decodeToDocument(
         if (!options.preserveExistingResources) {
           resources.disposeAll();
         }
-        resources.createLayerSourceTexture(layer);
         options.uploadPreviewToLayer(layer.id, previewBitmap, target.width, target.height);
       } catch (error) {
         resources.dispose(layer.id);

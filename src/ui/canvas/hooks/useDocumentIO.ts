@@ -39,7 +39,6 @@ import type { decodeToDocument } from '@/lib/image/open';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import {
   clearHubOpenTransitionFrame,
-  getHubOpenTransitionFrame,
   registerPendingFullResolutionUpgrade,
   setHubOpenTransitionFrame,
   warmEditorEntry,
@@ -509,29 +508,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           && options.preserveHubOnOpen !== true
           && !options.executionGateAlreadyOwned
         ) || options.interactiveOpenFromHub === true;
-        let createdTransitionFrame = false;
 
         if (interactiveHubOpen) {
           warmEditorEntry();
-          if (getHubOpenTransitionFrame() === null && typeof URL.createObjectURL === 'function') {
-            const fastDimensions = await (await import('@/lib/image/fastHeaderProbe')).probeImageDimensionsFast(file);
-            if (fastDimensions && getHubOpenTransitionFrame() === null) {
-              const previewUrl = URL.createObjectURL(file);
-              if (typeof Image === 'function') {
-                const warmElement = new Image();
-                warmElement.decoding = 'async';
-                warmElement.src = previewUrl;
-                void warmElement.decode?.().catch(() => undefined);
-              }
-              setHubOpenTransitionFrame({
-                src: previewUrl,
-                width: fastDimensions.width,
-                height: fastDimensions.height,
-                revokeOnClear: true,
-              });
-              createdTransitionFrame = true;
-            }
-          }
+
         }
 
         let decoded: Awaited<ReturnType<typeof decodeToDocument>>;
@@ -545,7 +525,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             {
               maxTextureSize: compositor.caps.maxTextureSize,
               preserveExistingResources: tabTransitionRef.current,
-              progressive: interactiveHubOpen && typeof compositor.uploadScaledImageToLayer === 'function',
+              progressive: !options.executionGateAlreadyOwned && typeof compositor.uploadScaledImageToLayer === 'function',
               uploadPreviewToLayer: typeof compositor.uploadScaledImageToLayer === 'function'
                 ? (layerId, source, targetWidth, targetHeight) => {
                     compositor.uploadScaledImageToLayer(layerId, source, targetWidth, targetHeight);
@@ -554,9 +534,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             },
           );
         } catch (error) {
-          if (createdTransitionFrame) {
-            clearHubOpenTransitionFrame();
-          }
           throw error;
         }
 
@@ -571,9 +548,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             transitionToken,
           });
         } catch (error) {
-          if (createdTransitionFrame) {
-            clearHubOpenTransitionFrame();
-          }
           for (const layer of nextDocument.layers) {
             compositor.disposeLayerResource(layer.id);
           }
