@@ -248,3 +248,14 @@ describe('runProjectExport', () => {
     expect(download).not.toHaveBeenCalled();
   });
 });
+
+it('keeps the resolved original suffix after a linked item gets a saved snapshot head', async () => {
+  const ref = docRef({ id: 'saved-linked', title: 'Photo', originalHandle: { kind: 'file', name: 'original.jpg' } as FileSystemFileHandle });
+  const download = vi.fn();
+  const original = new File(['original-jpeg'], 'original.jpg', { type: 'image/jpeg' });
+  await runProjectExport([ref], { resolveFile: async () => original, download });
+  expect(download).toHaveBeenCalledWith(original, 'Photo.jpg');
+  const edited = new File(['edited-png'], 'original-edited.png', { type: 'image/png' });
+  await runProjectExport([ref], { resolveFile: async () => edited, download });
+  expect(download).toHaveBeenLastCalledWith(edited, 'Photo.png');
+});
