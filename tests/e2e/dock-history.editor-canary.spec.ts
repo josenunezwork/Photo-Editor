@@ -71,6 +71,7 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
       await page.getByRole('button', { name: /^Expand Color panel/ }).click();
       const spectrum = page.getByRole('group', { name: 'Color spectrum with saturation, value, and hue controls' });
       await expect(spectrum).toBeVisible();
+      expect(await page.getByRole('region', { name: 'History', exact: true }).evaluate(element => element.parentElement!.getBoundingClientRect().height)).toBe(37);
       for (const control of [spectrum, page.locator('#color-panel-active-hex'),
         page.getByRole('spinbutton', { name: 'Foreground blue channel', exact: true })]) {
         await expect.poll(() => control.evaluate(element => {
@@ -131,12 +132,37 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
         await expect.poll(() => list.evaluate(element => element.clientHeight)).toBe((height === 720 ? 2 : 4) * 53);
         await expect(page.locator('[data-layer-id][aria-selected="true"]')).toBeInViewport({ ratio: 1 });
         const primary = type === 'Levels' ? page.locator('[data-levels-fields] > div').nth(height === 720 ? 0 : 1)
-          : page.getByRole('group', { name: CURVE_EDIT_COPY.editor, exact: true });
+          : page.locator('[data-tone-primary="curves"]');
         await expect.poll(() => primary.evaluate(element => {
           const box = element.getBoundingClientRect();
           const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
           return box.top >= viewport.top && box.bottom <= viewport.bottom;
         })).toBe(true);
+      }
+    });
+
+    test('primary filter controls fit without scrolling', async ({ page }) => {
+      await openPhoto(page);
+      for (let index = 0; index < 4; index += 1) await page.getByRole('button', { name: 'Add raster layer', exact: true }).click();
+      await page.getByRole('button', { name: /Current workspace: Essentials/ }).click();
+      for (const [menu, category, effect, controls] of [
+        ['Filter', 'Blur', 'Gaussian Blur', ['Size X', 'Size Y']],
+        ['Filter', 'Sharpen', 'Unsharp Mask', ['Radius', 'Amount', 'Threshold']],
+        ['Image', 'Color', 'Hue-Saturation', ['Hue ranges Master', 'Saturation ranges Master', 'Lightness ranges Master']],
+      ] as const) {
+        await page.getByRole('button', { name: menu, exact: true }).click();
+        await page.getByRole('menuitem', { name: new RegExp('^' + category) }).first().hover();
+        await page.getByRole('menuitem', { name: new RegExp('^' + effect) }).click();
+        const editor = page.locator('[data-effect-editor]');
+        for (const name of controls) {
+          for (const control of [editor.getByRole('slider', { name, exact: true }), editor.getByRole('spinbutton', { name: name + ' value', exact: true })]) {
+            await expect.poll(() => control.evaluate(element => {
+              const box = element.getBoundingClientRect();
+              const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
+              return box.top >= viewport.top && box.bottom <= viewport.bottom;
+            })).toBe(true);
+          }
+        }
       }
     });
 

@@ -275,6 +275,7 @@ export function defaultProPanelDockStackHeight(height: number, handle: number, c
   return Math.min(ceiling, chrome + rows * row);
 }
 
+// The spectrum gains 32 px across desktop heights while HEX and RGB keep their working space.
 export function proPanelDockColorHeight(height: number): number {
   return Math.round(Math.min(264, Math.max(232, 232 + (height - 612) * 32 / 180)));
 }
@@ -283,7 +284,7 @@ export interface ProPanelDockStackInput {
   /** The dock's own height and its divider's. */
   height: number;
   handle: number;
-  /** Everything in the stack group that is not a layer row, and one row's height. */
+  /** Layers chrome and the History and Color headers, and one layer row's height. */
   chrome: number;
   row: number;
   layerCount: number;
