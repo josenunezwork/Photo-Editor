@@ -399,6 +399,7 @@ function flushGpuCloneSession(
   target: DrawableTarget,
   opacity: number,
   forceSync = false,
+  presentAfter = forceSync,
 ): boolean {
   const gpu = session.gpuClone;
   if (!gpu) {
@@ -410,7 +411,7 @@ function flushGpuCloneSession(
       gpu.scheduleFrameFlush(() => {
         if (!gpu.isActive()) return;
         gpu.pendingFrameFlush = false;
-        flushGpuCloneSession(session, target, opacity, true);
+        flushGpuCloneSession(session, target, opacity, true, false);
       });
     }
     return true;
@@ -425,7 +426,7 @@ function flushGpuCloneSession(
   const dabs = consumePendingStrokeDabs([session.stroke]);
   if (!rect || dabs.length === 0) {
     session.outputPixels = strokeHasCoverage(session.stroke) ? GPU_CLONE_VISIBLE_SENTINEL : GPU_CLONE_EMPTY_SENTINEL;
-    if (forceSync && wasFlushedOnce) {
+    if (presentAfter && wasFlushedOnce) {
       gpu.presentNow?.();
     }
     return true;
@@ -451,7 +452,7 @@ function flushGpuCloneSession(
   clearPendingStrokeBounds([session.stroke]);
   gpu.dirtyRef.current = true;
   session.outputPixels = strokeHasCoverage(session.stroke) ? GPU_CLONE_VISIBLE_SENTINEL : GPU_CLONE_EMPTY_SENTINEL;
-  if (forceSync && wasFlushedOnce) {
+  if (presentAfter && wasFlushedOnce) {
     gpu.presentNow?.();
   }
   return true;
@@ -642,6 +643,7 @@ function flushSmudgeSession(
   target: DrawableTarget,
   applyImageReplaceScoped: ApplyImageReplaceScopedPort,
   forceSync = false,
+  presentAfter = forceSync,
 ): void {
   const flush = session.frameFlush;
   if (flush && !forceSync && flush.flushedOnce && flush.scheduleFrameFlush) {
@@ -650,7 +652,7 @@ function flushSmudgeSession(
       flush.scheduleFrameFlush(() => {
         flush.pendingFrameFlush = false;
         if (!flush.isActive()) return;
-        flushSmudgeSession(session, target, applyImageReplaceScoped, true);
+        flushSmudgeSession(session, target, applyImageReplaceScoped, true, false);
       });
     }
     return;
@@ -668,7 +670,7 @@ function flushSmudgeSession(
   }
   if (flush) {
     flush.flushedOnce = true;
-    if (forceSync && wasFlushedOnce) {
+    if (presentAfter && wasFlushedOnce) {
       flush.presentNow?.();
     }
   }

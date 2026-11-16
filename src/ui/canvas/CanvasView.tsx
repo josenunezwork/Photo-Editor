@@ -1654,15 +1654,6 @@ export function CanvasView() {
     }
   }, []);
   const schedulePaintFrameFlush = useCallback((flush: () => void) => {
-    const now = performance.now();
-    if (renderNowRef.current && now - lastPresentAtRef.current >= 5.5) {
-      pendingPaintFlushRef.current = null;
-      flush();
-      if (dirtyRef.current) {
-        renderNowRef.current(now);
-      }
-      return;
-    }
     pendingPaintFlushRef.current = flush;
   }, []);
   // Committed-selection quick-mask tint, cached per (selection identity,

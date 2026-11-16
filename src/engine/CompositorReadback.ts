@@ -191,6 +191,28 @@ export class CompositorReadback {
     this.regionReadbackTarget = null;
   }
 
+  warm(sampleTexture: Texture): void {
+    if (this.disposed || this.regionReadbackTarget || sampleTexture.width < 1 || sampleTexture.height < 1) {
+      return;
+    }
+    try {
+      this.withGlState(() => {
+        if (this.gl.getError() !== this.gl.NO_ERROR) return;
+        this.gl.disable(this.gl.SCISSOR_TEST);
+        this.regionReadbackTarget = Framebuffer.create(this.gl, {
+          width: 128, height: 128, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+          type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+        });
+        this.regionReadbackTarget.bind();
+        this.gl.viewport(0, 0, 1, 1);
+        this.renderRegionSample(sampleTexture, 0, 0, 1, 1, sampleTexture.width, sampleTexture.height, false);
+        this.gl.flush();
+      });
+    } catch {
+      this.releaseTransientResources();
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
     this.releaseTransientResources();

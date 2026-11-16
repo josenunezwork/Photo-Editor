@@ -4028,6 +4028,9 @@ export class Compositor {
       }
     }
     const source = kind === 'mask' ? this.resources.getMask(sourceId) : this.resources.getTexture(sourceId);
+    if (source && kind === 'layer') {
+      this.readback?.warm?.(source);
+    }
     const maybeGl = this.gl as Partial<WebGL2RenderingContext>;
     if (
       !source
