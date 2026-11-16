@@ -178,8 +178,8 @@ export function decontaminateSubjectForeground(input: {
           const nx = x + ux * step, ny = y + uy * step;
           if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
           const j = ny * width + nx, sa = subjectAlpha[j]!;
-          if (sa === 255 && d < bestCoreDist) bestCoreDist = d, nearestCore = j;
-          else if (sa === 0 && d < bestBgDist) bestBgDist = d, nearestBg = j;
+          if (sa === 255 && d < bestCoreDist) { bestCoreDist = d; nearestCore = j; }
+          else if (sa === 0 && d < bestBgDist) { bestBgDist = d; nearestBg = j; }
         }
       }
       let bgLin0 = targetLin[0], bgLin1 = targetLin[1], bgLin2 = targetLin[2];

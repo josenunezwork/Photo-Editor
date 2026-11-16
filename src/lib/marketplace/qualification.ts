@@ -2,7 +2,7 @@ import { deltaE2000Srgb8, srgb8ToLab } from '@/lib/automation/agent/agentColorDi
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { encodeLinear, percentileSorted, SRGB8_TO_LINEAR } from './color';
-import { dilate, erode, labelComponents, nearestSiteIndex, squaredDistanceTransform } from './morphology';
+import { dilate, erode, nearestSiteIndex, squaredDistanceTransform } from './morphology';
 import { estimateStudioSweepField, sampleStudioSweepAt, studioSweepCutout } from './plainBackgroundCutout';
 import { maskSanity } from './subject';
 import type { Rect, Size } from './types';

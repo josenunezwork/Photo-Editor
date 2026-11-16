@@ -1,9 +1,14 @@
 import type { PointShape, RectShape, SelectionCombineMode } from '@/model/Selection';
-import { moveRectWithinBounds } from '@/lib/rect';
-import {
-  normalizedRect,
-  type LocalPoint,
-} from '@/ui/canvas/geometry/rectTransform';
+import { constrainedRectFromPoints, moveRectWithinBounds } from '@/lib/rect';
+
+interface LocalPoint {
+  x: number;
+  y: number;
+}
+
+function normalizedRect(a: LocalPoint, b: LocalPoint, shiftKey: boolean, altKey: boolean, aspectRatio: number | null = null): RectShape {
+  return constrainedRectFromPoints(a, b, { aspectRatio, fromCenter: altKey, square: shiftKey });
+}
 
 export type SelectionToolId = 'marquee' | 'lasso' | 'magneticLasso' | 'wand';
 

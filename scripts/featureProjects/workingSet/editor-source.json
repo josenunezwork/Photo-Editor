@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6ad91236120fbec15113e20cc5e2b0b88e7b56b5",
-  "editorRevision": "6ad91236120fbec15113e20cc5e2b0b88e7b56b5",
+  "qualifiedBase": "f6cbf10e4cb532027372098e49d53718cbfe7c73",
+  "editorRevision": "f6cbf10e4cb532027372098e49d53718cbfe7c73",
   "files": [
     {
       "path": "index.html",
@@ -3021,13 +3021,13 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "0866ae8373928b09e26319edc8d4af851aeeecec71bda29b84f9c54a0d0f6718",
-      "bytes": 268493
+      "sha256": "05ae95785aa48e011fea14a2d7962f8db5b51919eccc325d9542f4171c138f58",
+      "bytes": 281763
     },
     {
       "path": "src/engine/CompositorReadback.ts",
-      "sha256": "317fd71ae4264657d3d892961b61c530820629e20821c021b3ace38ee6998b2f",
-      "bytes": 38736
+      "sha256": "95f279ccc4f00e0d8cae800a60748a817175a7e19250b3a1dc6ed3db87723efd",
+      "bytes": 40797
     },
     {
       "path": "src/engine/LayerStyleRenderer.ts",
@@ -3166,8 +3166,8 @@
     },
     {
       "path": "src/engine/gl/rawTextureTileSnapshot.ts",
-      "sha256": "2c568c2080da35d1b024482f3b5cc420175e6c27384b1750a48f71fae4b29f24",
-      "bytes": 69411
+      "sha256": "fa591235b3c023d2709d6c841f9004d3f8458d5226b917b9b200041100b601c7",
+      "bytes": 71742
     },
     {
       "path": "src/engine/gl/selectionRefinementPreview.ts",
@@ -3196,8 +3196,8 @@
     },
     {
       "path": "src/engine/gpuPaint.ts",
-      "sha256": "9d53af0a393e0d655835f888770a107df98d53769e2a8155a368e5adf041c52e",
-      "bytes": 40325
+      "sha256": "654f370c3dbe74f3a1160aa5be5f5db6ebc1854d91d477b32a0943498c225fb9",
+      "bytes": 42043
     },
     {
       "path": "src/engine/groupCompositing.ts",
@@ -7446,8 +7446,8 @@
     },
     {
       "path": "src/lib/marketplace/qualification.ts",
-      "sha256": "65d2440c1906c736d1f1dcb4d544335ecd8f7a7b39c0722c9f6877c23467e1ad",
-      "bytes": 23864
+      "sha256": "396eecd592d3f2bd3792af9c0aa730154a89a7db476bff9f74e714eef5b7a671",
+      "bytes": 23847
     },
     {
       "path": "src/lib/marketplace/render.ts",
@@ -7791,8 +7791,8 @@
     },
     {
       "path": "src/lib/poisson.ts",
-      "sha256": "4ca7052f3c67e9ed872456de948486dd3f10c3e16767bdc5fd3fca75922349f1",
-      "bytes": 3818
+      "sha256": "e3bf3cc6771dc1d52f302a743183cd1b3cf4e0f44b263ce41a49e3c237155dc8",
+      "bytes": 4699
     },
     {
       "path": "src/lib/project/embeddedSourceArchive.ts",
@@ -7986,13 +7986,13 @@
     },
     {
       "path": "src/lib/selection/selectionInteraction.ts",
-      "sha256": "3fc73bca13dacee55948818c449c6d8d48f7b9da76152b2184b4e1247a715e6b",
-      "bytes": 8979
+      "sha256": "f7b32cbbe2a1d79bc4a5cb456fe69462e59b9c8bab1129495ca41da033718549",
+      "bytes": 9205
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
-      "sha256": "a134fc71bfaf5d09a8a543eee5e21ed884ac6476a39a60d95846810a33dd9819",
-      "bytes": 27877
+      "sha256": "8cf39c999e0c71336ce85efcaa31779dfd0cbca8d2d6f3f679811a4ef85b4f2a",
+      "bytes": 27885
     },
     {
       "path": "src/lib/selection/subjectMask.ts",
@@ -8641,8 +8641,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "5ebc7ae5fd54969ceb40c317c96c0982c7e55c164d48e23e6c8125c12355b4a0",
-      "bytes": 343102
+      "sha256": "fb0d910dd72d5d1b048ddb64ecff0810a3d4eb91a3d1a76a19beabb929cba904",
+      "bytes": 345106
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -8806,8 +8806,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "d9acdd07a7fd5b45383e71001caf5febea99e627f47544a7732edb1d36f9e0d4",
-      "bytes": 45101
+      "sha256": "65070feaa8dbec0bc36e934d99e38299dfe45ead8f1283976a3b1c1294c8d264",
+      "bytes": 46935
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -8851,8 +8851,8 @@
     },
     {
       "path": "src/tools/paint/smudge.ts",
-      "sha256": "bf773ac4d5120126c1adb3f844f1a1025a2de8000eeecf2fd55826f717473ea2",
-      "bytes": 6844
+      "sha256": "1afcfe24ad1df92dc3db77e69ab6a6235a4e4a9e655a1aec7ac7df50097b0205",
+      "bytes": 18357
     },
     {
       "path": "src/tools/paint/spotHeal.ts",
@@ -10801,8 +10801,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "63f13173c2eda8f8d72266a5717596cb79428012f52409d7abaf11f0dc99da18",
-      "bytes": 565854
+      "sha256": "e1e95fba998ffc56006a6852f6630c70b751f45b27bcad9529266d4f3e41b790",
+      "bytes": 568590
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -11171,8 +11171,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/documentTabPaging.ts",
-      "sha256": "06f5c9168b247d2e463b72eb823d2fd73663d8de3a2ac342c0c087743673ac57",
-      "bytes": 6902
+      "sha256": "15b365848f0b9517294a7f7a4a7c3a636040967f72a28fac9b4432863abf8345",
+      "bytes": 7178
     },
     {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
@@ -11181,8 +11181,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "8e85bcb408bd4bde7462951802269b66e988014a0204cba67d63cdd23750b053",
-      "bytes": 11436
+      "sha256": "9683efe767b7c79f06ebd88bb925e0d76aa0fc6e8ee150583b966fba37e70f61",
+      "bytes": 11838
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -11231,8 +11231,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "49d252fb3a1285d7b1816e33d498cf396126a04adf9d61acd00eaab3c13f1fe5",
-      "bytes": 276597
+      "sha256": "9af682875cc32afb6a908ee979e8d719894b96b9df153db23f32f7ef18b74a17",
+      "bytes": 281757
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -11276,8 +11276,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDrawableTarget.ts",
-      "sha256": "15dec189bc36d28d33e1df324a0490db5e9e9e51c24076970f8a5cdd6f446c79",
-      "bytes": 2675
+      "sha256": "5de8e78842967802384af7b4906cfcf6813debffbbc22af7962b7f1a6a70da27",
+      "bytes": 2850
     },
     {
       "path": "src/ui/canvas/hooks/useInlineTextBox.ts",
@@ -13856,8 +13856,8 @@
     },
     {
       "path": "src/ui/panels/useLayerBlendModeWorkflow.ts",
-      "sha256": "41a72eaa34faf5cba19d1a5af5aa051a0806c3b0b840426204ae25fd1454434e",
-      "bytes": 15707
+      "sha256": "9247706dc454bd9d60c934dcc00bfe0de9f773a68f75f81e45035caadc85612f",
+      "bytes": 16074
     },
     {
       "path": "src/ui/panels/useLayerClippingWorkflow.ts",
