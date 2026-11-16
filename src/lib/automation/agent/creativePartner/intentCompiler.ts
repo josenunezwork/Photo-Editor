@@ -571,10 +571,9 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   if (!before || !after) return failure('unsupported');
   const rawChanges = creativeAssignmentFieldChangesV1(before, after);
   if (rawChanges.length === 0) return failure('unsupported');
-  // CP1 § 5: "same but less" resolves to the last single discussed property, or asks which.
+  // Steering words scale all adjustments changed by the last request together so compound requests stay steerable.
   const wordings = conversation?.lastChange?.wordings ?? [];
   const scale = CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1;
-  if (kind !== 'undo' && new Set(wordings).size > 1) return failure('needs-clarification');
   // Subordinate highlight headroom pre-pulls stay steady when scaling a single-intent colour change.
   const keepColourFocus = kind !== 'undo' && wordings.length === 1
     && rawChanges.some(c => c.kind === 'temperature' || c.kind === 'vibrance')

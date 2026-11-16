@@ -1481,3 +1481,68 @@ it('offers Export PNG beside Undo after keeping a transparent background cutout'
   fireEvent.click(exportBtn);
   expect(runExport).toHaveBeenCalledOnce();
 });
+
+it('never shows an engine prompt beside a live draft unless the unserved request is generation-only', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const onConnectEngine = vi.fn();
+  const onOpenEngine = vi.fn();
+
+  // Unserved non-generation request ("not that much", "clean it up for my shop", "oil painting") beside a live draft: no Connect Image Engine button.
+  const mounted = render(
+    <AskExperience
+      {...props({
+        view: {
+          ...checked,
+          refusal: 'unsupported',
+          reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood },
+        },
+        messages: [
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm2', role: 'user', text: 'not that much', replyDrafted: false },
+        ],
+        onConnectEngine,
+      })}
+    />,
+  );
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(screen.queryByText(/optional image engine/i)).toBeNull();
+
+  // Even when an engine is offered, a non-generation refusal beside a live draft does not auto-open or offer the engine.
+  mounted.rerender(
+    <AskExperience
+      {...props({
+        view: {
+          ...checked,
+          refusal: 'unsupported',
+          reply: null,
+        },
+        messages: [
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm2', role: 'user', text: 'clean it up for my shop', replyDrafted: false },
+        ],
+        onOpenEngine,
+      })}
+    />,
+  );
+  expect(onOpenEngine).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+
+  // A generation-only request ("add a red balloon") beside a live draft is still eligible for the engine prompt.
+  mounted.rerender(
+    <AskExperience
+      {...props({
+        view: {
+          ...checked,
+          refusal: 'unsupported',
+          reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood },
+        },
+        messages: [
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm2', role: 'user', text: 'add a red balloon', replyDrafted: false },
+        ],
+        onConnectEngine,
+      })}
+    />,
+  );
+  expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
+});
