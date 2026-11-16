@@ -1,3 +1,5 @@
+import { ASK_PROJECT_COPY } from './askProjectCopy';
+import { askProjectConversationKey } from './askProjectConversations';
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
@@ -1515,4 +1517,29 @@ it('keeps Apply to Other Photos open while its sheet moves Ask to another photo'
     delete sheetActions.captureAskSetReference;
     useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   }
+});
+
+
+it('routes a project export without source admission, keeps its transcript on remount and clears words on Start fresh', async () => {
+  const { session } = sessionFixture();
+  const project = { id: 'ask-shop-test', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [],
+    brief: { objective: 'Premium', keep: ['Never change label colours'], avoid: [], successChecks: [], updatedAt: 1 } };
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  let mounted = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  expect(screen.getByText(ASK_PROJECT_COPY.following)).toBeTruthy();
+  fireEvent.change(box, { target: { value: 'export everything for my shop' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await waitFor(() => expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_PROJECT_COPY.empty));
+  expect(session.admitSource).not.toHaveBeenCalled();
+  expect(engineConnection.discover).not.toHaveBeenCalled();
+  expect(localStorage.getItem(askProjectConversationKey(project.id, 1))).toContain('export everything');
+  mounted.unmount();
+  mounted = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await screen.findByText('export everything for my shop');
+  expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_PROJECT_COPY.empty);
+  fireEvent.click(screen.getByRole('button', { name: ASK_PROJECT_COPY.startFresh }));
+  expect(screen.queryByText('export everything for my shop')).toBeNull();
+  expect(localStorage.getItem(askProjectConversationKey(project.id, 1))).toBeNull();
+  mounted.unmount();
 });
