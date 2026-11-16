@@ -26,6 +26,9 @@ function colorRangeMaskKey(settings: ColorRangeSettings): string {
  */
 export function ColorRangeDialogHost() {
   const actions = useCanvasActions();
+  const sampleMergedPixels = actions?.sampleMergedPixels;
+  const computeAsync = actions?.computeColorRangeSelectionAsync;
+  const previewSelectionOverlay = actions?.previewSelectionOverlay;
   const documentHeight = useEditorStore((state) => state.document?.height ?? null);
   const documentWidth = useEditorStore((state) => state.document?.width ?? null);
   const open = useColorRangeDialogStore((state) => state.open);
@@ -64,7 +67,7 @@ export function ColorRangeDialogHost() {
       return null;
     }
 
-    const pixels = pixelsRef.current ?? actions?.sampleMergedPixels() ?? null;
+    const pixels = pixelsRef.current ?? sampleMergedPixels?.() ?? null;
 
     if (!pixels) {
       return null;
@@ -72,7 +75,7 @@ export function ColorRangeDialogHost() {
 
     pixelsRef.current = pixels;
     return colorRangeSelectionFromPixels(pixels, nextSettings);
-  }, [actions]);
+  }, [sampleMergedPixels]);
 
   useEffect(() => {
     pixelsRef.current = null;
@@ -106,15 +109,14 @@ export function ColorRangeDialogHost() {
     if (!open) {
       cancelPendingPreview();
       latestPreviewRef.current = null;
-      actions?.previewSelectionOverlay(null);
+      previewSelectionOverlay?.(null);
       return;
     }
 
-    const computeAsync = actions?.computeColorRangeSelectionAsync;
     if (!computeAsync) {
       const timer = window.setTimeout(() => {
         const selection = computeSelection(settings);
-        actions?.previewSelectionOverlay(selection);
+        previewSelectionOverlay?.(selection);
         setPreviewBounds(selection?.bounds ?? null);
       }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
 
@@ -150,7 +152,7 @@ export function ColorRangeDialogHost() {
             session,
           };
         }
-        actions.previewSelectionOverlay(selection);
+        previewSelectionOverlay?.(selection);
         setPreviewBounds(selection?.bounds ?? null);
       });
     }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
@@ -166,7 +168,7 @@ export function ColorRangeDialogHost() {
       }
       controller.abort();
     };
-  }, [actions, cancelPendingPreview, computeSelection, open, session, setPreviewBounds, settings]);
+  }, [computeAsync, previewSelectionOverlay, cancelPendingPreview, computeSelection, open, session, setPreviewBounds, settings]);
 
   useEffect(() => {
     // Development StrictMode probes effects with setup → cleanup → setup.
@@ -210,7 +212,6 @@ export function ColorRangeDialogHost() {
   const submit = useCallback(() => {
     setSubmitError(null);
     cancelPendingPreview();
-    const computeAsync = actions?.computeColorRangeSelectionAsync;
 
     if (!computeAsync) {
       const selection = computeSelection(settings);
@@ -265,7 +266,7 @@ export function ColorRangeDialogHost() {
 
       commitResolvedSelection(expectedDocument, selection);
     });
-  }, [actions, cancelPendingPreview, closeDialog, commitResolvedSelection, computeSelection, session, settings]);
+  }, [actions, computeAsync, cancelPendingPreview, closeDialog, commitResolvedSelection, computeSelection, session, settings]);
 
   return (
     <ColorRangeDialog

@@ -629,12 +629,12 @@ describe('general image provider backend', () => {
     await expect(provider(fetcher).propose(request, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
   });
 
-  it('uses the disclosed service ceiling as an upper-bound receipt and sends only source plus mask', async () => {
+  it('uses the computed price bound as an upper-bound receipt and sends only source plus mask', async () => {
     const resultPng = outputPng(1024, 1024, [20, 30, 40, 255]);
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(resultPng).toString('base64') }] }), { status: 200 }));
     const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Replace the old logo.', source, mask: { ...source, id: 'mask', role: 'mask' }, maxCostMicros: 250_000 };
     const result = await provider(fetcher, true).imageEdit(serviceRequest, signal);
-    expect(result).toMatchObject({ chargedMicros: 250_000, costStatus: 'upper-bound', pixels: { width: 1, height: 1 }, measurements: { detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 } });
+    expect(result).toMatchObject({ chargedMicros: 211_520, costStatus: 'upper-bound', pixels: { width: 1, height: 1 }, measurements: { detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 } });
     const form = fetcher.mock.calls[0]?.[1]?.body;
     expect(form).toBeInstanceOf(FormData);
     expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('error');
@@ -658,10 +658,10 @@ describe('general image provider backend', () => {
     await expect(provider(fetcher, true).imageEdit(serviceRequest, signal)).rejects.toThrow('same-dimension PNG');
   });
 
-  it('refuses an image edit when the remaining allowance cannot reserve the disclosed ceiling', async () => {
+  it('refuses an image edit when the remaining allowance cannot reserve the computed bound', async () => {
     const fetcher = vi.fn<typeof fetch>();
-    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Replace the old logo.', source, mask: null, maxCostMicros: 249_999 };
-    await expect(provider(fetcher, true).imageEdit(serviceRequest, signal)).rejects.toThrow('cost ceiling');
+    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Replace the old logo.', source, mask: null, maxCostMicros: 211_519 };
+    await expect(provider(fetcher, true).imageEdit(serviceRequest, signal)).rejects.toMatchObject({ kind: 'billing', dispatch: 'notSent' });
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -848,5 +848,5 @@ it('requests three native image edits in one provider call and returns all three
   expect((fetcher.mock.calls[0]![1]!.body as FormData).get('n')).toBe('3');
   expect(results).toHaveLength(3);
   expect(new Set(results.map(result => result.pixels.rgbaBase64)).size).toBe(3);
-  expect(results.every(result => result.chargedMicros === 250_000 && result.costStatus === 'upper-bound')).toBe(true);
+  expect(results.every(result => result.chargedMicros === 211_520 && result.costStatus === 'upper-bound')).toBe(true);
 });

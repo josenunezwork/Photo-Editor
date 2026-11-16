@@ -85,6 +85,25 @@ afterEach(() => {
 });
 
 describe('ColorRangeDialogHost', () => {
+  it('keeps an in-flight selection preview through a thumbnail refresh', async () => {
+    let finish!: (selection: import('@/model/Selection').Selection | null) => void;
+    const compute = vi.fn((_settings: ColorRangeSettings, _signal: AbortSignal) => new Promise<import('@/model/Selection').Selection | null>(resolve => { finish = resolve; }));
+    const preview = vi.fn();
+    canvasActionsMock.current = { computeColorRangeSelectionAsync: compute, previewSelectionOverlay: preview, sampleMergedPixels: vi.fn(), showToast: vi.fn() };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Preview') });
+    openColorRangeDialog();
+    const { rerender } = render(<ColorRangeDialogHost />);
+    await act(async () => { vi.advanceTimersByTime(200); });
+    expect(compute).toHaveBeenCalledOnce();
+    canvasActionsMock.current = { ...canvasActionsMock.current };
+    rerender(<ColorRangeDialogHost />);
+    expect(compute.mock.calls[0]![1].aborted).toBe(false);
+    const selection = colorRangeSelectionFromPixels(splitPixels(16, 8), useColorRangeDialogStore.getState().settings);
+    await act(async () => finish(selection));
+    expect(preview).toHaveBeenCalledWith(selection);
+    expect(compute).toHaveBeenCalledOnce();
+  });
+
   it('keeps an already-open dialog live through the StrictMode effect replay', async () => {
     const previewSelectionOverlay = vi.fn();
     const sampleMergedPixels = vi.fn(() => splitPixels(16, 8));

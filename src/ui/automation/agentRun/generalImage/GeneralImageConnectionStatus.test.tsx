@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { EngineConnection } from './generalImageConnection';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageConnectionStatus } from './GeneralImageConnectionStatus';
-import { ENGINE_CONNECTION_COPY as COPY } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, type EngineConnectionState } from './generalImageConnectionCopy';
 
 const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: EngineConnection['phase']; worker: EngineConnection['worker'] }));
 vi.mock('./generalImageConnection', () => ({ generalImageConnection: {
@@ -12,7 +12,7 @@ vi.mock('./generalImageConnection', () => ({ generalImageConnection: {
   get: () => absent,
   discover: vi.fn(async () => {}), connect: vi.fn(async () => {}),
 } }));
-afterEach(() => { absent.phase = 'absent'; absent.worker = null; cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); absent.phase = 'absent'; absent.worker = null; });
 it('explains the optional engine and reports clipboard failure with a next step', async () => {
   const writeText = vi.fn(async () => { throw new Error('clipboard unavailable'); });
   vi.stubGlobal('navigator', { clipboard: { writeText } });
@@ -53,4 +53,40 @@ it('distinguishes a reachable engine with no model from an unreachable one', () 
   expect(screen.getByText(COPY.providerSetup)).toBeTruthy();
   expect(screen.queryByText(COPY.connected)).toBeNull();
   expect(screen.queryByText(COPY.checking)).toBeNull();
+});
+it('names true capacity exhaustion instead of engine absence', () => {
+  absent.phase = 'capacity';
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  expect(screen.getByText(COPY.capacity)).toBeTruthy();
+  expect(screen.queryByText(COPY.absent)).toBeNull();
+});
+it('keeps the replay label visible while working', () => {
+  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, workerId: 'replay-engine' };
+  render(<GeneralImageConnectionStatus active={false} working onConnected={vi.fn()} />);
+  expect(screen.getByText(COPY.replay)).toBeTruthy();
+});
+
+const STATES: readonly (readonly [EngineConnectionState, EngineConnection, boolean, readonly string[]])[] = [
+  ['checking', { phase: 'checking', worker: null }, false, []],
+  ['absent', { phase: 'absent', worker: null }, false, [COPY.showSetup]],
+  ['found', { phase: 'found', worker: null }, false, [COPY.connect]],
+  ['model-missing', { phase: 'connected', worker: { ...candidateFixtureStatus, providerReady: false } }, true, [COPY.showSetup, COPY.checkAgain]],
+  ['connected', { phase: 'connected', worker: candidateFixtureStatus }, false, []],
+  ['working', { phase: 'connected', worker: candidateFixtureStatus }, true, []],
+  ['interrupted', { phase: 'interrupted', worker: null }, true, [COPY.checkAgain]],
+  ['capacity', { phase: 'capacity', worker: null }, true, [COPY.checkAgain]],
+  ['replay', { phase: 'connected', worker: { ...candidateFixtureStatus, workerId: 'replay-engine', providerReady: false } }, true, []],
+];
+it('covers every engine state with one sentence and its next step', () => {
+  expect(new Set(STATES.map(([state]) => state))).toEqual(new Set(Object.keys(ENGINE_CONNECTION_STATES)));
+  expect(new Set(Object.values(ENGINE_CONNECTION_STATES).map(entry => entry.sentence)).size).toBe(STATES.length);
+});
+it.each(STATES)('renders %s honestly', (state, connection, working, buttons) => {
+  expect(engineConnectionState(connection, working)).toBe(state);
+  absent.phase = connection.phase; absent.worker = connection.worker;
+  const { container } = render(<GeneralImageConnectionStatus active={false} working={working} onConnected={vi.fn()} />);
+  expect(container.querySelector('[data-engine-connection]')?.getAttribute('data-engine-connection')).toBe(state);
+  expect(screen.getAllByRole('status')[0]!.textContent).toBe(ENGINE_CONNECTION_STATES[state].sentence);
+  expect(screen.queryAllByRole('button').map(button => button.textContent)).toEqual(buttons);
+  for (const other of Object.values(ENGINE_CONNECTION_STATES)) if (other.sentence !== ENGINE_CONNECTION_STATES[state].sentence) expect(screen.queryByText(other.sentence)).toBeNull();
 });

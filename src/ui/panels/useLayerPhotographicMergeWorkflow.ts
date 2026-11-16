@@ -210,12 +210,14 @@ export function useLayerPhotographicMergeWorkflow(panelRef: RefObject<HTMLDivEle
 
   const close = () => closeVisit(false);
 
+  const capturePort = actions?.captureLayerPhotographicMerge;
+  const runPort = actions?.runReviewedMultiLayerMerge;
   useLayoutEffect(() => {
     const currentVisit = visitRef.current;
     if (currentVisit) retire(currentVisit);
   // The filter identity retires the exact visit, including an away/back filter transition.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Retirement reads the current visit; render callbacks are not lifecycle dependencies.
-  }, [filterKey, actions]);
+  }, [filterKey, capturePort, runPort]);
 
   useLayoutEffect(() => () => {
     const visit = visitRef.current;

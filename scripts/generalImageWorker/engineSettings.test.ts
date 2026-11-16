@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, installedPythonTools,
   mergeEngineSettings, parseEngineSettings, readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
@@ -55,6 +55,15 @@ describe('engine settings', () => {
 });
 
 describe('engine startup check', () => {
+  it('inspects the effective default sandbox image and reports it missing', async () => {
+    const command = vi.fn(async (_file: string, args: readonly string[]) => {
+      if (args.includes('image')) throw new Error('absent');
+      return 'ok';
+    });
+    const checks = await engineDoctor([], ports({ command }));
+    expect(command).toHaveBeenCalledWith('docker', ['--host', 'unix:///var/run/docker.sock', 'image', 'inspect', '--format', '{{.Id}}', 'gimpshop/general-image-worker:1']);
+    expect(checks.find(check => check.name === 'Sandbox image')).toMatchObject({ ok: false });
+  });
   it('passes a complete CLI setup and says sign-in is checked by the first request', async () => {
     const checks = await engineDoctor(['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--planner-provider', 'codex-cli',
       '--sam31-python', '/s/python', '--sam31-checkpoint', '/s/w.pt', '--sam31-code-root', '/s/code'], ports());

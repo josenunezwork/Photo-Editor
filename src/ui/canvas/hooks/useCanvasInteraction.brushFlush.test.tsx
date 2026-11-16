@@ -8,6 +8,8 @@ import { act, renderHook } from '@testing-library/react';
 import { useRef, type PointerEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Compositor } from '@/engine/Compositor';
+import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import { activeLayerOf } from '@/model/Layer';
 import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -37,12 +39,12 @@ function event(type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercance
   return { type, button: 0, buttons: 1, clientX: x, clientY: y, currentTarget: target, pointerId: 19, pointerType: 'mouse', pressure: 0.5, preventDefault: vi.fn() } as unknown as PointerEvent<HTMLElement>;
 }
 
-function useHarness(schedulePaintFrameFlush?: (flush: () => void) => void): ReturnType<typeof useCanvasInteraction> {
+function useHarness(schedulePaintFrameFlush?: (flush: () => void) => void, compositor: Compositor | null = null): ReturnType<typeof useCanvasInteraction> {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
   const containerRef = useRef(document.createElement('div'));
   const ports: CanvasInteractionPorts = {
-    state, containerRef, compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
+    state, containerRef, compositorRef: useRef(compositor), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
     document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool, activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor, showRulers: false, showGuides: false, snapToGuides: false,
     openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor, beginInlineTextEdit: vi.fn(() => false), commitInlineTextEdit: vi.fn(), inlineTextEdit: null,
@@ -360,4 +362,39 @@ describe('brush changed-since-flush uploads', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     unmount();
   });
+});
+
+it.each([false, true])('full-layer smudge records history only when native pixels change (changed: %s)', (changed) => {
+  const bridge = bridgeRecorder();
+  const source = createBlankDocument(96, 96, 'Smudge');
+  const pixels = new Uint8Array(96 * 96 * 4).fill(128);
+  for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+  const captureDrawableTiles = vi.fn((_layerId: string, _kind: string, id: string, rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] => rects.map(rect => ({
+    ...rect, glY: 96 - rect.y - rect.height, role: 'resource-color', storage: 'rgba16f-float32',
+    data: new Float32Array(rect.width * rect.height * 4).fill(changed && id === source.layers[0]!.id ? 0.3 : 0.25),
+  })));
+  useEditorStore.getState().setDocument(source);
+  useEditorStore.setState({ activeTool: 'smudge', resourceBridge: { ...bridge, captureDrawableTiles },
+    viewport: { zoom: 1, panX: 0, panY: 0 }, toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 20, brushSmoothing: 0, smudgeRate: 50 } });
+  const compositor = { readLayerPixelsSrgb: () => ({ width: 96, height: 96, data: pixels }), isContextLost: () => false } as unknown as Compositor;
+  const before = useEditorStore.getState();
+  const { result, unmount } = renderHook(() => useHarness(undefined, compositor));
+  act(() => result.current.onPointerDown(event('pointerdown', 30, 30)));
+  act(() => result.current.onPointerMove(event('pointermove', 45, 30)));
+  act(() => result.current.endPointer(event('pointerup', 45, 30)));
+  expect(bridge.applyImage).toHaveBeenCalled();
+  const after = useEditorStore.getState();
+  expect(after.history.undoStack.length).toBe(before.history.undoStack.length + (changed ? 1 : 0));
+  if (changed) {
+    expect(after.history.undoStack.at(-1)?.label).toBe('Smudge stroke');
+    act(() => after.undo());
+    expect(bridge.restoreLayer).toHaveBeenCalledWith(expect.stringContaining('smudge-backup'), source.layers[0]!.id);
+  } else {
+    expect(after.document).toBe(before.document);
+    expect(after.dirty).toBe(before.dirty);
+    expect(bridge.disposeBackup).toHaveBeenCalledWith(expect.stringContaining('smudge-backup'));
+    expect(bridge.copyLayer).toHaveBeenCalledTimes(1);
+  }
+  unmount();
+  useEditorStore.getState().setResourceBridge(null);
 });

@@ -206,6 +206,8 @@ export function ExportDialog({
   visit,
 }: ExportDialogProps) {
   const actions = useCanvasActions();
+  const readExportPreviewPixels = actions?.readExportPreviewPixels;
+  const snapshotComposite = actions?.snapshotComposite;
   // Essentials opens the simple form until More export options is chosen (remembered); Pro always gets the full form.
   const essentials = useEditorStore((state) => state.experienceMode) === 'essentials';
   const [moreOptions, setMoreOptions] = useState(loadExportMoreOptions);
@@ -736,7 +738,7 @@ export function ExportDialog({
     const timer = window.setTimeout(() => {
       void (async () => {
         if (!sourceIsCurrent(review)) return;
-        if (!actions) {
+        if (!snapshotComposite) {
           if (!canceled && requestId === previewRequestRef.current && sourceIsCurrent(review)) {
             setPreview({
               ...INITIAL_EXPORT_PREVIEW_STATE,
@@ -754,10 +756,10 @@ export function ExportDialog({
             : null;
 
           let directEncoded: Blob | null = null;
-          if (actions.readExportPreviewPixels && isBrowserDisplayableExportFormat(exportFormat) && !deepColor && estimateEligibility.eligible && typeof Worker !== 'undefined') {
+          if (readExportPreviewPixels && isBrowserDisplayableExportFormat(exportFormat) && !deepColor && estimateEligibility.eligible && typeof Worker !== 'undefined') {
             const expectedDocument = review.expectation.document.deref();
             if (!expectedDocument) return;
-            const read = actions.readExportPreviewPixels;
+            const read = readExportPreviewPixels;
             const request = { document: expectedDocument, revision: documentRevision ?? expectedDocument.revision,
               signal: previewController.signal, scope: exportScope };
             const options = { format: exportFormat, quality: exportQuality, scale: activeTarget.scale,
@@ -815,7 +817,7 @@ export function ExportDialog({
             if (!expectedDocument) return;
             const regionWidth = Math.min(256, expectedDocument.width);
             const regionHeight = Math.min(256, expectedDocument.height);
-            const region = regionCacheRef.current?.key === snapshotKey ? regionCacheRef.current.snapshot : await actions.snapshotComposite({
+            const region = regionCacheRef.current?.key === snapshotKey ? regionCacheRef.current.snapshot : await snapshotComposite({
               expectedDocument, expectedRevision: documentRevision ?? undefined,
               background: backgroundForFormat, scope: 'document', maxEdge: 256, maxBytes: 2_000_000,
               rect: { x: Math.floor((expectedDocument.width - regionWidth) / 2), y: Math.floor((expectedDocument.height - regionHeight) / 2), width: regionWidth, height: regionHeight },
@@ -837,7 +839,7 @@ export function ExportDialog({
             if (!sourceIsCurrent(review)) return;
             const expectedDocument = review.expectation.document.deref();
             if (!expectedDocument) return;
-            const capture = snapshotInFlightRef.current?.key === snapshotKey ? snapshotInFlightRef.current.promise : actions.snapshotComposite({
+            const capture = snapshotInFlightRef.current?.key === snapshotKey ? snapshotInFlightRef.current.promise : snapshotComposite({
               background: backgroundForFormat,
               documentId: documentId ?? undefined,
               expectedDocument,
@@ -983,7 +985,8 @@ export function ExportDialog({
       window.clearTimeout(timer);
     };
   }, [
-    actions,
+    readExportPreviewPixels,
+    snapshotComposite,
     activeTarget.scale,
     avifExportBlocked,
     backgroundForFormat,

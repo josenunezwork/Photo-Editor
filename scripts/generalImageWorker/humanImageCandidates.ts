@@ -61,7 +61,8 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
       if (failure.dispatch === 'notSent') dispatchedAt = null;
     } finally { release?.(); }
     const dispatch = failure?.dispatch ?? 'sent';
-    const receipt: GeneralImageImageVariantReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: host.batchId, variantId: host.variantId(ordinal), ordinal, reservedMicros: request.maxCostMicrosPerCall, retainedMicros: dispatch === 'notSent' ? 0 : request.maxCostMicrosPerCall, dispatch, dispatchedAt, settledAt: Date.now() };
+    const reservedMicros = result?.costStatus === 'upper-bound' ? Math.max(1, result.chargedMicros) : request.maxCostMicrosPerCall;
+    const receipt: GeneralImageImageVariantReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: host.batchId, variantId: host.variantId(ordinal), ordinal, reservedMicros, retainedMicros: dispatch === 'notSent' ? 0 : reservedMicros, dispatch, dispatchedAt, settledAt: Date.now() };
     const outcome: GeneralImageImageVariantOutcome = result ? { kind: 'candidate', receipt, result } : { kind: 'failed', receipt, failure: { code: 'image-service-failed', kind: failure!.kind, dispatch } };
     outcomeSettled = true;
     if (host.current() && !signal.aborted) ports.onOutcome?.(outcome);

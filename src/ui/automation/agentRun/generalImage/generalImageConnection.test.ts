@@ -40,3 +40,11 @@ it('qualifies a failed transport immediately and confirms recovery through polli
   await connection.discover();
   expect(connection.get().phase).toBe('connected');
 });
+it.each([403, 409])('maps HTTP %s pairing exhaustion to a present engine with too many connections', async status => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/discover')
+    ? new Response(JSON.stringify({ version: 'engine-connect-v1', challenge: 'b'.repeat(64) }))
+    : new Response(JSON.stringify({ code: status === 409 ? 'pairing-capacity' : 'forbidden' }), { status })));
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  await connection.connect();
+  expect(connection.get().phase).toBe('capacity');
+});

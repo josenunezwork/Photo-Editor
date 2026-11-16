@@ -1,5 +1,5 @@
-import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 // @vitest-environment jsdom
+import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { createRef } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -207,4 +207,9 @@ it('names missing model setup independently of engine reachability', () => {
   expect(rendered.container.querySelector('[data-general-image-engine-status]')?.getAttribute('data-general-image-engine-status')).toBe('model-missing');
   expect(rendered.container.querySelector('[data-general-image-engine-status]')?.textContent).toContain(ENGINE_CONNECTION_COPY.modelMissing);
   expect(screen.queryByText(COPY.workerUnavailable)).toBeNull();
+});
+it('labels the replay engine explicitly in setup, even without a configured model', () => {
+  render(<GeneralImageSetup {...props()} worker={{ ...worker, workerId: 'replay-engine', providerReady: false }} />);
+  expect(screen.getAllByText(ENGINE_CONNECTION_COPY.replay).length).toBeGreaterThan(0);
+  expect(screen.queryByText(ENGINE_CONNECTION_COPY.modelMissing, { exact: false })).toBeNull();
 });

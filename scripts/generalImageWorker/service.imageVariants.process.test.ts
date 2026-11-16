@@ -176,8 +176,28 @@ describe('image variant attachment lifetime over authenticated loopback', () => 
 });
 
 
+it('records computed variant price bounds and releases the excess worker hold', async () => {
+  const f = await fixture();
+  vi.mocked(f.backend.imageEdit).mockImplementation(async () => ({ pixels: px(100), summary: 'Tint', measurements: {}, chargedMicros: 40, costStatus: 'upper-bound' }));
+  const admitted: ImageVariantsBatch[] = [], generate = ImageVariantsBatch.prototype.generate;
+  vi.spyOn(ImageVariantsBatch.prototype, 'generate').mockImplementation(function (this: ImageVariantsBatch, ports) { admitted.push(this); return generate.call(this, ports); });
+  const batch = await f.generate();
+  expect(batch.outcomes.every(arm => arm.receipt.reservedMicros === 40 && arm.receipt.retainedMicros === 40)).toBe(true);
+  expect(admitted[0]!.budget.cost).toBe(80);
+});
+
 describe('human image choices over authenticated loopback', () => {
   const human = () => ({ ...request, humanSelection: true as const, variants: Array.from({ length: 3 }, () => ({ prompt: 'Tint A', explanation: 'Same requested edit' })) });
+  it('records a computed bound for every human option', async () => {
+    const f = await fixture();
+    vi.mocked(f.backend.imageEdit).mockImplementation(async () => ({ pixels: px(100), summary: 'Tint', measurements: {}, chargedMicros: 40, costStatus: 'upper-bound' }));
+    const response = await f.call('image-variants', human());
+    expect(response.status).toBe(200);
+    const lines = (await response.text()).trim().split('\n');
+    const result = parseGeneralImageImageVariantsResult((JSON.parse(lines.at(-1)!) as { result: unknown }).result);
+    expect(result?.outcomes.every(arm => arm.receipt.reservedMicros === 40 && arm.receipt.retainedMicros === 40)).toBe(true);
+  });
+
   it('refuses three image ceilings atomically and refuses a malformed two-option native batch', async () => {
     const f = await fixture(false, false, 250);
     expect((await f.call('image-variants', human())).status).toBe(409);

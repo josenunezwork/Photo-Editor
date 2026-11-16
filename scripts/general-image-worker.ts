@@ -24,6 +24,11 @@ function stringArgument(name: string): string | null {
   const index = process.argv.indexOf(name); if (index < 0) return null;
   const value = process.argv[index + 1]; if (!value || value.startsWith('-')) throw new Error('Invalid ' + name + ' value.'); return value;
 }
+if (process.argv.includes('--provider')) {
+  if (stringArgument('--provider') !== 'replay') throw new Error('--provider only accepts replay; real providers use --planner-provider.');
+  const { runGeneralImageReplay } = await import('./generalImageWorker/replayService');
+  await runGeneralImageReplay(process.argv.slice(2));
+} else {
 const port = numberArgument('--port', 48732);
 if (port !== 48732) throw new Error('The General Image worker uses fixed port 48732.');
 const dockerSocket = stringArgument('--docker-socket') ?? '/var/run/docker.sock';
@@ -77,3 +82,5 @@ const stop = () => {
   });
 };
 process.once('SIGINT', stop); process.once('SIGTERM', stop);
+
+}
