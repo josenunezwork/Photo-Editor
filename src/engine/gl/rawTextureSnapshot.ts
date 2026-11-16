@@ -449,6 +449,16 @@ export async function captureRawTextureSnapshotAsync(
       : storage === 'r16f-half'
         ? new Uint16Array(valueLength)
         : new Uint8Array(byteLength);
+    if (byteLength >= 16_777_216) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      if (
+        signal?.aborted
+        || gl.isContextLost()
+        || (initialGeneration !== undefined && (texture as { readonly storageMutationGeneration?: number }).storageMutationGeneration !== initialGeneration)
+      ) {
+        throw new Error('Raw texture capture invalidated after buffer allocation.');
+      }
+    }
     let sliceStart = typeof performance !== 'undefined' ? performance.now() : 0;
 
     for (let index = 0; index < pbos.length; index += 1) {
@@ -469,7 +479,7 @@ export async function captureRawTextureSnapshotAsync(
       }
 
       const now = typeof performance !== 'undefined' ? performance.now() : 0;
-      if (index + 1 < pbos.length && now - sliceStart >= 6) {
+      if (index + 1 < pbos.length && now - sliceStart >= 3.5) {
         await new Promise<void>(resolve => setTimeout(resolve, 0));
         if (
           signal?.aborted

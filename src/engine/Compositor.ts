@@ -1261,27 +1261,39 @@ export class Compositor {
       this.previewTargetSizes.set(layerId, { width: targetWidth, height: targetHeight });
     }
     const destination = this.resources.ensureLayerTexture(layerId, sourceSize.width, sourceSize.height);
-    const temp = new Texture(this.gl, {
-      width: sourceSize.width,
-      height: sourceSize.height,
-      internalFormat: this.gl.RGBA8,
-      format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
-    temp.uploadImage(source);
+    const gl = this.gl;
+    const tempHandle = gl.createTexture();
+    if (!tempHandle) {
+      throw new Error('Unable to create temporary upload texture.');
+    }
+    const target = new Framebuffer(gl, destination, false);
+    const blendEnabled = gl.isEnabled(gl.BLEND);
+    const scissorEnabled = gl.isEnabled(gl.SCISSOR_TEST);
+    try {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tempHandle);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
-    const target = new Framebuffer(this.gl, destination, false);
-    target.bind();
-    this.gl.clearColor(0, 0, 0, 0);
-    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-    this.convertProgram.use();
-    temp.bind(0);
-    this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.quad.drawFullscreen(this.convertProgram);
-    target.destroy();
-    temp.destroy();
+      target.bind();
+      if (blendEnabled) gl.disable(gl.BLEND);
+      if (scissorEnabled) gl.disable(gl.SCISSOR_TEST);
+      this.convertProgram.use();
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tempHandle);
+      this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.quad.drawFullscreen(this.convertProgram);
+    } finally {
+      if (blendEnabled) gl.enable(gl.BLEND);
+      if (scissorEnabled) gl.enable(gl.SCISSOR_TEST);
+      target.destroy();
+      gl.deleteTexture(tempHandle);
+    }
     this.bumpLayerSourceRevision(layerId);
   }
 

@@ -130,6 +130,7 @@ import {
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
+import { isAskUserTyping, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import {
   createEmptyDocumentTab,
@@ -5639,6 +5640,12 @@ export function CanvasView() {
       // checkpoints below still run.
       const pagedSignature = compositor.resources.pagedResourceSignature();
       if (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature) {
+        while (isAskUserTyping()) {
+          await yieldToAskInput(undefined, { background: true });
+        }
+        if (tabTransitionRef.current || compositor !== compositorRef.current || compositor.isContextLost()) {
+          return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
+        }
         try {
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)
