@@ -227,9 +227,8 @@ describe('CullMode preview cache wiring', () => {
     vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() })));
     openStrict([handleDocument('handle')]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load full preview' }));
-
-    await waitFor(() => expect(ensureReadPermission).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-canvas]')).toBeTruthy());
+    expect(ensureReadPermission).not.toHaveBeenCalled();
     await waitFor(() => expect(putImageData).toHaveBeenCalled());
   });
 });
@@ -286,4 +285,39 @@ describe('CullMode walks the documents the grid was showing', () => {
     expect(filmIds()).toEqual(['a', 'b']);
     expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('1 of 2');
   });
+});
+
+describe('automatic linked-photo previews', () => {
+  it('loads current, next two and previous on navigation without a click, with display sizing', async () => {
+    const decode = vi.fn(async (_file: Blob, _options: ImageBitmapOptions) => ({ width: 1600, height: 1067, close: vi.fn() }));
+    vi.stubGlobal('createImageBitmap', decode);
+    const documents = Array.from({ length: 5 }, (_, index) => ({ ...handleDocument(`photo-${index}`), width: 6000, height: 4000 }));
+    open(documents);
+    await waitFor(() => expect(decode).toHaveBeenCalledTimes(3));
+    expect(decode.mock.calls[0]?.[1]).toMatchObject({ resizeWidth: 1600, resizeHeight: 1067 });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(decode).toHaveBeenCalledTimes(4));
+    expect(document.querySelector('[data-cull-preview-canvas]')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await act(async () => undefined);
+    expect(decode).toHaveBeenCalledTimes(4);
+  });
+
+  it('never requests renewed permission in the background and leaves an explicit retry', async () => {
+    const requestPermission = vi.fn();
+    const document = handleDocument('locked');
+    Object.assign(document.source.kind === 'handle' ? document.source.handle : {}, {
+      queryPermission: vi.fn(async () => 'prompt'), requestPermission,
+    });
+    open([document]);
+    expect((await screen.findByRole('alert')).textContent).toContain('Permission');
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(ensureReadPermission).not.toHaveBeenCalled();
+    expect(document.source.kind === 'handle' && document.source.handle.getFile).not.toHaveBeenCalled();
+    ensureReadPermission.mockResolvedValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Load full preview' }));
+    await waitFor(() => expect(ensureReadPermission).toHaveBeenCalledTimes(1));
+  });
+
+
 });

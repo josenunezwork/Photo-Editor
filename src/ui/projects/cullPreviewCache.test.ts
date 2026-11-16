@@ -106,3 +106,18 @@ describe('CullPreviewCache', () => {
     expect(cache.get('snapshot:closing')).toBeNull();
   });
 });
+
+it('cancels work outside the navigation window and does not retain a stale completion', async () => {
+  const cache = new CullPreviewCache();
+  let signal: AbortSignal | undefined;
+  let finish: (value: { width: number; height: number; data: Uint8Array }) => void = () => undefined;
+  const pending = cache.load('old', abort => {
+    signal = abort;
+    return new Promise(resolve => { finish = resolve; });
+  });
+  cache.cancelOutside(new Set(['current', 'next', 'previous']));
+  expect(signal?.aborted).toBe(true);
+  finish({ width: 1, height: 1, data: new Uint8Array(4) });
+  await pending;
+  expect(cache.get('old')).toBeNull();
+});

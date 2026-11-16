@@ -11,7 +11,7 @@ export type CullFilePreview = PixelBuffer & {
  * Parser admission remains mandatory even though their layer outputs are unused;
  * no missing composite is synthesized. See bulkIngest.readHandleMeta.
  */
-export async function loadCullFilePreview(file: File): Promise<CullFilePreview | null> {
+export async function loadCullFilePreview(file: File, display?: { width: number; height: number; maxEdge: number }, signal?: AbortSignal): Promise<CullFilePreview | null> {
   if (isGimpshopProjectFile(file)) {
     const bytes = await gimpshopComposite(file);
     if (!bytes) return null;
@@ -30,8 +30,15 @@ export async function loadCullFilePreview(file: File): Promise<CullFilePreview |
     const pixels = (await parsePhotoshopFile(file)).compositeAsset;
     return pixels ? { width: pixels.width, height: pixels.height, data: pixels.data, previewKind: 'saved-composite' } : null;
   }
-  const bitmap = await createImageBitmap(file);
+  signal?.throwIfAborted();
+  const scale = display ? Math.min(1, display.maxEdge / Math.max(display.width, display.height)) : 1;
+  const bitmap = await createImageBitmap(file, display ? {
+    resizeWidth: Math.max(1, Math.round(display.width * scale)),
+    resizeHeight: Math.max(1, Math.round(display.height * scale)),
+    resizeQuality: 'high',
+  } : {});
   try {
+    signal?.throwIfAborted();
     const canvas = document.createElement('canvas');
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;

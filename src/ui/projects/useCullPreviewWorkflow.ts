@@ -7,19 +7,19 @@ import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
 
 import { CullPreviewCache, type CullPreviewPixels } from './cullPreviewCache';
 import {
-  CULL_PREVIEW_BUSY,
   CULL_PREVIEW_DECODE_FAILED,
   CULL_PREVIEW_LOAD_FAILED,
   CULL_PREVIEW_PERMISSION_DENIED,
   CULL_PREVIEW_UNAVAILABLE,
 } from './cullPreviewCopy';
 
+export const CULL_DISPLAY_MAX_EDGE = 1600;
+
 type PreviewOwner = {
   readonly request: CullRequest;
-  readonly documentId: string;
-  readonly source: LibraryDocumentSource;
+  readonly document: LibraryDocumentRef;
   readonly index: number;
-  readonly visit: number;
+  readonly fullResolution: boolean;
   attempt: number;
   pending: boolean;
 };
@@ -32,13 +32,9 @@ type PreviewState = {
   readonly error: string | null;
   readonly retryOffered: boolean;
 };
-
 const EMPTY_PREVIEW: PreviewState = {
   owner: null, retirement: 0, pixels: null, loading: false, error: null, retryOffered: false,
 };
-
-// Native decodes outlive unmount, so admission spans replacement Cull lifetimes.
-let linkedPreviewPending = false;
 
 function sameSource(left: LibraryDocumentSource, right: LibraryDocumentSource): boolean {
   if (left.kind === 'handle') return right.kind === 'handle' && left.handle === right.handle;
@@ -46,21 +42,40 @@ function sameSource(left: LibraryDocumentSource, right: LibraryDocumentSource): 
   return right.kind === 'placeholder' && left.reason === right.reason;
 }
 
-/**
- * Cache reuse is independent of authority to publish into a Cull selection visit.
- * Navigation retires the owner synchronously; settled reads must also match the
- * current native request/source. Native reads cannot be cancelled, so linked-file
- * admission stays occupied until the old read settles. See CullPreviewCache.
- */
+function previewKey(cache: CullPreviewCache, document: LibraryDocumentRef, fullResolution = false) {
+  const key = cache.keyFor(document);
+  return key && fullResolution && document.source.kind === 'handle' ? `${key}:full` : key;
+}
+
+/** Automatic reads use granted permissions only; a retry gesture may renew them. */
+async function readPreview(document: LibraryDocumentRef, fullResolution: boolean, signal: AbortSignal, interactive: boolean) {
+  signal.throwIfAborted();
+  const source = document.source;
+  if (source.kind === 'snapshot') return loadProjectDocumentComposite(source.tileDocumentId);
+  if (source.kind !== 'handle') return null;
+  const granted = interactive ? await ensureReadPermission(source.handle)
+    : typeof source.handle.queryPermission !== 'function' || await source.handle.queryPermission({ mode: 'read' }) === 'granted';
+  signal.throwIfAborted();
+  if (!granted) throw new Error(CULL_PREVIEW_PERMISSION_DENIED);
+  const file = await source.handle.getFile();
+  signal.throwIfAborted();
+  const { loadCullFilePreview } = await import('@/lib/library/cull-preview-lazy/cullFilePreview');
+  signal.throwIfAborted();
+  return loadCullFilePreview(file, fullResolution ? undefined : {
+    width: document.width, height: document.height, maxEdge: CULL_DISPLAY_MAX_EDGE,
+  }, signal);
+}
+
+/** Selection ownership guards publication; the cache shares nearby reads across visits. */
 export function useCullPreviewWorkflow(
   request: CullRequest | null,
   current: LibraryDocumentRef | null,
   documents: readonly LibraryDocumentRef[],
   index: number,
+  fullResolution = false,
 ) {
   const cacheRef = useRef<CullPreviewCache | null>(null);
   const ownerRef = useRef<PreviewOwner | null>(null);
-  const visitRef = useRef(0);
   const [state, setState] = useState<PreviewState>(EMPTY_PREVIEW);
 
   const owns = useCallback((owner: PreviewOwner, attempt: number) => {
@@ -68,30 +83,33 @@ export function useCullPreviewWorkflow(
     const native = useLibraryStore.getState();
     if (native.cullRequest !== owner.request) return false;
     const document = native.projects.find((project) => project.id === owner.request.projectId)
-      ?.documents.find((candidate) => candidate.id === owner.documentId);
-    return document !== undefined && sameSource(document.source, owner.source);
+      ?.documents.find((candidate) => candidate.id === owner.document.id);
+    return document !== undefined && sameSource(document.source, owner.document.source);
   }, []);
 
-  const loadSnapshot = useCallback((owner: PreviewOwner) => {
+  const load = useCallback((owner: PreviewOwner, interactive = false) => {
     const cache = cacheRef.current;
-    if (!cache || owner.source.kind !== 'snapshot' || owner.pending || ownerRef.current !== owner) return;
+    if (!cache || owner.pending || ownerRef.current !== owner) return;
+    const key = previewKey(cache, owner.document, owner.fullResolution);
+    if (!key) return;
     const attempt = ++owner.attempt;
     if (!owns(owner, attempt)) return;
     owner.pending = true;
-    const tileId = owner.source.tileDocumentId;
     setState((previous) => owns(owner, attempt) ? { ...previous, owner, loading: true, error: null } : previous);
-    void cache.load(`snapshot:${tileId}`, () => loadProjectDocumentComposite(tileId)).then(
+    void cache.load(key, signal => readPreview(owner.document, owner.fullResolution, signal, interactive)).then(
       (pixels) => {
         if (!owns(owner, attempt)) return;
         setState((previous) => owns(owner, attempt) ? {
           ...previous, owner, pixels, loading: false,
-          error: pixels ? null : CULL_PREVIEW_UNAVAILABLE,
+          error: pixels ? null : owner.document.source.kind === 'snapshot' ? CULL_PREVIEW_UNAVAILABLE : CULL_PREVIEW_DECODE_FAILED,
           retryOffered: previous.retryOffered || pixels === null,
         } : previous);
       },
-      () => {
+      (error: unknown) => {
         if (!owns(owner, attempt)) return;
-        setState((previous) => owns(owner, attempt) ? { ...previous, owner, loading: false, error: CULL_PREVIEW_UNAVAILABLE, retryOffered: true } : previous);
+        const message = owner.document.source.kind === 'snapshot' ? CULL_PREVIEW_UNAVAILABLE
+          : error instanceof Error && error.message === CULL_PREVIEW_PERMISSION_DENIED ? CULL_PREVIEW_PERMISSION_DENIED : CULL_PREVIEW_LOAD_FAILED;
+        setState((previous) => owns(owner, attempt) ? { ...previous, owner, loading: false, error: message, retryOffered: true } : previous);
       },
     ).finally(() => { owner.pending = false; });
   }, [owns]);
@@ -112,115 +130,68 @@ export function useCullPreviewWorkflow(
   const tileId = current?.source.kind === 'snapshot' ? current.source.tileDocumentId : null;
   const placeholderReason = current?.source.kind === 'placeholder' ? current.source.reason : null;
   const retirement = state.retirement;
+  const currentRef = useRef(current);
+  currentRef.current = current;
 
   useLayoutEffect(() => {
     const cache = cacheRef.current;
-    if (!cache || !request || !documentId || !sourceKind) {
+    const document = currentRef.current;
+    if (!cache || !request || !document) {
       ownerRef.current = null;
       setState({ ...EMPTY_PREVIEW, retirement });
       return;
     }
-    const source: LibraryDocumentSource = sourceKind === 'handle' && handle
-      ? { kind: 'handle', handle }
-      : sourceKind === 'snapshot' && tileId
-        ? { kind: 'snapshot', tileDocumentId: tileId }
-        : { kind: 'placeholder', reason: placeholderReason ?? 'remote-pending' };
-    const owner: PreviewOwner = { request, documentId, source, index, visit: ++visitRef.current, attempt: 0, pending: false };
+    const owner: PreviewOwner = { request, document, index, fullResolution, attempt: 0, pending: false };
     ownerRef.current = owner;
-    const key = source.kind === 'snapshot' ? `snapshot:${source.tileDocumentId}`
-      : source.kind === 'handle' ? cache.keyFor({ source }) : null;
+    const key = previewKey(cache, document, fullResolution);
     const pixels = key ? cache.get(key) : null;
     setState({ owner, retirement, pixels, loading: false, error: null, retryOffered: false });
-    if (source.kind === 'snapshot' && !pixels) loadSnapshot(owner);
-    return () => {
-      if (ownerRef.current === owner) ownerRef.current = null;
-    };
-  }, [documentId, handle, index, loadSnapshot, placeholderReason, request, retirement, sourceKind, tileId]);
+    if (!pixels) load(owner);
+    return () => { if (ownerRef.current === owner) ownerRef.current = null; };
+  }, [documentId, handle, index, load, placeholderReason, request, retirement, sourceKind, tileId, fullResolution]);
 
   useEffect(() => {
     const cache = cacheRef.current;
-    if (!cache) return;
-    cache.prune(new Set(documents.map((document) => cache.keyFor(document)).filter((key): key is string => key !== null)));
-    if (sourceKind !== 'snapshot') return;
-    for (let ahead = 1; ahead <= 2; ahead += 1) {
-      const next = documents[index + ahead];
-      if (next?.source.kind !== 'snapshot') continue;
-      const nextTileId = next.source.tileDocumentId;
-      void cache.load(`snapshot:${nextTileId}`, () => loadProjectDocumentComposite(nextTileId)).catch(() => null);
+    if (!cache || !request) return;
+    const valid = documents.flatMap(document => {
+      const key = cache.keyFor(document);
+      return key ? [key, `${key}:full`] : [];
+    });
+    cache.prune(new Set(valid));
+    const nearby = [documents[index], documents[index + 1], documents[index + 2], documents[index - 1]]
+      .filter((document): document is LibraryDocumentRef => document !== undefined);
+    const windowKeys = new Set(nearby.map(document => cache.keyFor(document)).filter((key): key is string => key !== null));
+    const owner = ownerRef.current;
+    if (owner) {
+      const key = previewKey(cache, owner.document, owner.fullResolution);
+      if (key) windowKeys.add(key);
     }
-  }, [documents, index, sourceKind]);
+    cache.cancelOutside(windowKeys);
+    for (const document of nearby) {
+      const key = cache.keyFor(document);
+      if (!key || document.id === documentId) continue;
+      void cache.load(key, signal => readPreview(document, false, signal, false)).catch(() => null);
+    }
+  }, [documentId, documents, index, request, fullResolution]);
 
   const retire = useCallback(() => {
     ownerRef.current = null;
     setState((previous) => ({ ...EMPTY_PREVIEW, retirement: previous.retirement + 1 }));
   }, []);
-
-  const loadFullPreview = useCallback(async () => {
+  const retry = useCallback(() => {
     const owner = ownerRef.current;
-    const cache = cacheRef.current;
-    if (!owner || !cache || owner.source.kind !== 'handle' || owner.pending || !owns(owner, owner.attempt)) return;
-    const previousAttempt = owner.attempt;
-    const key = cache.keyFor({ source: owner.source });
-    if (!key) return;
-    const cached = cache.get(key);
-    if (cached) {
-      setState((previous) => owns(owner, previousAttempt) ? { ...previous, owner, pixels: cached, loading: false, error: null } : previous);
-      return;
-    }
-    if (linkedPreviewPending) {
-      setState((previous) => owns(owner, previousAttempt) ? { ...previous, owner, error: CULL_PREVIEW_BUSY } : previous);
-      return;
-    }
-    linkedPreviewPending = true;
-    owner.pending = true;
-    const attempt = ++owner.attempt;
-    const sourceHandle = owner.source.handle;
-    let failure = CULL_PREVIEW_DECODE_FAILED;
-    try {
-      setState((previous) => owns(owner, attempt) ? { ...previous, owner, loading: true, error: null } : previous);
-      const pixels = await cache.load(key, async () => {
-        if (!await ensureReadPermission(sourceHandle)) {
-          failure = CULL_PREVIEW_PERMISSION_DENIED;
-          return null;
-        }
-        if (!owns(owner, attempt)) return null;
-        const file = await sourceHandle.getFile();
-        if (!owns(owner, attempt)) return null;
-        const { loadCullFilePreview } = await import('@/lib/library/cull-preview-lazy/cullFilePreview');
-        if (!owns(owner, attempt)) return null;
-        try {
-          return await loadCullFilePreview(file);
-        } catch {
-          failure = CULL_PREVIEW_DECODE_FAILED;
-          return null;
-        }
-      });
-      if (owns(owner, attempt)) {
-        setState((previous) => owns(owner, attempt) ? { ...previous, owner, pixels, loading: false, error: pixels ? null : failure } : previous);
-      }
-    } catch {
-      if (owns(owner, attempt)) {
-        setState((previous) => owns(owner, attempt) ? { ...previous, owner, loading: false, error: CULL_PREVIEW_LOAD_FAILED } : previous);
-      }
-    } finally {
-      owner.pending = false;
-      linkedPreviewPending = false;
-    }
-  }, [owns]);
-
-  const retrySnapshot = useCallback(() => {
-    const owner = ownerRef.current;
-    if (owner) loadSnapshot(owner);
-  }, [loadSnapshot]);
+    if (owner) load(owner, true);
+  }, [load]);
 
   const visible = state.owner !== null && state.owner === ownerRef.current
-    && state.owner.request === request && state.owner.documentId === documentId
-    && state.owner.index === index && current !== null && sameSource(state.owner.source, current.source);
+    && state.owner.request === request && state.owner.document.id === documentId
+    && state.owner.index === index && state.owner.fullResolution === fullResolution
+    && current !== null && sameSource(state.owner.document.source, current.source);
   return {
     pixels: visible ? state.pixels : null,
     loading: visible && state.loading,
     error: visible ? state.error : null,
     retryOffered: visible && state.retryOffered,
-    loadFullPreview, retrySnapshot, retire,
+    loadFullPreview: retry, retrySnapshot: retry, retire,
   };
 }
