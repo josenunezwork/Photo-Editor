@@ -3363,6 +3363,7 @@ export function CanvasView() {
         deleteMask: (layerId) => compositor.deleteMaskResource(layerId),
         copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         stageLayerBackup: (sourceId, targetId) => compositor.stageLayerBackup(sourceId, targetId),
+        beginLazyLayerBackup: (sourceId, targetId) => compositor.beginLazyLayerBackup(sourceId, targetId),
         restoreLayer: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
         copyLayerChecked: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),

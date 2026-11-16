@@ -464,6 +464,8 @@ export interface LayerResourceBridge {
   captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
   getPerfStats: () => PerfStats | null;
   runBenchmark: (iterations?: number) => BenchmarkResult | null;
+  /** Demand-paged GPU stroke backup reusing a single recycled texture slot. */
+  beginLazyLayerBackup?: (sourceId: string, targetId: string) => boolean;
 }
 
 /** Allocate transparent GPU resources for the raster layers in a newly created blank document. */

@@ -153,6 +153,51 @@ export function tightenTileRectsByCoverage(
   return result;
 }
 
+/**
+ * Coalesces contiguous axis-aligned tile rectangles into larger strips without
+ * adding uncovered pixels, cutting framebuffer blits, typed-array allocations,
+ * and per-row copies on large strokes.
+ */
+export function mergeContiguousTileRects(
+  rects: readonly { x: number; y: number; width: number; height: number }[],
+  maxMergedHeight = RASTER_HISTORY_TILE_SIZE,
+): Array<{ x: number; y: number; width: number; height: number }> {
+  if (rects.length <= 1) {
+    return rects.map((r) => ({ ...r }));
+  }
+  const sorted = rects.slice().sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  const horizontal: Array<{ x: number; y: number; width: number; height: number }> = [];
+  for (const rect of sorted) {
+    const prev = horizontal[horizontal.length - 1];
+    if (prev && prev.y === rect.y && prev.height === rect.height && prev.x + prev.width === rect.x) {
+      prev.width += rect.width;
+    } else {
+      horizontal.push({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+    }
+  }
+  if (horizontal.length <= 1) {
+    return horizontal;
+  }
+  horizontal.sort((a, b) => (a.x - b.x) || (a.width - b.width) || (a.y - b.y));
+  const merged: Array<{ x: number; y: number; width: number; height: number }> = [];
+  for (const strip of horizontal) {
+    const prev = merged[merged.length - 1];
+    if (
+      prev
+      && prev.x === strip.x
+      && prev.width === strip.width
+      && prev.y + prev.height === strip.y
+      && prev.height + strip.height <= maxMergedHeight
+    ) {
+      prev.height += strip.height;
+    } else {
+      merged.push(strip);
+    }
+  }
+  merged.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  return merged;
+}
+
 function channels(storage: RawTextureTileStorage): number {
   return storage === 'r16f-half' || storage === 'r8' ? 1 : 4;
 }
@@ -698,6 +743,7 @@ export function captureRawTextureTilePair(
 
   let acquired: ReturnType<typeof acquireTileAtlas> = null;
   let fallbackPair = false;
+  let splitBatch = false;
   try {
     gl.bindFramebuffer(gl.FRAMEBUFFER, sourceFramebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, beforeTexture.handle, 0);
@@ -715,12 +761,14 @@ export function captureRawTextureTilePair(
     const pairArea = atlasWidth * pairHeight;
     const pairBytes = pairArea * ch * bytesPerValue(storage);
     const maxTexSize = maybeGl.MAX_TEXTURE_SIZE !== undefined ? (gl.getParameter(maybeGl.MAX_TEXTURE_SIZE) as number) : 0;
-    if (
-      pairArea <= 0
-      || pairBytes > MAX_COALESCED_TILE_READBACK_BYTES
-      || (Number.isFinite(maxTexSize) && maxTexSize > 0 && (atlasWidth > maxTexSize || pairHeight > maxTexSize))
-    ) {
-      fallbackPair = true;
+    const exceedsAtlasBounds = pairBytes > MAX_COALESCED_TILE_READBACK_BYTES
+      || (Number.isFinite(maxTexSize) && maxTexSize > 0 && (atlasWidth > maxTexSize || pairHeight > maxTexSize));
+    if (pairArea <= 0 || exceedsAtlasBounds) {
+      if (exceedsAtlasBounds && rects.length > 1) {
+        splitBatch = true;
+      } else {
+        fallbackPair = true;
+      }
     } else {
       acquired = acquireTileAtlas(gl, maybeGl, beforeTexture, atlasWidth, pairHeight, pairBytes);
       gl.bindTexture(gl.TEXTURE_2D, prevTex0);
@@ -784,14 +832,22 @@ export function captureRawTextureTilePair(
           for (const placement of placements) {
             const rect = rects[placement.rectIndex]!;
             const rowValues = rect.width * ch;
-            const bData = allocate(storage, rect.height * rowValues);
-            const aData = allocate(storage, rect.height * rowValues);
+            const totalValues = rect.height * rowValues;
+            const bData = allocate(storage, totalValues);
+            const aData = allocate(storage, totalValues);
             const baseX = placement.dstX * ch;
-            for (let row = 0; row < rect.height; row += 1) {
-              const bStart = (placement.dstY + row) * atlasStride + baseX;
-              const aStart = (atlasHeight + placement.dstY + row) * atlasStride + baseX;
-              bData.set(atlasData.subarray(bStart, bStart + rowValues) as never, row * rowValues);
-              aData.set(atlasData.subarray(aStart, aStart + rowValues) as never, row * rowValues);
+            if (rect.width === atlasWidth && baseX === 0) {
+              const bStart = placement.dstY * atlasStride;
+              const aStart = (atlasHeight + placement.dstY) * atlasStride;
+              bData.set(atlasData.subarray(bStart, bStart + totalValues) as never, 0);
+              aData.set(atlasData.subarray(aStart, aStart + totalValues) as never, 0);
+            } else {
+              for (let row = 0; row < rect.height; row += 1) {
+                const bStart = (placement.dstY + row) * atlasStride + baseX;
+                const aStart = (atlasHeight + placement.dstY + row) * atlasStride + baseX;
+                bData.set(atlasData.subarray(bStart, bStart + rowValues) as never, row * rowValues);
+                aData.set(atlasData.subarray(aStart, aStart + rowValues) as never, row * rowValues);
+              }
             }
             beforeOut[placement.rectIndex] = {
               role,
@@ -833,6 +889,16 @@ export function captureRawTextureTilePair(
       gl.deleteTexture(acquired.atlasTexture);
     }
     gl.deleteFramebuffer(sourceFramebuffer);
+  }
+
+  if (splitBatch) {
+    const mid = rects.length >>> 1;
+    const first = captureRawTextureTilePair(gl, beforeTexture, afterTexture, role, rects.slice(0, mid), options);
+    const second = captureRawTextureTilePair(gl, beforeTexture, afterTexture, role, rects.slice(mid), options);
+    return {
+      before: [...first.before, ...second.before],
+      after: [...first.after, ...second.after],
+    };
   }
 
   if (fallbackPair) {

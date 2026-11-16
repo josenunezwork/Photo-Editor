@@ -840,6 +840,17 @@ export class Compositor {
   private coverageStrokeTexture: Texture | null = null;
   /** Reused dirty-rectangle staging texture for {@link applyImageRegionToDrawable}. */
   private imageRegionTexture: Texture | null = null;
+  /** Single-slot recycled GPU backup texture to avoid per-stroke 48 MP allocation and zero-fill. */
+  private recycledBackupTexture: Texture | null = null;
+  private readonly lazyLayerBackups = new Map<string, {
+    sourceId: string;
+    width: number;
+    height: number;
+    tilesX: number;
+    tilesY: number;
+    copiedTiles: Uint8Array;
+    dirtyTiles: Uint8Array;
+  }>();
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
   private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
 
@@ -984,6 +995,8 @@ export class Compositor {
    * caller just re-uploads the whole field each move (no restore step needed).
    */
   applyDisplacementWarp(layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array): void {
+    this.materializeLazyBackup(backupId);
+    this.materializeLazyBackupsForSource(layerId);
     const source = this.resources.getTexture(backupId);
     const destination = this.resources.getTexture(layerId);
 
@@ -1011,6 +1024,7 @@ export class Compositor {
   }
 
   clearLayer(layerId: string, color: readonly [number, number, number, number]): void {
+    this.materializeLazyBackupsForSource(layerId);
     const texture = this.resources.getTexture(layerId);
 
     if (!texture) {
@@ -2083,19 +2097,23 @@ export class Compositor {
     this.coverageStrokeTexture = null;
     this.imageRegionTexture?.destroy();
     this.imageRegionTexture = null;
+    this.recycledBackupTexture?.destroy();
+    this.recycledBackupTexture = null;
     releaseCachedTileAtlas(this.gl);
   }
 
   /**
-   * Retained bytes of the staging textures above. Both allocate a literal
-   * `gl.RGBA8`/`UNSIGNED_BYTE` store regardless of `formats`, so the per-pixel
-   * cost is fixed at 4 and does not follow the float-fallback branch.
+   * Retained bytes of the staging textures above. Coverage and region staging
+   * use `gl.RGBA8`/`UNSIGNED_BYTE`; a recycled stroke backup uses `formats`.
    */
   private strokeStagingBytes(): number {
     const coverage = this.coverageStrokeTexture;
     const region = this.imageRegionTexture;
+    const recycled = this.recycledBackupTexture;
+    const backupPixelBytes = this.formats?.type === this.gl.UNSIGNED_BYTE ? 4 : 8;
     return (coverage ? coverage.width * coverage.height * 4 : 0)
-      + (region ? region.width * region.height * 4 : 0);
+      + (region ? region.width * region.height * 4 : 0)
+      + (recycled ? recycled.width * recycled.height * backupPixelBytes : 0);
   }
 
   clear(canvasSize: CanvasSize): void {
@@ -2259,12 +2277,14 @@ export class Compositor {
    * selection texture without color conversion or row flipping.
    */
   captureResourceSnapshot(maxBytes: number): ResourceManagerSnapshot {
+    this.materializeAllLazyBackups();
     this.flushPendingSelectionSync();
     return this.resources.captureSnapshot(maxBytes);
   }
 
   /** Context recovery pairs this resident checkpoint with the unchanged cold-page registry. */
   captureResidentResourceSnapshot(maxBytes: number): ResourceManagerSnapshot {
+    this.materializeAllLazyBackups();
     return this.resources.captureSnapshot(maxBytes, { residentOnly: true });
   }
 
@@ -2296,6 +2316,7 @@ export class Compositor {
   ): RawTextureTileSnapshot[] {
     if (kind === 'layer') {
       this.materializeLayerPreviewTexture(layerId);
+      this.ensureLazyBackupForRead(sourceId, rects);
     }
     return this.resources.captureDrawableTiles(layerId, kind, sourceId, rects, options);
   }
@@ -2310,6 +2331,8 @@ export class Compositor {
   ): { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] } {
     if (kind === 'layer') {
       this.materializeLayerPreviewTexture(layerId);
+      this.ensureLazyBackupForRead(beforeSourceId, rects);
+      this.ensureLazyBackupForRead(afterSourceId, rects);
     }
     return this.resources.captureDrawableTilePair(layerId, kind, beforeSourceId, afterSourceId, rects, options);
   }
@@ -2330,6 +2353,8 @@ export class Compositor {
   }
 
   disposeLayerResource(layerId: string): void {
+    this.materializeLazyBackupsForSource(layerId);
+    this.lazyLayerBackups?.delete(layerId);
     this.previewTargetSizes?.delete(layerId);
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
@@ -2344,6 +2369,16 @@ export class Compositor {
    * bookkeeping or recomposite is needed because the id never participates in rendering.
    */
   disposeBackupResource(backupId: string): void {
+    if (this.lazyLayerBackups?.has(backupId)) {
+      this.lazyLayerBackups.delete(backupId);
+      const recycled = this.resources.takeLayerTexture?.(backupId) ?? null;
+      if (recycled) {
+        this.recycledBackupTexture?.destroy();
+        this.recycledBackupTexture = recycled;
+        this.sourceRevisions?.delete(backupId);
+        return;
+      }
+    }
     this.resources.dispose(backupId);
   }
 
@@ -3308,6 +3343,7 @@ export class Compositor {
   }
 
   copyLayerTexture(sourceId: string, targetId: string): boolean {
+    this.materializeLazyBackup(sourceId);
     this.materializeLayerPreviewTexture(sourceId);
     const source = this.resources.getTexture(sourceId);
 
@@ -3324,6 +3360,7 @@ export class Compositor {
     const destination = existing ?? this.resources.createLayerTexture(targetId, source.width, source.height);
     try {
       if (!this.copyTextureChecked(source, destination, existing !== null)) throw new Error('copy-failed');
+      this.lazyLayerBackups?.delete(targetId);
       this.bumpLayerSourceRevision(targetId);
       return true;
     } catch {
@@ -3339,6 +3376,7 @@ export class Compositor {
    * a checked restore on undo).
    */
   stageLayerBackup(sourceId: string, targetId: string): boolean {
+    this.materializeLazyBackup(sourceId);
     this.materializeLayerPreviewTexture(sourceId);
     const source = this.resources.getTexture(sourceId);
     if (!source || sourceId === targetId) {
@@ -3351,6 +3389,7 @@ export class Compositor {
     const destination = existing ?? this.resources.createLayerTexture(targetId, source.width, source.height);
     try {
       this.copyTexture(source, destination);
+      this.lazyLayerBackups?.delete(targetId);
       if (typeof (this.gl as Partial<WebGL2RenderingContext>).flush === 'function') {
         this.gl.flush();
       }
@@ -3362,7 +3401,85 @@ export class Compositor {
     }
   }
 
+  /**
+   * Demand-paged GPU stroke backup: adopts a recycled texture when dimensions match
+   * and copies only touched 256 px tiles before each regional drawable write, so
+   * pointer-down on 24–50 MP layers avoids zero-filling and copying hundreds of MBs.
+   */
+  beginLazyLayerBackup(sourceId: string, targetId: string): boolean {
+    this.materializeLazyBackup(sourceId);
+    this.materializeLayerPreviewTexture(sourceId);
+    const source = this.resources.getTexture(sourceId);
+    if (!source || sourceId === targetId) {
+      return false;
+    }
+    if (typeof (this.gl as Partial<WebGL2RenderingContext>).blitFramebuffer !== 'function') {
+      return this.stageLayerBackup(sourceId, targetId);
+    }
+    const existing = this.resources.getTexture(targetId);
+    if (existing && (existing.width !== source.width || existing.height !== source.height)) {
+      return false;
+    }
+    try {
+      if (!existing) {
+        const recycled = this.recycledBackupTexture;
+        if (
+          recycled
+          && recycled.width === source.width
+          && recycled.height === source.height
+          && recycled.internalFormat === source.internalFormat
+          && recycled.format === source.format
+          && recycled.type === source.type
+          && typeof this.resources.adoptLayerTexture === 'function'
+        ) {
+          this.recycledBackupTexture = null;
+          this.resources.adoptLayerTexture(targetId, recycled);
+        } else {
+          this.resources.createLayerTexture(targetId, source.width, source.height);
+        }
+      }
+      const tilesX = Math.max(1, Math.ceil(source.width / 256));
+      const tilesY = Math.max(1, Math.ceil(source.height / 256));
+      this.lazyLayerBackups.set(targetId, {
+        sourceId,
+        width: source.width,
+        height: source.height,
+        tilesX,
+        tilesY,
+        copiedTiles: new Uint8Array(tilesX * tilesY),
+        dirtyTiles: new Uint8Array(tilesX * tilesY),
+      });
+      this.bumpLayerSourceRevision(targetId);
+      return true;
+    } catch {
+      this.lazyLayerBackups?.delete(targetId);
+      if (!existing) this.disposeLayerResource(targetId);
+      return false;
+    }
+  }
+
   restoreLayerTexture(sourceId: string, targetId: string): boolean {
+    const lazy = this.lazyLayerBackups?.get(sourceId);
+    if (lazy && lazy.sourceId === targetId && typeof (this.gl as Partial<WebGL2RenderingContext>).blitFramebuffer === 'function') {
+      const backup = this.resources.getTexture(sourceId);
+      const destination = this.resources.getTexture(targetId);
+      if (
+        !backup || !destination || sourceId === targetId
+        || backup.width !== destination.width || backup.height !== destination.height
+      ) {
+        return false;
+      }
+      try {
+        this.blitLazyBackupTiles(backup, destination, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.dirtyTiles, 1);
+        lazy.dirtyTiles.fill(0);
+        this.bumpLayerSourceRevision(targetId);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    this.materializeLazyBackup(sourceId);
+    this.materializeLazyBackupsForSource(targetId);
     const source = this.resources.getTexture(sourceId);
     const destination = this.resources.getTexture(targetId);
 
@@ -3381,6 +3498,8 @@ export class Compositor {
   }
 
   replaceLayerTexture(sourceId: string, targetId: string): void {
+    this.materializeLazyBackup(sourceId);
+    this.materializeLazyBackupsForSource(targetId);
     const source = this.resources.getTexture(sourceId);
 
     if (!source) {
@@ -3393,6 +3512,7 @@ export class Compositor {
   }
 
   applyMaskToLayer(layerId: string): void {
+    this.materializeLazyBackupsForSource(layerId);
     const layerTexture = this.resources.getTexture(layerId);
     const mask = this.resources.getMask(layerId);
 
@@ -3488,6 +3608,9 @@ export class Compositor {
     blendMode: BlendMode = 'normal',
     effect?: PaintCoverageEffect,
   ): void {
+    if (kind === 'layer') {
+      this.materializeLazyBackupsForSource(layerId);
+    }
     const destination = this.drawableTexture(layerId, kind);
 
     if (!destination || destination.width !== width || destination.height !== height) {
@@ -3566,6 +3689,9 @@ export class Compositor {
     if (rw <= 0 || rh <= 0 || coverage.length < rw * rh * 4) {
       return;
     }
+    if (kind === 'layer') {
+      this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, { x: rx, y: ry, w: rw, h: rh });
+    }
 
     let coverageTexture = this.coverageStrokeTexture;
 
@@ -3622,6 +3748,9 @@ export class Compositor {
     opacity: number,
     replace = false,
   ): void {
+    if (kind === 'layer') {
+      this.materializeLazyBackupsForSource(layerId);
+    }
     const destination = this.drawableTexture(layerId, kind);
 
     if (!destination || destination.width !== width || destination.height !== height) {
@@ -3714,6 +3843,9 @@ export class Compositor {
       return false;
     }
     const { x: rx, y: ry, w: rw, h: rh } = rect;
+    if (kind === 'layer') {
+      this.ensureLazyBackupBeforeRegionWrite(sourceId, layerId, { x: rx, y: ry, w: rw, h: rh });
+    }
 
     let paintTexture = this.imageRegionTexture;
 
@@ -4216,6 +4348,9 @@ export class Compositor {
     nextWidth: number,
     nextHeight: number,
   ): void {
+    if (kind === 'layer') {
+      this.materializeLazyBackupsForSource(layerId);
+    }
     const source = this.drawableTexture(layerId, kind);
 
     if (!source) {
@@ -4862,6 +4997,7 @@ export class Compositor {
   }
 
   flipLayerResources(layerId: string, horizontal: boolean, vertical: boolean): void {
+    this.materializeLazyBackupsForSource(layerId);
     const flip = (texture: Texture | null) => {
       if (!texture) {
         return;
@@ -4890,6 +5026,7 @@ export class Compositor {
   }
 
   rotateLayerResources(layerId: string, clockwise: boolean): void {
+    this.materializeLazyBackupsForSource(layerId);
     const oldTexture = this.resources.getTexture(layerId);
 
     if (!oldTexture) {
@@ -5320,6 +5457,205 @@ export class Compositor {
 
     if (this.pendingDirty !== 'full') {
       this.pendingDirty = unionDirtyState(this.pendingDirty, { layerId, kind, rect });
+    }
+  }
+
+  private blitLazyBackupTiles(
+    source: Texture,
+    destination: Texture,
+    width: number,
+    height: number,
+    tilesX: number,
+    tilesY: number,
+    mask: Uint8Array,
+    matchValue: number,
+  ): void {
+    const gl = this.gl;
+    let anyMatch = false;
+    for (let i = 0; i < mask.length; i += 1) {
+      if (mask[i] === matchValue) {
+        anyMatch = true;
+        break;
+      }
+    }
+    if (!anyMatch) return;
+    this.withGlState(() => {
+      gl.disable(gl.SCISSOR_TEST);
+      const readFbo = gl.createFramebuffer();
+      const drawFbo = gl.createFramebuffer();
+      if (!readFbo || !drawFbo) {
+        if (readFbo) gl.deleteFramebuffer(readFbo);
+        if (drawFbo) gl.deleteFramebuffer(drawFbo);
+        throw new Error('Unable to allocate framebuffers for lazy stroke backup.');
+      }
+      try {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo);
+        gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, source.handle, 0);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo);
+        gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, destination.handle, 0);
+        for (let ty = 0; ty < tilesY; ty += 1) {
+          const rowBase = ty * tilesX;
+          const y0 = ty * 256;
+          const th = Math.min(256, height - y0);
+          const glY = height - (y0 + th);
+          let tx = 0;
+          while (tx < tilesX) {
+            if (mask[rowBase + tx] !== matchValue) {
+              tx += 1;
+              continue;
+            }
+            const startTx = tx;
+            while (tx < tilesX && mask[rowBase + tx] === matchValue) {
+              tx += 1;
+            }
+            const x0 = startTx * 256;
+            const x1 = Math.min(width, tx * 256);
+            gl.blitFramebuffer(x0, glY, x1, glY + th, x0, glY, x1, glY + th, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+          }
+        }
+      } finally {
+        gl.deleteFramebuffer(readFbo);
+        gl.deleteFramebuffer(drawFbo);
+      }
+    });
+  }
+
+  private ensureLazyBackupBeforeRegionWrite(
+    backupId: string,
+    layerId: string,
+    writeRect: { x: number; y: number; w: number; h: number },
+    extraReadRect?: { x: number; y: number; w: number; h: number } | null,
+  ): void {
+    const lazy = this.lazyLayerBackups?.get(backupId);
+    if (!lazy) return;
+    if (lazy.sourceId !== layerId) {
+      this.materializeLazyBackupsForSource(layerId);
+      return;
+    }
+    const source = this.resources.getTexture(layerId);
+    const backup = this.resources.getTexture(backupId);
+    if (!source || !backup) return;
+
+    const toCopy = new Uint8Array(lazy.copiedTiles.length);
+    let needCopy = false;
+    const markForCopy = (rect: { x: number; y: number; w: number; h: number }) => {
+      const x0 = Math.max(0, Math.floor(rect.x));
+      const y0 = Math.max(0, Math.floor(rect.y));
+      const x1 = Math.min(lazy.width, Math.ceil(rect.x + rect.w));
+      const y1 = Math.min(lazy.height, Math.ceil(rect.y + rect.h));
+      if (x1 <= x0 || y1 <= y0) return;
+      const tx0 = x0 >>> 8;
+      const tx1 = (x1 - 1) >>> 8;
+      const ty0 = y0 >>> 8;
+      const ty1 = (y1 - 1) >>> 8;
+      for (let ty = ty0; ty <= ty1; ty += 1) {
+        const row = ty * lazy.tilesX;
+        for (let tx = tx0; tx <= tx1; tx += 1) {
+          const idx = row + tx;
+          if (lazy.copiedTiles[idx] === 0 && toCopy[idx] === 0) {
+            toCopy[idx] = 1;
+            needCopy = true;
+          }
+        }
+      }
+    };
+
+    markForCopy(writeRect);
+    if (extraReadRect) {
+      markForCopy(extraReadRect);
+    }
+
+    if (needCopy) {
+      this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, toCopy, 1);
+      for (let i = 0; i < toCopy.length; i += 1) {
+        if (toCopy[i] === 1) lazy.copiedTiles[i] = 1;
+      }
+    }
+
+    const wx0 = Math.max(0, Math.floor(writeRect.x));
+    const wy0 = Math.max(0, Math.floor(writeRect.y));
+    const wx1 = Math.min(lazy.width, Math.ceil(writeRect.x + writeRect.w));
+    const wy1 = Math.min(lazy.height, Math.ceil(writeRect.y + writeRect.h));
+    if (wx1 > wx0 && wy1 > wy0) {
+      const tx0 = wx0 >>> 8;
+      const tx1 = (wx1 - 1) >>> 8;
+      const ty0 = wy0 >>> 8;
+      const ty1 = (wy1 - 1) >>> 8;
+      for (let ty = ty0; ty <= ty1; ty += 1) {
+        const row = ty * lazy.tilesX;
+        for (let tx = tx0; tx <= tx1; tx += 1) {
+          lazy.dirtyTiles[row + tx] = 1;
+        }
+      }
+    }
+  }
+
+  private ensureLazyBackupForRead(
+    sourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+  ): void {
+    const lazy = this.lazyLayerBackups?.get(sourceId);
+    if (!lazy || rects.length === 0) return;
+    const source = this.resources.getTexture(lazy.sourceId);
+    const backup = this.resources.getTexture(sourceId);
+    if (!source || !backup) return;
+
+    const toCopy = new Uint8Array(lazy.copiedTiles.length);
+    let needCopy = false;
+    for (const rect of rects) {
+      const x0 = Math.max(0, Math.floor(rect.x));
+      const y0 = Math.max(0, Math.floor(rect.y));
+      const x1 = Math.min(lazy.width, Math.ceil(rect.x + rect.width));
+      const y1 = Math.min(lazy.height, Math.ceil(rect.y + rect.height));
+      if (x1 <= x0 || y1 <= y0) continue;
+      const tx0 = x0 >>> 8;
+      const tx1 = (x1 - 1) >>> 8;
+      const ty0 = y0 >>> 8;
+      const ty1 = (y1 - 1) >>> 8;
+      for (let ty = ty0; ty <= ty1; ty += 1) {
+        const row = ty * lazy.tilesX;
+        for (let tx = tx0; tx <= tx1; tx += 1) {
+          const idx = row + tx;
+          if (lazy.copiedTiles[idx] === 0 && lazy.dirtyTiles[idx] === 0 && toCopy[idx] === 0) {
+            toCopy[idx] = 1;
+            needCopy = true;
+          }
+        }
+      }
+    }
+
+    if (needCopy) {
+      this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, toCopy, 1);
+      for (let i = 0; i < toCopy.length; i += 1) {
+        if (toCopy[i] === 1) lazy.copiedTiles[i] = 1;
+      }
+    }
+  }
+
+  private materializeLazyBackup(backupId: string): void {
+    const lazy = this.lazyLayerBackups?.get(backupId);
+    if (!lazy) return;
+    this.lazyLayerBackups.delete(backupId);
+    const source = this.resources.getTexture(lazy.sourceId);
+    const backup = this.resources.getTexture(backupId);
+    if (!source || !backup) return;
+    this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.copiedTiles, 0);
+    lazy.copiedTiles.fill(1);
+  }
+
+  private materializeLazyBackupsForSource(layerId: string): void {
+    if (!this.lazyLayerBackups || this.lazyLayerBackups.size === 0) return;
+    for (const [backupId, lazy] of [...this.lazyLayerBackups.entries()]) {
+      if (lazy.sourceId === layerId) {
+        this.materializeLazyBackup(backupId);
+      }
+    }
+  }
+
+  private materializeAllLazyBackups(): void {
+    if (!this.lazyLayerBackups || this.lazyLayerBackups.size === 0) return;
+    for (const backupId of [...this.lazyLayerBackups.keys()]) {
+      this.materializeLazyBackup(backupId);
     }
   }
 }

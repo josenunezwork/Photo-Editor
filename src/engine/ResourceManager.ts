@@ -215,6 +215,21 @@ export class ResourceManager {
     return texture;
   }
 
+  /** Registers a recycled unmasked texture under an ephemeral backup id without reallocating VRAM. */
+  adoptLayerTexture(layerId: string, texture: Texture): Texture {
+    this.dispose(layerId);
+    this.resources.set(layerId, { texture });
+    return texture;
+  }
+
+  /** Detaches an unmasked backup texture for reuse without destroying its GL handle. */
+  takeLayerTexture(layerId: string): Texture | null {
+    const resource = this.resources.get(layerId);
+    if (!resource || resource.mask) return null;
+    this.resources.delete(layerId);
+    return resource.texture;
+  }
+
   createLayerSourceTexture(layer: Layer): Texture {
     const sourceSize = layerSourceSize(layer);
     return this.createLayerTexture(layer.id, sourceSize.w, sourceSize.h);
