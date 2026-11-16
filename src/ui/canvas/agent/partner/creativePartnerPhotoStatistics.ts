@@ -1,6 +1,8 @@
 import type { Document } from '@/model/Document';
 import type { Compositor } from '@/engine/Compositor';
+import { isAskUserTyping, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { askStarterModelKey } from './askStarterThumbnails';
 
 type Source = Readonly<{ document: Document; renderer: Compositor }>;
@@ -108,52 +110,72 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
     notify();
     pending = new Promise(resolve => {
       setTimeout(() => {
-        let result: Snapshot | null = null;
-        try {
-          const live = read();
-          if (token === generation && live && live.renderer === source.renderer
-            && photoStatisticsDocumentVersionKey(live.document, live.renderer) === key) {
-            const cached = readVersionCache(live.renderer, key);
-            if (cached) {
-              result = { source: live, sample: cached.sample, whole: cached.whole, selected: cached.selected };
-              regions.set(result, cached.regions);
-            } else {
-              const sample = live.renderer.captureCompositeSample(live.document, PHOTO_STATISTICS_MAX_EDGE);
-              const selection = live.document.selection;
-              let coverage: Uint8Array | undefined;
-              if (selection) {
-                coverage = new Uint8Array(sample.width * sample.height);
-                for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
-                  const sx = Math.min(selection.width - 1, Math.floor((x + 0.5) * selection.width / sample.width));
-                  const sy = Math.min(selection.height - 1, Math.floor((y + 0.5) * selection.height / sample.height));
-                  coverage[y * sample.width + x] = Math.round((selection.data[sy * selection.width + sx] ?? 0) * 255);
+        void (async () => {
+          let result: Snapshot | null = null;
+          try {
+            if (askPreparationWorkerAvailable() && isAskUserTyping()) {
+              await yieldToAskInput(undefined, { background: true });
+            }
+            const live = read();
+            if (token === generation && live && live.renderer === source.renderer
+              && photoStatisticsDocumentVersionKey(live.document, live.renderer) === key) {
+              const cached = readVersionCache(live.renderer, key);
+              if (cached) {
+                result = { source: live, sample: cached.sample, whole: cached.whole, selected: cached.selected };
+                regions.set(result, cached.regions);
+              } else {
+                const sample = live.renderer.captureCompositeSample(live.document, PHOTO_STATISTICS_MAX_EDGE);
+                const selection = live.document.selection;
+                let coverage: Uint8Array | undefined;
+                if (selection) {
+                  coverage = new Uint8Array(sample.width * sample.height);
+                  for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
+                    const sx = Math.min(selection.width - 1, Math.floor((x + 0.5) * selection.width / sample.width));
+                    const sy = Math.min(selection.height - 1, Math.floor((y + 0.5) * selection.height / sample.height));
+                    coverage[y * sample.width + x] = Math.round((selection.data[sy * selection.width + sx] ?? 0) * 255);
+                  }
+                }
+                let whole: PhotoStatistics | null = null;
+                let selected: PhotoStatistics | null = null;
+                if (askPreparationWorkerAvailable()) {
+                  const analyzed = await askPreparationWorkerClient.analysePhotoStatistics({
+                    width: sample.width,
+                    height: sample.height,
+                    rgba: sample.data,
+                    selectionCoverage: coverage ?? null,
+                  });
+                  whole = analyzed?.whole ?? null;
+                  selected = analyzed?.selection ?? null;
+                } else {
+                  whole = analysePhotoStatistics(sample.data, undefined, { width: sample.width, height: sample.height });
+                  selected = coverage ? analysePhotoStatistics(sample.data, coverage) : null;
+                }
+                const after = read();
+                if (token === generation && after && after.renderer === live.renderer
+                  && photoStatisticsDocumentVersionKey(after.document, after.renderer) === key) {
+                  const entry: CachedVersionEntry = {
+                    sample,
+                    whole,
+                    selected,
+                    regions: new Map(),
+                  };
+                  writeVersionCache(after.renderer, key, entry);
+                  result = { source: after, sample: entry.sample, whole: entry.whole, selected: entry.selected };
+                  regions.set(result, entry.regions);
                 }
               }
-              const after = read();
-              if (after && after.renderer === live.renderer
-                && photoStatisticsDocumentVersionKey(after.document, after.renderer) === key) {
-                const entry: CachedVersionEntry = {
-                  sample,
-                  whole: analysePhotoStatistics(sample.data, undefined, { width: sample.width, height: sample.height }),
-                  selected: coverage ? analysePhotoStatistics(sample.data, coverage) : null,
-                  regions: new Map(),
-                };
-                writeVersionCache(after.renderer, key, entry);
-                result = { source: after, sample: entry.sample, whole: entry.whole, selected: entry.selected };
-                regions.set(result, entry.regions);
-              }
             }
+          } catch { /* Unreadable pixels leave the ordinary unserved path available. */ }
+          if (token === generation) {
+            snapshot = result;
+            snapshotKey = result ? key : null;
+            pending = null;
+            pendingSource = null;
+            pendingKey = null;
+            notify();
           }
-        } catch { /* Unreadable pixels leave the ordinary unserved path available. */ }
-        if (token === generation) {
-          snapshot = result;
-          snapshotKey = result ? key : null;
-          pending = null;
-          pendingSource = null;
-          pendingKey = null;
-          notify();
-        }
-        resolve(result);
+          resolve(result);
+        })();
       }, 0);
     });
   }

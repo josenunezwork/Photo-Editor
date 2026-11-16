@@ -1822,6 +1822,7 @@ export class Compositor {
             this.downscaleDraftTexture(mask, targetMask);
           }
         }
+        this.gl.flush();
       });
     } catch {
       releaseChild();

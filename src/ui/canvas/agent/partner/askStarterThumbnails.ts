@@ -1,4 +1,6 @@
 import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
+import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { subjectPhotoModelKey, subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 import { ASK_STARTER_THUMBNAIL_CSS_PX } from '@/engine/askDraftPreview';
 import type { DraftThumbnailSampler, ReadbackPixels } from '@/engine/Compositor';
@@ -650,18 +652,7 @@ export function encodeAskStarterThumbnailUrl(
 }
 
 function yieldToMain(signal: AbortSignal): Promise<boolean> {
-  if (signal.aborted) return Promise.resolve(false);
-  return new Promise(resolve => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve(false);
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve(!signal.aborted);
-    }, 0);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
+  return yieldToAskInput(signal, { background: true });
 }
 
 function yieldAfterFirstTilesPaint(signal: AbortSignal): Promise<boolean> {
@@ -783,6 +774,7 @@ export async function renderAskStarterThumbnailsBatchV1(
     : null;
   const encode = input.encodePixels ?? ((pixels: ReadbackPixels) => encodeAskStarterThumbnailUrl(pixels, scratchCanvas));
 
+  const createStart = performance.now();
   const sampler = input.source.renderer.createDraftThumbnailSampler(input.source.document, longEdge);
   if (!sampler) {
     return;
@@ -802,12 +794,20 @@ export async function renderAskStarterThumbnailsBatchV1(
   };
 
   try {
-    if (input.source.document.width * input.source.document.height >= 4_000_000) {
+    if (
+      input.source.document.width * input.source.document.height >= 4_000_000
+      || shouldYieldAskSlice(createStart, { budgetMs: 6, typingBudgetMs: 3 })
+    ) {
       if (!(await yieldToMain(input.signal)) || !stillCurrent()) {
         return;
       }
     }
+    let sliceStart = performance.now();
     plainPixels = sampler.sample(input.source.document);
+    if (shouldYieldAskSlice(sliceStart, { budgetMs: 6, typingBudgetMs: 3 })) {
+      if (!(await yieldToMain(input.signal)) || !stillCurrent()) return;
+      sliceStart = performance.now();
+    }
     const plainUrl = encode(plainPixels);
     if (!plainUrl || !stillCurrent()) return;
     input.onPlain?.(plainUrl);
@@ -816,9 +816,43 @@ export async function renderAskStarterThumbnailsBatchV1(
     let statistics = input.peekPhotoStatistics?.() ?? null;
     let statisticsComputed = statistics !== null;
     let renderedInSlice = 0;
-    const lightReference = analyseLightBackground(plainPixels);
-    const lightMask = lightReference ? lightBackgroundSubjectMask(plainPixels, lightReference, input.peekSubjectCutout?.()) : null;
+    let lightMask: LightBackgroundMask | null = null;
+    if (askPreparationWorkerAvailable()) {
+      let selectionCoverage: Uint8Array | null = null;
+      const sel = input.source.document.selection;
+      if (!statisticsComputed && sel) {
+        selectionCoverage = new Uint8Array(plainPixels.width * plainPixels.height);
+        for (let y = 0; y < plainPixels.height; y += 1) {
+          for (let x = 0; x < plainPixels.width; x += 1) {
+            const sx = Math.min(sel.width - 1, Math.floor(((x + 0.5) * sel.width) / plainPixels.width));
+            const sy = Math.min(sel.height - 1, Math.floor(((y + 0.5) * sel.height) / plainPixels.height));
+            selectionCoverage[y * plainPixels.width + x] = Math.round((sel.data[sy * sel.width + sx] ?? 0) * 255);
+          }
+        }
+      }
+      const workerStats = await askPreparationWorkerClient.analysePhotoStatistics({
+        width: plainPixels.width,
+        height: plainPixels.height,
+        rgba: plainPixels.data,
+        selectionCoverage,
+        includeLightBackground: true,
+        cachedLightMask: input.peekSubjectCutout?.() ?? null,
+        signal: input.signal,
+      });
+      if (!stillCurrent()) return;
+      if (workerStats) {
+        if (!statisticsComputed) {
+          statistics = sel ? workerStats.selection : workerStats.whole;
+          statisticsComputed = true;
+        }
+        lightMask = workerStats.lightMask;
+      }
+    } else {
+      const lightReference = analyseLightBackground(plainPixels);
+      lightMask = lightReference ? lightBackgroundSubjectMask(plainPixels, lightReference, input.peekSubjectCutout?.()) : null;
+    }
 
+    sliceStart = performance.now();
     for (let index = 0; index < input.starters.length; index += 1) {
       if (!stillCurrent()) return;
       const starter = input.starters[index]!;
@@ -844,15 +878,20 @@ export async function renderAskStarterThumbnailsBatchV1(
       let lookPixels: ReadbackPixels;
       try { lookPixels = sampler.sample(protectedLook?.document ?? compiled); }
       finally { if (protectedLook) sampler.setMask!(protectedLook.maskLayerId, null); }
+      if (shouldYieldAskSlice(sliceStart, { budgetMs: 8, typingBudgetMs: 4 })) {
+        if (!(await yieldToMain(input.signal)) || !stillCurrent()) return;
+        sliceStart = performance.now();
+      }
       const crop = chooseAskStarterCrop(plainPixels, lookPixels);
       const lookUrl = crop ? encode(splitAskStarterPixels(plainPixels, lookPixels, crop)) : null;
       if (!stillCurrent()) return;
       if (lookUrl) looks.push({ ...starter, ...measureAskStarterDifference(plainPixels, lookPixels), url: lookUrl });
       else onNullLook(starter.text);
       renderedInSlice += 1;
-      if (renderedInSlice >= sliceSize && index + 1 < input.starters.length) {
+      if ((renderedInSlice >= sliceSize || shouldYieldAskSlice(sliceStart, { budgetMs: 8, typingBudgetMs: 4 })) && index + 1 < input.starters.length) {
         renderedInSlice = 0;
         if (!(await yieldToMain(input.signal))) return;
+        sliceStart = performance.now();
       }
     }
     if (!stillCurrent()) return;
