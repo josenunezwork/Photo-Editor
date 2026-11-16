@@ -206,7 +206,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     ['more dynamic range|dynamic range', 'hdr'], ['film grain', 'grain'],
     ['darken the edges|darken the corners', 'vignette'], ['white vignette', 'white-vignette'],
     ['black and white|black & white|b&w|b & w', 'monochrome'], ['teal and orange|teal & orange', 'teal-orange'],
-    ['not so|not as|not too|too much', 'less'], ['too', 'overly'], ['a lot', 'lot'],
+    ['not so|not as|not too|too much|tone down|dial back|ease off', 'less'], ['too', 'overly'], ['a lot', 'lot'],
     ['colour back', 'more colour'], ['color back', 'more color'],
     ['golden hour|sunset glow', 'goldenhour'], ['high key', 'highkey'], ['low key', 'lowkey'],
     ['high contrast black and white|black and white high contrast|bw high contrast|high contrast monochrome|monochrome high contrast', 'noir'],

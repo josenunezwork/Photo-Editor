@@ -234,6 +234,12 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     for (const range of COLOR_RANGES) {
       const fields = colours.filter(change => change.field.startsWith(range));
       if (fields.length === 0) continue;
+      const satField = fields.find(change => change.field.includes('Saturation'));
+      const lightField = fields.find(change => change.field.includes('Lightness'));
+      if (fields.length === 2 && satField && lightField && satField.to > 0 && lightField.to < 0) {
+        descriptions.push(copy.colorRange(range, 'richer and deeper', amount(satField), satField.scope.kind === 'region'));
+        continue;
+      }
       const details = fields.map(change => {
         const label = change.field.includes('Hue') ? (change.to < 0 ? 'hue shifted cooler' : 'hue shifted warmer')
           : change.field.includes('Lightness') ? (change.to > 0 ? 'brighter' : 'darker') : change.to > 0 ? 'richer' : 'less saturated';
