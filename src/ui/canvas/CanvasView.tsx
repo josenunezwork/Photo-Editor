@@ -7089,6 +7089,8 @@ export function CanvasView() {
   }, [cancelContentAwareScale]);
 
   useEffect(() => {
+    // The cache object is created once and never replaced, so the instance read here is the one to clear.
+    const selectionSourceCache = selectionSourceCacheRef.current;
     wandWorkerClosedRef.current = false;
     // Cleared on EVERY mount, not just the first. React 18 StrictMode mounts, unmounts and mounts
     // again in development, so a closed flag that is only ever set would stay set for the life of
@@ -7128,7 +7130,7 @@ export function CanvasView() {
       wandWorkerClosedRef.current = true;
       wandWorkerHostRef.current?.dispose();
       wandWorkerHostRef.current = null;
-      selectionSourceCacheRef.current.clear();
+      selectionSourceCache.clear();
     };
   }, []);
 

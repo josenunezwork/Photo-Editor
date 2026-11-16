@@ -88,3 +88,19 @@ may be used only in an isolated qualification checkout. Coverage acceptance stay
 record must say so. No test, floor, runtime/platform guard, worker count, process
 exception or landing-gate step is waived. This is not a reusable baseline-failure
 switch or permission to qualify another dependency tree.
+
+## Landing-gate controllers
+
+`npm run gate` can run several exact-file invocations of the existing qualified configuration.
+Each source controller still uses the declared fresh thread pool; each CPU-only process controller
+still uses ordered singleton fork projects. The host's cores and memory bound the number of
+controllers. Browser-owning files and worker socket-reservation tests retain one ordered
+controller. Small hosts and unknown project metadata use one complete invocation.
+
+Controllers disable Vitest's persistent result cache, retain separate JSON reports, and must
+prove the exact selected file union with terminal outcomes. Only all successful shard results
+establish the aggregate unit scope. Static checks, default browser and artifact readers can
+share the CPU phase; browser-unit work follows the default browser and chunk check and can
+share the Ask/census phase. A failed overlapped step reruns alone after every peer settles.
+See [ADR 0130](../../docs/adr/0130-concurrent-landing-gate.md) and
+[the verification playbook](../../docs/agents/verify-baseline.md) for measured qualification.

@@ -25,10 +25,10 @@ export function testSteps(groups: string[]): { name: string; command: string; ar
 export function browserWorkers(maximum: number, environment?: Record<string, string | undefined>): number;
 export function unitGroups(value?: string): string[];
 
-export interface GateStep { name: string; command: string; args: string[]; env: Record<string, string>; needsBuild?: boolean; overlapGroup?: string; }
-export function staticSteps(options?: { full: boolean; selected?: string[] }): GateStep[];
+export interface GateStep { name: string; command: string; args: string[]; env: Record<string, string>; needsBuild?: boolean; overlapGroup?: string; after?: string[]; serialGroup?: string; unitFiles?: string[]; unitReport?: string; browser?: boolean; }
+export function staticSteps(options?: { full: boolean; selected?: string[]; parallel?: boolean }): GateStep[];
 export function failureReasons(output: string, code: number): string[];
-export function runSteps(steps: GateStep[], failFast: boolean, execute?: (step: GateStep) => Promise<{code: number; output: string}>): Promise<{ results: {name: string; code: number; reasons: string[]; seconds: number}[]; skipped: string[] }>;
+export function runSteps(steps: GateStep[], failFast: boolean, execute?: (step: GateStep) => Promise<{code: number; output: string; cpuSeconds?: number; idleCores?: number}>): Promise<{ results: {name: string; code: number; reasons: string[]; seconds: number}[]; skipped: string[] }>;
 export function main(argv?: string[]): Promise<void>;
 
 export const UNIT_GUARDS: string[][];
@@ -39,3 +39,5 @@ export function discoverUnitFiles(groups: string[], base?: string): string[];
 export function scopeLine(scope: string, units: {related: boolean; selected: number; total: number; proven?: boolean}, ran: string[]): string;
 
 export function relatedCoversCorpus(selected: number, total: number): boolean;
+
+export function discoverUnitInventory(groups: string[], base?: string): {file: string; projectName?: string}[];
