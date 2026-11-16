@@ -1,3 +1,4 @@
+import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
@@ -1711,6 +1712,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     transitionToken?: DocumentTransitionToken,
   ): void => {
     assertDocumentTransitionAllowed(transitionToken);
+    if (!transitionToken) assertFullResolutionReady(get().document?.id);
     if (activeDocumentIsolation && (activeDocumentIsolation.phase !== 'running' || !get().automationDocumentIsolationActive)) {
       throw new Error('Automation recovery is required before editing can continue.');
     }
@@ -3801,6 +3803,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           throw new Error('The document-transition rollback session cannot be disposed.');
         }
       }
+      if (session.document) forgetFullResolutionUpgrade(session.document.id);
       const errors: unknown[] = [];
       try {
         clearHistoryState(session.history);
