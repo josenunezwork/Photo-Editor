@@ -3,6 +3,7 @@ import { createGeneralImageWorkerTransport } from './client';
 import { decodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from './binaryTransport';
 import { digestGeneralImagePixels } from './pixelDigest';
 import { encodeGeneralImagePixels } from './pixels';
+import { GENERAL_IMAGE_TRANSPORT_MISMATCH_MESSAGE, GeneralImageUnsentModelRequestError } from './errors';
 
 vi.mock('./pixelPreparationClient', async () => {
   const { preparePixels } = await import('./pixelPreparation');
@@ -78,5 +79,35 @@ describe('negotiated raster transport', () => {
     cache.clear(); await transport.request('experiment', body, signal);
     expect(sent).toHaveLength(4); expect(sent[2]).toBe(sent[1]); expect(sent[3]).toBe(sent[0]);
     expect(received).toEqual([body, body, body]);
+  });
+  it('treats a worker refusing the packet version as a local refusal, not a lost connection', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const onTransportFailure = vi.fn();
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => init.body
+      ? new Response(JSON.stringify({ code: 'image-transport-mismatch' }), { status: 415 })
+      : new Response('{}', { headers: { [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION } }));
+    const transport = createGeneralImageWorkerTransport(uri, onTransportFailure), signal = new AbortController().signal;
+    await transport.request('status', null, signal);
+    const error = await transport.request('turn', { source: encodeGeneralImagePixels(1, 1, new Uint8Array([1, 2, 3, 4])) }, signal).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(GeneralImageUnsentModelRequestError);
+    expect(error).toMatchObject({ reason: 'transport-mismatch', message: GENERAL_IMAGE_TRANSPORT_MISMATCH_MESSAGE });
+    expect(onTransportFailure).not.toHaveBeenCalled();
+  });
+  it('reports a network failure during the cache-miss retry as a transport failure', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const onTransportFailure = vi.fn();
+    let posts = 0;
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      if (!init.body) return new Response('{}', { headers: { [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION } });
+      if (++posts === 1) return new Response(JSON.stringify({ code: 'image-cache-miss' }), { status: 409 });
+      throw new TypeError('Failed to fetch');
+    });
+    const transport = createGeneralImageWorkerTransport(uri, onTransportFailure), signal = new AbortController().signal;
+    await transport.request('status', null, signal);
+    const error = await transport.request('turn', { source: encodeGeneralImagePixels(1, 1, new Uint8Array([1, 2, 3, 4])) }, signal).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error).not.toBeInstanceOf(GeneralImageUnsentModelRequestError);
+    expect(posts).toBe(2);
+    expect(onTransportFailure).toHaveBeenCalledOnce();
   });
 });
