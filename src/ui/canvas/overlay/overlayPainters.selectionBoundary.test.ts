@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
-import { selectionBoundary } from './overlayPainters';
+import { selectionBoundary } from './selectionOutline';
 
 const viewport = { zoom: 1, panX: 0, panY: 0 };
 const size = { width: 1440, height: 900 };

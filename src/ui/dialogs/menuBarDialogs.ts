@@ -15,7 +15,6 @@
  * exemplar this barrel copies.
  */
 export { AboutDialog } from '@/ui/dialogs/AboutDialog';
-export { ColorRangeDialogHost as ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialogHost';
 export { DocumentSizeDialog } from '@/ui/dialogs/DocumentSizeDialog';
 export { DuplicateLayerDialog } from '@/ui/dialogs/DuplicateLayerDialog';
 export { EditorHandoffFallbackDialog } from '@/ui/dialogs/EditorHandoffFallbackDialog';

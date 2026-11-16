@@ -8,7 +8,7 @@
 import { parseAgentAddAdjustmentV1, type AgentAdjustmentOpV1 } from '@/lib/automation/agent/agentAdjustment';
 import { parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { parseAgentManageEffectV1, type AgentEffectActionV1, type AgentEffectOpV1 } from '@/lib/automation/agent/agentEffect';
-import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from '@/lib/automation/agent/agentImageInspection';
+import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from '@/lib/automation/agent/agentImageInspectionProtocol';
 import { parseAgentRasterTransformV1, type AgentRasterTransformOperationV1 } from '@/lib/automation/agent/agentRasterTransform';
 import { parseAgentManageLayerMaskV1, type AgentLayerMaskOperationV1 } from '@/lib/automation/agent/layer/agentLayerMask';
 import { parseAgentLayerTransformV1, type AgentLayerTransformOperationIdV1 } from '@/lib/automation/agent/layer/agentLayerTransform';

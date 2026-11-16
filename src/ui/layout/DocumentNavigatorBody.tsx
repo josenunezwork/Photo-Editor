@@ -1,0 +1,211 @@
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+
+import { formatBytes, type DocumentTabSummary } from '@/lib/document/documentTabs';
+import { Dialog, SearchInput } from '@/ui/primitives';
+import { RECOVERY_REVIEW_LABEL } from '@/ui/canvas/recoverySessionCopy';
+
+import { DOCUMENT_NAVIGATOR_COPY as copy } from './documentNavigatorCopy';
+import { documentNavigatorResults, initialDocumentNavigatorSelection, navigateDocumentResults } from './documentNavigatorNavigation';
+
+const ANNOUNCEMENT_SETTLE_MS = 350;
+
+export interface DocumentNavigatorProps {
+  tabs: readonly DocumentTabSummary[];
+  activeTabId: string | null;
+  busy: boolean;
+  onActivate: (tabId: string, isCurrentRequest: () => boolean) => Promise<boolean>;
+  onReviewRecovery?: () => void;
+  onReviewTabsToClose?: (opener: HTMLElement) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  showTrigger?: boolean;
+}
+
+export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onReviewRecovery, onReviewTabsToClose,
+  onOpenChange }: Omit<DocumentNavigatorProps, 'open' | 'showTrigger' | 'onOpenChange'> & { onOpenChange: (open: boolean) => void }) {
+  const [query, setQuery] = useState('');
+  const [unsavedOnly, setUnsavedOnly] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string | null; lost: boolean }>(() => ({
+    id: initialDocumentNavigatorSelection(documentNavigatorResults(tabs, '', false), activeTabId), lost: false,
+  }));
+  const [composing, setComposing] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
+  const composingRef = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const listId = useId();
+  const requestRef = useRef<object | null>(null);
+  const lifetimeRef = useRef<object | null>(null);
+  const latestRef = useRef({ tabs, activeTabId, busy, onActivate });
+  latestRef.current = { tabs, activeTabId, busy, onActivate };
+  const visible = useMemo(() => documentNavigatorResults(tabs, query, unsavedOnly), [tabs, query, unsavedOnly]);
+  const documentCount = tabs.filter((tab) => tab.kind === 'document').length;
+  const inspected = visible.find(({ tab }) => tab.id === selection.id);
+  const selectedId = inspected?.tab.id ?? null;
+  const selectionLost = selection.lost || (selection.id !== null && inspected === undefined);
+  const resultCount = copy.resultCount(visible.length, documentCount);
+  const status = pending ? copy.switching + (selectionLost ? ' ' + copy.selectionLost : '')
+    : selectionLost ? copy.selectionLost : notice
+      ?? resultCount + (inspected ? '. ' + copy.inspected(inspected.ordinal, inspected.tab.title, inspected.tab.id === activeTabId, inspected.tab.dirty) : '');
+
+  useLayoutEffect(() => {
+    lifetimeRef.current = {};
+    return () => {
+      lifetimeRef.current = null;
+      requestRef.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (selection.id !== null && !inspected) setSelection({ id: null, lost: true });
+  }, [inspected, selection.id]);
+
+  useLayoutEffect(() => {
+    if (!selectedId) return;
+    const row = globalThis.document.getElementById(listId + '-' + selectedId);
+    if (row && listRef.current?.contains(row)) row.scrollIntoView({ block: 'nearest' });
+  }, [listId, query, selectedId, unsavedOnly]);
+
+  useEffect(() => {
+    if (composing) return;
+    if (pending || notice || selectionLost) {
+      setAnnouncement(status);
+      return;
+    }
+    const timer = window.setTimeout(() => setAnnouncement(status), ANNOUNCEMENT_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [composing, notice, pending, selectionLost, status]);
+
+  const changeOpen = (next: boolean) => {
+    if (!next && composingRef.current) return;
+    requestRef.current = null;
+    setPending(false);
+    setNotice(null);
+    onOpenChange(next);
+  };
+  const activate = async (tabId: string) => {
+    if (!lifetimeRef.current || requestRef.current || latestRef.current.busy || composingRef.current) return;
+    if (!latestRef.current.tabs.some((tab) => tab.id === tabId && tab.kind === 'document')) {
+      setNotice(copy.unavailable);
+      return;
+    }
+    const request = {};
+    const lifetime = lifetimeRef.current;
+    requestRef.current = request;
+    setPending(true);
+    setNotice(null);
+    let activated = false;
+    try {
+      activated = await latestRef.current.onActivate(tabId, () => (
+        lifetime !== null && lifetimeRef.current === lifetime && requestRef.current === request
+      ));
+    } catch {
+      // The native document action owns its error feedback.
+    }
+    if (!lifetime || lifetimeRef.current !== lifetime || requestRef.current !== request) return;
+    requestRef.current = null;
+    setPending(false);
+    if (activated) changeOpen(false);
+    else setNotice(copy.unconfirmed);
+  };
+  const changeFilters = (nextQuery: string, nextUnsaved: boolean) => {
+    setQuery(nextQuery);
+    setUnsavedOnly(nextUnsaved);
+    setNotice(null);
+    setSelection({ id: initialDocumentNavigatorSelection(documentNavigatorResults(latestRef.current.tabs, nextQuery, nextUnsaved), latestRef.current.activeTabId), lost: false });
+  };
+  const focusResult = (tabId: string) => {
+    const row = globalThis.document.getElementById(listId + '-' + tabId);
+    if (row instanceof HTMLButtonElement && listRef.current?.contains(row)) row.focus({ preventScroll: true });
+  };
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+      || event.altKey || event.shiftKey) return;
+    const modified = event.ctrlKey || event.metaKey;
+    if (modified && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) return;
+    const nextId = navigateDocumentResults(visible, selectedId, event.key, modified);
+    if (nextId !== undefined) {
+      event.preventDefault();
+      setNotice(null);
+      setSelection({ id: nextId, lost: false });
+      if (event.currentTarget !== inputRef.current && nextId) focusResult(nextId);
+    } else if (event.key === 'Enter' && !modified) {
+      event.preventDefault();
+      if (selectedId && !selectionLost) void activate(selectedId);
+      else if (selectionLost) setNotice(copy.selectionLost);
+    }
+  };
+
+  return (
+        <Dialog dismissable={!composing} initialFocusRef={inputRef} onOpenChange={changeOpen} open title={copy.title}>
+          <div className="space-y-3">
+            <SearchInput aria-activedescendant={selectedId ? listId + '-' + selectedId : undefined}
+              aria-autocomplete="list" aria-controls={listId} aria-describedby={listId + '-hint'} aria-expanded role="combobox"
+              clearLabel={copy.clear} inputRef={inputRef} label={copy.search} onChange={(value) => changeFilters(value, unsavedOnly)}
+              onKeyDown={handleKeyDown}
+              onCompositionStart={() => { composingRef.current = true; setComposing(true); }}
+              onCompositionEnd={() => { composingRef.current = false; setComposing(false); }}
+              onClear={() => {
+                const input = inputRef.current;
+                if (input?.isConnected && !input.disabled && !input.closest('[hidden], [inert]')) {
+                  try {
+                    input.focus({ preventScroll: true });
+                  } catch {
+                    // Clearing the query still completes when the browser declines focus.
+                  }
+                }
+                changeFilters('', unsavedOnly);
+              }} placeholder={copy.placeholder} value={query} />
+            <p aria-hidden="true" className="text-[11px] text-secondary">{copy.keyboardHintShort}</p>
+            <p className="sr-only" id={listId + '-hint'}>{copy.keyboardHint}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button aria-pressed={unsavedOnly} className="focus-ring min-h-7 rounded border border-control bg-input px-2 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                onClick={() => changeFilters(query, !unsavedOnly)} type="button">{copy.unsaved}</button>
+              <span className="text-[11px] text-secondary">{resultCount}</span>
+            </div>
+            <div aria-busy={busy || pending} className="max-h-[45vh] overflow-y-auto rounded border border-border bg-input">
+              {visible.length === 0 ? <p className="p-3 text-[12px] text-secondary">{documentCount === 0 ? copy.noDocuments : copy.empty}</p> : null}
+              <ul aria-label={copy.title} id={listId} ref={listRef} role="listbox">
+                  {visible.map(({ tab, ordinal }, index) => (
+                    <li className="border-b border-border last:border-b-0" key={tab.id} role="presentation">
+                      <button aria-current={tab.id === activeTabId ? 'page' : undefined}
+                        aria-disabled={busy || pending} aria-selected={tab.id === selectedId}
+                        aria-label={copy.rowName(ordinal, tab.title, tab.id === activeTabId, tab.dirty)}
+                        className={'focus-ring flex min-h-11 w-full items-start gap-2 border-l-2 px-3 py-2 text-left text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 '
+                          + (tab.id === selectedId ? 'border-accent bg-accent-surface' : 'border-transparent')}
+                        id={listId + '-' + tab.id} role="option" tabIndex={tab.id === selectedId || (!selectedId && index === 0) ? 0 : -1}
+                        onKeyDown={handleKeyDown} onClick={() => {
+                          setSelection({ id: tab.id, lost: false });
+                          void activate(tab.id);
+                        }} type="button">
+                        <span className="numeric w-5 shrink-0 text-[11px] text-secondary">{ordinal}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words text-[12px]">{tab.title}</span>
+                          <span className="mt-1 block text-[10px] text-secondary">{tab.dirty ? copy.dirty : copy.saved} · {formatBytes(tab.memoryBytes)}</span>
+                        </span>
+                        {tab.id === activeTabId ? <span className="shrink-0 rounded border border-accent px-1 text-[10px]">{copy.current}</span> : null}
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+            <p className="min-h-4 text-[11px] text-secondary">{pending ? copy.switching : selectionLost ? copy.selectionLost : notice}</p>
+            <p aria-atomic="true" aria-live="polite" className="sr-only" role="status">{announcement}</p>
+            {onReviewTabsToClose ? <button disabled={busy || pending || composing || documentCount === 0}
+              className="focus-ring min-h-9 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              onClick={(event) => {
+                if (composingRef.current || requestRef.current || latestRef.current.busy) return;
+                changeOpen(false);
+                onReviewTabsToClose(event.currentTarget);
+              }} type="button">{copy.reviewTabsToClose}</button> : null}
+            {onReviewRecovery ? <button className="focus-ring min-h-9 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover" onClick={() => {
+              if (composingRef.current) return;
+              changeOpen(false);
+              onReviewRecovery();
+            }} type="button">{RECOVERY_REVIEW_LABEL}</button> : null}
+          </div>
+        </Dialog>
+  );
+}

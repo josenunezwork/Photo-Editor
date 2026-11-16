@@ -663,9 +663,9 @@ describe('evaluateBundleBudget', () => {
     expect(errors.join('\n')).toContain('No JavaScript chunks');
   });
 
-  it('pins the measured aggregate limits and the unchanged entry and boot policy', () => {
-    expect(ENTRY_GZIP_BUDGET_BYTES).toBe(340 * KB);
-    expect(BOOT_GZIP_BUDGET_BYTES).toBe(700 * KB);
+  it('pins the measured aggregate limits and the tightened entry and boot policy', () => {
+    expect(ENTRY_GZIP_BUDGET_BYTES).toBe(320 * KB);
+    expect(BOOT_GZIP_BUDGET_BYTES).toBe(680 * KB);
     expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1460 * KB);
     expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(450 * KB);
     expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(730 * KB);
@@ -679,6 +679,23 @@ describe('evaluateBundleBudget', () => {
     // A-8a), the two on-demand export codecs, the CS3a-1 whole-layer filter
     // registry, and the lazy-chunk preload ban.
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).toEqual([
+      'src/lib/medianCut.',
+      'src/lib/matchColor.',
+      'src/tools/paint/redEye.',
+      'src/ui/layout/DocumentNavigatorBody.',
+      'src/ui/hub/ProjectsSection.',
+      'src/ui/canvas/overlay/selectionOutline.',
+      'src/engine/layerThumbnailRetention.',
+      'src/engine/asyncTextureReadback.',
+      'src/engine/TextureUploadVerifier.',
+      'src/ui/canvas/pixelOps/regionTileSpillStorage.',
+      'src/ui/canvas/pixelOps/regionTileSpillSerialization.',
+      'src/tools/select/fuzzy.',
+      'src/tools/select/wandReducedPreview.',
+      'src/ui/dialogs/colorRangeSelection.',
+      'src/ui/canvas/overlay/RecoveryReviewDialog.',
+      'src/lib/automation/agent/agentImageInspection.',
+      'src/lib/automation/agent/execution/agentExactResourceCommand.',
       'src/lib/image/open.',
       'src/lib/image/colorProfile.',
       'src/lib/image/fastHeaderProbe.',

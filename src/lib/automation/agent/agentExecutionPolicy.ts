@@ -48,7 +48,7 @@ const AGENT_REVIEWED_REGION_KEYLESS_SOURCE = 'local-planner' as const satisfies 
  * would make one lane's edit silently move the other lane's fence.
  */
 const AGENT_OPERATOR_RELEASE_KEYLESS_SOURCE = 'local-planner' as const satisfies AgentRunSourceV1;
-import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from './agentImageInspection';
+import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from './agentImageInspectionProtocol';
 import { parseAgentLayerTransformV1, type AgentLayerTransformV1 } from './layer/agentLayerTransform';
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from './agentRasterTransform';
 import { getOpDefinition } from '@/engine/ops/registry';

@@ -1,7 +1,7 @@
 import {
   AGENT_IMAGE_INSPECTION_MAX_SAMPLES,
   type AgentImageInspectionPixels,
-} from './agentImageInspection';
+} from './agentImageInspectionProtocol';
 
 /**
  * ADR 0031: the CIEDE2000 sampler (`deltaE2000Srgb8` from

@@ -17,7 +17,7 @@ import {
   type AgentImageInspectionMetric,
   type AgentImageInspectionScope,
   type AgentImageInspectionV1,
-} from './agentImageInspection';
+} from './agentImageInspectionProtocol';
 import { parseAgentAddAdjustmentV1 } from './agentAdjustment';
 import { parseAgentManageEffectV1 } from './agentEffect';
 import { parseAgentLayerTransformV1 } from './layer/agentLayerTransform';
