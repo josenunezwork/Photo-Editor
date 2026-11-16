@@ -34,18 +34,20 @@ function open() {
 }
 
 describe('guide tools', () => {
-  it('shows compact rows, exact editable coordinates, and identities only in Diagnostics', () => {
-    store().addGuide('vertical', 123.456789);
+  it('shows compact orientation-order rows, exact editable coordinates, and ids only in data attributes', () => {
+    const id = store().addGuide('vertical', 123.456789)!;
+    store().addGuide('horizontal', 100);
     open();
     const row = guideRowText({ ...store().document!.guides[0]!, ordinal: 1 });
-    expect(row).toContain('123.5 px');
-    expect(guideRowText({ id: 'guide-near', ordinal: 1, orientation: 'vertical', position: 123.01 })).toContain('123.0 px');
-    fireEvent.click(screen.getByRole('button', { name: row }));
+    expect(row).toBe('Vertical 1 · 123.5 px');
+    expect(guideRowText({ id: 'guide-near', ordinal: 1, orientation: 'vertical', position: 123.01 })).toBe('Vertical 1 · 123.0 px');
+    expect(guideRowText({ id: 'guide-whole', ordinal: 2, orientation: 'horizontal', position: 100 })).toBe('Horizontal 2 · 100 px');
+    const rowButton = screen.getByRole('button', { name: row });
+    expect(rowButton.getAttribute('data-guide-id')).toBe(id);
+    fireEvent.click(rowButton);
     expect(screen.getByRole('textbox', { name: COPY.positionX })).toHaveProperty('value', '123.456789');
-    const identity = screen.getByText(COPY.identity + ': ' + store().document!.guides[0]!.id);
-    expect(identity.closest('details')?.open).toBe(false);
-    expect(screen.getByRole('button', { name: row }).textContent).not.toContain('guide-');
-    expect(guideRowText({ id: 'guide-whole', ordinal: 2, orientation: 'horizontal', position: 100 })).toContain('100 px');
+    expect(document.body.textContent).not.toContain('guide-');
+    expect(document.querySelector(`[data-guide-id="${id}"]`)).toBeTruthy();
   });
 
   it('Enter moves exactly once, while Escape restores the last committed value', () => {
@@ -76,17 +78,61 @@ describe('guide tools', () => {
     expect(store().document!.guides[0]!.position).toBe(123.456789);
   });
 
-  it.each(['horizontal', 'vertical'] as const)('adds an editable %s guide at the centre with one exact Undo', (orientation) => {
+  it.each(['horizontal', 'vertical'] as const)('adds an editable %s guide at the centre, focuses the field, and has one exact Undo', (orientation) => {
     const before = store().document;
     open();
-    expect(screen.getByText(COPY.rulerHint)).toBeTruthy();
+    expect(screen.getByText('Or drag from a ruler')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: orientation === 'horizontal' ? COPY.addHorizontal : COPY.addVertical }));
     expect(store().document!.guides).toHaveLength(1);
     expect(store().document!.guides[0]).toMatchObject({ orientation, position: orientation === 'horizontal' ? 150 : 200 });
-    expect(screen.getByRole('textbox')).toHaveProperty('value', orientation === 'horizontal' ? '150' : '200');
+    const field = screen.getByRole('textbox');
+    expect(field).toHaveProperty('value', orientation === 'horizontal' ? '150' : '200');
+    expect(document.activeElement).toBe(field);
     expect(store().history.undoStack).toHaveLength(1);
     store().undo();
     expect(store().document).toBe(before);
+  });
+
+  it('accepts percent and center inputs, and nudges with Arrow keys', () => {
+    const id = store().addGuide('horizontal', 10)!;
+    store().clearHistory();
+    open();
+    fireEvent.click(screen.getByRole('button', { name: guideRowText({ id, ordinal: 1, orientation: 'horizontal', position: 10 }) }));
+    const field = screen.getByRole('textbox', { name: COPY.positionY });
+
+    fireEvent.change(field, { target: { value: '50%' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(store().document!.guides[0]!.position).toBe(150);
+    expect(store().history.undoStack).toHaveLength(1);
+
+    fireEvent.change(field, { target: { value: '25%' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(store().document!.guides[0]!.position).toBe(75);
+
+    fireEvent.change(field, { target: { value: 'center' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(store().document!.guides[0]!.position).toBe(150);
+
+    fireEvent.change(field, { target: { value: '120%' } });
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(store().document!.guides[0]!.position).toBe(150);
+
+    fireEvent.change(field, { target: { value: '14.1' } });
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(field).toHaveProperty('value', '15.1');
+    fireEvent.keyDown(field, { key: 'ArrowUp', shiftKey: true });
+    expect(field).toHaveProperty('value', '25.1');
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(field).toHaveProperty('value', '24.1');
+    fireEvent.keyDown(field, { key: 'ArrowDown', shiftKey: true });
+    expect(field).toHaveProperty('value', '14.1');
+    fireEvent.keyDown(field, { key: 'ArrowDown', shiftKey: true });
+    fireEvent.keyDown(field, { key: 'ArrowDown', shiftKey: true });
+    expect(field).toHaveProperty('value', '0');
+    expect(store().document!.guides[0]!.position).toBe(150);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(store().document!.guides[0]!.position).toBe(0);
   });
 
   it('refuses adding after the reviewed source is replaced', () => {
