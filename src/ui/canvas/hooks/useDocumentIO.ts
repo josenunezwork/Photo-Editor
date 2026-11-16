@@ -26,7 +26,7 @@ import {
   cleanupRecoveryCheckpoint,
 } from '@/lib/platform/sessionRecovery';
 import { errorMessage } from '@/lib/platform/errors';
-import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification, type NotificationDetail } from '@/lib/platform/notifications';
+import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
   ensureReadPermission,
   ensureReadWritePermission,
@@ -882,7 +882,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, showToast, tabTransitionRef, showInstalledDocumentToast],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, tabTransitionRef, showInstalledDocumentToast],
   );
 
   const openOpenRaster = useCallback(
@@ -979,7 +979,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef, showInstalledDocumentToast],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, tabTransitionRef, showInstalledDocumentToast],
   );
 
   const openPhotoshop = useCallback(
@@ -1096,7 +1096,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
       });
     },
-    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef, showInstalledDocumentToast],
+    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, tabTransitionRef, showInstalledDocumentToast],
   );
 
   const createNewDocument = useCallback(
@@ -1318,7 +1318,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
     }
     return true;
-  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, showInstalledDocumentToast, showToast, tabTransitionRef]);
+  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, showInstalledDocumentToast, tabTransitionRef]);
 
   const setPagingEnabled = useRef(false);
   const refreshPagedTabBytes = useCallback(async () => {
