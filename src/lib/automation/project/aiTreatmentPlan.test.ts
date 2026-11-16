@@ -13,12 +13,13 @@ import {
   parseAiTreatmentPlanArtifact,
   serializeAiTreatmentPlanArtifact,
   aiTreatmentPlanLookPresetSnapshots,
+  aiTreatmentPortableLookSnapshot,
 } from './aiTreatmentPlan';
 import type { AiTreatmentPlanArtifact, AiTreatmentPlanArtifactV2 } from './aiTreatmentPlan';
 import { type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { captureLookPresetSnapshotV1 } from './lookPresetSnapshots';
+import { assertValidLookPresetSnapshots, captureLookPresetSnapshotV1, type LookPresetSnapshotV1 } from './lookPresetSnapshots';
 
 const recipe: AutomationRecipe = {
   id: 'treatment-denoise', name: 'Treatment Denoise', description: 'Reduce sensor noise.', loop: 'product-cleanup', tags: ['ai'],
@@ -433,6 +434,26 @@ describe('AI treatment plan artifact', () => {
       const plan = createAiTreatmentPlanArtifact({ ...artifact(), recipeSnapshot: lookRecipe, lookPresetSnapshots: [snapshot], toolCallSummaries: [{ command: 'run-recipe-json', stepCount: 2, tool: 'gimpshop.apply_recipe' }] });
       expect(aiTreatmentPlanLookPresetSnapshots(plan)).toEqual([snapshot]);
     }
+  });
+
+  it('keeps a plan reviewed against a superseded look loading with exactly the values it was approved with', () => {
+    // Sepia as audited before the 2026-11-16 retune (the photo filter then ran at full opacity).
+    const [superseded] = assertValidLookPresetSnapshots([{ schemaVersion: 1, opEngineVersion: 'op-registry-v1', id: 'sepia', label: 'Sepia', nodes: [
+      { type: 'black-white', params: { red: 0.4, yellow: 0.6, green: 0.4, cyan: 0.5, blue: 0.2, magenta: 0.6 }, opacity: 1, enabled: true },
+      { type: 'photo-filter', params: { color: '#a06a2c', density: 0.55, preserveLuminosity: true }, opacity: 1, enabled: true },
+    ] }]) as [LookPresetSnapshotV1];
+    const lookRecipe: AutomationRecipe = { ...recipe, steps: [{ type: 'apply-look-preset', presetId: 'sepia' }, recipe.steps[1]!] };
+    const summaries = [{ command: 'run-recipe-json' as const, stepCount: 2, tool: 'gimpshop.apply_recipe' }];
+    const plan = createAiTreatmentPlanArtifact({ ...artifact(), recipeSnapshot: lookRecipe, lookPresetSnapshots: [superseded], toolCallSummaries: summaries });
+    const [loaded] = aiTreatmentPlanLookPresetSnapshots(parseAiTreatmentPlanArtifact(JSON.stringify(plan)).artifact!);
+    expect(loaded).toEqual(superseded);
+    expect(loaded!.nodes.map((node) => node.opacity)).toEqual([1, 1]);
+    // New plans are issued the current table, which is the live look.
+    expect(aiTreatmentPortableLookSnapshot('sepia')).toEqual(captureLookPresetSnapshotV1(OP_PRESETS.find((candidate) => candidate.id === 'sepia')!));
+    expect(aiTreatmentPortableLookSnapshot('sepia')!.nodes[1]!.opacity).toBe(0.45);
+    // Neither row licenses a value in between.
+    const between = { ...superseded, nodes: [superseded.nodes[0]!, { ...superseded.nodes[1]!, opacity: 0.7 }] };
+    expect(() => createAiTreatmentPlanArtifact({ ...artifact(), recipeSnapshot: lookRecipe, lookPresetSnapshots: [between], toolCallSummaries: summaries })).toThrow(/audited policy/);
   });
 
   it('bounds imported resize/export and rejects unsafe controls across durable text', () => {
