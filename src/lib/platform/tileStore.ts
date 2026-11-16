@@ -1227,7 +1227,6 @@ export class IndexedDbTileStore {
 
     const db = await this.open();
     const prefix = `${record.documentId}:`;
-    const range = IDBKeyRange.bound(prefix, `${record.documentId};`, false, true);
 
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction([DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE, RESOURCE_STORE], 'readwrite');
@@ -1240,8 +1239,8 @@ export class IndexedDbTileStore {
       const expectedReads = 2 + uniqueHashes.length;
       let completedReads = 0;
       const missingHashes: string[] = [];
-      const legacyManifestKeys = manifests.getAllKeys(range);
-      const legacyTileKeys = tiles.getAllKeys(range);
+      const legacyManifestKeys = manifests.getAllKeys();
+      const legacyTileKeys = tiles.getAllKeys();
 
       const finishRead = () => {
         completedReads += 1;
@@ -1260,10 +1259,14 @@ export class IndexedDbTileStore {
           record.documentId,
         );
         for (const key of legacyManifestKeys.result) {
-          manifests.delete(key);
+          if (typeof key === 'string' && key.startsWith(prefix)) {
+            manifests.delete(key);
+          }
         }
         for (const key of legacyTileKeys.result) {
-          tiles.delete(key);
+          if (typeof key === 'string' && key.startsWith(prefix)) {
+            tiles.delete(key);
+          }
         }
       };
 

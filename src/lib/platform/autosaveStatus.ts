@@ -54,11 +54,22 @@ export interface AutosaveProtectionSnapshot {
   readonly tabCount: number;
 }
 
+export type UnprotectedAutosaveCode = Exclude<AutosaveProtectionCode, 'protected'>;
+
+export interface AutosaveTabProtectionEntry {
+  readonly tabId: string;
+  readonly code: UnprotectedAutosaveCode;
+  readonly documentName: string;
+}
+
 const PROTECTED_SNAPSHOT: AutosaveProtectionSnapshot = Object.freeze({ code: 'protected', tabCount: 0 });
+const EMPTY_UNPROTECTED_TABS: readonly AutosaveTabProtectionEntry[] = Object.freeze([]);
 
 const codeByTab = new Map<string, AutosaveProtectionCode>();
+const documentNameByTab = new Map<string, string>();
 const listeners = new Set<() => void>();
 let snapshot: AutosaveProtectionSnapshot = PROTECTED_SNAPSHOT;
+let unprotectedTabsSnapshot: readonly AutosaveTabProtectionEntry[] = EMPTY_UNPROTECTED_TABS;
 
 function computeSnapshot(): AutosaveProtectionSnapshot {
   for (const code of SEVERITY) {
@@ -78,14 +89,50 @@ function computeSnapshot(): AutosaveProtectionSnapshot {
   return PROTECTED_SNAPSHOT;
 }
 
+function computeUnprotectedTabsSnapshot(): readonly AutosaveTabProtectionEntry[] {
+  const entries: AutosaveTabProtectionEntry[] = [];
+  for (const [tabId, code] of codeByTab) {
+    if (code === 'protected') continue;
+    entries.push(Object.freeze({
+      tabId,
+      code,
+      documentName: documentNameByTab.get(tabId) ?? 'Untitled',
+    }));
+  }
+  return entries.length === 0 ? EMPTY_UNPROTECTED_TABS : Object.freeze(entries);
+}
+
+function sameUnprotectedTabs(
+  left: readonly AutosaveTabProtectionEntry[],
+  right: readonly AutosaveTabProtectionEntry[],
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index]!;
+    const b = right[index]!;
+    if (a.tabId !== b.tabId || a.code !== b.code || a.documentName !== b.documentName) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function publish(): void {
   const next = computeSnapshot();
+  const nextTabs = computeUnprotectedTabsSnapshot();
+  const summaryUnchanged = next.code === snapshot.code && next.tabCount === snapshot.tabCount;
+  const tabsUnchanged = sameUnprotectedTabs(unprotectedTabsSnapshot, nextTabs);
 
-  if (next.code === snapshot.code && next.tabCount === snapshot.tabCount) {
+  if (summaryUnchanged && tabsUnchanged) {
     return;
   }
 
-  snapshot = next;
+  if (!summaryUnchanged) {
+    snapshot = next;
+  }
+  if (!tabsUnchanged) {
+    unprotectedTabsSnapshot = nextTabs;
+  }
   listeners.forEach((listener) => listener());
 }
 
@@ -113,11 +160,20 @@ export function protectionCodeForSaveStatus(status: TiledRecoverySaveStatus): Au
  * rather than its consumer, so the load-bearing empty catch at the call site
  * stays empty and every future caller is covered by construction.
  */
-export function reportAutosaveOutcome(tabId: string, status: TiledRecoverySaveStatus): void {
+export function reportAutosaveOutcome(
+  tabId: string,
+  status: TiledRecoverySaveStatus,
+  documentName?: string,
+): void {
   const code = protectionCodeForSaveStatus(status);
 
   if (!code) {
     return;
+  }
+
+  if (documentName !== undefined) {
+    const trimmed = documentName.trim() || 'Untitled';
+    documentNameByTab.set(tabId, trimmed);
   }
 
   const previous = codeByTab.get(tabId);
@@ -142,6 +198,7 @@ export function reportAutosaveOutcome(tabId: string, status: TiledRecoverySaveSt
 
 /** Drop a tab that is clean or closed; its last outcome no longer describes anything. */
 export function forgetAutosaveTab(tabId: string): void {
+  documentNameByTab.delete(tabId);
   if (codeByTab.delete(tabId)) {
     publish();
   }
@@ -150,13 +207,20 @@ export function forgetAutosaveTab(tabId: string): void {
 /** Test seam: reset the module between cases. */
 export function resetAutosaveProtection(): void {
   codeByTab.clear();
+  documentNameByTab.clear();
   snapshot = PROTECTED_SNAPSHOT;
+  unprotectedTabsSnapshot = EMPTY_UNPROTECTED_TABS;
   listeners.forEach((listener) => listener());
 }
 
 /** Stable snapshot, safe as a `useSyncExternalStore` getter. */
 export function autosaveProtectionSnapshot(): AutosaveProtectionSnapshot {
   return snapshot;
+}
+
+/** Per-tab unprotected entries in memory only, safe as a `useSyncExternalStore` getter. */
+export function autosaveUnprotectedTabsSnapshot(): readonly AutosaveTabProtectionEntry[] {
+  return unprotectedTabsSnapshot;
 }
 
 export function subscribeAutosaveProtection(listener: () => void): () => void {
@@ -219,4 +283,22 @@ export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): Autos
     label: 'Autosave failed',
     tooltip: 'The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work',
   };
+}
+
+/** Plain per-document notification copy paired with the Save Project action. */
+export function autosaveDocumentProtectionMessage(
+  code: UnprotectedAutosaveCode,
+  documentName?: string,
+): string {
+  const name = documentName?.trim() || 'Untitled';
+  if (code === 'quota') {
+    return `Device storage is full, so crash recovery could not save “${name}”. Save the project to keep your work.`;
+  }
+  if (code === 'unavailable') {
+    return `Crash recovery is unavailable in this browser for “${name}”. Save the project to keep your work.`;
+  }
+  if (code === 'limit') {
+    return `Crash recovery reached a document limit for “${name}”. Save the project to keep your work.`;
+  }
+  return `Crash recovery could not save “${name}”. Save the project to keep your work.`;
 }

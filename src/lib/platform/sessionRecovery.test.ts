@@ -3,11 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
 import { createLutAsset } from '@/model/LutAsset';
-import { createAdjustmentLayer, createRasterLayer, createTextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
 import { IndexedDbTileStore, extractRgbaTiles, tileFingerprint, tileStorageKey } from './tileStore';
-import { autosaveProtectionSnapshot, reportAutosaveOutcome, resetAutosaveProtection } from './autosaveStatus';
+import {
+  autosaveProtectionSnapshot,
+  autosaveUnprotectedTabsSnapshot,
+  reportAutosaveOutcome,
+  resetAutosaveProtection,
+} from './autosaveStatus';
 
 import {
   captureRecoveryCheckpointWitness,
@@ -18,6 +23,7 @@ import {
   isTiledRecoverySession,
   loadRecoverySession,
   loadRecoverySessions,
+  loadTiledRecoveryMaskFloat32,
   loadTiledRecoveryPixels,
   loadTiledRecoverySnapshot,
   recoveryAgeLabel,
@@ -96,6 +102,7 @@ describe('IndexedDB recovery persistence', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -217,13 +224,14 @@ describe('IndexedDB recovery persistence', () => {
     const readLayerPixels = vi.fn(() => ({ width: 2, height: 2, data: source }));
     const readMaskPixels = vi.fn(() => ({ width: 2, height: 2, data: mask }));
 
+    // Mask and selection carry identical 2×2 8-bit coverage [255, 128, 64, 0], so content-addressing writes 2 unique resources and reuses 1.
     await expect(saveTiledRecoverySession({
       document,
       readLayerPixels,
       readMaskPixels,
       tabId: 'tab-tiled',
       viewport: { zoom: 1.5, panX: 12, panY: -4 },
-    })).resolves.toMatchObject({ status: 'saved', writtenTiles: 3 });
+    })).resolves.toMatchObject({ status: 'saved', writtenTiles: 2, unchangedTiles: 1 });
 
     const stored = await loadRecoverySession('tab-tiled');
     expect(stored && isTiledRecoverySession(stored) ? stored : null).toMatchObject({
@@ -714,6 +722,389 @@ describe('IndexedDB recovery persistence', () => {
     );
     expect(restoredOldPixels?.data).toEqual(oldPixels);
     oldSnapshot?.release();
+
+    // 3. Compressed-tile tiled-v2 record with checkpointId and mask8-rle/solid-rgba8 tiles (no contentHash).
+    const v2CompressedLayer = { ...createRasterLayer({ name: 'Compressed V2', width: 32, height: 32 }), hasMask: true };
+    const v2CompressedDoc = createDocument({ name: 'Compressed Tiled V2', width: 32, height: 32, layers: [v2CompressedLayer] });
+    const v2TabId = 'tab-compressed-tiled-v2';
+    const v2TileDocId = `recovery-v2/${encodeURIComponent(v2TabId)}`;
+    const v2SourcePixels = new Uint8Array(32 * 32 * 4).fill(210);
+    const v2MaskPixels = new Uint8Array(32 * 32 * 4);
+    for (let i = 0; i < 32 * 32; i += 1) {
+      const v = i < 512 ? 255 : 0;
+      v2MaskPixels[i * 4] = v;
+      v2MaskPixels[i * 4 + 1] = v;
+      v2MaskPixels[i * 4 + 2] = v;
+      v2MaskPixels[i * 4 + 3] = 255;
+    }
+    await oldStore.saveDocument(
+      {
+        documentId: v2TileDocId,
+        estimatedBytes: 1024,
+        payload: {
+          checkpointId: 'legacy-cp-1',
+          kind: 'tiled-v2',
+          tabId: v2TabId,
+          tileDocumentId: v2TileDocId,
+          name: 'Compressed Tiled V2',
+          width: 32,
+          height: 32,
+          layerCount: 1,
+          savedAt: 1700000010000,
+          viewport: { zoom: 1, panX: 0, panY: 0 },
+          document: { ...v2CompressedDoc, selection: null },
+          layerResources: [{
+            layerId: v2CompressedLayer.id,
+            source: { resourceId: `source/${v2CompressedLayer.id}`, width: 32, height: 32, tileSize: 256 },
+            mask: { resourceId: `mask/${v2CompressedLayer.id}`, width: 32, height: 32, tileSize: 256 },
+          }],
+          selectionResource: null,
+        },
+        resourceIds: [`source/${v2CompressedLayer.id}`, `mask/${v2CompressedLayer.id}`],
+        savedAt: 1700000010000,
+        sessionKey: v2TabId,
+        version: 1,
+      },
+      [
+        {
+          checkpoint: { documentId: v2TileDocId, height: 32, layerId: `source/${v2CompressedLayer.id}`, revision: 1, savedAt: 1700000010000, tileSize: 256, width: 32 },
+          mode: 'replace',
+          tiles: extractRgbaTiles(v2SourcePixels, 32, 32, undefined, 256),
+        },
+        {
+          checkpoint: { documentId: v2TileDocId, height: 32, layerId: `mask/${v2CompressedLayer.id}`, revision: 1, savedAt: 1700000010000, tileSize: 256, width: 32 },
+          mode: 'replace',
+          tiles: extractRgbaTiles(v2MaskPixels, 32, 32, undefined, 256),
+        },
+      ],
+    );
+
+    const loadedCompressedV2 = await loadRecoverySession(v2TabId);
+    if (!loadedCompressedV2 || !isTiledRecoverySession(loadedCompressedV2)) {
+      throw new Error('Expected compressed tiled-v2 session.');
+    }
+    const compressedV2Snap = await loadTiledRecoverySnapshot(loadedCompressedV2);
+    expect(compressedV2Snap).not.toBeNull();
+    expect((await loadTiledRecoveryPixels(compressedV2Snap!, loadedCompressedV2.layerResources[0]!.source!))?.data).toEqual(v2SourcePixels);
+    const restoredLegacyMaskFloat = await loadTiledRecoveryMaskFloat32(compressedV2Snap!, loadedCompressedV2.layerResources[0]!.mask!);
+    expect(restoredLegacyMaskFloat?.data[0]).toBe(1);
+    expect(restoredLegacyMaskFloat?.data[512]).toBe(0);
+    compressedV2Snap?.release();
+  });
+
+  it('writes incrementally across duplicate, group, paint, merge, and 8-bit mask edits and garbage-collects unreferenced resources', async () => {
+    const width = 64;
+    const height = 48;
+    const baseLayer = createRasterLayer({ name: 'Photo', width, height });
+    const dupLayer = createRasterLayer({ name: 'Photo copy', width, height });
+    const basePixels = new Uint8Array(width * height * 4);
+    for (let i = 0; i < basePixels.length; i += 4) {
+      basePixels[i] = (i * 5) & 0xff;
+      basePixels[i + 1] = (i * 11) & 0xff;
+      basePixels[i + 2] = (i * 17) & 0xff;
+      basePixels[i + 3] = 255;
+    }
+    const paintedPixels = basePixels.slice();
+    for (let i = 0; i < 256; i += 4) {
+      paintedPixels[i] = 255;
+      paintedPixels[i + 1] = 30;
+      paintedPixels[i + 2] = 10;
+    }
+    const mergedPixels = paintedPixels.slice();
+    mergedPixels[512] = 99;
+    const maskPixels = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      const v = i % 2 === 0 ? 255 : 64;
+      maskPixels[i * 4] = v;
+      maskPixels[i * 4 + 1] = v;
+      maskPixels[i * 4 + 2] = v;
+      maskPixels[i * 4 + 3] = 255;
+    }
+
+    let dupData = basePixels;
+    const baseRev = 'rev-base-1';
+    let dupRev = 'rev-dup-1';
+    const mergedLayer = { ...createRasterLayer({ name: 'Merged', width, height }), hasMask: true };
+    const mergedRev = 'rev-merged-1';
+    let maskRev = 'rev-mask-1';
+
+    const readBase = vi.fn(() => ({ width, height, data: basePixels }));
+    const readDup = vi.fn(() => ({ width, height, data: dupData }));
+    const readMerged = vi.fn(() => ({ width, height, data: mergedPixels }));
+    const readMask = vi.fn(() => ({ width, height, data: maskPixels }));
+
+    const save = (doc: Document) => saveTiledRecoverySession({
+      document: doc,
+      readLayerPixels: (layer) => {
+        if (layer.id === baseLayer.id) return readBase();
+        if (layer.id === dupLayer.id) return readDup();
+        return readMerged();
+      },
+      readMaskPixels: () => readMask(),
+      readLayerPixelRevision: (layer) => {
+        if (layer.id === baseLayer.id) return baseRev;
+        if (layer.id === dupLayer.id) return dupRev;
+        return mergedRev;
+      },
+      readMaskPixelRevision: () => maskRev,
+      tabId: 'tab-workflow',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+
+    // 1. Duplicated photo: 2 layers share identical content hash -> written once!
+    const docDuplicated = createDocument({
+      name: 'Workflow',
+      width,
+      height,
+      layers: [baseLayer, dupLayer],
+    });
+    const r1 = await save(docDuplicated);
+    expect(r1).toMatchObject({ status: 'saved', writtenResources: 1, reusedResources: 1 });
+    const store = new IndexedDbTileStore();
+    expect((await store.listResourceKeys()).size).toBe(1);
+
+    // Verify duplicated layers sharing one contentHash both restore intact.
+    const dupOffer = await loadRecoverySession('tab-workflow');
+    const dupSnap = await loadTiledRecoverySnapshot(dupOffer as Parameters<typeof loadTiledRecoverySnapshot>[0]);
+    expect((await loadTiledRecoveryPixels(dupSnap!, (dupOffer as { layerResources: Array<{ source: NonNullable<Parameters<typeof loadTiledRecoveryPixels>[1]> }> }).layerResources[0]!.source))?.data).toEqual(basePixels);
+    expect((await loadTiledRecoveryPixels(dupSnap!, (dupOffer as { layerResources: Array<{ source: NonNullable<Parameters<typeof loadTiledRecoveryPixels>[1]> }> }).layerResources[1]!.source))?.data).toEqual(basePixels);
+    dupSnap?.release();
+
+    // 2. Grouped: metadata-only change -> 0 readbacks, 0 resource writes!
+    const group = createGroupLayer({ name: 'Subject Group', width, height });
+    const docGrouped: Document = {
+      ...docDuplicated,
+      revision: docDuplicated.revision + 1,
+      layers: [
+        { ...baseLayer, parentId: group.id },
+        { ...dupLayer, parentId: group.id },
+        group,
+      ],
+    };
+    const r2 = await save(docGrouped);
+    expect(r2).toMatchObject({ status: 'saved', writtenResources: 0, reusedResources: 2 });
+    expect(readBase).toHaveBeenCalledTimes(1);
+    expect(readDup).toHaveBeenCalledTimes(1);
+
+    // 3. Painted on dupLayer only -> baseLayer is NOT re-read, only dupLayer is written!
+    dupData = paintedPixels;
+    dupRev = 'rev-dup-2';
+    const docPainted: Document = {
+      ...docGrouped,
+      revision: docGrouped.revision + 1,
+    };
+    const r3 = await save(docPainted);
+    expect(r3).toMatchObject({ status: 'saved', writtenResources: 1, reusedResources: 1 });
+    expect(readBase).toHaveBeenCalledTimes(1);
+    expect(readDup).toHaveBeenCalledTimes(2);
+    expect((await store.listResourceKeys()).size).toBe(2);
+
+    // 4. Merged + Masked: old basePixels and paintedPixels resources become unreferenced and are garbage-collected!
+    const docMergedAndMasked: Document = {
+      ...docPainted,
+      revision: docPainted.revision + 1,
+      layers: [{ ...mergedLayer, parentId: group.id }, group],
+    };
+    const r4 = await save(docMergedAndMasked);
+    expect(r4).toMatchObject({ status: 'saved', writtenResources: 2, collectedResources: 2 });
+    const keysAfterMerge = await store.listResourceKeys();
+    expect(keysAfterMerge.size).toBe(2);
+    expect([...keysAfterMerge].some((key) => key.startsWith('mask8:'))).toBe(true);
+    expect([...keysAfterMerge].some((key) => key.startsWith('rgba8:'))).toBe(true);
+
+    // 5. Mask paint: merged raster layer is NOT re-read; old mask resource is garbage-collected!
+    maskRev = 'rev-mask-2';
+    maskPixels[0] = 17;
+    maskPixels[1] = 17;
+    maskPixels[2] = 17;
+    const r5 = await save({ ...docMergedAndMasked, revision: docMergedAndMasked.revision + 1 });
+    expect(r5).toMatchObject({ status: 'saved', writtenResources: 1, reusedResources: 1, collectedResources: 1 });
+    expect(readMerged).toHaveBeenCalledTimes(1);
+    expect((await store.listResourceKeys()).size).toBe(2);
+
+    const finalOffer = await loadRecoverySession('tab-workflow');
+    if (!finalOffer || !isTiledRecoverySession(finalOffer)) throw new Error('Expected final session.');
+    const finalSnap = await loadTiledRecoverySnapshot(finalOffer);
+    expect((await loadTiledRecoveryPixels(finalSnap!, finalOffer.layerResources[0]!.source!))?.data).toEqual(mergedPixels);
+    const restoredMaskFloat = await loadTiledRecoveryMaskFloat32(finalSnap!, finalOffer.layerResources[0]!.mask!);
+    expect(restoredMaskFloat?.data[0]).toBeCloseTo(17 / 255, 5);
+    expect(restoredMaskFloat?.data[1]).toBeCloseTo(64 / 255, 5);
+    finalSnap?.release();
+  });
+
+  it('restores the last complete checkpoint after a simulated crash mid-write, never a torn one', async () => {
+    const width = 16;
+    const height = 16;
+    const layerA = createRasterLayer({ name: 'Layer A', width, height });
+    const layerB = createRasterLayer({ name: 'Layer B', width, height });
+    const docV1 = createDocument({ name: 'Complete V1', width, height, layers: [layerA, layerB] });
+
+    const aV1 = new Uint8Array(width * height * 4).fill(11);
+    const bV1 = new Uint8Array(width * height * 4).fill(22);
+    const aV2 = new Uint8Array(width * height * 4).fill(111);
+    const bV2 = new Uint8Array(width * height * 4).fill(222);
+
+    let useV2 = false;
+    const save = (doc: Document) => saveTiledRecoverySession({
+      document: doc,
+      readLayerPixels: (layer) => ({
+        width,
+        height,
+        data: layer.id === layerA.id ? (useV2 ? aV2 : aV1) : (useV2 ? bV2 : bV1),
+      }),
+      readMaskPixels: () => null,
+      tabId: 'tab-crash-guard',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+
+    await expect(save(docV1)).resolves.toMatchObject({ status: 'saved', writtenResources: 2 });
+
+    // Crash scenario 1: Layer A's v2 resource lands on disk, then crash hits Layer B's resource write
+    // AND process terminates before cleanup GC can run.
+    useV2 = true;
+    const docV2: Document = { ...docV1, name: 'Torn V2', revision: docV1.revision + 1 };
+    const realPutResource = IndexedDbTileStore.prototype.putResource;
+    let putCalls = 0;
+    const putSpy = vi.spyOn(IndexedDbTileStore.prototype, 'putResource').mockImplementation(async function (this: IndexedDbTileStore, record) {
+      putCalls += 1;
+      if (putCalls === 1) {
+        return realPutResource.call(this, record);
+      }
+      throw new Error('Simulated process crash mid-resource-write');
+    });
+    const gcSpy = vi.spyOn(IndexedDbTileStore.prototype, 'collectUnreferencedResources').mockRejectedValueOnce(
+      new Error('Process terminated before cleanup'),
+    );
+
+    await expect(save(docV2)).resolves.toMatchObject({ status: 'failed' });
+    putSpy.mockRestore();
+    gcSpy.mockRestore();
+
+    // Crash scenario 2: Layer A's v2 resource is already on disk, and a storage fault skips
+    // persisting Layer B's v2 resource while commitResourceDocument attempts to write metadata.
+    const skipSecondPut = vi.spyOn(IndexedDbTileStore.prototype, 'putResource').mockImplementation(async (_record) => ({
+      written: true,
+      byteLength: 64,
+    }));
+    await expect(save({ ...docV2, revision: docV2.revision + 1 })).resolves.toMatchObject({ status: 'failed' });
+    skipSecondPut.mockRestore();
+
+    // Simulate reload: restore MUST return Complete V1 with [aV1, bV1], never Torn V2 or missing pixels.
+    const restoredOffer = await loadRecoverySession('tab-crash-guard');
+    expect(restoredOffer && isTiledRecoverySession(restoredOffer)).toBe(true);
+    if (!restoredOffer || !isTiledRecoverySession(restoredOffer)) {
+      throw new Error('Expected Complete V1 checkpoint to survive mid-write crash.');
+    }
+    expect(restoredOffer.name).toBe('Complete V1');
+    expect(restoredOffer.document.name).toBe('Complete V1');
+
+    const snapshot = await loadTiledRecoverySnapshot(restoredOffer);
+    expect(snapshot).not.toBeNull();
+    const restoredA = await loadTiledRecoveryPixels(snapshot!, restoredOffer.layerResources[0]!.source!);
+    const restoredB = await loadTiledRecoveryPixels(snapshot!, restoredOffer.layerResources[1]!.source!);
+    expect(restoredA?.data).toEqual(aV1);
+    expect(restoredB?.data).toEqual(bV1);
+    snapshot?.release();
+  });
+
+  it('checks navigator.storage.estimate(), reclaims unreferenced resources first, and reports per-document quota exhaustion when truly out of space', async () => {
+    resetAutosaveProtection();
+    const width = 32;
+    const height = 32;
+    const layer = createRasterLayer({ name: 'Photo', width, height });
+    const doc1 = createDocument({ name: 'Harbour Dawn', width, height, layers: [layer] });
+
+    const pixels1 = new Uint8Array(width * height * 4);
+    for (let i = 0; i < pixels1.length; i += 1) pixels1[i] = (i * 19) & 0xff;
+    const pixels2 = new Uint8Array(width * height * 4);
+    for (let i = 0; i < pixels2.length; i += 1) pixels2[i] = (i * 31 + 7) & 0xff;
+
+    // Seed an unreferenced orphan resource in IndexedDB so GC can reclaim space.
+    const store = new IndexedDbTileStore();
+    await store.putResource({
+      contentHash: 'rgba8:4x4:orphan',
+      format: 'rgba8',
+      width: 4,
+      height: 4,
+      rawByteLength: 64,
+      byteLength: 64,
+      compression: 'raw',
+      compressedChecksum: 0x050c5d1f,
+      data: new Uint8Array(64),
+      savedAt: 1,
+    }).catch(() => undefined);
+    // Write a valid orphan via save + manual doc delete without GC.
+    await saveTiledRecoverySession({
+      document: createDocument({ name: 'Temp', width, height, layers: [layer] }),
+      readLayerPixels: () => ({ width, height, data: pixels2 }),
+      readMaskPixels: () => null,
+      tabId: 'tab-orphan-seed',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open('gimpshop-tile-checkpoints');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('documents', 'readwrite');
+        tx.objectStore('documents').delete('recovery-v2/tab-orphan-seed');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+    expect((await store.listResourceKeys()).size).toBe(1);
+
+    // 1. Estimate starts full until GC frees the orphan resource, then reports room: save succeeds!
+    const estimateCalls: number[] = [];
+    vi.stubGlobal('navigator', {
+      storage: {
+        estimate: vi.fn(async () => {
+          const liveResources = (await store.listResourceKeys()).size;
+          estimateCalls.push(liveResources);
+          return {
+            usage: liveResources > 0 ? 99_990 : 1_000,
+            quota: 100_000,
+          };
+        }),
+      },
+    });
+
+    const recoveredResult = await saveTiledRecoverySession({
+      document: doc1,
+      readLayerPixels: () => ({ width, height, data: pixels1 }),
+      readMaskPixels: () => null,
+      tabId: 'tab-quota-test',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    expect(recoveredResult.status).toBe('saved');
+    expect(recoveredResult.collectedResources).toBeGreaterThanOrEqual(1);
+    expect(estimateCalls.length).toBeGreaterThanOrEqual(2);
+    expect(autosaveProtectionSnapshot()).toEqual({ code: 'protected', tabCount: 0 });
+
+    // 2. Truly out of space even after GC: returns 'quota', keeps doc1 intact, and names "Harbour Dawn".
+    vi.stubGlobal('navigator', {
+      storage: {
+        estimate: vi.fn(async () => ({ usage: 100_000, quota: 100_000 })),
+      },
+    });
+
+    const doc2: Document = { ...doc1, name: 'Harbour Dawn', revision: doc1.revision + 1 };
+    const quotaResult = await saveTiledRecoverySession({
+      document: doc2,
+      readLayerPixels: () => ({ width, height, data: pixels2 }),
+      readMaskPixels: () => null,
+      tabId: 'tab-quota-test',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    expect(quotaResult.status).toBe('quota');
+    expect(autosaveProtectionSnapshot()).toEqual({ code: 'quota', tabCount: 1 });
+    expect(autosaveUnprotectedTabsSnapshot()).toEqual([
+      { tabId: 'tab-quota-test', code: 'quota', documentName: 'Harbour Dawn' },
+    ]);
+
+    // Prior complete checkpoint (doc1 / pixels1) remains intact on disk.
+    const surviving = await loadRecoverySession('tab-quota-test');
+    expect(surviving && isTiledRecoverySession(surviving) ? surviving.document.revision : null).toBe(doc1.revision);
   });
 
   it('clears only the requested tiled tab and its tile document', async () => {
