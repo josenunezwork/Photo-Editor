@@ -50,7 +50,8 @@ describe('Ask tool handoff', () => {
     expect(screen.getByRole('button', { name: tool.title })).toBeTruthy();
     expect(tool.run).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: tool.title }).compareDocumentPosition(screen.getByTestId('connection')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByTestId('connection').closest('[hidden]')).toBeNull();
+    // No engine prompt beside a tool offer (`decideAskEnginePrompt`): the entry stays mounted, after the tool, and hidden.
+    expect(screen.getByTestId('connection').closest('[hidden]')).not.toBeNull();
     rendered.rerender(experience([tool], { view, onOpenEngine: vi.fn(), onSendToEngine: vi.fn(), messages: [{ id: 'request', role: 'user', text: 'remove the background' }] }));
     expect(screen.getByRole('button', { name: ASK_COPY.openInEngine })).toBeTruthy();
     rendered.rerender(experience([tool], { view, messages: [{ id: 'request', role: 'user', text: 'make this area warmer' }] }));
