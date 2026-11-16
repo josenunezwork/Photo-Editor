@@ -33,13 +33,15 @@ import {
 } from './assignmentLifecycle';
 import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1 } from './assignmentScheduling';
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
+import { readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import {
-  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1, creativeAssignmentSubmittedClauseIdsV1, scaleCreativeAssignmentChangeV1,
+  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
+  creativeAssignmentSubmittedClauseIdsV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
   type CreativeAssignmentConversationV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   describeAlreadySatisfiedReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
-  describeCreativeAssignmentHintV1, describeCreativeAssignmentUnchangedHintV1, retainedReplyTargetV1,
+  describeCreativeAssignmentHintV1, describeCreativeAssignmentInspectionV1, describeCreativeAssignmentUnchangedHintV1, retainedReplyTargetV1,
 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
 import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
@@ -81,7 +83,7 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   }>;
   /** Chosen by explicit host routing, never inferred from allowance or local failure. */
   readonly getOrigin?: () => CreativeAssignmentAttemptV1['origin'];
-  readonly targetForSubjectBackgroundRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => 'subject' | 'background' | null;
+  readonly targetForSubjectBackgroundRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
   readonly getSubjectBackgroundCapability?: () => SubjectBackgroundCapabilityV1 | undefined;
   /** Local prepared request only. Opens the exact host sharing review and sends nothing. */
   readonly onSharingNeeded?: (request: CreativeAssignmentStageRequestV1) => void;
@@ -218,6 +220,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
    */
   let steps: DraftStep[] = [];
   let keptDepth = 0;
+  let triedDirections: string[] = [];
   /** MAGIC1 L2: the newest strength asked for while other work ran; only the latest is ever rendered. */
   let pendingStrength: number | null = null;
   let activeMode: RunModeV1 = TEXT_RUN;
@@ -233,9 +236,16 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   const strengthView = () => { const step = unkeptStep(); return step && creativeAssignmentFieldChangesV1(step.before, step.reference).some(change => change.kind !== 'invert') ? Object.freeze({ percent: step.percent }) : null; };
   function conversation(): CreativeAssignmentConversationV1 {
     const last = steps[steps.length - 1], unkept = unkeptStep();
-    return Object.freeze({ lastChange: last?.basis ?? null, lastStep: unkept ? Object.freeze({ before: unkept.before, after: unkept.after }) : null });
+    const first = steps.length > keptDepth ? steps[keptDepth]! : null;
+    return Object.freeze({
+      lastChange: last?.basis ?? null,
+      lastStep: unkept ? Object.freeze({ before: unkept.before, after: unkept.after }) : null,
+      firstStep: first ? Object.freeze({ before: first.before, after: first.after }) : null,
+      baselineGraph,
+      triedDirections: Object.freeze([...triedDirections]),
+    });
   }
-  function forgetSteps(): void { steps = []; keptDepth = 0; pendingStrength = null; }
+  function forgetSteps(): void { steps = []; keptDepth = 0; pendingStrength = null; triedDirections = []; }
 
   const refused = (reason: CreativeAssignmentRefusalV1): CreativeAssignmentDispatchResultV1 => Object.freeze({ code: 'refused', reason });
   // Acknowledged installation refusals are a narrower closed set than dispatch refusals; the host
@@ -355,14 +365,21 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     }
     return current(attempt);
   }
+  function restoredReview(): Partial<CreativeAssignmentViewV1> {
+    const held = reviewBeforeWork; reviewBeforeWork = null;
+    const draft = state.view.currentDraft, frame = state.view.displayedFrame, live = state.view.source;
+    return held && draft && frame && live && state.view.presentation === 'exact-draft'
+      && held.review.branchId === draft.branchId && held.review.graphDigest === draft.graphDigest && held.review.finalFrameId === frame.frameId
+      && assignmentSourcesMatchV1(held.review.source, live) ? { publicationReview: held.review, publication: held.publication } : {};
+  }
   function stageRefused(reason: CreativeAssignmentRefusalV1): void {
     const rendered = state.view.execution === 'rendering' || state.view.execution === 'evaluating';
     const sourceInvalid = reason === 'stale-source' || reason === 'ownership-changed';
-    if (rendered || sourceInvalid) options.stages.dismissPreview();
+    if (rendered || sourceInvalid) { reviewBeforeWork = null; options.stages.dismissPreview(); }
     if (sourceInvalid) { sourceAdmissionFresh = false; options.coverage.revoke(); }
     update({ execution: 'idle', decision: null, refusal: reason,
       ...(rendered || sourceInvalid ? { presentation: 'live-document' as const, displayedFrame: null,
-        ...withdrawAssignmentPublicationReviewV1(state.view.publication) } : {}),
+        ...withdrawAssignmentPublicationReviewV1(state.view.publication) } : restoredReview()),
       ...(sourceInvalid ? { sourceStatus: 'changed' as const, allowance: options.coverage.getSnapshot() } : {}),
       announcement: announce(reason === 'stale-source' ? 'source-changed' : 'idle') });
   }
@@ -372,13 +389,16 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
    * draft stays on the photo with its Keep review, nothing is rendered and no decision is raised.
    * `refusal` still carries the reason ('needs-target' offers Mark Area, 'unsupported' the engine).
    */
-  function answerWithoutChange(reply: NonNullable<CreativeAssignmentViewV1['reply']>, reason: CreativeAssignmentRefusalV1 | null): void {
-    const held = reviewBeforeWork; reviewBeforeWork = null;
-    const draft = state.view.currentDraft, frame = state.view.displayedFrame, live = state.view.source;
-    const restore = held && draft && frame && live && state.view.presentation === 'exact-draft'
-      && held.review.branchId === draft.branchId && held.review.graphDigest === draft.graphDigest && held.review.finalFrameId === frame.frameId
-      && assignmentSourcesMatchV1(held.review.source, live) ? { publicationReview: held.review, publication: held.publication } : {};
-    update({ execution: 'idle', decision: null, refusal: reason, reply, ...restore, announcement: announce('idle') });
+  function answerWithoutChange(
+    reply: NonNullable<CreativeAssignmentViewV1['reply']>,
+    reason: CreativeAssignmentRefusalV1 | null,
+    restoreBrief?: CreativeAssignmentBriefV1 | null,
+  ): void {
+    update({
+      execution: 'idle', decision: null, refusal: reason, reply, ...restoredReview(),
+      ...(restoreBrief !== undefined ? { brief: restoreBrief } : {}),
+      announcement: announce('idle'),
+    });
   }
   function covered(attempt: CreativeAssignmentAttemptV1, stage: 'interpret' | 'propose' | 'evaluate'): boolean {
     if (attempt.origin === 'local') return true;
@@ -552,6 +572,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       if (!observedSource || !assignmentSourcesMatchV1(observedSource, attempt.source)) {
         sourceChanged(observedSource); return;
       }
+      if (talk && attempt.origin === 'local' && !directGraph && isCreativeAssignmentInspectionQuestionV1(input.text)) {
+        answerWithoutChange(describeCreativeAssignmentInspectionV1(baselineGraph, startGraph, options.targetForSubjectBackgroundRegion), null);
+        return;
+      }
+      const previousBrief = state.view.brief;
       update({ execution: 'interpreting' });
       if (!current(attempt)) return;
       const interpreted = directGraph ? { code: 'interpreted' as const, graph: directGraph, brief: Object.freeze({ ...initialBrief,
@@ -615,7 +640,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         && canonicalStableJson(interpretedGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(startGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)
         ? describeAlreadySatisfiedReplyV1(input.text) ?? describeAlreadySatisfiedReplyV1(ownClauses[0]!.wording) : null;
       if (alreadySatisfiedReply) {
-        answerWithoutChange(alreadySatisfiedReply, null); return;
+        answerWithoutChange(alreadySatisfiedReply, null, state.view.currentDraft ? previousBrief : undefined); return;
       }
       if (hint) { answerWithoutChange(hint, unmetReason); return; }
       // MAGIC1 L2 items 2 and 4: on the device, a typed request that leaves the graph exactly as it was
@@ -874,11 +899,33 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
       draftSelections.set(selected.draft, selections);
       if (mode.kind === 'text' && talk && ownExecutable.length > 0) {
-        const undo = creativeAssignmentFollowUpV1(input.text)?.kind === 'undo';
-        if (undo && steps.length > keptDepth) {
+        const followKind = creativeAssignmentFollowUpV1(input.text)?.kind;
+        if (followKind === 'undo' && steps.length > keptDepth) {
           const undone = steps.pop()!;
           scopedUndo = preserveScopedUndoReplyV1(undone.after, settledGraph, options.targetForSubjectBackgroundRegion);
           reply = describeCreativeAssignmentDraftReplyV1({ text: undone.text, before: undone.after, after: settledGraph, undone: true, targetForRegion: options.targetForSubjectBackgroundRegion });
+        } else if (followKind === 'first' && steps.length > keptDepth) {
+          const first = steps[keptDepth]!;
+          steps.splice(keptDepth + 1);
+          reply = describeCreativeAssignmentDraftReplyV1({ text: first.text, before: first.before, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
+        } else if (followKind === 'reset') {
+          steps.splice(keptDepth);
+          reply = describeCreativeAssignmentBackToPhotoReplyV1();
+        } else if (attempt.origin === 'local' && isCreativeAssignmentExplorationRequestV1(input.text)) {
+          const dir = ownExecutable[0]?.wording ?? input.text;
+          if (!triedDirections.includes(dir)) triedDirections.push(dir);
+          const base = baselineGraph ?? startGraph;
+          const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
+          steps.push(Object.freeze({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: dir }));
+          if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
+          reply = describeCreativeAssignmentDraftReplyV1({ text: dir, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
+        } else if (attempt.origin === 'local' && readDraftScopeFollowUpV1(input.text, 'local') !== null) {
+          const base = baselineGraph ?? { ...startGraph, operations: [], regions: [], protection: null };
+          const priorText = unkeptStep()?.text ?? input.text;
+          const wordings = Object.freeze([priorText]);
+          steps.push(Object.freeze({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }));
+          if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
+          reply = describeCreativeAssignmentDraftReplyV1({ text: priorText, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
         } else {
           if (creativeAssignmentFieldChangesV1(startGraph, settledGraph).length > 0) {
             const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
