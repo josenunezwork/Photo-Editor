@@ -3420,7 +3420,7 @@ export class Compositor {
       return;
     }
 
-    const destination = this.resources.createLayerTexture(targetId, source.width, source.height);
+    const destination = this.resources.createMaskBackupTexture(targetId, source.width, source.height);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(targetId);
   }

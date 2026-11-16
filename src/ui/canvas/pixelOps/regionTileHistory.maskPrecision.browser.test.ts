@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 /**
  * Native renderer qualification for the A187 mask-paint history branch. The
  * hook's pointer settlement is covered by its wiring test; this gate proves
- * the formats supplied to that settlement and the full-resource fallback on
+ * the formats supplied to that settlement and the retained tile path on
  * Chromium's actual WebGL backend.
  */
 async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
@@ -33,7 +33,7 @@ async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
     try {
       renderer.uploadPixelsToLayer(layer.id, width, height, Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3 ? 255 : 80));
       const beforeMask = Float32Array.from({ length: width * height }, (_, index) => [0, 0.25, 0.5, 1][index % 4]!);
-      const afterMask = Float32Array.from({ length: width * height }, (_, index) => [1, 0.5, 0.25, 0][index % 4]!);
+      const afterMask = Float32Array.from(beforeMask, (value, index) => index % width < 256 && Math.floor(index / width) < 256 ? [1, 0.5, 0.25, 0][index % 4]! : value);
       renderer.resources.uploadMaskData(layer.id, width, height, beforeMask);
       const initial = renderer.readMaskPixelsSrgb(layer)!.data;
       renderer.copyMaskTexture(layer.id, 'mask-backup');
@@ -42,7 +42,9 @@ async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
       // Stay within one physical history cell. A rect beginning at 128 would
       // cross both grid axes and turn into four tiles, which costs more than
       // the full-resource pair and never reaches the format decision below.
-      const rects = [{ x: 0, y: 0, width: 256, height: 256 }];
+      // uploadMaskData accepts native bottom-up rows; the edited first rows
+      // therefore occupy the bottom-left cell in editor coordinates.
+      const rects = [{ x: 0, y: 256, width: 256, height: 256 }];
       const plan = history.planRegionTileHistoryFromRects(
         { captureTiles: (sourceId, captureRects) => renderer.captureDrawableTiles(layer.id, 'mask', sourceId, captureRects) },
         'mask-backup',
@@ -54,8 +56,13 @@ async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
       const beforeTiles = renderer.captureDrawableTiles(layer.id, 'mask', 'mask-backup', rects);
       const afterTiles = renderer.captureDrawableTiles(layer.id, 'mask', layer.id, rects);
 
-      // This is the same full-resource command body used after an unavailable
-      // plan. Its captures must remain available and replay both directions.
+      if (plan.status !== 'tiles') throw new Error('Mask history did not retain its tile pair.');
+      renderer.restoreDrawableTilesChecked(layer.id, 'mask', plan.diff.before, plan.diff.after);
+      const tileUndone = renderer.readMaskPixelsSrgb(layer)!.data;
+      renderer.restoreDrawableTilesChecked(layer.id, 'mask', plan.diff.after, plan.diff.before);
+      const tileRedone = renderer.readMaskPixelsSrgb(layer)!.data;
+
+      // Full-resource history remains necessary for gestures covering most of a mask.
       renderer.copyMaskTexture(layer.id, 'mask-final');
       renderer.restoreMaskTexture('mask-backup', layer.id);
       const undone = renderer.readMaskPixelsSrgb(layer)!.data;
@@ -69,6 +76,8 @@ async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
         beforeStorage: beforeTiles[0]?.storage,
         afterStorage: afterTiles[0]?.storage,
         plan: plan.status,
+        tileUndoMatchesInitial: same(tileUndone, initial),
+        tileRedoMatchesChanged: same(tileRedone, changed),
         undoMatchesInitial: same(undone, initial),
         redoMatchesChanged: same(redone, changed),
         glError: gl.getError(),
@@ -89,9 +98,11 @@ describe('mask-paint tile history native storage qualification', () => {
         await page.goto(url);
         const result = await qualifyMaskHistory(page, forceRgba8);
         expect(result.float).toBe(!forceRgba8);
-        expect(result.beforeStorage).toBe(forceRgba8 ? 'rgba8' : 'rgba16f-float32');
+        expect(result.beforeStorage).toBe('rgba8');
         expect(result.afterStorage).toBe('rgba8');
-        expect(result.plan).toBe(forceRgba8 ? 'tiles' : 'unavailable');
+        expect(result.plan).toBe('tiles');
+        expect(result.tileUndoMatchesInitial).toBe(true);
+        expect(result.tileRedoMatchesChanged).toBe(true);
         expect(result.undoMatchesInitial).toBe(true);
         expect(result.redoMatchesChanged).toBe(true);
         expect(result.glError).toBe(0);
