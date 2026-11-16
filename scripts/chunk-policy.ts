@@ -75,6 +75,12 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/agentImageInspectionProtocol.ts',
   'src/lib/automation/agent/agentObservationContractV2.ts',
   'src/lib/automation/agent/agentRasterTransform.ts',
+  // The editor's own Looks measure the photo (`src/engine/ops/presets.ts`), so these three pure measurement modules
+  // are boot code. Left to the Ask prefix pin they drag every Ask chunk into the entry's static graph, and those
+  // chunks then import the entry back and fail to evaluate.
+  'src/lib/automation/agent/creativePartner/lightBackground.ts',
+  'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts',
+  'src/lib/automation/agent/creativePartner/photoStatistics.ts',
   'src/lib/automation/agent/execution/agentCanvasCapability.ts',
   'src/lib/automation/agent/execution/agentCommitWitness.ts',
   'src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts',
