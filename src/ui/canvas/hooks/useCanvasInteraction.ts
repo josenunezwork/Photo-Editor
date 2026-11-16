@@ -4796,7 +4796,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'move') {
-      const layer = moveTargetLayer(document, docPoint, toolOptions.moveAutoSelect);
+      const editTarget = useEditorStore.getState().activeEditTarget;
+      const layer = editTarget?.kind === 'mask' ? activeLayerOf(document) : moveTargetLayer(document, docPoint, toolOptions.moveAutoSelect);
 
       if (!layer || layer.locked) {
         return;
@@ -5233,6 +5234,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           move.offsets,
           nextOffset.x - move.offset.x,
           nextOffset.y - move.offset.y,
+          useEditorStore.getState().activeEditTarget?.kind === 'mask' ? move.layerId : undefined,
         ),
       );
       event.preventDefault();
@@ -6041,7 +6043,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer), dx, dy);
+        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer), dx, dy, useEditorStore.getState().activeEditTarget?.kind === 'mask' ? layer.id : undefined);
         commitDocumentChange(layer.type === 'group' ? 'Nudge group' : 'Nudge layer', currentDocument, after);
         event.preventDefault();
       }

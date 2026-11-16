@@ -1,3 +1,4 @@
+import { maskGeometry } from '@/lib/layer/maskProperties';
 import { useCallback } from 'react';
 
 import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
@@ -27,7 +28,8 @@ export function useDrawableTarget(ports: DrawableTargetPorts): () => DrawableTar
       ? 'mask'
       : 'layer';
     const sourceSize = layerSourceSize(layer);
-    return { layer, kind, width: sourceSize.w, height: sourceSize.h, offset: layer.offset };
+    const drawable = kind === 'mask' ? maskGeometry(layer) : layer;
+    return { layer: drawable, kind, width: sourceSize.w, height: sourceSize.h, offset: drawable.offset };
   }, [ports]);
 }
 

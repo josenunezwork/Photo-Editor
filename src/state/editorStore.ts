@@ -1,3 +1,4 @@
+import { maskGeometry, type MaskProperties } from '@/lib/layer/maskProperties';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
@@ -396,6 +397,7 @@ export interface LayerResourceBridge {
   replaceMask: (sourceId: string, layerId: string) => void;
   uploadMask: (layerId: string, width: number, height: number, data: Float32Array) => void;
   /** Canonical top-left source-grid readback for explicit local mask/selection workflows. */
+  readEffectiveMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
   readMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
   /** Canonical top-left source-grid color readback for explicit local selection workflows. */
   readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
@@ -1208,13 +1210,17 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   deleteLayerMask: (layerId: string) => void;
   toggleLayerMaskEnabled: (layerId: string) => void;
   applyLayerMask: (layerId: string) => void;
+  setLayerMaskProperties: (layerId: string, properties: MaskProperties) => void;
+  toggleLayerMaskLinked: (layerId: string) => void;
+  copyLayerMask: (sourceId: string, targetId: string) => void;
   /**
-   * Both report why nothing happened instead of committing an empty result.
+   * Menu selection commands report empty coverage; an explicit combine mode
+   * also permits clearing a selection by intersecting with an empty mask.
    * Widening from `void` is additive — the value is ignored by every caller
    * that does not want it — and 'empty' is returned BEFORE any commit, so a
    * mask with no coverage leaves the current selection and History alone.
    */
-  selectFromActiveLayerMask: () => AlphaToSelectionResult;
+  selectFromActiveLayerMask: (mode?: SelectionCombineMode) => AlphaToSelectionResult;
   selectLuminosity: () => AlphaToSelectionResult;
   groupActiveLayer: (includeSelection?: boolean, name?: string) => void;
   ungroupLayer: (layerId: string) => void;
@@ -6712,7 +6718,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      if (fill === 'selection' && !before.selection?.bounds) {
+      if ((fill === 'selection' || fill === 'selection-inverted') && !before.selection?.bounds) {
         return;
       }
 
@@ -6722,8 +6728,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         hasMask: true,
         maskEnabled: true,
         maskLinked: true,
+        maskProperties: undefined,
       }));
-      const label = fill === 'black' ? 'Add black mask' : fill === 'selection' ? 'Add mask from selection' : 'Add white mask';
+      const label = fill === 'black' ? 'Add black mask' : fill === 'selection' ? 'Add mask from selection' : fill === 'selection-inverted' ? 'Hide selection with mask' : 'Add white mask';
 
       // A mask retains 4 B/px beside its owner (plus a dummy source for
       // non-raster owners); admit before createMask allocates either.
@@ -6734,9 +6741,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Capture exact selection bytes once from the reviewed source document.
       // Each history invocation deliberately resolves its bridge afresh so a
       // post-context-restore bridge owns redo/undo rather than a stale GL host.
-      const sourceSelection = fill === 'selection' && before.selection
+      const sourceSelection = (fill === 'selection' || fill === 'selection-inverted') && before.selection
         ? documentSelectionToSource(before.selection, layer)
         : null;
+      if (sourceSelection && fill === 'selection-inverted') {
+        for (let index = 0; index < sourceSelection.data.length; index += 1) sourceSelection.data[index] = 1 - sourceSelection.data[index]!;
+      }
       const releaseCreatedMask = (bridge: LayerResourceBridge): void => {
         if (layer.type === 'raster') bridge.deleteMask(layer.id);
         else bridge.disposeLayer(layer.id);
@@ -6785,7 +6795,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const document = get().document;
       const layer = findLayerById(document?.layers, layerId) ?? null;
 
-      if (!layer?.hasMask) {
+      if (!layer?.hasMask || !get().resourceBridge) {
         return;
       }
 
@@ -6833,11 +6843,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const before = get().document;
       const layer = findLayerById(before?.layers, layerId) ?? null;
 
-      if (!before || !layer?.hasMask || layer.type !== 'raster') {
+      if (!before || !layer?.hasMask || layer.type !== 'raster' || !get().resourceBridge) {
         return;
       }
 
       const backupId = createId('mask-apply-backup');
+      const maskBackupId = createId('mask-apply-coverage-backup');
       let hasBackup = false;
 
       runDocumentCommand(
@@ -6847,17 +6858,66 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         () => {
           if (!hasBackup) {
             get().resourceBridge?.copyLayer(layerId, backupId);
+            get().resourceBridge?.copyMask(layerId, maskBackupId);
             hasBackup = true;
           }
 
           get().resourceBridge?.applyMask(layerId);
         },
-        () => get().resourceBridge?.restoreLayer(backupId, layerId),
-        [backupId],
-        layerSourceSize(layer).w * layerSourceSize(layer).h * 8,
+        () => { const live = get().resourceBridge; if (!live) throw new Error('The canvas backing store is unavailable for mask history.'); live.restoreLayer(backupId, layerId); live.restoreMask(maskBackupId, layerId); },
+        [backupId, maskBackupId],
+        layerSourceSize(layer).w * layerSourceSize(layer).h * 16,
       );
     },
-    selectFromActiveLayerMask: () => {
+    setLayerMaskProperties: (layerId, properties) => {
+      runDocumentCommand('Change mask properties', document => updateLayer(document, layerId, layer => {
+        if (!layer.hasMask) return layer;
+        const next = { ...layer.maskProperties, ...properties };
+        if (next.feather !== undefined) next.feather = Number.isFinite(next.feather) ? Math.max(0, Math.min(1000, next.feather)) : 0;
+        if (next.density !== undefined) next.density = Number.isFinite(next.density) ? Math.max(0, Math.min(1, next.density)) : 1;
+        return JSON.stringify(next) === JSON.stringify(layer.maskProperties) ? layer : { ...layer, maskProperties: next };
+      }));
+    },
+    toggleLayerMaskLinked: (layerId) => {
+      runDocumentCommand('Link layer mask', document => updateLayer(document, layerId, layer =>
+        layer.hasMask ? { ...layer, maskLinked: !layer.maskLinked } : layer));
+    },
+    copyLayerMask: (sourceId, targetId) => {
+      const before = get().document;
+      const source = findLayerById(before?.layers, sourceId);
+      const target = findLayerById(before?.layers, targetId);
+      const bridge = get().resourceBridge;
+      if (!before || !source?.hasMask || !target || target.locked || sourceId === targetId || !bridge?.readMaskPixels) return;
+      const pixels = bridge.readMaskPixels(source);
+      if (!pixels) return;
+      const data = new Float32Array(pixels.width * pixels.height);
+      for (let i = 0; i < data.length; i += 1) data[i] = (pixels.data[i * 4] ?? 0) / 255;
+      const selection = sourceSelectionToDocument(createSelectionFromMask(pixels.width, pixels.height, data), maskGeometry(source), before);
+      const mapped = documentSelectionToSource(selection, target);
+      const previous = target.hasMask ? bridge.readMaskPixels(target) : null;
+      if (target.hasMask && !previous) return;
+      const previousData = previous ? new Float32Array(previous.width * previous.height) : null;
+      if (previous && previousData) for (let i = 0; i < previousData.length; i += 1) previousData[i] = (previous.data[i * 4] ?? 0) / 255;
+      const after = updateLayer(before, targetId, layer => ({ ...layer, hasMask: true, maskEnabled: source.maskEnabled, maskLinked: true,
+        maskProperties: source.maskProperties ? { ...source.maskProperties, offset: undefined } : undefined }));
+      if (!admitDocumentGrowthOrWarn(before, after)) return;
+      runDocumentCommand('Copy layer mask', () => after, () => {
+        const live = get().resourceBridge;
+        if (!live) throw new Error('The canvas backing store is unavailable for mask copy.');
+        try { if (!target.hasMask) live.createMask(target, 0); live.uploadMask(targetId, mapped.width, mapped.height, mapped.data); }
+        catch (error) {
+          if (previous && previousData) live.uploadMask(targetId, previous.width, previous.height, previousData);
+          else if (target.type === 'raster') live.deleteMask(targetId); else live.disposeLayer(targetId);
+          throw error;
+        }
+      }, () => {
+        const live = get().resourceBridge;
+        if (!live) throw new Error('The canvas backing store is unavailable for mask copy.');
+        if (previous && previousData) live.uploadMask(targetId, previous.width, previous.height, previousData);
+        else if (target.type === 'raster') live.deleteMask(targetId); else live.disposeLayer(targetId);
+      }, undefined, mapped.data.byteLength + (previousData?.byteLength ?? 0));
+    },
+    selectFromActiveLayerMask: (mode) => {
       const document = get().document;
 
       if (!document) {
@@ -6870,7 +6930,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return 'no-layer';
       }
 
-      const readback = get().resourceBridge?.readMaskPixels?.(layer);
+      const bridge = get().resourceBridge;
+      const readback = bridge?.readEffectiveMaskPixels ? bridge.readEffectiveMaskPixels(layer) : bridge?.readMaskPixels?.(layer);
 
       if (!readback) {
         return 'unavailable';
@@ -6887,11 +6948,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // entry, all without a word — so the check happens BEFORE the commit.
       // One check, not two: `sourceSelectionToDocument` already answers empty
       // for an empty source, so an earlier guard would be an unprovable twin.
-      if (!selection.bounds) {
+      if (!selection.bounds && mode === undefined) {
         return 'empty';
       }
 
-      get().setSelectionDirect(selection, 'Mask to selection');
+      get().applySelection(selection, mode ?? 'replace', 'Mask to selection');
 
       return 'applied';
     },

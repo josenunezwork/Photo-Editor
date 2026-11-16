@@ -1,3 +1,4 @@
+import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
@@ -1730,6 +1731,7 @@ export function CanvasView() {
     pagedSignature: string;
     snapshot: ResourceManagerSnapshot;
   } | null>(null);
+  useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
     effectDraft: useEditorStore.getState().effectDraft,
@@ -3371,9 +3373,10 @@ export function CanvasView() {
         restoreMask: (sourceId, layerId) => compositor.restoreMaskTexture(sourceId, layerId),
         replaceMask: (sourceId, layerId) => compositor.replaceMaskTexture(sourceId, layerId),
         uploadMask: (layerId, width, height, data) => compositor.resources.uploadMaskData(layerId, width, height, data),
+        readEffectiveMaskPixels: (layer) => compositor.readEffectiveMaskPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-        applyMask: (layerId) => compositor.applyMaskToLayer(layerId),
+        applyMask: (layerId) => compositor.applyMaskToLayer(layerId, useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)),
         applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
         applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
@@ -3557,6 +3560,7 @@ export function CanvasView() {
             );
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
+            compositor.setMaskView(useMaskViewStore.getState());
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
             const checkpoint = transientComparisonCheckpointShowingRef.current

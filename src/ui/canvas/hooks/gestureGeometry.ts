@@ -121,6 +121,7 @@ export function updateMovedLayerOffsets(
   offsets: Record<string, LocalPoint>,
   dx: number,
   dy: number,
+  maskTargetId?: string,
 ): EditorDocument {
   if (Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9) return document;
   return replaceLayers(
@@ -131,6 +132,14 @@ export function updateMovedLayerOffsets(
     document.layers.map((layer) => {
       const offset = offsets[layer.id];
       if (!offset) return layer;
+      if (layer.hasMask && !layer.maskLinked) {
+        const prior = layer.maskProperties?.offset ?? { x: 0, y: 0 };
+        const maskOnly = maskTargetId === layer.id;
+        const properties = { ...layer.maskProperties, offset: { x: prior.x + (maskOnly ? dx : -dx), y: prior.y + (maskOnly ? dy : -dy) } };
+        if (maskOnly) return { ...layer, maskProperties: properties };
+        const moved = { ...layer, maskProperties: properties, offset: { x: offset.x + dx, y: offset.y + dy } };
+        return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
+      }
       const moved = { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } };
       return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
     }),
