@@ -519,7 +519,7 @@ describe('IndexedDB recovery persistence', () => {
       selection,
     };
 
-    let photoToken = 'photo-rev-1';
+    const photoToken = 'photo-rev-1';
     let photoMaskToken = 'photo-mask-rev-1';
     let textToken = 'text-rev-1';
     const textMaskToken = 'text-mask-rev-1';
