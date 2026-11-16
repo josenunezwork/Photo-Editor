@@ -234,3 +234,17 @@ describe('paired image worker transport', () => {
     await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toThrow('The image worker response exceeds the limit.');
   });
 });
+
+it('reports a transport failure immediately, excluding cancellation and HTTP refusal', async () => {
+  const failed = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+  await expect(createGeneralImageWorkerClient(uri, failed).status(new AbortController().signal)).rejects.toThrow();
+  expect(failed).toHaveBeenCalled();
+  failed.mockClear();
+  const cancelled = new AbortController(); cancelled.abort();
+  await expect(createGeneralImageWorkerClient(uri, failed).status(cancelled.signal)).rejects.toThrow();
+  expect(failed).not.toHaveBeenCalled();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'unavailable' }), { status: 503 })));
+  await expect(createGeneralImageWorkerClient(uri, failed).status(new AbortController().signal)).rejects.toThrow();
+  expect(failed).not.toHaveBeenCalled();
+});

@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createGeneralImageFollowupController } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
+import { GENERAL_IMAGE_CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -179,7 +182,7 @@ describe('MAGIC1 E3: a question asked without seeing the photo', () => {
 });
 
 describe('MAGIC1 E4: after Keep', () => {
-  const candidate: GeneralImageCandidate = { id: 'candidate-1', pixels: source, summary: 'Green tote', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'accepted', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] };
+  const candidate: GeneralImageCandidate = { id: 'candidate-1', pixels: { ...source, rgbaBase64: 'AAAA/w==' }, summary: 'Green tote', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'accepted', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] };
 
   it('says Kept. with the editor’s Undo of that Keep, keeps the comparison in Details, and Undo restores the photo', async () => {
     act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }));
@@ -297,13 +300,14 @@ describe('local warmup admission in the engine panel', () => {
 
 
 describe('returning after a result decision', () => {
-  it.each(['published', 'cancelled'] as const)('reports Keep only after a %s publication', async status => {
+  it.each([{ status: 'published', followup: false }, { status: 'cancelled', followup: false }, { status: 'published', followup: true }] as const)('reports Keep only after a $status publication (followup: $followup)', async ({ status, followup }) => {
     offer();
     const live = liveController();
     const onComplete = vi.fn();
-    const result: GeneralImageCandidate = { id: 'candidate-1', pixels: source, summary: 'Green tote', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'accepted', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] };
+    const result: GeneralImageCandidate = { id: 'candidate-1', pixels: { ...source, rgbaBase64: 'AAAA/w==' }, summary: 'Green tote', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'accepted', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] };
     live.controller.keep = vi.fn(async () => status === 'published' ? { status, layerId: 'result-layer', historyEntryId: 'entry', form: 'overlay' as const, binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null } : { status });
-    panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), onComplete });
+    const controller = followup ? createGeneralImageFollowupController(() => live.controller, { capture: vi.fn(), publish: vi.fn() }) : live.controller;
+    panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })), onComplete });
     const send = await screen.findByRole('button', { name: CARD.sendWithPhoto });
     await waitFor(() => expect(send).toHaveProperty('disabled', false));
     fireEvent.click(send);
@@ -405,4 +409,43 @@ describe('failure that helps: plain sentence, single next action, and zero raw p
     expect(document.body.textContent).not.toContain('RAW_SAFETY_REJECT');
     expect(screen.getByRole('button', { name: GENERAL_IMAGE_FAILURE_HELP_COPY.actions['change-request'] })).toBeTruthy();
   });
+});
+
+it('reports an unconfigured provider without claiming a connection failure or searching', async () => {
+  offer();
+  const { controller } = liveController();
+  panel({ pairWorker: vi.fn(async () => ({ controller, status: { ...worker, providerReady: false } })) });
+  await screen.findAllByText(ENGINE_CONNECTION_COPY.modelMissing);
+  expect(screen.queryByText(COPY.unavailable)).toBeNull();
+  expect(screen.queryByText(CARD.connecting)).toBeNull();
+  expect(screen.queryByText(ENGINE_CONNECTION_COPY.checking)).toBeNull();
+  expect(screen.getByText(ENGINE_CONNECTION_COPY.providerSetup)).toBeTruthy();
+});
+
+it.each([2, 3])('states how many of three options are ready (%s)', async count => {
+  offer();
+  const live = liveController();
+  panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })) });
+  await screen.findByText(CARD.recipient('openai / terra', '$1.50'));
+  const candidates: GeneralImageCandidate[] = Array.from({ length: count }, (_, index) => ({ id: `candidate-${index}`, pixels: source, summary: '', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'unreviewed', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] }));
+  live.setView({ ...idle, taskId: 'task', phase: count === 3 ? 'ready' : 'partial', source, candidates, selectedCandidateId: candidates[0]!.id, humanCandidates: true, humanCandidateBatch: { requested: 3, ready: count, imageBoundMicros: 40_000 } });
+  expect(screen.getAllByText(GENERAL_IMAGE_CANDIDATE_COPY.ready(count, 3)).length).toBeGreaterThan(0);
+  // The retry is priced from the batch's computed per-image bound, not a configured ceiling.
+  expect(screen.queryByRole('button', { name: GENERAL_IMAGE_CANDIDATE_COPY.retry }) !== null).toBe(count < 3);
+  expect(screen.queryByText(GENERAL_IMAGE_CANDIDATE_COPY.cost(40_000)) !== null).toBe(count < 3);
+});
+
+it('rechecks idle setup when polling confirms a configured model', async () => {
+  const { generalImageConnection } = await import('./generalImageConnection');
+  offer();
+  const { controller } = liveController();
+  let ready = false;
+  const pairWorker = vi.fn(async () => ({ controller, status: { ...worker, providerReady: ready } }));
+  panel({ pairWorker });
+  await screen.findAllByText(ENGINE_CONNECTION_COPY.modelMissing);
+  ready = true;
+  act(() => generalImageConnection.paired(worker));
+  await screen.findByText(CARD.recipient('openai / terra', '$1.50'));
+  expect(pairWorker).toHaveBeenCalledTimes(2);
+  expect(controller.start).not.toHaveBeenCalled();
 });

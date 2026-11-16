@@ -897,6 +897,8 @@ describe('Ask production workspace host', () => {
     expect(screen.queryByTestId('engine-task')).toBeNull();
     expect((composer as HTMLTextAreaElement).value).toBe('Make the glass card navy');
     expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    expect(screen.queryByText(ASK_COPY.staleDraft)).toBeNull();
   });
 
   it('retains image-service starting points without changing the remembered sharing choice', async () => {

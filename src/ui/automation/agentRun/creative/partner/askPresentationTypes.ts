@@ -112,6 +112,7 @@ export interface AskPhotoPorts {
 
 export interface AskSlots {
   readonly engineStatus?: ReactNode;
+  readonly engineSetup?: ReactNode;
   readonly engineEstimate?: ReactNode;
   readonly selectedAreaAction?: ReactNode;
   /** Standing state about the photo that must stay in view above the box (a held protection and its prompts). */

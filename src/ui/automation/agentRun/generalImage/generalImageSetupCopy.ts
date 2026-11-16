@@ -1,3 +1,4 @@
+import { ENGINE_CONNECTION_COPY, REPLAY_ENGINE_WORKER_ID } from './generalImageConnectionCopy';
 import { generalImageMoney, generalImageMoney as generalImageModelMoney } from './generalImageMoney';
 export { generalImageMoney as generalImageModelMoney } from './generalImageMoney';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
@@ -122,6 +123,8 @@ export function generalImagePaceMeaning(pace: GeneralImagePace): string {
 
 export function generalImageWorkerSummary(worker: GeneralImageWorkerStatus | null): string {
   if (!worker) return GENERAL_IMAGE_SETUP_COPY.workerUnavailable;
+  if (worker.workerId === REPLAY_ENGINE_WORKER_ID) return ENGINE_CONNECTION_COPY.replay;
+  if (worker.runtime === 'ready' && !worker.providerReady) return ENGINE_CONNECTION_COPY.modelMissing;
   return worker.runtime === 'ready' && worker.providerReady
     ? `${GENERAL_IMAGE_SETUP_COPY.workerReady} ${worker.workerId} · ${worker.provider} / ${worker.model}`
     : GENERAL_IMAGE_SETUP_COPY.workerUnavailable;

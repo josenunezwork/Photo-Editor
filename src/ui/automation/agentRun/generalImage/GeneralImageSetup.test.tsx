@@ -202,7 +202,14 @@ describe('GeneralImageSetup', () => {
   });
 });
 
-it('labels the replay engine explicitly in setup', () => {
-  render(<GeneralImageSetup {...props()} worker={{ ...worker, workerId: 'replay-engine' }} />);
-  expect(screen.getByText(ENGINE_CONNECTION_COPY.replay)).toBeTruthy();
+it('names missing model setup independently of engine reachability', () => {
+  const rendered = render(<GeneralImageSetup {...props()} worker={{ ...worker, providerReady: false }} />);
+  expect(rendered.container.querySelector('[data-general-image-engine-status]')?.getAttribute('data-general-image-engine-status')).toBe('model-missing');
+  expect(rendered.container.querySelector('[data-general-image-engine-status]')?.textContent).toContain(ENGINE_CONNECTION_COPY.modelMissing);
+  expect(screen.queryByText(COPY.workerUnavailable)).toBeNull();
+});
+it('labels the replay engine explicitly in setup, even without a configured model', () => {
+  render(<GeneralImageSetup {...props()} worker={{ ...worker, workerId: 'replay-engine', providerReady: false }} />);
+  expect(screen.getAllByText(ENGINE_CONNECTION_COPY.replay).length).toBeGreaterThan(0);
+  expect(screen.queryByText(ENGINE_CONNECTION_COPY.modelMissing, { exact: false })).toBeNull();
 });

@@ -12,7 +12,7 @@ import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 vi.mock('./GeneralImageTaskHost', () => ({
   GeneralImageTaskHost: ({ initialGoal, express, revealAddress, confirmFromAsk, reviewBeforeSend, onClose, onComplete }: { initialGoal: string; express?: boolean; revealAddress?: boolean; confirmFromAsk?: boolean; reviewBeforeSend?: boolean; onClose: () => void; onComplete?: (result: GeneralImageTaskCompletion) => void }) =>
-    <div data-testid="task-host" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)}><textarea defaultValue={initialGoal} /><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
+    <div data-testid="task-host" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)}><section tabIndex={-1} data-general-image-send-card={confirmFromAsk ? 'true' : undefined}><textarea defaultValue={initialGoal} /></section><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
       const history = useEditorStore.getState().history;
       const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
       useEditorStore.getState().addLayer({ name: 'Engine result' });
@@ -32,6 +32,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     const host = await screen.findByTestId('task-host');
     expect(host.dataset.express).toBe('false');
     expect(host.dataset.confirm).toBe('true');
+    expect(document.activeElement).toBe(host.querySelector('[data-general-image-send-card]'));
     expect(host.dataset.reviewBeforeSend).toBe('true');
     expect(generalImageSessionSetup.get()).toBeNull();
   });
@@ -131,7 +132,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
 describe('returning to the Ask conversation', () => {
   it.each(['discard', 'keep'] as const)('closes after %s, focuses the composer and keeps only the completion line', async outcome => {
     act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }));
-    render(<section data-creative-partner-host="true"><div data-ask-conversation-scroll="true" /><textarea data-ask-composer="true" aria-label="Ask" /><GeneralImageTaskEntry {...base} /></section>);
+    render(<section data-creative-partner-host="true"><div data-ask-conversation-scroll="true" /><div data-ask-engine-receipt="true" /><textarea data-ask-composer="true" aria-label="Ask" /><GeneralImageTaskEntry {...base} /></section>);
     const layers = useEditorStore.getState().document!.layers.length;
     expect(screen.queryByText(RESULT_COPY.discarded)).toBeNull();
     expect(screen.queryByText(RESULT_COPY.kept)).toBeNull();
@@ -143,13 +144,15 @@ describe('returning to the Ask conversation', () => {
     else expect(screen.getByTestId('task-host').closest('[hidden]')).not.toBeNull();
     expect(screen.getByLabelText('Ask')).toBe(document.activeElement);
     const notice = document.querySelector('[data-general-image-completion]')!;
-    expect(notice.closest('[data-ask-conversation-scroll]')).not.toBeNull();
+    expect(notice.closest('[data-ask-engine-receipt]')).not.toBeNull();
     expect(notice.textContent).toContain(outcome === 'keep' ? RESULT_COPY.kept : RESULT_COPY.discarded);
     if (outcome === 'keep') {
       expect(useEditorStore.getState().document!.layers.length).toBe(layers + 1);
       fireEvent.click(screen.getByRole('button', { name: RESULT_COPY.undo }));
       expect(useEditorStore.getState().document!.layers.length).toBe(layers);
       expect(screen.queryByRole('button', { name: RESULT_COPY.undo })).toBeNull();
+      expect(notice.textContent).toContain(COPY.keptUndone);
+      expect(notice.textContent).not.toContain(RESULT_COPY.kept);
     } else {
       expect(useEditorStore.getState().document!.layers.length).toBe(layers);
       expect(screen.queryByRole('button', { name: RESULT_COPY.undo })).toBeNull();
