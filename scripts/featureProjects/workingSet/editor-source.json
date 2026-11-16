@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f6cbf10e4cb532027372098e49d53718cbfe7c73",
-  "editorRevision": "f6cbf10e4cb532027372098e49d53718cbfe7c73",
+  "qualifiedBase": "67b13aa8df4649e8b1aa22a700c3f7ff06790194",
+  "editorRevision": "67b13aa8df4649e8b1aa22a700c3f7ff06790194",
   "files": [
     {
       "path": "index.html",
@@ -8216,8 +8216,8 @@
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
-      "sha256": "09f49290883fc74512807c9953442aede5f1f404300d81f4559eb00d30a31eac",
-      "bytes": 13946
+      "sha256": "18dd665a9bc00dee50bb0e7ecdf4550ee5088d0cdfdfc768b465fb563c2f1a61",
+      "bytes": 14570
     },
     {
       "path": "src/lib/shell/lookPhotoAdaptation.ts",
@@ -11711,8 +11711,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts",
-      "sha256": "ef0a65626002314f19f0b2f9aa4dbcf5d99f8f36b099c0e4e974f934858f5cda",
-      "bytes": 14849
+      "sha256": "095608467be6ae7576fa38b45cf0eaae1be44aa193b59ab4c6c6f658c1cfbdea",
+      "bytes": 16162
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/samSelectionClient.ts",
@@ -11891,8 +11891,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "7c16efd5e3e7be6676c13f936fa5b8a6d688bc73154bfbcfbede2e5c81b3e445",
-      "bytes": 122056
+      "sha256": "72c602d04e07364b406c9c6a9b7e36c3ad4e44ddc3dc62e1e1787859639a9bda",
+      "bytes": 122462
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -12636,8 +12636,8 @@
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
-      "sha256": "bde2b1c05fc56f7e1da818eccb577f5e845401ee66fa7032b025ce3afb75260d",
-      "bytes": 39687
+      "sha256": "1ec1f8c023b51f402f2efe1be603a90790f00d8cd81f7c58b8496712692876f5",
+      "bytes": 39892
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
@@ -12876,8 +12876,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "a700607bb2967c0b8dfe9955887692791563837051d681e3b6411f0a0e7f0476",
-      "bytes": 88599
+      "sha256": "cac5a7cadf27b4676a31e66c507fb47f719186e66963098842290a65bc120aee",
+      "bytes": 88849
     },
     {
       "path": "src/ui/panels/HistoryRecipeRecorderDialog.tsx",
