@@ -25,6 +25,15 @@ function proceduralBasePixel(x: number, y: number): readonly [number, number, nu
   return [r, g, b, 255];
 }
 
+// The masked integer coordinates repeat every 256 pixels; reuse those exact bytes for large strip readbacks.
+const proceduralTileSize = 256;
+const proceduralTile = new Uint8Array(proceduralTileSize * proceduralTileSize * 4);
+for (let y = 0; y < proceduralTileSize; y += 1) {
+  for (let x = 0; x < proceduralTileSize; x += 1) {
+    proceduralTile.set(proceduralBasePixel(x, y), (y * proceduralTileSize + x) * 4);
+  }
+}
+
 function createProceduralLargePhotoHost(docWidth: number, docHeight: number) {
   const layerBuffers = new Map<string, { width: number; height: number; offset: { x: number; y: number }; data: Uint8Array }>();
   const docWitness = Object.freeze(Object.create(null));
@@ -37,15 +46,13 @@ function createProceduralLargePhotoHost(docWidth: number, docHeight: number) {
     const baseVisible = doc.layers.some(layer => layer.id === 'base' && layer.visible);
     if (baseVisible) {
       for (let ry = 0; ry < rect.h; ry += 1) {
-        const y = rect.y + ry;
-        for (let rx = 0; rx < rect.w; rx += 1) {
-          const x = rect.x + rx;
-          const [r, g, b, a] = proceduralBasePixel(x, y);
-          const idx = (ry * rect.w + rx) * 4;
-          out[idx] = r;
-          out[idx + 1] = g;
-          out[idx + 2] = b;
-          out[idx + 3] = a;
+        const tileRow = ((rect.y + ry) % proceduralTileSize) * proceduralTileSize * 4;
+        for (let rx = 0; rx < rect.w;) {
+          const tileX = (rect.x + rx) % proceduralTileSize;
+          const count = Math.min(proceduralTileSize - tileX, rect.w - rx);
+          const start = tileRow + tileX * 4;
+          out.set(proceduralTile.subarray(start, start + count * 4), (ry * rect.w + rx) * 4);
+          rx += count;
         }
       }
     }
@@ -125,13 +132,28 @@ beforeEach(() => {
   useEditorStore.setState({ resourceBridge: null });
 });
 
-describe('generalImageCanvasHost whole-photo scaling on 24 MP and 48 MP photos', () => {
-  it('captures a 24 MP photo within outbound limits, previews without History, Keeps at full size with exact untouched detail, and Undoes', async () => {
-    const docWidth = 6000;
-    const docHeight = 4000; // 24 MP
+describe('generalImageCanvasHost whole-photo scaling on 12 MP and 48 MP photos', () => {
+  it('renders tiled source bytes exactly across tile and strip boundaries', () => {
+    const doc = createDocument({ name: 'Tiled source', width: 6000, height: 4000,
+      layers: [createRasterLayer({ id: 'base', name: 'Background', width: 6000, height: 4000 })] });
+    const host = createProceduralLargePhotoHost(doc.width, doc.height);
+    for (const rect of [{ x: 253, y: 254, w: 521, h: 5 }, { x: 4799, y: 3199, w: 201, h: 3 }]) {
+      const actual = host.renderRect(doc, rect);
+      for (let y = 0; y < rect.h; y += 1) {
+        for (let x = 0; x < rect.w; x += 1) {
+          const offset = (y * rect.w + x) * 4;
+          expect([...actual.subarray(offset, offset + 4)]).toEqual(proceduralBasePixel(rect.x + x, rect.y + y));
+        }
+      }
+    }
+  });
+
+  it('captures a 12 MP photo within outbound limits, previews without History, Keeps at full size with exact untouched detail, and Undoes', async () => {
+    const docWidth = 4000;
+    const docHeight = 3000; // 12 MP
     const doc = createDocument({
-      id: 'photo-24mp',
-      name: 'Mountain Lake 24MP',
+      id: 'photo-12mp',
+      name: 'Mountain Lake 12MP',
       width: docWidth,
       height: docHeight,
       layers: [createRasterLayer({ id: 'base', name: 'Background', width: docWidth, height: docHeight })],
@@ -148,7 +170,7 @@ describe('generalImageCanvasHost whole-photo scaling on 24 MP and 48 MP photos',
     const signal = new AbortController().signal;
     const capture = await port.capture(signal, {
       selection: 'ignore',
-      providerTarget: { provider: 'openai', candidateCount: 1 },
+      providerTarget: { provider: 'gemini', candidateCount: 1 },
       areaEdit: false,
     });
 
@@ -196,8 +218,8 @@ describe('generalImageCanvasHost whole-photo scaling on 24 MP and 48 MP photos',
 
     const afterDoc = useEditorStore.getState().document!;
     // Check an untouched 200x200 tile far from the edit: exact 0 byte delta!
-    const untouchedBefore = host.renderRect(doc, { x: 4800, y: 3200, w: 200, h: 200 });
-    const untouchedAfter = host.renderRect(afterDoc, { x: 4800, y: 3200, w: 200, h: 200 });
+    const untouchedBefore = host.renderRect(doc, { x: 3600, y: 2500, w: 200, h: 200 });
+    const untouchedAfter = host.renderRect(afterDoc, { x: 3600, y: 2500, w: 200, h: 200 });
     expect(untouchedAfter).toEqual(untouchedBefore);
 
     // Check inside the edited region in full-document coordinates: warm coral colour applied!
@@ -274,7 +296,7 @@ describe('generalImageCanvasHost whole-photo scaling on 24 MP and 48 MP photos',
 
   it('keeps non-blockingly via async strip readbacks and async checked layer install, emits progress, and matches synchronous reference pixels byte-for-byte', async () => {
     const docWidth = 1800;
-    const docHeight = 1200; // 2.16 MP (> 1.57 MP single-candidate working budget -> downscaled whole-photo path)
+    const docHeight = 1200; // 2.16 MP exceeds the Gemini 1K working canvas, exercising full-size strip publication.
     const doc = createDocument({
       id: 'photo-async-guard',
       name: 'Async Guard Photo',
@@ -348,7 +370,7 @@ describe('generalImageCanvasHost whole-photo scaling on 24 MP and 48 MP photos',
     const signal = new AbortController().signal;
     const capture = await port.capture(signal, {
       selection: 'ignore',
-      providerTarget: { provider: 'openai', candidateCount: 3 },
+      providerTarget: { provider: 'gemini', candidateCount: 3 },
       areaEdit: false,
     });
     expect(capture).not.toBeNull();
