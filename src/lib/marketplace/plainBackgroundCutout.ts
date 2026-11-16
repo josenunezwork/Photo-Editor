@@ -2,9 +2,71 @@ import { createSelectionFromNormalizedMask, featherSelection, growSelection, shr
 import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
 import type { CutoutDetailMask } from './cutoutDetails';
 import { cutoutBorderStatistics, removeEnclosedBackground } from './cutoutDetails';
-import { labelComponents } from './morphology';
+import { dilate, erode, labelComponents } from './morphology';
+import { maskSanity } from './subject';
 
 export interface CutoutAssessment { valid: boolean; coverage: number; mainBodyShare: number }
+
+export interface StudioSweepField {
+  readonly width: number;
+  readonly height: number;
+  readonly borderRgb: readonly [number, number, number];
+  readonly fieldRms: number;
+  readonly noiseSigma: number;
+  readonly sweepThreshold: number;
+  readonly gw: number;
+  readonly gh: number;
+  readonly grid: Float64Array;
+  readonly x0T: Int32Array;
+  readonly x1T: Int32Array;
+  readonly fxT: Float64Array;
+  readonly y0T: Int32Array;
+  readonly y1T: Int32Array;
+  readonly fyT: Float64Array;
+  /** 1 where exterior background matches the smooth sweep without product or shadow. */
+  readonly cleanSweep: Uint8Array;
+  /** 1 where exterior sweep carries a neutral floor/contact darkening near the subject. */
+  readonly sweepShadow: Uint8Array;
+}
+
+export function sampleStudioSweepAt(field: StudioSweepField, x: number, y: number, out: Float64Array): void {
+  const x0 = field.x0T[x]!, x1 = field.x1T[x]!, fx = field.fxT[x]!;
+  const y0 = field.y0T[y]!, y1 = field.y1T[y]!, fy = field.fyT[y]!;
+  const gw = field.gw, grid = field.grid;
+  const i00 = (y0 * gw + x0) * 3, i01 = (y0 * gw + x1) * 3, i10 = (y1 * gw + x0) * 3, i11 = (y1 * gw + x1) * 3;
+  for (let c = 0; c < 3; c += 1) {
+    out[c] = (grid[i00 + c]! * (1 - fx) + grid[i01 + c]! * fx) * (1 - fy)
+      + (grid[i10 + c]! * (1 - fx) + grid[i11 + c]! * fx) * fy;
+  }
+}
+
+function outerContourCompact(labels: Int32Array, keepIds: Uint8Array, width: number, height: number): boolean {
+  const exterior = new Uint8Array(labels.length), queue = new Int32Array(labels.length);
+  let head = 0, tail = 0;
+  const isKept = (i: number): boolean => keepIds[labels[i]!] === 1;
+  const enqueue = (i: number): void => { if (!isKept(i) && !exterior[i]) { exterior[i] = 1; queue[tail++] = i; } };
+  for (let x = 0; x < width; x += 1) { enqueue(x); enqueue((height - 1) * width + x); }
+  for (let y = 1; y < height - 1; y += 1) { enqueue(y * width); enqueue(y * width + width - 1); }
+  while (head < tail) {
+    const i = queue[head++]!, x = i % width, y = (i - x) / width;
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && nx < width && ny >= 0 && ny < height) enqueue(ny * width + nx);
+    }
+  }
+  const enclosedArea = labels.length - tail;
+  if (enclosedArea < 1) return false;
+  let perimeter = 0;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x;
+    if (!isKept(i)) continue;
+    if (x === 0 || exterior[i - 1]) perimeter += 1;
+    if (x === width - 1 || exterior[i + 1]) perimeter += 1;
+    if (y === 0 || exterior[i - width]) perimeter += 1;
+    if (y === height - 1 || exterior[i + width]) perimeter += 1;
+  }
+  return perimeter / Math.sqrt(enclosedArea) <= 16;
+}
 
 export function assessCutout(alpha: Uint8Array, width: number, height: number): CutoutAssessment {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || alpha.length !== width * height) {
@@ -39,6 +101,8 @@ export function assessCutout(alpha: Uint8Array, width: number, height: number): 
   if (mainBodyShare < 0.9) return { valid: false, coverage, mainBodyShare };
   if (perimeter / Math.sqrt(main.pixels) <= 12) return { valid: true, coverage, mainBodyShare };
   // Enclosed holes do not make the outer contour ragged. Eight-connected exterior keeps diagonal scatter exposed.
+  const keepIds = new Uint8Array(components.length + 1);
+  keepIds[mainId] = 1;
   const exterior = new Uint8Array(binary.length), queue = new Int32Array(binary.length);
   let head = 0, tail = 0;
   const enqueue = (i: number) => { if (labels[i] !== mainId && !exterior[i]) { exterior[i] = 1; queue[tail++] = i; } };
@@ -60,7 +124,490 @@ export function assessCutout(alpha: Uint8Array, width: number, height: number): 
     if (y === 0 || exterior[i - width]) perimeter += 1;
     if (y === height - 1 || exterior[i + width]) perimeter += 1;
   }
+  void keepIds;
   return { valid: perimeter / Math.sqrt(binary.length - tail) <= 12, coverage, mainBodyShare };
+}
+
+/**
+ * Admits multi-piece studio product sets (such as a pair of shoes or cosmetic bottles on a clean sweep)
+ * when up to six compact components account for the foreground without touching the frame excessively.
+ */
+function assessStudioProductSet(alpha: Uint8Array, width: number, height: number): boolean {
+  if (width < 160 || height < 160 || alpha.length !== width * height) return false;
+  const sanity = maskSanity(alpha, { width, height });
+  if (!sanity.sane || sanity.coverage < 0.01 || sanity.coverage > 0.85 || sanity.borderContact > 0.12) return false;
+  const binary = Uint8Array.from(alpha, v => v >= 128 ? 1 : 0);
+  const { components, labels } = labelComponents(binary, width, height, 8);
+  if (components.length === 0) return false;
+  const total = components.reduce((sum, part) => sum + part.pixels, 0);
+  const sorted = [...components].sort((a, b) => b.pixels - a.pixels);
+  const top = sorted.slice(0, 6).filter(part => part.pixels >= total * 0.02);
+  if (top.length === 0) return false;
+  const topShare = top.reduce((sum, part) => sum + part.pixels, 0) / total;
+  if (topShare < 0.94) return false;
+  const keepIds = new Uint8Array(components.length + 1);
+  for (const part of top) keepIds[part.id] = 1;
+  return outerContourCompact(labels, keepIds, width, height);
+}
+
+/**
+ * Fits a smooth harmonic illumination field to a pale studio sweep whose lighting falloff
+ * exceeds constant-border thresholds while staying locally smooth along the frame perimeter.
+ */
+export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField | null {
+  const { width, height, data: rgba } = source;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 160 || height < 160 || rgba.length !== width * height * 4) {
+    return null;
+  }
+  const n = width * height;
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return null;
+
+  const ring: number[] = [];
+  for (let x = 0; x < width; x += 1) ring.push(x);
+  for (let y = 1; y < height - 1; y += 1) ring.push(y * width + width - 1);
+  for (let x = width - 1; x >= 0; x -= 1) ring.push((height - 1) * width + x);
+  for (let y = height - 2; y >= 1; y -= 1) ring.push(y * width);
+  const m = ring.length;
+  const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  for (let k = 0; k < m; k += 1) {
+    const p = ring[k]! * 4;
+    hist[0]![rgba[p]!] += 1; hist[1]![rgba[p + 1]!] += 1; hist[2]![rgba[p + 2]!] += 1;
+  }
+  const borderRgb = hist.map(ch => {
+    let sum = 0;
+    for (let v = 0; v < 256; v += 1) { sum += ch[v]!; if (sum >= m / 2) return v; }
+    return 255;
+  }) as [number, number, number];
+  const borderChroma = Math.max(...borderRgb) - Math.min(...borderRgb);
+  if (Math.min(...borderRgb) < 150 || borderChroma > 34) return null;
+
+  const win = Math.max(4, Math.min(32, Math.round(m / 160)));
+  const pref = [new Float64Array(2 * m + 1), new Float64Array(2 * m + 1), new Float64Array(2 * m + 1)];
+  for (let k = 0; k < 2 * m; k += 1) {
+    const p = ring[k % m]! * 4;
+    for (let c = 0; c < 3; c += 1) pref[c]![k + 1] = pref[c]![k]! + rgba[p + c]!;
+  }
+  const borderClean = new Uint8Array(m);
+  const cleanDevs: number[] = [];
+  let cleanBorderCount = 0;
+  for (let k = 0; k < m; k += 1) {
+    const p = ring[k]! * 4, center = k + m, span = 2 * win + 1;
+    let localDiff = 0, globalDiff = 0;
+    const pixMax = Math.max(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!), pixMin = Math.min(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!);
+    for (let c = 0; c < 3; c += 1) {
+      const mean = (pref[c]![center + win + 1]! - pref[c]![center - win]!) / span;
+      localDiff = Math.max(localDiff, Math.abs(rgba[p + c]! - mean));
+      globalDiff = Math.max(globalDiff, Math.abs(rgba[p + c]! - borderRgb[c]!));
+    }
+    if (localDiff <= 8 && globalDiff <= 32 && Math.abs((pixMax - pixMin) - borderChroma) <= 12) {
+      borderClean[k] = 1;
+      cleanBorderCount += 1;
+      cleanDevs.push(localDiff);
+    }
+  }
+  if (cleanBorderCount / m < 0.72) return null;
+  cleanDevs.sort((a, b) => a - b);
+  const localP90 = cleanDevs[Math.floor(cleanDevs.length * 0.9)]!;
+  if (localP90 > 6) return null;
+  const sweepThreshold = Math.max(10, Math.min(22, Math.round(localP90 * 2 + 8)));
+
+  const gw = Math.min(24, Math.max(4, Math.round(width / 16)));
+  const gh = Math.min(24, Math.max(4, Math.round(height / 16)));
+  const grid = new Float64Array(gw * gh * 3);
+  const fixed = new Uint8Array(gw * gh);
+  const cellSamples: number[][][] = Array.from({ length: gw * gh }, () => [[], [], []]);
+  const cellTotal = new Uint32Array(gw * gh);
+  for (let k = 0; k < m; k += 1) {
+    const idx = ring[k]!, x = idx % width, y = (idx - x) / width;
+    const cx = Math.min(gw - 1, Math.floor(x * gw / width)), cy = Math.min(gh - 1, Math.floor(y * gh / height));
+    const cell = cy * gw + cx;
+    cellTotal[cell] += 1;
+    if (borderClean[k]) {
+      const p = idx * 4;
+      cellSamples[cell]![0]!.push(rgba[p]!);
+      cellSamples[cell]![1]!.push(rgba[p + 1]!);
+      cellSamples[cell]![2]!.push(rgba[p + 2]!);
+    }
+  }
+  for (let cell = 0; cell < gw * gh; cell += 1) {
+    const chs = cellSamples[cell]!;
+    if (cellTotal[cell]! > 0 && chs[0]!.length >= cellTotal[cell]! * 0.5) {
+      for (let c = 0; c < 3; c += 1) {
+        chs[c]!.sort((a, b) => a - b);
+        grid[cell * 3 + c] = chs[c]![chs[c]!.length >> 1]!;
+      }
+      fixed[cell] = 1;
+    } else {
+      for (let c = 0; c < 3; c += 1) grid[cell * 3 + c] = borderRgb[c]!;
+    }
+  }
+
+  const relax = (iters: number): void => {
+    for (let it = 0; it < iters; it += 1) {
+      for (let cy = 0; cy < gh; cy += 1) for (let cx = 0; cx < gw; cx += 1) {
+        const cell = cy * gw + cx;
+        if (fixed[cell]) continue;
+        for (let c = 0; c < 3; c += 1) {
+          let sum = 0, cnt = 0;
+          if (cx > 0) { sum += grid[(cell - 1) * 3 + c]!; cnt += 1; }
+          if (cx < gw - 1) { sum += grid[(cell + 1) * 3 + c]!; cnt += 1; }
+          if (cy > 0) { sum += grid[(cell - gw) * 3 + c]!; cnt += 1; }
+          if (cy < gh - 1) { sum += grid[(cell + gw) * 3 + c]!; cnt += 1; }
+          if (cnt) grid[cell * 3 + c] = sum / cnt;
+        }
+      }
+    }
+  };
+  const smoothGrid = (): void => {
+    const tmp = grid.slice();
+    for (let cy = 0; cy < gh; cy += 1) for (let cx = 0; cx < gw; cx += 1) {
+      const cell = cy * gw + cx;
+      const l = cy * gw + Math.max(0, cx - 1), r = cy * gw + Math.min(gw - 1, cx + 1);
+      for (let c = 0; c < 3; c += 1) tmp[cell * 3 + c] = 0.25 * grid[l * 3 + c]! + 0.5 * grid[cell * 3 + c]! + 0.25 * grid[r * 3 + c]!;
+    }
+    for (let cy = 0; cy < gh; cy += 1) for (let cx = 0; cx < gw; cx += 1) {
+      const cell = cy * gw + cx;
+      const u = Math.max(0, cy - 1) * gw + cx, d = Math.min(gh - 1, cy + 1) * gw + cx;
+      for (let c = 0; c < 3; c += 1) grid[cell * 3 + c] = 0.25 * tmp[u * 3 + c]! + 0.5 * tmp[cell * 3 + c]! + 0.25 * tmp[d * 3 + c]!;
+    }
+  };
+  relax(80);
+  smoothGrid();
+
+  const x0T = new Int32Array(width), x1T = new Int32Array(width), fxT = new Float64Array(width);
+  const y0T = new Int32Array(height), y1T = new Int32Array(height), fyT = new Float64Array(height);
+  for (let x = 0; x < width; x += 1) {
+    const gx = Math.max(0, Math.min(gw - 1, (x + 0.5) * gw / width - 0.5));
+    x0T[x] = Math.floor(gx); x1T[x] = Math.min(gw - 1, x0T[x]! + 1); fxT[x] = gx - x0T[x]!;
+  }
+  for (let y = 0; y < height; y += 1) {
+    const gy = Math.max(0, Math.min(gh - 1, (y + 0.5) * gh / height - 0.5));
+    y0T[y] = Math.floor(gy); y1T[y] = Math.min(gh - 1, y0T[y]! + 1); fyT[y] = gy - y0T[y]!;
+  }
+  const fieldBase: Omit<StudioSweepField, 'fieldRms' | 'noiseSigma' | 'cleanSweep' | 'sweepShadow'> = {
+    width, height, borderRgb, sweepThreshold, gw, gh, grid, x0T, x1T, fxT, y0T, y1T, fyT,
+  };
+  const bPix = new Float64Array(3);
+  const sweepCand = new Uint8Array(n);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    sampleStudioSweepAt(fieldBase as StudioSweepField, x, y, bPix);
+    const i = y * width + x, p = i * 4;
+    const diff = Math.max(Math.abs(rgba[p]! - bPix[0]!), Math.abs(rgba[p + 1]! - bPix[1]!), Math.abs(rgba[p + 2]! - bPix[2]!));
+    if (diff <= sweepThreshold) sweepCand[i] = 1;
+  }
+  const extSweep = new Uint8Array(n), queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  const seedSweep = (i: number): void => { if (sweepCand[i] && !extSweep[i]) { extSweep[i] = 1; queue[tail++] = i; } };
+  for (let x = 0; x < width; x += 1) { seedSweep(x); seedSweep((height - 1) * width + x); }
+  for (let y = 1; y < height - 1; y += 1) { seedSweep(y * width); seedSweep(y * width + width - 1); }
+  while (head < tail) {
+    const i = queue[head++]!, x = i % width;
+    if (x > 0) seedSweep(i - 1); if (x < width - 1) seedSweep(i + 1);
+    if (i >= width) seedSweep(i - width); if (i < n - width) seedSweep(i + width);
+  }
+  if (tail < n * 0.12) return null;
+
+  fixed.fill(0);
+  const cellStride = Math.max(1, Math.floor(Math.max(width / gw, height / gh) / 16));
+  const minCellSamples = Math.max(4, Math.min(12, Math.floor((width / gw) * (height / gh) * 0.1)));
+  for (let cy = 0; cy < gh; cy += 1) for (let cx = 0; cx < gw; cx += 1) {
+    const x0 = Math.floor(cx * width / gw), x1 = Math.floor((cx + 1) * width / gw);
+    const y0 = Math.floor(cy * height / gh), y1 = Math.floor((cy + 1) * height / gh);
+    const rs: number[] = [], gs: number[] = [], bs: number[] = [];
+    for (let y = y0; y < y1; y += cellStride) for (let x = x0; x < x1; x += cellStride) {
+      const i = y * width + x;
+      if (!extSweep[i]) continue;
+      if (x >= 2 && !extSweep[i - 2]) continue;
+      if (x < width - 2 && !extSweep[i + 2]) continue;
+      if (y >= 2 && !extSweep[i - 2 * width]) continue;
+      if (y < height - 2 && !extSweep[i + 2 * width]) continue;
+      const p = i * 4;
+      rs.push(rgba[p]!); gs.push(rgba[p + 1]!); bs.push(rgba[p + 2]!);
+    }
+    if (rs.length >= minCellSamples) {
+      rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
+      const q = Math.min(rs.length - 1, Math.floor(rs.length * 0.6)), cell = cy * gw + cx;
+      grid[cell * 3] = rs[q]!; grid[cell * 3 + 1] = gs[q]!; grid[cell * 3 + 2] = bs[q]!;
+      fixed[cell] = 1;
+    }
+  }
+  if (!fixed.some(v => v === 1)) return null;
+  relax(80);
+  smoothGrid();
+  smoothGrid();
+
+  let sqSum = 0, sCount = 0;
+  const devs: number[] = [];
+  const checkStride = Math.max(1, Math.floor(n / 32768));
+  for (let i = 0; i < n; i += checkStride) {
+    if (!extSweep[i]) continue;
+    const x = i % width, y = (i - x) / width, p = i * 4;
+    sampleStudioSweepAt(fieldBase as StudioSweepField, x, y, bPix);
+    let maxD = 0;
+    for (let c = 0; c < 3; c += 1) {
+      const d = rgba[p + c]! - bPix[c]!;
+      sqSum += d * d;
+      maxD = Math.max(maxD, Math.abs(d));
+    }
+    devs.push(maxD);
+    sCount += 1;
+  }
+  if (sCount < 16) return null;
+  const fieldRms = Math.sqrt(sqSum / (sCount * 3));
+  if (fieldRms > 4.5) return null;
+  devs.sort((a, b) => a - b);
+  const noiseSigma = devs[Math.floor(devs.length * 0.85)]!;
+
+  const matchSweep = new Uint8Array(n);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    sampleStudioSweepAt(fieldBase as StudioSweepField, x, y, bPix);
+    const i = y * width + x, p = i * 4;
+    const diff = Math.max(Math.abs(rgba[p]! - bPix[0]!), Math.abs(rgba[p + 1]! - bPix[1]!), Math.abs(rgba[p + 2]! - bPix[2]!));
+    if (diff <= sweepThreshold) matchSweep[i] = 1;
+  }
+  const cleanSweep = new Uint8Array(n);
+  head = 0; tail = 0;
+  const seedClean = (i: number): void => { if (matchSweep[i] && !cleanSweep[i]) { cleanSweep[i] = 1; queue[tail++] = i; } };
+  for (let x = 0; x < width; x += 1) { seedClean(x); seedClean((height - 1) * width + x); }
+  for (let y = 1; y < height - 1; y += 1) { seedClean(y * width); seedClean(y * width + width - 1); }
+  while (head < tail) {
+    const i = queue[head++]!, x = i % width;
+    if (x > 0) seedClean(i - 1); if (x < width - 1) seedClean(i + 1);
+    if (i >= width) seedClean(i - width); if (i < n - width) seedClean(i + width);
+  }
+
+  const sweepShadow = cleanSweep.slice();
+  head = 0; tail = 0;
+  for (let i = 0; i < n; i += 1) if (cleanSweep[i]) queue[tail++] = i;
+  while (head < tail) {
+    const i = queue[head++]!, x = i % width;
+    for (let d = 0; d < 4; d += 1) {
+      const nx = x + (d === 0 ? -1 : d === 1 ? 1 : 0);
+      if (nx < 0 || nx >= width) continue;
+      const j = i + (d === 0 ? -1 : d === 1 ? 1 : d === 2 ? -width : width);
+      if (j < 0 || j >= n || sweepShadow[j]) continue;
+      const jy = (j - nx) / width, p = j * 4;
+      sampleStudioSweepAt(fieldBase as StudioSweepField, nx, jy, bPix);
+      let rMin = Infinity, rMax = -Infinity;
+      for (let c = 0; c < 3; c += 1) {
+        const ratio = rgba[p + c]! / Math.max(1, bPix[c]!);
+        rMin = Math.min(rMin, ratio); rMax = Math.max(rMax, ratio);
+      }
+      if (rMax <= 1.02 && rMin >= 0.45 && rMax - rMin <= 0.055) {
+        sweepShadow[j] = 1;
+        queue[tail++] = j;
+      }
+    }
+  }
+
+  return { ...fieldBase, fieldRms, noiseSigma, cleanSweep, sweepShadow };
+}
+
+/**
+ * Extracts a whole-product matte from a verified studio sweep while protecting refractive glass rims,
+ * bottle necks and laces from exterior flood leaks that would reduce clear packaging to its label.
+ */
+export function studioSweepCutout(source: PixelBuffer): { alpha: Uint8Array; unfeathered: Uint8Array; sweep: StudioSweepField } | null {
+  const sweep = estimateStudioSweepField(source);
+  if (!sweep) return null;
+  const { width, height, data: rgba } = source;
+  const n = width * height;
+  const span = Math.max(1, Math.min(4, Math.round(Math.min(width, height) / 320)));
+  const bPix = new Float64Array(3);
+  const fgSeed = new Uint8Array(n);
+  const strictThreshold = Math.min(sweep.sweepThreshold, 11);
+
+  for (let y = 0; y < height; y += 1) {
+    const yu = Math.max(0, y - span), yd = Math.min(height - 1, y + span);
+    for (let x = 0; x < width; x += 1) {
+      sampleStudioSweepAt(sweep, x, y, bPix);
+      const i = y * width + x, p = i * 4;
+      const xl = Math.max(0, x - span), xr = Math.min(width - 1, x + span);
+      let diff = 0, minDrop = Infinity, maxDrop = -Infinity, rMin = Infinity, rMax = -Infinity, grad = 0;
+      for (let c = 0; c < 3; c += 1) {
+        const drop = bPix[c]! - rgba[p + c]!;
+        diff = Math.max(diff, Math.abs(drop));
+        minDrop = Math.min(minDrop, drop);
+        maxDrop = Math.max(maxDrop, drop);
+        const ratio = rgba[p + c]! / Math.max(1, bPix[c]!);
+        rMin = Math.min(rMin, ratio);
+        rMax = Math.max(rMax, ratio);
+        const gx = Math.abs(rgba[(y * width + xr) * 4 + c]! - rgba[(y * width + xl) * 4 + c]!);
+        const gy = Math.abs(rgba[(yd * width + x) * 4 + c]! - rgba[(yu * width + x) * 4 + c]!);
+        grad = Math.max(grad, Math.hypot(gx, gy));
+      }
+      // Sharp refractive glass rims have a step gradient even when their neutral darkening overlaps floor-shadow levels.
+      const rimEdge = grad >= 6 && diff >= 4;
+      const softFloorShadow = !rimEdge && grad < 6 && minDrop >= -2 && maxDrop <= 32 && (rMax - rMin) <= 0.055;
+      if (rimEdge || (diff > strictThreshold && !softFloorShadow)) fgSeed[i] = 1;
+    }
+  }
+
+  // Seal narrow specular gaps along curved clear-glass shoulders without bridging across the frame border.
+  const closeRadius = Math.max(2, Math.min(8, Math.round(Math.min(width, height) * 0.005)));
+  const closed = erode(dilate(fgSeed, width, height, closeRadius), width, height, closeRadius);
+  for (let x = 0; x < width; x += 1) {
+    if (!fgSeed[x]) closed[x] = 0;
+    const bot = (height - 1) * width + x;
+    if (!fgSeed[bot]) closed[bot] = 0;
+  }
+  for (let y = 1; y < height - 1; y += 1) {
+    const left = y * width, right = left + width - 1;
+    if (!fgSeed[left]) closed[left] = 0;
+    if (!fgSeed[right]) closed[right] = 0;
+  }
+
+  // Bridge vertically aligned parts of a single tall transparent container (cap/neck above label/base)
+  // when clear glass walls between them match the backdrop illumination within sensor tolerance.
+  const initialParts = labelComponents(closed, width, height, 8);
+  const largest = initialParts.components.reduce((best, part) => Math.max(best, part.pixels), 0);
+  const significant = initialParts.components
+    .filter(part => part.pixels >= Math.max(24, largest * 0.015) && !part.touchesFrame)
+    .sort((a, b) => a.box.y - b.box.y);
+  if (significant.length >= 2 && significant.length <= 6) {
+    for (let a = 0; a < significant.length - 1; a += 1) {
+      const upper = significant[a]!.box, lower = significant[a + 1]!.box;
+      const gapY = lower.y - (upper.y + upper.height);
+      const upperCx = upper.x + upper.width / 2, lowerCx = lower.x + lower.width / 2;
+      if (gapY >= -4 && gapY <= height * 0.22 && Math.abs(upperCx - lowerCx) <= Math.max(upper.width, lower.width) * 0.3) {
+        const y0 = Math.max(0, upper.y + Math.floor(upper.height * 0.7));
+        const y1 = Math.min(height - 1, lower.y + Math.min(lower.height - 1, Math.max(4, Math.round(height * 0.12))));
+        for (let y = y0; y <= y1; y += 1) {
+          const t = (y - y0) / Math.max(1, y1 - y0);
+          const leftEdge = Math.round(upper.x * (1 - t) + lower.x * t);
+          const rightEdge = Math.round((upper.x + upper.width - 1) * (1 - t) + (lower.x + lower.width - 1) * t);
+          for (let x = leftEdge; x <= rightEdge; x += 1) {
+            if (x >= 1 && x < width - 1) closed[y * width + x] = 1;
+          }
+        }
+      }
+    }
+  }
+
+  // When a single container already connects its cap/neck to its lower walls, close open shoulder bays
+  // on rows strictly below the top cap span where both left and right glass rims are present.
+  let globalTopY = height, topMinX = width, topMaxX = -1;
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      if (closed[y * width + x]) {
+        if (y < globalTopY) globalTopY = y;
+        if (y <= globalTopY + Math.max(8, Math.round(height * 0.08))) {
+          if (x < topMinX) topMinX = x;
+          if (x > topMaxX) topMaxX = x;
+        }
+      }
+    }
+  }
+  if (topMaxX >= topMinX) {
+    const topCenter = (topMinX + topMaxX) / 2;
+    for (let y = globalTopY + 1; y < height - 1; y += 1) {
+      let rowLeft = -1, rowRight = -1;
+      for (let x = 1; x < width - 1; x += 1) {
+        if (closed[y * width + x]) {
+          if (rowLeft < 0) rowLeft = x;
+          rowRight = x;
+        }
+      }
+      if (rowLeft >= 0 && rowRight > rowLeft && rowLeft <= topCenter && rowRight >= topCenter) {
+        // Fill across the row only when any gap pixels are low-contrast clear glass rather than a sharp bay.
+        let sharpGap = false;
+        sampleStudioSweepAt(sweep, Math.round(topCenter), y, bPix);
+        for (let x = rowLeft; x <= rowRight; x += 1) {
+          if (closed[y * width + x]) continue;
+          const p = (y * width + x) * 4;
+          if (Math.max(Math.abs(rgba[p]! - bPix[0]!), Math.abs(rgba[p + 1]! - bPix[1]!), Math.abs(rgba[p + 2]! - bPix[2]!)) > sweep.sweepThreshold + 8) {
+            sharpGap = true;
+            break;
+          }
+        }
+        // Check that the inner wall edges bordering the gap are thin/low-contrast refractive rims, not opaque leather.
+        if (!sharpGap) {
+          const lp = (y * width + rowLeft) * 4, rp = (y * width + rowRight) * 4;
+          const leftContrast = Math.max(Math.abs(rgba[lp]! - bPix[0]!), Math.abs(rgba[lp + 1]! - bPix[1]!), Math.abs(rgba[lp + 2]! - bPix[2]!));
+          const rightContrast = Math.max(Math.abs(rgba[rp]! - bPix[0]!), Math.abs(rgba[rp + 1]! - bPix[1]!), Math.abs(rgba[rp + 2]! - bPix[2]!));
+          if (leftContrast <= 42 && rightContrast <= 42) {
+            for (let x = rowLeft; x <= rowRight; x += 1) closed[y * width + x] = 1;
+          }
+        }
+      }
+    }
+  }
+
+  const exterior = new Uint8Array(n), queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  const seed = (i: number): void => { if (!closed[i] && !exterior[i]) { exterior[i] = 1; queue[tail++] = i; } };
+  for (let x = 0; x < width; x += 1) { seed(x); seed((height - 1) * width + x); }
+  for (let y = 1; y < height - 1; y += 1) { seed(y * width); seed(y * width + width - 1); }
+  while (head < tail) {
+    const i = queue[head++]!, x = i % width;
+    if (x > 0) seed(i - 1); if (x < width - 1) seed(i + 1);
+    if (i >= width) seed(i - width); if (i < n - width) seed(i + width);
+  }
+
+  const solid = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) solid[i] = exterior[i] ? 0 : 1;
+  // Punch out only sharp-edged enclosed background openings (handle loops), never gradual clear glass.
+  const holeCand = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) if (solid[i] && sweep.cleanSweep[i] === 0) {
+    const x = i % width, y = (i - x) / width, p = i * 4;
+    sampleStudioSweepAt(sweep, x, y, bPix);
+    if (Math.max(Math.abs(rgba[p]! - bPix[0]!), Math.abs(rgba[p + 1]! - bPix[1]!), Math.abs(rgba[p + 2]! - bPix[2]!)) <= Math.max(4, sweep.noiseSigma * 1.8)) {
+      holeCand[i] = 1;
+    }
+  }
+  const holeLabels = labelComponents(holeCand, width, height, 4);
+  for (const hole of holeLabels.components) {
+    if (hole.touchesFrame || hole.pixels < 24 || hole.pixels > n * 0.15) continue;
+    const boxArea = hole.box.width * hole.box.height;
+    if (hole.pixels / boxArea > 0.85) continue;
+    let perim = 0, sharp = 0;
+    for (let y = hole.box.y; y < hole.box.y + hole.box.height; y += 1) {
+      for (let x = hole.box.x; x < hole.box.x + hole.box.width; x += 1) {
+        const i = y * width + x;
+        if (holeLabels.labels[i] !== hole.id) continue;
+        sampleStudioSweepAt(sweep, x, y, bPix);
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height || holeLabels.labels[ny * width + nx] === hole.id) continue;
+          perim += 1;
+          for (let step = 1; step <= 4; step += 1) {
+            const sx = x + dx * step, sy = y + dy * step;
+            if (sx < 0 || sx >= width || sy < 0 || sy >= height) break;
+            const q = (sy * width + sx) * 4;
+            if (Math.max(Math.abs(rgba[q]! - bPix[0]!), Math.abs(rgba[q + 1]! - bPix[1]!), Math.abs(rgba[q + 2]! - bPix[2]!)) >= 28) {
+              sharp += 1;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (perim > 0 && sharp / perim >= 0.9) {
+      for (let y = hole.box.y; y < hole.box.y + hole.box.height; y += 1) {
+        for (let x = hole.box.x; x < hole.box.x + hole.box.width; x += 1) {
+          if (holeLabels.labels[y * width + x] === hole.id) solid[y * width + x] = 0;
+        }
+      }
+    }
+  }
+
+  const parts = labelComponents(solid, width, height, 8);
+  const maxPart = parts.components.reduce((best, part) => Math.max(best, part.pixels), 0);
+  const keep = new Uint8Array(parts.components.length + 1);
+  for (const part of parts.components) {
+    const longSide = Math.max(part.box.width, part.box.height), shortSide = Math.max(1, Math.min(part.box.width, part.box.height));
+    const slender = longSide / shortSide >= 5 && longSide >= Math.min(width, height) * 0.04;
+    if (part.pixels >= Math.max(8, maxPart * 0.004) || slender) keep[part.id] = 1;
+  }
+  const normalized = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) normalized[i] = keep[parts.labels[i]!] ? 1 : 0;
+  const selection = shrinkSelection(growSelection(createSelectionFromNormalizedMask(width, height, normalized), 1), 1);
+  const unfeathered = Uint8Array.from(selection.data, v => Math.round(v * 255));
+  const feathered = featherSelection(selection, 1).data;
+  const alpha = Uint8Array.from(feathered, v => Math.round(v * 255));
+  if (!assessCutout(alpha, width, height).valid && !assessStudioProductSet(alpha, width, height)) return null;
+  if (!maskSanity(alpha, { width, height }).sane) return null;
+  return { alpha, unfeathered, sweep };
 }
 
 function computePlainBackgroundCutoutPair(source: PixelBuffer): { alpha: Uint8Array; unfeathered: Uint8Array } | null {
@@ -70,7 +617,10 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer): { alpha: Uint8Ar
   for (let x = 0; x < width; x += 1) edge.push(x, (height - 1) * width + x);
   for (let y = 1; y < height - 1; y += 1) edge.push(y * width, y * width + width - 1);
   const statistics = cutoutBorderStatistics(source);
-  if (!statistics) return null;
+  if (!statistics) {
+    const sweepResult = studioSweepCutout(source);
+    return sweepResult ? { alpha: sweepResult.alpha, unfeathered: sweepResult.unfeathered } : null;
+  }
   const { sigma } = statistics;
   const threshold = Math.min(48, Math.max(12, 6 * sigma));
   const background = new Float32Array(width * height);
@@ -86,10 +636,15 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer): { alpha: Uint8Ar
   for (let i = 0; i < background.length; i += 1) inverted[i] = 1 - background[i]!;
   const changed = removeEnclosedBackground(source, inverted, statistics);
   const detailed = cutoutPairFromMask(inverted, width, height);
-  if (detailed || !changed) return detailed;
-  // Ambiguous islands must not turn a previously usable product cutout into a refusal.
-  for (let i = 0; i < background.length; i += 1) inverted[i] = 1 - background[i]!;
-  return cutoutPairFromMask(inverted, width, height);
+  if (detailed) return detailed;
+  if (changed) {
+    // Ambiguous islands must not turn a previously usable product cutout into a refusal.
+    for (let i = 0; i < background.length; i += 1) inverted[i] = 1 - background[i]!;
+    const fallback = cutoutPairFromMask(inverted, width, height);
+    if (fallback) return fallback;
+  }
+  const sweepResult = studioSweepCutout(source);
+  return sweepResult ? { alpha: sweepResult.alpha, unfeathered: sweepResult.unfeathered } : null;
 }
 
 function cutoutPairFromMask(inverted: Float32Array, width: number, height: number): { alpha: Uint8Array; unfeathered: Uint8Array } | null {
@@ -101,7 +656,7 @@ function cutoutPairFromMask(inverted: Float32Array, width: number, height: numbe
   const feathered = featherSelection(closed, 1).data;
   const alpha = new Uint8Array(feathered.length);
   for (let i = 0; i < feathered.length; i += 1) alpha[i] = Math.round(feathered[i]! * 255);
-  return assessCutout(alpha, width, height).valid ? { alpha, unfeathered } : null;
+  return assessCutout(alpha, width, height).valid || assessStudioProductSet(alpha, width, height) ? { alpha, unfeathered } : null;
 }
 
 export function plainBackgroundCutout(source: PixelBuffer): Uint8Array | null {
@@ -112,7 +667,25 @@ export function chooseMarketplaceCutout(
   source: PixelBuffer,
   portraitAlpha: Uint8Array | null,
 ): { alpha: Uint8Array; method: 'portrait' | 'plain-background'; seedAlpha?: Uint8Array; details?: CutoutDetailMask } | null {
-  if (portraitAlpha && assessCutout(portraitAlpha, source.width, source.height).valid) {
+  const portraitValid = portraitAlpha !== null && assessCutout(portraitAlpha, source.width, source.height).valid;
+  if (portraitValid && portraitAlpha) {
+    // When a studio-sweep product carries a printed face or mascot on its label, the portrait model
+    // can select only that graphic while the plain-background cutout encloses the whole container.
+    if (source.width >= 160 && source.height >= 160) {
+      const plain = computePlainBackgroundCutoutPair(source);
+      if (plain) {
+        let portraitCount = 0, plainCount = 0, overlap = 0;
+        for (let i = 0; i < portraitAlpha.length; i += 1) {
+          const p = portraitAlpha[i]! >= 128, q = plain.alpha[i]! >= 128;
+          if (p) portraitCount += 1;
+          if (q) plainCount += 1;
+          if (p && q) overlap += 1;
+        }
+        if (portraitCount > 0 && plainCount > portraitCount * 1.35 && overlap / portraitCount >= 0.85) {
+          return { alpha: plain.alpha, method: 'plain-background', seedAlpha: plain.unfeathered };
+        }
+      }
+    }
     return { alpha: portraitAlpha, method: 'portrait' };
   }
   const plain = computePlainBackgroundCutoutPair(source);
