@@ -184,74 +184,75 @@
     }
   ],
   "firstUse": {
-    "method": "One cold production import per feature group after the initial empty Hub settles, on localhost without network throttling. Service workers are blocked and each group receives a fresh browser context; elapsed time includes fetch and module evaluation, not full image processing.",
+    "method": "One cold production import per feature group via a localhost static HTTP server serving the exact dist bytes, after the initial empty Hub settles, without network throttling. Service workers are blocked and each group receives a fresh browser context; elapsed time includes HTTP fetch and module evaluation, not full image processing.",
     "limitMs": 150,
     "groups": [
       {
         "feature": "Projects browser",
         "source": "src/ui/hub/ProjectsSection.tsx",
         "chunk": "assets/ProjectsSection-Cf_KQKi-.js",
-        "waitMs": 4.299999952316284,
+        "waitMs": 4.699999928474426,
         "fetchedBefore": false
       },
       {
         "feature": "Selection outline and Wand calculations",
         "source": "src/ui/canvas/overlay/selectionOutline.ts",
         "chunk": "assets/native-selection-DtopIDIF.js",
-        "waitMs": 1.5,
+        "waitMs": 2,
         "fetchedBefore": false
       },
       {
         "feature": "Async readback, upload verification and thumbnail retention",
         "source": "src/engine/asyncTextureReadback.ts",
         "chunk": "assets/compositor-readback-async-B7biq7hZ.js",
-        "waitMs": 1.7000000476837158,
+        "waitMs": 2,
         "fetchedBefore": false
       },
       {
         "feature": "Undo spill storage and serialization",
         "source": "src/ui/canvas/pixelOps/regionTileSpillStorage.ts",
         "chunk": "assets/undo-tile-spill-CaD1oETF.js",
-        "waitMs": 1.4000000953674316,
+        "waitMs": 1.7000000476837158,
         "fetchedBefore": false
       },
       {
         "feature": "Color Range dialog and calculation",
         "source": "src/ui/dialogs/ColorRangeDialogHost.tsx",
         "chunk": "assets/color-range-dialog-C4PGctsC.js",
-        "waitMs": 2.799999952316284,
+        "waitMs": 3.4000000953674316,
         "fetchedBefore": false
       },
       {
         "feature": "Recovery review",
         "source": "src/ui/canvas/overlay/RecoveryReviewDialog.tsx",
         "chunk": "assets/RecoveryReviewDialog-Bs09Z_2M.js",
-        "waitMs": 2.3000000715255737,
+        "waitMs": 3.100000023841858,
         "fetchedBefore": false
       },
       {
         "feature": "Document finder",
         "source": "src/ui/layout/DocumentNavigatorBody.tsx",
         "chunk": "assets/DocumentNavigatorBody-wnvM6cqa.js",
-        "waitMs": 2.100000023841858,
+        "waitMs": 2.899999976158142,
         "fetchedBefore": false
       },
       {
         "feature": "Native CPU palette, match-color and red-eye operations",
         "source": "src/lib/medianCut.ts",
         "chunk": "assets/whole-layer-pixel-ops-PuZLjC9y.js",
-        "waitMs": 1.2999999523162842,
+        "waitMs": 2,
         "fetchedBefore": false
       },
       {
         "feature": "Agent inspection and exact-resource implementation",
         "source": "src/lib/automation/agent/agentImageInspection.ts",
         "chunk": "agent-lazy/agent-run-D-p05-JX.js",
-        "waitMs": 26.800000071525574,
+        "waitMs": 28.5,
         "fetchedBefore": false
       }
     ],
-    "maxWaitMs": 26.800000071525574
+    "maxWaitMs": 28.5,
+    "transport": "http"
   },
   "browser": {
     "viewport": "1440x900",
