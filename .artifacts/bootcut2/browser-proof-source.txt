@@ -1,0 +1,171 @@
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+const repo = '/Users/josenunez/.gimpshop-worktrees/cx-bootcut2';
+const require = createRequire(repo + '/package.json');
+const { chromium, expect } = require('@playwright/test');
+const dist = path.join(repo, 'dist');
+const manifest = JSON.parse(fs.readFileSync(dist + '/.vite/manifest.json'));
+const find = prefix => Object.values(manifest).find(m => m.file.includes(prefix))?.file;
+const entries = {
+  renderer: manifest['src/engine/Compositor.ts'].file,
+  selection: find('native-selection-lazy/'),
+  photoAction: find('photo-action-preview-lazy/'),
+  codecs: find('image-codecs-lazy/'),
+  agent: find('agent-lazy/agent-run-'),
+  exportWorker: manifest['src/lib/export/exportEncode.worker.ts'].file,
+  decodeWorker: manifest['src/lib/image/decode.worker.ts'].file,
+  askPreparationWorker: 'agent-lazy/'+fs.readdirSync(dist+'/agent-lazy').find(name=>name.startsWith('askPreparation.worker-')&&name.endsWith('.js')),
+  recoveryWorker: manifest['src/lib/platform/recoveryResource.worker.ts'].file,
+};
+const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+const server = http.createServer((req, res) => {
+  const pathname = new URL(req.url, 'http://localhost').pathname;
+  if (pathname === '/probe') { res.setHeader('Content-Type','text/html'); res.end('<div id="root"></div>'); return; }
+  const file = path.resolve(dist, '.' + (pathname === '/' ? '/index.html' : pathname));
+  if (!file.startsWith(dist + '/')) { res.writeHead(403).end(); return; }
+  try { res.setHeader('Content-Type', mime[path.extname(file)] ?? 'application/octet-stream'); res.setHeader('Cache-Control','no-store'); res.end(fs.readFileSync(file)); }
+  catch { res.writeHead(404).end(); }
+});
+await new Promise(resolve => server.listen(37701, '127.0.0.1', resolve));
+const browser = await chromium.launch({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+const result = { entries, coldLocalhostMs: {}, protocols: {}, ui: {} };
+const errors = [];
+async function context() {
+  const ctx = await browser.newContext({ viewport: { width:1440, height:900 }, serviceWorkers:'block' });
+  await ctx.route('**/*', route => ['127.0.0.1','localhost'].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
+  const page = await ctx.newPage(); page.on('pageerror', error => errors.push(error.stack));
+  return {ctx,page};
+}
+try {
+  if(!process.env.PRODUCTION_ONLY) {
+    const {ctx,page}=await context();
+    try {
+      await page.goto('http://127.0.0.1:37700');
+      console.log('devRecovery',await page.evaluate(async()=>{
+        const {createRecoveryResourceWorker}=await import('/src/lib/platform/recoveryResourceWorkerFactory.ts');
+        const worker=createRecoveryResourceWorker();
+        try{return await new Promise((resolve,reject)=>{worker.onerror=e=>reject(new Error(e.message));worker.onmessage=e=>resolve(e.data);worker.postMessage({type:'encode',requestId:1,kind:'rgba8',width:1,height:1,buffer:new Uint8Array([1,2,3,4]).buffer,byteOffset:0,byteLength:4,knownHashes:[]});setTimeout(()=>reject(new Error('dev recovery timeout')),10000)})}finally{worker.terminate()}
+      }));
+    }finally{await ctx.close()}
+  }
+  for (const [name, file] of Object.entries(entries)) {
+    const {ctx,page} = await context();
+    try {
+      await page.goto('http://127.0.0.1:37701/probe');
+      result.coldLocalhostMs[name] = await page.evaluate(async ({file,worker}) => {
+        const start = performance.now();
+        if (worker) {
+          const url = URL.createObjectURL(new Blob([`import(${JSON.stringify(location.origin + '/' + file)}).then(() => postMessage('ready'));`], {type:'text/javascript'}));
+          const instance = new Worker(url,{type:'module'});
+          try { await new Promise((resolve,reject) => { const timer=setTimeout(()=>reject(new Error('worker timeout')),15000); instance.onmessage=()=>{clearTimeout(timer);resolve()}; instance.onerror=e=>{clearTimeout(timer);reject(new Error(e.message))}; }); }
+          finally { instance.terminate(); URL.revokeObjectURL(url); }
+        } else await import('/' + file);
+        return Math.round((performance.now()-start)*100)/100;
+      }, {file,worker:name.endsWith('Worker')});
+    } finally {await ctx.close();}
+  }
+  {
+    const {ctx,page}=await context();
+    try {
+      await page.goto('http://127.0.0.1:37701/probe');
+      result.protocols=await page.evaluate(async entries => {
+        async function exchange(url, request, name='') {
+          const worker=new Worker('/'+url,{type:'module',name});
+          try { return await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('protocol timeout')),15000);worker.onerror=e=>{clearTimeout(timer);reject(new Error(e.message))};worker.onmessage=e=>{clearTimeout(timer);resolve(e.data)};worker.postMessage(request)}); }
+          finally {worker.terminate();}
+        }
+        const data=new Uint8Array([200,100,37,1,20,40,60,128,7,8,9,255,80,90,100,0]);
+        const encoded=await exchange(entries.exportWorker,{id:1,pixels:{width:2,height:2,data},options:{format:'png',omitColorProfile:true}});
+        if(!encoded.blob)throw new Error('export failed: '+JSON.stringify(encoded));
+        const decoded=await exchange(entries.decodeWorker,{file:new File([encoded.blob],'proof.png',{type:'image/png'}),width:2,height:2,resized:false,preview:false});
+        if(!decoded.pixels||String(decoded.pixels.data)!==String(data))throw new Error('straight-alpha pixel drift '+JSON.stringify(decoded));
+        const opaque=new Uint8Array(data);for(let i=3;i<opaque.length;i+=4)opaque[i]=255;
+        const png=await exchange(entries.exportWorker,{id:2,pixels:{width:2,height:2,data:opaque},options:{format:'png',omitColorProfile:true}});
+        const worker=new Worker('/'+entries.exportWorker,{type:'module',name:'process'});
+        let outcome;
+        try {await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('pack timeout')),15000);worker.onerror=e=>{clearTimeout(timer);reject(new Error(e.message))};worker.onmessage=e=>{if(e.data.outcome)outcome=e.data.outcome;if(e.data.done){clearTimeout(timer);resolve()}};worker.postMessage({task:'process',generation:'proof',srgb:true,files:[new File([png.blob],'source.png',{type:'image/png'})],targets:[{name:'proof',width:3,height:2}]})})}finally{worker.terminate()}
+        if(outcome?.state!=='ready')throw new Error('pack failed: '+JSON.stringify(outcome));
+        const packed=await exchange(entries.decodeWorker,{file:new File([outcome.bytes],'pack.png',{type:'image/png'}),width:3,height:2,resized:false,preview:false});
+        if((packed.pixels??packed.bitmap)?.width!==3||(packed.pixels??packed.bitmap)?.height!==2)throw new Error('pack dimensions');
+        const raw=new Uint8Array([3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]);
+        const saved=await exchange(entries.recoveryWorker,{type:'encode',requestId:3,kind:'rgba8',width:2,height:2,buffer:raw.buffer,byteOffset:0,byteLength:raw.byteLength,knownHashes:[]});
+        if(saved.type!=='encoded'||!saved.buffer)throw new Error('recovery encode failed');
+        const restored=await exchange(entries.recoveryWorker,{...saved,type:'decode',requestId:4,byteOffset:0,byteLength:saved.buffer.byteLength});
+        if(!restored.ok||String(new Uint8Array(restored.buffer))!==String(raw))throw new Error('recovery byte drift');
+        return {exportDecode:'exact straight-alpha RGBA8',sizePack:'3 x 2 ready',recovery:'exact RGBA8'};
+      },entries);
+    }finally{await ctx.close()}
+  }
+  for (const [name,origin] of (process.env.PRODUCTION_ONLY ? [['production','http://127.0.0.1:37701']] : [['production','http://127.0.0.1:37701'],['dev','http://127.0.0.1:37700']])) {
+    const {ctx,page}=await context();
+    try {
+      await page.addInitScript(()=>{localStorage.clear();localStorage.setItem('gimpshop:experienceMode','essentials');localStorage.setItem('gimpshop:showAskOnPhotoOpen','false')});
+      const requests=[]; page.on('request',req=>requests.push(req.url()));
+      await page.goto(origin);
+      await page.waitForFunction(()=>Boolean(window.gimpshopAutomation));
+      if(name==='production'&&requests.some(url=>url.includes('/renderer-')))throw new Error('renderer fetched by empty Hub');
+      const start=Date.now();
+      await page.getByRole('button',{name:'Open the layered sample document',exact:true}).click();
+      await expect.poll(()=>page.evaluate(()=>window.gimpshopAutomation.getStatus().structure.layerCount)).toBe(7);
+      result.ui[name]={openSampleMs:Date.now()-start};
+      await page.getByRole('button',{name:'File',exact:true}).click();
+      await page.getByRole('menuitem',{name:/^Export for Web…/}).click();
+      const dialog=page.getByRole('dialog',{name:'Export for Web',exact:true});
+      await expect(dialog.locator('[data-export-preview]')).toHaveAttribute('data-export-preview','ready',{timeout:20000});
+      await expect.poll(()=>dialog.locator('[data-export-preview-frame] img').evaluateAll(images=>images.some(image=>image.complete&&image.naturalWidth>0)),{timeout:20000}).toBe(true);
+      result.ui[name].exportPreview='ready with decoded thumbnail';
+      if(name==='production')await page.screenshot({path:repo+'/.artifacts/bootcut2/production-export.png'});
+      await page.keyboard.press('Escape');
+      if(name==='production') {
+        await page.getByRole('button',{name:'Base gradient plate',exact:true}).click();
+        const before=await page.evaluate(()=>window.gimpshopAutomation.getStatus().history.undoCount);
+        await page.keyboard.press('Escape');
+        await page.getByRole('button',{name:/^Brush(?:,| )/}).click();
+        console.log('strokeStatus',await page.evaluate(()=>window.gimpshopAutomation.getStatus()));
+        const box=await page.locator('canvas[data-canvas-tool-surface]').boundingBox();
+        await page.mouse.move(box.x+box.width*.4,box.y+box.height*.5);await page.mouse.down();
+        await page.mouse.move(box.x+box.width*.45,box.y+box.height*.52,{steps:8});await page.mouse.up();
+        await expect.poll(()=>page.evaluate(()=>window.gimpshopAutomation.getStatus().history.undoCount)).toBe(before+1);
+        await page.keyboard.press('Meta+z');
+        await expect.poll(()=>page.evaluate(()=>window.gimpshopAutomation.getStatus().history.undoCount)).toBe(before);
+        result.ui[name].strokeUndo='one stroke, one Undo';
+        await page.getByRole('button',{name:'Select',exact:true}).click();
+        await page.getByRole('menuitem',{name:/^Color Range…/}).click();
+        await expect(page.getByRole('dialog',{name:'Color Range',exact:true})).toBeVisible();
+        await page.getByRole('dialog',{name:'Color Range',exact:true}).getByRole('button',{name:'Cancel',exact:true}).click();
+        await expect(page.getByRole('dialog',{name:'Color Range',exact:true})).toBeHidden();
+        result.ui[name].colorRange='first-use dialog opened';
+        await page.getByRole('button',{name:'Image',exact:true}).click();
+        await page.getByRole('menuitem',{name:'Repair & Detail',exact:true}).hover();
+        await page.getByRole('menuitem',{name:/^Dehaze…/}).click();
+        await expect(page.getByRole('dialog',{name:'Dehaze',exact:true})).toBeVisible();
+        await expect(page.locator('[data-photo-action-preview]')).toHaveAttribute('data-photo-action-preview-ready','true',{timeout:20000});
+        result.ui[name].photoAction='Dehaze dialog and live preview ready';
+        await page.keyboard.press('Escape');
+        await expect.poll(()=>page.evaluate(()=>window.gimpshopAutomation.getStatus().history.undoCount)).toBe(before);
+      }
+    }finally{await ctx.close()}
+  }
+  {
+    const {ctx,page}=await context();
+    try {
+      await page.addInitScript(()=>{localStorage.clear();localStorage.setItem('gimpshop:showAskOnPhotoOpen','false')});
+      let failed=false;
+      await page.route('**/assets/renderer-*.js',route=>{if(!failed){failed=true;return route.abort()}return route.continue()});
+      await page.goto('http://127.0.0.1:37701');
+      await page.getByRole('button',{name:'Open the layered sample document',exact:true}).click();
+      await expect(page.getByRole('alert').filter({hasText:/fetch|load/i}).first()).toBeVisible();
+      if(await page.evaluate(()=>window.gimpshopAutomation.getStatus().hasDocument))throw new Error('failed renderer published a document');
+      await page.getByRole('button',{name:'Open the layered sample document',exact:true}).click();
+      await expect.poll(()=>page.evaluate(()=>window.gimpshopAutomation.getStatus().structure.layerCount)).toBe(7);
+      result.rendererRetry='failed cold fetch publishes nothing; next Open succeeds';
+    }finally{await ctx.close()}
+  }
+  if(errors.length)throw new Error(errors.join('\n'));
+} finally {
+  await browser.close();await new Promise(resolve=>server.close(resolve));
+  fs.writeFileSync(repo+'/.artifacts/bootcut2/browser.json',JSON.stringify({...result,errors},null,2)+'\n');
+}
+console.log(JSON.stringify(result,null,2));

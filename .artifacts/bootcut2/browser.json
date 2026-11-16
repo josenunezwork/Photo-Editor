@@ -1,0 +1,40 @@
+{
+  "entries": {
+    "renderer": "assets/renderer-B6HXqyXN.js",
+    "selection": "native-selection-lazy/native-selection-xt3mEYvm.js",
+    "photoAction": "photo-action-preview-lazy/photo-action-preview-RZ30QgC1.js",
+    "codecs": "image-codecs-lazy/image-codecs-XGs6UD58.js",
+    "agent": "agent-lazy/agent-run-IXU8B9vI.js",
+    "exportWorker": "worker-lazy/codec-worker-export-Cygbit8d.js",
+    "decodeWorker": "worker-lazy/codec-worker-decode-BClOqlNL.js",
+    "askPreparationWorker": "agent-lazy/askPreparation.worker-CQ56sVh-.js",
+    "recoveryWorker": "worker-lazy/codec-worker-recovery-Bmvp03Mo.js"
+  },
+  "coldLocalhostMs": {
+    "renderer": 26,
+    "selection": 23.6,
+    "photoAction": 33.3,
+    "codecs": 6,
+    "agent": 53.3,
+    "exportWorker": 9.3,
+    "decodeWorker": 4.8,
+    "askPreparationWorker": 3.8,
+    "recoveryWorker": 7.5
+  },
+  "protocols": {
+    "exportDecode": "exact straight-alpha RGBA8",
+    "sizePack": "3 x 2 ready",
+    "recovery": "exact RGBA8"
+  },
+  "ui": {
+    "production": {
+      "openSampleMs": 2083,
+      "exportPreview": "ready with decoded thumbnail",
+      "strokeUndo": "one stroke, one Undo",
+      "colorRange": "first-use dialog opened",
+      "photoAction": "Dehaze dialog and live preview ready"
+    }
+  },
+  "rendererRetry": "failed cold fetch publishes nothing; next Open succeeds",
+  "errors": []
+}

@@ -1,0 +1,22 @@
+(node:13105) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13106) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[Default hosted server] {"pid":13106,"port":37758,"cacheDir":"/Users/josenunez/.gimpshop-worktrees/cx-bootcut2/node_modules/.cache/default-browser-hosted/37758-U94X8V"}
+[Default plain server] {"pid":13105,"port":37750,"cacheDir":"/Users/josenunez/.gimpshop-worktrees/cx-bootcut2/node_modules/.cache/default-browser-plain/37750-gwUYRp"}
+
+Running 3 tests using 1 worker
+
+(node:13129) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+A PostCSS plugin did not pass the `from` option to `postcss.parse`. This may cause imported assets to be incorrectly transformed. If you've recently added a PostCSS plugin that raised this warning, please contact the package author to fix the issue.
+
+A PostCSS plugin did not pass the `from` option to `postcss.parse`. This may cause imported assets to be incorrectly transformed. If you've recently added a PostCSS plugin that raised this warning, please contact the package author to fix the issue.
+[BABEL] Note: The code generator has deoptimised the styling of /Users/josenunez/.gimpshop-worktrees/cx-bootcut2/src/ui/canvas/CanvasView.tsx as it exceeds the max of 500KB.
+[BABEL] Note: The code generator has deoptimised the styling of /Users/josenunez/.gimpshop-worktrees/cx-bootcut2/src/ui/canvas/CanvasView.tsx as it exceeds the max of 500KB.
+  ✓  1 [chromium-desktop] › tests/e2e/export-decisions.editor-canary.spec.ts:12:3 › Export keeps the decision visible and finishes with a truthful receipt at 1440 × 900 (12.9s)
+  ✓  2 [chromium-desktop] › tests/e2e/export-decisions.editor-canary.spec.ts:12:3 › Export keeps the decision visible and finishes with a truthful receipt at 1280 × 720 (3.4s)
+  ✓  3 [chromium-desktop] › tests/e2e/export-decisions.editor-canary.spec.ts:78:1 › Export previews actual pixels, applies delivery presets and matches downloaded bytes (2.6s)
+
+  3 passed (19.8s)
