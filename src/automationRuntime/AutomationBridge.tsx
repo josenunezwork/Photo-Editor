@@ -62,6 +62,7 @@ import {
   automationCreateProject,
   automationListProjects,
   automationProjectAnalytics,
+  automationProjectPhotoMeasurements,
   automationUpdateProjectMetadata,
   ensureLibraryHydrated,
 } from '@/ui/automation/shared/automationProjectCommands';
@@ -183,6 +184,7 @@ export interface GimpshopAutomationApi {
     patch: { notes?: string; colorTag?: string | null },
   ) => Promise<AutomationLibraryProjectSummary>;
   /** Honest, device-local rollup analytics for a project (never uploaded). */
+  getProjectPhotoMeasurements: (projectId: string) => ReturnType<typeof automationProjectPhotoMeasurements>;
   getProjectAnalytics: (projectId: string) => Promise<{
     documentCount: number;
     layerCount: number;
@@ -647,6 +649,7 @@ function createAutomationBridgeInstance({
     openProjectDocument: (projectId, documentId) => executor.openProjectDocument(projectId, documentId),
     updateProjectMetadata: (projectId, patch) => automationUpdateProjectMetadata(projectId, patch),
     getProjectAnalytics: (projectId) => automationProjectAnalytics(projectId),
+    getProjectPhotoMeasurements: (projectId) => automationProjectPhotoMeasurements(projectId),
     previewEditorCommand: (request) => {
       const found = findAutomationEditorCommand(editorCommandRegistry.getCommands(), request.id);
 
@@ -855,6 +858,7 @@ function createAutomationBridgeInstance({
     'create-project': (command) => api.createProject(command.name),
     'delete-custom-recipe': (command) => api.deleteCustomRecipe(command.id),
     'get-project-analytics': (command) => api.getProjectAnalytics(command.projectId),
+    'get-project-photo-measurements': (command) => api.getProjectPhotoMeasurements(command.projectId),
     'list-projects': () => api.listProjects(),
     'update-project-metadata': (command) => api.updateProjectMetadata(command.projectId, {
       ...(command.colorTag === undefined ? {} : { colorTag: command.colorTag }),
@@ -971,6 +975,7 @@ function createAutomationBridgeFacade(
     openProjectDocument: (projectId, documentId) => api().openProjectDocument(projectId, documentId),
     updateProjectMetadata: (projectId, patch) => api().updateProjectMetadata(projectId, patch),
     getProjectAnalytics: (projectId) => api().getProjectAnalytics(projectId),
+    getProjectPhotoMeasurements: (projectId) => api().getProjectPhotoMeasurements(projectId),
     previewEditorCommand: (request) => api().previewEditorCommand(request),
     correctPhotoTone: (policy) => api().correctPhotoTone(policy),
     runEditorCommand: (request) => api().runEditorCommand(request),

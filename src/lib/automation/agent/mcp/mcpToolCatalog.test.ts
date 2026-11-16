@@ -29,9 +29,9 @@ describe('mcpToolCatalogV1', () => {
     const tools = mcpToolCatalogV1();
     const commandTools = tools.filter((tool) => tool.command !== null);
 
-    expect(visibleFallbackRows).toHaveLength(31);
+    expect(visibleFallbackRows).toHaveLength(32);
     expect(commandTools).toHaveLength(visibleFallbackRows.length);
-    expect(tools).toHaveLength(33);
+    expect(tools).toHaveLength(34);
     expect(tools.filter((tool) => tool.command === null).map((tool) => tool.name))
       .toEqual([...MCP_TRANSPORT_TOOL_NAMES]);
   });
@@ -102,6 +102,7 @@ describe('mcpToolCatalogV1', () => {
       'validate-recipe',
       'list-projects',
       'get-project-analytics',
+      'get-project-photo-measurements',
       MCP_REQUEST_STATUS_TOOL_NAME,
     ]);
 

@@ -80,6 +80,7 @@ describe('automation bridge contract', () => {
       'createProject(name)',
       'updateProjectMetadata(projectId, patch)',
       'getProjectAnalytics(projectId)',
+      'getProjectPhotoMeasurements(projectId)',
       'listRecentFiles()',
       'openProjectDocument(projectId, documentId)',
     ]);
@@ -118,6 +119,7 @@ describe('automation bridge contract', () => {
       'create-project',
       'update-project-metadata',
       'get-project-analytics',
+      'get-project-photo-measurements',
     ]);
   });
 

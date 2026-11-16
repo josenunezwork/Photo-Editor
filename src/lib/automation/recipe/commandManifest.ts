@@ -321,6 +321,13 @@ export const AUTOMATION_COMMAND_MANIFEST = [
     transports: ALL_TRANSPORTS,
   },
   {
+    browserMethod: 'getProjectPhotoMeasurements(projectId)',
+    command: 'get-project-photo-measurements',
+    dispatch: 'bridge-handler',
+    payload: 'project-id',
+    transports: ALL_TRANSPORTS,
+  },
+  {
     // Window API only, declared explicitly rather than left implicit: the result
     // reports per-entry `FileSystemFileHandle` presence, which is only actionable
     // by a caller holding live user activation. An async DOM-event or Agent

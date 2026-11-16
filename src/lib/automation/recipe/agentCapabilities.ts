@@ -435,6 +435,7 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
     transports: ALL_AGENT_TRANSPORTS,
     validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
   },
+
   {
     command: 'get-project-analytics',
     browserMethod: 'getProjectAnalytics(projectId)',
@@ -442,6 +443,19 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
     input: 'project id string or { projectId }',
     producesRunReport: false,
     recommendedFor: ['sizing a project before queueing a batch', 'reporting local storage use'],
+    requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json',
+    sideEffect: 'none',
+    transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
+  },
+  {
+    command: 'get-project-photo-measurements',
+    browserMethod: 'getProjectPhotoMeasurements(projectId)',
+    description: 'Read cached on-device photo sharpness, exposure, noise, colour cast, subject evidence and near-duplicate groups. Missing measurements are computed in a worker; unavailable photos are explicit. No uploads or flags.',
+    input: 'project id string or { projectId }',
+    producesRunReport: false,
+    recommendedFor: ['ranking technical quality', 'finding soft focus and exposure issues', 'finding near-duplicates'],
     requiresOpenDocument: false,
     schemaRef: 'schemas/visible-agent-command.schema.json',
     sideEffect: 'none',
