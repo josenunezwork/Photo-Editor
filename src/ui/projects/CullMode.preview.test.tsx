@@ -15,7 +15,7 @@ vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission }));
 
 import { CullMode } from './CullMode';
 import { CullPreviewCache } from './cullPreviewCache';
-import { CULL_PREVIEW_RETRY_LABEL, CULL_PREVIEW_UNAVAILABLE } from './cullPreviewCopy';
+import { CULL_PREVIEW_LOAD_LABEL, CULL_PREVIEW_PERMISSION_DENIED, CULL_PREVIEW_RETRY_LABEL, CULL_PREVIEW_UNAVAILABLE } from './cullPreviewCopy';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 const putImageData = vi.fn();
@@ -310,12 +310,12 @@ describe('automatic linked-photo previews', () => {
       queryPermission: vi.fn(async () => 'prompt'), requestPermission,
     });
     open([document]);
-    expect((await screen.findByRole('alert')).textContent).toContain('Permission');
+    expect((await screen.findByRole('alert')).textContent).toBe(CULL_PREVIEW_PERMISSION_DENIED);
     expect(requestPermission).not.toHaveBeenCalled();
     expect(ensureReadPermission).not.toHaveBeenCalled();
     expect(document.source.kind === 'handle' && document.source.handle.getFile).not.toHaveBeenCalled();
     ensureReadPermission.mockResolvedValue(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Load full preview' }));
+    fireEvent.click(screen.getByRole('button', { name: CULL_PREVIEW_LOAD_LABEL }));
     await waitFor(() => expect(ensureReadPermission).toHaveBeenCalledTimes(1));
   });
 
