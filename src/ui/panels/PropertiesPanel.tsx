@@ -1,3 +1,6 @@
+import { layerTransformSize } from '@/lib/layer/layerQuad';
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
+import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
@@ -1484,9 +1487,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           + ', '
           + Math.round(activeLayer.offset.y).toString()
           + ' · '
-          + Math.round(activeLayer.size.w).toString()
+          + Math.round(layerTransformSize(activeLayer).w).toString()
           + '×'
-          + Math.round(activeLayer.size.h).toString()
+          + Math.round(layerTransformSize(activeLayer).h).toString()
         }
         title="Position & transform"
       >
@@ -1747,7 +1750,7 @@ function LayerPositionSection({
     <div className="space-y-2 p-3">
       {layer.quad ? (
         <div className="flex items-center justify-between gap-2 rounded border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-secondary">
-          <span>Perspective active — drag the corners on canvas to adjust</span>
+          <span>{transformGeometryCopy.perspectiveActive}</span>
           <TooltipButton
             className="focus-ring inline-flex h-6 shrink-0 items-center justify-center rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             disabled={canvasDisabled}
@@ -1791,6 +1794,7 @@ function LayerPositionSection({
           value={layerRotationDegrees(layer.rotation)}
         />
       </div>
+      <LayerTransformFields key={layer.id} layer={layer} />
       <div className="grid grid-cols-[auto_1fr] items-center gap-2">
         <ToggleGroup
           coarse="floor"

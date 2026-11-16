@@ -204,6 +204,8 @@ interface RectInteraction {
 export interface TransformInteraction {
   type: 'transform';
   mode: 'scale' | 'rotate' | 'corner' | 'edge' | 'quad-move';
+  distort?: boolean;
+  lockAspect?: boolean;
   layerId: string;
   before: EditorDocument;
   start: LocalPoint;

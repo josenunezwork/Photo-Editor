@@ -1710,3 +1710,10 @@ describe('status-bar field density', () => {
     expect(STATUS_BAR_SOURCE).not.toMatch(/hidden[^"'`]*\b(?:sm|md|lg|xl|2xl):(?:inline|flex)\b/);
   });
 });
+
+it('reports the authoritative dimensions after a handle scale', () => {
+  const layer = { locked: false, name: 'Scaled', offset: { x: 0, y: 0 }, rotation: 0, size: { w: 100, h: 80 }, type: 'raster' as const,
+    quad: { corners: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 160 }, { x: 0, y: 160 }] as const } };
+  expect(geometryToolGuideText('transform', layer)).toBe('200 × 160 px');
+  expect(geometryToolGuideTooltip('transform', layer)).toContain('200 × 160 px');
+});

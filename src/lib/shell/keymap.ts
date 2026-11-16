@@ -1,4 +1,5 @@
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
+import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { useEffect } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
@@ -848,7 +849,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'j') {
-          store.duplicateActiveLayer();
+          requestLayerDuplicate();
           event.preventDefault();
           return;
         }

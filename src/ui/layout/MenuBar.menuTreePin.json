@@ -893,9 +893,16 @@
             "label": "-"
           },
           {
-            "label": "Duplicate Layer…",
+            "label": "Duplicate Layer",
             "disabled": true,
             "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer"
+          },
+          {
+            "label": "Duplicate Layer With Options…",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer-with-options",
             "opensDialog": true
           },
           {
@@ -3292,9 +3299,16 @@
             "label": "-"
           },
           {
-            "label": "Duplicate Layer…",
+            "label": "Duplicate Layer",
             "disabled": true,
             "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer"
+          },
+          {
+            "label": "Duplicate Layer With Options…",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer-with-options",
             "opensDialog": true
           },
           {
@@ -5654,9 +5668,16 @@
             "label": "-"
           },
           {
-            "label": "Duplicate Layer…",
+            "label": "Duplicate Layer",
             "disabled": true,
             "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer"
+          },
+          {
+            "label": "Duplicate Layer With Options…",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.duplicate-layer-with-options",
             "opensDialog": true
           },
           {

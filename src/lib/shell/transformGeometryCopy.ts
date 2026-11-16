@@ -1,0 +1,16 @@
+export const transformGeometryCopy = {
+  mode: 'Transform mode',
+  scale: 'Scale',
+  distort: 'Distort',
+  perspectiveActive: 'Perspective active. Choose Distort to adjust individual corners.',
+  numbers: 'Size & Corners',
+  linked: 'Link width and height',
+  units: 'Transform size units',
+  px: 'px',
+  percent: '%',
+  width: 'Layer width',
+  height: 'Layer height',
+  corners: ['Top left', 'Top right', 'Bottom right', 'Bottom left'],
+  scaleHint: 'Drag corners to scale; Shift frees proportions, Alt scales about the centre. Edges stretch; outside a corner rotates. Ctrl/Cmd-drag a corner distorts; release applies, Undo reverts.',
+  distortHint: 'Drag a corner to distort; edges stretch, outside a corner rotates. Enter applies, Esc cancels; release applies, Undo reverts.',
+};
