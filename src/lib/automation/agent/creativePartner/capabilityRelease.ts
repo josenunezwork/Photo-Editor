@@ -88,6 +88,8 @@ const precisionModes = Object.freeze(['rgba16f', 'rgba8'] as const);
  * require their own large-photo qualification even when their shader is pointwise.
  */
 const CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 = Object.freeze(['clarity', 'gaussian-blur', 'sharpen'] as const);
+export const CREATIVE_ASSIGNMENT_LOCAL_DEVICE_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
+  Object.freeze([...CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, 'crop', 'straighten', 'denoise']);
 export const CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
   Object.freeze(CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.filter(kind =>
     Object.hasOwn(CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1, kind) && !(CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 as readonly string[]).includes(kind)));
@@ -223,13 +225,16 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   if (!(profile.sourceTiers.includes(source.sourceTier) || localNative && (source.sourceTier === 'S1' || privateGraph && source.sourceTier === 'S4')) || source.width * source.height > maximumPixels
     || (graph.protection === null ? 0 : 1) > profile.maximumProtectedAppearances || graph.regions.length > profile.maximumRegionBindings) return 'guided';
   const localAttempt = input.attemptOrigin === 'local';
-  const operations = localNative ? scope.kind === 'whole-photo' ? CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 : CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1
+  const operations = localNative ? scope.kind === 'whole-photo' ? CREATIVE_ASSIGNMENT_LOCAL_DEVICE_OPERATIONS_V1 : CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1
     : localAttempt && scope.kind === 'region' ? CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1
     : tierQualified ? streamed!.operations
     : scope.kind === 'whole-photo' ? profile.wholePhotoOperations : profile.localOperations;
   const privateRegion = scope.kind === 'region' && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, graph.regions.find(region => region.regionId === scope.regionId));
   const privateOperation = privateRegion && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind);
   if ((!operations.includes(operation.kind) && !privateOperation) || (!privateRegion && operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1'))) return 'guided';
+  // Denoise and geometry commit through distinct single-command History transactions, so one unkept draft never mixes both.
+  if (operation.kind === 'denoise' && graph.operations.some(op => op.kind === 'crop' || op.kind === 'straighten')) return 'guided';
+  if ((operation.kind === 'crop' || operation.kind === 'straighten') && graph.operations.some(op => op.kind === 'denoise')) return 'guided';
   if (scope.kind === 'region' && !graph.regions.some(region => region.regionId === scope.regionId && region.polarity === 'edit-inside')) return 'needs-target';
   return 'executable';
 }

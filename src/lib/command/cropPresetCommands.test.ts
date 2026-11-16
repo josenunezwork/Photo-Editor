@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
-import { CROP_PRESETS, centeredCropRect } from '@/tools/cropPresets';
-import { cropPresetCommands, selectCropPreset } from './cropPresetCommands';
+import { CROP_PRESETS, STRAIGHTEN_TOOL_COMMAND_TITLE, centeredCropRect } from '@/tools/cropPresets';
+import { cropPresetCommands, selectCropPreset, selectStraightenTool } from './cropPresetCommands';
 
 const baseline = useEditorStore.getState();
 afterEach(() => useEditorStore.setState(baseline, true));
@@ -52,7 +52,24 @@ describe('crop preset commands', () => {
   it('leaves tool options alone when the preview host is unavailable', () => {
     useEditorStore.setState({ document: createBlankDocument(100, 80, 'Landscape') });
     expect(selectCropPreset('1:1', undefined)).toBe(false);
+    expect(selectStraightenTool(undefined)).toBe(false);
     expect(useEditorStore.getState().toolOptions).toBe(baseline.toolOptions);
     expect(cropPresetCommands(undefined).every(command => !command.enabled)).toBe(true);
+  });
+
+  it('activates Straighten in horizon-drawing crop mode without mutating the document', () => {
+    const document = createBlankDocument(1200, 800, 'Landscape');
+    useEditorStore.setState({ document, activeTool: 'move' });
+    const history = useEditorStore.getState().history;
+    const start = vi.fn(() => true);
+    const command = cropPresetCommands(start).find(entry => entry.id === 'tool-options:crop:straighten')!;
+    expect(command.title).toBe(STRAIGHTEN_TOOL_COMMAND_TITLE);
+    expect(command.enabled).toBe(true);
+    command.run();
+    expect(useEditorStore.getState().activeTool).toBe('crop');
+    expect(useEditorStore.getState().toolOptions.cropAspectRatio).toBe('original');
+    expect(start).toHaveBeenCalledWith('canvas', undefined, true, true);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history).toBe(history);
   });
 });

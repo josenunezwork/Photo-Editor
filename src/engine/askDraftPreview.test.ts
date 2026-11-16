@@ -113,5 +113,22 @@ describe('Ask preview graph', () => {
     expect(windowedB.selection).toBe(windowedA.selection);
     expect(windowedA.selection?.width).toBe(zoomWindow.width);
     expect(windowedA.selection?.height).toBe(zoomWindow.height);
+
+    // Pre-downsampled draft layers (such as draft-resolution denoise) keep viewport resolution instead of double-downscaling.
+    const draftBackingDoc = {
+      ...doc,
+      layers: [{ ...doc.layers[0]!, sourceSize: { w: 896, h: 672 } }],
+    };
+    const fitScaled = windowAskDraftDocument(draftBackingDoc, {
+      scale: 0.2,
+      x: 0,
+      y: 0,
+      width: Math.round(doc.width * 0.2),
+      height: Math.round(doc.height * 0.2),
+      fullWidth: Math.round(doc.width * 0.2),
+      fullHeight: Math.round(doc.height * 0.2),
+      cropped: false,
+    });
+    expect(fitScaled.layers[0]?.sourceSize.w).toBeGreaterThanOrEqual(896);
   });
 });

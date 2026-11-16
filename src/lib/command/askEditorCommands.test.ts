@@ -205,3 +205,17 @@ it.each(['remove the car', 'reduce noise only in the sky', 'make a grain silo', 
 it.each([['the curves', 'Curves'], ['a vibrance', 'Vibrance'], ['an exposure', 'Exposure']])('ignores articles for uncurated command titles in %s', (words, title) => {
   expect(askEditorCommands(commands, words)[0]?.title).toBe(title);
 });
+
+it('offers Straighten ahead of Free Transform when the Straighten tool command is registered', () => {
+  const straighten = {
+    id: 'tool-options:crop:straighten',
+    title: 'Straighten',
+    group: 'Tool Options',
+    keywords: commandAliasKeywords('Straighten'),
+    enabled: true,
+    run: () => {},
+  };
+  for (const phrase of ['straighten', 'straighten it', 'level the horizon', 'fix the horizon']) {
+    expect(askEditorCommands([...commands, straighten], phrase)[0]?.id).toBe('tool-options:crop:straighten');
+  }
+});

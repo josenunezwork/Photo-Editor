@@ -106,6 +106,8 @@ export interface AskPhotoPorts {
   /** True from an audition's start until its end has settled; Keep waits for it (CP1 §11). */
   readonly auditioning: boolean;
   readonly captureBefore: (signal: AbortSignal) => Promise<AskBeforeImage | null>;
+  /** Repositions an unkept whole-photo crop draft on the canvas. */
+  readonly onRepositionCrop?: (position: Readonly<{ x: number; y: number }>) => boolean | void;
 }
 
 export interface AskSlots {

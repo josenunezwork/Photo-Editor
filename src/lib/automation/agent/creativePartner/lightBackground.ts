@@ -120,17 +120,19 @@ export function readWholeFrameLook(text: string): Readonly<{ text: string; inclu
   return { includingBackground, text: includingBackground ? text.replace(/[,;]?\s*\b(?:including (?:the )?background|(?:on|across) the (?:whole|entire) (?:photo|frame))\b/giu, '').trim() : text };
 }
 
+const WHOLE_PHOTO_ONLY_KINDS = new Set(['crop', 'straighten', 'denoise']);
+
 /** Scope changes retain operation identity and values so steering never compounds the look. */
 export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>(input: T, region: CreativeAssignmentRegionV1, protect: boolean): T {
   if (protect && input.brief.clauses.some(clause => lookRequestsMood(clause.wording))) return input;
-  const scope = (value: CreativeAssignmentScopeV1): CreativeAssignmentScopeV1 => protect
-    ? value.kind === 'whole-photo' ? { kind: 'region', regionId: region.regionId } : value
+  const scope = (value: CreativeAssignmentScopeV1, kind?: string): CreativeAssignmentScopeV1 => protect
+    ? value.kind === 'whole-photo' && (!kind || !WHOLE_PHOTO_ONLY_KINDS.has(kind)) ? { kind: 'region', regionId: region.regionId } : value
     : value.kind === 'region' && value.regionId === region.regionId ? { kind: 'whole-photo' } : value;
   const regions = input.graph.regions.filter(value => value.regionId !== region.regionId);
-  const operations = input.graph.operations.map(operation => ({ ...operation, scope: scope(operation.scope) }));
+  const operations = input.graph.operations.map(operation => ({ ...operation, scope: scope(operation.scope, operation.kind) }));
   if (protect && operations.some(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId)) regions.push(region);
   const rank = (value: CreativeAssignmentScopeV1) => value.kind === 'whole-photo' ? -1 : regions.findIndex(item => item.regionId === value.regionId);
   operations.sort((a, b) => rank(a.scope) - rank(b.scope));
   return { ...input, graph: { ...input.graph, regions, operations },
-    brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: scope(clause.scope) })) } };
+    brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: scope(clause.scope, clause.operation?.kind) })) } };
 }

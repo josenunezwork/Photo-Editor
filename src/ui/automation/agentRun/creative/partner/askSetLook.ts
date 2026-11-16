@@ -3,7 +3,7 @@ import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } fr
 import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePartner/documentUnits';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { planToneCorrection, type TonePolicy } from '@/lib/automation/agent/creativePartner/tonePolicy';
-import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
+import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer } from '@/model/Layer';
 import { ASK_SET_COPY } from './askSetCopy';
@@ -29,7 +29,8 @@ export interface AskSetPreview {
 
 /** Retains only whole-photo local values after successful Keep; masks never transfer between photos. */
 export function keptAskLook(graph: CreativeAssignmentGraphV1, document: Document, name: string, target: AskSetReferenceStatistics, nativeEffects?: readonly AdjustmentNode[]): KeptAskLook | null {
-  if (!graph.operations.length || graph.regions.length || graph.protection || graph.operations.some(op => op.scope.kind !== 'whole-photo')) return null;
+  if (!graph.operations.length || graph.regions.length || graph.protection
+    || graph.operations.some(op => op.scope.kind !== 'whole-photo' || !CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(op.kind))) return null;
   return { name: name.trim() || document.name, sourceDocumentId: document.id, sourceLongEdge: Math.max(document.width, document.height),
     operations: structuredClone(graph.operations.map(({ instanceId: _id, scope: _scope, ...value }) => value)), target: structuredClone(target), targetBackdrop: structuredClone(target.backdrop ?? null), ...(nativeEffects?.length === graph.operations.length ? { nativeEffects: structuredClone(nativeEffects) } : {}) };
 }
