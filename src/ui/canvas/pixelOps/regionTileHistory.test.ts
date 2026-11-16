@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { normalizeMaskHistoryTiles } from '@/engine/ResourceManager';
 import { captureRawTextureTiles, rawTileGlY, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 
+import { loadRegionTileCodec } from './regionTileCodec';
 import {
   clampRegionRect,
   coverageBytesDirtyRect,
@@ -307,7 +308,8 @@ describe('region geometry helpers', () => {
     ]);
   });
 
-  it('normalizes float mask backups to RGBA8 and stores compressed 8-bit touched mask tiles', () => {
+  it('normalizes float mask backups to RGBA8 and stores compressed 8-bit touched mask tiles', async () => {
+    await loadRegionTileCodec();
     const docWidth = 5184;
     const docHeight = 3456;
     const rects = regionTileRects({ x: 1200, y: 900, w: 300, h: 280 }, docWidth, docHeight);

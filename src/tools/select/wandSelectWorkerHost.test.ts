@@ -21,10 +21,8 @@ import {
 
 import { computeWandSelection, selectByColor } from './fuzzy';
 import { createWandSelectWorkerSession } from './wandSelect.worker';
-import {
-  WandSelectWorkerHost,
-  computeReducedWandPreview,
-} from './wandSelectWorkerHost';
+import { computeReducedWandPreview } from './wandReducedPreview';
+import { WandSelectWorkerHost } from './wandSelectWorkerHost';
 
 class FakeWorker {
   readonly posted: unknown[] = [];

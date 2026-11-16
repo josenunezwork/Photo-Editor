@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "abab71ec5d1a588ed45dc18c1325cf0559dab3e0",
-  "editorRevision": "abab71ec5d1a588ed45dc18c1325cf0559dab3e0",
+  "qualifiedBase": "9c6595920010f20b71802353dcc4be648bcdb5fc",
+  "editorRevision": "9c6595920010f20b71802353dcc4be648bcdb5fc",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "183c0325da248b6199b01dc578dbfef1f1de465fe04a1421ecde396ba17cfeb1",
-      "bytes": 112670
+      "sha256": "cfb5a27aa1fa75a7e2842c4b4e246a1d0f6dcfe7e73d2bd20590b4a97175e78a",
+      "bytes": 112748
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -751,8 +751,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "3a0c48c03b935af9d3796195fa2a9496823aa6651c673f7a75acca754365a3ed",
-      "bytes": 53450
+      "sha256": "4d06148cad991b80f46b42aad59d84a51816e4ae06e0bf5268bc78b66e8bb9a8",
+      "bytes": 53944
     },
     {
       "path": "scripts/ci-browser-proof.ts",
@@ -2491,8 +2491,8 @@
     },
     {
       "path": "scripts/sw-build.ts",
-      "sha256": "1fd1c3f9ed1ba03299e2efdb7306cfea039fd92e8145418e3ffe3309a285140f",
-      "bytes": 36895
+      "sha256": "293805304a3670592752efe7a23f79f624c0d04d6392513946733c909677dde0",
+      "bytes": 37072
     },
     {
       "path": "scripts/ui-census-coverage.d.mts",
@@ -2516,7 +2516,7 @@
     },
     {
       "path": "scripts/ui-census.baseline.darwin.json",
-      "sha256": "9ab55ce126d1b96566f3f63701f3d82e934e1406cc164cfd9a49360327976e9f",
+      "sha256": "173a6cd7cd3d2091557deaf4c9a90b8ed7ebef687b6ed1c79d128b6f73980db9",
       "bytes": 30627
     },
     {
@@ -8660,6 +8660,11 @@
       "bytes": 12460
     },
     {
+      "path": "src/tools/select/wandReducedPreview.ts",
+      "sha256": "411795d2f657dde6de5bca016aab4166bb074c7454a8c0049367cd6fa635b36b",
+      "bytes": 6630
+    },
+    {
       "path": "src/tools/select/wandSelect.worker.ts",
       "sha256": "a643689c7918b9381006574c27b6f89685c121c29d5e8d06bb755ecb660910ec",
       "bytes": 6208
@@ -8671,8 +8676,8 @@
     },
     {
       "path": "src/tools/select/wandSelectWorkerHost.ts",
-      "sha256": "e66616783b7504d5f81cc91a92d58ff3f31eeae197c14cd8db8c63099c7a528a",
-      "bytes": 16682
+      "sha256": "ebfb751e8df93d11dd1e5cf204e49e6c661f3bfb0d9fa63ffb1c61893ef1bda8",
+      "bytes": 10240
     },
     {
       "path": "src/tools/select/wandSelectWorkerProtocol.ts",
@@ -10931,8 +10936,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "feb318788c7b6afa2c743ead27f7133084c0474c1992b50445df5a85c6685b26",
-      "bytes": 240329
+      "sha256": "d226412248d0350061ac595b5ec23bacdb817a45793890c8aa71a2e9113e25c0",
+      "bytes": 240381
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -10971,8 +10976,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDrawableTarget.ts",
-      "sha256": "18b90dc2715a0dcbe76185cc988a3e2900c60fa18114c74bdc2f25be0747f1fa",
-      "bytes": 2268
+      "sha256": "185d57bab6c3b4971dd4df7ff61dc97b15d3711e16867b1b8afc51d60aff6576",
+      "bytes": 2474
     },
     {
       "path": "src/ui/canvas/hooks/useLayerMergeActions.ts",
@@ -11215,9 +11220,14 @@
       "bytes": 3050
     },
     {
+      "path": "src/ui/canvas/pixelOps/regionTileCodec.ts",
+      "sha256": "dc7c1a2083e30a833d40418b3e083ead78fb25a322e1ae088dac202194a8e605",
+      "bytes": 1623
+    },
+    {
       "path": "src/ui/canvas/pixelOps/regionTileHistory.ts",
-      "sha256": "e67aa11645ff3afd6fffb38db900a2a54d51dd0641c27d64b634c6def32537c3",
-      "bytes": 25422
+      "sha256": "e9d0b7f7e5e5792538e54630654fedeab38bc83f9d8cf6821238bc489443034b",
+      "bytes": 26298
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileSpillStore.ts",
@@ -13501,8 +13511,8 @@
     },
     {
       "path": "src/ui/primitives/Panel.tsx",
-      "sha256": "f67d25c136d9549fd1e66df59a6683787adbc24254a1c3ab30f901c5483e99ee",
-      "bytes": 5215
+      "sha256": "b2cd35db51830b508a57bb148073f7df6d9b9396290154fa44f66a3253e3b859",
+      "bytes": 5320
     },
     {
       "path": "src/ui/primitives/ScrubValue.tsx",
@@ -14216,8 +14226,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "863dbc5e86a1a9b15853bae8f76f00cc97d4aafbd68493ba72dc2b9383898ecf",
-      "bytes": 96461
+      "sha256": "f6d293550fc0722b2d8c09af843141affa8b486b876360b37edeb43cc2045b95",
+      "bytes": 97007
     }
   ]
 }

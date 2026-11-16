@@ -1,0 +1,187 @@
+import { sourceSelectionToDocumentOwned, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
+import { applyFeatherRadius, type Selection } from '@/model/Selection';
+import { createReducedPreviewSelection } from '@/model/selectionBlockSummary';
+
+import { computeWandSelection, type PixelBuffer, type WandSelectOptions } from './fuzzy';
+import type { WandSelectLayerToDocumentSpec } from './wandSelectWorkerProtocol';
+
+let reducedScratchBuffer = new Uint8Array(0);
+
+function ensureScratchRgba(byteLength: number): Uint8Array {
+  if (reducedScratchBuffer.length < byteLength) {
+    reducedScratchBuffer = new Uint8Array(byteLength);
+  }
+  return reducedScratchBuffer.subarray(0, byteLength);
+}
+
+function scaleLayerGeometryForPreview(
+  layer: RasterLayerGeometry,
+  sourceScaleX: number,
+  sourceScaleY: number,
+  docScaleX: number,
+  docScaleY: number,
+  reducedSourceWidth: number,
+  reducedSourceHeight: number,
+): RasterLayerGeometry {
+  return {
+    offset: {
+      x: layer.offset.x * docScaleX,
+      y: layer.offset.y * docScaleY,
+    },
+    rotation: layer.rotation,
+    size: {
+      w: Math.max(1, layer.size.w * docScaleX),
+      h: Math.max(1, layer.size.h * docScaleY),
+    },
+    sourceSize: {
+      w: reducedSourceWidth,
+      h: reducedSourceHeight,
+    },
+    quad: layer.quad
+      ? {
+          corners: [
+            { x: layer.quad.corners[0].x * docScaleX, y: layer.quad.corners[0].y * docScaleY },
+            { x: layer.quad.corners[1].x * docScaleX, y: layer.quad.corners[1].y * docScaleY },
+            { x: layer.quad.corners[2].x * docScaleX, y: layer.quad.corners[2].y * docScaleY },
+            { x: layer.quad.corners[3].x * docScaleX, y: layer.quad.corners[3].y * docScaleY },
+          ],
+        }
+      : (sourceScaleX !== 1 || sourceScaleY !== 1 ? null : null),
+  };
+}
+
+/**
+ * Computes a fast (~1–3 ms) downsampled preview selection for interactive hover
+ * and immediate click feedback on multi-megapixel images while the worker
+ * computes the exact full-resolution mask.
+ *
+ * The returned `Selection` carries a `ReducedSelectionPreviewGrid` rather than
+ * a full-document `Float32Array`, avoiding 100–200 MB allocations per frame; it
+ * is strictly presentation-only and is never committed to `document.selection`.
+ */
+export function computeReducedWandPreview(
+  sourcePixels: PixelBuffer,
+  sampleX: number,
+  sampleY: number,
+  options: WandSelectOptions,
+  layerToDocument: WandSelectLayerToDocumentSpec | null,
+  featherRadius: number,
+  maxEdge = 768,
+): Selection | null {
+  const srcWidth = sourcePixels.width;
+  const srcHeight = sourcePixels.height;
+  if (
+    srcWidth <= 0
+    || srcHeight <= 0
+    || sampleX < 0
+    || sampleY < 0
+    || sampleX >= srcWidth
+    || sampleY >= srcHeight
+  ) {
+    return null;
+  }
+
+  const scale = Math.min(1, maxEdge / Math.max(srcWidth, srcHeight));
+  const gridWidth = Math.max(1, Math.round(srcWidth * scale));
+  const gridHeight = Math.max(1, Math.round(srcHeight * scale));
+  const srcData = sourcePixels.data;
+
+  let gridBuffer: PixelBuffer;
+  let rx: number;
+  let ry: number;
+
+  if (gridWidth === srcWidth && gridHeight === srcHeight) {
+    gridBuffer = sourcePixels;
+    rx = sampleX;
+    ry = sampleY;
+  } else {
+    const subsampled = ensureScratchRgba(gridWidth * gridHeight * 4);
+    const invScaleX = srcWidth / gridWidth;
+    const invScaleY = srcHeight / gridHeight;
+
+    for (let gy = 0; gy < gridHeight; gy += 1) {
+      const sy = Math.min(srcHeight - 1, Math.floor((gy + 0.5) * invScaleY));
+      const srcRow = sy * srcWidth;
+      const dstRow = gy * gridWidth;
+
+      for (let gx = 0; gx < gridWidth; gx += 1) {
+        const sx = Math.min(srcWidth - 1, Math.floor((gx + 0.5) * invScaleX));
+        const sOff = (srcRow + sx) * 4;
+        const dOff = (dstRow + gx) * 4;
+        subsampled[dOff] = srcData[sOff]!;
+        subsampled[dOff + 1] = srcData[sOff + 1]!;
+        subsampled[dOff + 2] = srcData[sOff + 2]!;
+        subsampled[dOff + 3] = srcData[sOff + 3]!;
+      }
+    }
+
+    rx = Math.min(gridWidth - 1, Math.max(0, Math.floor((sampleX + 0.5) * (gridWidth / srcWidth))));
+    ry = Math.min(gridHeight - 1, Math.max(0, Math.floor((sampleY + 0.5) * (gridHeight / srcHeight))));
+    // Preserve the exact clicked pixel as the reduced seed so subsampling never
+    // shifts the reference colour onto an adjacent highlight or edge pixel.
+    const exactSrcOff = (sampleY * srcWidth + sampleX) * 4;
+    const seedDstOff = (ry * gridWidth + rx) * 4;
+    subsampled[seedDstOff] = srcData[exactSrcOff]!;
+    subsampled[seedDstOff + 1] = srcData[exactSrcOff + 1]!;
+    subsampled[seedDstOff + 2] = srcData[exactSrcOff + 2]!;
+    subsampled[seedDstOff + 3] = srcData[exactSrcOff + 3]!;
+
+    gridBuffer = { width: gridWidth, height: gridHeight, data: subsampled };
+  }
+
+  let reducedSelection = computeWandSelection(gridBuffer, rx, ry, options);
+  const documentWidth = layerToDocument ? layerToDocument.documentWidth : srcWidth;
+  const documentHeight = layerToDocument ? layerToDocument.documentHeight : srcHeight;
+
+  if (layerToDocument) {
+    const { layer } = layerToDocument;
+    const isFullDocumentIdentity = layer.rotation === 0
+      && !layer.quad
+      && layer.offset.x === 0
+      && layer.offset.y === 0
+      && layer.size.w === documentWidth
+      && layer.size.h === documentHeight;
+
+    if (!isFullDocumentIdentity) {
+      const docScale = Math.min(1, maxEdge / Math.max(documentWidth, documentHeight));
+      const docGridWidth = Math.max(1, Math.round(documentWidth * docScale));
+      const docGridHeight = Math.max(1, Math.round(documentHeight * docScale));
+      const scaledLayer = scaleLayerGeometryForPreview(
+        layer,
+        gridWidth / srcWidth,
+        gridHeight / srcHeight,
+        docGridWidth / documentWidth,
+        docGridHeight / documentHeight,
+        gridWidth,
+        gridHeight,
+      );
+      reducedSelection = sourceSelectionToDocumentOwned(
+        reducedSelection,
+        scaledLayer,
+        {
+          width: docGridWidth,
+          height: docGridHeight,
+        },
+      );
+    }
+  }
+
+  if (featherRadius > 0 && reducedSelection.bounds) {
+    const previewFeather = featherRadius * (reducedSelection.width / Math.max(1, documentWidth));
+    if (previewFeather >= 0.5) {
+      reducedSelection = applyFeatherRadius(reducedSelection, previewFeather, true);
+    }
+  }
+
+  return createReducedPreviewSelection(
+    documentWidth,
+    documentHeight,
+    {
+      gridWidth: reducedSelection.width,
+      gridHeight: reducedSelection.height,
+      data: reducedSelection.data,
+      bounds: reducedSelection.bounds,
+    },
+    featherRadius,
+  );
+}
