@@ -44,11 +44,18 @@ test('discovers a fake worker, connects once, confirms the first send and sends 
     return route.fulfill({ status: 404, json: { code: 'unavailable' } });
   });
   const host = await open(page);
-  await expect(host.locator('[data-engine-connection="found"]')).toBeVisible();
+  // The engine's connection lives under More Options; a found engine adds nothing to the conversation.
+  const found = host.locator('[data-engine-connection="found"]');
+  await expect(found).toBeHidden();
+  const options = host.locator('details[data-ask-header-options="true"]');
+  await options.locator('> summary').click();
+  await expect(found).toBeVisible();
   expect(connects).toBe(0); expect(turns).toBe(0);
   await host.getByRole('button', { name: COPY.connect, exact: true }).click();
   await expect(host.locator('[data-engine-connection="connected"]')).toContainText(COPY.connected);
   expect(connects).toBe(1);
+  await options.locator('> summary').click();
+  await expect(options).not.toHaveAttribute('open');
   await expect(host.locator('[data-engine-estimate]')).toHaveCount(0);
   await expect(host.locator('[data-ask-starter="engine"]').first()).toBeVisible();
   const composer = host.locator('[data-ask-composer]');
@@ -85,7 +92,9 @@ test('reveals the command on setup and retains engine starting points and a type
   const composer = host.locator('[data-ask-composer]');
   await expect(composer).toHaveValue(ASK_ENGINE_STARTERS[1]!.text);
   await composer.press('Enter');
+  // The request gets its own reply and one way to connect; the setup strip stays out of the conversation.
   await expect(host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true })).toBeVisible();
-  await expect(host.locator('[data-engine-connection="absent"]')).toBeVisible();
+  await expect(host.locator('[data-engine-connection="absent"]')).toBeHidden();
+  await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
   await expect(page.locator('[data-general-image-task]')).toHaveCount(0);
 });
