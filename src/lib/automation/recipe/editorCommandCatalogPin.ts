@@ -412,6 +412,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Tool Options', id: 'editor.tool-options.crop.9-16', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Crop: 9:16' },
   { group: 'Tool Options', id: 'editor.tool-options.crop.original', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Crop: Original Ratio' },
   { group: 'Tool Options', id: 'editor.tool-options.crop.square', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Crop: Square (1:1)' },
+  { group: 'Tool Options', id: 'editor.tool-options.crop.straighten', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Straighten' },
   { group: 'Tool Options', id: 'editor.tool-options.picker.sample-3x3', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Color Picker: 3×3 Average' },
   { group: 'Tool Options', id: 'editor.tool-options.picker.sample-5x5', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Color Picker: 5×5 Average' },
   { group: 'Tool Options', id: 'editor.tool-options.picker.sample-point', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Color Picker: Point Sample' },

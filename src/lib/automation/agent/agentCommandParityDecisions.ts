@@ -737,6 +737,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.tool-options.crop.16-9': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },
   'editor.tool-options.crop.9-16': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },
   'editor.tool-options.crop.original': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },
+  'editor.tool-options.crop.straighten': { tier: 'reviewed-local', rationale: 'Local crop-tool mode for drawing a horizon; the typed agent surface cannot draw the line or confirm this preview.' },
   'editor.tool-options.picker.sample-3x3': { tier: 'reviewed-local', rationale: 'Local instrument choice; the harness has no tool-options verb.' },
   'editor.tool-options.picker.sample-5x5': { tier: 'reviewed-local', rationale: 'Local instrument choice; the harness has no tool-options verb.' },
   'editor.tool-options.picker.sample-point': { tier: 'reviewed-local', rationale: 'Local instrument choice; the harness has no tool-options verb.' },
