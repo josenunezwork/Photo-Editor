@@ -1017,6 +1017,29 @@ describe('useDocumentLifecycle close ordering', () => {
     });
   });
 
+  it('asks the canvas for one more present when a tab change ends, so its preview picture is removed', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const target = createBlankDocument(8, 8, 'Target');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().setDocument(target, { dirty: false });
+    const targetSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().restoreDocumentSession(sourceSession);
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), sessionTab('target', targetSession)], 'source');
+    // The canvas presents the arriving photo while the change still holds its fence, and that present clears the
+    // flag. The change's own notice is its last step before the fence is released, so the present is modelled there.
+    const presentedDuringChange: boolean[] = [];
+    const ports: DocumentLifecyclePorts = lifecyclePorts(source, vi.fn(() => {
+      presentedDuringChange.push(ports.tabTransitionRef.current && useEditorStore.getState().document === target);
+      ports.dirtyRef.current = false;
+    }));
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await result.current.switchDocumentTab('target');
+    expect(presentedDuringChange).toEqual([true]);
+    expect(ports.tabTransitionRef.current).toBe(false);
+    expect(ports.dirtyRef.current).toBe(true);
+  });
+
   it.each([true, false])('captures an active no-handle edit newer than the tab projection, initially dirty=%s', async (dirty) => {
     const document = createBlankDocument(8, 8, 'Original');
     useEditorStore.getState().setDocument(document, { dirty });

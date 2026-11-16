@@ -11,6 +11,13 @@ import { CREATIVE_PARTNER_BACKGROUND_ADMISSION_DELAY_MS_V1, createCreativePartne
 
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/ui/canvas/agent/creativePartnerCandidateAdapter', () => ({ createCreativePartnerCandidateAdapterV1: mocked.create }));
+// Like the real preparation, the working cutout is a new wrapper around one alpha plane on every read.
+const subjectAlpha = new Uint8Array(4 * 4).fill(0);
+subjectAlpha.fill(255, 5, 7);
+vi.mock('@/ui/canvas/agent/partner/creativePartnerSubjectBackground', () => ({ createCreativePartnerSubjectBackground: () => ({
+  prepare: async () => 'ready' as const, peekWorking: () => ({ width: 4, height: 4, alpha: subjectAlpha, backgroundFeatureless: false }),
+  invalidate: () => undefined, dispose: () => undefined, getFailure: () => null, clearFailure: () => undefined,
+}) }));
 const sessions: CreativePartnerCanvasSessionWithProgressiveV1[] = [];
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { for (const session of sessions.splice(0)) session.dispose(); vi.clearAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -256,4 +263,17 @@ it('reads current cached statistics synchronously without a capture or wait', as
   f.changePhoto();
   expect(f.session.peekPhotoStatistics?.()).toBeNull();
   expect(vi.mocked(f.renderer.captureCompositeSample).mock.calls.length).toBe(captureCount);
+});
+
+it('returns one statistics snapshot while the photo and its subject cutout are unchanged', async () => {
+  const f = fixture();
+  await vi.advanceTimersByTimeAsync(0);
+  const whole = f.session.peekPhotoStatistics?.();
+  expect(whole).not.toBeNull();
+  expect(await f.session.subjectBackground?.prepare()).toBe('ready');
+  const withSubject = f.session.peekPhotoStatistics?.();
+  // The cutout adds the subject's bounds, so this is a derived object; React's external-store read needs it to repeat.
+  expect(withSubject).not.toBe(whole);
+  expect(withSubject?.subjectBounds).toBeDefined();
+  expect(f.session.peekPhotoStatistics?.()).toBe(withSubject);
 });

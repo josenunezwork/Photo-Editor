@@ -66,6 +66,15 @@ async function importTierFixture(page: Page, name: string, width: number, height
     const meta = await readTierMeta(page);
     return meta ? { ...meta, id: undefined, effects: meta.effects.length } : null;
   }, { timeout: 180_000 }).toEqual({ id: undefined, width, height, layers: 1, undo: 0, redo: 0, selection: false, effects: 0 });
+  // A progressive open publishes the document over a scaled preview texture and uploads the full
+  // decode later (`useDocumentIO`, `@/lib/image/fullResolution`); the identity every later read is
+  // compared with is the editable original, so it is taken only once that upgrade has settled.
+  await expect.poll(() => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const { fullResolutionBlockReason } = await import('/src/lib/image/fullResolution.ts');
+    const id = useEditorStore.getState().document?.id;
+    return id ? fullResolutionBlockReason(id) : 'no document';
+  }), { timeout: 180_000 }).toBeNull();
   const identity = await readTierSourceIdentity(page);
   expect(identity).toMatchObject({ width, height, opaque: true });
   return { meta: (await readTierMeta(page))!, identity: identity! };
@@ -166,7 +175,8 @@ test(`CP06 public Ask on a ${width}x${height} streamed-tier photo: a viewport dr
 }
 
 for (const [label, prompt, expected] of [
-  ['mood', 'noir with vignette', ['brightness-contrast', 'vibrance', 'vignette']],
+  // On-device Noir measures the photo and adds a shadow-protecting curve ahead of its contrast.
+  ['mood', 'noir with vignette', ['curves', 'brightness-contrast', 'vibrance', 'vignette']],
   ['finishing', 'add grain', ['film-grain']],
   ['colour range', 'make the sky bluer', ['hue-saturation']],
   ['background', 'darken the background', []],
