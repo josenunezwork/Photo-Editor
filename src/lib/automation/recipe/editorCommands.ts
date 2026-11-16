@@ -293,6 +293,15 @@ export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly Edit
   // Select ▸ Color Range. Bounds mirror `clampColorRangeThreshold` /
   // `clampColorRangeFeather` and the two closed option lists in
   // `src/lib/color/colorRange.ts`; here they refuse instead of clamping.
+  'editor.layer.mask-feather': Object.freeze([
+    Object.freeze({ kind: 'number', integer: false, max: 1000, min: 0, name: 'feather' }),
+  ]),
+  'editor.layer.mask-density': Object.freeze([
+    Object.freeze({ kind: 'number', integer: false, max: 100, min: 0, name: 'density' }),
+  ]),
+  'editor.layer.mask-copy-to-layer': Object.freeze([
+    Object.freeze({ kind: 'number', integer: true, max: 100000, min: 1, name: 'destinationIndex' }),
+  ]),
   'editor.select.color-range': Object.freeze([
     Object.freeze({ kind: 'boolean', name: 'antialias' }),
     Object.freeze({ kind: 'color', name: 'color' }),
