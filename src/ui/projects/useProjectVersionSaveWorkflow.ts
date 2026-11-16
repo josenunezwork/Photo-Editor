@@ -3,6 +3,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
+import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -130,16 +131,30 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     const captureSnapshot = attempt.captureSnapshot.deref();
     if (!document || !captureSnapshot) return;
     publish(attempt, { ...attempt.view, fidelity, phase: 'capturing', message: COPY.capturing });
-    const saved = await captureSnapshot(fidelity, {
+    const captureRequest = {
       documentId: document.id, expectedDocument: document, expectedRevision: attempt.view.revision,
-    });
+    };
+    const snapshotComposite = ports.current.actions?.snapshotComposite;
+    const thumbnail = snapshotComposite
+      ? await captureFittingLibraryThumbnail(async () => {
+          const thumb = await snapshotComposite({ maxEdge: 192, ...captureRequest });
+          return thumb?.dataUrl ?? null;
+        })
+      : null;
+    if (!attempt.current()) return;
+    const saved = await captureSnapshot(fidelity, captureRequest);
     if (!attempt.current()) return;
     publish(attempt, { ...attempt.view, phase: 'attaching', message: COPY.attaching, tileDocumentId: saved.tileDocumentId });
     if (!attempt.current()) return;
     attempt.dispatched = true;
     const result = await useLibraryStore.getState().pushDocumentVersion(attempt.view.projectId, attempt.view.refId, {
-      ...saved, title: document.name.trim() || 'Untitled', width: document.width, height: document.height,
-      layerCount: document.layers.length, revision: attempt.view.revision,
+      ...saved,
+      title: document.name.trim() || 'Untitled',
+      width: document.width,
+      height: document.height,
+      layerCount: document.layers.length,
+      revision: attempt.view.revision,
+      ...(thumbnail !== null ? { thumbnail } : {}),
     });
     const ref = result.status === 'changed' && result.project.id === attempt.view.projectId ? result.project.documents.find(candidate => candidate.id === attempt.view.refId) : null;
     const attached = ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === saved.tileDocumentId;

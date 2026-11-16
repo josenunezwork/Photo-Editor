@@ -1218,6 +1218,9 @@ export function restoreProjectDocumentVersion(
   versionId: string,
   archivedHeadId: string,
   savedAt: number,
+  expected?: undefined,
+  assertMayRestore?: undefined,
+  restoredThumbnail?: string | null,
 ): Promise<ProjectMutationResult>;
 export function restoreProjectDocumentVersion(
   projectId: string,
@@ -1227,6 +1230,7 @@ export function restoreProjectDocumentVersion(
   savedAt: number,
   expected: RestoreProjectDocumentVersionExpectationV1,
   assertMayRestore?: () => boolean,
+  restoredThumbnail?: string | null,
 ): Promise<RestoreProjectDocumentVersionResultV1>;
 export async function restoreProjectDocumentVersion(
   projectId: string,
@@ -1236,11 +1240,13 @@ export async function restoreProjectDocumentVersion(
   savedAt: number,
   expected?: RestoreProjectDocumentVersionExpectationV1,
   assertMayRestore?: () => boolean,
+  restoredThumbnail?: string | null,
 ): Promise<RestoreProjectDocumentVersionResultV1> {
   // Snapshot primitive expectations before yielding. A caller changing its
   // review object while the lock is pending must not change what was approved.
   const expectation = expected === undefined ? undefined : { ...expected };
   const mayRestore = assertMayRestore;
+  const thumbnailSnapshot = restoredThumbnail;
   const { planRestoreProjectDocumentVersionV1 } = await loadLibraryVersionActions();
   let conflict: RestoreProjectDocumentVersionConflictV1 | null = null;
   const result = await mutateProjectTileReferences(projectId, (project) => {
@@ -1252,6 +1258,7 @@ export async function restoreProjectDocumentVersion(
       savedAt,
       expectation,
       mayRestore,
+      thumbnailSnapshot,
     );
     conflict = plan.conflict;
     return plan.project;

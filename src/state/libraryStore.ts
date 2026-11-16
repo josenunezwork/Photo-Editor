@@ -376,6 +376,7 @@ interface LibraryState {
       tileDocumentId: string;
       estimatedBytes: number;
       fidelity?: SnapshotFidelity;
+      thumbnail?: string | null;
       title?: string;
       width?: number;
       height?: number;
@@ -402,6 +403,7 @@ interface LibraryState {
       tileDocumentId: string;
       estimatedBytes: number;
       fidelity?: SnapshotFidelity;
+      thumbnail?: string | null;
       title?: string;
       width?: number;
       height?: number;
@@ -424,6 +426,7 @@ interface LibraryState {
       tileDocumentId: string;
       estimatedBytes: number;
       fidelity?: SnapshotFidelity;
+      thumbnail?: string | null;
       title?: string;
       width?: number;
       height?: number;
@@ -940,7 +943,38 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   restoreDocumentVersion: async (projectId, refId, versionId) => {
     const now = Date.now();
     const archivedHeadId = createId('library-doc-version');
-    const result = await restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now);
+    let restoredThumbnail: string | undefined;
+    if (typeof document !== 'undefined') {
+      const target = get().projects
+        .find((project) => project.id === projectId)
+        ?.documents.find((candidate) => candidate.id === refId)
+        ?.versions?.find((version) => version.id === versionId);
+      if (target) {
+        try {
+          const [{ loadProjectDocumentComposite }, { pixelsToLibraryThumbnail }] = await Promise.all([
+            loadProjectDocuments(),
+            import('@/lib/library/thumbnailSizing'),
+          ]);
+          const composite = await loadProjectDocumentComposite(target.tileDocumentId);
+          const rendered = pixelsToLibraryThumbnail(composite);
+          if (rendered !== null) {
+            restoredThumbnail = rendered;
+          }
+        } catch {
+          // Thumbnail regeneration is best-effort and never blocks restoring a version.
+        }
+      }
+    }
+    const result = await restoreProjectDocumentVersion(
+      projectId,
+      refId,
+      versionId,
+      archivedHeadId,
+      now,
+      undefined,
+      undefined,
+      restoredThumbnail,
+    );
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     return result;
   },

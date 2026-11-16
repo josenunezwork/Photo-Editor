@@ -56,6 +56,7 @@ export interface ProjectDocumentVersionNextV1 {
   tileDocumentId: string;
   estimatedBytes: number;
   fidelity?: SnapshotFidelity;
+  thumbnail?: string | null;
   title?: string;
   width?: number;
   height?: number;
@@ -102,6 +103,7 @@ export function planProjectDocumentVersionV1(
       fidelity: next.fidelity ?? ref.source.fidelity,
     },
     storageBytes: next.estimatedBytes,
+    ...(next.thumbnail !== undefined ? { thumbnail: next.thumbnail } : {}),
     title: next.title ?? ref.title,
     width: next.width ?? ref.width,
     height: next.height ?? ref.height,
@@ -175,6 +177,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
         fidelity: next.fidelity ?? ref.source.fidelity,
       },
       storageBytes: next.estimatedBytes,
+      ...(next.thumbnail !== undefined ? { thumbnail: next.thumbnail } : {}),
       title: next.title ?? ref.title,
       width: next.width ?? ref.width,
       height: next.height ?? ref.height,
@@ -235,6 +238,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
       fidelity: next.fidelity ?? ref.source.fidelity,
     },
     storageBytes: next.estimatedBytes,
+    ...(next.thumbnail !== undefined ? { thumbnail: next.thumbnail } : {}),
     title: next.title ?? ref.title,
     width: next.width ?? ref.width,
     height: next.height ?? ref.height,
@@ -286,6 +290,7 @@ export function planRestoreProjectDocumentVersionV1(
   savedAt: number,
   expected?: RestoreProjectDocumentVersionExpectationV1,
   assertMayRestore?: () => boolean,
+  restoredThumbnail?: string | null,
 ): RestoreProjectDocumentVersionPlanV1 {
   const ref = project.documents.find((document) => document.id === refId);
   if (expected) {
@@ -331,6 +336,7 @@ export function planRestoreProjectDocumentVersionV1(
   const versions = (ref.versions ?? []).map((version) => version.id === versionId ? archivedHead : version);
   const updatedRef: LibraryDocumentRef = {
     ...ref,
+    ...(restoredThumbnail !== undefined ? { thumbnail: restoredThumbnail } : {}),
     title: target.title ?? ref.title,
     width: target.width ?? ref.width,
     height: target.height ?? ref.height,

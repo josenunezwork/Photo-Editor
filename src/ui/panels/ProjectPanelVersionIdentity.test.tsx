@@ -314,4 +314,52 @@ describe('ProjectPanel save-version document identity', () => {
     }));
     expect(errorToasts(actions)).toHaveLength(0);
   });
+
+  it('refreshes the project item thumbnail to the newly saved head on Save Version', async () => {
+    const open = createBlankDocument(800, 600, 'Hero retouch');
+    useEditorStore.setState({ document: open });
+    const nextThumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+    const snapshotComposite = vi.fn(async () => ({
+      dataUrl: nextThumb,
+      height: 144,
+      width: 192,
+    }));
+    const capture = vi.fn(async () => ({
+      estimatedBytes: 4096,
+      fidelity: 'editable' as const,
+      tileDocumentId: 'tiles/bw-head',
+    })) as unknown as CanvasActions['captureLibrarySnapshot'];
+    // Restore the real store pushDocumentVersion backed by fake-indexeddb to prove end-to-end ref update.
+    const { IDBFactory } = await import('fake-indexeddb');
+    const { saveProject } = await import('@/lib/library/libraryDb');
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    await saveProject(CAMPAIGN);
+    useLibraryStore.setState({
+      projects: [CAMPAIGN],
+      pushDocumentVersion: originalLibraryActions.pushDocumentVersion,
+    });
+    const actions = { ...makeActions(capture), snapshotComposite } as unknown as CanvasActions;
+    mocks.actions.current = actions;
+    const user = userEvent.setup();
+    const { container } = render(<ProjectPanel />);
+
+    expect(container.querySelector('[data-project-document-thumbnail="snapshot-ref"]')?.getAttribute('src'))
+      .toBe(HEAD_REF.thumbnail);
+
+    await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+
+    await waitFor(() => {
+      const updated = useLibraryStore.getState().projects[0]?.documents[0];
+      expect(updated?.source).toMatchObject({ kind: 'snapshot', tileDocumentId: 'tiles/bw-head' });
+      expect(updated?.thumbnail).toBe(nextThumb);
+    });
+    expect(snapshotComposite).toHaveBeenCalledWith({
+      documentId: open.id,
+      expectedDocument: open,
+      expectedRevision: open.revision,
+      maxEdge: 192,
+    });
+    expect(container.querySelector('[data-project-document-thumbnail="snapshot-ref"]')?.getAttribute('src'))
+      .toBe(nextThumb);
+  });
 });
