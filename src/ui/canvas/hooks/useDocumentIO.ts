@@ -3689,7 +3689,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       if (capacity.decision === 'storage-unavailable') {
         throw new Error('Library snapshot storage is unavailable in this browser.');
       }
-      throw new Error('This snapshot exceeds this device’s available Library storage budget.');
+      throw new Error(capacity.blockedMessage ?? 'This snapshot exceeds this device’s available Library storage budget.');
     }
 
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {

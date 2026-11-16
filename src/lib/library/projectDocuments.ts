@@ -20,6 +20,7 @@ import type { Document } from '@/model/Document';
 import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } from '@/model/LutAsset';
 import { createId, createRasterLayer, layerSourceSize, normalizeLayerTextStyles, type Layer } from '@/model/Layer';
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
+import { formatBytes } from '@/lib/document/documentStats';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 
 import {
@@ -39,10 +40,12 @@ import {
 } from '@/lib/platform/tileStore';
 
 import type { LibraryDocumentRef, SnapshotFidelity } from './types';
+import { estimateBrowserStorage } from './storageUsage';
 import {
   claimTileDeletion,
   completeTileDeletion,
   failTileDeletion,
+  loadProjects,
   reconcileTileIntegrity,
   reserveTileProvisioning,
   reserveFreshTileProvisioningV1,
@@ -328,6 +331,72 @@ async function aggregateSnapshotBytes(excludeId: string): Promise<number> {
   }, 0);
 }
 
+/**
+ * Safety headroom kept free on the origin so project metadata, recovery
+ * checkpoints, and browser IndexedDB bookkeeping never starve at the quota edge.
+ */
+function originHeadroomBytes(quotaBytes: number): number {
+  return Math.min(64 * 1024 * 1024, Math.floor(quotaBytes * 0.05));
+}
+
+async function inspectReclaimableLibraryBytes(): Promise<{ totalBytes: number; versionBytes: number }> {
+  try {
+    const [records, projects] = await Promise.all([
+      snapshotStore.loadDocuments(),
+      loadProjects(),
+    ]);
+    const bytesById = new Map<string, number>();
+    let totalBytes = 0;
+    for (const record of records) {
+      const bytes = Number.isFinite(record.estimatedBytes) && record.estimatedBytes >= 0
+        ? record.estimatedBytes
+        : 0;
+      bytesById.set(record.documentId, bytes);
+      totalBytes += bytes;
+    }
+
+    const headIds = new Set<string>();
+    const versionIds = new Set<string>();
+    for (const project of projects) {
+      for (const ref of project.documents) {
+        if (ref.source.kind === 'snapshot') {
+          headIds.add(ref.source.tileDocumentId);
+        }
+        for (const version of ref.versions ?? []) {
+          versionIds.add(version.tileDocumentId);
+        }
+      }
+    }
+
+    let versionBytes = 0;
+    for (const id of versionIds) {
+      if (!headIds.has(id)) {
+        versionBytes += bytesById.get(id) ?? 0;
+      }
+    }
+    return { totalBytes, versionBytes };
+  } catch {
+    return { totalBytes: 0, versionBytes: 0 };
+  }
+}
+
+export function formatSnapshotSpaceExhaustedMessage(
+  requiredBytes: number,
+  availableBytes: number,
+  reclaimableBytes: number,
+  versionReclaimableBytes = 0,
+): string {
+  const shortfallBytes = Math.max(1, requiredBytes - availableBytes);
+  const neededPart = `Not enough browser storage: needs ${formatBytes(requiredBytes)} (${formatBytes(shortfallBytes)} more than the ${formatBytes(availableBytes)} available after safety headroom)`;
+  if (reclaimableBytes <= 0) {
+    return `${neededPart}; Projects currently holds 0 B of removable snapshots on this device.`;
+  }
+  if (versionReclaimableBytes > 0) {
+    return `${neededPart}; up to ${formatBytes(versionReclaimableBytes)} in saved versions (${formatBytes(reclaimableBytes)} total across saved snapshots) can be freed in Projects.`;
+  }
+  return `${neededPart}; up to ${formatBytes(reclaimableBytes)} can be freed by removing saved snapshots in Projects.`;
+}
+
 export interface ProjectSnapshotFidelityCapacity {
   fidelity: SnapshotFidelity;
   estimatedBytes: number;
@@ -344,6 +413,10 @@ export interface ProjectSnapshotFidelityCapacity {
 export interface ProjectSnapshotCapacityAssessment {
   decision: 'save-requested' | 'offer-flattened' | 'blocked' | 'storage-unavailable';
   aggregateBytes: number | null;
+  availableBytes?: number | null;
+  reclaimableBytes?: number;
+  versionReclaimableBytes?: number;
+  blockedMessage?: string;
   requested: ProjectSnapshotFidelityCapacity;
   flattenedAlternative: ProjectSnapshotFidelityCapacity | null;
 }
@@ -352,14 +425,17 @@ function assessFidelityCapacity(
   document: Document,
   fidelity: SnapshotFidelity,
   aggregateBytes: number,
+  originAvailableBytes: number | null = null,
 ): ProjectSnapshotFidelityCapacity {
   const estimatedBytes = estimateProjectSnapshotBytes(document, fidelity);
   const transientLimitExceeded = fidelity === 'editable' && estimatedBytes > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES;
   const recordLimitExceeded = !Number.isSafeInteger(estimatedBytes)
     || estimatedBytes < 0
     || estimatedBytes > MAX_PROJECT_SNAPSHOT_RECORD_BYTES;
-  const aggregateLimitExceeded = !recordLimitExceeded
-    && aggregateBytes + estimatedBytes > MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES;
+  const availableBytes = originAvailableBytes !== null
+    ? originAvailableBytes
+    : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);
+  const aggregateLimitExceeded = !recordLimitExceeded && estimatedBytes > availableBytes;
   return {
     fidelity,
     estimatedBytes,
@@ -370,7 +446,7 @@ function assessFidelityCapacity(
   };
 }
 
-/** Reads aggregate tile residency and returns an explicit save/offer/block decision. */
+/** Reads origin storage quota + tile residency and returns an explicit save/offer/block decision. */
 export async function assessProjectSnapshotCapacity(
   document: Document,
   fidelity: SnapshotFidelity,
@@ -383,33 +459,68 @@ export async function assessProjectSnapshotCapacity(
     return {
       decision: 'storage-unavailable',
       aggregateBytes: null,
+      availableBytes: null,
       requested: { ...unavailableRequested, canSave: false },
       flattenedAlternative: unavailableAlternative ? { ...unavailableAlternative, canSave: false } : null,
     };
   }
 
   let aggregateBytes: number;
+  let originAvailableBytes: number | null = null;
   try {
     await snapshotMutationQueue;
-    aggregateBytes = await aggregateSnapshotBytes('');
+    const [measuredAggregate, originEstimate] = await Promise.all([
+      aggregateSnapshotBytes(''),
+      estimateBrowserStorage(),
+    ]);
+    aggregateBytes = measuredAggregate;
+    if (originEstimate && originEstimate.quotaBytes > 0) {
+      const usableQuota = Math.max(0, originEstimate.quotaBytes - originHeadroomBytes(originEstimate.quotaBytes));
+      originAvailableBytes = Math.max(0, usableQuota - originEstimate.usageBytes);
+    }
   } catch {
     return {
       decision: 'storage-unavailable',
       aggregateBytes: null,
+      availableBytes: null,
       requested: { ...unavailableRequested, canSave: false },
       flattenedAlternative: unavailableAlternative ? { ...unavailableAlternative, canSave: false } : null,
     };
   }
-  const requested = assessFidelityCapacity(document, fidelity, aggregateBytes);
+  const availableBytes = originAvailableBytes !== null
+    ? originAvailableBytes
+    : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);
+  const requested = assessFidelityCapacity(document, fidelity, aggregateBytes, originAvailableBytes);
   const flattenedAlternative = fidelity === 'editable'
-    ? assessFidelityCapacity(document, 'flattened', aggregateBytes)
+    ? assessFidelityCapacity(document, 'flattened', aggregateBytes, originAvailableBytes)
     : null;
   const decision = requested.canSave
     ? 'save-requested'
     : flattenedAlternative?.canSave
       ? 'offer-flattened'
       : 'blocked';
-  return { decision, aggregateBytes, requested, flattenedAlternative };
+  if (decision !== 'blocked') {
+    return { decision, aggregateBytes, availableBytes, requested, flattenedAlternative };
+  }
+  const reclaimable = await inspectReclaimableLibraryBytes();
+  const blockedMessage = requested.recordLimitExceeded
+    ? 'This document exceeds the maximum single-snapshot storage limit.'
+    : formatSnapshotSpaceExhaustedMessage(
+      requested.estimatedBytes,
+      availableBytes,
+      reclaimable.totalBytes,
+      reclaimable.versionBytes,
+    );
+  return {
+    decision,
+    aggregateBytes,
+    availableBytes,
+    reclaimableBytes: reclaimable.totalBytes,
+    versionReclaimableBytes: reclaimable.versionBytes,
+    blockedMessage,
+    requested,
+    flattenedAlternative,
+  };
 }
 
 /**
@@ -594,11 +705,37 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
     if (!createOnly) await reserveTileProvisioning(tileDocumentId, savedAt);
 
     return await enqueueSnapshotMutation(async () => {
-      const aggregate = await aggregateSnapshotBytes(tileDocumentId);
-      const budgetError = projectSnapshotBudgetError(estimatedBytes, aggregate);
+      const incrementalWriteBytes = [...casWrites.values()].reduce((sum, entry) => sum + entry.byteLength, 0) + metaBytes;
+      const [aggregate, originEstimate] = await Promise.all([
+        aggregateSnapshotBytes(tileDocumentId),
+        estimateBrowserStorage(),
+      ]);
 
-      if (budgetError) {
-        throw new Error(budgetError);
+      const hasOriginQuota = Boolean(originEstimate && originEstimate.quotaBytes > 0);
+      if (hasOriginQuota && originEstimate) {
+        const usableQuota = Math.max(0, originEstimate.quotaBytes - originHeadroomBytes(originEstimate.quotaBytes));
+        const availableBytes = Math.max(0, usableQuota - originEstimate.usageBytes);
+        if (incrementalWriteBytes > availableBytes) {
+          const reclaimable = await inspectReclaimableLibraryBytes();
+          throw new Error(formatSnapshotSpaceExhaustedMessage(
+            incrementalWriteBytes,
+            availableBytes,
+            reclaimable.totalBytes,
+            reclaimable.versionBytes,
+          ));
+        }
+      } else {
+        const budgetError = projectSnapshotBudgetError(estimatedBytes, aggregate);
+        if (budgetError) {
+          const availableBytes = Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregate);
+          const reclaimable = await inspectReclaimableLibraryBytes();
+          throw new Error(formatSnapshotSpaceExhaustedMessage(
+            estimatedBytes,
+            availableBytes,
+            reclaimable.totalBytes,
+            reclaimable.versionBytes,
+          ));
+        }
       }
 
       const record: TileDocumentRecord<ProjectDocumentSnapshotPayload> = {
@@ -616,7 +753,12 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
         record,
         [...casWrites.values()],
         uniqueHashes,
-        createOnly ? { mode: 'create-only', maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES } : undefined,
+        createOnly
+          ? {
+              mode: 'create-only',
+              ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
+            }
+          : undefined,
       );
       const receipt = { tileDocumentId, estimatedBytes, fidelity };
       if (reservation !== null) { Object.freeze(receipt); freshSnapshotReceipts.set(receipt, reservation); }

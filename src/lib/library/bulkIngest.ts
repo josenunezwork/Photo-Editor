@@ -572,5 +572,11 @@ function coverageToRgba(width: number, height: number, coverage: Float32Array): 
 
 function classifyError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  return message.includes('storage budget') ? 'storage budget' : message || 'could not be read';
+  if (
+    message === 'Project document snapshots exceed the aggregate storage budget.'
+    || message === 'Project document snapshot exceeds the per-record storage budget.'
+  ) {
+    return 'storage budget';
+  }
+  return message || 'could not be read';
 }

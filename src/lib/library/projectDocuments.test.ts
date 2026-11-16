@@ -1523,4 +1523,90 @@ describe('preallocated fresh project snapshots', () => {
       { id: 'adj-1', type: 'brightness-contrast', enabled: true, params: { brightness: 18, contrast: 12 } },
     ]);
   });
+
+  it('enforces real origin quota with headroom and reports both needed space and reclaimable Library bytes when full', async () => {
+    const existing = twoLayerDocument();
+    const savedHead = await saveProjectDocumentSnapshotDetailed({
+      document: existing.document,
+      composite: existing.composite,
+      readLayerPixels: (layer) => existing.sources.get(layer.id) ?? null,
+    });
+    const savedOldVersion = await saveProjectDocumentSnapshotDetailed({
+      document: existing.document,
+      composite: existing.composite,
+      readLayerPixels: (layer) => existing.sources.get(layer.id) ?? null,
+    });
+    await saveProject({
+      id: 'proj-quota',
+      name: 'Quota Test',
+      createdAt: 1,
+      updatedAt: 1,
+      documents: [{
+        id: 'doc-quota',
+        title: 'Existing',
+        width: existing.document.width,
+        height: existing.document.height,
+        layerCount: existing.document.layers.length,
+        thumbnail: null,
+        source: { kind: 'snapshot', tileDocumentId: savedHead.tileDocumentId, fidelity: 'editable' },
+        storageBytes: savedHead.estimatedBytes,
+        versions: [{
+          id: 'ver-quota-1',
+          tileDocumentId: savedOldVersion.tileDocumentId,
+          savedAt: 1,
+          estimatedBytes: savedOldVersion.estimatedBytes,
+          revisionAtSave: 1,
+          fidelity: 'editable',
+        }],
+        addedAt: 1,
+      }],
+    });
+
+    // Plenty of origin quota (12 GiB total, 200 MiB used): 24 MP editable capture is admitted.
+    vi.stubGlobal('navigator', {
+      storage: {
+        estimate: vi.fn(async () => ({
+          usage: 200 * 1024 * 1024,
+          quota: 12 * 1024 * 1024 * 1024,
+        })),
+      },
+    });
+    try {
+      const layer24 = createRasterLayer({ name: 'Photo', width: 6_016, height: 4_016 });
+      const doc24 = createDocument({ name: 'Photo', width: 6_016, height: 4_016, layers: [layer24] });
+      const ample = await assessProjectSnapshotCapacity(doc24, 'editable');
+      expect(ample.decision).toBe('save-requested');
+
+      // Exhausted origin quota (500 MiB quota, 495 MiB used -> 0 B available after headroom).
+      vi.stubGlobal('navigator', {
+        storage: {
+          estimate: vi.fn(async () => ({
+            usage: 495 * 1024 * 1024,
+            quota: 500 * 1024 * 1024,
+          })),
+        },
+      });
+
+      const tight = await assessProjectSnapshotCapacity(doc24, 'editable');
+      expect(tight.decision).toBe('blocked');
+      expect(tight.reclaimableBytes).toBeGreaterThan(0);
+
+      // Attempting a physical snapshot save when origin quota is exhausted names both needed and reclaimable bytes.
+      const nextPixels = new Uint8Array(existing.composite.data.length);
+      for (let i = 0; i < nextPixels.length; i += 4) {
+        nextPixels[i] = (i * 73) & 255;
+        nextPixels[i + 1] = (i * 41) & 255;
+        nextPixels[i + 2] = (i * 19) & 255;
+        nextPixels[i + 3] = 255;
+      }
+      await expect(saveProjectDocumentSnapshotDetailed({
+        document: existing.document,
+        fidelity: 'flattened',
+        composite: { width: existing.document.width, height: existing.document.height, data: nextPixels },
+        readLayerPixels: () => null,
+      })).rejects.toThrow(/needs .*can be freed/i);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
