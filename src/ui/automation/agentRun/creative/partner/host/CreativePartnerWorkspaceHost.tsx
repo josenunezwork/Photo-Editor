@@ -8,6 +8,7 @@ import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/ge
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { useAskCommandCatalog } from './useAskCommandCatalog';
@@ -557,6 +558,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
     measuredEnhance,
     session,
   });
+  const onRepositionCrop = useCallback((position: Readonly<{ x: number; y: number }>) => {
+    return sessionRef.current?.repositionCrop?.(position) ?? false;
+  }, []);
   const photoPorts = useMemo<AskPhotoPorts | undefined>(
     () => (session ? {
       audition,
@@ -566,8 +570,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
       measuredEnhance,
       starterThumbnails,
       onMoreMoodsOpenChange,
+      onRepositionCrop,
     } : undefined),
-    [audition, auditioning, captureBefore, endAudition, session, measuredEnhance, starterThumbnails, onMoreMoodsOpenChange],
+    [audition, auditioning, captureBefore, endAudition, session, measuredEnhance, starterThumbnails, onMoreMoodsOpenChange, onRepositionCrop],
   );
   // MAGIC1 A1 item 3: Undo beside "Kept." is the editor's own Undo of the one command the Keep added (MAGIC1 E4's hook).
   const keptUndo = useGeneralImageKeptUndo();
@@ -699,7 +704,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
   const onDeviceServes = (text: string): boolean => {
     const document = useEditorStore.getState().document;
     const photo = photoNow();
-    return document !== null && (autoCorrectionKind(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
+    return document !== null && (autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
       || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null));
   };
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {

@@ -88,6 +88,13 @@ export const ASK_COPY = Object.freeze({
   // MAGIC1 A2: strength on the bar, and the likely next words after a draft.
   strength: 'Strength', strengthDown: 'Less Strength', strengthUp: 'More Strength',
   strengthValue: (percent: number) => `${percent.toString()} %`,
+  straightenAngle: 'Straighten Angle',
+  straightenLess: 'Less Angle',
+  straightenMore: 'More Angle',
+  cropDraftFrame: (aw: number, ah: number, x: number, y: number) => aw > 0 && ah > 0
+    ? `Draft ${aw.toString()}:${ah.toString()} crop frame at ${x.toString()}, ${y.toString()} — drag or use Arrow keys to reposition`
+    : `Draft crop frame at ${x.toString()}, ${y.toString()} — drag or use Arrow keys to reposition`,
+  cropDraftDragHint: 'Drag to reposition crop before Keep',
   samePhoto: 'Same as your photo: nothing to keep', followUps: 'Next words',
 });
 
@@ -285,6 +292,13 @@ export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([
 export const ASK_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'more', label: 'A bit more', text: 'A bit more' }),
   Object.freeze({ id: 'less', label: 'A bit less', text: 'A bit less' }),
+  Object.freeze({ id: 'undo', label: 'Undo that', text: 'Undo that' }),
+]);
+
+export const ASK_CROP_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
+  Object.freeze({ id: 'tighter', label: 'A bit tighter', text: 'A bit tighter' }),
+  Object.freeze({ id: 'wider', label: 'Wider', text: 'Wider' }),
+  Object.freeze({ id: 'landscape', label: 'Make it landscape', text: 'Make it landscape' }),
   Object.freeze({ id: 'undo', label: 'Undo that', text: 'Undo that' }),
 ]);
 
