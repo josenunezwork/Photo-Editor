@@ -11,9 +11,45 @@ export interface NotificationDetail {
   readonly message: string;
 }
 
-export interface EditorNotification {
+export type NotificationSubject =
+  | { readonly kind: 'document'; readonly documentId: string | null }
+  | { readonly kind: 'application'; readonly key: string };
+
+export type NotificationEnding =
+  | { readonly kind: 'timed'; readonly delayMs: number }
+  | { readonly kind: 'condition'; readonly key: string }
+  | { readonly kind: 'dismissed' };
+
+export interface NotificationPolicy {
+  readonly subject: NotificationSubject;
+  readonly ending: NotificationEnding;
+}
+
+export type ShowNotification = (
+  message: string,
+  tone?: NotificationTone,
+  action?: NotificationAction,
+  details?: readonly NotificationDetail[],
+  policy?: NotificationLifetime | NotificationPolicy,
+) => void;
+
+/** Operation outcomes describe an attempt, not a condition that remains true. */
+export function operationNotificationPolicy(documentId: string | null, tone: NotificationTone): NotificationPolicy {
+  return {
+    subject: { kind: 'document', documentId },
+    ending: { kind: 'timed', delayMs: tone === 'error' ? 8000 : tone === 'success' ? 4200 : 5200 },
+  };
+}
+
+export function conditionNotificationPolicy(documentId: string | null, key: string): NotificationPolicy {
+  return {
+    subject: documentId === null ? { kind: 'application', key } : { kind: 'document', documentId },
+    ending: { kind: 'condition', key },
+  };
+}
+
+export interface EditorNotification extends NotificationPolicy {
   count?: number;
-  lifetime?: NotificationLifetime;
   action?: NotificationAction;
   details?: readonly NotificationDetail[];
   createdAt: number;
@@ -41,7 +77,8 @@ export function appendActiveNotification(
   if (notification.tone !== 'error') return [...current, notification];
   const previous = current.find((item) => item.tone === notification.tone
     && item.message === notification.message
-    && item.lifetime === notification.lifetime
+    && JSON.stringify(item.subject) === JSON.stringify(notification.subject)
+    && JSON.stringify(item.ending) === JSON.stringify(notification.ending)
     && item.action?.run === notification.action?.run
     && item.action?.label === notification.action?.label
     && JSON.stringify(item.details) === JSON.stringify(notification.details));
@@ -51,16 +88,23 @@ export function appendActiveNotification(
     : item);
 }
 
-export function retireNotificationLifetime(current: readonly EditorNotification[], lifetime: NotificationLifetime): EditorNotification[] {
-  return current.filter((item) => item.lifetime !== lifetime);
+/** Only the observer of a condition withdraws it; history is independent. */
+export function retireNotificationCondition(
+  current: readonly EditorNotification[], key: string, subject: NotificationSubject,
+): EditorNotification[] {
+  return current.filter((item) => !(item.ending.kind === 'condition' && item.ending.key === key
+    && item.subject.kind === subject.kind
+    && (item.subject.kind === 'document' && subject.kind === 'document'
+      ? item.subject.documentId === subject.documentId
+      : item.subject.kind === 'application' && subject.kind === 'application' && item.subject.key === subject.key)));
 }
 
-export function notificationAutoDismissDelay(tone: NotificationTone): number | null {
-  if (tone === 'error') {
-    return null;
-  }
+export function notificationsForDocument(current: readonly EditorNotification[], documentId: string | null): EditorNotification[] {
+  return current.filter((item) => item.subject.kind === 'application' || item.subject.documentId === documentId);
+}
 
-  return tone === 'success' ? 4200 : 5200;
+export function notificationAutoDismissDelay(ending: NotificationEnding): number | null {
+  return ending.kind === 'timed' ? ending.delayMs : null;
 }
 
 export function appendNotificationHistory(

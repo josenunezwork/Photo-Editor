@@ -1,9 +1,12 @@
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { describe, expect, it } from 'vitest';
 
 import {
   appendActiveNotification,
   appendNotificationHistory,
-  retireNotificationLifetime,
+  conditionNotificationPolicy,
+  retireNotificationCondition,
+  notificationsForDocument,
   notificationAgeLabel,
   notificationAutoDismissDelay,
   snapshotNotificationDetails,
@@ -11,17 +14,19 @@ import {
 } from './notifications';
 
 function notice(id: number): EditorNotification {
-  return { createdAt: id, id, message: 'Notice ' + id.toString(), tone: 'info' };
+  return { ...operationNotificationPolicy(null, 'info'), createdAt: id, id, message: 'Notice ' + id.toString(), tone: 'info' };
 }
 
-describe('notificationAutoDismissDelay', () => {
-  it('keeps errors until the user dismisses them', () => {
-    expect(notificationAutoDismissDelay('error')).toBeNull();
+describe('notification endings', () => {
+  it('times operation errors while conditions and explicit dismissal have no timer', () => {
+    expect(notificationAutoDismissDelay(operationNotificationPolicy('a', 'error').ending)).toBe(8000);
+    expect(notificationAutoDismissDelay(conditionNotificationPolicy('a', 'recovery').ending)).toBeNull();
+    expect(notificationAutoDismissDelay({ kind: 'dismissed' })).toBeNull();
   });
 
-  it('lets success and informational feedback clear after a readable interval', () => {
-    expect(notificationAutoDismissDelay('success')).toBeGreaterThanOrEqual(4_000);
-    expect(notificationAutoDismissDelay('info')).toBeGreaterThan(notificationAutoDismissDelay('success') ?? 0);
+  it('gives success and information a readable interval', () => {
+    expect(notificationAutoDismissDelay(operationNotificationPolicy('a', 'success').ending)).toBe(4200);
+    expect(notificationAutoDismissDelay(operationNotificationPolicy('a', 'info').ending)).toBe(5200);
   });
 });
 
@@ -68,8 +73,8 @@ describe('notificationAgeLabel', () => {
 describe('live notification grouping and state retirement', () => {
   it('groups repeated identical errors while history retains every occurrence', () => {
     const first: EditorNotification = { ...notice(1), tone: 'error', message: 'Failed' };
-    const second = { ...first, id: 2, createdAt: 2 };
-    const third = { ...first, id: 3, createdAt: 3 };
+    const second = { ...first, id: 2, ...operationNotificationPolicy(null, 'info'), createdAt: 2 };
+    const third = { ...first, id: 3, ...operationNotificationPolicy(null, 'info'), createdAt: 3 };
     const active = [first, second, third].reduce(appendActiveNotification, [] as EditorNotification[]);
     const history = [first, second, third].reduce<EditorNotification[]>((items, item) => appendNotificationHistory(items, item), []);
     expect(active).toEqual([{ ...third, count: 3 }]);
@@ -83,7 +88,8 @@ describe('live notification grouping and state retirement', () => {
       { action: { ...first.action!, run: () => undefined } },
       { action: { ...first.action!, label: 'Recover' } },
       { details: [{ message: 'A different layer failed' }] },
-      { lifetime: 'inline-text-draft' as const },
+      conditionNotificationPolicy('a', 'inline-text-draft'),
+      operationNotificationPolicy('another-document', 'info'),
       { tone: 'info' as const },
       { message: 'Something else failed' },
     ]) {
@@ -92,11 +98,30 @@ describe('live notification grouping and state retirement', () => {
   });
 
   it('retires state notices without removing other errors or their history', () => {
-    const state: EditorNotification = { ...notice(1), tone: 'error', lifetime: 'inline-text-draft' };
+    const state: EditorNotification = { ...notice(1), tone: 'error', ...conditionNotificationPolicy('a', 'inline-text-draft') };
     const event: EditorNotification = { ...notice(2), tone: 'error' };
     const history = [state, event];
-    expect(retireNotificationLifetime(history, 'inline-text-draft')).toEqual([event]);
+    expect(retireNotificationCondition(history, 'inline-text-draft', { kind: 'document', documentId: 'a' })).toEqual([event]);
     expect(history).toEqual([state, event]);
-    expect(retireNotificationLifetime(history, 'annotation-placement')).toEqual(history);
+    expect(retireNotificationCondition(history, 'annotation-placement', { kind: 'document', documentId: 'a' })).toEqual(history);
   });
+});
+
+it('binds visibility to the document, including an empty workspace, without losing history', () => {
+  const a = { ...notice(1), ...operationNotificationPolicy('a', 'error') };
+  const b = { ...notice(2), ...operationNotificationPolicy('b', 'error') };
+  const empty = notice(3);
+  const global = { ...notice(4), ...conditionNotificationPolicy(null, 'browser-storage') };
+  const history = [a, b, empty, global];
+  expect(notificationsForDocument(history, 'a')).toEqual([a, global]);
+  expect(notificationsForDocument(history, 'b')).toEqual([b, global]);
+  expect(notificationsForDocument(history, null)).toEqual([empty, global]);
+  expect(history).toHaveLength(4);
+});
+
+it('withdraws only the named condition and its exact subject', () => {
+  const a = { ...notice(1), ...conditionNotificationPolicy('a', 'recovery') };
+  const b = { ...notice(2), ...conditionNotificationPolicy('b', 'recovery') };
+  const other = { ...notice(3), ...conditionNotificationPolicy('a', 'placement') };
+  expect(retireNotificationCondition([a, b, other], 'recovery', a.subject)).toEqual([b, other]);
 });

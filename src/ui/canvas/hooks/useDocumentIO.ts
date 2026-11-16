@@ -24,7 +24,7 @@ import {
   cleanupRecoveryCheckpoint,
 } from '@/lib/platform/sessionRecovery';
 import { errorMessage } from '@/lib/platform/errors';
-import { snapshotNotificationDetails, type NotificationDetail } from '@/lib/platform/notifications';
+import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification, type NotificationDetail } from '@/lib/platform/notifications';
 import {
   ensureReadPermission,
   ensureReadWritePermission,
@@ -358,7 +358,7 @@ export interface DocumentLifecyclePorts {
     sourceLayerIdByRuntimeId: ReadonlyMap<string, string>;
   };
   readonly setCloseDocumentRequest: (request: CloseDocumentRequest | null) => void;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction, details?: readonly NotificationDetail[]) => void;
+  readonly showToast: ShowNotification;
   readonly sourceDocumentDraftIsActive: () => boolean;
   readonly sourceDocumentEditIsActive: () => boolean;
   readonly strokeRef: MutableRefObject<StrokeSession | null>;
@@ -415,6 +415,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     tabOperationBusyRef,
     tabTransitionRef,
   } = ports;
+  // Opening and switching publish their result for the newly installed document.
+  const showInstalledDocumentToast = useCallback<ShowNotification>((message, tone = 'info', action, details, policy) => {
+    showToast(message, tone, action, details, policy ?? operationNotificationPolicy(useEditorStore.getState().document?.id ?? null, tone));
+  }, [showToast]);
   const reportRecoveryCleanupFailure = useCallback((retry: (() => void) | null) => {
     showToast(recoveryCleanupFailureMessage(), 'error', retry ? {
       label: recoveryCleanupRetryLabel,
@@ -577,7 +581,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             }
           });
           registerPendingFullResolutionUpgrade(nextDocument.id, upgrade);
-          void upgrade.catch(() => showToast(FULL_RESOLUTION_COPY.failed, 'error'));
+          void upgrade.catch(() => showToast(FULL_RESOLUTION_COPY.failed, 'error', undefined, undefined, operationNotificationPolicy(nextDocument.id, 'error')));
         }
         try {
           await options.beforeRepairPublication?.();
@@ -602,7 +606,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'image');
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
-          if (warning) showToast(warning, 'info');
+          if (warning) showToast(warning, 'info', undefined, undefined, operationNotificationPolicy(nextDocument.id, 'info'));
         });
 
         return;
@@ -864,7 +868,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'project');
             captureRecentAssetRef.current(file.name, 'project', runtimeOptions.recentCaptureToken);
           }
-          if (runtimeOptions.announce !== false) showToast('Opened ' + file.name, 'success');
+          if (runtimeOptions.announce !== false) showInstalledDocumentToast('Opened ' + file.name, 'success');
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -875,7 +879,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, showToast, tabTransitionRef],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, showToast, tabTransitionRef, showInstalledDocumentToast],
   );
 
   const openOpenRaster = useCallback(
@@ -958,7 +962,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'project');
             captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
           }
-          showToast(
+          showInstalledDocumentToast(
             warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
             warningSummary ? 'info' : 'success',
           );
@@ -972,7 +976,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef, showInstalledDocumentToast],
   );
 
   const openPhotoshop = useCallback(
@@ -1083,13 +1087,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
         }
         if (warningSummary) {
-          showToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
+          showInstalledDocumentToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
         } else {
-          showToast(`Opened ${file.name}`, 'success');
+          showInstalledDocumentToast(`Opened ${file.name}`, 'success');
         }
       });
     },
-    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef],
+    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef, showInstalledDocumentToast],
   );
 
   const createNewDocument = useCallback(
@@ -1162,9 +1166,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         startContext: 'blank-canvas',
         transitionToken,
       });
-      showToast('Created new document', 'success');
+      showInstalledDocumentToast('Created new document', 'success');
     },
-    [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef],
+    [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef, showInstalledDocumentToast],
   );
 
   const createSample = useCallback(async (
@@ -1209,7 +1213,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       : sample.document;
 
     setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken });
-    showToast('Opened layered sample project', 'success');
+    showInstalledDocumentToast('Opened layered sample project', 'success');
 
     if (hasRemainder) {
       const hydrateRemainder = () => {
@@ -1311,7 +1315,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
     }
     return true;
-  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, showToast, tabTransitionRef]);
+  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, showInstalledDocumentToast, showToast, tabTransitionRef]);
 
   const setPagingEnabled = useRef(false);
   const refreshPagedTabBytes = useCallback(async () => {
@@ -2136,7 +2140,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             } }
             : { disposition: 'unconfirmed', code: 'failure' };
         } catch { /* Optional evidence cannot interrupt native publication. */ }
-        showToast(`Switched to ${targetTab.title}`, 'info');
+        showInstalledDocumentToast(`Switched to ${targetTab.title}`, 'info');
       } catch (error) {
         observationError = error;
         outcome = { disposition: 'unconfirmed', code: 'failure' };
@@ -2156,7 +2160,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showInstalledDocumentToast, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string): Promise<
     | { action: 'cancel' | 'discard' }
