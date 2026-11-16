@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import type { DocumentSaveDestination, DocumentTabSession } from '@/lib/document/documentTabs';
+import { assignDocumentTabLabels } from '@/lib/document/documentTabLabels';
 import type { Document } from '@/model/Document';
 
 /**
@@ -58,7 +59,7 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
     const liveIds = new Set(tabs.map((tab) => tab.id));
     const retainedSaved = new Map([...saved].filter(([tabId]) => liveIds.has(tabId)));
     set({
-      tabs: tabs.map((tab) => tab.session !== null && saved.get(tab.id) === tab.session.document
+      tabs: assignDocumentTabLabels(tabs, get().tabs).map((tab) => tab.session !== null && saved.get(tab.id) === tab.session.document
         ? { ...tab, dirty: false, session: { ...tab.session, dirty: false } as NonNullable<typeof tab.session> }
         : tab),
       activeTabId,
@@ -81,13 +82,13 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
     const savedDocumentByTabId = new Map(get().savedDocumentByTabId);
     if (destination === 'on-disk') savedDocumentByTabId.set(tabId, document);
     set({
-      tabs: get().tabs.map((candidate) => candidate.id === tabId ? {
+      tabs: assignDocumentTabLabels(get().tabs.map((candidate) => candidate.id === tabId ? {
         ...candidate,
         dirty: session.dirty,
         saveDestination: destination,
         title: document.name.trim() || projectName.replace(/(?:\.gimpshop)+$/i, '') || 'Untitled',
         session,
-      } : candidate),
+      } : candidate), get().tabs),
       savedDocumentByTabId,
     });
     return true;

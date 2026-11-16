@@ -35,6 +35,12 @@ export interface DocumentTabSummary {
   kind: DocumentTabKind;
   dirty: boolean;
   memoryBytes: number;
+  /** Session-only label; the document and saved filename retain their original names. */
+  displayTitle?: string;
+  preview?: string;
+  width?: number;
+  height?: number;
+  origin?: Readonly<{ kind: 'opened-file' | 'recovered' | 'project'; name?: string }>;
 }
 
 /**
@@ -58,8 +64,6 @@ export interface DocumentTabSession extends DocumentTabSummary {
   /** The proven destination for the exact saved object; absent means no savepoint. */
   saveDestination?: DocumentSaveDestination;
   smartObjectEdit?: SmartObjectContentsEdit;
-  /** Small display-only last frame; full-size pixels and History remain in local pages. */
-  preview?: string;
 }
 
 export function createEmptyDocumentTab(id: string, title = 'No document'): DocumentTabSession {
@@ -253,8 +257,9 @@ export function documentTabStripKeyboardAction(
 }
 
 export function toDocumentTabSummary(tab: DocumentTabSession): DocumentTabSummary {
-  const { id, title, kind, dirty, memoryBytes } = tab;
-  return { id, title, kind, dirty, memoryBytes };
+  const { id, title, kind, dirty, memoryBytes, displayTitle, preview, origin } = tab;
+  return { id, title, kind, dirty, memoryBytes, displayTitle, preview, origin,
+    width: tab.session?.document?.width, height: tab.session?.document?.height };
 }
 
 export function formatDocumentTabsMemory(tabs: readonly DocumentTabSession[]): string {
