@@ -300,6 +300,18 @@ describe('current applied effect', () => {
   });
 });
 
+it('offers the next addition after a document change that writes no History, such as an open finishing its layers', async () => {
+  currentAppliedEffect(store());
+  const document = store().document!;
+  const count = store().history.undoStack.length;
+  useEditorStore.setState({ document: { ...document, layers: document.layers.map((layer) => ({ ...layer, name: layer.name + ' hydrated' })) } });
+  await Promise.resolve();
+  expect(store().history.undoStack).toHaveLength(count);
+  const offer = await offerFrom(() => store().addEffectToActiveLayer('exposure'));
+  expect(offer?.label).toBe('Exposure');
+  expect(currentAppliedEffect(store())).toBe(offer);
+});
+
 it('offers the next addition after a layer selection that writes no History', async () => {
   currentAppliedEffect(store());
   const layerId = store().activeLayerId!;

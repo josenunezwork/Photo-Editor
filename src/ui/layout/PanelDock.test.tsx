@@ -92,6 +92,19 @@ describe('Pro dock content reveal', () => {
     localStorage.removeItem('gimpshop:proPanelDockSplit');
   });
 
+  it('keeps every collapsed Pro panel at its header height, the wrapped Navigator included', () => {
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
+      layers: false, properties: false, history: true, color: true,
+      scopes: true, navigator: true, channels: true, project: true,
+    } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    for (const title of ['History', 'Color', 'Scopes', 'Navigator', 'Channels', 'Project']) {
+      const header = screen.getByRole('button', { name: new RegExp('^Expand ' + title + ' panel') });
+      // Without `shrink-0` a flex group crushes a collapsed section to nothing and the next header covers it.
+      expect(header.closest('section')?.className, title).toContain('shrink-0');
+    }
+  });
+
   it('opens History in its own scroll area while retaining Layers', () => {
     useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
       layers: false, properties: false, history: true, color: true,

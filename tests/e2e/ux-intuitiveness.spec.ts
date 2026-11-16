@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 
 import { clickStartMoreOption, collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample } from './helpers';
@@ -127,8 +128,11 @@ test('Pro groups advanced layer operations into discoverable submenus', async ({
   }
 
   await page.getByRole('menuitem', { name: 'Clipping & Scope', exact: true }).click();
-  await expect(page.getByRole('menu', { name: 'Clipping & Scope' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Create Clipping Mask', exact: true })).toBeVisible();
+  const clipping = page.getByRole('menu', { name: 'Clipping & Scope' });
+  await expect(clipping).toBeVisible();
+  // A leaf's accessible name carries its shortcut chord after the label
+  // ('Create Clipping Mask Cmd+Alt+G'), so the label is anchored at the start.
+  await expect(clipping.getByRole('menuitem', { name: /^Create Clipping Mask\b/ })).toBeVisible();
   browserErrors.assertClean();
 });
 
@@ -205,9 +209,10 @@ test.describe('grouped editor menus at 1280 x 720', () => {
     await expectInsideViewport(page, 'Image');
 
     // The five named groups plus the geometry block a person looks for first,
-    // all above the fold rather than 59% of the menu below it.
-    for (const label of ['Tone', 'Color', 'Repair & Detail', 'Artistic', 'Image Size…']) {
-      await expect(image.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
+    // all above the fold rather than 59% of the menu below it. Image Size…
+    // prints its chord in its accessible name, so it is anchored at the start.
+    for (const name of [/^Tone$/, /^Color$/, /^Repair & Detail$/, /^Artistic$/, /^Image Size…/]) {
+      await expect(image.getByRole('menuitem', { name })).toBeVisible();
     }
 
     await image.getByRole('menuitem', { name: 'Repair & Detail', exact: true }).click();
@@ -311,7 +316,7 @@ test('the Pro dock keeps seven sample rows and a filling Inspector with a reacha
   const positionSection = inspectorGroup.locator('[data-inspector-section="position"]');
   await expect(positionSection).toBeVisible();
   await positionSection.getByRole('button', { name: /^Position & transform/ }).click();
-  const offsetX = positionSection.getByRole('spinbutton', { exact: true, name: 'X' });
+  const offsetX = positionSection.getByRole('spinbutton', { exact: true, name: transformGeometryCopy.x });
   await expect(offsetX).toBeVisible();
 
   // Each Pro panel body is its own scroll region, named for its panel, and the

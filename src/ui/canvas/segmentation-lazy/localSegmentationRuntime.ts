@@ -27,10 +27,30 @@ interface LiteRtModule {
 
 const loadedWasm = new WeakMap<LiteRtModule, Map<string, Promise<void>>>();
 
+/**
+ * One line the LiteRT runtime writes to stdout or stderr. Emscripten sends stderr to `console.error`
+ * by default, so the native runtime's start-up notes ("INFO: Creating LiteRT environment", "WARNING:
+ * NPU accelerator could not be loaded") read as page errors on every idle warm-up. Its own INFO,
+ * VERBOSE, DEBUG and WARNING lines are diagnostics and go to `console.debug`; an ERROR or FATAL line,
+ * or any unprefixed stderr text (an Emscripten abort), stays an error. A failed load still rejects
+ * `loadLiteRt` and reaches the caller as an error regardless of what was logged.
+ */
+export function routeLiteRtLog(line: string, stream: 'out' | 'err', sink: Pick<Console, 'debug' | 'error'> = console): void {
+  if (/^(?:INFO|VERBOSE|DEBUG|WARNING):/.test(line) || (stream === 'out' && !/^(?:ERROR|FATAL):/.test(line))) sink.debug(line);
+  else sink.error(line);
+}
+
+/** Emscripten reads `print`/`printErr` from the global `Module` its factory receives; keep any `locateFile` already there. */
+function installLiteRtLogRouting(): void {
+  const host = globalThis as typeof globalThis & { Module?: Record<string, unknown> };
+  host.Module = { ...host.Module, print: (line: string) => routeLiteRtLog(line, 'out'), printErr: (line: string) => routeLiteRtLog(line, 'err') };
+}
+
 /** LiteRT itself owns one page-global runtime; never ask it to load twice. */
 function loadWasmOnce(module: LiteRtModule, wasmUrl: string): Promise<void> {
   let paths = loadedWasm.get(module); if (!paths) { paths = new Map(); loadedWasm.set(module, paths); }
   const existing = paths.get(wasmUrl); if (existing) return existing;
+  installLiteRtLogRouting();
   const attempt = module.loadLiteRt(wasmUrl).then(() => undefined);
   paths.set(wasmUrl, attempt);
   void attempt.catch(() => { if (paths!.get(wasmUrl) === attempt) paths!.delete(wasmUrl); });

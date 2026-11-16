@@ -790,11 +790,14 @@ function NavigatorDockPanel({
   collapsed,
   headerButtonRef,
   onToggle,
+  scrollGroup,
 }: {
   badgeInput: PanelDockBadgeInput;
   collapsed: boolean;
   headerButtonRef: Ref<HTMLButtonElement>;
   onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** Set by `ProDockGroup` on its children; without it the collapsed panel shrinks to nothing under its neighbour. */
+  scrollGroup?: 'stack' | 'inspector';
 }) {
   // Viewport coverage updates on zoom and edge pans; subscribing here instead
   // of at the PanelDock root avoids re-rendering Layers, Inspector, History,
@@ -821,6 +824,7 @@ function NavigatorDockPanel({
       collapsed={collapsed}
       headerButtonRef={headerButtonRef}
       onToggle={onToggle}
+      scrollGroup={scrollGroup}
       title="Navigator"
     >
       <NavigatorPanel />
