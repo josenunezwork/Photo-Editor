@@ -82,6 +82,7 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
         ],
         "duplicate": [
           "Layer > Duplicate Layer",
+          "Layer > Duplicate Layer With Options",
           "Layer > Duplicate Selected Layers",
         ],
         "export": [

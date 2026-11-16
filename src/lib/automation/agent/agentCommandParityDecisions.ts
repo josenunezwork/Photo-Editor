@@ -574,6 +574,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.layer.delete-layer-mask': { tier: 'manual-only', rationale: 'Destructive; discards mask pixels.' },
   'editor.layer.delete-selected-layers': { tier: 'manual-only', rationale: 'Destructive and multi-select; discards layers and their pixels.' },
   'editor.layer.duplicate-layer': { tier: 'reviewed-local', rationale: 'Stack authoring with no typed verb; manage_layer_stack has no duplicate action.' },
+  'editor.layer.duplicate-layer-with-options': { tier: 'reviewed-local', rationale: 'Stack authoring with no typed verb; manage_layer_stack has no duplicate action and the options dialog requires UI input.' },
   'editor.layer.duplicate-selected-layers': { tier: 'reviewed-local', rationale: 'Multi-select duplication; the typed tool addresses one observed layer per call.' },
   'editor.layer.expand-all-groups': { tier: 'reviewed-local', rationale: 'Panel disclosure state; no typed tool and no document effect.' },
   'editor.layer.fill-layer-to-canvas': { tier: 'agent-run', rationale: 'transform_layer fill against the canvas; same rect helper as the menu command.' },
