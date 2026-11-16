@@ -455,11 +455,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { operation(); } catch (error) { if (firstError === null) firstError = error; }
     };
     attempt(() => { tabTransitionRef.current = false; });
+    // The render loop retires a tab switch's preview frame only on a frame drawn
+    // outside the transition; the restored document's frame was drawn inside it,
+    // so without one more frame the reduced preview stays over the canvas.
+    attempt(() => { dirtyRef.current = true; });
     attempt(() => { tabOperationBusyRef.current = false; });
     attempt(() => { publishDocumentTabsBusyToEditorChrome(false); });
     attempt(() => { setDocumentTabsBusy(false); });
     if (firstError !== null) throw firstError;
-  }, [setDocumentTabsBusy, tabOperationBusyRef, tabTransitionRef]);
+  }, [dirtyRef, setDocumentTabsBusy, tabOperationBusyRef, tabTransitionRef]);
   const acquireTabBusy = useCallback(() => {
     try {
       tabOperationBusyRef.current = true;

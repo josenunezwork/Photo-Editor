@@ -1017,6 +1017,34 @@ describe('useDocumentLifecycle close ordering', () => {
     });
   });
 
+  it('owes the canvas a frame after a tab switch so the reduced preview frame is retired', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const target = createBlankDocument(8, 8, 'Target');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().setDocument(target, { dirty: false });
+    const targetSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().restoreDocumentSession(sourceSession);
+    useDocumentTabsStore.getState().publish([
+      sessionTab('source', sourceSession),
+      { ...sessionTab('target', targetSession), preview: 'data:image/png;base64,' },
+    ], 'source');
+    const ports = lifecyclePorts(source);
+    // Worst case for the render loop: every frame owed during the transition is
+    // drawn before it ends, while the preview frame may not be retired yet.
+    let transition = false;
+    ports.tabTransitionRef = {
+      get current() { return transition; },
+      set current(next: boolean) { if (transition && !next) ports.dirtyRef.current = false; transition = next; },
+    };
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await result.current.switchDocumentTab('target');
+
+    expect(useEditorStore.getState().document).toBe(target);
+    expect(ports.tabTransitionRef.current).toBe(false);
+    expect(ports.dirtyRef.current).toBe(true);
+  });
+
   it.each([true, false])('captures an active no-handle edit newer than the tab projection, initially dirty=%s', async (dirty) => {
     const document = createBlankDocument(8, 8, 'Original');
     useEditorStore.getState().setDocument(document, { dirty });
