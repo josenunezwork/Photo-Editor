@@ -66,4 +66,3 @@ export function openColorRangeDialog(): boolean {
   });
   return true;
 }
-

@@ -303,4 +303,3 @@ export async function captureThumbnailAsync(
     if (!raw) return null;
     return encodeThumbnailDataUrl(new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength), width, height);
   }
-
