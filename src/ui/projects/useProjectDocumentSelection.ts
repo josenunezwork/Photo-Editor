@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
 import type { ProjectExportReservation } from './useProjectBatchExportWorkflow';
@@ -30,14 +31,22 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const owner = useRef<BatchOwner | null>(null);
   const ports = useRef(work);
   ports.current = work;
-  const [selection, setSelection] = useState({ projectId, enabled: false, ids: new Set<string>() });
+  const initialSelection = () => {
+    const saved = readProjectGridView(projectId);
+    const available = new Set(documents.map(ref => ref.id));
+    return { projectId, enabled: saved.selectionMode, ids: new Set(saved.selected.filter(id => available.has(id))) };
+  };
+  const [selection, setSelection] = useState(initialSelection);
+  useEffect(() => {
+    if (selection.projectId === projectId) writeProjectGridView(projectId, { selected: [...selection.ids], selectionMode: selection.enabled });
+  }, [projectId, selection]);
   const [result, setResult] = useState<ProjectDocumentBatchResult | null>(null);
   const [progress, setProgress] = useState<{ projectId: string; done: number; total: number } | null>(null);
   const [removal, setRemoval] = useState<{ projectId: string; targets: ProjectDocumentTarget[] } | null>(null);
 
   useLayoutEffect(() => {
     mounted.current = true;
-    setSelection({ projectId, enabled: false, ids: new Set() });
+    setSelection(initialSelection());
     setResult(null); setProgress(null); setRemoval(null);
     setInspection({ projectId, open: false, visit: visitRef.current });
     let present = isProjectDetail(projectId);
@@ -180,6 +189,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       });
       return true;
     },
+    selectOnly: (id: string) => setSelection(value => ({ ...value, ids: new Set([id]) })),
     ids, enabled: selection.projectId === projectId && selection.enabled,
     toggleMode: () => setSelection(value => ({ ...value, enabled: !value.enabled })),
     toggle: (id: string) => setSelection(value => {
