@@ -65,3 +65,11 @@ export const CURVE_PRESETS = [
   { value: 'fade', label: 'Fade', points: [{ x: 0, y: 0.12 }, { x: 0.5, y: 0.53 }, { x: 1, y: 0.94 }] },
   { value: 'reset', label: 'Reset', points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] },
 ];
+export const LEVELS_INLINE_COPY = {
+  edit: 'Edit Levels…',
+  compositeSource: 'Composite after effects',
+  channel: 'Channel',
+  fields: { lowInput: 'Input black', gamma: 'Gamma', highInput: 'Input white', lowOutput: 'Output black', highOutput: 'Output white' },
+  clampInput: 'Clamp input',
+  clampOutput: 'Clamp output',
+} as const;

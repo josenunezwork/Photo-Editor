@@ -56,7 +56,6 @@ import {
   historyReturnOnDemandChunkRoot,
   layerAlignmentOnDemandChunkRoot,
   channelMixerReviewOnDemandChunkRoot,
-  levelsReviewOnDemandChunkRoot,
   libraryVersionReviewOnDemandChunkRoot,
   savedSelectionManagementOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
@@ -277,7 +276,6 @@ function hostedArtifactPostBuild() {
         historyReturn: emittedFiles(resolve(dist, 'history-return-lazy')),
         layerAlignment: emittedFiles(resolve(dist, 'layer-alignment-lazy')),
         channelMixerReview: emittedFiles(resolve(dist, 'channel-mixer-review-lazy')),
-        levelsReview: emittedFiles(resolve(dist, 'levels-review-lazy')),
         libraryVersionReview: emittedFiles(resolve(dist, 'library-version-review-lazy')),
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
@@ -606,7 +604,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'history-return', match: 'prefix', path: 'src/ui/panels/history-return-lazy/' },
   { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
-  { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
   // IMP55 split `recipes.ts` by responsibility, but the catalog remains one
@@ -1112,8 +1109,6 @@ export function emittedChunkFileName(chunkName: string): string {
   if (channelMixerReviewRoot) return `${channelMixerReviewRoot}/[name]-[hash].js`;
   const effectColorReviewRoot = effectColorReviewOnDemandChunkRoot(chunkName);
   if (effectColorReviewRoot) return `${effectColorReviewRoot}/[name]-[hash].js`;
-  const levelsReviewRoot = levelsReviewOnDemandChunkRoot(chunkName);
-  if (levelsReviewRoot) return `${levelsReviewRoot}/[name]-[hash].js`;
   const libraryVersionReviewRoot = libraryVersionReviewOnDemandChunkRoot(chunkName);
   if (libraryVersionReviewRoot) return `${libraryVersionReviewRoot}/[name]-[hash].js`;
   const savedSelectionManagementRoot = savedSelectionManagementOnDemandChunkRoot(chunkName);

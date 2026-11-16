@@ -145,7 +145,7 @@ describe('photographic curve gestures', () => {
     // Reset on an identity curve is deliberately a no-op.
     expect(h.history()).toBe(preset.value === 'reset' ? 0 : 1);
     if (preset.value !== 'reset') { act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(h.original); }
-    expect(h.container.querySelectorAll('[data-curve-reference]')).toHaveLength(3);
+    expect(h.container.querySelectorAll('[data-curve-reference]')).toHaveLength(4);
   });
   it('picks a photo tone and drags its output in one draft with no tool bubble-through', async () => {
     const h = fixture(true);

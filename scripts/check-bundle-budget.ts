@@ -341,7 +341,6 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/panels/layer-alignment-lazy/',
   'src/ui/panels/channel-mixer-review-lazy/',
   'src/ui/automation/jobs/start-review/',
-  'src/ui/panels/levels-review-lazy/',
   'src/ui/projects/version-review-lazy/',
   'src/ui/dialogs/saved-selection-management-lazy/',
   // Install-precached, but parsed only when actual Library maintenance is due.
@@ -558,7 +557,6 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'history-return-',
   'layer-alignment-',
   'channel-mixer-review-',
-  'levels-review-',
   'library-version-review-',
   'saved-selection-management-',
   // The whole-layer CPU filters. This one is not hygiene: the registry is
@@ -676,7 +674,6 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'history-return-lazy/',
   'layer-alignment-lazy/',
   'channel-mixer-review-lazy/',
-  'levels-review-lazy/',
   'library-version-review-lazy/',
   'saved-selection-management-lazy/',
   // The 22 whole-layer CPU filters (Image > Filters), reserved 2026-09-03 with
@@ -797,7 +794,6 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'history-return-lazy',
   'layer-alignment-lazy',
   'channel-mixer-review-lazy',
-  'levels-review-lazy',
   'library-version-review-lazy',
   'saved-selection-management-lazy',
   // The 22 whole-layer CPU filters. Unlike every root above, this one arrives

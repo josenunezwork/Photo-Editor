@@ -12,7 +12,7 @@ import type {
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Select, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber } from './ParameterSliderControls';
 import { TooltipButton } from './inspectorPrimitives';
 import {
   CURVE_EDIT_COPY,
@@ -28,11 +28,13 @@ import {
 } from './toneWidgetsCopy';
 
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
+import { AdjustmentDisclosure, ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
+import { LEVELS_INLINE_COPY } from './toneWidgetsCopy';
 import { useCurvePointEditing } from './useCurvePointEditing';
 import { useCurveInput } from './useCurveInput';
 import { CurvePhotoPicker } from './CurvePhotoPicker';
 
-const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
+const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue', 'alpha'];
 
 interface LevelsWidgetProps {
   createGesture: EffectGestureFactory<LevelsMap>;
@@ -45,47 +47,51 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
   const [channel, setChannel] = useState<LevelsChannel>('value');
   const current = levels[channel];
 
-  const update = (field: keyof typeof current, next: number | boolean) => {
-    const nextLevels: LevelsMap = {
-      ...levels,
-      [channel]: {
-        ...current,
-        [field]: next,
-      },
-    };
-
-    onSet(nextLevels);
+  const field = (name: 'lowInput' | 'gamma' | 'highInput' | 'lowOutput' | 'highOutput') => {
+    const min = name === 'gamma' ? 0.1 : name === 'highInput' ? current.lowInput : name === 'highOutput' ? current.lowOutput : 0;
+    const max = name === 'gamma' ? 10 : name === 'lowInput' ? current.highInput : name === 'lowOutput' ? current.highOutput : 1;
+    const step = name === 'gamma' ? 0.01 : 0.001;
+    const label = LEVELS_INLINE_COPY.fields[name];
+    const gesture = mapEffectGesture(createGesture, (next: number) => ({ ...levels, [channel]: { ...current, [name]: clampFinite(next, min, max) } }));
+    return <div className="min-w-0 space-y-1" key={name}>
+      <span className="block text-[10px] text-muted">{label}</span>
+      <EffectNumberInput exact createGesture={gesture} label={label + ' value'} min={min} max={max} step={step} value={current[name]}
+        onSet={next => { const handle = gesture(); if (handle?.preview(next)) handle.commit(); }} />
+      <EffectDraftSlider createGesture={gesture} constrain={next => clampFinite(next, min, max)}
+        label={label} min={name === 'gamma' ? 0.1 : 0} max={name === 'gamma' ? 10 : 1} step={step} value={current[name]} />
+    </div>;
   };
 
-  return (
-    <div className="space-y-3 rounded border border-border bg-inset p-2">
-      <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-        <span className="text-[11px] text-muted">Channel</span>
-        <Select
-          label="Levels channel"
-          onChange={(next) => setChannel(next as LevelsChannel)}
-          options={TONE_CHANNELS.map((entry) => ({ value: entry, label: CHANNEL_LABELS[entry] }))}
-          value={channel}
-        />
-      </div>
-      <HistogramGraph channel={channel} histogram={histogram} />
-      <div className="space-y-2" key={channel}>
-        <DualSlider createGesture={mapEffectGesture(createGesture, ([low, high]: readonly [number, number]) => ({ ...levels, [channel]: { ...current, lowInput: low, highInput: high } }))} label="Input" max={1} min={0} step={0.001} values={[current.lowInput, current.highInput]} />
-        <ScalarSliderControl createGesture={mapEffectGesture(createGesture, (next: number) => ({ ...levels, [channel]: { ...current, gamma: next } }))} spec={{ name: 'gamma', label: 'Gamma', kind: 'slider', min: 0.1, max: 10, step: 0.01, defaultValue: 1 }} value={current.gamma} onSet={(next) => update('gamma', next)} />
-        <DualSlider createGesture={mapEffectGesture(createGesture, ([low, high]: readonly [number, number]) => ({ ...levels, [channel]: { ...current, lowOutput: low, highOutput: high } }))} label="Output" max={1} min={0} step={0.001} values={[current.lowOutput, current.highOutput]} />
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="flex items-center gap-2 text-[11px] text-secondary">
-          <input checked={current.clampInput} className="h-4 w-4 accent-[var(--accent)]" onChange={(event) => update('clampInput', event.currentTarget.checked)} type="checkbox" />
-          Clamp input
-        </label>
-        <label className="flex items-center gap-2 text-[11px] text-secondary">
-          <input checked={current.clampOutput} className="h-4 w-4 accent-[var(--accent)]" onChange={(event) => update('clampOutput', event.currentTarget.checked)} type="checkbox" />
-          Clamp output
-        </label>
-      </div>
+  return <div className="space-y-2 rounded border border-border bg-panel-raised p-2">
+    <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+      <span className="text-[11px] text-muted">{LEVELS_INLINE_COPY.channel}</span>
+      <Select label="Levels channel" onChange={next => setChannel(next as LevelsChannel)}
+        options={TONE_CHANNELS.map(entry => ({ value: entry, label: CHANNEL_LABELS[entry] }))} value={channel} />
     </div>
-  );
+    <HistogramGraph channel={channel} histogram={channel === 'alpha' ? null : histogram} />
+    <div className="space-y-2" data-levels-fields="true" key={channel}>
+      <div className="grid grid-cols-3 gap-2">{field('lowInput')}{field('gamma')}{field('highInput')}</div>
+      <div className="grid grid-cols-2 gap-2">{field('lowOutput')}{field('highOutput')}</div>
+    </div>
+    <div className="flex justify-between text-[10px] text-muted">
+      {(['Input', 'Output'] as const).map(label => {
+        const low = label === 'Input' ? 'lowInput' : 'lowOutput';
+        const high = label === 'Input' ? 'highInput' : 'highOutput';
+        return <EffectParameterLabel key={label} label={label} defaultValue={0}
+          value={current[low] === 0 && current[high] === 1 ? 0 : 1}
+          createGesture={mapEffectGesture(createGesture, () => ({ ...levels, [channel]: { ...current, [low]: 0, [high]: 1 } }))} />;
+      })}
+    </div>
+    <AdjustmentDisclosure id="levels-clipping" title={ADJUSTMENT_DISCLOSURE_COPY.clamps}>
+      <div className="grid grid-cols-2 gap-2">
+        {(['clampInput', 'clampOutput'] as const).map(name => <label className="flex items-center gap-2 text-[11px] text-secondary" key={name}>
+          <input checked={current[name]} className="h-4 w-4 accent-[var(--accent)]" type="checkbox"
+            onChange={event => onSet({ ...levels, [channel]: { ...current, [name]: event.currentTarget.checked } })} />
+          {LEVELS_INLINE_COPY[name]}
+        </label>)}
+      </div>
+    </AdjustmentDisclosure>
+  </div>;
 }
 
 interface CurvesWidgetProps {
@@ -135,7 +141,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   };
 
   return (
-    <div className="space-y-3 rounded border border-border bg-inset p-2" data-automation-workspace-host="true" onKeyDownCapture={event => {
+    <div className="space-y-2 rounded border border-border bg-inset p-2" data-automation-workspace-host="true" onKeyDownCapture={event => {
       if (!(event.target instanceof Element && event.target.closest('[data-curve-photo-picker]'))) editing.editorKeyDown(event);
     }}>
       <div className="grid grid-cols-[72px_1fr] items-center gap-2">
@@ -188,7 +194,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         role="group"
         viewBox="0 0 256 178"
       >
-        <g aria-label={CURVE_EDIT_COPY.inputHistogram}><HistogramSvg channel={channel} histogram={nodeId ? input.histogram : histogram} height={178} /></g>
+        <g aria-label={CURVE_EDIT_COPY.inputHistogram}><HistogramSvg channel={channel} histogram={nodeId ? input.histogram : channel === 'alpha' ? null : histogram} height={178} /></g>
         <path d="M0 178 L256 0" stroke="var(--graph-guide)" strokeDasharray="4 4" />
         {TONE_CHANNELS.filter(entry => entry !== channel).map(entry => (
           <path key={entry} data-curve-reference={entry} d={curvePath(normalizedPoints(curves[entry]))}
@@ -252,7 +258,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           {curvePointCount(points.length)}
         </div>
       </div>
-      <div aria-atomic="true" aria-live="polite" className="h-12 overflow-y-auto text-[11px] leading-4 text-secondary" id={feedbackId} role="status">
+      <div aria-atomic="true" aria-live="polite" className="text-[11px] leading-4 text-secondary" id={feedbackId} role="status">
         {editing.feedback || CURVE_EDIT_COPY.help}
       </div>
       {selectedPoint ? (
@@ -292,41 +298,6 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           </TooltipButton>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-interface DualSliderProps {
-  createGesture: EffectGestureFactory<readonly [number, number]>;
-  label: string;
-  max: number;
-  min: number;
-  step: number;
-  values: readonly [number, number];
-}
-
-function DualSlider({ createGesture, label, max, min, step, values }: DualSliderProps) {
-  return (
-    <div className="space-y-1">
-      <div className="flex justify-between text-[11px] text-muted">
-        <EffectParameterLabel createGesture={mapEffectGesture(createGesture, () => [min, max] as const)}
-          defaultValue={0} label={label} value={values[0] === min && values[1] === max ? 0 : 1} />
-        <span className="numeric text-secondary">{formatNumber(values[0])} / {formatNumber(values[1])}</span>
-      </div>
-      <div className="space-y-1">
-        <div className="grid grid-cols-[minmax(0,1fr)_68px] items-center gap-2">
-          <EffectDraftSlider createGesture={mapEffectGesture(createGesture, (next: number) => [Math.min(next, values[1]), values[1]] as const)} constrain={(next) => Math.min(next, values[1])} label={label + ' black'} max={max} min={min} step={step} value={values[0]} />
-          <EffectNumberInput createGesture={mapEffectGesture(createGesture, (next: number) => [Math.min(next, values[1]), values[1]] as const)}
-            label={label + ' black value'} max={values[1]} min={min} step={step} value={values[0]}
-            onSet={next => { const handle = createGesture(); if (handle?.preview([Math.min(next, values[1]), values[1]])) handle.commit(); }} />
-        </div>
-        <div className="grid grid-cols-[minmax(0,1fr)_68px] items-center gap-2">
-          <EffectDraftSlider createGesture={mapEffectGesture(createGesture, (next: number) => [values[0], Math.max(next, values[0])] as const)} constrain={(next) => Math.max(next, values[0])} label={label + ' white'} max={max} min={min} step={step} value={values[1]} />
-          <EffectNumberInput createGesture={mapEffectGesture(createGesture, (next: number) => [values[0], Math.max(next, values[0])] as const)}
-            label={label + ' white value'} max={max} min={values[0]} step={step} value={values[1]}
-            onSet={next => { const handle = createGesture(); if (handle?.preview([values[0], Math.max(next, values[0])])) handle.commit(); }} />
-        </div>
-      </div>
     </div>
   );
 }
