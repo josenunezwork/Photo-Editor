@@ -104,8 +104,9 @@ describe('Project Detail saved recovery', () => {
     dialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
     await user.click(within(dialog).getByRole('button', { name: 'Delete Project' }));
     await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
-    expect(await loadProjectStrict(project.id)).toBeNull();
-    expect(useLibraryStore.getState().projects).toHaveLength(0);
+    // Deleting moves the project to Recently deleted: it stays stored, marked deleted, and leaves the active list.
+    expect((await loadProjectStrict(project.id))?.deletedAt).toEqual(expect.any(Number));
+    expect(useLibraryStore.getState().projects.filter(item => item.deletedAt === undefined)).toHaveLength(0);
   });
 
   it('retains an actionable archive receipt when snapshot pixels are missing and allows a fresh export', async () => {

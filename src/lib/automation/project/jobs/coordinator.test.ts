@@ -40,7 +40,7 @@ const recipe: AutomationRecipe = {
   description: 'Apply look.',
   loop: 'product-cleanup',
   tags: ['test'],
-  steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+  steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }, { type: 'export', export: { format: 'png', fileSuffix: 'reviewed' } }],
 };
 
 function project(id = 'project-1', updatedAt = 10): LibraryProject {
@@ -658,7 +658,7 @@ describe('AutomationJobCoordinator', () => {
     ).toMatchObject({
       kind: 'report',
       summary: expect.stringMatching(
-        /Project: Campaign \(project-1\)[\s\S]*Processed: 1; skipped: 0; browser download requests initiated: 0\.[\s\S]*not retained/,
+        /Project: Campaign \(project-1\)[\s\S]*Processed: 1; skipped: 0; browser download requests initiated: 1\.[\s\S]*not retained/,
       ),
     });
     expect(JSON.stringify(job)).not.toContain('private-tile-id');
@@ -983,7 +983,7 @@ describe('AutomationJobCoordinator', () => {
       summary: expect.stringContaining(
         'Skipped reasons: Could not reconstruct the saved snapshot for "missing.png".',
       ),
-      metrics: { processed: 1, skipped: 1, exported: 0 },
+      metrics: { processed: 1, skipped: 1, exported: 1 },
     });
     expect(materialize).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(job)).not.toContain('missing-private-tile');

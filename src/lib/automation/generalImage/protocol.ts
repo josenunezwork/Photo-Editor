@@ -1,3 +1,4 @@
+import { generalImagePngDataUrl } from './base64Shape';
 import { parseGeneralImageImageVariantsProposal, parseGeneralImageImageVariantsCapability, parseGeneralImageImageVariantsCapacity } from './imageVariantProtocol';
 import { parseGeneralImageOriginalReferenceSelection, parseGeneralImageOriginalReferenceCapability, parseGeneralImageOriginalReferenceAdmission } from './originalReferenceProtocol';
 import { parseGeneralImageDiagnosticCandidateCapability, parseGeneralImageDiagnosticCandidateProposal, parseGeneralImageDiagnosticCandidateSelection, parseGeneralImageDiagnosticCandidateTarget, parseGeneralImageDiagnosticCandidateDescriptor } from './diagnosticCandidateProtocol';
@@ -365,7 +366,7 @@ function journal(value: unknown): GeneralImageJournalEntry | null {
 }
 function preview(value: unknown): GeneralImagePreview | null {
   const v = readExactDataRecord(value, { required: ['assetId', 'role', 'dataUrl', 'width', 'height'], optional: ['crop'] });
-  if (!v || !id(v.assetId) || !['source', 'reference', 'candidate', 'region', 'diagnostic', 'diagnostic-output', 'diagnostic-map'].includes(String(v.role)) || !count(v.width, 512) || !count(v.height, 512) || v.width === 0 || v.height === 0 || !text(v.dataUrl, 1_500_000) || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(v.dataUrl)) return null;
+  if (!v || !id(v.assetId) || !['source', 'reference', 'candidate', 'region', 'diagnostic', 'diagnostic-output', 'diagnostic-map'].includes(String(v.role)) || !count(v.width, 512) || !count(v.height, 512) || v.width === 0 || v.height === 0 || !text(v.dataUrl, 1_500_000) || !generalImagePngDataUrl(v.dataUrl)) return null;
   let crop: GeneralImagePreviewCrop | undefined;
   if (v.crop !== undefined) {
     const rawCrop = readExactDataRecord(v.crop, { required: ['x', 'y', 'width', 'height', 'sourceWidth', 'sourceHeight'] });

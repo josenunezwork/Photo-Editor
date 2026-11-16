@@ -1,3 +1,4 @@
+import { generalImagePngDataUrl } from './base64Shape';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -50,7 +51,7 @@ export function digestGeneralImageQualityViewSet(value: Omit<GeneralImageQuality
   return digestCanonicalJson(context, { maxDepth: 8, maxNodes: 1000, maxStringCodeUnits: 20000, maxUtf8Bytes: 40000 }, { domain: `${VERSION}:view-set` });
 }
 export function digestGeneralImageQualityPreview(preview: GeneralImagePreview): Promise<string> {
-  if (typeof preview.dataUrl !== 'string' || preview.dataUrl.length > 1_500_000 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(preview.dataUrl)) return Promise.reject(new TypeError('Invalid quality preview.'));
+  if (typeof preview.dataUrl !== 'string' || preview.dataUrl.length > 1_500_000 || !generalImagePngDataUrl(preview.dataUrl)) return Promise.reject(new TypeError('Invalid quality preview.'));
   return sha256Text(preview.dataUrl, { domain: `${VERSION}:preview` });
 }
 export function generalImageQualityCoverage(context: GeneralImageQualityReviewContext): GeneralImageQualityCoverage {
@@ -168,7 +169,7 @@ export async function verifyGeneralImageQualityReviewContext(value: unknown, pre
     const preview = previews[view.previewIndex];
     if (!preview || preview.assetId !== view.assetId || preview.role !== view.role || preview.width !== view.width || preview.height !== view.height) return null;
     if (view.kind === 'native-detail' ? !preview.crop || JSON.stringify(view.sourceRect) !== JSON.stringify({ x: preview.crop.x, y: preview.crop.y, width: preview.crop.width, height: preview.crop.height }) || preview.crop.sourceWidth !== context.sourceWidth || preview.crop.sourceHeight !== context.sourceHeight : preview.crop !== undefined) return null;
-    if (typeof preview.dataUrl !== 'string' || preview.dataUrl.length > 1_500_000 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(preview.dataUrl)) return null;
+    if (typeof preview.dataUrl !== 'string' || preview.dataUrl.length > 1_500_000 || !generalImagePngDataUrl(preview.dataUrl)) return null;
     try {
       const header = Uint8Array.from(atob(preview.dataUrl.slice(22, 66)), character => character.charCodeAt(0));
       const dimensions = await probeAiExampleEncodedDimensions(new Blob([header]), 'image/png');

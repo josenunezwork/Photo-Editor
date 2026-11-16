@@ -1,3 +1,4 @@
+import { PROJECT_RECIPE_OUTPUT_COPY } from './projectRecipeOutputCopy';
 import { registerPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { readFileSync } from 'node:fs';
@@ -488,7 +489,7 @@ describe('automation runtime', () => {
     const captured = captureLookPresetSnapshotV1({ id: 'clarity-pop', label: 'Captured Clarity', nodes: [{ type: 'brightness-contrast', params: { contrast: 0.2 } }] });
     const result = await runAutomationProjectBatch({
       id: 'witnessed-captured-look', name: 'Witnessed Captured Look', description: 'Record a captured preset mutation.', loop: 'product-cleanup', tags: [],
-      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }, { type: 'export', export: { format: 'png', fileSuffix: 'proof' } }],
     }, [document], runtime, {}, {
       loadSnapshotFile: async () => new File(['pixels'], 'captured-look-source.png', { type: 'image/png' }),
     }, undefined, undefined, undefined, [captured]);
@@ -498,7 +499,7 @@ describe('automation runtime', () => {
       documentWitnessBefore: { documentId: 'active-document', revision: 3 },
       outcome: { documentRevisionAfter: 4, documentRevisionBefore: 3, historyLabel: 'Apply look preset', sideEffect: 'document', status: 'applied' },
     });
-    expect(calls).toEqual(['open:captured-look-source.png', 'captured:clarity-pop']);
+    expect(calls).toEqual(['open:captured-look-source.png', 'captured:clarity-pop', 'export:Client launch-proof.png:png:none']);
   });
 
   it('uses an exact captured look for a direct recipe run and never resolves the live registry', async () => {
@@ -892,13 +893,13 @@ describe('automation runtime', () => {
     };
     const result = await runAutomationProjectBatch({
       id: 'project-batch', name: 'Project Batch', description: 'Prove no nested gate wait.', loop: 'proofing-handoff', tags: [],
-      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }, { type: 'export', export: { format: 'png', fileSuffix: 'proof' } }],
     }, [document], makeRuntime(calls), {}, {
       loadSnapshotFile: async () => new File(['pixels'], 'project-source.png', { type: 'image/png' }),
     });
 
     expect(result.result.processedFileCount).toBe(1);
-    expect(calls).toEqual(['open:project-source.png', 'look:clarity-pop']);
+    expect(calls).toEqual(['open:project-source.png', 'look:clarity-pop', 'export:Client launch-proof.png:png:none']);
   });
 
   it('observes the one transient lease around a durable target, inside it and in order', async () => {
@@ -922,7 +923,7 @@ describe('automation runtime', () => {
 
     const result = await runAutomationProjectBatchWhileExclusive({
       id: 'observed-batch', name: 'Observed Batch', description: 'Prove the observation points.', loop: 'proofing-handoff', tags: [],
-      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }, { type: 'export', export: { format: 'png', fileSuffix: 'proof' } }],
     }, [document], runtime, {}, {
       loadSnapshotFile: async () => new File(['pixels'], 'observed-source.png', { type: 'image/png' }),
     }, undefined, undefined, undefined, undefined, {
@@ -935,7 +936,7 @@ describe('automation runtime', () => {
     expect(result.result.processedFileCount).toBe(1);
     expect(seen).toEqual(['opened:lease-observed-source.png', 'closing:lease-observed-source.png']);
     expect(calls).toEqual([
-      'open:observed-source.png', 'critic-before', 'look:clarity-pop', 'critic-after', 'close:observed-source.png',
+      'open:observed-source.png', 'critic-before', 'look:clarity-pop', 'export:Client launch-proof.png:png:none', 'critic-after', 'close:observed-source.png',
     ]);
   });
 
@@ -947,13 +948,13 @@ describe('automation runtime', () => {
     };
     const result = await runAutomationProjectBatch({
       id: 'unobserved-batch', name: 'Unobserved Batch', description: 'Public callers observe nothing.', loop: 'proofing-handoff', tags: [],
-      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }, { type: 'export', export: { format: 'png', fileSuffix: 'proof' } }],
     }, [document], makeRuntime(calls), {}, {
       loadSnapshotFile: async () => new File(['pixels'], 'unobserved-source.png', { type: 'image/png' }),
     });
 
     expect(result.result.processedFileCount).toBe(1);
-    expect(calls).toEqual(['open:unobserved-source.png', 'look:clarity-pop']);
+    expect(calls).toEqual(['open:unobserved-source.png', 'look:clarity-pop', 'export:Client launch-proof.png:png:none']);
   });
 
   it('rejects a captured project look without an immutable adapter before source reconstruction or transient open', async () => {
@@ -967,7 +968,7 @@ describe('automation runtime', () => {
 
     await expect(runAutomationProjectBatch({
       id: 'captured-project-adapter-missing', name: 'Captured Project Adapter Missing', description: 'Reject before source I/O.', loop: 'product-cleanup', tags: [],
-      steps: [{ type: 'apply-look-preset', presetId: 'vivid' }],
+      steps: [{ type: 'apply-look-preset', presetId: 'vivid' }, { type: 'export', export: { format: 'png', fileSuffix: 'proof' } }],
     }, [document], makeRuntime(calls), {}, { loadSnapshotFile }, undefined, undefined, undefined, [snapshot]))
       .rejects.toThrow(/cannot apply the captured/i);
 
@@ -1053,7 +1054,7 @@ describe('automation runtime', () => {
     };
     await runAutomationProjectBatch({
       id: 'materialization-renewal', name: 'Materialization Renewal', description: 'Renew before opening.', loop: 'product-cleanup', tags: [],
-      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }, { type: 'export', export: { format: 'png', fileSuffix: 'proof' } }],
     }, [document], runtime, {}, {
       loadSnapshotFile: async (ref) => { calls.push('materialized:' + ref.title); return new File(['pixels'], ref.title, { type: 'image/png' }); },
     }, {
@@ -1221,4 +1222,12 @@ it('passes closed delivery options through the recipe export boundary and receip
   const result = await runAutomationRecipe({ id: 'export-options', name: 'Export Options', description: 'Export locally.', loop: 'product-cleanup', tags: [], steps: [{ type: 'export', export: options }] }, runtime);
   expect(exportComposite).toHaveBeenCalledWith(expect.objectContaining({ preset: 'web', metadataPolicy: 'strip-all', resize: { mode: 'long-edge', value: 1600 }, quality: .82 }));
   expect(result.steps[0]!.artifact).toMatchObject({ preset: 'web', metadataPolicy: 'strip-all', resize: { mode: 'long-edge', value: 1600 } });
+});
+
+it('rejects a project recipe with no durable output before reading files or applying edits', async () => {
+  const calls: string[] = [];
+  const loadSnapshotFile = vi.fn(async () => new File(['pixels'], 'photo.png'));
+  const document: LibraryDocumentRef = { id: 'photo', title: 'photo.png', width: 2, height: 2, layerCount: 1, addedAt: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: 'original' } };
+  await expect(runAutomationProjectBatch({ id: 'look-only', name: 'Look', description: '', loop: 'product-cleanup', tags: ['ask'], steps: [{ type: 'apply-look-preset', presetId: 'vivid' }] }, [document], makeRuntime(calls), {}, { loadSnapshotFile })).rejects.toThrow(PROJECT_RECIPE_OUTPUT_COPY.required);
+  expect(loadSnapshotFile).not.toHaveBeenCalled(); expect(calls).toEqual([]);
 });

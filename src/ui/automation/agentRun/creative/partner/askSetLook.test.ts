@@ -125,3 +125,24 @@ describe('kept on-device look on a set', () => {
     expect(outcomes[0]?.reason).toBe(reason);
   });
 });
+
+it('saves project Keep results only after one history command, and distinguishes a failed save', async () => {
+  const prepared = preview();
+  const original = useEditorStore.getState();
+  useEditorStore.setState({ document: prepared.before, history: { ...original.history, undoStack: [], redoStack: [] } });
+  const save = vi.fn(async (_target, document) => {
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(document).toBe(useEditorStore.getState().document);
+  });
+  const ports = { switchTo: async () => {}, current: () => useEditorStore.getState().document,
+    commit: (name: string, before: typeof prepared.before, after: typeof prepared.after) => !!useEditorStore.getState().commitDocumentChange(name, before, after), save, onProgress: () => {} };
+  try {
+    const targets = [{ id: 't', name: 'Photo', preview: prepared, projectRefId: 'ref' }];
+    expect((await applyAskSet(look, targets, new AbortController().signal, ports))[0]).toMatchObject({ applied: true, saved: true, reason: null });
+    expect(save).toHaveBeenCalledOnce();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(prepared.before);
+    save.mockRejectedValueOnce(new Error('Storage unavailable'));
+    expect((await applyAskSet(look, targets, new AbortController().signal, ports))[0]).toMatchObject({ applied: true, saved: false, reason: COPY.saveFailed });
+  } finally { useEditorStore.setState(original, true); }
+});

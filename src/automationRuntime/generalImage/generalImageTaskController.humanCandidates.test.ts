@@ -1,4 +1,4 @@
-import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_TRANSPORT_MISMATCH_MESSAGE, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_VARIANTS_COPY } from './generalImageVariantsCopy';
 import { describe, expect, it, vi } from 'vitest';
@@ -236,6 +236,17 @@ it('releases the model allowance and call count after a local validation refusal
     await f.controller.start(f.input);
     expect(f.worker.propose).toHaveBeenCalledOnce();
     expect(f.controller.getSnapshot()).toMatchObject({ modelCalls: 0, modelCostMicros: 0, modelReceipts: [] });
+  } finally { f.controller.dispose(); }
+});
+
+it('releases the model allowance and call count when the worker refuses the image packet version', async () => {
+  const f = fixture();
+  vi.mocked(f.worker.propose).mockRejectedValue(new GeneralImageUnsentModelRequestError('transport-mismatch'));
+  try {
+    await f.controller.start(f.input);
+    expect(f.worker.propose).toHaveBeenCalledOnce();
+    expect(f.controller.getSnapshot()).toMatchObject({ modelCalls: 0, modelCostMicros: 0, modelReceipts: [] });
+    expect(JSON.stringify(f.controller.getSnapshot())).toContain(GENERAL_IMAGE_TRANSPORT_MISMATCH_MESSAGE);
   } finally { f.controller.dispose(); }
 });
 

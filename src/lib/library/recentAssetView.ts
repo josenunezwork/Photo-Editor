@@ -7,7 +7,7 @@
 
 import type { RecentFileEntry } from '@/lib/recent/recent';
 
-import type { RecentAsset } from './types';
+import type { LibraryProject, RecentAsset } from './types';
 
 /**
  * A short, human-friendly "time since" label for a recent entry's timestamp,
@@ -68,4 +68,15 @@ export function recentAssetHasHandle(
   entry: RecentFileEntry,
 ): boolean {
   return Boolean(recentAssets[entry.id]?.handle);
+}
+
+/** Name is the MRU identity; refuse ambiguous Library matches rather than opening a different photo. */
+export function recentLibraryHandle(entry: RecentFileEntry, projects: readonly LibraryProject[]): FileSystemFileHandle | undefined {
+  if (entry.kind !== 'image') return undefined;
+  const refs = projects.flatMap(project => project.documents).filter(ref => {
+    const handle = ref.source.kind === 'handle' ? ref.source.handle : ref.originalHandle;
+    return !!handle && (handle.name === entry.name || ref.title === entry.name);
+  });
+  if (refs.length !== 1) return undefined;
+  return refs[0].source.kind === 'handle' ? refs[0].source.handle : refs[0].originalHandle;
 }

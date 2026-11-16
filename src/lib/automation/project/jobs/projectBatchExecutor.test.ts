@@ -23,7 +23,7 @@ const TEST_MUTATION_AUTHORITY = Object.freeze({
 
 const recipe: AutomationRecipe = {
   id: 'batch-note', name: 'Batch note', description: 'Add a note.', loop: 'proofing-handoff', tags: ['test'],
-  steps: [{ type: 'operator-note', note: 'Reviewed.' }],
+  steps: [{ type: 'operator-note', note: 'Reviewed.' }, { type: 'export', export: { format: 'png', fileSuffix: 'reviewed' } }],
 };
 
 function project(): LibraryProject {
@@ -89,7 +89,7 @@ describe('project batch executor', () => {
         exportComposite: vi.fn(async () => undefined), fitToWindow: vi.fn(), resizeCanvas: vi.fn(),
         withTransientImageDocument: async (file, callback) => { opened.push(file.name); return callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' }); },
       },
-      editor: { addTextLayer: vi.fn(), applyLayerStylePreset: vi.fn(), applyLookPreset: vi.fn(), applyTextStylePreset: vi.fn(), getDocumentName: () => null, hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn() },
+      editor: { addTextLayer: vi.fn(), applyLayerStylePreset: vi.fn(), applyLookPreset: vi.fn(), applyTextStylePreset: vi.fn(), getDocumentName: () => 'photo.png', hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn() },
     };
     await expect(executeProjectBatchPlan(rawPlan, current, { runtime, materialization: { ensureReadPermission: async () => true, loadSnapshotFile: async () => new File(['saved'], 'b.png') } })).rejects.toThrow(/changed after/i);
     expect(opened).toEqual([]);
@@ -107,7 +107,7 @@ describe('project batch executor', () => {
         exportComposite: vi.fn(async () => undefined), fitToWindow: vi.fn(), resizeCanvas: vi.fn(),
         withTransientImageDocument: async (file, callback) => { opened.push(file.name); return callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' }); },
       },
-      editor: { addTextLayer: vi.fn(), applyLayerStylePreset: vi.fn(), applyLookPreset: vi.fn(), applyTextStylePreset: vi.fn(), getDocumentName: () => null, hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn() },
+      editor: { addTextLayer: vi.fn(), applyLayerStylePreset: vi.fn(), applyLookPreset: vi.fn(), applyTextStylePreset: vi.fn(), getDocumentName: () => 'photo.png', hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn() },
     };
     await expect(executeProjectBatchPlan(rawPlan, current, { runtime, materialization: { loadSnapshotFile: async (ref) => ref.id === 'a' ? null : new File(['saved'], 'b.png') } })).rejects.toThrow(/could not reconstruct/i);
     expect(opened).toEqual([]);
@@ -122,7 +122,7 @@ describe('project batch executor', () => {
         exportComposite: exported, fitToWindow: vi.fn(), resizeCanvas: vi.fn(),
         withTransientImageDocument: async (file, callback) => { opened.push(file.name); return callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' }); },
       },
-      editor: { addTextLayer: editorMutations, applyLayerStylePreset: editorMutations, applyLookPreset: editorMutations, applyTextStylePreset: editorMutations, getDocumentName: () => null, hasDocument: () => true, setBackgroundColor: editorMutations, setForegroundColor: editorMutations },
+      editor: { addTextLayer: editorMutations, applyLayerStylePreset: editorMutations, applyLookPreset: editorMutations, applyTextStylePreset: editorMutations, getDocumentName: () => 'photo.png', hasDocument: () => true, setBackgroundColor: editorMutations, setForegroundColor: editorMutations },
     };
     const prepared = prepareProjectBatchExecution(plan(['a']), project());
 
@@ -150,7 +150,7 @@ describe('project batch executor', () => {
         exportComposite: vi.fn(async () => undefined), fitToWindow: vi.fn(), resizeCanvas: vi.fn(),
         withTransientImageDocument: async (file, callback) => { opened.push(file.name); return callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' }); },
       },
-      editor: { addTextLayer: vi.fn(), applyLayerStylePreset: vi.fn(), applyLookPreset: vi.fn(), applyTextStylePreset: vi.fn(), getDocumentName: () => null, hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn() },
+      editor: { addTextLayer: vi.fn(), applyLayerStylePreset: vi.fn(), applyLookPreset: vi.fn(), applyTextStylePreset: vi.fn(), getDocumentName: () => 'photo.png', hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn() },
     };
     const prepared = prepareProjectBatchExecution(rawPlan, current);
 
@@ -194,7 +194,7 @@ describe('CR8 — in-transient critic evidence', () => {
       },
       editor: {
         addTextLayer: vi.fn(), applyLayerStylePreset: vi.fn(), applyLookPreset: vi.fn(), applyTextStylePreset: vi.fn(),
-        getDocumentName: () => null, hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn(),
+        getDocumentName: () => 'photo.png', hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn(),
         getDocumentWitness: () => ({ documentId: 'd', revision: 3 }),
       },
     };
@@ -412,7 +412,7 @@ describe('CR8 — the Jobs wire vocabulary is the evaluator’s vocabulary', () 
       actions: { exportComposite: vi.fn(async () => undefined), fitToWindow: vi.fn(), resizeCanvas: vi.fn(), criticEvidence: port },
       editor: {
         addTextLayer: vi.fn(), applyLayerStylePreset: vi.fn(), applyLookPreset: vi.fn(), applyTextStylePreset: vi.fn(),
-        getDocumentName: () => null, hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn(),
+        getDocumentName: () => 'photo.png', hasDocument: () => true, setBackgroundColor: vi.fn(), setForegroundColor: vi.fn(),
         getDocumentWitness: () => ({ documentId: 'd', revision: 3 }),
       },
     };

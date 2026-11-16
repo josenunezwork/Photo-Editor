@@ -1,0 +1,70 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveProject, loadProject, loadTileMaintenanceRecords } from '@/lib/library/libraryDb';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { makeSingleLayerDocument } from '@/test/factories';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { saveProjectEdit } from './saveProjectEdit';
+import { addCurrentDocument } from './addCurrentDocument';
+import { rememberProjectDocumentLink, clearProjectDocumentLinks } from './projectDocumentLinkage';
+import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+
+const editor = useEditorStore.getState(), library = useLibraryStore.getState();
+const thumbnail = 'data:image/png;base64,YQ==';
+const handle = { kind: 'file', name: 'photo.jpg' } as FileSystemFileHandle;
+let ref: LibraryDocumentRef, project: LibraryProject;
+let document: ReturnType<typeof makeSingleLayerDocument>;
+let actions: CanvasActions;
+beforeEach(async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory()); clearProjectDocumentLinks();
+  document = makeSingleLayerDocument({}, { name: 'photo.jpg' });
+  ref = { id: 'photo', title: 'photo.jpg', width: 2, height: 2, layerCount: 1, addedAt: 1, thumbnail, source: { kind: 'handle', handle } };
+  project = { id: 'project', name: 'Photos', createdAt: 1, updatedAt: 1, documents: [ref] };
+  await saveProject(project);
+  useLibraryStore.setState({ projects: [project] }); useEditorStore.setState({ document });
+  actions = { snapshotComposite: vi.fn(async () => ({ dataUrl: thumbnail })), captureLibrarySnapshot: vi.fn(async () => ({ tileDocumentId: 'saved-edit', fidelity: 'editable' as const, estimatedBytes: 16 })) } as unknown as CanvasActions;
+});
+afterEach(() => { useEditorStore.setState(editor, true); useLibraryStore.setState(library, true); clearProjectDocumentLinks(); vi.unstubAllGlobals(); });
+
+describe('save a project photo edit', () => {
+  it('installs a linked edit on the same item and retains the original file, rating and flags', async () => {
+    ref.rating = 4; ref.flag = 'pick'; await saveProject(project);
+    const saved = await saveProjectEdit(project.id, ref, document, actions);
+    expect(saved).toMatchObject({ id: ref.id, originalHandle: handle, rating: 4, flag: 'pick', thumbnail, source: { kind: 'snapshot', tileDocumentId: 'saved-edit' } });
+    expect((await loadProject(project.id))?.documents).toEqual([saved]);
+    expect(useLibraryStore.getState().projects[0].documents).toEqual([saved]);
+    expect(await loadTileMaintenanceRecords()).not.toContainEqual(expect.objectContaining({ state: 'delete-pending' }));
+  });
+  it('Add Current saves a linked photo into its item instead of appending a duplicate', async () => {
+    rememberProjectDocumentLink(document.id, { projectId: project.id, refId: ref.id });
+    const append = vi.fn();
+    const saved = await addCurrentDocument({ projectId: project.id, document, actions, addDocumentToProject: append });
+    expect(saved.id).toBe(ref.id); expect(append).not.toHaveBeenCalled();
+    expect((await loadProject(project.id))?.documents).toHaveLength(1);
+  });
+  it('refuses a moved document between capture and publication', async () => {
+    actions.captureLibrarySnapshot = vi.fn(async () => { useEditorStore.setState({ document: { ...document } }); return { tileDocumentId: 'stale-edit', fidelity: 'editable' as const, estimatedBytes: 16 }; });
+    await expect(saveProjectEdit(project.id, ref, document, actions)).rejects.toThrow(COPY.changed);
+    expect((await loadProject(project.id))?.documents[0].source.kind).toBe('handle');
+  });
+  it('refuses a removed item and never recreates it', async () => {
+    actions.captureLibrarySnapshot = vi.fn(async () => { await saveProject({ ...project, updatedAt: 2, documents: [] }); return { tileDocumentId: 'stale-edit', fidelity: 'editable' as const, estimatedBytes: 16 }; });
+    await expect(saveProjectEdit(project.id, ref, document, actions)).rejects.toThrow(COPY.changed);
+    expect((await loadProject(project.id))?.documents).toEqual([]);
+  });
+  it('keeps every existing version when capacity is full', async () => {
+    ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' };
+    ref.versions = Array.from({ length: 5 }, (_, index) => ({ id: `v${index}`, tileDocumentId: `old-${index}`, savedAt: index, estimatedBytes: 16, revisionAtSave: 0 }));
+    await saveProject(project);
+    await expect(saveProjectEdit(project.id, ref, document, actions)).rejects.toThrow(COPY.full);
+    expect((await loadProject(project.id))?.documents[0]).toEqual(ref);
+  });
+  it('archives an old snapshot head without evicting older versions and updates the thumbnail', async () => {
+    ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' }; await saveProject(project);
+    const saved = await saveProjectEdit(project.id, ref, document, actions);
+    expect(saved.versions).toHaveLength(1); expect(saved.versions?.[0].tileDocumentId).toBe('old-head');
+    expect(saved.thumbnail).toBe(thumbnail);
+  });
+});

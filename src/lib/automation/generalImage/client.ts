@@ -1,3 +1,5 @@
+import { IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from './binaryTransport';
+import { canPreparePixelsInWorker, preparePixelsInWorker } from './pixelPreparationClient';
 import { parseGeneralImagePhotoWarmupRequest, parseGeneralImagePhotoWarmupResult } from './photoWarmup';
 import { createGeneralImageStatusRequest } from './statusRequest';
 import { GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
@@ -66,6 +68,13 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     catch (error) { if (!signal.aborted || signal.reason?.name === 'TimeoutError') onTransportFailure?.(); throw error; }
   }
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
+  let binaryTransport = false;
+  const knownRasters = new Set<string>();
+  const rememberRasters = (response: Response, ids: readonly string[] = []) => {
+    const announced = response.headers.get(IMAGE_PACKET_RASTERS_HEADER)?.split(',') ?? [];
+    for (const id of [...ids, ...announced]) if (/^[a-f0-9]{64}$/.test(id.trim())) knownRasters.add(id.trim());
+    if (knownRasters.size > 32) knownRasters.clear();
+  };
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
   function throwResponseError(path: string, status: number, value: unknown): never {
@@ -85,21 +94,27 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     const failure = parseGeneralImageImageServiceFailure(value);
     if (failure) throw new GeneralImageImageServiceError(failure.kind, failure.dispatch, failure.diagnostic);
     if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
+    // The worker refuses the packet version while parsing the body, before any model or image work starts.
+    if (status === 415 && readExactDataRecord(value, { required: ['code'] })?.code === 'image-transport-mismatch') throw new GeneralImageUnsentModelRequestError('transport-mismatch');
     if (isExactDataRecord(value) && value.code === 'region-unavailable') throw new GeneralImageRegionRefusedError(status, (GENERAL_IMAGE_REGION_REFUSAL_REASONS as readonly unknown[]).includes(value.reason) ? value.reason as GeneralImageRegionRefusalReason : null);
     const code = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? ` (${status} ${value.code})` : ` (${status})`;
     throw new Error(`The local image worker refused the request${code}.`);
   }
   async function request(path: string, body: unknown, signal: AbortSignal, timeoutMs = isShortControlPath(path, body) ? SHORT_REQUEST_TIMEOUT_MS : LONG_REQUEST_TIMEOUT_MS, onEvent?: (value: unknown) => Promise<void>): Promise<unknown> {
-    const payload = body === null ? null : JSON.stringify(body);
-    if (payload && new TextEncoder().encode(payload).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
+    const packetInput = body !== null && binaryTransport ? structuredClone(body) : body;
+    let packet = body !== null && binaryTransport && canPreparePixelsInWorker()
+      ? await preparePixelsInWorker({ kind: 'packet', body: packetInput, known: [...knownRasters] }) : null;
+    let payload = body === null ? null : packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
+    if (payload && (typeof payload === 'string' ? new TextEncoder().encode(payload).length : payload.size) > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
-    const headers = { Authorization: `Bearer ${pairing!.token}`, ...(payload === null ? {} : { 'Content-Type': 'application/json' }) };
+    const headers = { Authorization: `Bearer ${pairing!.token}`, ...(payload === null ? {} : { 'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json' }) };
     for (let attempt = 0; ; attempt += 1) {
       const response = await connectedFetch(`${pairing!.origin}/v1/${path}`, {
         method: payload === null ? 'GET' : 'POST',
         headers, body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store',
         signal: requestSignal,
       });
+      if (response.headers.get(IMAGE_PACKET_HEADER) === IMAGE_PACKET_VERSION) binaryTransport = true;
       const contentType = (response.headers.get('Content-Type') ?? '').toLowerCase();
       const streaming = response.ok && contentType.startsWith('application/x-ndjson');
       const maxResponseBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (streaming ? GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 2 : 1);
@@ -131,7 +146,17 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         if (!streaming) value = JSON.parse(content) as unknown;
         else if (content.trim() || value === undefined) throw new Error('Incomplete candidate stream.');
       } finally { await reader.cancel().catch(() => undefined); }
-      if (response.ok) return value;
+      if (response.ok) {
+        rememberRasters(response, packet?.ids);
+        return value;
+      }
+      if (packet && attempt === 0 && response.status === 409 && isExactDataRecord(value) && value.code === 'image-cache-miss') {
+        knownRasters.clear();
+        packet = await preparePixelsInWorker({ kind: 'packet', body: packetInput, known: [] });
+        payload = new Blob([packet.bytes as Uint8Array<ArrayBuffer>]);
+        if (payload.size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
+        continue;
+      }
       if (response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
         const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
         await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
@@ -142,10 +167,12 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   }
   async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<unknown> {
     if (!onPartial) return request(path, body, signal);
-    const payload = JSON.stringify(body);
-    if (new TextEncoder().encode(payload).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
+    const packetInput = binaryTransport ? structuredClone(body) : body;
+    let packet = binaryTransport && canPreparePixelsInWorker() ? await preparePixelsInWorker({ kind: 'packet', body: packetInput, known: [...knownRasters] }) : null;
+    let payload = packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
+    if ((typeof payload === 'string' ? new TextEncoder().encode(payload).length : payload.size) > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(LONG_REQUEST_TIMEOUT_MS)]);
-    const headers = { Authorization: `Bearer ${pairing!.token}`, 'Content-Type': 'application/json', Accept: 'application/x-ndjson, application/json' };
+    const headers = { Authorization: `Bearer ${pairing!.token}`, 'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json', Accept: 'application/x-ndjson, application/json' };
     const maxStreamBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 1);
     for (let attempt = 0; ; attempt += 1) {
       const response = await connectedFetch(`${pairing!.origin}/v1/${path}`, {
@@ -172,7 +199,17 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
           content += decoder.decode();
           value = JSON.parse(content) as unknown;
         } finally { await reader.cancel().catch(() => undefined); }
-        if (response.ok) return value;
+        if (response.ok) {
+          rememberRasters(response, packet?.ids);
+          return value;
+        }
+        if (packet && attempt === 0 && response.status === 409 && isExactDataRecord(value) && value.code === 'image-cache-miss') {
+          knownRasters.clear();
+          packet = await preparePixelsInWorker({ kind: 'packet', body: packetInput, known: [] });
+          payload = new Blob([packet.bytes as Uint8Array<ArrayBuffer>]);
+          if (payload.size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
+          continue;
+        }
         if (response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
           const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
           await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
@@ -218,6 +255,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         if (buffer.trim()) consumeLine(buffer);
       } finally { await reader.cancel().catch(() => undefined); }
       if (!hasResult) throw new Error('The image worker returned an invalid response.');
+      rememberRasters(response, packet?.ids);
       return finalResult;
     }
   }
@@ -230,7 +268,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     if (value === null) throw new Error(GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE);
     return value;
   }
-  return { request, requestImageEdit, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal, onTransportFailure) };
+  return { request, requestImageEdit, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal, onTransportFailure, response => { if (response.headers.get(IMAGE_PACKET_HEADER) === IMAGE_PACKET_VERSION) binaryTransport = true; rememberRasters(response); }) };
 }
 
 /** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */

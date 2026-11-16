@@ -25,7 +25,7 @@ export function saveAskSetRecipe(look: KeptAskLook, name: string): AutomationRec
   if (saved.code !== 'stored') return null;
   const recipe: AutomationRecipe = {
     id: ids.recipe, name: saved.preset.label, description: name.trim(), loop: 'product-cleanup',
-    tags: ['on-device', 'ask'], steps: [{ type: 'apply-look-preset', presetId: saved.preset.id }],
+    tags: ['on-device', 'ask'], steps: [{ type: 'apply-look-preset', presetId: saved.preset.id }, { type: 'export', export: { format: 'png', fileSuffix: 'edited' } }],
   };
   const result = appendCustomAutomationRecipeStrict(recipe, inventory.raw);
   if (result.status === 'saved' || result.status === 'already-readable') return recipe;

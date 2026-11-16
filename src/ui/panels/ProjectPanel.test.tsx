@@ -137,7 +137,7 @@ const originalLibraryActions = {
   createProject: useLibraryStore.getState().createProject,
   deleteProject: useLibraryStore.getState().deleteProject,
   hydrateLibrary: useLibraryStore.getState().hydrateLibrary,
-  pushDocumentVersion: useLibraryStore.getState().pushDocumentVersion,
+  pushDocumentVersionIfCapacity: useLibraryStore.getState().pushDocumentVersionIfCapacity,
   removeDocumentFromProject: useLibraryStore.getState().removeDocumentFromProject,
   renameProject: useLibraryStore.getState().renameProject,
   touchProjectOpened: useLibraryStore.getState().touchProjectOpened,
@@ -147,7 +147,7 @@ let addDocumentToProject: ReturnType<typeof vi.fn>;
 let createProject: ReturnType<typeof vi.fn>;
 let deleteProject: ReturnType<typeof vi.fn>;
 let hydrateLibrary: ReturnType<typeof vi.fn>;
-let pushDocumentVersion: ReturnType<typeof vi.fn>;
+let pushDocumentVersionIfCapacity: ReturnType<typeof vi.fn>;
 let removeDocumentFromProject: ReturnType<typeof vi.fn>;
 let renameProject: ReturnType<typeof vi.fn>;
 let touchProjectOpened: ReturnType<typeof vi.fn>;
@@ -235,7 +235,7 @@ beforeEach(() => {
   createProject = vi.fn(async (name: string) => project({ name }));
   deleteProject = vi.fn(async () => undefined);
   hydrateLibrary = vi.fn(async () => undefined);
-  pushDocumentVersion = vi.fn(async () => undefined);
+  pushDocumentVersionIfCapacity = vi.fn(async () => undefined);
   removeDocumentFromProject = vi.fn(async () => undefined);
   renameProject = vi.fn(async () => undefined);
   touchProjectOpened = vi.fn(async () => undefined);
@@ -249,7 +249,7 @@ beforeEach(() => {
     projectCleanupStatus: 'idle',
     hydrateLibrary,
     projects: [],
-    pushDocumentVersion,
+    pushDocumentVersionIfCapacity,
     removeDocumentFromProject,
     renameProject,
     touchProjectOpened,
@@ -515,12 +515,12 @@ describe('ProjectPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Open Hero retouch.psd' }));
 
     await waitFor(() => expect(actions.openLibrarySnapshotInTab).toHaveBeenCalledWith('tiles/snapshot-ref', 'Hero retouch.psd'));
-    expect(mocks.rememberLink).toHaveBeenCalledWith(openedDocument.id, { projectId: 'project-1', refId: 'snapshot-ref' });
+    expect(mocks.rememberLink).toHaveBeenCalledWith(openedDocument.id, { projectId: 'project-1', refId: 'snapshot-ref', revisionAtOpen: openedDocument.revision });
     expect(touchProjectOpened).toHaveBeenCalledWith('project-1', 'snapshot-ref');
 
     const saveVersion = await screen.findByRole('button', { name: 'Save a new version of Hero retouch.psd' });
     await user.click(saveVersion);
-    await waitFor(() => expect(pushDocumentVersion).toHaveBeenCalledWith(
+    await waitFor(() => expect(pushDocumentVersionIfCapacity).toHaveBeenCalledWith(
       'project-1',
       'snapshot-ref',
       expect.objectContaining({
