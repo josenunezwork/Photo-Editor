@@ -166,3 +166,17 @@ it('keeps an unavailable exact Undo offer ahead of incidental runnable history c
   expect(askEditorCommands([summary, undo], 'undo')[0]).toBe(undo);
   expect(askEditorCommands([summary, undo], 'undo')[0]?.enabled).toBe(false);
 });
+
+it('offers Straighten ahead of Free Transform when the Straighten tool command is registered', () => {
+  const straighten = {
+    id: 'tool-options:crop:straighten',
+    title: 'Straighten',
+    group: 'Tool Options',
+    keywords: commandAliasKeywords('Straighten'),
+    enabled: true,
+    run: () => {},
+  };
+  for (const phrase of ['straighten', 'straighten it', 'level the horizon', 'fix the horizon']) {
+    expect(askEditorCommands([...commands, straighten], phrase)[0]?.id).toBe('tool-options:crop:straighten');
+  }
+});

@@ -278,7 +278,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   reviewOpenDocumentClose?: (opener?: HTMLElement) => void;
   /** Human-only fresh checkpoint review; absent from AutomationCanvasActions. */
   reviewRecoveryCheckpoints?: () => void;
-  startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, reset?: boolean) => boolean;
+  startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, reset?: boolean, drawHorizon?: boolean) => boolean;
   openFilePicker: () => Promise<void>;
   /** Opens the existing human document setup dialog; creates nothing by itself. */
   openNewDocumentSetup?: () => void;

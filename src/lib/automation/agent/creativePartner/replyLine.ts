@@ -3,6 +3,9 @@ import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './photoStatistics';
+import {
+  findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1,
+} from './geometryAndNoise';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentGraphV1 } from './assignmentValidation';
@@ -55,6 +58,18 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyDark: 'Already dark enough.',
   alreadyHighContrast: 'Already high contrast.',
   alreadyVivid: 'Already as vivid as this photo allows.',
+  alreadyAspect: 'This photo is already that aspect ratio.',
+  alreadyFullFrame: 'The full photo is already in view.',
+  alreadyLevel: 'This photo already looks level.',
+  noStraightenLine: 'I couldn’t find a clear horizon or vertical line to straighten automatically; use Straighten to align a line by hand.',
+  croppedAspect: (aw: number, ah: number) => `Cropped to ${aw}:${ah}`,
+  croppedInstagram: (aw: number, ah: number) => `Cropped to ${aw}:${ah} for Instagram`,
+  croppedTighter: (little: boolean) => little ? 'Cropped a little tighter' : 'Cropped tighter',
+  croppedWider: (little: boolean) => little ? 'Cropped a little wider' : 'Cropped wider',
+  cropped: 'Cropped',
+  cropRemoved: 'Full photo restored',
+  straightened: (angle: string) => `Straightened, ${angle}`,
+  cropQuality: 'framing',
   featurelessBackground: 'The background is already smooth — there is nothing to blur.',
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
@@ -109,6 +124,8 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   amountPermille: fwl('clarity', 'More clarity', 'Softer', 'clarity', 'soft'),
   stdDevMilliPixels: fw('blur', 'Blurred'),
   scalePermille: fw('sharpness', 'Sharper', 'Less sharp', 'less sharp', 'sharper'),
+  angleMillidegrees: fw('straightening', 'Straightened', 'Straightened', 'less straightening', 'less straightening'),
+  denoisePermille: fw('noise reduction', 'Reduced noise', 'Less noise reduction', 'less noise reduction', 'more noise reduction'),
 });
 const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
   'Lifted shadows and recovered highlights': 'Less shadow lift and highlight recovery',
@@ -126,8 +143,9 @@ const lower = (text: string): string => text.charAt(0).toLowerCase() + text.slic
 const signed = (value: number, digits: number): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace(/\.0+$/u, '')}`;
 /** Rough amount in the slider's own terms: per-cent of its range, EV, or pixels. */
 function amount(change: CreativeAssignmentFieldChangeV1): string {
+  if (change.kind === 'straighten') return formatStraightenDegreesV1(change.to);
   if (change.kind === 'color-range' && change.field.includes('Hue')) return `${signed(change.to * 180 / 1000, 1)}°`;
-  if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow' || change.kind === 'shadows-highlights')) return `${Math.round(Math.abs(change.to) / 10)} %`;
+  if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow' || change.kind === 'shadows-highlights' || change.kind === 'denoise')) return `${Math.round(Math.abs(change.to) / 10)} %`;
   if (change.field === 'exposureMilliEv') return `${signed(change.to / 1000, 2).replace(/(\.\d)0$/u, '$1')} EV`;
   if (change.kind === 'gaussian-blur') return `${(change.to / 1000).toFixed(1).replace(/\.0$/u, '')} px`;
   return `${signed(Math.round(change.to / 10), 0)} %`;
@@ -260,6 +278,37 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   const toggle = changes.find(change => change.kind === 'invert');
   if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);
+  if (changes.length === 1 && changes[0]!.kind === 'straighten') {
+    const toAngle = changes[0]!.to;
+    return reply(toAngle === 0 ? copy.backToPhoto : copy.straightened(formatStraightenDegreesV1(toAngle)));
+  }
+  const cropChanges = changes.filter(change => change.kind === 'crop');
+  if (cropChanges.length > 0) {
+    const afterCrop = findWholePhotoCropV1(after);
+    const uncropped = !afterCrop || (afterCrop.leftPixels === 0 && afterCrop.topPixels === 0 && afterCrop.rightPixels === 0 && afterCrop.bottomPixels === 0);
+    const cropIntent = readCropIntentV1(input.text);
+    const cropWords = uncropped ? copy.cropRemoved
+      : cropIntent?.kind === 'instagram' ? copy.croppedInstagram(afterCrop.aspectWidth || 1, afterCrop.aspectHeight || 1)
+        : cropIntent?.kind === 'tighter' || (follow && (follow.kind === 'more' || follow.kind === 'much-more' || follow.kind === 'double'))
+          ? copy.croppedTighter(cropIntent?.kind === 'tighter' ? cropIntent.scale === 'small' : Boolean(follow?.small))
+          : cropIntent?.kind === 'wider' || (follow && (follow.kind === 'less' || follow.kind === 'much-less' || follow.kind === 'half'))
+            ? copy.croppedWider(cropIntent?.kind === 'wider' ? cropIntent.scale === 'small' : Boolean(follow?.small))
+            : afterCrop.aspectWidth > 0 && afterCrop.aspectHeight > 0 ? copy.croppedAspect(afterCrop.aspectWidth, afterCrop.aspectHeight)
+              : copy.cropped;
+    if (cropChanges.length === changes.length) {
+      const cropPart: CreativeAssignmentReplyPartV1 = Object.freeze({
+        quality: copy.cropQuality,
+        direction: cropIntent?.kind === 'wider' || (follow && (follow.kind === 'less' || follow.kind === 'much-less' || follow.kind === 'half')) ? 'less' : 'more',
+      });
+      const text = target ? copy.scoped(target, cropWords) : cropWords;
+      return Object.freeze(skipped.length > 0
+        ? { kind: 'draft' as const, text: `${text}. ${copy.skipped(skipped)}`, parts: Object.freeze([cropPart]), skipped }
+        : { kind: 'draft' as const, text, parts: Object.freeze([cropPart]) });
+    }
+    if (singleIntentListed.length > 0) {
+      return reply(capitalise(joinWords([...singleIntentListed.map(item => item.words), lower(cropWords)], 'and')));
+    }
+  }
   const colours = changes.filter(change => change.kind === 'color-range');
   const split = changes.find(change => change.kind === 'split-tone');
   const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
@@ -327,6 +376,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
  */
 function nearestCapabilityCopy(wording: string): string | null {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  if (isStraightenRequestV1(wording)) return copy.noStraightenLine;
   if (/\b(?:crop|rotate|straighten|horizon|flip|aspect|square|16:9|4:5)\b/iu.test(wording)) return copy.nearestCrop;
   if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wire|powerline|distraction|watermark)\b/iu.test(wording)) return copy.nearestRetouch;
   if (/\b(?:text|caption|title|logo|border|frame)\b/iu.test(wording)) return copy.nearestTextFrame;
@@ -421,6 +471,12 @@ export function describeCreativeAssignmentInspectionV1(
   }
   const split = changes.find(c => c.kind === 'split-tone');
   if (split) items.push(lower(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`)));
+  if (changes.some(c => c.kind === 'crop')) {
+    const curCrop = findWholePhotoCropV1(cur);
+    if (curCrop && (curCrop.leftPixels > 0 || curCrop.topPixels > 0 || curCrop.rightPixels > 0 || curCrop.bottomPixels > 0)) {
+      items.push(curCrop.aspectWidth > 0 && curCrop.aspectHeight > 0 ? lower(copy.croppedAspect(curCrop.aspectWidth, curCrop.aspectHeight)) : lower(copy.cropped));
+    }
+  }
   return hintOf('already-there', copy.inspected(joinWords(items.length > 0 ? items : [lower(copy.noChange)], 'and')));
 }
 
@@ -461,6 +517,9 @@ export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmen
   if (isSkyScopeFollowUpV1(text)) return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noSkyFound);
   if (isBackgroundBlurOnlyRequestV1(text, 'local')) return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.featurelessBackground);
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  const cropIntent = readCropIntentV1(text);
+  if (cropIntent) return hintOf('already-there', cropIntent.kind === 'wider' ? copy.alreadyFullFrame : copy.alreadyAspect);
+  if (isStraightenRequestV1(text)) return hintOf('already-there', copy.alreadyLevel);
   switch (creativeAssignmentAlreadySatisfiedKindV1(text)) {
     case 'bright': return hintOf('already-there', copy.alreadyBright);
     case 'dark': return hintOf('already-there', copy.alreadyDark);

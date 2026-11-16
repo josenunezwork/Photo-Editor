@@ -143,7 +143,7 @@ export function useCropPreviewEntry(ports: Ports) {
     if (entry.pendingFocus) focus(entry);
   });
 
-  const start = (source: 'canvas' | 'selection', opener?: HTMLElement, reset = false): boolean => {
+  const start = (source: 'canvas' | 'selection', opener?: HTMLElement, reset = false, drawHorizon = false): boolean => {
     const live = useEditorStore.getState();
     if (source !== 'canvas' && source !== 'selection') return false;
     if (!live.document) { ports.showToast(COPY.noDocument, 'info'); return false; }
@@ -162,6 +162,7 @@ export function useCropPreviewEntry(ports: Ports) {
       type: 'crop' as const,
       angle: priorCrop?.type === 'crop' ? priorCrop.angle : undefined,
       constrain: priorCrop?.type === 'crop' ? priorCrop.constrain : useCropSession.getState().constrain,
+      ...(drawHorizon ? { drawHorizon: true } : {}),
       start: { x: rect.x, y: rect.y },
       current: { x: rect.x + rect.w, y: rect.y + rect.h },
       rect: { ...rect },

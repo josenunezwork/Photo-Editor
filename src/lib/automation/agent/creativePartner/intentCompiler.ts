@@ -13,6 +13,11 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
 import { creativeAssignmentLookV1, type CreativeAssignmentLookV1 } from './treatmentMapping';
+import {
+  applyCropIntentV1, applyDenoiseIntentV1, findWholePhotoCropV1, readCropIntentV1,
+  readDenoiseIntentV1, readStraightenIntentV1, stepStraightenFollowUpV1,
+  type CreativeAssignmentStraightenProposalV1, type CreativeAssignmentSubjectBoundsV1,
+} from './geometryAndNoise';
 export { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 
 type Result = Awaited<ReturnType<CreativeAssignmentStagePortsV1['interpret']>>;
@@ -70,7 +75,15 @@ export type CreativeAssignmentConversationV1 = Readonly<{
   baselineGraph?: CreativeAssignmentGraphV1 | null;
   triedDirections?: readonly string[];
 }>;
-type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string; conversation?: CreativeAssignmentConversationV1 | null; photoStatistics?: PhotoStatistics | null; regionPhotoStatistics?: PhotoStatistics | null; hasMarkedTarget?: boolean }>;
+type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
+  text: string;
+  conversation?: CreativeAssignmentConversationV1 | null;
+  photoStatistics?: PhotoStatistics | null;
+  regionPhotoStatistics?: PhotoStatistics | null;
+  hasMarkedTarget?: boolean;
+  subjectBounds?: CreativeAssignmentSubjectBoundsV1 | null;
+  straightenProposal?: CreativeAssignmentStraightenProposalV1 | null;
+}>;
 
 /** The qualities a person can name. Each moves fields of the admitted native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
@@ -266,7 +279,9 @@ export type CreativeAssignmentFollowUpKindV1 = 'undo' | 'first' | 'reset' | 'hal
 export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 = Object.freeze(Object.fromEntries(
   Object.entries(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1).map(([kind, params]) => [
     kind,
-    Object.freeze(params.map(([f]) => f).filter(f => f !== 'radiusPixels' && !(kind === 'sharpen' && f !== 'scalePermille'))),
+    Object.freeze(params.map(([f]) => f).filter(f => f !== 'radiusPixels'
+      && !(kind === 'sharpen' && f !== 'scalePermille')
+      && !(kind === 'crop' && (f === 'aspectWidth' || f === 'aspectHeight')))),
   ]),
 )) as Readonly<Record<OperationKind, readonly string[]>>;
 /**
@@ -279,7 +294,9 @@ const NEUTRAL = Object.freeze(Object.fromEntries(
     kind,
     Object.freeze({
       ...Object.fromEntries(fields.map(f => [f, 0])),
-      ...(kind === K_CL ? { radiusPixels: 8 } : kind === 'sharpen' ? { stdDevMilliPixels: 1500, thresholdPermille: 0 } : {}),
+      ...(kind === K_CL ? { radiusPixels: 8 }
+        : kind === 'sharpen' ? { stdDevMilliPixels: 1500, thresholdPermille: 0 }
+          : kind === 'crop' ? { aspectWidth: 0, aspectHeight: 0 } : {}),
     }),
   ]),
 )) as Readonly<Record<OperationKind, Readonly<Record<string, number>>>>;
@@ -521,11 +538,38 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     support: request.attempt.origin === 'local' ? 'executable' : 'unsupported',
   }));
   const byOperation = new Map<string, { kind: OperationKind; scope: CreativeAssignmentScopeV1; values: Values }>();
+  const handledCropScopes = new Set<string>();
   for (const change of changes.filter(change => change.kind !== 'invert')) {
     const key = `${scopeKey(change.scope)}:${change.kind}`;
+    if (change.kind === 'crop') {
+      if (handledCropScopes.has(key)) continue;
+      handledCropScopes.add(key);
+      if (kind === 'undo') {
+        const prior = valuesOf(findOperation(before, 'crop', change.scope)) ?? { ...NEUTRAL.crop };
+        byOperation.set(key, { kind: 'crop', scope: change.scope, values: { ...prior } });
+      } else {
+        const tighten = kind === 'more' || kind === 'much-more' || kind === 'double';
+        const scaleMode = kind === 'much-more' || kind === 'much-less' || kind === 'double' || kind === 'half'
+          ? 'large' : small ? 'small' : 'normal';
+        const applied = applyCropIntentV1(
+          { kind: tighten ? 'tighter' : 'wider', scale: scaleMode },
+          request.attempt.source,
+          findWholePhotoCropV1(request.graph) ?? findWholePhotoCropV1(after),
+          request.subjectBounds,
+        );
+        const nextValues = applied.operation ? valuesOf(applied.operation)! : (valuesOf(findOperation(request.graph, 'crop', change.scope)) ?? { ...NEUTRAL.crop });
+        byOperation.set(key, { kind: 'crop', scope: change.scope, values: { ...nextValues } });
+      }
+      continue;
+    }
     const current = valuesOf(findOperation(request.graph, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
     const entry = byOperation.get(key) ?? { kind: change.kind, scope: change.scope, values: { ...current } };
     const delta = change.to - change.from;
+    if (change.kind === 'straighten') {
+      entry.values[change.field] = clampField(request.attempt.origin, 'straighten', change.field, stepStraightenFollowUpV1(kind, change.from, delta, current[change.field] ?? 0));
+      byOperation.set(key, entry);
+      continue;
+    }
     const factor = kind === 'much-more' ? scale.muchMore : kind === 'much-less' ? scale.muchLess
       : kind === 'more' ? small ? scale.littleMore : scale.more : small ? scale.littleLess : scale.less;
     const next = kind === 'undo' ? change.from
@@ -943,7 +987,7 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
 }
 
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
-function parseClause(wording: string, request: InterpretInput, singleClause = true): readonly ParsedItem[] {
+function parseClause(wording: string, request: InterpretInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
   const reading = read(wording);
   const text = reading.text;
   const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
@@ -998,6 +1042,47 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   // A semantic noun never supplies a mask. The region review owns that identity.
   const hasTarget = scope.kind === 'region' || request.hasMarkedTarget === true;
   if (!hasTarget && /\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
+  const cropIntent = readCropIntentV1(wording);
+  if (cropIntent) {
+    const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
+    if (request.attempt.origin !== 'local') return one({ operation: null, scope: wholeScope, support: 'guided' });
+    const applied = applyCropIntentV1(cropIntent, request.attempt.source, findWholePhotoCropV1(request.graph), request.subjectBounds);
+    if (applied.support === 'already-satisfied') return one({ operation: null, scope: wholeScope, support: 'already-satisfied' });
+    if (!applied.operation || applied.support !== 'executable') return one({ operation: null, scope: wholeScope, support: applied.support });
+    return one({ operation: applied.operation, scope: wholeScope, support: supportAt(request, applied.operation, wholeScope) });
+  }
+  const straightenIntent = readStraightenIntentV1(wording);
+  if (straightenIntent) {
+    const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
+    if (request.attempt.origin !== 'local') return one({ operation: null, scope: wholeScope, support: 'guided' });
+    if (straightenIntent.kind === 'explicit') {
+      if (straightenIntent.angleMillidegrees === 0 && !findOperation(request.graph, 'straighten', wholeScope)) {
+        return one({ operation: null, scope: wholeScope, support: 'already-satisfied' });
+      }
+      const op = { kind: 'straighten' as const, angleMillidegrees: straightenIntent.angleMillidegrees };
+      return one({ operation: op, scope: wholeScope, support: supportAt(request, op, wholeScope) });
+    }
+    const proposal = request.straightenProposal;
+    if (!proposal || !proposal.confident) return one({ operation: null, scope: wholeScope, support: 'guided' });
+    if (proposal.angleMillidegrees === 0 && !findOperation(request.graph, 'straighten', wholeScope)) {
+      return one({ operation: null, scope: wholeScope, support: 'already-satisfied' });
+    }
+    const op = { kind: 'straighten' as const, angleMillidegrees: Math.max(-45000, Math.min(45000, Math.round(proposal.angleMillidegrees))) };
+    return one({ operation: op, scope: wholeScope, support: supportAt(request, op, wholeScope) });
+  }
+  const denoiseIntent = readDenoiseIntentV1(wording);
+  if (denoiseIntent) {
+    const existingGrain = findOperation(request.graph, 'film-grain', scope);
+    const activeAddedGrain = existingGrain?.kind === 'film-grain' && existingGrain.grainPermille > 0;
+    if (!(denoiseIntent.fromGrainWording && (activeAddedGrain || siblingAddsGrain))) {
+      if (request.attempt.origin !== 'local') return failure('guided');
+      const curDenoise = findOperation(request.graph, 'denoise', scope);
+      const curPermille = curDenoise?.kind === 'denoise' ? curDenoise.denoisePermille : 0;
+      const applied = applyDenoiseIntentV1(denoiseIntent, curPermille);
+      if (applied === 'needs-clarification') return failure('needs-clarification');
+      return one({ operation: applied, scope, support: supportAt(request, applied, scope) });
+    }
+  }
   // CP1 § 5: "keep" is a wish about the photo, never the Keep gesture; it stays guided.
   if (/\b(?:keep|protect|preserve|unchanged|remove|erase|replace|crop|rotate|straighten)\b/u.test(text)) return failure('guided');
   if (/\b(?:this|selected) (?:area|region|selection)\b/u.test(text) && scope.kind !== 'region' && !explicitWhole) return failure('needs-target');
@@ -1233,7 +1318,8 @@ type WordedItem = ParsedItem & Readonly<{ wording: string }>;
 /** Combine independent fields in a native slot, but never guess between opposite directions. */
 function combineClauses(words: readonly string[], request: InterpretInput): readonly WordedItem[] {
   const singleClause = words.length === 1;
-  const parsed = words.flatMap(wording => parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause).map(item => ({ wording, ...item })));
+  const siblingAddsGrain = !singleClause && words.some(w => readDenoiseIntentV1(w) === null && /\b(?:grain|grainy|film)\b/iu.test(w));
+  const parsed = words.flatMap(wording => parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause, siblingAddsGrain).map(item => ({ wording, ...item })));
   if (parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
   const groups = new Map<string, WordedItem[]>();
   for (const item of parsed) {
