@@ -955,7 +955,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   // Problem statements and everyday wishes use the same measured, additive native slots as other drafts.
   if (request.attempt.origin === 'local') {
     const cast = readColourCastRequest(wording);
-    const wish = readMeasuredWish(wording) === 'vitality' ? 'vitality' : null;
+    const wish = readMeasuredWish(wording);
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics;
     if (statistics && (cast || wish)) {
       const corrections = cast ? colourCastOperations(statistics, cast) : measuredEnhancement(statistics, wish!);
