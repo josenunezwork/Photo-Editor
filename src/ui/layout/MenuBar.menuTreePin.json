@@ -413,48 +413,58 @@
                 "label": "-"
               },
               {
-                "label": "Copy Recent Colors",
-                "disabled": true,
-                "disabledReason": "Pick, paste, or edit colors before copying recent colors",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Recent Colors CSS Tokens",
-                "disabled": true,
-                "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Save Recent Colors to Palette",
-                "disabled": true,
-                "disabledReason": "Pick, paste, or edit colors before saving recent colors",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Clear Recent Colors",
-                "disabled": true,
-                "disabledReason": "No recent colors to clear",
-                "sideEffect": "destructive"
+                "label": "Recent Colors",
+                "children": [
+                  {
+                    "label": "Copy Recent Colors",
+                    "disabled": true,
+                    "disabledReason": "Pick, paste, or edit colors before copying recent colors",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Recent Colors CSS Tokens",
+                    "disabled": true,
+                    "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Save Recent Colors to Palette",
+                    "disabled": true,
+                    "disabledReason": "Pick, paste, or edit colors before saving recent colors",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Clear Recent Colors",
+                    "disabled": true,
+                    "disabledReason": "No recent colors to clear",
+                    "sideEffect": "destructive"
+                  }
+                ]
               },
               {
                 "label": "-"
               },
               {
-                "label": "Copy Last Picked Color",
-                "disabled": true,
-                "disabledReason": "Sample a color with the Color Picker first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Save Last Picked Color",
-                "disabled": true,
-                "disabledReason": "Sample a color with the Color Picker first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Send Last Pick to Opposite Swatch",
-                "disabled": true,
-                "disabledReason": "Sample a color with the Color Picker first"
+                "label": "Last Picked Color",
+                "children": [
+                  {
+                    "label": "Copy Last Picked Color",
+                    "disabled": true,
+                    "disabledReason": "Sample a color with the Color Picker first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Save Last Picked Color",
+                    "disabled": true,
+                    "disabledReason": "Sample a color with the Color Picker first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Send Last Pick to Opposite Swatch",
+                    "disabled": true,
+                    "disabledReason": "Sample a color with the Color Picker first"
+                  }
+                ]
               }
             ]
           },
@@ -942,31 +952,36 @@
             "opensDialog": true
           },
           {
-            "label": "Hide Layer",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.toggle-layer",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Show Only This Layer",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.toggle-only-this-layer",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Show All Layers",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.toggle-all-layers",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Lock Layer",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.toggle-layer-lock"
+            "label": "Visibility & Locking",
+            "children": [
+              {
+                "label": "Hide Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show Only This Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-only-this-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show All Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-all-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-layer-lock"
+              }
+            ]
           },
           {
             "label": "Selected Layers",
@@ -1014,20 +1029,20 @@
             ]
           },
           {
-            "label": "Move Layer Up",
-            "shortcut": "Ctrl+]",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Move Layer Down",
-            "shortcut": "Ctrl+[",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Move to Boundary",
+            "label": "Arrange",
             "children": [
+              {
+                "label": "Move Layer Up",
+                "shortcut": "Ctrl+]",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Move Layer Down",
+                "shortcut": "Ctrl+[",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
               {
                 "label": "Move Layer to Top",
                 "shortcut": "Shift+Ctrl+]",
@@ -1349,186 +1364,191 @@
             ]
           },
           {
-            "label": "Text",
+            "label": "Specialist Tools",
             "children": [
               {
-                "label": "Center Text in Canvas",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
+                "label": "Text",
+                "children": [
+                  {
+                    "label": "Center Text in Canvas",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Center Text Horizontally",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Center Text Vertically",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Fit Text to Canvas",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Fit Text to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Fit Text to Canvas Width",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Fit Text to Selection Width",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "-"
+                  },
+                  {
+                    "label": "Text to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Add Text to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Subtract Text from Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Intersect Text with Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "-"
+                  },
+                  {
+                    "label": "Rasterize Text Layer",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "destructive"
+                  }
+                ]
               },
               {
-                "label": "Center Text Horizontally",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
+                "label": "Smart Object",
+                "children": [
+                  {
+                    "label": "Convert to Smart Object",
+                    "disabled": true,
+                    "disabledReason": "Select a layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Edit Contents",
+                    "disabled": true,
+                    "disabledReason": "The selected layer is not a Smart Object",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Commit Contents",
+                    "disabled": true,
+                    "disabledReason": "This tab is not editing Smart Object contents",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Rasterize Smart Object",
+                    "disabled": true,
+                    "disabledReason": "The selected layer is not a Smart Object",
+                    "sideEffect": "reversible-edit"
+                  }
+                ]
               },
               {
-                "label": "Center Text Vertically",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
+                "label": "Vector",
+                "children": [
+                  {
+                    "label": "Vector Path to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select a shape or path layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Rasterize Vector Layer",
+                    "disabled": true,
+                    "disabledReason": "Select a shape or path layer first",
+                    "sideEffect": "reversible-edit"
+                  }
+                ]
               },
               {
-                "label": "Fit Text to Canvas",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Fit Text to Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Fit Text to Canvas Width",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Fit Text to Selection Width",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Text to Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "Add Text to Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "Subtract Text from Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "Intersect Text with Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Rasterize Text Layer",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "destructive"
-              }
-            ]
-          },
-          {
-            "label": "Smart Object",
-            "children": [
-              {
-                "label": "Convert to Smart Object",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Edit Contents",
-                "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Commit Contents",
-                "disabled": true,
-                "disabledReason": "This tab is not editing Smart Object contents",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Rasterize Smart Object",
-                "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object",
-                "sideEffect": "reversible-edit"
-              }
-            ]
-          },
-          {
-            "label": "Vector",
-            "children": [
-              {
-                "label": "Vector Path to Selection",
-                "disabled": true,
-                "disabledReason": "Select a shape or path layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Rasterize Vector Layer",
-                "disabled": true,
-                "disabledReason": "Select a shape or path layer first",
-                "sideEffect": "reversible-edit"
-              }
-            ]
-          },
-          {
-            "label": "Handoff",
-            "children": [
-              {
-                "label": "Copy Layer Stack Summary",
-                "disabled": true,
-                "disabledReason": "Open or create a document before copying layer stack summary",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Layer Position CSS",
-                "disabled": true,
-                "disabledReason": "Select a layer before copying layer CSS",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Layer Position HTML",
-                "disabled": true,
-                "disabledReason": "Select a layer before copying layer HTML",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Layer Position HTML and CSS",
-                "disabled": true,
-                "disabledReason": "Select a layer before copying layer HTML and CSS",
-                "sideEffect": "external"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Copy Text Content",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text CSS",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text HTML",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text HTML and CSS",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text SVG",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
+                "label": "Handoff",
+                "children": [
+                  {
+                    "label": "Copy Layer Stack Summary",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document before copying layer stack summary",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Layer Position CSS",
+                    "disabled": true,
+                    "disabledReason": "Select a layer before copying layer CSS",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Layer Position HTML",
+                    "disabled": true,
+                    "disabledReason": "Select a layer before copying layer HTML",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Layer Position HTML and CSS",
+                    "disabled": true,
+                    "disabledReason": "Select a layer before copying layer HTML and CSS",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "-"
+                  },
+                  {
+                    "label": "Copy Text Content",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text CSS",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text HTML",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text HTML and CSS",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text SVG",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  }
+                ]
               }
             ]
           },
@@ -2193,13 +2213,6 @@
             "commandId": "editor.view.toggle-rulers"
           },
           {
-            "label": "Hide Guides",
-            "shortcut": "Ctrl+;",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.view.toggle-guides"
-          },
-          {
             "label": "Add Annotation",
             "disabled": true,
             "disabledReason": "Open or create a document before adding an annotation",
@@ -2221,21 +2234,33 @@
             "humanOnly": true
           },
           {
-            "label": "Disable Snap to Guides",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.view.toggle-snap-to-guides"
-          },
-          {
-            "label": "New Guide…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Clear Guides",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Guides",
+            "children": [
+              {
+                "label": "Hide Guides",
+                "shortcut": "Ctrl+;",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.view.toggle-guides"
+              },
+              {
+                "label": "Disable Snap to Guides",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.view.toggle-snap-to-guides"
+              },
+              {
+                "label": "New Guide…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "opensDialog": true
+              },
+              {
+                "label": "Clear Guides",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
             "label": "Show Pixel Grid",
@@ -2929,48 +2954,58 @@
                 "label": "-"
               },
               {
-                "label": "Copy Recent Colors",
-                "disabled": true,
-                "disabledReason": "Pick, paste, or edit colors before copying recent colors",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Recent Colors CSS Tokens",
-                "disabled": true,
-                "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Save Recent Colors to Palette",
-                "disabled": true,
-                "disabledReason": "Pick, paste, or edit colors before saving recent colors",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Clear Recent Colors",
-                "disabled": true,
-                "disabledReason": "No recent colors to clear",
-                "sideEffect": "destructive"
+                "label": "Recent Colors",
+                "children": [
+                  {
+                    "label": "Copy Recent Colors",
+                    "disabled": true,
+                    "disabledReason": "Pick, paste, or edit colors before copying recent colors",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Recent Colors CSS Tokens",
+                    "disabled": true,
+                    "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Save Recent Colors to Palette",
+                    "disabled": true,
+                    "disabledReason": "Pick, paste, or edit colors before saving recent colors",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Clear Recent Colors",
+                    "disabled": true,
+                    "disabledReason": "No recent colors to clear",
+                    "sideEffect": "destructive"
+                  }
+                ]
               },
               {
                 "label": "-"
               },
               {
-                "label": "Copy Last Picked Color",
-                "disabled": true,
-                "disabledReason": "Sample a color with the Color Picker first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Save Last Picked Color",
-                "disabled": true,
-                "disabledReason": "Sample a color with the Color Picker first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Send Last Pick to Opposite Swatch",
-                "disabled": true,
-                "disabledReason": "Sample a color with the Color Picker first"
+                "label": "Last Picked Color",
+                "children": [
+                  {
+                    "label": "Copy Last Picked Color",
+                    "disabled": true,
+                    "disabledReason": "Sample a color with the Color Picker first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Save Last Picked Color",
+                    "disabled": true,
+                    "disabledReason": "Sample a color with the Color Picker first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Send Last Pick to Opposite Swatch",
+                    "disabled": true,
+                    "disabledReason": "Sample a color with the Color Picker first"
+                  }
+                ]
               }
             ]
           },
@@ -3458,31 +3493,36 @@
             "opensDialog": true
           },
           {
-            "label": "Hide Layer",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.toggle-layer",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Show Only This Layer",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.toggle-only-this-layer",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Show All Layers",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.toggle-all-layers",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Lock Layer",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.toggle-layer-lock"
+            "label": "Visibility & Locking",
+            "children": [
+              {
+                "label": "Hide Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show Only This Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-only-this-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show All Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-all-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-layer-lock"
+              }
+            ]
           },
           {
             "label": "Selected Layers",
@@ -3530,20 +3570,20 @@
             ]
           },
           {
-            "label": "Move Layer Up",
-            "shortcut": "Ctrl+]",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Move Layer Down",
-            "shortcut": "Ctrl+[",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Move to Boundary",
+            "label": "Arrange",
             "children": [
+              {
+                "label": "Move Layer Up",
+                "shortcut": "Ctrl+]",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Move Layer Down",
+                "shortcut": "Ctrl+[",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
               {
                 "label": "Move Layer to Top",
                 "shortcut": "Shift+Ctrl+]",
@@ -3865,186 +3905,191 @@
             ]
           },
           {
-            "label": "Text",
+            "label": "Specialist Tools",
             "children": [
               {
-                "label": "Center Text in Canvas",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
+                "label": "Text",
+                "children": [
+                  {
+                    "label": "Center Text in Canvas",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Center Text Horizontally",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Center Text Vertically",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Fit Text to Canvas",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Fit Text to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Fit Text to Canvas Width",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Fit Text to Selection Width",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "-"
+                  },
+                  {
+                    "label": "Text to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Add Text to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Subtract Text from Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Intersect Text with Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "-"
+                  },
+                  {
+                    "label": "Rasterize Text Layer",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "destructive"
+                  }
+                ]
               },
               {
-                "label": "Center Text Horizontally",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
+                "label": "Smart Object",
+                "children": [
+                  {
+                    "label": "Convert to Smart Object",
+                    "disabled": true,
+                    "disabledReason": "Select a layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Edit Contents",
+                    "disabled": true,
+                    "disabledReason": "The selected layer is not a Smart Object",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Commit Contents",
+                    "disabled": true,
+                    "disabledReason": "This tab is not editing Smart Object contents",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Rasterize Smart Object",
+                    "disabled": true,
+                    "disabledReason": "The selected layer is not a Smart Object",
+                    "sideEffect": "reversible-edit"
+                  }
+                ]
               },
               {
-                "label": "Center Text Vertically",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
+                "label": "Vector",
+                "children": [
+                  {
+                    "label": "Vector Path to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select a shape or path layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Rasterize Vector Layer",
+                    "disabled": true,
+                    "disabledReason": "Select a shape or path layer first",
+                    "sideEffect": "reversible-edit"
+                  }
+                ]
               },
               {
-                "label": "Fit Text to Canvas",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Fit Text to Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Fit Text to Canvas Width",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Fit Text to Selection Width",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Text to Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "Add Text to Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "Subtract Text from Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "Intersect Text with Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Rasterize Text Layer",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "destructive"
-              }
-            ]
-          },
-          {
-            "label": "Smart Object",
-            "children": [
-              {
-                "label": "Convert to Smart Object",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Edit Contents",
-                "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Commit Contents",
-                "disabled": true,
-                "disabledReason": "This tab is not editing Smart Object contents",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Rasterize Smart Object",
-                "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object",
-                "sideEffect": "reversible-edit"
-              }
-            ]
-          },
-          {
-            "label": "Vector",
-            "children": [
-              {
-                "label": "Vector Path to Selection",
-                "disabled": true,
-                "disabledReason": "Select a shape or path layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Rasterize Vector Layer",
-                "disabled": true,
-                "disabledReason": "Select a shape or path layer first",
-                "sideEffect": "reversible-edit"
-              }
-            ]
-          },
-          {
-            "label": "Handoff",
-            "children": [
-              {
-                "label": "Copy Layer Stack Summary",
-                "disabled": true,
-                "disabledReason": "Open or create a document before copying layer stack summary",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Layer Position CSS",
-                "disabled": true,
-                "disabledReason": "Select a layer before copying layer CSS",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Layer Position HTML",
-                "disabled": true,
-                "disabledReason": "Select a layer before copying layer HTML",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Layer Position HTML and CSS",
-                "disabled": true,
-                "disabledReason": "Select a layer before copying layer HTML and CSS",
-                "sideEffect": "external"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Copy Text Content",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text CSS",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text HTML",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text HTML and CSS",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text SVG",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
+                "label": "Handoff",
+                "children": [
+                  {
+                    "label": "Copy Layer Stack Summary",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document before copying layer stack summary",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Layer Position CSS",
+                    "disabled": true,
+                    "disabledReason": "Select a layer before copying layer CSS",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Layer Position HTML",
+                    "disabled": true,
+                    "disabledReason": "Select a layer before copying layer HTML",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Layer Position HTML and CSS",
+                    "disabled": true,
+                    "disabledReason": "Select a layer before copying layer HTML and CSS",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "-"
+                  },
+                  {
+                    "label": "Copy Text Content",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text CSS",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text HTML",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text HTML and CSS",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text SVG",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  }
+                ]
               }
             ]
           },
@@ -4709,13 +4754,6 @@
             "commandId": "editor.view.toggle-rulers"
           },
           {
-            "label": "Hide Guides",
-            "shortcut": "Ctrl+;",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.view.toggle-guides"
-          },
-          {
             "label": "Add Annotation",
             "disabled": true,
             "disabledReason": "Open or create a document before adding an annotation",
@@ -4737,21 +4775,33 @@
             "humanOnly": true
           },
           {
-            "label": "Disable Snap to Guides",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.view.toggle-snap-to-guides"
-          },
-          {
-            "label": "New Guide…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Clear Guides",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Guides",
+            "children": [
+              {
+                "label": "Hide Guides",
+                "shortcut": "Ctrl+;",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.view.toggle-guides"
+              },
+              {
+                "label": "Disable Snap to Guides",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.view.toggle-snap-to-guides"
+              },
+              {
+                "label": "New Guide…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "opensDialog": true
+              },
+              {
+                "label": "Clear Guides",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
             "label": "Show Pixel Grid",
@@ -5420,48 +5470,58 @@
                 "label": "-"
               },
               {
-                "label": "Copy Recent Colors",
-                "disabled": true,
-                "disabledReason": "Pick, paste, or edit colors before copying recent colors",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Recent Colors CSS Tokens",
-                "disabled": true,
-                "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Save Recent Colors to Palette",
-                "disabled": true,
-                "disabledReason": "Pick, paste, or edit colors before saving recent colors",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Clear Recent Colors",
-                "disabled": true,
-                "disabledReason": "No recent colors to clear",
-                "sideEffect": "destructive"
+                "label": "Recent Colors",
+                "children": [
+                  {
+                    "label": "Copy Recent Colors",
+                    "disabled": true,
+                    "disabledReason": "Pick, paste, or edit colors before copying recent colors",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Recent Colors CSS Tokens",
+                    "disabled": true,
+                    "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Save Recent Colors to Palette",
+                    "disabled": true,
+                    "disabledReason": "Pick, paste, or edit colors before saving recent colors",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Clear Recent Colors",
+                    "disabled": true,
+                    "disabledReason": "No recent colors to clear",
+                    "sideEffect": "destructive"
+                  }
+                ]
               },
               {
                 "label": "-"
               },
               {
-                "label": "Copy Last Picked Color",
-                "disabled": true,
-                "disabledReason": "Sample a color with the Color Picker first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Save Last Picked Color",
-                "disabled": true,
-                "disabledReason": "Sample a color with the Color Picker first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Send Last Pick to Opposite Swatch",
-                "disabled": true,
-                "disabledReason": "Sample a color with the Color Picker first"
+                "label": "Last Picked Color",
+                "children": [
+                  {
+                    "label": "Copy Last Picked Color",
+                    "disabled": true,
+                    "disabledReason": "Sample a color with the Color Picker first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Save Last Picked Color",
+                    "disabled": true,
+                    "disabledReason": "Sample a color with the Color Picker first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Send Last Pick to Opposite Swatch",
+                    "disabled": true,
+                    "disabledReason": "Sample a color with the Color Picker first"
+                  }
+                ]
               }
             ]
           },
@@ -5935,30 +5995,35 @@
             "opensDialog": true
           },
           {
-            "label": "Hide Layer",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.toggle-layer",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Show Only This Layer",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.toggle-only-this-layer",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Show All Layers",
-            "disabled": false,
-            "commandId": "editor.layer.toggle-all-layers",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Lock Layer",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.toggle-layer-lock"
+            "label": "Visibility & Locking",
+            "children": [
+              {
+                "label": "Hide Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show Only This Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-only-this-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show All Layers",
+                "disabled": false,
+                "commandId": "editor.layer.toggle-all-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-layer-lock"
+              }
+            ]
           },
           {
             "label": "Selected Layers",
@@ -6006,20 +6071,20 @@
             ]
           },
           {
-            "label": "Move Layer Up",
-            "shortcut": "Ctrl+]",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Move Layer Down",
-            "shortcut": "Ctrl+[",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Move to Boundary",
+            "label": "Arrange",
             "children": [
+              {
+                "label": "Move Layer Up",
+                "shortcut": "Ctrl+]",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Move Layer Down",
+                "shortcut": "Ctrl+[",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
               {
                 "label": "Move Layer to Top",
                 "shortcut": "Shift+Ctrl+]",
@@ -6341,186 +6406,191 @@
             ]
           },
           {
-            "label": "Text",
+            "label": "Specialist Tools",
             "children": [
               {
-                "label": "Center Text in Canvas",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
+                "label": "Text",
+                "children": [
+                  {
+                    "label": "Center Text in Canvas",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Center Text Horizontally",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Center Text Vertically",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Fit Text to Canvas",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Fit Text to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Fit Text to Canvas Width",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Fit Text to Selection Width",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "-"
+                  },
+                  {
+                    "label": "Text to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Add Text to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Subtract Text from Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "Intersect Text with Selection",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first"
+                  },
+                  {
+                    "label": "-"
+                  },
+                  {
+                    "label": "Rasterize Text Layer",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "destructive"
+                  }
+                ]
               },
               {
-                "label": "Center Text Horizontally",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
+                "label": "Smart Object",
+                "children": [
+                  {
+                    "label": "Convert to Smart Object",
+                    "disabled": true,
+                    "disabledReason": "Select a layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Edit Contents",
+                    "disabled": true,
+                    "disabledReason": "The selected layer is not a Smart Object",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Commit Contents",
+                    "disabled": true,
+                    "disabledReason": "This tab is not editing Smart Object contents",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Rasterize Smart Object",
+                    "disabled": true,
+                    "disabledReason": "The selected layer is not a Smart Object",
+                    "sideEffect": "reversible-edit"
+                  }
+                ]
               },
               {
-                "label": "Center Text Vertically",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
+                "label": "Vector",
+                "children": [
+                  {
+                    "label": "Vector Path to Selection",
+                    "disabled": true,
+                    "disabledReason": "Select a shape or path layer first",
+                    "sideEffect": "reversible-edit"
+                  },
+                  {
+                    "label": "Rasterize Vector Layer",
+                    "disabled": true,
+                    "disabledReason": "Select a shape or path layer first",
+                    "sideEffect": "reversible-edit"
+                  }
+                ]
               },
               {
-                "label": "Fit Text to Canvas",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Fit Text to Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Fit Text to Canvas Width",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Fit Text to Selection Width",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Text to Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "Add Text to Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "Subtract Text from Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "Intersect Text with Selection",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Rasterize Text Layer",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "destructive"
-              }
-            ]
-          },
-          {
-            "label": "Smart Object",
-            "children": [
-              {
-                "label": "Convert to Smart Object",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Edit Contents",
-                "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Commit Contents",
-                "disabled": true,
-                "disabledReason": "This tab is not editing Smart Object contents",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Rasterize Smart Object",
-                "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object",
-                "sideEffect": "reversible-edit"
-              }
-            ]
-          },
-          {
-            "label": "Vector",
-            "children": [
-              {
-                "label": "Vector Path to Selection",
-                "disabled": true,
-                "disabledReason": "Select a shape or path layer first",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Rasterize Vector Layer",
-                "disabled": true,
-                "disabledReason": "Select a shape or path layer first",
-                "sideEffect": "reversible-edit"
-              }
-            ]
-          },
-          {
-            "label": "Handoff",
-            "children": [
-              {
-                "label": "Copy Layer Stack Summary",
-                "disabled": false,
-                "disabledReason": "Open or create a document before copying layer stack summary",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Layer Position CSS",
-                "disabled": true,
-                "disabledReason": "Select a layer before copying layer CSS",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Layer Position HTML",
-                "disabled": true,
-                "disabledReason": "Select a layer before copying layer HTML",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Layer Position HTML and CSS",
-                "disabled": true,
-                "disabledReason": "Select a layer before copying layer HTML and CSS",
-                "sideEffect": "external"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Copy Text Content",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text CSS",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text HTML",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text HTML and CSS",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Text SVG",
-                "disabled": true,
-                "disabledReason": "Select an editable text layer first",
-                "sideEffect": "external"
+                "label": "Handoff",
+                "children": [
+                  {
+                    "label": "Copy Layer Stack Summary",
+                    "disabled": false,
+                    "disabledReason": "Open or create a document before copying layer stack summary",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Layer Position CSS",
+                    "disabled": true,
+                    "disabledReason": "Select a layer before copying layer CSS",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Layer Position HTML",
+                    "disabled": true,
+                    "disabledReason": "Select a layer before copying layer HTML",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Layer Position HTML and CSS",
+                    "disabled": true,
+                    "disabledReason": "Select a layer before copying layer HTML and CSS",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "-"
+                  },
+                  {
+                    "label": "Copy Text Content",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text CSS",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text HTML",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text HTML and CSS",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  },
+                  {
+                    "label": "Copy Text SVG",
+                    "disabled": true,
+                    "disabledReason": "Select an editable text layer first",
+                    "sideEffect": "external"
+                  }
+                ]
               }
             ]
           },
@@ -7178,12 +7248,6 @@
             "commandId": "editor.view.toggle-rulers"
           },
           {
-            "label": "Hide Guides",
-            "shortcut": "Ctrl+;",
-            "disabled": false,
-            "commandId": "editor.view.toggle-guides"
-          },
-          {
             "label": "Add Annotation",
             "disabled": false,
             "disabledReason": "Open or create a document before adding an annotation",
@@ -7205,19 +7269,30 @@
             "humanOnly": true
           },
           {
-            "label": "Disable Snap to Guides",
-            "disabled": false,
-            "commandId": "editor.view.toggle-snap-to-guides"
-          },
-          {
-            "label": "New Guide…",
-            "disabled": false,
-            "opensDialog": true
-          },
-          {
-            "label": "Clear Guides",
-            "disabled": true,
-            "disabledReason": "Add a guide before clearing guides"
+            "label": "Guides",
+            "children": [
+              {
+                "label": "Hide Guides",
+                "shortcut": "Ctrl+;",
+                "disabled": false,
+                "commandId": "editor.view.toggle-guides"
+              },
+              {
+                "label": "Disable Snap to Guides",
+                "disabled": false,
+                "commandId": "editor.view.toggle-snap-to-guides"
+              },
+              {
+                "label": "New Guide…",
+                "disabled": false,
+                "opensDialog": true
+              },
+              {
+                "label": "Clear Guides",
+                "disabled": true,
+                "disabledReason": "Add a guide before clearing guides"
+              }
+            ]
           },
           {
             "label": "Show Pixel Grid",
