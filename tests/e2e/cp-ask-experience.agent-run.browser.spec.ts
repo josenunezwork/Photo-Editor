@@ -963,7 +963,7 @@ test('Enhance is absent when the selected area needs an unsupported regional ton
 });
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
-  test(`Ask opens quietly with a photo and remembers a real close at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
+  test(`Ask opens focused with a photo and remembers a real close at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     await openFreshEditor(page, { showAskOnPhotoOpen: true });
     await page.evaluate(async () => {
@@ -986,7 +986,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const composer = host.locator('[data-ask-composer="true"]');
     await expect(composer).toBeVisible();
     await expect(page.locator('#editor-panel-dock')).toBeVisible();
-    await expect(composer).not.toBeFocused();
+    await expect(composer).toBeFocused();
     await expect(host.locator('[data-ask-starters]')).toBeVisible();
     expect((await readCcDocument(page))?.undo).toBe(0);
     const observation = await page.evaluate(async () => {

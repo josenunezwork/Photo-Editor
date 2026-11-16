@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
@@ -1365,4 +1366,50 @@ it('shows the same guarded Undo when returning to a kept photo before its next s
   expect(screen.getByText(ASK_COPY.keptReceipt)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
   expect(onUndo).toHaveBeenCalledOnce();
+});
+
+it('keeps engine candidate count in More Options and out of the request composer', () => {
+  const mounted = render(<AskExperience {...props()} />);
+  const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+  const group = within(options).getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel });
+  expect(group.closest('form')).toBeNull();
+  expect(group.querySelectorAll('button')).toHaveLength(2);
+  expect(options.open).toBe(false);
+  mounted.rerender(<AskExperience {...props({ view: noSource() })} />);
+  expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
+  vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
+  try {
+    mounted.rerender(<AskExperience {...props()} />);
+    expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
+  } finally { vi.stubGlobal('__AGENTIC_PROVIDERS__', true); }
+});
+
+it('keeps engine setup in More Options while local requests stay next to the photo', () => {
+  render(<AskExperience {...props({ slots: { engineStatus: <p>Engine setup</p> } })} />);
+  const setup = screen.getByText('Engine setup');
+  const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+  expect(options.contains(setup)).toBe(true);
+  expect(options.open).toBe(false);
+  expect(document.querySelector('[data-ask-composer]')?.closest('details')).toBeNull();
+});
+
+it('offers the live menu export beside a kept result and rechecks it at the click', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const run = vi.fn();
+  const command = { id: 'editor.file.export-as', title: 'Export As', group: 'File', enabled: true, run };
+  let commands = [command];
+  const input = props({ view: checked, editorCommands: [command], getEditorCommands: () => commands });
+  const mounted = render(<AskExperience {...input} />);
+  expect(screen.queryByRole('button', { name: ASK_COPY.export })).toBeNull();
+  expect(run).not.toHaveBeenCalled();
+  mounted.rerender(<AskExperience {...input} view={{ ...checked, publication: 'committed', publicationReview: null,
+    displayedFrame: null, presentation: 'live-document' }} />);
+  const exportButton = screen.getByRole('button', { name: ASK_COPY.export });
+  expect(run).not.toHaveBeenCalled();
+  fireEvent.click(exportButton);
+  expect(run).toHaveBeenCalledOnce();
+  commands = [{ ...command, enabled: false }];
+  fireEvent.click(exportButton);
+  expect(run).toHaveBeenCalledOnce();
+  expect(screen.getByText(ASK_COPY.exportUnavailable)).toBeTruthy();
 });

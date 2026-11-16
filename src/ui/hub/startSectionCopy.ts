@@ -4,6 +4,7 @@ export const START_SECTION_COPY = Object.freeze({
   marketplace: 'Make Marketplace-Ready Images',
   heading: 'Start Creating',
   dropHeadline: 'Start with a photo',
+  openingPhoto: 'Opening your photo…',
   description: 'Ask for brighter light or a new look. Preview it, then Keep what you like.',
   manualDescription: 'Adjust light and colour, crop, and build with layers.',
   dropFormats: 'Drop a photo anywhere, or paste an image.',

@@ -9,6 +9,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { START_SECTION_COPY } from './startSectionCopy';
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 
@@ -192,4 +193,29 @@ it('opens the photo picker directly from empty Recents', () => {
   expect(input.onOpenFilePicker).toHaveBeenCalledOnce();
   expect(useLibraryStore.getState().hubSection).toBe('recents');
   expect(input.onCreateNewDocument).not.toHaveBeenCalled();
+});
+
+it('names the photo open in an overlay without replacing the start surface or its focus', () => {
+  useLibraryStore.setState({ hydrated: true, hubSection: 'start', hubAdaptiveLandingPending: false });
+  const input = props();
+  const mounted = render(<TooltipProvider><ProjectHub {...input} /></TooltipProvider>);
+  const open = screen.getByRole('button', { name: emptyCanvasActionMeta('open').label });
+  open.focus();
+  mounted.rerender(<TooltipProvider><ProjectHub {...input} documentTabsBusy /></TooltipProvider>);
+  expect(screen.getByText(START_SECTION_COPY.openingPhoto).getAttribute('role')).toBe('status');
+  expect(document.querySelector('[data-hub-opening]')?.className).toContain('absolute');
+  expect(document.getElementById('project-hub')?.getAttribute('aria-busy')).toBe('true');
+  expect(document.activeElement).toBe(open);
+  mounted.rerender(<TooltipProvider><ProjectHub {...input} /></TooltipProvider>);
+  expect(screen.queryByText(START_SECTION_COPY.openingPhoto)).toBeNull();
+  expect(screen.getByRole('button', { name: emptyCanvasActionMeta('open').label })).toBe(open);
+});
+
+it('reserves the desktop title width while the initial library destination settles', () => {
+  renderHub();
+  const heading = document.getElementById('project-hub')!.querySelector('h1')!;
+  expect(heading.className).toContain('sm:w-20');
+  expect(heading.className).toContain('sm:shrink-0');
+  useLibraryStore.setState({ hydrated: true });
+  expect(document.getElementById('project-hub')!.querySelector('h1')).toBe(heading);
 });

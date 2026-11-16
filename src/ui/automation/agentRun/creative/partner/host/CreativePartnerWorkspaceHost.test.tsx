@@ -557,14 +557,17 @@ describe('Ask production workspace host', () => {
       expect(root.querySelector('[data-engine-estimate]')).toBeNull();
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.copy })).toBeNull();
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => starter.label), ...ASK_IMAGE_STARTERS.map(starter => starter.label), ENGINE_CONNECTION_COPY.showSetup, ASK_COPY.submit, '1', '3', ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
+        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => starter.label), ...ASK_IMAGE_STARTERS.map(starter => starter.label), ASK_COPY.submit, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
+      const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+      expect(options.contains(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }))).toBe(true);
+      expect(options.querySelectorAll('[aria-pressed]')).not.toHaveLength(0);
       expect(visible('input, textarea, select')).toEqual([composer]);
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreMoods, ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.launch })).toBeNull();
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
 
-      // Sent: the request is answered with the layer notice and the engine's status line, each with its one button.
+      // The request names its layer limit; optional engine setup keeps its place in More Options.
       fireEvent.change(composer, { target: { value: 'Put it on white' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       expect(await screen.findByText(askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 7, editableLayers: 1, layerReason: 'layer-topology' }))).toBeTruthy();
@@ -1182,8 +1185,11 @@ it.each(['focus', 'hover', 'click'] as const)('defers automatic thumbnail and pr
   else if (gesture === 'hover') fireEvent.pointerOver(rendered.container.querySelector('[data-ask-starter]')!);
   else fireEvent.click(composer);
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-  expect(actions.sampleMergedPixels).toHaveBeenCalledOnce();
+  expect(actions.sampleMergedPixels).not.toHaveBeenCalled();
   expect(session.prepareSource).toHaveBeenCalledOnce();
+  rendered.rerender(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(actions.sampleMergedPixels).toHaveBeenCalledOnce();
   vi.useRealTimers();
 });
 
@@ -1357,4 +1363,28 @@ it('switches conversation and composer with the document and disposes each outgo
     expect(sessions[1]!.dispose).toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: ASK_COPY.reconcile })).toBeNull();
   } finally { useDocumentTabsStore.setState({ tabs: [], activeTabId: null }); }
+});
+
+it('focuses an automatically opened composer without starting photo pixel preparation', async () => {
+  const { session } = sessionFixture();
+  session.prepareSource = vi.fn();
+  session.renderStarterThumbnails = vi.fn(async () => undefined);
+  useAgentWorkspaceStore.setState({ automatic: true });
+  useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
+  vi.useFakeTimers();
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await act(async () => { await Promise.resolve(); });
+  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
+  composer.setAttribute('data-workspace-opening-focus', 'true');
+  fireEvent.focus(composer);
+  composer.removeAttribute('data-workspace-opening-focus');
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(actions.sampleMergedPixels).not.toHaveBeenCalled();
+  expect(session.prepareSource).not.toHaveBeenCalled();
+  expect(session.renderStarterThumbnails).not.toHaveBeenCalled();
+  fireEvent.click(composer);
+  expect(session.prepareSource).toHaveBeenCalledOnce();
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(session.renderStarterThumbnails).toHaveBeenCalled();
+  vi.useRealTimers();
 });

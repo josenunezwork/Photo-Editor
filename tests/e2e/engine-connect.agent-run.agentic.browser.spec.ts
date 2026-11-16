@@ -77,6 +77,8 @@ test('reveals the command on setup and retains engine starting points and a type
   const host = await open(page);
   await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
   await expect(host.getByRole('button', { name: COPY.copy })).toHaveCount(0);
+  // Optional engine setup sits under More Options while Ask works on the device.
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await host.getByRole('button', { name: COPY.showSetup, exact: true }).click();
   await expect(host.getByRole('button', { name: COPY.copy })).toContainText(COPY.command);
   await host.getByRole('button', { name: ASK_ENGINE_STARTERS[1]!.label, exact: true }).click();

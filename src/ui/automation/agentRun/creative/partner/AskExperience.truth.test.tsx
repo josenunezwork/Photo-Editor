@@ -49,3 +49,37 @@ it('answers the latest failure even when an earlier request retains an editor to
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
   expect(screen.getByRole('status').textContent).toBe(line);
 });
+
+it('names a draft Ask has not described yet with the words that asked for it, never with a later failed request', async () => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const name = () => document.querySelector('[data-ask-full-draft-name]')?.textContent;
+  const mounted = render(<AskExperience {...input({ ...checked, reply: null })} />);
+  expect(name()).toBe(request.text);
+  mounted.unmount();
+  // A remount after a later request failed: no stored description, so the draft keeps its own request's words.
+  const failed = { id: 'failed', role: 'user' as const, text: 'make it fill the frame' };
+  const failure = { ...checked, reply: null, refusal: 'capacity' as const, viewRevision: checked.viewRevision + 1 };
+  const remounted = render(<AskExperience {...input(failure)} messages={[request, failed]} />);
+  expect(name()).toBe(request.text);
+  remounted.rerender(<AskExperience {...input(failure)} messages={[request, { ...failed, replyDrafted: false }]} />);
+  expect(name()).toBe(request.text);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.capacity));
+});
+
+it('says a hint about the draft in view verbatim and keeps the not-applied line for a refusal with no hint', async () => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const description = 'The successful draft';
+  const view = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
+  const mounted = render(<AskExperience {...input(view)} />);
+  const hint = 'That is already as warm as it goes.';
+  const hinted = { ...view, viewRevision: view.viewRevision + 1, refusal: 'unsupported' as const,
+    reply: { kind: 'hint' as const, reason: 'not-understood' as const, text: hint } };
+  mounted.rerender(<AskExperience {...input(hinted)} />);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(hint);
+  expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY.unsupported);
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
+  mounted.rerender(<AskExperience {...input({ ...hinted, reply: null, viewRevision: hinted.viewRevision + 1 })} />);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.unsupported));
+});
