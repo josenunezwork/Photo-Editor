@@ -15,7 +15,14 @@ export const PANEL_DOCK_NARROW_MAX_WIDTH = 699;
 // Whole-row rounding returns unused default stack space to the Inspector.
 export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 45;
 export const PRO_PANEL_DOCK_MIN_SPLIT_PERCENT = 28;
-export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 80;
+// 83, not 80: History and Color keep their headers in the stack group, so the share that shows
+// three whole layer rows beside blend guidance in a 612 px dock (1280 × 720) is 81%, and six in a
+// 792 px dock (1440 × 900) is 82%. The Inspector group still keeps its header and a control row.
+export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 83;
+// A Pro panel header is 37 px with its rule; 64 px below one is a usable control row.
+export const PRO_PANEL_DOCK_PANEL_HEADER_PX = 37;
+export const PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX = PRO_PANEL_DOCK_PANEL_HEADER_PX + 64;
+export const PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX = 6 * PRO_PANEL_DOCK_PANEL_HEADER_PX + 64;
 export const PRO_PANEL_DOCK_KEYBOARD_STEP = 4;
 export const PRO_PANEL_DOCK_KEYBOARD_LARGE_STEP = 12;
 
@@ -243,9 +250,19 @@ export function defaultProPanelDockStackHeight(height: number, handle: number, c
     ));
     return Math.max(floor, Math.min(target, chrome + wholeLayerListHeight(target - chrome, row)));
   }
-  // Six rows leave Inspector useful even when a layer has no blend guidance to fill the chrome.
-  const budget = Math.max(0, available - Math.max(140, available * 0.23));
-  return Math.min(budget, chrome + Math.min(6, layerCount, wholeLayerListHeight(budget - chrome, row) / row) * row);
+  // Layer rows come first on a desktop-height dock, to six. `chrome` is everything in the stack
+  // group that is not a layer row, including the History and Color panels that keep their own
+  // headers in view. The Inspector group keeps all six of its headers and a control row when the
+  // rows leave that much; otherwise it keeps its own header and control row and scrolls to the
+  // rest. The divider never reports more than its stated maximum.
+  const ceiling = Math.max(0, Math.min(
+    available - PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX,
+    available * (PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 0.49) / 100,
+  ));
+  const wanted = Math.min(6, layerCount);
+  const rowsWithin = (limit: number) => Math.min(wanted, row > 0 ? wholeLayerListHeight(limit - chrome, row) / row : 0);
+  const rows = rowsWithin(available - PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX) >= wanted ? wanted : rowsWithin(ceiling);
+  return Math.min(ceiling, chrome + rows * row);
 }
 
 export function hasSavedProPanelDockSplit(): boolean {

@@ -8,6 +8,8 @@ import {
   PANEL_DOCK_MIN_WIDTH,
   PANEL_DOCK_NARROW_MAX_WIDTH,
   PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX,
+  PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX,
   PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
@@ -163,6 +165,23 @@ describe('adaptive panel dock geometry', () => {
       expect((stack - 232) / 53).toBe(rows);
       expect(dock - 24 - stack).toBeGreaterThanOrEqual(140);
     }
+  });
+
+  // 287 and 315 are the measured stack chrome with History and Color collapsed below Layers,
+  // without and with blend guidance in the selected-layer strip.
+  it('counts the History and Color headers before promising layer rows', () => {
+    for (const [dock, chrome, rows] of [[612, 287, 3], [612, 315, 3], [792, 287, 6], [792, 315, 6]]) {
+      const stack = defaultProPanelDockStackHeight(dock, 24, chrome, 53, 7);
+      expect((stack - chrome) / 53).toBe(rows);
+      expect(dock - 24 - stack).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX);
+      expect(Math.round(stack / (dock - 24) * 100)).toBeLessThanOrEqual(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT);
+    }
+  });
+
+  it('keeps all six Inspector group headers in view once six rows leave room for them', () => {
+    const stack = defaultProPanelDockStackHeight(992, 24, 315, 53, 7);
+    expect((stack - 315) / 53).toBe(6);
+    expect(992 - 24 - stack).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX);
   });
 
   it('loads and persists the sanitized Pro dock split', () => {
@@ -604,7 +623,8 @@ describe('whole-row default dock sizing', () => {
       const stack = defaultProPanelDockStackHeight(height, 24, 232, 52.5);
       expect((stack - 232) % 52.5).toBe(0);
       expect(stack).toBeGreaterThan(232);
-      expect(height - 24 - stack).toBeGreaterThanOrEqual(Math.max(140, (height - 24) * 0.23));
+      expect(height - 24 - stack).toBeGreaterThanOrEqual(PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX);
+      expect(Math.round(stack / (height - 24) * 100)).toBeLessThanOrEqual(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT);
     }
     expect(defaultProPanelDockStackHeight(400, 24, 208, 52.5)).toBeCloseTo(169.2);
     expect(defaultProPanelDockStackHeight(452, 24, 208, 53)).toBeCloseTo(192.6);

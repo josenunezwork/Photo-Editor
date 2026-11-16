@@ -96,8 +96,11 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   browserErrors.assertClean();
 });
 
+// Three, not four, at 1280 × 720: History and Color keep their headers in view
+// under Layers (74 px of a 612 px dock), and the Inspector keeps its header and a
+// control row. Four rows no longer fit beside both; six still do at 1440 × 900.
 for (const { width, height, minimumRows } of [
-  { width: 1280, height: 720, minimumRows: 4 },
+  { width: 1280, height: 720, minimumRows: 3 },
   { width: 1440, height: 900, minimumRows: 6 },
 ]) {
   test(`Pro shows ${minimumRows} whole layer rows at ${width} × ${height} with guidance and Inspector`, async ({ page }) => {
@@ -126,9 +129,15 @@ for (const { width, height, minimumRows } of [
       await expect.poll(visibleRows).toBeGreaterThanOrEqual(minimumRows);
       await expect(page.locator('[data-layer-find-tools="reveal"]')).toBeInViewport({ ratio: 1 });
       await expect(page.locator('[data-layer-search-query] .sticky.bottom-0')).toBeInViewport({ ratio: 1 });
-      const inspector = page.locator('[data-pro-dock-scroll="inspector"]');
+      // The selected layer's blend and opacity strip stays whole above the list.
+      const strip = page.locator('[data-selected-layer-strip]');
+      await expect(strip).toBeInViewport({ ratio: 1 });
+      expect((await strip.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+      expect(await layers.evaluate((tree) => tree.closest<HTMLElement>('[data-pro-dock-scroll]')?.scrollTop)).toBe(0);
+      // Panel headers sit outside their own scroll regions, so look in the group.
+      const inspector = page.locator('[data-pro-dock-group="inspector"]');
       await expect(inspector.getByRole('button', { name: /^Collapse Inspector panel/ })).toBeInViewport({ ratio: 1 });
-      await expect(inspector.locator('[data-inspector-primary]').first()).toBeInViewport();
+      await expect(inspector.locator('[data-pro-dock-scroll][aria-label="Inspector"] [data-inspector-primary]').first()).toBeInViewport();
     }
     await layers.getByRole('row', { name: 'Annotation dots', exact: true }).click();
     const guidance = page.getByRole('note').getByRole('button');

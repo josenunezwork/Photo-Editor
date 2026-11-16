@@ -48,6 +48,7 @@ import {
   PRO_PANEL_DOCK_KEYBOARD_STEP,
   PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_PANEL_HEADER_PX,
   clampProPanelDockSplitPercent,
   defaultProPanelDockStackHeight,
   hasSavedProPanelDockSplit,
@@ -231,14 +232,18 @@ export function PanelDock({
       const viewport = list?.closest<HTMLElement>('[data-pro-dock-scroll]');
       if (!list || !row || !panel || !footer || !viewport) return;
       const listBox = list.closest('[data-layer-list-scroll]')?.parentElement ?? list.parentElement!;
+      const panelStyle = getComputedStyle(panel);
+      // Everything in the stack group that is not a layer row: the Layers header and controls
+      // above the list, its footer, padding and rule, and the History and Color headers below.
+      // An open History or Color shares the stack with Layers instead of moving the divider.
       const chrome = listBox.getBoundingClientRect().top + 1 - dock.getBoundingClientRect().top
         + viewport.scrollTop + footer.getBoundingClientRect().height
-        + parseFloat(getComputedStyle(panel).rowGap) + 1;
+        + parseFloat(panelStyle.rowGap) + 1
+        + parseFloat(panelStyle.paddingBottom) + 1
+        + 2 * PRO_PANEL_DOCK_PANEL_HEADER_PX;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
       const rowHeight = row.getBoundingClientRect().height;
-      const desiredHeight = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, rowHeight, layerCount);
-      // Six Inspector headers and a usable control row must survive a short desktop.
-      const height = Math.max(stackMinimum, Math.min(desiredHeight, dock.clientHeight - handle - 6 * 37 - 64));
+      const height = Math.max(stackMinimum, defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, rowHeight, layerCount));
       setDefaultStackHeight(height);
       setDefaultSplitPercent(clampProPanelDockSplitPercent(height / (dock.clientHeight - handle) * 100));
     };
