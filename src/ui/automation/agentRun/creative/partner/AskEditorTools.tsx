@@ -38,12 +38,14 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
       if (!command.automation?.requiresInput && !command.managesFocusOnClose) composerRef.current?.focus({ preventScroll: true });
     } catch { setFailed(true); }
   };
-  if (commands.length === 0 && !applied && !failed) return null;
+  const uniqueCommands = commands.filter((command, index) =>
+    commands.findIndex(other => other.title.trim().toLowerCase() === command.title.trim().toLowerCase()) === index);
+  if (uniqueCommands.length === 0 && !applied && !failed) return null;
   return <div ref={rootRef} className="grid min-w-0 gap-2" data-ask-editor-tools="true">
-    {commands.length > 0 ? <>
+    {uniqueCommands.length > 0 ? <>
       <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p>
       <div className="flex min-w-0 flex-wrap gap-2">
-        {commands.map(command => <div key={command.id} className="grid max-w-full gap-1">
+        {uniqueCommands.map(command => <div key={command.id} className="grid max-w-full gap-1">
           <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
             data-ask-editor-command={command.id} disabled={!command.enabled} title={command.disabledReason}
             aria-describedby={!command.enabled && command.disabledReason ? `${command.id}-ask-reason` : undefined}
