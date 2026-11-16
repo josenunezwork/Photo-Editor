@@ -48,7 +48,9 @@ export async function loadWithCachedPreload<T>(
 ): Promise<T> {
   const pending = urls.filter((url) => !importedUrls.has(url));
   try {
-    if (navigator.onLine === false) await requireCachedPreload(pending);
+    // Module workers resolve through the controlling page's fetch cache; they have no document/controller query.
+    const workerScope = typeof document === 'undefined' && typeof (globalThis as { importScripts?: unknown }).importScripts === 'function';
+    if (navigator.onLine === false && !workerScope) await requireCachedPreload(pending);
     else await fetchPreloadClosure(pending);
   } catch (error) {
     return unavailable(error);

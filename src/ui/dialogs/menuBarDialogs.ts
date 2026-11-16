@@ -22,7 +22,6 @@ export { NewGroupDialog } from '@/ui/dialogs/NewGroupDialog';
 export { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
 export { NewLayerDialog } from '@/ui/dialogs/NewLayerDialog';
 export { LayerUngroupDialogHost } from '@/ui/dialogs/LayerUngroupDialogHost';
-export { PhotoActionDialog } from '@/ui/dialogs/PhotoActionDialog';
 export { PreferencesDialog } from '@/ui/dialogs/PreferencesDialog';
 export { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
 export { RenameLayerDialog } from '@/ui/dialogs/RenameLayerDialog';

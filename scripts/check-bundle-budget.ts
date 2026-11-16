@@ -304,6 +304,7 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
 // Boot-level is strictly stronger than entry-level. Ban the evicted graphs,
 // not directories (bundle-audit playbook §4).
 export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
+  'src/engine/Compositor.',
   // Feature implementations may not return through a preloaded shared chunk.
   'src/lib/medianCut.',
   'src/lib/matchColor.',
@@ -669,6 +670,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'agent-look-lazy/',
   'editor-coach-lazy/',
   'content-aware-scale-lazy/',
+  'native-selection-lazy/', 'photo-action-preview-lazy/', 'image-codecs-lazy/',
   'export-dialog-lazy/',
   'wand-select-host-lazy/',
   'photoshop-lazy/',
@@ -795,6 +797,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   // move; the set of directories summed against it grows by one.
   'editor-coach-lazy',
   'content-aware-scale-lazy',
+  'native-selection-lazy', 'photo-action-preview-lazy', 'image-codecs-lazy',
   'export-dialog-lazy',
   'wand-select-host-lazy',
   'photoshop-lazy',
@@ -1965,7 +1968,7 @@ export function findUnmeasuredJavaScriptOutputs(dist: string): string[] {
   return [...unknownRoots, ...unknownTopLevelFiles].sort();
 }
 
-function readBundleReport(dist: string): BundleReport {
+export function readBundleReport(dist: string): BundleReport {
   const indexHtml = readFileSync(resolve(dist, 'index.html'), 'utf8');
   const entryMatch = /<script\b[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(indexHtml);
   if (!entryMatch) {

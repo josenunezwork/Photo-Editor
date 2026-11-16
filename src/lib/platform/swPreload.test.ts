@@ -110,6 +110,19 @@ describe('offline preload admission', () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it('preflights module-worker imports through fetch and retries offline cache misses without native loading', async () => {
+    const { postMessage } = environment(false, false, false);
+    vi.stubGlobal('importScripts', () => undefined);
+    const urls = ['https://editor.test/worker-codec-test.js'];
+    const load = vi.fn(async () => 'worker-codec');
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('offline'));
+    await expect(loadWithCachedPreload(load, urls, unavailable)).rejects.toThrow('Failed to fetch dynamically imported module');
+    expect(load).not.toHaveBeenCalled();
+    await expect(loadWithCachedPreload(load, urls, unavailable)).resolves.toBe('worker-codec');
+    expect(load).toHaveBeenCalledOnce();
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
   it('does not consult the worker cache for an online closure', async () => {
     const { postMessage } = environment(true, false);
     await requireCachedPreload(['https://editor.test/agent-lazy/run.js']);

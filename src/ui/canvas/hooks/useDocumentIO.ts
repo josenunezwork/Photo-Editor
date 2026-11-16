@@ -330,6 +330,7 @@ export interface DocumentIOActions {
 
 
 export interface DocumentLifecyclePorts {
+  readonly ensureRendererReady?: () => Promise<void>;
   readonly document: EditorDocument | null;
   readonly activeDocumentTabIdRef: { current: string };
   readonly activeSpatialContentAwareFillLeaseRef: { current: AutomationTransientDocumentLease | null };
@@ -392,6 +393,7 @@ function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
 
 export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const {
+    ensureRendererReady,
     activeDocumentTabIdRef,
     activeSpatialContentAwareFillLeaseRef,
     activeSpatialDocumentIsolationRef,
@@ -1540,6 +1542,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // Acquire inside the unwind boundary: a throwing Zustand subscriber must
       // still release the transition token and every partially projected flag.
       acquireTabBusy();
+      await ensureRendererReady?.();
       if (compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
       if (documentBefore) await hydratePagedDocument(documentBefore);
       const capacityOptions = options.allowSessionByteCeiling
@@ -1668,7 +1671,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { options.afterPublished?.(); } catch { /* Metadata observers cannot downgrade publication. */ }
     }
     return opened;
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
+  }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -3757,11 +3760,6 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       transitionToken?: DocumentTransitionToken;
     } = {},
   ): Promise<OpenLibrarySnapshotResult> => {
-    const compositor = compositorRef.current;
-    if (!compositor) {
-      return { opened: false, reason: 'The WebGL editor is not ready.' };
-    }
-
     let header;
     let projectDocuments: Awaited<ReturnType<typeof loadProjectDocuments>>;
     try {
@@ -3785,12 +3783,6 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return { opened: false, reason: 'This Library snapshot is unavailable on this device.' };
     }
 
-    try {
-      assertDocumentFitsTextureLimit(header.document, compositor.caps.maxTextureSize);
-    } catch (error) {
-      return { opened: false, reason: errorMessage(error, 'This Library snapshot exceeds the GPU texture limit.') };
-    }
-
     const runtimeProject = remapImportedProjectIds(header.document);
     const runtimeDocument = {
       ...runtimeProject.document,
@@ -3803,6 +3795,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     };
     const failureFeedback: DocumentTabFailureFeedback = { reported: false };
     const opened = await runAsNewDocumentTab(title || runtimeDocument.name || 'Library Snapshot', async (transitionToken) => {
+      const compositor = compositorRef.current;
+      if (!compositor) throw new Error('The WebGL editor is not ready.');
+      assertDocumentFitsTextureLimit(header.document, compositor.caps.maxTextureSize);
       const createdResourceIds = new Set<string>();
 
       try {

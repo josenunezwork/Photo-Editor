@@ -97,6 +97,27 @@ describe('Vite preload integration', () => {
     expect(requireCachedPreload).not.toHaveBeenCalled();
   });
 
+  it('preflights a module worker without invoking the DOM preload helper', async () => {
+    const transform = offlinePreloadPlugin().transform;
+    if (typeof transform !== 'function') throw new Error('Expected a transform function');
+    const result = await Reflect.apply(transform, {}, [
+      'const assetsURL = (dep, importer) => new URL(dep, importer).href; export const __vitePreload = () => { throw new Error("DOM helper reached"); };',
+      '\0vite/preload-helper.js',
+    ]);
+    const preflight = vi.fn().mockRejectedValueOnce(new Error('uncached')).mockResolvedValue(undefined);
+    const context = {
+      URL,
+      loadWithCachedPreload: (load: () => Promise<string>, urls: string[], unavailable: (error: unknown) => Promise<string>) => preflight(urls).then(load, unavailable),
+      preload: null as unknown as (load: () => Promise<string>, deps: string[], importer: string) => Promise<string>,
+    };
+    runInNewContext(result.code.replace(/^import[^\n]+\n/u, '').replace('export const __vitePreload =', 'globalThis.preload ='), context);
+    const load = vi.fn(async () => 'ready');
+    await expect(context.preload(load, ['../worker-lazy/codec.js'], 'https://editor.test/assets/worker.js')).rejects.toThrow('uncached');
+    expect(load).not.toHaveBeenCalled();
+    await expect(context.preload(load, ['../worker-lazy/codec.js'], 'https://editor.test/assets/worker.js')).resolves.toBe('ready');
+    expect(preflight).toHaveBeenLastCalledWith(['https://editor.test/worker-lazy/codec.js']);
+  });
+
   it('guards the generated helper without replacing Vite resource loading or touching other modules', async () => {
     const plugin = offlinePreloadPlugin();
     const transform = plugin.transform;
@@ -105,9 +126,9 @@ describe('Vite preload integration', () => {
     expect(await invoke('export const normal = 1;', 'normal.ts')).toBeUndefined();
     const result = await invoke('export const __vitePreload = function(load) { return load(); }', '\0vite/preload-helper.js');
     expect(result.code).toContain('const vitePreload = function(load) { return load(); }');
-    expect(result.code).toContain('loadWithCachedPreload(() => vitePreload(load, deps, importer)');
+    expect(result.code).toContain("loadWithCachedPreload(() => typeof document === 'undefined' ? load() : vitePreload(load, deps, importer)");
     expect(result.code).toContain('(deps || []).map');
-    expect(result.code).toContain('error => vitePreload(() => Promise.reject(error), [], importer)');
+    expect(result.code).toContain("error => typeof document === 'undefined' ? Promise.reject(error) : vitePreload(() => Promise.reject(error), [], importer)");
     expect(() => invoke('changed helper', '\0vite/preload-helper.js')).toThrow('Vite preload helper changed');
   });
 });

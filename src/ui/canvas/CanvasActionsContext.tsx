@@ -243,6 +243,8 @@ export type LayerBlendModePreviewRequest =
 export interface CanvasActions extends AutomationCanvasActions {
   /** Human-only activity admission; reads current private edits/previews without granting mutation. */
   isCanvasEditActive?: () => boolean;
+  /** Prepare the local renderer before an asynchronous document-creation trigger. */
+  ensureRendererReady?: () => Promise<void>;
   /** Human-only detached palette capture; the caller revokes queued readback when its visit ends. */
   captureImagePalette?: (options: Readonly<{ isCurrent: () => boolean }>) => Promise<CapturedImagePalette | null>;
   /** Actual render-target precision negotiated with this browser's WebGL2 context. */

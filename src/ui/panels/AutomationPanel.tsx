@@ -562,8 +562,8 @@ export function AutomationPanel() {
       assertDocumentTransitionIdle: () => {
         useEditorStore.getState().assertDocumentTransitionIdle();
       },
-      createBlankDocument: (payload) => {
-        createAutomationBlankDocument(payload);
+      createBlankDocument: async (payload) => {
+        await createAutomationBlankDocument(payload, actions?.ensureRendererReady);
         return currentAutomationStatus();
       },
       getEditorCommands: () => editorCommandRegistry.getCommands(),
@@ -956,7 +956,7 @@ export function AutomationPanel() {
         const model = OPENAI_AUTOMATION_DEFAULT_MODEL;
         const { runOpenAiAutomationBrowserMockEdit } = await loadOpenAiAutomationBrowser();
         return runOpenAiAutomationBrowserMockEdit({
-        createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, {
+        createDocument: () => mutationExecutor.createBlankDocumentInSession(session, {
           dpi: 72,
           height: 1080,
           name: 'OpenAI mock instructed edit',
@@ -1013,7 +1013,7 @@ export function AutomationPanel() {
     try {
       const run = await mutationExecutor.withSession(async (session) => (await loadOpenAiAutomationBrowser()).runOpenAiAutomationBrowserMockSmoke({
         action: 'denoise',
-        createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, {
+        createDocument: () => mutationExecutor.createBlankDocumentInSession(session, {
           dpi: 72,
           height: 128,
           name: 'OpenAI mock smoke',
@@ -1433,7 +1433,7 @@ export function AutomationPanel() {
             }
             const { runOpenAiAutomationBrowserMockEdit } = await loadOpenAiAutomationBrowser();
             return runOpenAiAutomationBrowserMockEdit({
-            createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, command.document ?? {
+            createDocument: () => mutationExecutor.createBlankDocumentInSession(session, command.document ?? {
               dpi: 72,
               height: 1080,
               name: 'OpenAI mock instructed edit',

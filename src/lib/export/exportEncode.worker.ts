@@ -3,6 +3,7 @@ import { encodeExportSample } from './previewEstimate';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './encoding';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
+import { installSizePackWorker } from './pngSizePack/sizePack.worker';
 
 const scope = globalThis as unknown as {
   onmessage: ((event: MessageEvent<EncoderRequest>) => void) | null;
@@ -61,3 +62,6 @@ scope.onmessage = ({ data: request }) => {
     }
   })();
 };
+
+// Instances remain isolated: the name chooses the closed protocol before any message arrives.
+if (self.name === 'process' || self.name === 'zip') installSizePackWorker();

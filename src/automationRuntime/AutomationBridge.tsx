@@ -318,8 +318,8 @@ function currentAutomationStatus(): AutomationEditorStatus {
   });
 }
 
-function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload): AutomationEditorStatus {
-  createAutomationBlankDocument(payload);
+async function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload, actions: ReturnType<typeof useCanvasActions>): Promise<AutomationEditorStatus> {
+  await createAutomationBlankDocument(payload, actions?.ensureRendererReady);
 
   return currentAutomationStatus();
 }
@@ -478,7 +478,7 @@ function createAutomationBridgeInstance({
     assertDocumentTransitionIdle: () => {
       useEditorStore.getState().assertDocumentTransitionIdle();
     },
-    createBlankDocument: createAutomationDocument,
+    createBlankDocument: (payload) => createAutomationDocument(payload, actions),
     getEditorCommands: () => editorCommandRegistry.getCommands(),
     getRecipeById: (id) => allRecipes().find((recipe) => recipe.id === id),
     getStatus: currentAutomationStatus,
@@ -541,7 +541,7 @@ function createAutomationBridgeInstance({
     const { dispatchOpenAiAutomationBrowserRunEvent, runOpenAiAutomationBrowserMockEdit } =
       await loadOpenAiAutomationBrowser();
     const run = await runOpenAiAutomationBrowserMockEdit({
-      createDocument: () => void executor.createBlankDocumentInSession(session, {
+      createDocument: () => executor.createBlankDocumentInSession(session, {
         dpi: 72,
         height: 1080,
         name: 'OpenAI mock instructed edit',
@@ -696,7 +696,7 @@ function createAutomationBridgeInstance({
         await loadOpenAiAutomationBrowser();
       const instruction = openAiAutomationSmokeInstruction('denoise');
       const run = await runOpenAiAutomationBrowserMockSmoke({
-        createDocument: () => void executor.createBlankDocumentInSession(session, {
+        createDocument: () => executor.createBlankDocumentInSession(session, {
           dpi: 72,
           height: 128,
           name: 'OpenAI mock smoke',

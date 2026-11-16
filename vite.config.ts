@@ -1,3 +1,4 @@
+import { sharedCodecWorkers, isSharedCodecWorkerEntry } from './scripts/shared-codec-workers';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -62,6 +63,7 @@ import {
   projectAutomationOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
   workerOutputFileName,
+  workerEntryFileName,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
@@ -241,6 +243,9 @@ function hostedArtifactPostBuild() {
         agentLook: emittedFiles(resolve(dist, 'agent-look-lazy')),
         editorCoach: emittedFiles(resolve(dist, 'editor-coach-lazy')),
         contentAwareScale: emittedFiles(resolve(dist, 'content-aware-scale-lazy')),
+        nativeSelection: emittedFiles(resolve(dist, 'native-selection-lazy')),
+        photoActionPreview: emittedFiles(resolve(dist, 'photo-action-preview-lazy')),
+        imageCodecs: emittedFiles(resolve(dist, 'image-codecs-lazy')),
         exportDialog: emittedFiles(resolve(dist, 'export-dialog-lazy')),
         wandSelectHost: emittedFiles(resolve(dist, 'wand-select-host-lazy')),
         photoshop: emittedFiles(resolve(dist, 'photoshop-lazy')),
@@ -348,6 +353,57 @@ export interface ManualChunkSourcePin {
 // binds. The bundle-budget check imports this registry and proves each pin is
 // still live, so a move cannot silently void a chunk assignment.
 export const MANUAL_CHUNK_SOURCE_PINS = [
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/swPreload.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/recoveryResourceHash.ts' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionDialog.tsx' },
+  { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
+  { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
+  { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
+  { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionPreviewHost.tsx' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/photoActionPreviewParams.ts' },
+  // Construction waits for a document gesture; stroke, render and Undo keep their synchronous dependencies.
+  { chunk: 'renderer', match: 'exact', path: 'src/engine/Compositor.ts' },
+  // Worker-shared leaves must never pull the DOM-owning editor chunk into a worker.
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/shell/copyFormat.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/dimensions.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/mathUtils.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/color/color.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/resolution.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/encode.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/guards.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/encodedDimensions.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/bytes.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/resize.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/previewEstimate.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/image/pngDecoder.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/encoding.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/exportOptions.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pngWriter.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/metadata.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/srgbProfile.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/tiff.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pdfProduction.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pdf.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/bmp.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/tiff16.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/sizePack.worker.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/contract.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/workerProtocol.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/process.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/admission.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/jpegTables.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/baselineJpeg.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/jpegDecode.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/plan.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/color.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/resample.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/types.ts' },
+
+  // Only the closed Agent execution modules consume completed-command witnesses.
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentCommitWitness.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentRasterTransformExecution.ts' },
   // These shared leaves are reached only after their owning workspace opens.
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/provider/localPlanningFailure.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/memory/procedureSkillRetrieval.ts' },
@@ -1159,6 +1215,11 @@ export function emittedChunkFileName(chunkName: string): string {
   if (layerStyleSelectionRoot) return `${layerStyleSelectionRoot}/[name]-[hash].js`;
   const cullPreviewRoot = cullPreviewOnDemandChunkRoot(chunkName);
   if (cullPreviewRoot) return `${cullPreviewRoot}/[name]-[hash].js`;
+  if (chunkName === 'native-selection') return 'native-selection-lazy/[name]-[hash].js';
+  if (chunkName === 'photo-action-preview') return 'photo-action-preview-lazy/[name]-[hash].js';
+  if (chunkName === 'image-codecs') return 'image-codecs-lazy/[name]-[hash].js';
+  if (chunkName === 'codec-worker-export' || chunkName === 'codec-worker-decode' || chunkName === 'codec-worker-recovery') return 'worker-lazy/[name]-[hash].js';
+  if (chunkName === 'codec-worker-pack') return 'worker-lazy/[name]-[hash].js';
   if (chunkName === 'image-size-pack') return 'image-size-pack-lazy/[name]-[hash].js';
   const marketplaceBatchRoot = marketplaceBatchOnDemandChunkRoot(chunkName);
   if (marketplaceBatchRoot) return `${marketplaceBatchRoot}/[name]-[hash].js`;
@@ -1231,8 +1292,8 @@ export function emittedChunkFileName(chunkName: string): string {
  * chunk cannot change between the precache, boot and on-demand sets.
  */
 export const STABLE_SHARED_CHUNK_NAMES = [
-  // The compositor and its shared editor graph (boot-preloaded).
-  { name: 'engine', anchor: 'src/engine/Compositor.ts' },
+  // The resident executor anchors the common synchronous rendering dependencies.
+  { name: 'engine', anchor: 'src/engine/ops/executor.ts' },
 ] as const;
 
 export function sharedChunkFileName(chunk: {
@@ -1256,6 +1317,8 @@ export default defineConfig(({ command }) => {
   const chunkPolicyCache = new Map<string, boolean>();
   return {
   base: './',
+  // Export and size-pack workers share this decoder; first use must not trigger a dev-page reload.
+  optimizeDeps: { include: ['jpeg-js/lib/decoder.js'] },
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __BUILD_SHA__: JSON.stringify(buildSha),
@@ -1280,6 +1343,7 @@ export default defineConfig(({ command }) => {
     port: process.env.PORT ? Number(process.env.PORT) : 4173,
   },
   build: {
+    modulePreload: { resolveDependencies: (_url, deps, context) => context.hostId.includes('worker-lazy/') || context.hostId.includes('image-codecs-lazy/') ? [] : deps },
     // Safe Terser compression recovers space for the reachable Autopilot flow
     // without moving optional code into install or increasing byte budgets.
     minify: 'terser',
@@ -1304,6 +1368,7 @@ export default defineConfig(({ command }) => {
         // content hash. Only the Agent Run entry and its independently lazy
         // Agent Run children move; shared editor chunks stay cacheable and,
         // critically, never become a false on-demand boot dependency.
+        entryFileNames: (chunk) => isSharedCodecWorkerEntry(chunk.facadeModuleId) ? 'worker-lazy/[name]-[hash].js' : 'assets/[name]-[hash].js',
         chunkFileNames: (chunk) => sharedChunkFileName(chunk),
         // Peel the heavy, downstream-only libraries (Radix primitives, the
         // icon set) into their own long-lived cache chunks so app edits don't
@@ -1317,13 +1382,14 @@ export default defineConfig(({ command }) => {
           const pinnedChunk = manualChunkForPinnedSource(id, cspBuildMode);
           if (pinnedChunk !== undefined) return pinnedChunk;
           // The generated helper depends on the core preload guard and has no source map of its own.
-          if (id === '\0vite/preload-helper.js') return 'editor-core';
+          if (id === '\0vite/preload-helper.js') return 'worker-codec-core';
           // LiteRT's JS runtime is reachable only through the exact reviewed
           // local segmentation runtime above; model and WASM retain their
           // separately reviewed first-use paths.
           if (id.includes('node_modules/@litertjs/')) return 'litert-runtime';
           // Compression belongs to image and project I/O, each reached through an explicit first use.
-          if (id.includes('node_modules/fflate/')) return 'image-codecs';
+          if (id.includes('node_modules/fflate/')) return 'image-compression';
+          if (id.includes('node_modules/jpeg-js/')) return 'codec-worker-pack';
           if (!id.includes('node_modules')) return undefined;
           if (
             id.includes('node_modules/ag-psd')
@@ -1393,13 +1459,13 @@ export default defineConfig(({ command }) => {
         // Vite's separate worker pass does not infer this from IIFE output.
         // Keep optional codec imports inside the one on-demand worker asset.
         inlineDynamicImports: true,
-        entryFileNames: workerOutputFileName('entry'),
+        entryFileNames: workerEntryFileName,
         chunkFileNames: workerOutputFileName('chunk'),
         assetFileNames: workerOutputFileName('asset'),
       },
     },
   },
-  plugins: [react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,
