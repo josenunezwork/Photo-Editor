@@ -1897,10 +1897,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         <div
           className="mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}
-          style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${grid.size.width}px,1fr))`, paddingTop: grid.window.paddingTop, paddingBottom: grid.window.paddingBottom }}
+          style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${grid.size.width}px,1fr))`, paddingTop: grid.window.paddingTop, paddingBottom: grid.window.paddingBottom, overflowAnchor: 'none' }}
           data-project-doc-grid="true"
         >
-          {/* Only the rows near the viewport are mounted; the padding stands in for the rest. */}
+          {/* Only the rows near the viewport are mounted; padding stands in for the rest, and overflow-anchor: none stops browser scroll anchoring from jumping scrollTop when rows swap. */}
           {grid.window.items.map((ref) => {
             const session = editSession(ref);
             const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);

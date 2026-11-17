@@ -127,6 +127,7 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(ids.length).toBeLessThan(MOUNT_LIMIT);
     expect(ids[0]).toBe('ref-1');
     const grid = document.querySelector<HTMLElement>('[data-project-doc-grid]')!;
+    expect(grid.style.overflowAnchor).toBe('none');
     expect(grid.style.paddingTop).toBe('0px');
     const rows = Math.ceil(COUNT / COLUMNS);
     const mountedRows = Math.ceil(ids.length / COLUMNS);
