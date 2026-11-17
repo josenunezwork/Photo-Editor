@@ -1591,6 +1591,10 @@ describe('preallocated fresh project snapshots', () => {
       const tight = await assessProjectSnapshotCapacity(doc24, 'editable');
       expect(tight.decision).toBe('blocked');
       expect(tight.reclaimableBytes).toBeGreaterThan(0);
+      // The version shares every raster with the current photo: removing it frees
+      // nothing, and shared rasters are counted once in the total.
+      expect(tight.versionReclaimableBytes).toBe(0);
+      expect(tight.reclaimableBytes).toBeLessThanOrEqual(savedHead.estimatedBytes);
 
       // Attempting a physical snapshot save when origin quota is exhausted names both needed and reclaimable bytes.
       const nextPixels = new Uint8Array(existing.composite.data.length);

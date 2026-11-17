@@ -128,6 +128,8 @@ export interface ProjectDocumentSnapshotResourceRef {
   readonly format: RecoveryPixelResourceFormat;
   readonly width: number;
   readonly height: number;
+  /** Stored (compressed) bytes of the shared raster, so space reports count it once. */
+  readonly byteLength?: number;
 }
 
 export interface ProjectDocumentSnapshotPayload {
@@ -345,34 +347,47 @@ async function inspectReclaimableLibraryBytes(): Promise<{ totalBytes: number; v
       snapshotStore.loadDocuments(),
       loadProjects(),
     ]);
-    const bytesById = new Map<string, number>();
-    let totalBytes = 0;
+    // Snapshots share identical rasters, so space is counted per stored raster,
+    // never per snapshot: a raster a current photo still uses frees nothing.
+    const bytesByKey = new Map<string, number>();
+    const keysById = new Map<string, string[]>();
     for (const record of records) {
-      const bytes = Number.isFinite(record.estimatedBytes) && record.estimatedBytes >= 0
-        ? record.estimatedBytes
-        : 0;
-      bytesById.set(record.documentId, bytes);
-      totalBytes += bytes;
+      const refs = (record.payload as Partial<ProjectDocumentSnapshotPayload> | undefined)?.resourceRefs;
+      const keys: string[] = [];
+      if (refs && typeof refs === 'object') {
+        for (const ref of Object.values(refs)) {
+          if (!isValidSnapshotResourceRef(ref)) continue;
+          const key = `cas:${ref.contentHash}`;
+          const bytes = Number.isSafeInteger(ref.byteLength) && (ref.byteLength ?? 0) >= 0 ? ref.byteLength ?? 0 : 0;
+          bytesByKey.set(key, Math.max(bytesByKey.get(key) ?? 0, bytes));
+          keys.push(key);
+        }
+      } else {
+        const key = `doc:${record.documentId}`;
+        bytesByKey.set(key, Number.isFinite(record.estimatedBytes) && record.estimatedBytes >= 0 ? record.estimatedBytes : 0);
+        keys.push(key);
+      }
+      keysById.set(record.documentId, keys);
     }
 
-    const headIds = new Set<string>();
-    const versionIds = new Set<string>();
+    const headKeys = new Set<string>();
+    const versionKeys = new Set<string>();
     for (const project of projects) {
       for (const ref of project.documents) {
         if (ref.source.kind === 'snapshot') {
-          headIds.add(ref.source.tileDocumentId);
+          for (const key of keysById.get(ref.source.tileDocumentId) ?? []) headKeys.add(key);
         }
         for (const version of ref.versions ?? []) {
-          versionIds.add(version.tileDocumentId);
+          for (const key of keysById.get(version.tileDocumentId) ?? []) versionKeys.add(key);
         }
       }
     }
 
+    let totalBytes = 0;
+    for (const bytes of bytesByKey.values()) totalBytes += bytes;
     let versionBytes = 0;
-    for (const id of versionIds) {
-      if (!headIds.has(id)) {
-        versionBytes += bytesById.get(id) ?? 0;
-      }
+    for (const key of versionKeys) {
+      if (!headKeys.has(key)) versionBytes += bytesByKey.get(key) ?? 0;
     }
     return { totalBytes, versionBytes };
   } catch {
@@ -694,6 +709,10 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
   const uniqueHashes = [...new Set(Object.values(resourceRefs).map((ref) => ref.contentHash))];
   const reused = uniqueHashes.filter((hash) => !byteLengthByHash.has(hash));
   for (const [hash, bytes] of await snapshotStore.casResourceByteLengths(reused)) byteLengthByHash.set(hash, bytes);
+  for (const [resourceId, ref] of Object.entries(resourceRefs)) {
+    const byteLength = byteLengthByHash.get(ref.contentHash);
+    if (byteLength !== undefined) resourceRefs[resourceId] = { ...ref, byteLength };
+  }
   const compressedPixelBytes = uniqueHashes.reduce((sum, hash) => sum + (byteLengthByHash.get(hash) ?? 0), 0);
   const estimatedBytes = compressedPixelBytes + metaBytes;
   const releasePin = snapshotStore.pinInFlightResources(uniqueHashes);
