@@ -1076,7 +1076,7 @@ export function useAskSetController(options: {
             const published = await actions.applyAskSetFullSize!(applyRequest);
             if (!published) throw new Error(COPY.noteSaveFailed);
             return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
-          });
+          }, { allowTextureLimitResize: true });
         } else if (beforeRef.source.kind === 'snapshot') {
           const snapshotSource = beforeRef.source;
           savedRef = await actions.withTransientLibrarySnapshotDocument(
@@ -1100,6 +1100,7 @@ export function useAskSetController(options: {
               if (!published) throw new Error(COPY.noteSaveFailed);
               return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
             },
+            { allowTextureLimitResize: Boolean(tileView.smallerVersionAvailable && allowSmallerVersion) },
           );
         }
 

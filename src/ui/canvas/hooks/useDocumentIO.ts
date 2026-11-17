@@ -52,7 +52,7 @@ import {
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
-import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import {
   decodeBlobToImageData,
   downloadBlob,
@@ -544,6 +544,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           },
           {
             maxTextureSize: compositor.caps.maxTextureSize,
+            allowTextureLimitResize: options.allowTextureLimitResize,
             preserveExistingResources: tabTransitionRef.current,
             progressive: !options.executionGateAlreadyOwned && typeof compositor.uploadScaledImageToLayer === 'function',
             uploadPreviewToLayer: typeof compositor.uploadScaledImageToLayer === 'function'
@@ -1631,6 +1632,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       if (documentBefore) await hydratePagedDocument(documentBefore);
+      if (options.executionGateAlreadyOwned && error instanceof TextureLimitError) throw error;
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
       if (!storageFailure) {
         const failureAction = options.failureAction?.(error);
@@ -1973,7 +1975,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const withTransientImageDocument = useCallback(<T,>(
     file: File,
     callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options: { isolateDocument?: boolean } = {},
+    options: { isolateDocument?: boolean; allowTextureLimitResize?: boolean } = {},
   ): Promise<T> => withTransientDocumentLease<T>(
     async (transitionToken) => {
       const documentBefore = useEditorStore.getState().document;
@@ -1981,7 +1983,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       await openImageInDocumentTab(
         file,
         'open',
-        { recordRecent: false, executionGateAlreadyOwned: true },
+        { recordRecent: false, executionGateAlreadyOwned: true, allowTextureLimitResize: options.allowTextureLimitResize === true },
         true,
         transitionToken,
       );

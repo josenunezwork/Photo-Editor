@@ -88,7 +88,7 @@ export const ASK_SET_REVIEW_COPY = {
   noteUndoNoSlot: 'Not undone: this photo has no free version slot. Remove a version in the project first.',
   noteCapacityFull: 'Version limit reached — existing versions preserved',
   keepSmallerVersion: 'Keep Smaller Version',
-  smallerVersionMeaning: (reason: string) => `${reason} Keep Smaller Version fits a rendered copy within that limit before applying the draft. The full-size saved photo stays in Versions; Undo restores it.`,
+  smallerVersionMeaning: (reason: string) => `${reason} Keep Smaller Version fits a rendered copy within that limit before applying the draft. The full-size original stays available in Versions; Undo restores it.`,
   noteSaveFailed: 'Could not save version on this device',
   storageUnavailable: 'Could not check storage on this device. Nothing was kept. Try again.',
   storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep All again. Existing versions stay available.`,

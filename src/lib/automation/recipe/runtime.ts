@@ -4,6 +4,7 @@ import type { AutomationCanvasActions, AutomationDocumentLease, AutomationDocume
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
 
+import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension } from '@/lib/export/encode';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
@@ -125,7 +126,7 @@ export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
   showToast?: AutomationCanvasActions['showToast'];
   withRevertedDocumentState?: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
-  withTransientImageDocument?: <T>(file: File, callback: (lease: AutomationTransientDocumentLease) => Promise<T>, options?: { isolateDocument?: boolean }) => Promise<T>;
+  withTransientImageDocument?: <T>(file: File, callback: (lease: AutomationTransientDocumentLease) => Promise<T>, options?: { isolateDocument?: boolean; allowTextureLimitResize?: boolean }) => Promise<T>;
   /**
    * CR9 § 3A — the exact editable transient lease. Optional so every existing
    * runtime fixture stays assignable; a host that cannot serve it makes every
@@ -943,7 +944,12 @@ async function runAutomationBatchUnlocked(
         && step.outcome.documentRevisionBefore !== step.outcome.documentRevisionAfter);
       if (!recipeResult.needsCheck && changed) await retainResult?.(lease);
       return recipeResult;
-    }, { isolateDocument: true });
+    }, { isolateDocument: true }).catch((error: unknown): AutomationRunResult => {
+      if (!(error instanceof TextureLimitError)) throw error;
+      guard?.assertActive();
+      return { needsCheck: error.message, documentName: file.name, exportFiles: [], notes: [error.message],
+        parameters: {}, recipeId: recipe.id, recipeName: recipe.name, steps: [] };
+    });
     guard?.assertActive();
     results.push({ name: file.name, result });
     await observer?.({ file, index, result });

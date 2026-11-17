@@ -1,6 +1,10 @@
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 
+export class TextureLimitError extends Error {
+  override readonly name = 'TextureLimitError';
+}
+
 export interface TextureDimensions {
   height: number;
   width: number;
@@ -55,7 +59,7 @@ export function assertDocumentFitsTextureLimit(document: Document, maxTextureSiz
   const error = documentTextureLimitError(document, maxTextureSize);
 
   if (error) {
-    throw new Error(error);
+    throw new TextureLimitError(error);
   }
 }
 
@@ -72,6 +76,6 @@ export function assertLayerAssetFitsTextureLimit(
   );
 
   if (error) {
-    throw new Error(error);
+    throw new TextureLimitError(error);
   }
 }
