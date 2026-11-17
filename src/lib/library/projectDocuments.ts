@@ -354,15 +354,15 @@ async function inspectReclaimableLibraryBytes(): Promise<{ totalBytes: number; v
     for (const record of records) {
       const refs = (record.payload as Partial<ProjectDocumentSnapshotPayload> | undefined)?.resourceRefs;
       const keys: string[] = [];
-      if (refs && typeof refs === 'object') {
-        for (const ref of Object.values(refs)) {
-          if (!isValidSnapshotResourceRef(ref)) continue;
+      const shared = refs && typeof refs === 'object' ? Object.values(refs).filter(isValidSnapshotResourceRef) : null;
+      if (shared && shared.every((ref) => Number.isSafeInteger(ref.byteLength) && (ref.byteLength ?? -1) >= 0)) {
+        for (const ref of shared) {
           const key = `cas:${ref.contentHash}`;
-          const bytes = Number.isSafeInteger(ref.byteLength) && (ref.byteLength ?? 0) >= 0 ? ref.byteLength ?? 0 : 0;
-          bytesByKey.set(key, Math.max(bytesByKey.get(key) ?? 0, bytes));
+          bytesByKey.set(key, Math.max(bytesByKey.get(key) ?? 0, ref.byteLength ?? 0));
           keys.push(key);
         }
       } else {
+        // Older snapshots (and shared ones saved before sizes were recorded) count whole.
         const key = `doc:${record.documentId}`;
         bytesByKey.set(key, Number.isFinite(record.estimatedBytes) && record.estimatedBytes >= 0 ? record.estimatedBytes : 0);
         keys.push(key);
