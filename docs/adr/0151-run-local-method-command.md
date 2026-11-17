@@ -26,3 +26,11 @@ A `run-` command name no longer implies a mutating command; classification stays
 commands treated as mutating. The browser path and the CLI decode with different decoders, so native archives can
 differ in metadata although rendered results match on normalized input. Publishing method results into a project is
 lane 5's Job and Keep, not this command.
+
+## Amendment (2026-11-17)
+
+`--resume` may re-enter an existing destination when the run's bindings match (method digest, parameters, source
+hashes) and every output already written reads back with its recorded hash; files stay write-once and nothing is
+overwritten. A journal (`rows.ndjson`) is flushed after each photo. Results that fail a check are kept as review drafts
+under `needs-check/<product>/`, never in the accepted output. Decided by the planning session under the owner's
+delegation.
