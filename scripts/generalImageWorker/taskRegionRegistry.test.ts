@@ -138,7 +138,7 @@ describe('task-local SAM region registry', () => {
     expect(registry.lastEvictedRegionIds()).toEqual(['x']);
     expect(() => registry.admitNative([resource('a'),resource('b')])).toThrow('capacity');
     expect(registry.reference('y')).not.toBeNull(); expect(registry.capacity()).toMatchObject({ regions:12, alphaBytes:12 });
-    registry.settleRefine('root'); registry.settleRefine('root');
+    registry.releaseRegion('root'); registry.releaseRegion('root');
     registry.admitNative([resource('z')]);
     expect(registry.lastEvictedRegionIds()).toEqual(['root']);
     registry.releaseCapacity(hold);

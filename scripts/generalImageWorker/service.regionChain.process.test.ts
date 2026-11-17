@@ -1,0 +1,132 @@
+import { createServer } from 'node:net';
+import { afterEach, expect, it, vi } from 'vitest';
+import { parseGeneralImageRegionChainResult } from '@/lib/automation/generalImage/protocol';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImageModelRequest, type GeneralImageRegionChainProposal } from '@/lib/automation/generalImage/types';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
+import { candidateFixtureService, candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type Sam31WorkerRunner } from './service';
+
+const origin = 'http://127.0.0.1:38481';
+const token = 'a'.repeat(64);
+const policy = candidateFixtureStatus.modelRouting;
+const photo = Uint8Array.from({ length: 8 * 8 * 4 }, (_, index) => index % 4 === 3 ? 255 : 20);
+const source = { id: 'source', name: 'Bottle', role: 'source' as const, ...encodeGeneralImagePixels(8, 8, photo)! };
+const originalPermission = new Uint8Array(photo.length);
+originalPermission.fill(255, 4);
+const mask = { id: 'mask', name: 'Permission', role: 'mask' as const, ...encodeGeneralImagePixels(8, 8, originalPermission)! };
+const regionCapabilities = [{ modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, scoreModes: [{ promptKind: 'text', scoreKind: 'detector-confidence' }] }] as const;
+const context: GeneralImageModelRequest = {
+  version: GENERAL_IMAGE_PROTOCOL, role: 'planner', taskId: 'bottle', intentEpoch: 0, routingPolicyId: policy.policyId,
+  routing: { route: 'routine', reason: 'routine' }, planAllowed: false, goal: 'Put the bottle in a sunlit kitchen',
+  assets: [source, mask].map(({ rgbaBase64: _rgbaBase64, ...asset }) => asset), journal: [], observations: [], userDirections: [],
+  previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingInspections: 4, remainingRegionOperations: 8,
+  remainingExperiments: 8, maxModelCostMicros: 1_000_000, imageServicesAllowed: true, imageService: candidateFixtureService,
+  maxImageCostMicros: candidateFixtureService.maxCostMicrosPerCall, requirements: [{ id: 'req-1', text: 'Kitchen background', status: 'open' }], step: 1, regionCapabilities,
+};
+const chainRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: context.taskId, intentEpoch: 0, assets: [source, mask] };
+const imageRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: context.taskId, intentEpoch: 0, source, mask, maxCostMicros: context.maxImageCostMicros, imageService: candidateFixtureService, prompt: 'Replace the background with a sunlit kitchen' };
+function chain(): GeneralImageRegionChainProposal {
+  return {
+    kind: 'chain',
+    steps: [
+      { id: '$1', operation: { kind: 'segment', sourceAssetId: source.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'bottle', exemplarBox: null } }, minCoverage: 0.2, maxCoverage: 0.3, minScore: 0.8, scoreKind: 'detector-confidence' },
+      { id: '$2', operation: { kind: 'derive', operation: 'invert', regionIds: ['$1'] }, minCoverage: 0.7, maxCoverage: 0.8, minScore: null, scoreKind: null },
+    ],
+    edit: { stepId: '$2', prompt: imageRequest.prompt },
+    explanation: 'Protect the bottle before editing',
+  };
+}
+
+let service: ReturnType<typeof createGeneralImageWorkerService> | undefined;
+afterEach(async () => { await service?.close(); service = undefined; });
+
+async function setup(proposal: GeneralImageRegionChainProposal) {
+  const port = await new Promise<number>((resolve, reject) => {
+    const socket = createServer();
+    socket.once('error', reject);
+    socket.listen(0, '127.0.0.1', () => {
+      const address = socket.address();
+      socket.close(error => error || !address || typeof address === 'string' ? reject(error ?? new Error('No port')) : resolve(address.port));
+    });
+  });
+  const backend = {
+    status: async () => candidateFixtureStatus,
+    propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => generalImageTestTurn(request, request.regionChainMaxSteps && !request.feedback
+      ? proposal : { kind: 'question', question: 'Which part of the photo should stay?', options: [] })),
+    imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async () => ({
+      pixels: encodeGeneralImagePixels(8, 8, new Uint8Array(photo.length).fill(255))!,
+      summary: 'Fixture result', measurements: {}, chargedMicros: context.maxImageCostMicros, costStatus: 'upper-bound',
+    })),
+  };
+  const alpha = new Uint8Array(8 * 8);
+  for (let row = 2; row < 6; row += 1) alpha.fill(255, row * 8 + 2, row * 8 + 6);
+  const sam31: Sam31WorkerRunner = {
+    close: async () => undefined,
+    status: async () => ({ version: SAM31_VERSION, state: 'ready', modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', capabilities: ['text'] }),
+    segment: vi.fn<Sam31WorkerRunner['segment']>(async request => ({
+      version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: 8, height: 8,
+      modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text',
+      masks: [{ alpha8Base64: Buffer.from(alpha).toString('base64'), score: 0.9, scoreKind: 'detector-confidence' }],
+      detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 },
+    })),
+  };
+  service = createGeneralImageWorkerService({
+    port, origin, token, backend, sam31, runner: { available: async () => true, experiment: async () => ({ kind: 'observation', report: { summary: 'Fixture', measurements: {} } }), cancel: async () => undefined },
+  });
+  await service.listen();
+  const base = `http://127.0.0.1:${port}`;
+  const call = (path: string, body: unknown) => fetch(`${base}/v1/${path}`, {
+    method: 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const turn = (request = context) => call(`turn?features=${GENERAL_IMAGE_REGION_CHAIN_FEATURE}`, request);
+  return { backend, sam31, call, turn };
+}
+
+it('admits the chain only when requested and dispatches the exact measured edit once', async () => {
+  const { backend, call, turn } = await setup(chain());
+  expect((await call('turn', context)).status).toBe(200);
+  expect(backend.propose.mock.lastCall?.[0].regionChainMaxSteps).toBeUndefined();
+  backend.propose.mockClear();
+  expect((await turn()).status).toBe(200);
+  expect((await call('image-edit', imageRequest)).status).toBe(422);
+  const response = await call('region-chain', chainRequest);
+  expect(response.status).toBe(200);
+  const local = parseGeneralImageRegionChainResult(await response.json());
+  expect(local?.regions.map(region => region.coverage)).toEqual([0.25, 0.75]);
+  expect(local?.attemptedSteps).toBe(2);
+  expect(local?.targetRegionId).toBe(local?.regions[1]?.id);
+  expect((await call('region-chain', chainRequest)).status).toBe(409);
+  expect((await call('image-edit', { ...imageRequest, targetRegionId: local?.regions[0]?.id })).status).toBe(422);
+  const edit = { ...imageRequest, targetRegionId: local?.targetRegionId };
+  const output = await call('image-edit', edit);
+  expect(output.status).toBe(200);
+  const pixels = decodeGeneralImagePixels((await output.json()).pixels)!;
+  expect(pixels[0]).toBe(20);
+  expect(pixels[(2 * 8 + 2) * 4]).toBe(20);
+  expect(pixels[4]).toBe(255);
+  expect((await call('image-edit', edit)).status).toBe(422);
+  expect(backend.propose).toHaveBeenCalledTimes(1);
+  expect(backend.imageEdit).toHaveBeenCalledTimes(1);
+});
+
+it.each(['score', 'coverage'] as const)('refuses to dispatch an image when a later %s bound fails', async bound => {
+  const proposal = chain();
+  const first = proposal.steps[0]!;
+  const failing = bound === 'score'
+    ? { ...first, id: '$2', minScore: 0.95 }
+    : { ...proposal.steps[1]!, maxCoverage: 0.74 };
+  const { backend, call, turn } = await setup({ ...proposal, steps: [first, failing], edit: { stepId: '$1', prompt: imageRequest.prompt } });
+  expect((await turn()).status).toBe(200);
+  const local = parseGeneralImageRegionChainResult(await (await call('region-chain', chainRequest)).json());
+  const refused = await call('image-edit', { ...imageRequest, targetRegionId: local?.regions[0]?.id });
+  expect(backend.imageEdit).not.toHaveBeenCalled();
+  expect(refused.status).toBe(422);
+  expect(local).toMatchObject({ attemptedSteps: 2, targetRegionId: null, regions: [{ coverage: 0.25 }] });
+  expect(local?.feedback).toContain(bound === 'score' ? 'detector-confidence 0.9000' : 'coverage 0.7500');
+  expect(local?.feedback).toContain('Region chain stopped');
+  expect((await turn({ ...context, feedback: local!.feedback })).status).toBe(200);
+  expect(backend.propose.mock.lastCall?.[0].feedback).toBe(local!.feedback);
+  expect((await call('image-edit', imageRequest)).status).toBe(200);
+});

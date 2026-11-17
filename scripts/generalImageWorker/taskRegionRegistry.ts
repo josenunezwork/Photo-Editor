@@ -4,8 +4,8 @@ import { measureMaskCoverage, type MaskCoverageObservation } from './maskCoverag
 
 import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageRegionOperation } from '@/lib/automation/generalImage/regionProtocol';
-import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_REGION_LIMITS, GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason, type GeneralImageRegionOperation, type GeneralImageRegionReference, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
+import type { GeneralImageAsset, GeneralImageRegionChainProposal, GeneralImageRegionChainResult, GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_REGION_LIMITS, GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason, type GeneralImageRegionOperation, type GeneralImageRegionReference, type GeneralImageRegionResource, type GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 
@@ -131,7 +131,7 @@ export class GeneralImageTaskRegionRegistry {
   /** LRU clock: creation and every live lookup refresh a region; full admissions evict the stalest unpinned handles. */
   private clock = 0;
   private readonly lastUse = new Map<string, number>();
-  private readonly refining = new Map<string, number>();
+  private readonly pins = new Map<string, number>();
   private readonly holders = new WeakMap<StoredRegion, CapacityReservation>();
   private evicted: readonly string[] = [];
 
@@ -209,7 +209,7 @@ export class GeneralImageTaskRegionRegistry {
     const victims: string[] = [];
     if (regions > 0 || bytes > 0) {
       const parents = new Set([...this.regions.values()].flatMap(region => region.reference.parentIds));
-      const candidates = [...this.regions].filter(([id, region]) => !keep.has(id) && !this.refining.has(id) && !this.holders.get(region)?.active)
+      const candidates = [...this.regions].filter(([id, region]) => !keep.has(id) && !this.pins.has(id) && !this.holders.get(region)?.active)
         .sort(([left], [right]) => Number(parents.has(left)) - Number(parents.has(right)) || (this.lastUse.get(left) ?? 0) - (this.lastUse.get(right) ?? 0));
       for (const [id, region] of candidates) { if (regions <= 0 && bytes <= 0) break; victims.push(id); regions -= 1; bytes -= region.alpha.byteLength; }
       if (regions > 0 || bytes > 0) throw new GeneralImageRegionAdmissionError('capacity');
@@ -239,7 +239,7 @@ export class GeneralImageTaskRegionRegistry {
   useIntentEpoch(epoch: number): boolean {
     if (!Number.isSafeInteger(epoch) || epoch < 0) return false;
     if (this.intentEpoch !== null && epoch < this.intentEpoch) return false;
-    if (this.intentEpoch !== null && this.intentEpoch !== epoch) { this.regions.clear(); this.lastUse.clear(); this.refining.clear(); this.evicted = []; this.alphaBytes = 0; this.refinementReservations.clear(); for (const held of this.heldCapacity) { held.active = false; held.remainingRegions = 0; } this.heldCapacity.clear(); this.reservedRegions = 0; }
+    if (this.intentEpoch !== null && this.intentEpoch !== epoch) { this.regions.clear(); this.lastUse.clear(); this.pins.clear(); this.evicted = []; this.alphaBytes = 0; this.refinementReservations.clear(); for (const held of this.heldCapacity) { held.active = false; held.remainingRegions = 0; } this.heldCapacity.clear(); this.reservedRegions = 0; }
     this.intentEpoch = epoch;
     return true;
   }
@@ -281,13 +281,15 @@ export class GeneralImageTaskRegionRegistry {
     if (!this.canRefine(id,input)) return false;
     const root = this.regions.get(id)!.refinementRootId;
     this.refinementReservations.set(root, (this.refinementReservations.get(root) ?? 0) + 1);
-    this.refining.set(id, (this.refining.get(id) ?? 0) + 1);
+    this.pinRegion(id);
     return true;
   }
-  /** Ends the eviction pin a successful `reserveRefine` placed on its parent while native dispatch was in flight. */
-  settleRefine(id: string): void {
-    const pins = this.refining.get(id) ?? 0;
-    if (pins > 1) this.refining.set(id, pins - 1); else this.refining.delete(id);
+  pinRegion(id: string): void { this.pins.set(id, (this.pins.get(id) ?? 0) + 1); }
+
+  /** Keeps earlier steps live until the chain resolves all local references. */
+  releaseRegion(id: string): void {
+    const pins = this.pins.get(id) ?? 0;
+    if (pins > 1) this.pins.set(id, pins - 1); else this.pins.delete(id);
   }
 
   effectiveMaskAsset(id: string,input?:WorkingInputAcceptedRasterWitness): GeneralImageAsset | null {
@@ -365,5 +367,70 @@ export class GeneralImageTaskRegionRegistry {
     this.evict(victims);
     this.store(id, { reference, alpha: derived, refinementDepth: 0, refinementRootId: parents[0]!.refinementRootId, input:input??null }, capacity); this.consumeCapacity(capacity, 1);
     return { ...reference, alpha8Base64: Buffer.from(derived).toString('base64') };
+  }
+}
+
+export interface GeneralImageRegionChainAdmission {
+  readonly proposal: GeneralImageRegionChainProposal;
+  executed: boolean;
+  targetRegionId: string | null;
+}
+
+export function regionChainAllowsImage(chain: GeneralImageRegionChainAdmission | undefined, request: GeneralImageServiceRequest): boolean {
+  if (!chain) return true;
+  return chain.executed && chain.targetRegionId !== null && request.targetRegionId === chain.targetRegionId
+    && request.prompt === chain.proposal.edit?.prompt && !request.method && !request.workingInput && !request.repairInput
+    && !request.reference && !request.collectionBinding && !request.targetRects;
+}
+
+export async function executeGeneralImageRegionChain(
+  proposal: GeneralImageRegionChainProposal,
+  registry: GeneralImageTaskRegionRegistry,
+  dispatch: (operation: GeneralImageRegionOperation) => Promise<GeneralImageRegionResult | null>,
+  signal: AbortSignal,
+): Promise<GeneralImageRegionChainResult> {
+  const results = new Map<string, GeneralImageRegionResource>();
+  const evicted = new Set<string>();
+  const facts: string[] = [];
+  let attemptedSteps = 0;
+  let targetRegionId: string | null = null;
+  const resolveId = (stepId: string) => results.get(stepId)!.id;
+  try {
+    for (const step of proposal.steps) {
+      signal.throwIfAborted();
+      const operation = step.operation;
+      const resolved = operation.kind === 'refine' ? { ...operation, regionId: resolveId(operation.regionId) }
+        : operation.kind === 'derive' ? { ...operation, regionIds: operation.regionIds.map(resolveId) } : operation;
+      attemptedSteps += 1;
+      const result = await dispatch(resolved).catch(() => null);
+      signal.throwIfAborted();
+      for (const id of result?.evictedRegionIds ?? []) evicted.add(id);
+      const entries = result?.regions ?? [];
+      const measured = entries.map(region => `${region.id} coverage ${region.coverage.toFixed(4)}, ${region.scoreKind ?? 'score'} ${region.score?.toFixed(4) ?? 'unavailable'}${region.provenance === 'model' && region.unreliable ? ' (unreliable mask)' : ''}`);
+      const bounds = `coverage [${step.minCoverage}, ${step.maxCoverage}]${step.minScore === null ? '' : `, ${step.scoreKind} >= ${step.minScore}`}`;
+      const matches = result ? `${result.outcome.matchedCount} matches${result.outcome.hasMore ? ' (additional masks omitted)' : ''}` : 'region unavailable';
+      facts.push(`${step.id} returned ${matches}. ${measured.length ? `${measured.join('. ')}. ` : ''}Required ${bounds}.`);
+      // A text result with multiple instances is ambiguous even if one instance clears the numeric bounds.
+      if (!result || result.outcome.kind === 'instances' && (result.outcome.matchedCount !== 1 || result.outcome.hasMore)) break;
+      const selected = entries.filter(region => registry.reference(region.id) !== null
+        && region.coverage >= step.minCoverage && region.coverage <= step.maxCoverage
+        && (region.provenance === 'derived' || !region.unreliable)
+        && region.scoreKind === step.scoreKind && (step.minScore === null || region.score !== null && region.score >= step.minScore))
+        .reduce<GeneralImageRegionResource | null>((best, region) => !best || (region.score ?? 0) > (best.score ?? 0) ? region : best, null);
+      if (!selected) break;
+      registry.pinRegion(selected.id);
+      results.set(step.id, selected);
+    }
+    const edit = proposal.edit;
+    if (edit && results.size === proposal.steps.length) {
+      const id = resolveId(edit.stepId);
+      if (registry.getEffectiveMask(id)?.some(value => value > 0)) targetRegionId = id;
+      else facts.push(`${edit.stepId} has no editable pixels inside the original permission mask.`);
+    }
+    const stopped = results.size < proposal.steps.length || proposal.edit && targetRegionId === null;
+    const feedback = `${stopped ? 'Region chain stopped. Re-plan from these measurements or use an individual region operation.' : 'Region chain completed.'} ${facts.join(' ')}`;
+    return { attemptedSteps, regions: [...results.values()], evictedRegionIds: [...evicted], targetRegionId, feedback };
+  } finally {
+    for (const region of results.values()) registry.releaseRegion(region.id);
   }
 }

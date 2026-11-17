@@ -35,6 +35,7 @@ import { decodeGeneralImagePixels, generalImageByteLength, isValidGeneralImagePi
 import { parseGeneralImageCompositionPlan } from './compositionProtocol';
 import { GENERAL_IMAGE_METHOD_LIMITS } from './methodTypes';
 import { GENERAL_IMAGE_REGION_LIMITS } from './regionTypes';
+import { GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, type GeneralImageRegionChainProposal, type GeneralImageRegionChainRequest, type GeneralImageRegionChainResult } from './types';
 import { parseGeneralImageRegionOperation, parseGeneralImageRegionPrompt, parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
 import { generalImageModelCallCap, isGeneralImageModelCallCap, GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, type GeneralImageInspectionRect, type GeneralImagePriorOpenFinding, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageRegionMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePartialPreview, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageRequirementInfo, type GeneralImageRequirementProof, type GeneralImageMethodRequirement, type GeneralImageRequirementStatus, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageVerifiedFacts, type GeneralImageWorkerStatus } from './types';
 
@@ -54,6 +55,46 @@ const strings = (v: unknown, max = 12, maxCharacters = 2000): readonly string[] 
   return values && values.every((item): item is string => text(item, maxCharacters)) ? values : null;
 };
 const requirementIds = (value: unknown): readonly string[] | null => value === undefined || value === null ? [] : strings(value, LIMIT.maxRequirements, 80)?.every(id) ? strings(value, LIMIT.maxRequirements, 80) : null;
+const fraction = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+
+function regionChainProposal(value: unknown): GeneralImageRegionChainProposal | null {
+  const v = readExactDataRecord(value, { required: ['kind', 'steps', 'edit', 'explanation'] });
+  const steps = v ? readDenseDataArray(v.steps, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS) : null;
+  if (!v || !steps?.length || !text(v.explanation)) return null;
+  const parsed: GeneralImageRegionChainProposal['steps'][number][] = [];
+  for (const [index, item] of steps.entries()) {
+    const step = readExactDataRecord(item, { required: ['id', 'operation', 'minCoverage', 'maxCoverage', 'minScore', 'scoreKind'] });
+    const operation = step ? parseGeneralImageRegionOperation(step.operation, /^\$[1-4]$/) : null;
+    if (!step || !operation || step.id !== `$${index + 1}` || !fraction(step.minCoverage) || !fraction(step.maxCoverage) || step.minCoverage > step.maxCoverage) return null;
+    const parents = operation.kind === 'refine' ? [operation.regionId] : operation.kind === 'derive' ? operation.regionIds : [];
+    if (parents.some(parent => !parsed.some(prior => prior.id === parent))) return null;
+    const { minScore, scoreKind } = step;
+    if (!(minScore === null || fraction(minScore)) || !(scoreKind === null || scoreKind === 'predicted-iou' || scoreKind === 'detector-confidence')) return null;
+    if (operation.kind === 'derive' ? minScore !== null || scoreKind !== null : minScore === null || scoreKind === null) return null;
+    parsed.push({ id: step.id, operation, minCoverage: step.minCoverage, maxCoverage: step.maxCoverage, minScore, scoreKind });
+  }
+  if (v.edit === null) return { kind: 'chain', steps: parsed, edit: null, explanation: v.explanation };
+  const edit = readExactDataRecord(v.edit, { required: ['stepId', 'prompt'], optional: ['requirementIds'] });
+  const ids = edit ? requirementIds(edit.requirementIds) : null;
+  return edit && typeof edit.stepId === 'string' && parsed.some(step => step.id === edit.stepId) && text(edit.prompt) && ids
+    ? { kind: 'chain', steps: parsed, edit: { stepId: edit.stepId, prompt: edit.prompt, requirementIds: ids }, explanation: v.explanation } : null;
+}
+
+export function generalImageRegionChainCapacity(request: GeneralImageModelRequest): number {
+  if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.criteriaRevision || request.collectionBinding || request.loadedMethod
+    || request.assets.some(asset => asset.role === 'reference') || !request.regionCapabilities?.length) return 0;
+  return Math.max(0, Math.min(request.regionChainMaxSteps ?? 0, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS,
+    request.remainingRegionOperations ?? 0, request.remainingExperiments));
+}
+
+export function generalImageRegionChainProposalAllowed(request: GeneralImageModelRequest, proposal: GeneralImageRegionChainProposal): boolean {
+  if (proposal.steps.length > generalImageRegionChainCapacity(request) || proposal.edit && (!request.imageServicesAllowed || proposal.steps.length >= request.remainingExperiments)) return false;
+  const source = request.assets.find(asset => asset.role === 'source');
+  const claimable = request.requirements.filter(item => !item.proof || item.proof.kind === 'visual');
+  return !!source && !proposal.edit?.requirementIds?.some(id => !claimable.some(item => item.id === id))
+    && proposal.steps.every(({ operation }) => operation.kind !== 'segment' || operation.sourceAssetId === source.id
+      && request.regionCapabilities?.some(capability => capability.modelId === operation.modelId && capability.scoreModes.some(mode => mode.promptKind === operation.prompt.kind)));
+}
 const requirementStatuses: readonly GeneralImageRequirementStatus[] = ['open', 'met', 'kept', 'declined'];
 /** One to four source-pixel boxes inside the source; anything else refuses the request. */
 function targetRects(value: unknown, width: number, height: number): readonly GeneralImageInspectionRect[] | null {
@@ -170,6 +211,7 @@ function initialAction(value: unknown): import('./types').GeneralImageInitialAct
 export function parseGeneralImageProposal(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageProposal | null {
   if (!isExactDataRecord(value)) return null;
   switch (value.kind) {
+    case 'chain': return regionChainProposal(value);
     case 'reconcile-requirements': return parseGeneralImageCriteriaRevisionProposal(value);
     case 'diagnostic-candidate': return parseGeneralImageDiagnosticCandidateProposal(value);
     case 'diagnostic-raster': return parseGeneralImageDiagnosticRasterProposal(value);
@@ -563,6 +605,23 @@ export function parseGeneralImageRegionResult(value: unknown): import('./regionT
   if (outcome.kind === 'derived' && (outcome.matchedCount !== 1 || outcome.returnedCount !== 1 || outcome.hasMore || result[0]?.provenance !== 'derived')) return null;
   if (outcome.kind !== 'derived' && result.some(region => region.provenance !== 'model')) return null;
   return { regions: result, outcome: { kind: outcome.kind as 'alternatives' | 'instances' | 'derived', matchedCount: outcome.matchedCount, returnedCount: outcome.returnedCount, hasMore: outcome.hasMore }, ...(evicted ? { evictedRegionIds: Object.freeze(evicted as string[]) } : {}) };
+}
+export function parseGeneralImageRegionChainRequest(value: unknown): GeneralImageRegionChainRequest | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'assets'] });
+  const assets = v ? parseGeneralImageAssets(v.assets) : null;
+  return v && v.version === VERSION && id(v.taskId) && count(v.intentEpoch) && assets && !assets.some(asset => asset.role === 'reference')
+    ? { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, assets } : null;
+}
+
+export function parseGeneralImageRegionChainResult(value: unknown): GeneralImageRegionChainResult | null {
+  const v = readExactDataRecord(value, { required: ['attemptedSteps', 'regions', 'evictedRegionIds', 'targetRegionId', 'feedback'] });
+  const regions = v ? readDenseDataArray(v.regions, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS)?.map(parseGeneralImageRegionResource) : null;
+  const evicted = v ? readDenseDataArray(v.evictedRegionIds, GENERAL_IMAGE_REGION_LIMITS.maxRegions + GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS * 4) : null;
+  if (!v || !regions || !regions.every((region): region is NonNullable<typeof region> => region !== null) || !evicted?.every(id)
+    || !count(v.attemptedSteps, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS) || regions.length > v.attemptedSteps || !text(v.feedback)
+    || new Set(regions.map(region => region.id)).size !== regions.length || regions.some(region => evicted.includes(region.id))
+    || !(v.targetRegionId === null || id(v.targetRegionId) && regions.some(region => region.id === v.targetRegionId))) return null;
+  return { attemptedSteps: v.attemptedSteps, regions, evictedRegionIds: evicted, targetRegionId: v.targetRegionId, feedback: v.feedback };
 }
 function numericMeasurements(value: unknown): Readonly<Record<string, number>> | null {
   if (!isExactDataRecord(value)) return null;
