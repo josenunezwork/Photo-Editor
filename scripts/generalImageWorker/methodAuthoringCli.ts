@@ -1,10 +1,11 @@
-import { mkdir, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createMethodAuthoringRun, type MethodAuthoringAdmission, type MethodAuthorLedger, type MethodAuthorTransport } from './methodAuthoring';
 import { createOpenAIMethodAuthor } from './methodAuthoringProvider';
 
-/** CLI callers present the exact sample-only sharing file; whole-set folders and original paths are never accepted. */
+/** Run with vite-node --script; --admission, --out, --share-samples and --cap-micros name the reviewed grant.
+ * CLI callers present the exact sample-only sharing file; whole-set folders and original paths are never accepted. */
 export async function runMethodAuthoringCli(args: readonly string[], environment: { OPENAI_API_KEY?: string }, author?: MethodAuthorTransport): Promise<void> {
   const value = (flag: string) => { const at = args.indexOf(flag); if (at < 0 || !args[at + 1]) throw new Error(`Required: ${flag}`); return args[at + 1]!; };
   const allowed = new Set(['--admission', '--out', '--cap-micros', '--share-samples', '--resume']);
@@ -29,10 +30,15 @@ export async function runMethodAuthoringCli(args: readonly string[], environment
     if (args.includes('--resume')) ledger = JSON.parse(await readFile(join(output, 'author-ledger.json'), 'utf8')) as MethodAuthorLedger;
     const persist = async (receipt: MethodAuthorLedger) => {
       const pending = join(output, 'author-ledger.pending');
-      await writeFile(pending, JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 });
+      const file = await open(pending, 'w', 0o600);
+      try { await file.writeFile(JSON.stringify(receipt, null, 2) + '\n'); await file.sync(); } finally { await file.close(); }
       await rename(pending, join(output, 'author-ledger.json'));
+      const directory = await open(output, 'r');
+      try { await directory.sync(); } finally { await directory.close(); }
     };
-    const run = createMethodAuthoringRun(admission, { persist, ledger });
+    const run = createMethodAuthoringRun(admission, { persist, ledger, observeProposal: async (proposal, ordinal) => {
+      await writeFile(join(output, `proposal-${ordinal}.json`), JSON.stringify(proposal, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    } });
     const controller = new AbortController();
     const stop = () => controller.abort();
     process.once('SIGINT', stop); process.once('SIGTERM', stop);

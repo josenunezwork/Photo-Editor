@@ -17,7 +17,7 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
       const model = policy.repair.model;
       if (upperModelCostMicros(model, policy.maxInputTokens, policy.maxOutputTokens) > 500000) throw new Error('The resolved author model exceeds the reservation.');
       const content = [{ type: 'input_text', text: contract.metadata }, ...contract.images.flatMap(image => [
-        { type: 'input_text', text: JSON.stringify({ id: image.id, role: image.role, sampleId: image.sampleId, width: image.width, height: image.height }) },
+        { type: 'input_text', text: JSON.stringify({ id: image.id, role: image.role, sampleId: image.sampleId, width: image.width, height: image.height, evidence: image.evidence }) },
         { type: 'input_image', image_url: image.dataUrl, detail: 'high' },
       ])];
       const body = { model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'project_method', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false };
@@ -35,10 +35,12 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
         || upperModelCostMicros(model, count.input_tokens as number, policy.maxOutputTokens) > 500000) throw new Error('Method author input exceeds its token or cost limit.');
       const raw = await post('https://api.openai.com/v1/responses', body);
       let actualMicros: number | null = null;
+      let usage: { inputTokens: number; outputTokens: number } | undefined;
       // Keep observed overages truthful; token limits are an admission bound, not a billing assertion.
       if (isRecord(raw) && raw.model === model && raw.service_tier === 'default' && isRecord(raw.usage)) {
         const input = raw.usage.input_tokens, output = raw.usage.output_tokens;
         if (Number.isSafeInteger(input) && Number.isSafeInteger(output) && (input as number) >= (count.input_tokens as number) && (output as number) >= 0 && (input as number) <= 10000000 && (output as number) <= 10000000) {
+          usage = { inputTokens: input as number, outputTokens: output as number };
           actualMicros = (input as number) * upperModelCostMicros(model, 1, 0) + (output as number) * upperModelCostMicros(model, 0, 1);
         }
       }
@@ -49,7 +51,7 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
         const outputText = typeof raw.output_text === 'string' ? raw.output_text : Array.isArray(output) ? output.flatMap(item => isRecord(item) && item.type === 'message' && Array.isArray(item.content) ? item.content.flatMap(p => isRecord(p) && p.type === 'output_text' && typeof p.text === 'string' ? [p.text] : []) : []).join('') : '';
         if (closed && outputText.length <= 150000) { try { result = JSON.parse(outputText); } catch { /* The ledger settles reported usage even when the proposal is malformed. */ } }
       }
-      return { method: result, actualMicros, model };
+      return { method: result, actualMicros, model, ...(usage ? { usage } : {}) };
     },
   };
 }
