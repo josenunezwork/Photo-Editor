@@ -705,6 +705,7 @@ function sanitizeRecipeStep(step: AutomationRecipeStep): AutomationRecipeStep {
     case 'resize-canvas': return step.anchor === undefined
       ? { type: step.type, width: step.width, height: step.height }
       : { type: step.type, width: step.width, height: step.height, anchor: step.anchor };
+    case 'isolate-subject': return { type: step.type };
     case 'fit-to-window': return { type: step.type };
     case 'operator-note': return { type: step.type, note: step.note };
     case 'export': {

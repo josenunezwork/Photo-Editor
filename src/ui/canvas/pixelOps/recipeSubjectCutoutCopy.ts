@@ -1,0 +1,6 @@
+export const RECIPE_SUBJECT_CUTOUT_COPY = {
+  label: 'Isolate subject',
+  needsCheck: 'Needs a check: no confident subject cutout was found. No catalogue exports were made for this photo.',
+  unsupported: 'Needs a check: subject isolation requires one unlocked, full-frame pixel layer without an existing mask.',
+  unavailable: 'Needs a check: the local subject cutout is unavailable. No catalogue exports were made for this photo.',
+} as const;

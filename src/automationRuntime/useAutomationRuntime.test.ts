@@ -14,7 +14,7 @@ const EXPECTED_KEYS = [
   'retinexImage', 'stippleImage', 'surfaceBlur', 'superpixelMosaic', 'tvDenoise',
   'openImageFile', 'showToast', 'withRevertedDocumentState',
   'withTransientImageDocument', 'withTransientLibrarySnapshotDocument',
-  'snapshotComposite', 'criticEvidence',
+  'snapshotComposite', 'isolateSubject', 'criticEvidence',
 ];
 
 function actions(): CanvasActions {
