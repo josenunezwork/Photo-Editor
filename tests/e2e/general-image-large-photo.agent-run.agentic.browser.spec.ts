@@ -320,9 +320,10 @@ test('runs a 3-candidate whole-photo engine request with follow-up and strength 
   await page.locator('[data-agent-run-topbar-shortcut]').click();
   const ask = page.locator('[data-creative-partner-host="true"]');
   await expect(ask.locator('[data-ask-composer="true"]')).toBeVisible();
+  // The option count lives inside More Options, so open it before choosing three options.
+  await ask.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await ask.getByRole('group', { name: CANDIDATE_COPY.optionsLabel }).getByRole('button', { name: '3', exact: true }).click();
 
-  await ask.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await ask.getByRole('button', { name: SETUP_COPY.enterAddress, exact: true }).click();
 
   const panel = page.locator('[data-general-image-task="true"]');
@@ -373,7 +374,7 @@ test('runs a 3-candidate whole-photo engine request with follow-up and strength 
   // Exercise follow-up refinement and Result strength slider without writing History.
   const followups = panel.locator('[data-general-image-followups]');
   await expect(followups).toBeVisible();
-  await followups.getByRole('button', { name: new RegExp(`^${FOLLOWUP_COPY.smaller}`) }).click();
+  await followups.getByRole('button', { name: new RegExp(`^${FOLLOWUP_COPY.detail}`) }).click();
   await expect(followups.getByRole('button', { name: FOLLOWUP_COPY.step(2), exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
