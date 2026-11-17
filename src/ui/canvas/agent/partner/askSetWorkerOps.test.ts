@@ -176,3 +176,12 @@ describe('askSetWorkerOps', () => {
     expect(rendered.afterPng.byteLength).toBeGreaterThan(64);
   });
 });
+
+it('excludes a face matte with an enclosed cheek hole from automatic high-confidence Keeps', async () => {
+  const scene = createProductScene(128, 128, false);
+  const input = { tileId: 'portrait', width: 128, height: 128, rgba: scene.rgba, cutoutAlpha: scene.alpha,
+    cutoutWidth: 128, cutoutHeight: 128, cutoutMethod: 'portrait' as const, hasFace: true, needsCutout: true };
+  expect((await analyzeSetTileInWorker(input)).matteConfidence).toBe('high');
+  for (let y = 48; y < 56; y += 1) scene.alpha.fill(0, y * 128 + 60, y * 128 + 68);
+  expect((await analyzeSetTileInWorker(input)).matteConfidence).toBe('low');
+});

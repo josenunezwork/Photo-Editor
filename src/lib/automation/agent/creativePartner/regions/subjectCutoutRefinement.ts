@@ -488,22 +488,31 @@ export function subjectMatteInteriorHoleFraction(width: number, height: number, 
   };
   for (let x = 0; x < width; x += 1) { visit(x); visit((height - 1) * width + x); }
   for (let y = 0; y < height; y += 1) { visit(y * width); visit(y * width + width - 1); }
-  while (read < write) {
-    const index = queue[read++]!;
-    const x = index % width;
-    if (x > 0) visit(index - 1);
-    if (x + 1 < width) visit(index + 1);
-    if (index >= width) visit(index - width);
-    if (index + width < area) visit(index + width);
-  }
-  let holeWeight = 0, outlineArea = 0;
+  const drain = (): number => {
+    let missingAlpha = 0;
+    while (read < write) {
+      const index = queue[read++]!;
+      missingAlpha += 1 - alpha[index]! / 255;
+      const x = index % width;
+      if (x > 0) visit(index - 1);
+      if (x + 1 < width) visit(index + 1);
+      if (index >= width) visit(index - width);
+      if (index + width < area) visit(index + width);
+    }
+    return missingAlpha;
+  };
+  drain();
+  const outlineArea = area - write;
+  let holeWeight = 0;
   for (let i = 0; i < area; i += 1) {
-    if (outside[i]) continue;
-    outlineArea += 1;
-    if (alpha[i]! < 128) holeWeight += 1 - alpha[i]! / 255;
+    if (outside[i] || alpha[i]! >= 128) continue;
+    read = 0; write = 0;
+    visit(i);
+    const missingAlpha = drain();
+    // A single sampling speck is not an interior defect; connected holes count by missing area.
+    if (missingAlpha >= 4) holeWeight += missingAlpha;
   }
-  // Ignore isolated sampling specks; even a small cheek-sized hole deserves review.
-  return holeWeight >= 4 && outlineArea > 0 ? holeWeight / outlineArea : 0;
+  return outlineArea > 0 ? holeWeight / outlineArea : 0;
 }
 
 export type SubjectMatteConfidenceV1 = 'high' | 'low';
@@ -527,7 +536,7 @@ export function assessSubjectMatteConfidenceV1(input: {
     return 'high';
   }
 
-  if (subjectMatteInteriorHoleFraction(width, height, subjectAlpha) >= 0.0015) return 'low';
+  if (subjectMatteInteriorHoleFraction(width, height, subjectAlpha) >= 0.0002) return 'low';
   if (method !== 'portrait' || hasFace) return 'high';
 
   const cx0 = Math.floor(width * 0.28), cx1 = Math.ceil(width * 0.72);

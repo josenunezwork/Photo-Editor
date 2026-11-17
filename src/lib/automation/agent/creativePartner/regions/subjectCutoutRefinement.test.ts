@@ -244,10 +244,22 @@ describe('interior matte holes', () => {
   });
   it('weights missing area and ignores a tiny speck or background connected to the frame', () => {
     const f = fixture();
-    f.subjectAlpha[3040] = 0;
+    for (const index of [3040, 3050, 3060, 4040, 4050]) f.subjectAlpha[index] = 0;
     expect(assessSubjectMatteConfidenceV1(f)).toBe('high');
     for (let y = 0; y < 36; y += 1) f.subjectAlpha.fill(0, y * f.width + 40, y * f.width + 46);
     expect(subjectMatteInteriorHoleFraction(f.width, f.height, f.subjectAlpha)).toBe(0);
     expect(assessSubjectMatteConfidenceV1(f)).toBe('high');
   });
+});
+
+
+it('flags small connected holes without adding isolated sampling specks to their area', () => {
+  const width = 768, height = 512;
+  const subjectAlpha = new Uint8Array(width * height);
+  for (let y = 10; y < 502; y += 1) subjectAlpha.fill(255, y * width + 100, y * width + 668);
+  for (let y = 100; y < 108; y += 1) subjectAlpha.fill(0, y * width + 350, y * width + 358);
+  const fraction = subjectMatteInteriorHoleFraction(width, height, subjectAlpha);
+  expect(fraction).toBeGreaterThan(0.0002);
+  expect(fraction).toBeLessThan(0.0015);
+  expect(assessSubjectMatteConfidenceV1({ width, height, subjectAlpha, rgba: new Uint8Array(width * height * 4), method: 'portrait', hasFace: true })).toBe('low');
 });
