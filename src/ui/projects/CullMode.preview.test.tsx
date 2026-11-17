@@ -15,6 +15,7 @@ vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission }));
 
 import { CullMode } from './CullMode';
 import { CullPreviewCache } from './cullPreviewCache';
+import { CULL_KEY_LEGEND } from './cullModeCopy';
 import { CULL_PREVIEW_LOAD_LABEL, CULL_PREVIEW_PERMISSION_DENIED, CULL_PREVIEW_RETRY_LABEL, CULL_PREVIEW_UNAVAILABLE } from './cullPreviewCopy';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
@@ -393,7 +394,7 @@ describe('automatic linked-photo previews', () => {
     expect(viewport.scrollTop).toBe(Math.round(expectedNormY * 3456 - 250));
   });
 
-  it('prioritizes the current photo title in the Cull header and hides the long shortcut legend below wide desktop widths', () => {
+  it('prioritizes the current photo title in the Cull header and keeps the key legend on its own row at every desktop width', () => {
     loadComposite.mockResolvedValue(pixels());
     useLibraryStore.setState({
       projects: [{
@@ -417,8 +418,10 @@ describe('automatic linked-photo previews', () => {
     expect(photoTitle?.textContent).toBe('food-on-a-plate-at-restaurant-unsplash');
     expect(photoTitle?.className).toContain('flex-1');
     expect(photoTitle?.className).toContain('sm:min-w-[8rem]');
-    expect(legend?.className).toContain('hidden');
-    expect(legend?.className).toContain('2xl:inline');
-    expect(legend?.className).not.toContain('shrink-0');
+    expect(legend?.textContent).toBe(CULL_KEY_LEGEND);
+    expect(legend?.closest('header')).toBeNull();
+    const legendRow = legend?.parentElement;
+    expect(legendRow?.className).toContain('sm:flex');
+    expect(legendRow?.className ?? '').not.toMatch(/\b(?:md|lg|xl|2xl|min-\[\d+px\]):(?:flex|block|inline)/);
   });
 });

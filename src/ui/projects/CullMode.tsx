@@ -661,17 +661,6 @@ export function CullMode() {
         </div>
         <span aria-atomic="true" className="sr-only" data-cull-current-status="true" data-cull-status-generation={liveStatusGeneration.toString()} role="status">{liveStatus}</span>
 
-        {/* Photo identity takes priority over the shortcut legend until wide desktop widths fit both cleanly. */}
-        {persistenceFailure || currentPending ? null : (
-          <span
-            className="ml-auto hidden min-w-0 shrink truncate text-[10px] text-muted 2xl:inline"
-            data-cull-key-legend="true"
-            title={CULL_KEY_LEGEND}
-          >
-            {CULL_KEY_LEGEND}
-          </span>
-        )}
-
         <div aria-busy={persistencePending ? true : undefined} className="flex items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label="Rate this document" data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
             const filled = rating !== null && star <= rating;
@@ -807,6 +796,20 @@ export function CullMode() {
           Close
         </button>
       </header>
+
+      {/* Key legend on its own row from sm up: the header keeps the photo name at
+          1280 and 1440 widths, and the "& next" keys stay visible at every desktop size. */}
+      {persistenceFailure || currentPending ? null : (
+        <div className="hidden h-6 shrink-0 items-center border-b border-border bg-panel px-4 sm:flex">
+          <span
+            className="min-w-0 truncate text-[10px] text-muted"
+            data-cull-key-legend="true"
+            title={CULL_KEY_LEGEND}
+          >
+            {CULL_KEY_LEGEND}
+          </span>
+        </div>
+      )}
 
       {/* Letterboxed preview — object-contain, centered against bg-canvas */}
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden bg-canvas p-6" data-cull-preview="true">
