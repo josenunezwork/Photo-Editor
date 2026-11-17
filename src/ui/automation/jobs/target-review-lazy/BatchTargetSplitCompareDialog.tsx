@@ -1,4 +1,10 @@
-import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   AlertCircle,
@@ -7,11 +13,20 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns2,
+  Minus,
+  Plus,
   SplitSquareHorizontal,
   X,
 } from 'lucide-react';
 
+import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResult } from '@/lib/automation/project/jobs/targetResultsSnapshot';
+import type { BatchTargetNativeSource } from '@/ui/automation/jobs/useAutomationJobTargetResults';
+import {
+  useVersionReviewViewport,
+  type DetailPatchRect,
+} from '@/ui/projects/version-review-lazy/useVersionReviewViewport';
+import type { VersionReviewMetadata } from '@/ui/projects/version-review-lazy/versionReviewModel';
 
 import {
   automationJobTargetResultReason,
@@ -30,6 +45,8 @@ interface BatchTargetSplitCompareDialogProps {
   readonly open: boolean;
   readonly row: AutomationJobTargetResult | null;
   readonly urls: BatchTargetPreviewUrls;
+  readonly previewRecord?: BatchResultPreviewRecord;
+  readonly nativeSource?: BatchTargetNativeSource;
   readonly hasPrevious: boolean;
   readonly hasNext: boolean;
   readonly onPrevious: () => void;
@@ -46,7 +63,7 @@ const CHECKERBOARD_STYLE: CSSProperties = {
 const CONTROL_BUTTON =
   'focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 const SEGMENT_BUTTON =
-  'focus-ring inline-flex min-h-7 items-center justify-center gap-1 rounded px-2.5 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
+  'focus-ring inline-flex min-h-7 items-center justify-center gap-1 rounded px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 
 function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, value));
@@ -81,10 +98,79 @@ export function BatchTargetStatusBadge({ row }: { readonly row: AutomationJobTar
   );
 }
 
+function TargetPreviewLayer({
+  alt,
+  url,
+  meta,
+  frameStyle,
+  patch,
+  patchCanvas,
+  pixelated,
+  onNaturalSize,
+}: {
+  readonly alt: string;
+  readonly url: string;
+  readonly meta: VersionReviewMetadata | undefined;
+  readonly frameStyle: CSSProperties | undefined;
+  readonly patch: DetailPatchRect | null;
+  readonly patchCanvas: RefObject<HTMLCanvasElement>;
+  readonly pixelated: boolean;
+  readonly onNaturalSize: (width: number, height: number) => void;
+}) {
+  const positioned = meta !== undefined && frameStyle !== undefined;
+  return (
+    <div
+      className="pointer-events-none absolute left-0 top-0 origin-top-left"
+      data-batch-compare-layer="true"
+      style={
+        positioned
+          ? frameStyle
+          : { inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }
+      }
+    >
+      <img
+        alt={alt}
+        className={positioned ? 'block h-full w-full max-w-none' : 'h-full w-full object-contain'}
+        draggable={false}
+        onLoad={(event) => {
+          const img = event.currentTarget;
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            onNaturalSize(img.naturalWidth, img.naturalHeight);
+          }
+        }}
+        src={url}
+        style={pixelated ? { imageRendering: 'pixelated' } : undefined}
+      />
+      <canvas
+        aria-hidden="true"
+        className="pointer-events-none absolute block max-w-none"
+        data-batch-compare-detail-patch={patch ? 'ready' : undefined}
+        height={0}
+        hidden={!positioned || patch === null}
+        ref={patchCanvas}
+        style={
+          positioned && meta && patch
+            ? {
+                left: `${((patch.x / meta.width) * 100).toFixed(4)}%`,
+                top: `${((patch.y / meta.height) * 100).toFixed(4)}%`,
+                width: `${((patch.width / meta.width) * 100).toFixed(4)}%`,
+                height: `${((patch.height / meta.height) * 100).toFixed(4)}%`,
+                imageRendering: pixelated ? 'pixelated' : undefined,
+              }
+            : undefined
+        }
+        width={0}
+      />
+    </div>
+  );
+}
+
 export function BatchTargetSplitCompareDialog({
   open,
   row,
   urls,
+  previewRecord,
+  nativeSource,
   hasPrevious,
   hasNext,
   onPrevious,
@@ -92,43 +178,63 @@ export function BatchTargetSplitCompareDialog({
   onClose,
 }: BatchTargetSplitCompareDialogProps) {
   const [mode, setMode] = useState<BatchCompareMode>('split');
-  const [splitPercent, setSplitPercent] = useState(50);
-  const draggingPointerRef = useRef<number | null>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
+  const [naturalDims, setNaturalDims] = useState<{ ordinal: number; width: number; height: number } | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  const canSplit = Boolean(urls.beforeUrl && urls.afterUrl);
+  const effectiveMode: BatchCompareMode =
+    mode === 'split' && !canSplit ? 'side-by-side' : mode;
+
+  const fallbackDims = row && naturalDims?.ordinal === row.ordinal ? naturalDims : null;
+  const rawWidth = previewRecord?.width ?? nativeSource?.width ?? fallbackDims?.width ?? 0;
+  const rawHeight = previewRecord?.height ?? nativeSource?.height ?? fallbackDims?.height ?? 0;
+  const meta: VersionReviewMetadata | undefined =
+    rawWidth > 0 && rawHeight > 0
+      ? { width: rawWidth, height: rawHeight, fidelity: 'flattened' }
+      : undefined;
+
+  const viewport = useVersionReviewViewport({
+    headTileId: nativeSource?.afterTileId ?? '',
+    versionTileId: nativeSource?.beforeTileId ?? '',
+    headPreview: urls.afterUrl && meta ? { status: 'ready', metadata: meta } : { status: 'loading' },
+    versionPreview: urls.beforeUrl && meta ? { status: 'ready', metadata: meta } : { status: 'loading' },
+    current: () => openRef.current,
+    prepare: (task) => {
+      void task();
+    },
+    layoutKey: `${effectiveMode}:${(row?.ordinal ?? -1).toString()}`,
+  });
+
+  const prevOrdinalRef = useRef<number | null>(row?.ordinal ?? null);
+  useLayoutEffect(() => {
+    const nextOrdinal = row?.ordinal ?? null;
+    if (nextOrdinal !== prevOrdinalRef.current) {
+      prevOrdinalRef.current = nextOrdinal;
+      viewport.setZoomToFit();
+    }
+  }, [row?.ordinal, viewport.setZoomToFit]);
+
+  useLayoutEffect(() => {
+    viewport.repaintPatches();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Repaint only when layout mode swaps stage elements.
+  }, [effectiveMode]);
 
   if (!row) return null;
 
   const needsReview = automationJobTargetResultNeedsReview(row);
   const reason = automationJobTargetResultReason(row);
-  const canSplit = Boolean(urls.beforeUrl && urls.afterUrl);
-  const effectiveMode: BatchCompareMode =
-    mode === 'split' && !canSplit ? 'side-by-side' : mode;
+  const hasAnyPreview = Boolean(urls.beforeUrl || urls.afterUrl);
+  const pannable = viewport.zoomMode !== 'fit';
+  const pixelated = viewport.effectiveScale > 1.05;
+  const frameStyle = viewport.frameTransform(meta);
 
-  const updateSplitFromClientX = (clientX: number) => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const rect = stage.getBoundingClientRect();
-    if (rect.width > 0) {
-      setSplitPercent(clampPercent(((clientX - rect.left) / rect.width) * 100));
-    }
-  };
-
-  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || effectiveMode !== 'split') return;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    draggingPointerRef.current = event.pointerId;
-    updateSplitFromClientX(event.clientX);
-  };
-
-  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (draggingPointerRef.current !== event.pointerId) return;
-    updateSplitFromClientX(event.clientX);
-  };
-
-  const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
-    if (draggingPointerRef.current === event.pointerId) {
-      draggingPointerRef.current = null;
-    }
+  const recordNaturalSize = (width: number, height: number) => {
+    setNaturalDims((current) =>
+      current?.ordinal === row.ordinal && current.width === width && current.height === height
+        ? current
+        : { ordinal: row.ordinal, width, height },
+    );
   };
 
   return (
@@ -142,6 +248,7 @@ export function BatchTargetSplitCompareDialog({
         <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/70" />
         <Dialog.Content
           className="fixed inset-0 z-[60] flex flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-[calc(100dvh-32px)] sm:w-[min(1340px,calc(100vw-32px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-panel"
+          data-batch-compare-detail-state={viewport.detailState}
           data-batch-target-compare-dialog="true"
           data-gimpshop-focus-layer="true"
         >
@@ -164,7 +271,7 @@ export function BatchTargetSplitCompareDialog({
               >
                 <button
                   aria-pressed={effectiveMode === 'split'}
-                  className={`${SEGMENT_BUTTON} ${effectiveMode === 'split' ? 'bg-panel-raised font-medium' : 'text-secondary'} disabled:opacity-40`}
+                  className={`${SEGMENT_BUTTON} ${effectiveMode === 'split' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
                   disabled={!canSplit}
                   onClick={() => setMode('split')}
                   type="button"
@@ -197,6 +304,70 @@ export function BatchTargetSplitCompareDialog({
                 >
                   {COPY.compareAfterOnly}
                 </button>
+              </div>
+
+              <div
+                aria-label={COPY.zoomGroupLabel}
+                className="inline-flex items-center gap-0.5 rounded bg-inset p-0.5"
+                role="group"
+              >
+                <button
+                  aria-label={COPY.zoomOut}
+                  className={SEGMENT_BUTTON}
+                  disabled={!hasAnyPreview || !meta}
+                  onClick={() => viewport.stepZoom(-1)}
+                  type="button"
+                >
+                  <Minus aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+                <span
+                  className="numeric min-w-[4.25rem] px-1 text-center text-[11px] font-medium text-primary"
+                  data-batch-compare-zoom-readout="true"
+                >
+                  {COPY.zoomPercent(viewport.effectiveScale, viewport.zoomMode === 'fit')}
+                </span>
+                <button
+                  aria-label={COPY.zoomIn}
+                  className={SEGMENT_BUTTON}
+                  disabled={!hasAnyPreview || !meta}
+                  onClick={() => viewport.stepZoom(1)}
+                  type="button"
+                >
+                  <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  aria-pressed={viewport.zoomMode === 'fit'}
+                  className={`${SEGMENT_BUTTON} ${viewport.zoomMode === 'fit' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                  disabled={!hasAnyPreview || !meta}
+                  onClick={viewport.setZoomToFit}
+                  type="button"
+                >
+                  {COPY.fit}
+                </button>
+                <button
+                  aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01}
+                  className={`${SEGMENT_BUTTON} numeric ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01 ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                  data-batch-compare-zoom-100="true"
+                  disabled={!hasAnyPreview || !meta}
+                  onClick={() => viewport.setZoomScale(1)}
+                  type="button"
+                >
+                  {COPY.actualSize}
+                </button>
+                <button
+                  aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01}
+                  className={`${SEGMENT_BUTTON} numeric ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01 ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                  disabled={!hasAnyPreview || !meta}
+                  onClick={() => viewport.setZoomScale(2)}
+                  type="button"
+                >
+                  {COPY.doubleSize}
+                </button>
+                {viewport.isPanned ? (
+                  <button className={SEGMENT_BUTTON} onClick={viewport.resetPan} type="button">
+                    {COPY.centerView}
+                  </button>
+                ) : null}
               </div>
 
               <div className="flex items-center gap-1">
@@ -251,38 +422,55 @@ export function BatchTargetSplitCompareDialog({
             {effectiveMode === 'split' && urls.beforeUrl && urls.afterUrl ? (
               <>
                 <div
-                  className="relative min-h-0 flex-1 cursor-ew-resize select-none overflow-hidden rounded border border-border bg-canvas"
+                  aria-label={COPY.compareModeLabel}
+                  className={`focus-ring relative min-h-0 flex-1 select-none overflow-hidden rounded border border-border bg-canvas ${
+                    pannable ? 'cursor-grab active:cursor-grabbing' : 'cursor-ew-resize'
+                  }`}
                   data-batch-compare-split-stage="true"
-                  onPointerCancel={handlePointerUp}
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={handlePointerUp}
-                  ref={stageRef}
+                  data-batch-compare-stage="split"
+                  onKeyDown={viewport.handleStageKeyDown}
+                  onPointerCancel={viewport.handlePointerUp}
+                  onPointerDown={pannable ? viewport.handlePanPointerDown : viewport.handleSplitPointerDown}
+                  onPointerMove={viewport.handlePointerMove}
+                  onPointerUp={viewport.handlePointerUp}
+                  onWheel={viewport.handleStageWheel}
+                  ref={viewport.stageRef}
+                  role="region"
                   style={CHECKERBOARD_STYLE}
+                  tabIndex={0}
                 >
-                  <img
+                  <TargetPreviewLayer
                     alt={`${COPY.after} — ${row.name}`}
-                    className="pointer-events-none absolute inset-0 h-full w-full object-contain"
-                    draggable={false}
-                    src={urls.afterUrl}
+                    frameStyle={frameStyle}
+                    meta={meta}
+                    onNaturalSize={recordNaturalSize}
+                    patch={viewport.headPatch}
+                    patchCanvas={viewport.headPatchCanvas}
+                    pixelated={pixelated}
+                    url={urls.afterUrl}
                   />
                   <div
                     className="pointer-events-none absolute inset-0 overflow-hidden"
                     data-batch-compare-before-clip="true"
-                    style={{ clipPath: `inset(0 ${(100 - splitPercent).toFixed(2)}% 0 0)` }}
+                    style={{ clipPath: `inset(0 ${(100 - viewport.splitPercent).toFixed(2)}% 0 0)` }}
                   >
-                    <img
+                    <TargetPreviewLayer
                       alt={`${COPY.before} — ${row.name}`}
-                      className="pointer-events-none absolute inset-0 h-full w-full object-contain"
-                      draggable={false}
-                      src={urls.beforeUrl}
+                      frameStyle={frameStyle}
+                      meta={meta}
+                      onNaturalSize={recordNaturalSize}
+                      patch={viewport.versionPatch}
+                      patchCanvas={viewport.versionPatchCanvas}
+                      pixelated={pixelated}
+                      url={urls.beforeUrl}
                     />
                   </div>
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 z-10 w-6 -translate-x-1/2"
+                    className="absolute inset-y-0 z-10 w-6 -translate-x-1/2 cursor-ew-resize"
                     data-batch-compare-split-divider="true"
-                    style={{ left: `${splitPercent.toFixed(2)}%` }}
+                    onPointerDown={viewport.handleSplitPointerDown}
+                    style={{ left: `${viewport.splitPercent.toFixed(2)}%` }}
                   >
                     <div className="mx-auto h-full w-0.5 bg-primary shadow-sm" />
                     <div className="absolute left-1/2 top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-control bg-panel-raised text-[11px] text-primary shadow-md">
@@ -296,88 +484,159 @@ export function BatchTargetSplitCompareDialog({
                     {COPY.after}
                   </span>
                 </div>
-                <div className="flex shrink-0 items-center gap-3 px-2">
-                  <span className="text-[11px] font-medium text-secondary">{COPY.before}</span>
-                  <input
-                    aria-label={COPY.splitSliderLabel}
-                    aria-valuetext={COPY.splitValueText(splitPercent)}
-                    className="focus-ring h-7 flex-1 accent-accent"
-                    max={100}
-                    min={0}
-                    onChange={(event) => setSplitPercent(clampPercent(Number(event.currentTarget.value)))}
-                    type="range"
-                    value={Math.round(splitPercent)}
-                  />
-                  <span className="text-[11px] font-medium text-secondary">{COPY.after}</span>
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-2">
+                  <div className="flex min-w-[200px] flex-1 items-center gap-3">
+                    <span className="text-[11px] font-medium text-secondary">{COPY.before}</span>
+                    <input
+                      aria-label={COPY.splitSliderLabel}
+                      aria-valuetext={COPY.splitValueText(viewport.splitPercent)}
+                      className="focus-ring h-7 flex-1 accent-accent"
+                      max={100}
+                      min={0}
+                      onChange={(event) => viewport.setSplitPercent(clampPercent(Number(event.currentTarget.value)))}
+                      type="range"
+                      value={Math.round(viewport.splitPercent)}
+                    />
+                    <span className="text-[11px] font-medium text-secondary">{COPY.after}</span>
+                  </div>
+                  {pannable ? (
+                    <span className="text-[11px] text-secondary">{COPY.panHint}</span>
+                  ) : null}
                 </div>
               </>
             ) : effectiveMode === 'side-by-side' ? (
-              <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
-                <div
-                  className="relative flex min-h-0 items-center justify-center overflow-hidden rounded border border-border bg-canvas"
-                  style={CHECKERBOARD_STYLE}
-                >
-                  {urls.beforeUrl ? (
-                    <img
-                      alt={`${COPY.before} — ${row.name}`}
-                      className="h-full w-full object-contain"
-                      src={urls.beforeUrl}
-                    />
-                  ) : (
-                    <p className="p-4 text-[12px] text-on-canvas">{COPY.noBeforePreview}</p>
-                  )}
-                  <span className="pointer-events-none absolute left-3 top-3 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary">
-                    {COPY.before}
-                  </span>
+              <>
+                <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div
+                    aria-label={COPY.before}
+                    className={`focus-ring relative flex min-h-0 select-none items-center justify-center overflow-hidden rounded border border-border bg-canvas ${
+                      pannable ? 'cursor-grab active:cursor-grabbing' : ''
+                    }`}
+                    data-batch-compare-stage="before"
+                    onKeyDown={viewport.handleStageKeyDown}
+                    onPointerCancel={viewport.handlePointerUp}
+                    onPointerDown={viewport.handlePanPointerDown}
+                    onPointerMove={viewport.handlePointerMove}
+                    onPointerUp={viewport.handlePointerUp}
+                    onWheel={viewport.handleStageWheel}
+                    ref={viewport.stageRef}
+                    role="region"
+                    style={CHECKERBOARD_STYLE}
+                    tabIndex={0}
+                  >
+                    {urls.beforeUrl ? (
+                      <TargetPreviewLayer
+                        alt={`${COPY.before} — ${row.name}`}
+                        frameStyle={frameStyle}
+                        meta={meta}
+                        onNaturalSize={recordNaturalSize}
+                        patch={viewport.versionPatch}
+                        patchCanvas={viewport.versionPatchCanvas}
+                        pixelated={pixelated}
+                        url={urls.beforeUrl}
+                      />
+                    ) : (
+                      <p className="p-4 text-[12px] text-on-canvas">{COPY.noBeforePreview}</p>
+                    )}
+                    <span className="pointer-events-none absolute left-3 top-3 z-10 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary">
+                      {COPY.before}
+                    </span>
+                  </div>
+                  <div
+                    aria-label={COPY.after}
+                    className={`focus-ring relative flex min-h-0 select-none items-center justify-center overflow-hidden rounded border bg-canvas ${
+                      needsReview ? 'border-danger' : 'border-border'
+                    } ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                    data-batch-compare-stage="after"
+                    onKeyDown={viewport.handleStageKeyDown}
+                    onPointerCancel={viewport.handlePointerUp}
+                    onPointerDown={viewport.handlePanPointerDown}
+                    onPointerMove={viewport.handlePointerMove}
+                    onPointerUp={viewport.handlePointerUp}
+                    onWheel={viewport.handleStageWheel}
+                    role="region"
+                    style={CHECKERBOARD_STYLE}
+                    tabIndex={0}
+                  >
+                    {urls.afterUrl ? (
+                      <TargetPreviewLayer
+                        alt={`${COPY.after} — ${row.name}`}
+                        frameStyle={frameStyle}
+                        meta={meta}
+                        onNaturalSize={recordNaturalSize}
+                        patch={viewport.headPatch}
+                        patchCanvas={viewport.headPatchCanvas}
+                        pixelated={pixelated}
+                        url={urls.afterUrl}
+                      />
+                    ) : (
+                      <p className="p-4 text-[13px] font-medium text-on-canvas">{COPY.noAfterPreview}</p>
+                    )}
+                    <span className="pointer-events-none absolute left-3 top-3 z-10 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary">
+                      {COPY.after}
+                    </span>
+                  </div>
                 </div>
-                <div
-                  className={`relative flex min-h-0 items-center justify-center overflow-hidden rounded border bg-canvas ${
-                    needsReview ? 'border-danger' : 'border-border'
-                  }`}
-                  style={CHECKERBOARD_STYLE}
-                >
-                  {urls.afterUrl ? (
-                    <img
-                      alt={`${COPY.after} — ${row.name}`}
-                      className="h-full w-full object-contain"
-                      src={urls.afterUrl}
-                    />
-                  ) : (
-                    <p className="p-4 text-[13px] font-medium text-on-canvas">{COPY.noAfterPreview}</p>
-                  )}
-                  <span className="pointer-events-none absolute left-3 top-3 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary">
-                    {COPY.after}
-                  </span>
-                </div>
-              </div>
+                {pannable ? (
+                  <p className="shrink-0 px-1 text-[11px] text-secondary">{COPY.panHint}</p>
+                ) : null}
+              </>
             ) : (
-              <div
-                className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded border border-border bg-canvas"
-                style={CHECKERBOARD_STYLE}
-              >
-                {effectiveMode === 'before' ? (
-                  urls.beforeUrl ? (
-                    <img
-                      alt={`${COPY.before} — ${row.name}`}
-                      className="h-full w-full object-contain"
-                      src={urls.beforeUrl}
+              <>
+                <div
+                  aria-label={effectiveMode === 'before' ? COPY.before : COPY.after}
+                  className={`focus-ring relative flex min-h-0 flex-1 select-none items-center justify-center overflow-hidden rounded border border-border bg-canvas ${
+                    pannable ? 'cursor-grab active:cursor-grabbing' : ''
+                  }`}
+                  data-batch-compare-stage={effectiveMode}
+                  onKeyDown={viewport.handleStageKeyDown}
+                  onPointerCancel={viewport.handlePointerUp}
+                  onPointerDown={viewport.handlePanPointerDown}
+                  onPointerMove={viewport.handlePointerMove}
+                  onPointerUp={viewport.handlePointerUp}
+                  onWheel={viewport.handleStageWheel}
+                  ref={viewport.stageRef}
+                  role="region"
+                  style={CHECKERBOARD_STYLE}
+                  tabIndex={0}
+                >
+                  {effectiveMode === 'before' ? (
+                    urls.beforeUrl ? (
+                      <TargetPreviewLayer
+                        alt={`${COPY.before} — ${row.name}`}
+                        frameStyle={frameStyle}
+                        meta={meta}
+                        onNaturalSize={recordNaturalSize}
+                        patch={viewport.versionPatch}
+                        patchCanvas={viewport.versionPatchCanvas}
+                        pixelated={pixelated}
+                        url={urls.beforeUrl}
+                      />
+                    ) : (
+                      <p className="p-4 text-[12px] text-on-canvas">{COPY.noBeforePreview}</p>
+                    )
+                  ) : urls.afterUrl ? (
+                    <TargetPreviewLayer
+                      alt={`${COPY.after} — ${row.name}`}
+                      frameStyle={frameStyle}
+                      meta={meta}
+                      onNaturalSize={recordNaturalSize}
+                      patch={viewport.headPatch}
+                      patchCanvas={viewport.headPatchCanvas}
+                      pixelated={pixelated}
+                      url={urls.afterUrl}
                     />
                   ) : (
-                    <p className="p-4 text-[12px] text-on-canvas">{COPY.noBeforePreview}</p>
-                  )
-                ) : urls.afterUrl ? (
-                  <img
-                    alt={`${COPY.after} — ${row.name}`}
-                    className="h-full w-full object-contain"
-                    src={urls.afterUrl}
-                  />
-                ) : (
-                  <p className="p-4 text-[12px] text-on-canvas">{COPY.noAfterPreview}</p>
-                )}
-                <span className="pointer-events-none absolute left-3 top-3 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary">
-                  {effectiveMode === 'before' ? COPY.before : COPY.after}
-                </span>
-              </div>
+                    <p className="p-4 text-[12px] text-on-canvas">{COPY.noAfterPreview}</p>
+                  )}
+                  <span className="pointer-events-none absolute left-3 top-3 z-10 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary">
+                    {effectiveMode === 'before' ? COPY.before : COPY.after}
+                  </span>
+                </div>
+                {pannable ? (
+                  <p className="shrink-0 px-1 text-[11px] text-secondary">{COPY.panHint}</p>
+                ) : null}
+              </>
             )}
           </div>
         </Dialog.Content>

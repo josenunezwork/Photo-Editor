@@ -1,12 +1,22 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
+import * as projectDocuments from '@/lib/library/projectDocuments';
 import { AutomationJobTargetResults } from './AutomationJobTargetResultsPanel';
 import { TARGET_RESULTS_REVIEW_COPY as COPY } from './targetResultsLabels';
 import { TARGET_REVIEW_COPY } from './targetReviewCopy';
+
+class TestPointerEvent extends MouseEvent {
+  readonly pointerId: number;
+  constructor(type: string, init?: PointerEventInit) {
+    super(type, init);
+    this.pointerId = init?.pointerId ?? 0;
+  }
+}
+vi.stubGlobal('PointerEvent', TestPointerEvent);
 
 afterEach(() => {
   cleanup();
@@ -137,4 +147,131 @@ it('renders a before/after results grid, flags failures visually, and opens a la
   expect(
     within(compareDialog as HTMLElement).getByText('Read permission denied during batch step.'),
   ).toBeTruthy();
+});
+
+it('inspects recipe target results at 100% with synchronized pan and native snapshot crop streaming', async () => {
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    writable: true,
+    value: vi.fn((_blob: Blob) => 'blob:compare-preview'),
+  });
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    configurable: true,
+    writable: true,
+    value: vi.fn(),
+  });
+  const putImageData = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    ((contextId: string) =>
+      contextId === '2d' ? ({ putImageData } as unknown as CanvasRenderingContext2D) : null) as typeof HTMLCanvasElement.prototype.getContext,
+  );
+  const loadRegion = vi.spyOn(projectDocuments, 'loadProjectDocumentCompositeRegion').mockResolvedValue({
+    x: 1600,
+    y: 1200,
+    sourceWidth: 4000,
+    sourceHeight: 3000,
+    pixels: { width: 520, height: 420, data: new Uint8Array(520 * 420 * 4) },
+  });
+
+  const previews = new Map<number, BatchResultPreviewRecord>([
+    [
+      0,
+      {
+        id: 'job-3:0',
+        jobId: 'job-3',
+        ordinal: 0,
+        beforeBlob: new Blob(['before'], { type: 'image/png' }),
+        afterBlob: new Blob(['after'], { type: 'image/png' }),
+        width: 4000,
+        height: 3000,
+        updatedAt: 20,
+        byteLength: 16,
+      },
+    ],
+  ]);
+
+  render(
+    <AutomationJobTargetResults
+      feedback={null}
+      onClose={vi.fn()}
+      onDownload={vi.fn()}
+      onDownloadMatching={vi.fn(async () => undefined)}
+      onRefresh={vi.fn()}
+      onRestoreFocus={vi.fn()}
+      review={{
+        jobId: 'job-3',
+        loading: false,
+        error: null,
+        previews,
+        targetSources: new Map([
+          [
+            0,
+            {
+              width: 4000,
+              height: 3000,
+              beforeTileId: 'tile-before-bottle',
+              afterTileId: 'tile-after-bottle',
+            },
+          ],
+        ]),
+        result: {
+          status: 'available',
+          snapshot: {
+            jobId: 'job-3',
+            updatedAt: 20,
+            rows: [
+              {
+                ordinal: 0,
+                name: 'Catalogue Bottle',
+                evidence: 'matched',
+                status: 'succeeded',
+                downloadRequestCount: 2,
+                reason: null,
+              },
+            ],
+          },
+        },
+      }}
+      stale={false}
+    />,
+  );
+
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: COPY.compareCardAction('Catalogue Bottle') }));
+  const compareDialog = document.querySelector('[data-batch-target-compare-dialog]') as HTMLElement;
+  expect(compareDialog).not.toBeNull();
+
+  await user.click(within(compareDialog).getByRole('button', { name: COPY.compareSideBySide }));
+  await user.click(within(compareDialog).getByRole('button', { name: COPY.actualSize }));
+
+  expect(compareDialog.querySelector('[data-batch-compare-zoom-readout]')?.textContent).toBe('100%');
+
+  const beforeStage = compareDialog.querySelector('[data-batch-compare-stage="before"]') as HTMLElement;
+  const afterStage = compareDialog.querySelector('[data-batch-compare-stage="after"]') as HTMLElement;
+  const beforeLayer = beforeStage.querySelector('[data-batch-compare-layer]') as HTMLElement;
+  const afterLayer = afterStage.querySelector('[data-batch-compare-layer]') as HTMLElement;
+
+  expect(beforeLayer.style.width).toBe('4000px');
+  expect(afterLayer.style.width).toBe('4000px');
+  const initialTransform = beforeLayer.style.transform;
+  expect(afterLayer.style.transform).toBe(initialTransform);
+
+  fireEvent.pointerDown(beforeStage, { button: 0, pointerId: 1, clientX: 300, clientY: 200 });
+  fireEvent.pointerMove(beforeStage, { pointerId: 1, clientX: 220, clientY: 150 });
+  fireEvent.pointerUp(beforeStage, { pointerId: 1, clientX: 220, clientY: 150 });
+
+  expect(beforeLayer.style.transform).not.toBe(initialTransform);
+  expect(afterLayer.style.transform).toBe(beforeLayer.style.transform);
+
+  await waitFor(() => {
+    expect(loadRegion).toHaveBeenCalledWith('tile-after-bottle', expect.any(Object));
+    expect(loadRegion).toHaveBeenCalledWith('tile-before-bottle', expect.any(Object));
+  });
+  await waitFor(() =>
+    expect(compareDialog.getAttribute('data-batch-compare-detail-state')).toBe('ready'),
+  );
+  expect(putImageData).toHaveBeenCalled();
+
+  await user.click(within(compareDialog).getByRole('button', { name: COPY.fit }));
+  expect(compareDialog.querySelector('[data-batch-compare-zoom-readout]')?.textContent).toContain('Fit');
 });

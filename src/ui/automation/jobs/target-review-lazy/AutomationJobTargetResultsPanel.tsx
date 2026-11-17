@@ -4,7 +4,10 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { AlertTriangle, Download, LayoutGrid, Loader2, RefreshCw, Table as TableIcon, X } from 'lucide-react';
 
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
-import type { AutomationJobTargetResultsReview } from '@/ui/automation/jobs/useAutomationJobTargetResults';
+import type {
+  AutomationJobTargetResultsReview,
+  BatchTargetNativeSource,
+} from '@/ui/automation/jobs/useAutomationJobTargetResults';
 import { BatchTargetResultsGrid } from './BatchTargetResultsGrid';
 import {
   automationJobTargetResultReason,
@@ -78,6 +81,7 @@ export function AutomationJobTargetResults({
             {feedback ? <p className="text-secondary" role="status">{feedback}</p> : null}
             {snapshot ? <CapturedTargetResults key={review?.jobId} snapshot={snapshot}
               previews={review?.previews} fallbackBeforeUrls={review?.fallbackBeforeUrls}
+              targetSources={review?.targetSources}
               loading={review?.loading ?? false} onDownloadMatching={onDownloadMatching} /> : null}
           </div>
           <footer className="flex shrink-0 justify-end border-t border-border bg-panel-raised p-3">
@@ -89,10 +93,11 @@ export function AutomationJobTargetResults({
   );
 }
 
-function CapturedTargetResults({ snapshot, previews, fallbackBeforeUrls, loading, onDownloadMatching }: {
+function CapturedTargetResults({ snapshot, previews, fallbackBeforeUrls, targetSources, loading, onDownloadMatching }: {
   readonly snapshot: AutomationJobTargetResultsSnapshot;
   readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
   readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
+  readonly targetSources?: ReadonlyMap<number, BatchTargetNativeSource>;
   readonly loading: boolean;
   readonly onDownloadMatching: AutomationJobTargetResultsProps['onDownloadMatching'];
 }) {
@@ -174,7 +179,7 @@ function CapturedTargetResults({ snapshot, previews, fallbackBeforeUrls, loading
     </button>
     {loadState === 'failed' ? <p className="text-secondary" role="status">{copy.investigationFailed}</p> : null}
     {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring rounded" key="workspace" ref={workspaceRef} role="group" tabIndex={-1}>
-      <Workspace snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} loading={loading} onDownloadMatching={onDownloadMatching} />
+      <Workspace snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onDownloadMatching={onDownloadMatching} />
     </div> : page ? <div className="space-y-3" key="basic" ref={bindBasicReview}>
               {attentionRows.length > 0 ? (
                 <div
@@ -235,6 +240,7 @@ function CapturedTargetResults({ snapshot, previews, fallbackBeforeUrls, loading
                     fallbackBeforeUrls={fallbackBeforeUrls}
                     previews={previews}
                     rows={page.rows}
+                    targetSources={targetSources}
                   />
                 ) : <div aria-label={copy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
                   <table className="w-full min-w-[640px] border-collapse text-left text-[11px]">

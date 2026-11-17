@@ -3,6 +3,7 @@ import { AlertCircle, AlertTriangle, Maximize2 } from 'lucide-react';
 
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResult } from '@/lib/automation/project/jobs/targetResultsSnapshot';
+import type { BatchTargetNativeSource } from '@/ui/automation/jobs/useAutomationJobTargetResults';
 
 import {
   BatchTargetSplitCompareDialog,
@@ -71,10 +72,12 @@ export function BatchTargetResultsGrid({
   rows,
   previews,
   fallbackBeforeUrls,
+  targetSources,
 }: {
   readonly rows: readonly AutomationJobTargetResult[];
   readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
   readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
+  readonly targetSources?: ReadonlyMap<number, BatchTargetNativeSource>;
 }) {
   const urlsByOrdinal = usePagePreviewUrls(rows, previews, fallbackBeforeUrls);
   const [activeOrdinal, setActiveOrdinal] = useState<number | null>(null);
@@ -210,6 +213,7 @@ export function BatchTargetResultsGrid({
       <BatchTargetSplitCompareDialog
         hasNext={activeIndex >= 0 && activeIndex < rows.length - 1}
         hasPrevious={activeIndex > 0}
+        nativeSource={activeRow ? targetSources?.get(activeRow.ordinal) : undefined}
         onClose={() => setActiveOrdinal(null)}
         onNext={() => {
           const nextRow = rows[activeIndex + 1];
@@ -220,6 +224,7 @@ export function BatchTargetResultsGrid({
           if (prevRow) setActiveOrdinal(prevRow.ordinal);
         }}
         open={activeRow !== null}
+        previewRecord={activeRow ? previews?.get(activeRow.ordinal) : undefined}
         row={activeRow}
         urls={activeUrls}
       />
