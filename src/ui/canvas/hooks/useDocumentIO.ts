@@ -324,7 +324,7 @@ export interface DocumentIOActions {
   readonly withTransientLibrarySnapshotDocument: <T>(
     request: { readonly tileDocumentId: string; readonly title: string },
     callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options?: { isolateDocument?: boolean },
+    options?: { isolateDocument?: boolean; preserveHubOnOpen?: boolean },
   ) => Promise<T>;
   readonly openDocumentInTab: (document: EditorDocument, title: string) => Promise<void>;
 }
@@ -3913,13 +3913,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const withTransientLibrarySnapshotDocument = useCallback(<T,>(
     request: { readonly tileDocumentId: string; readonly title: string },
     callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options: { isolateDocument?: boolean } = {},
+    options: { isolateDocument?: boolean; preserveHubOnOpen?: boolean } = {},
   ): Promise<T> => withTransientDocumentLease<T>(
     async (transitionToken) => {
       const result = await hydrateLibrarySnapshotIntoTab(request.tileDocumentId, request.title, {
         retainBusyOnSuccess: true,
         executionGateAlreadyOwned: true,
         transitionToken,
+        // A Keep from the project page borrows the photo without leaving the page.
+        preserveHubOnOpen: options.preserveHubOnOpen,
       });
       // The reason is the hydration's own: "corrupt", "unavailable on this
       // device", "exceeds the GPU texture limit". Replacing it with a generic

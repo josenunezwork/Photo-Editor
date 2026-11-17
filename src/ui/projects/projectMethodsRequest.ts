@@ -1,0 +1,32 @@
+/**
+ * Ask offers "Make These Consistent" as a starting point; the project page owns the flow. This entry-safe channel
+ * carries only the project id across that boundary.
+ */
+export const PROJECT_METHODS_LAUNCH = 'Make These Consistent';
+export const PROJECT_METHODS_LAUNCH_HINT = 'Prove one method on a few samples, then run it on the rest. Nothing changes until you keep a result.';
+
+let pending: string | null = null;
+const listeners = new Set<() => void>();
+
+export function requestProjectMethods(projectId: string): void {
+  pending = projectId;
+  for (const listener of listeners) listener();
+}
+export function takeProjectMethodsRequest(projectId: string): boolean {
+  if (pending !== projectId) return false;
+  pending = null;
+  return true;
+}
+/**
+ * Keeping a result borrows the photo in a transient tab, which can remount the project page. The open flow, and the
+ * run it is reviewing, survive that remount here for the rest of the session.
+ */
+const openFlows = new Map<string, { readonly reviewJobId: string | null }>();
+export function openProjectMethodsFlow(projectId: string): { readonly reviewJobId: string | null } | null { return openFlows.get(projectId) ?? null; }
+export function rememberProjectMethodsFlow(projectId: string, value: { readonly reviewJobId: string | null } | null): void {
+  if (value) openFlows.set(projectId, value); else openFlows.delete(projectId);
+}
+export function subscribeProjectMethodsRequest(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}

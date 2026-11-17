@@ -1,4 +1,5 @@
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
+import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
@@ -49,7 +50,7 @@ const AskBeforePreview = retryableSurface(async () => ({ default: (await import(
 /** The on-device version Ask sent for an engine-only request, and how far it has got. */
 type AskSubstitute = { sessionId: string; requestId: string; request: string; plan: ImageEngineFallbackPlan; index: number; sent: string; step: 'words' | 'then' | 'done'; revision: number };
 
-export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null }>;
+export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; onMakeConsistent?: () => void }>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -799,6 +800,9 @@ export function AskExperience(props: AskExperienceProps) {
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {!view.source && canAdmitProjectSet && projectSetLabel && !setReviewOpen && !hasRequests ? <p data-ask-project-set-hint="true" className="rounded border border-border bg-panel px-3 py-2 text-[12px] leading-5 text-secondary">{projectSetLabel}</p> : null}
+        {/* A project starting point: it opens the project's method flow, which sends nothing until its own sharing choice. */}
+        {!view.source && canAdmitProjectSet && props.onMakeConsistent && !setReviewOpen && !hasRequests ? <button type="button" data-ask-project-methods="true"
+          className={`${ASK_CONTROL_CLASS} w-fit`} onClick={props.onMakeConsistent}>{PROJECT_METHODS_LAUNCH}</button> : null}
         {!view.source && !unboundAdmission ? <div className="grid gap-2">
           {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}
           {/* The window drop handler owns importing; this card only opens the file picker. */}

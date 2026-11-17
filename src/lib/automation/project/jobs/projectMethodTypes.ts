@@ -4,6 +4,13 @@ import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSa
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
+/** Thrown only when nothing was published and this Keep's own History command was compensated. */
+export class ProjectMethodNotPublishedError extends Error {
+  override readonly name = 'ProjectMethodNotPublishedError';
+  /** True when a publication receipt was written and the Library transaction then committed no change. */
+  constructor(message: string, readonly markerWritten = false) { super(message); }
+}
+
 export interface ProjectMethodTarget {
   readonly documentRefId: string;
   readonly headTileDocumentId: string | null;

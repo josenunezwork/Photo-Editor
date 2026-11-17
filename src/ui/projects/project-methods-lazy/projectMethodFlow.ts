@@ -1,0 +1,190 @@
+import { sha256Text } from '@/lib/automation/core/digest';
+import { listProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
+import { acceptMethodSampleTrial, createMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
+  type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
+import { editMethodVersion, methodVersionView } from '@/lib/automation/generalImage/methodVersionModel';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
+import type { AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { projectMethodReasonText } from './projectMethodsCopy';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+
+export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
+
+/** A stored thumbnail is shown or decoded only when it is a bounded local data URL; any other string could fetch. */
+export function localThumbnail(ref: Pick<LibraryDocumentRef, 'thumbnail'> | undefined): string | null {
+  return ref && isBoundedLocalLibraryThumbnail(ref.thumbnail) ? ref.thumbnail : null;
+}
+
+// ── Samples ─────────────────────────────────────────────────────────────────
+export interface ThumbnailPixels { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
+/** Coarse local features only. Unknown material and subject confidence stay null rather than guessed. */
+export function projectSampleFeatures(pixels: ThumbnailPixels | null): Pick<MethodSampleOption, 'group' | 'alpha' | 'plainBackground' | 'subjectConfidence' | 'tone' | 'materialRisk'> {
+  if (!pixels || pixels.width < 2 || pixels.height < 2 || pixels.data.length !== pixels.width * pixels.height * 4) {
+    return { group: 'Unknown', alpha: null, plainBackground: null, subjectConfidence: null, tone: null, materialRisk: null };
+  }
+  const { width, height, data } = pixels;
+  let transparent = 0, luminance = 0;
+  for (let i = 0; i < width * height; i++) {
+    if (data[i * 4 + 3]! < 250) transparent++;
+    luminance += (0.2126 * data[i * 4]! + 0.7152 * data[i * 4 + 1]! + 0.0722 * data[i * 4 + 2]!) / 255;
+  }
+  const border: number[][] = [[], [], []];
+  for (let x = 0; x < width; x++) for (const y of [0, height - 1]) for (let c = 0; c < 3; c++) border[c]!.push(data[(y * width + x) * 4 + c]!);
+  for (let y = 1; y < height - 1; y++) for (const x of [0, width - 1]) for (let c = 0; c < 3; c++) border[c]!.push(data[(y * width + x) * 4 + c]!);
+  const spread = Math.max(...border.map(values => {
+    const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+    return Math.sqrt(values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / values.length);
+  }));
+  const alpha = transparent / (width * height);
+  const plainBackground = Math.max(0, Math.min(1, 1 - spread / 48));
+  return { group: alpha > 0.01 ? 'Transparent background' : plainBackground >= 0.7 ? 'Plain background' : 'Busy background',
+    alpha, plainBackground, subjectConfidence: null, tone: luminance / (width * height), materialRisk: null };
+}
+
+/**
+ * Selection works from the stored thumbnails, so choosing samples reads no originals and sends nothing. The witness here
+ * only identifies the tile; Try reads the full original and binds the real witness.
+ */
+export async function projectSampleOption(ref: LibraryDocumentRef, pixels: ThumbnailPixels | null): Promise<MethodSampleOption> {
+  const digest = await sha256Text(`${ref.id}\n${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : ref.source.kind}\n${ref.thumbnail ?? ''}`);
+  return { sample: { id: ref.id, sourceIdentity: ref.id, revision: 'thumbnail', originalByteDigest: digest, pixelDigest: digest,
+    width: Math.max(1, ref.width), height: Math.max(1, ref.height), decoder: 'thumbnail', orientation: 1, profile: 'srgb', originalProfile: null },
+  ...projectSampleFeatures(pixels) };
+}
+export function suggestProjectSamples(options: readonly MethodSampleOption[]): readonly string[] {
+  return suggestMethodSamples(options, Math.min(5, Math.max(3, Math.min(options.length, 3 + Math.floor(options.length / 8))))).selected.map(o => o.sample.id);
+}
+
+// ── Proof ───────────────────────────────────────────────────────────────────
+export interface ProjectSampleTrial {
+  readonly refId: string;
+  readonly witness: MethodSampleWitness | null;
+  readonly trial: MethodSampleTrial | null;
+  readonly reason: string | null;
+}
+/** Runs the version on each sample on this device. Nothing is written, kept or sent. */
+export async function tryProjectMethodOnSamples(project: LibraryProject, version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'],
+  refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void): Promise<ProjectSampleTrial[]> {
+  const trials: ProjectSampleTrial[] = [];
+  for (const refId of refIds) {
+    let result: ProjectSampleTrial;
+    try {
+      const source = await readSource(project, refId);
+      const witness = await methodSampleWitness(refId, source);
+      const trial = witness ? await runMethodSampleTrial(version, witness, source, parameters) : null;
+      result = { refId, witness, trial, reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures) : null };
+    } catch { result = { refId, witness: null, trial: null, reason: projectMethodReasonText(['unsupported-source-intake']) }; }
+    trials.push(result);
+    onProgress?.(trials.length, result);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+  }
+  return trials;
+}
+export const acceptProjectSample = (trial: ProjectSampleTrial) => trial.trial ? acceptMethodSampleTrial(trial.trial) : Promise.resolve(false);
+
+/** The proof binds the exact context in force when every sample was accepted. */
+export async function proveProjectMethod(version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'], trials: readonly ProjectSampleTrial[]) {
+  if (trials.some(t => !t.trial || !t.witness)) return null;
+  const context: MethodProofContext = { version, parameters, samples: trials.map(t => t.witness!) };
+  const proof = await createMethodSampleProof(context, trials.map(t => t.trial!));
+  return proof ? { context, proof } : null;
+}
+
+export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
+/**
+ * Save checks the proof against the context the person sees now. A change after the samples were accepted makes the proof
+ * stale and nothing is written.
+ */
+export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null): Promise<ProjectMethodSaveOutcome> {
+  const list = await listProjectMethods(projectId);
+  if (list.status !== 'ready') return 'failed';
+  const view = await methodVersionView(current, proof, list.methods);
+  if (view.proofStatus !== 'proven' || !proof) return 'stale';
+  if (!view.canSave) return view.saved ? 'saved' : 'quota';
+  const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true);
+  return saved.status === 'saved' || saved.status === 'existing' ? 'saved' : saved.status === 'quota' ? 'quota' : saved.status === 'invalid' ? 'stale' : 'failed';
+}
+
+// ── Saved methods ───────────────────────────────────────────────────────────
+export interface SavedProjectMethod {
+  readonly methodId: string;
+  readonly name: string;
+  readonly versions: readonly { readonly version: GeneralImageMethodVersion; readonly proof: MethodSampleProof }[];
+}
+export async function readSavedProjectMethods(projectId: string): Promise<{ readonly methods: readonly SavedProjectMethod[]; readonly fence: GeneralImageMethodFence } | null> {
+  const list = await listProjectMethods(projectId);
+  if (list.status !== 'ready') return null;
+  const groups = new Map<string, SavedProjectMethod['versions'][number][]>();
+  for (const version of list.methods) {
+    if (version.definition.schema !== 'general-image-method-v6') continue;
+    const proof = list.evidence.find(e => e.methodId === version.methodId && e.contentDigest === version.contentDigest)?.summary.sampleProof;
+    if (!proof) continue;
+    groups.set(version.methodId, [...(groups.get(version.methodId) ?? []), { version, proof }]);
+  }
+  const methods = [...groups.entries()].map(([methodId, versions]) => {
+    const sorted = versions.sort((a, b) => a.version.version - b.version.version);
+    return { methodId, name: sorted.at(-1)!.version.definition.name, versions: sorted };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  return { methods, fence: list.fence };
+}
+/** A rename or change makes a successor version; the old version and its proof stay untouched. */
+export async function successorProjectMethod(base: GeneralImageMethodVersion, history: readonly GeneralImageMethodVersion[], next: GeneralImageMethodVersion) {
+  return editMethodVersion(base, history, { definition: next.definition });
+}
+export async function deleteProjectMethodVersion(projectId: string, version: GeneralImageMethodVersion): Promise<boolean> {
+  const list = await listProjectMethods(projectId);
+  if (list.status !== 'ready') return false;
+  return (await deleteProjectMethod(projectId, list.fence, version.methodId, version.contentDigest)).status === 'deleted';
+}
+
+// ── Run ─────────────────────────────────────────────────────────────────────
+/**
+ * Freezes each target's exact source into a Job. The run stages results detached from the project; nothing reaches a
+ * project head or History until the person keeps a result.
+ */
+export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
+  refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
+  const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];
+  const unreadable: string[] = [];
+  for (const refId of refIds) {
+    try {
+      const witness = await methodSampleWitness(refId, await readSource(project, refId));
+      if (witness) targets.push({ documentRefId: refId, source: witness }); else unreadable.push(refId);
+    } catch { unreadable.push(refId); }
+    onProgress?.(targets.length + unreadable.length);
+  }
+  if (!targets.length) throw new Error('no-readable-targets');
+  const submission = await createProjectMethodSubmission({ dedupeKey: `project-method:${project.id}:${version.methodId}:${version.version}:${crypto.randomUUID()}`,
+    project, version, proof, targets });
+  return { submission, unreadable };
+}
+
+// ── Review ──────────────────────────────────────────────────────────────────
+export interface ProjectMethodResultRow {
+  readonly ordinal: number;
+  readonly documentRefId: string;
+  readonly state: 'pending' | 'running' | 'changed' | 'needs-check' | 'kept' | 'undone' | 'uncertain';
+  readonly reason: string | null;
+}
+export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string): Promise<ProjectMethodResultRow[]> {
+  const { items } = await database.listItems(jobId);
+  return items.map(item => {
+    const keep = item.methodKeep?.state;
+    let failures: string[] = [];
+    try { failures = item.methodFailureJson ? (JSON.parse(item.methodFailureJson) as { failures?: string[] }).failures ?? [] : []; } catch { failures = []; }
+    const state: ProjectMethodResultRow['state'] = keep === 'kept' ? 'kept' : keep === 'undone' ? 'undone' : keep ? 'uncertain'
+      : item.status === 'succeeded' ? 'changed' : item.status === 'skipped' ? 'needs-check' : item.status === 'running' ? 'running'
+        : item.status === 'uncertain' ? 'uncertain' : 'pending';
+    return { ordinal: item.ordinal, documentRefId: item.documentRefId, state,
+      reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures) : item.skipReason) : null };
+  });
+}
+/** Keep All Passing names exactly the results that passed every required check and are not yet kept. */
+export function passingOrdinals(rows: readonly ProjectMethodResultRow[]): number[] {
+  return rows.filter(row => row.state === 'changed').map(row => row.ordinal);
+}

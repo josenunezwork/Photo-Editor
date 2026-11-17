@@ -103,6 +103,29 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       return await validateMethodCandidate(job.plan, candidate) ? candidate : null;
     },
 
+    /**
+     * Withdraws a Keep intent that published nothing. Without a publication receipt the Library head cannot have moved.
+     * A receipt is retired with the intent only when the caller proved the Library transaction committed no change;
+     * an ambiguous commit keeps both as the no-replay fence.
+     */
+    async releaseMethodKeepIntent(jobId: string, ordinal: number, expectedJson: string, operationId: string, confirmedNoOp: boolean): Promise<AutomationJobMutationResult> {
+      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
+        const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE), publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
+        const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+        const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
+        if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || item?.methodKeep?.state !== 'intent' || item.methodKeep.publication
+          || item.methodKeep.operationId !== operationId || canonicalJson(item.methodKeep) !== expectedJson) return { status: 'invalid-transition' };
+        const marker = await requestResult(publications.index('byOperationId').get(operationId)) as ProjectMethodPublicationData | undefined;
+        if (marker && (!confirmedNoOp || marker.jobId !== jobId || marker.ordinal !== ordinal || marker.operationId !== operationId)) return { status: 'invalid-transition' };
+        if (marker) await requestResult(publications.delete(`publication:${jobId}:${ordinal}`));
+        const { methodKeep: _withdrawn, ...rest } = item;
+        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, ports.now()) });
+        await requestResult(items.put(rest));
+        await requestResult(jobs.put(next));
+        return { status: 'updated', job: next };
+      });
+    },
+
     /** Compare-and-set journals fence duplicate clicks and uncertain cross-database publication. */
     async writeMethodKeepJournal(jobId: string, ordinal: number, expectedJson: string, captured: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {

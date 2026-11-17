@@ -29,5 +29,6 @@ export const PROJECT_METHOD_COPY = Object.freeze({
   invalidSelection: 'The selected photos could not be added to this job.',
   prepareLabel: 'Prepare Method Results', recordLabel: 'Record Results',
   cancelled: 'Cancelled at a method target boundary.',
+  redoPending: 'This photo is open with steps you can redo. Redo or make an edit there before Keep, so those steps are not lost.',
   versionSlotsFull: 'This photo has no room for another saved version. Manage its versions before Keep.',
 });

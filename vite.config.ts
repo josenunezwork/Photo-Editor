@@ -62,6 +62,7 @@ import {
   libraryVersionReviewOnDemandChunkRoot,
   savedSelectionManagementOnDemandChunkRoot,
   batchExportReviewOnDemandChunkRoot,
+  projectMethodsOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   projectMethodOnDemandChunkRoot,
@@ -293,6 +294,7 @@ function hostedArtifactPostBuild() {
         libraryVersionReview: emittedFiles(resolve(dist, 'library-version-review-lazy')),
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
         batchExportReview: emittedFiles(resolve(dist, 'batch-export-review-lazy')),
+        projectMethods: emittedFiles(resolve(dist, 'project-methods-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
         // with more at stake than the reservations above: this directory is
         // non-empty from the day it is created, so an un-enumerated root would
@@ -443,6 +445,17 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/candidateChangeRects.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/criticCoverageKernel.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/collateralFacts.ts' },
+  // The saved project-method library and its proof/version models load with Make These Consistent; on the generalImage/
+  // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it.
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrary.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrarySidecar.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLearning.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodQualification.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodReferenceWitness.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodUnavailable.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/modelRouting.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetController.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx' },
@@ -784,6 +797,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Export Selected's settings review, its settings model and the per-photo conversion load when an export starts.
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
+  // Make These Consistent: sample proof, saved versions, run review and per-photo Keep load when the person opens it.
+  { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/project-methods-lazy/' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
   { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/properties/lutImport.ts' },
@@ -1106,6 +1121,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodPlan.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodResources.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodStorage.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodSourceReader.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodAutomation.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodInvocation.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCatalog.ts' },
@@ -1367,6 +1383,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (savedSelectionManagementRoot) return `${savedSelectionManagementRoot}/[name]-[hash].js`;
   const batchExportReviewRoot = batchExportReviewOnDemandChunkRoot(chunkName);
   if (batchExportReviewRoot) return `${batchExportReviewRoot}/[name]-[hash].js`;
+  const projectMethodsRoot = projectMethodsOnDemandChunkRoot(chunkName);
+  if (projectMethodsRoot) return `${projectMethodsRoot}/[name]-[hash].js`;
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
   // arm here and keeps falling through to `assets/`: it still carries the
   // Layer > Merge float-pyramid trio, which must stay install-precached so a

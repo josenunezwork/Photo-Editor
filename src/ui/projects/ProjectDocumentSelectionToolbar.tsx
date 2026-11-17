@@ -6,6 +6,7 @@ import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 
 const BUTTON = 'focus-ring min-h-7 rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
@@ -20,9 +21,10 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, triggerRef, onTo
     type="button">{enabled ? COPY.finish : COPY.select}</button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onRename, onAskSet }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onRename, onAskSet, onMakeConsistent }: {
   onRename: () => void;
   onAskSet?: () => void;
+  onMakeConsistent?: () => void;
   inspecting: boolean; inspectionId: string; inspectionTriggerRef: RefObject<HTMLButtonElement>; onInspect: () => void;
   enabled: boolean; total: number; hidden: number; shown?: number; busy: boolean; canExport: boolean;
   triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
@@ -64,6 +66,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
           }} type="button">{COPY.clearSelection}</button>
           <button className={BUTTON} disabled={busy || hidden === 0} onClick={onReveal} type="button">{COPY.reveal}</button>
           {onAskSet ? <button className={BUTTON} data-project-selection-ask="true" disabled={unavailable} onClick={onAskSet} type="button">{COPY.ask}</button> : null}
+          {onMakeConsistent ? <button className={BUTTON} data-project-selection-methods="true" disabled={unavailable} onClick={onMakeConsistent} type="button">{PROJECT_METHODS_LAUNCH}</button> : null}
         </> : null}
       </div>
       {enabled || total > 0 ? <Popover.Root open={actionsOpen && !unavailable} onOpenChange={setActionsOpen}>

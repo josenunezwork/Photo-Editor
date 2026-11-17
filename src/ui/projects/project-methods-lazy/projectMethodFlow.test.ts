@@ -1,0 +1,152 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
+import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
+import type { LibraryProject } from '@/lib/library/types';
+import { acceptProjectSample, passingOrdinals, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, proveProjectMethod,
+  readSavedProjectMethods, saveProvenProjectMethod, tryProjectMethodOnSamples } from './projectMethodFlow';
+import { handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
+import { projectMethodReasonText } from './projectMethodsCopy';
+
+async function provenOnSamples() {
+  const sources = await sampleTestSources(3);
+  const project: LibraryProject = { id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: sources.map((s, i) => ({ id: s.identity, title: `Photo ${i}`,
+    width: s.width, height: s.height, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `tile-${i}` } })) };
+  const readSource = vi.fn(async (_project: LibraryProject, id: string) => sources.find(s => s.identity === id)!);
+  const version = await sampleTestVersion();
+  const trials = await tryProjectMethodOnSamples(project, version, {}, sources.map(s => s.identity), readSource);
+  for (const trial of trials) expect(await acceptProjectSample(trial)).toBe(true);
+  const proved = await proveProjectMethod(version, {}, trials);
+  if (!proved) throw new Error('No proof');
+  return { project, sources, version, trials, ...proved };
+}
+const rows = () => runImageMethodTransaction('project', 'readonly', (_incarnation, values) => values);
+
+describe('project method proof and Save', () => {
+  beforeEach(async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
+  });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('refuses Save when the method changed after its samples were accepted, and writes nothing', async () => {
+    const { version, proof, context } = await provenOnSamples();
+    const changed = await editMethodVersion(version, [version], { parameters: { margin: 0.15 } });
+    await readSavedProjectMethods('project');
+    const before = await rows();
+    expect(await saveProvenProjectMethod('project', { ...context, version: changed! }, proof)).toBe('stale');
+    expect(await saveProvenProjectMethod('project', { ...context, parameters: { margin: 0.12 } }, proof)).toBe('stale');
+    expect(await saveProvenProjectMethod('project', context, null)).toBe('stale');
+    expect(await rows()).toEqual(before);
+    expect(await saveProvenProjectMethod('project', context, proof)).toBe('saved');
+    const saved = await readSavedProjectMethods('project');
+    expect(saved?.methods).toHaveLength(1);
+    expect(saved?.methods[0]).toMatchObject({ methodId: version.methodId, versions: [{ version, proof }] });
+  });
+
+  it('cannot accept a sample whose checks did not pass', async () => {
+    const sources = await sampleTestSources(3);
+    sources[0]!.rgba.fill(255);
+    const project = { id: 'project', name: 'P', createdAt: 1, updatedAt: 1, documents: [] } as LibraryProject;
+    const [trial] = await tryProjectMethodOnSamples(project, await sampleTestVersion(), {}, [sources[0]!.identity], async () => sources[0]!);
+    expect(trial!.trial?.result.status).toBe('needs-check');
+    expect(trial!.reason).toBeTruthy();
+    expect(await acceptProjectSample(trial!)).toBe(false);
+  });
+});
+
+describe('project method runs', () => {
+  it('a Run changes no project head or History until Keep, and Keep then Undo restores exactly', async () => {
+    const s = await methodJobTestSetup();
+    const before = structuredClone(s.project);
+    const { submission } = await projectMethodRunSubmission(s.project, s.version, s.proof, s.project.documents.map(d => d.id), s.publication.readSource);
+    const created = await s.database.submit({ ...submission, id: 'run-two' });
+    expect(created.status).toBe('created');
+    while ((await s.coordinator.runNext()).status === 'ran') { /* Both queued runs finish. */ }
+    expect(s.project).toEqual(before);
+    expect(s.commands()).toBe(0);
+    const results = await projectMethodResultRows(s.database, 'run-two');
+    expect(results.map(row => row.state)).toEqual(['changed', 'changed', 'changed']);
+    expect(await keepProjectMethodResults('run-two', passingOrdinals(results).slice(0, 1), { database: s.database, ...s.publication })).toEqual(['kept']);
+    expect(s.commands()).toBe(1);
+    expect(s.project.documents[0]).not.toEqual(before.documents[0]);
+    expect((await projectMethodResultRows(s.database, 'run-two'))[0]!.state).toBe('kept');
+    expect(await undoProjectMethodResult('run-two', 0, { database: s.database, ...s.publication })).toBe('undone');
+    expect(s.project).toEqual(before);
+    expect(passingOrdinals(await projectMethodResultRows(s.database, 'run-two'))).toEqual([1, 2]);
+  });
+
+  it('refuses Keep of a photo this device cannot open before any durable intent, so it stays keepable elsewhere', async () => {
+    const s = await methodJobTestSetup();
+    await s.coordinator.runNext();
+    const ports = { database: s.database, ...s.publication, refusePublication: () => 'texture-limit' };
+    expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['cannot-open']);
+    expect(s.publication.publish).not.toHaveBeenCalled();
+    expect((await projectMethodResultRows(s.database, 'method-job'))[0]!.state).toBe('changed');
+    expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['kept']);
+  });
+
+  it('withdraws a Keep intent only when nothing was published, so the photo can be kept again', async () => {
+    const s = await methodJobTestSetup();
+    await s.coordinator.runNext();
+    const ports = { database: s.database, ...s.publication };
+    s.publication.publish.mockRejectedValueOnce(new ProjectMethodNotPublishedError('too large'));
+    expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['not-kept']);
+    expect((await projectMethodResultRows(s.database, 'method-job'))[0]!.state).toBe('changed');
+    expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['kept']);
+    // A publication receipt proves the head may have moved: the intent stays and the Keep is never replayed.
+    s.publication.publish.mockImplementationOnce(async request => {
+      const target = s.submission.plan.projectMethod!.targets[1]!;
+      await s.database.writeMethodPublicationData({ id: `publication:method-job:1`, jobId: 'method-job', ordinal: 1, projectId: 'project', operationId: request.operationId,
+        commandId: request.operationId, priorRef: structuredClone(s.project.documents[1]!), priorSourceKind: 'snapshot', nextTileDocumentId: 'next', nextRevision: 1 });
+      expect(target).toBeDefined();
+      throw new ProjectMethodNotPublishedError('claimed');
+    });
+    expect(await keepProjectMethodResults('method-job', [1], ports)).toEqual(['uncertain']);
+    expect(await keepProjectMethodResults('method-job', [1], ports)).toEqual(['uncertain']);
+    expect(s.publication.publish).toHaveBeenCalledTimes(3);
+  });
+
+  it('lists needs-check photos with their failed check in plain words and never as passing', async () => {
+    const s = await methodJobTestSetup();
+    s.sources[0]!.rgba.fill(255);
+    await s.coordinator.runNext();
+    const results = await projectMethodResultRows(s.database, 'method-job');
+    expect(results[0]).toMatchObject({ state: 'needs-check', reason: expect.stringMatching(/\w/) });
+    expect(results[0]!.reason).not.toMatch(/[a-z]+-[a-z]+:/);
+    expect(passingOrdinals(results)).toEqual([1, 2]);
+  });
+
+  it('freezes only photos it could read and refuses an empty run', async () => {
+    const s = await methodJobTestSetup();
+    const read = vi.fn(async (project: LibraryProject, id: string) => { if (id === s.project.documents[1]!.id) throw new Error('unreadable'); return s.publication.readSource(project, id); });
+    const { submission, unreadable } = await projectMethodRunSubmission(s.project, s.version, s.proof, s.project.documents.map(d => d.id), read);
+    expect(unreadable).toEqual([s.project.documents[1]!.id]);
+    expect(submission.plan.projectMethod?.targets.map(t => t.documentRefId)).toEqual([s.project.documents[0]!.id, s.project.documents[2]!.id]);
+    await expect(projectMethodRunSubmission(s.project, s.version, s.proof, ['missing'], read)).rejects.toThrow();
+  });
+});
+
+describe('hand-built methods and copy', () => {
+  it('builds a valid device-local method and reads its settings back', async () => {
+    const version = await handBuiltMethodVersion({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove' });
+    expect(version.definition.schema).toBe('general-image-method-v6');
+    expect(handBuiltSettingsOf(version)).toEqual({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove' });
+  });
+  it('describes sample features from local thumbnails only, and unknowns stay unknown', () => {
+    expect(projectSampleFeatures(null)).toMatchObject({ group: 'Unknown', alpha: null, tone: null });
+    const data = new Uint8Array(4 * 4 * 4).fill(255);
+    expect(projectSampleFeatures({ width: 4, height: 4, data })).toMatchObject({ group: 'Plain background', alpha: 0, subjectConfidence: null, materialRisk: null });
+  });
+  it('turns machine failure codes into plain words', () => {
+    expect(projectMethodReasonText(['cropped-at-source-frame'])).toBe('The product touches the edge of the photo.');
+    expect(projectMethodReasonText(['subject-fill:outside-method-threshold'])).toMatch(/^Product size in the frame/);
+    expect(projectMethodReasonText(['more-than-one-product'])).toBe('More than one product was found.');
+    expect(projectMethodReasonText(['mask covers 0.9000 of the frame (> 0.85)'])).toMatch(/too small or too large/);
+    expect(projectMethodReasonText(['something-new'])).toBe('A required check did not pass.');
+  });
+});

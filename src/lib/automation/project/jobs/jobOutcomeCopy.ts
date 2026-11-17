@@ -5,6 +5,7 @@ export const JOB_OUTCOME_COPY = Object.freeze({
   done: 'Done',
   legacyDone: 'Done: photo counts unavailable',
   reviewSkipped: 'Review skipped photos',
+  reviewMethodResults: 'Review Results',
 });
 
 type OutcomeJob = Pick<AutomationJobRecord, 'status' | 'plan' | 'artifacts' | 'batchSummary'>;

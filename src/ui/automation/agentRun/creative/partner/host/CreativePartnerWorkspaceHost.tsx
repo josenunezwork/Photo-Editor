@@ -1,4 +1,5 @@
 import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
+import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { createId } from '@/model/Layer';
 import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
@@ -1568,6 +1569,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         progressive={progressive}
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
         canAdmitProjectSet={availableSet.availableCount > 0}
+        onMakeConsistent={projectScopeId ? () => {
+          requestProjectMethods(projectScopeId);
+          useLibraryStore.getState().selectHubProject(projectScopeId);
+          useEditorStore.getState().setHubOpen(true);
+        } : undefined}
         projectSetLabel={availableSet.label}
         projectScopeLabel={askSet.view.open ? askSet.scopeLabel : projectScopeId ? availableSet.label : null}
         setReviewOpen={askSet.view.open}

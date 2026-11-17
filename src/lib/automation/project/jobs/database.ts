@@ -1389,6 +1389,12 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).readMethodCandidate(jobId, ordinal);
   }
 
+  /** Withdraws an intent that published nothing; see the storage method for the receipt rule. */
+  async releaseMethodKeepIntent(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal, confirmedNoOp = false): Promise<AutomationJobMutationResult> {
+    if (expected.state !== 'intent' || expected.publication) return { status: 'invalid-transition' };
+    return (await this.loadMethodStorage()).releaseMethodKeepIntent(jobId, ordinal, canonicalJson(expected), expected.operationId, confirmedNoOp);
+  }
+
   async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null, journal: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
     const parsed = decodeProjectMethodKeep(journal);
     if (!parsed) return { status: 'invalid-transition' };

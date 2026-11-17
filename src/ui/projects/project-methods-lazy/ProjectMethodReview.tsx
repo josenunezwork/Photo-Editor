@@ -1,0 +1,110 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { keepProjectMethodResults, undoProjectMethodResult, type ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
+import type { LibraryProject } from '@/lib/library/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { localThumbnail, passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
+import { projectMethodKeepPorts } from './projectMethodKeepHost';
+import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
+import { BUTTON, PRIMARY } from './projectMethodsStyles';
+
+const TERMINAL = new Set(['succeeded', 'failed', 'cancelled', 'interrupted', 'paused']);
+
+/**
+ * Results stay detached until Keep. Selecting a photo here only marks it for Keep; a photo that needs a check is
+ * reviewed locally, and opening it in Ask sends nothing by itself.
+ */
+export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRunAgain }: {
+  readonly jobId: string; readonly project: LibraryProject; readonly actions: CanvasActions | null;
+  readonly onOpenInAsk?: (documentRefId: string) => void; readonly onRunAgain?: () => void;
+}) {
+  const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
+  const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
+  const [previews, setPreviews] = useState<ReadonlyMap<number, RgbaPixels>>(new Map());
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [messages, setMessages] = useState<ReadonlyMap<number, string>>(new Map());
+  const loading = useRef(new Set<number>());
+  const terminal = job ? TERMINAL.has(job.status) && !job.lease : false;
+
+  const refresh = useCallback(async () => {
+    try { setRows(await projectMethodResultRows(automationJobsDatabase, jobId)); } catch { /* The job record remains the durable source. */ }
+  }, [jobId]);
+  useEffect(() => {
+    void refresh();
+    if (terminal) return;
+    const timer = window.setInterval(() => { void useAutomationJobsStore.getState().refresh().catch(() => undefined); void refresh(); }, 700);
+    return () => window.clearInterval(timer);
+  }, [refresh, terminal, job?.updatedAt]);
+  useEffect(() => {
+    // One staged candidate at a time; only a small display copy is retained.
+    const next = rows.find(row => (row.state === 'changed' || row.state === 'kept' || row.state === 'undone') && !previews.has(row.ordinal) && !loading.current.has(row.ordinal));
+    if (!next) return;
+    loading.current.add(next.ordinal);
+    void (async () => {
+      const record = await automationJobsDatabase.readMethodCandidate(jobId, next.ordinal).catch(() => null);
+      if (record) setPreviews(current => new Map(current).set(next.ordinal, downscaleRgba(record.candidate.preview, 360)));
+      else loading.current.delete(next.ordinal);
+    })();
+  }, [jobId, rows, previews]);
+
+  const changed = rows.filter(row => row.state === 'changed').length, needsCheck = rows.filter(row => row.state === 'needs-check').length;
+  const passing = passingOrdinals(rows);
+  const keep = async (ordinals: readonly number[]) => {
+    if (!actions || busy || !ordinals.length) return;
+    setBusy(true);
+    try {
+      const outcomes: readonly ProjectMethodKeepOutcome[] = await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions));
+      setMessages(current => { const next = new Map(current); ordinals.forEach((ordinal, i) => next.set(ordinal, COPY.keepOutcome[outcomes[i] ?? 'unavailable'])); return next; });
+      setSelected(new Set());
+    } finally { setBusy(false); await refresh(); }
+  };
+  const undo = async (ordinal: number) => {
+    if (!actions || busy) return;
+    setBusy(true);
+    try {
+      const outcome = await undoProjectMethodResult(jobId, ordinal, projectMethodKeepPorts(actions));
+      setMessages(current => new Map(current).set(ordinal, COPY.undoOutcome[outcome]));
+    } finally { setBusy(false); await refresh(); }
+  };
+  const done = rows.filter(row => row.state !== 'pending' && row.state !== 'running').length;
+  return <section aria-labelledby="project-method-review-title" className="grid gap-3" data-project-method-review={terminal ? 'ready' : 'running'}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-[13px] font-semibold text-primary" id="project-method-review-title">{COPY.reviewTitle}</h3>
+      <p aria-live="polite" className="text-[12px] text-secondary" role="status">{terminal ? COPY.reviewSummary(changed, needsCheck) : COPY.preparing(done, rows.length || (job?.plan.projectMethod?.targets.length ?? 0))}</p>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <button className={PRIMARY} disabled={!terminal || busy || !actions || selected.size === 0} onClick={() => void keep([...selected].sort((a, b) => a - b))} type="button">{COPY.keepSelected(selected.size)}</button>
+      <button className={BUTTON} disabled={!terminal || busy || !actions || passing.length === 0} onClick={() => void keep(passing)} type="button">{COPY.keepPassing(passing.length)}</button>
+      {busy ? <span className="self-center text-[12px] text-secondary" role="status">{COPY.keeping}</span> : null}
+      {onRunAgain && terminal ? <button className={BUTTON} onClick={onRunAgain} type="button">{COPY.rerun}</button> : null}
+    </div>
+    <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2" data-project-method-results="true">
+      {rows.map(row => {
+        const ref = project.documents.find(item => item.id === row.documentRefId);
+        const title = ref?.title ?? row.documentRefId;
+        const preview = previews.get(row.ordinal);
+        const label = row.state === 'changed' ? COPY.changed : row.state === 'needs-check' ? COPY.needsCheck : row.state === 'kept' ? COPY.kept
+          : row.state === 'undone' ? COPY.undone : row.state === 'uncertain' ? COPY.uncertain : '';
+        return <li className="grid gap-1.5 rounded border border-border bg-panel-raised p-2" data-project-method-result={row.documentRefId} data-project-method-result-state={row.state} key={row.ordinal}>
+          <div className="grid h-[180px] place-items-center overflow-hidden rounded bg-input">
+            {preview && row.state !== 'needs-check' && row.state !== 'undone' ? <RgbaView className="max-h-full max-w-full" label={`${title} ${COPY.after}`} pixels={preview} />
+              : localThumbnail(ref) ? <img alt={title} className="max-h-full max-w-full object-contain" src={localThumbnail(ref)!} /> : null}
+          </div>
+          <div className="flex min-w-0 items-center gap-1.5">
+            {row.state === 'changed' ? <input aria-label={COPY.select(title)} checked={selected.has(row.ordinal)} className="h-4 w-4 shrink-0 accent-[var(--action)]" disabled={!terminal || busy}
+              onChange={event => { const checked = event.currentTarget.checked; setSelected(current => { const next = new Set(current); if (checked) next.add(row.ordinal); else next.delete(row.ordinal); return next; }); }} type="checkbox" /> : null}
+            <span className="min-w-0 truncate text-[12px] text-primary" title={title}>{title}</span>
+          </div>
+          <p className={`text-[11px] ${row.state === 'needs-check' ? 'text-primary' : 'text-secondary'}`}>{label}{row.reason ? `: ${row.reason}` : ''}</p>
+          {messages.get(row.ordinal) && messages.get(row.ordinal) !== label ? <p className="text-[11px] text-secondary">{messages.get(row.ordinal)}</p> : null}
+          {row.state === 'kept' ? <button className={BUTTON} disabled={busy || !actions} onClick={() => void undo(row.ordinal)} type="button">{COPY.undo}</button> : null}
+          {row.state === 'needs-check' && onOpenInAsk ? <button className={BUTTON} onClick={() => onOpenInAsk(row.documentRefId)} title={COPY.openInAskHelp} type="button">{COPY.openInAsk}</button> : null}
+        </li>;
+      })}
+    </ul>
+    {needsCheck && onOpenInAsk ? <p className="text-[11px] text-secondary">{COPY.openInAskHelp}</p> : null}
+  </section>;
+}
