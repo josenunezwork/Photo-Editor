@@ -6,6 +6,7 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { openAskSetProjectPhoto } from './askSetProject';
+import { initialAskSetScope } from './askSetProjectScope';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { useEffect, useRef, useState } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -26,7 +27,7 @@ export interface AskSetSheetProps {
 export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const [projectId] = useState(() => getProjectDocumentLink(look.sourceDocumentId)?.projectId ?? useLibraryStore.getState().hubProjectId);
   const project = useLibraryStore(state => state.projects.find(item => item.id === projectId));
-  const [scope, setScope] = useState<'tabs' | 'project' | 'selection'>('tabs');
+  const [scope, setScope] = useState(() => initialAskSetScope(project, projectId ? projectPhotoSelection(projectId) : [], getProjectDocumentLink(look.sourceDocumentId)?.refId));
   const [fidelity, setFidelity] = useState<SnapshotFidelity>('editable');
   const [targets, setTargets] = useState<readonly AskSetTarget[]>([]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -147,9 +148,10 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
         } catch { failed.push(file.name); }
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
-      setFileFailures(current => [...current, ...failed]); setRefresh(value => value + 1);
+      setFileFailures(current => [...current, ...failed]); setScope('tabs'); setRefresh(value => value + 1);
     } finally { busyRef.current = false; setAdding(false); }
   };
+  const previewCount = targets.filter(item => selected.has(item.id) && item.preview).length;
   const applied = outcomes?.filter(item => item.applied).length ?? 0;
   const skipped = outcomes?.filter(item => !item.applied) ?? [];
   const saved = outcomes?.filter(item => item.saved).length ?? 0;
@@ -157,10 +159,10 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   return <Dialog open title={COPY.title} description={COPY.description} onOpenChange={open => { if (!open && !busyRef.current) onClose(); }} dismissable={!running && !adding && !preparing}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
       <p role="status" className="mr-auto text-[12px] text-secondary">{running ? COPY.progress(processing?.index ?? 0, selected.size, processing?.name)
-        : outcomes ? scope === 'tabs' ? COPY.summary(applied, skipped.length) : COPY.savedSummary(saved, applied, skipped.length) : !ready ? COPY.preparing : COPY.ready}</p>
+        : outcomes ? scope === 'tabs' ? COPY.summary(applied, skipped.length) : COPY.savedSummary(saved, applied, skipped.length) : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
       {running ? <button className={ASK_CONTROL_CLASS} onClick={() => run.current?.abort()}>{COPY.stop}</button>
         : outcomes ? <button className={ASK_CONTROL_CLASS} onClick={onClose}>{COPY.close}</button>
-        : <button className={ASK_PRIMARY_CLASS} disabled={!ready || adding || !selected.size} onClick={() => { void apply(); }}>{COPY.apply}</button>}
+        : <button className={ASK_PRIMARY_CLASS} disabled={!ready || adding || !previewCount} onClick={() => { void apply(); }}>{COPY.keepCount(previewCount)}</button>}
     </>}>
     <div className="grid gap-4" data-ask-set-sheet="true">
       <p className="text-[13px] text-primary">{COPY.lookLabel}: {look.name}</p>
