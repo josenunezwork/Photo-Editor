@@ -4,6 +4,7 @@ import { runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb'
 import { sampleTestSources, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { ProjectMethodNotPublishedError } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
 import type { LibraryProject } from '@/lib/library/types';
 import { acceptProjectSample, passingOrdinals, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, proveProjectMethod,
@@ -87,6 +88,27 @@ describe('project method runs', () => {
     expect(s.publication.publish).not.toHaveBeenCalled();
     expect((await projectMethodResultRows(s.database, 'method-job'))[0]!.state).toBe('changed');
     expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['kept']);
+  });
+
+  it('withdraws a Keep intent only when nothing was published, so the photo can be kept again', async () => {
+    const s = await methodJobTestSetup();
+    await s.coordinator.runNext();
+    const ports = { database: s.database, ...s.publication };
+    s.publication.publish.mockRejectedValueOnce(new ProjectMethodNotPublishedError('too large'));
+    expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['not-kept']);
+    expect((await projectMethodResultRows(s.database, 'method-job'))[0]!.state).toBe('changed');
+    expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['kept']);
+    // A publication receipt proves the head may have moved: the intent stays and the Keep is never replayed.
+    s.publication.publish.mockImplementationOnce(async request => {
+      const target = s.submission.plan.projectMethod!.targets[1]!;
+      await s.database.writeMethodPublicationData({ id: `publication:method-job:1`, jobId: 'method-job', ordinal: 1, projectId: 'project', operationId: request.operationId,
+        commandId: request.operationId, priorRef: structuredClone(s.project.documents[1]!), priorSourceKind: 'snapshot', nextTileDocumentId: 'next', nextRevision: 1 });
+      expect(target).toBeDefined();
+      throw new ProjectMethodNotPublishedError('claimed');
+    });
+    expect(await keepProjectMethodResults('method-job', [1], ports)).toEqual(['uncertain']);
+    expect(await keepProjectMethodResults('method-job', [1], ports)).toEqual(['uncertain']);
+    expect(s.publication.publish).toHaveBeenCalledTimes(3);
   });
 
   it('lists needs-check photos with their failed check in plain words and never as passing', async () => {

@@ -15,6 +15,17 @@ import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import type { LibraryProject } from '@/lib/library/types';
 
 let ports: ProjectMethodKeepPorts | null = null;
+let probedLimit: number | null | undefined;
+/** Before the editor's renderer exists, the same WebGL2 limit is read from a throwaway context. */
+function probedTextureLimit(): number | null {
+  if (probedLimit !== undefined) return probedLimit;
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    probedLimit = gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) as number : null;
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch { probedLimit = null; }
+  return probedLimit;
+}
 let liveActions: CanvasActions | null = null;
 function actions(): CanvasActions {
   if (!liveActions) throw new Error('The renderer is unavailable.');
@@ -73,7 +84,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });
   ports = { ...created, refusePublication: target => {
-    const limit = actions().projectMethodRenderer?.()?.maxTextureSize;
+    const limit = actions().projectMethodRenderer?.()?.maxTextureSize ?? probedTextureLimit();
     const source = projectMethodSource(target);
     return limit && Math.max(source.width, source.height) > limit ? 'texture-limit' : null;
   } };

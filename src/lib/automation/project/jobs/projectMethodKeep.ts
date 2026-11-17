@@ -5,7 +5,7 @@ import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleP
 import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodTarget } from './projectMethodTypes';
-import { decodeProjectMethodKeep } from './projectMethodTypes';
+import { decodeProjectMethodKeep, ProjectMethodNotPublishedError } from './projectMethodTypes';
 import { methodJobJson, projectMethodTargetCurrent, readProjectMethodPlan } from './projectMethodPlan';
 
 export interface ProjectMethodPublicationRequest {
@@ -37,7 +37,7 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
    */
   readonly refusePublication?: (target: ProjectMethodTarget) => string | null;
 }
-export type ProjectMethodKeepOutcome = 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'cannot-open';
+export type ProjectMethodKeepOutcome = 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'cannot-open' | 'not-kept';
 
 /** Called only by the person's Keep action; a run or sample approval never calls this function. */
 export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts): Promise<ProjectMethodKeepOutcome[]> {
@@ -81,8 +81,13 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       || !ref.versions.some(v => v.id === publication.versionId && v.tileDocumentId === publication.priorHeadTileDocumentId)) throw new Error(COPY.uncertainPublication);
     if ((await ports.database.writeMethodKeepJournal(jobId, ordinal, intent, journal)).status !== 'updated') return 'uncertain';
     return 'kept';
-  } catch {
+  } catch (error) {
     if (intent) {
+      // A proven non-publication withdraws its intent so the photo can be kept later; the store refuses the withdrawal
+      // if a publication receipt exists, and then the intent stays the no-replay fence.
+      if (error instanceof ProjectMethodNotPublishedError) {
+        try { if ((await ports.database.releaseMethodKeepIntent(jobId, ordinal, intent)).status === 'updated') return 'not-kept'; } catch { /* Fall through to uncertain. */ }
+      }
       try { await ports.database.writeMethodKeepJournal(jobId, ordinal, intent, { ...intent, state: 'uncertain' }); } catch { /* The intent remains the no-replay fence. */ }
       return 'uncertain';
     }

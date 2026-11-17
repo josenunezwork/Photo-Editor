@@ -45,7 +45,7 @@ it('refuses a head changed during capture and compensates only its own History c
       documents: project.documents.map((ref, i) => i === 0 ? { ...ref, revisionAtAdd: 2 } : ref) }));
     return { tileDocumentId: 'new-candidate', estimatedBytes: 1000, fidelity: 'editable' as const };
   });
-  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
   expect((await loadProject(s.project.id))!.documents[0]!.source).toEqual(s.project.documents[0]!.source);
   expect((await loadProject(s.project.id))!.documents[0]!.versions).toHaveLength(0);
   expect(useEditorStore.getState().document).toBe(s.before);
@@ -73,7 +73,7 @@ it('refuses a mismatched live source before committing a command', async () => {
   const s = await setup();
   const before = useEditorStore.getState().document!;
   useEditorStore.setState({ document: { ...before, revision: 2 } });
-  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   expect((await loadProject(s.project.id))!.documents[0]!.versions).toHaveLength(0);
 });
@@ -95,7 +95,7 @@ it('refuses a file whose pixels change during capture before Library publication
     s.sources[0]!.rgba[0] = 99;
     return { tileDocumentId: 'result-capture', estimatedBytes: 1000, fidelity: 'editable' as const };
   });
-  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
   expect((await loadProject(s.project.id))!.documents[0]!.source.kind).toBe('handle');
   expect((await loadProject(s.project.id))!.documents[0]!.versions).toHaveLength(0);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);

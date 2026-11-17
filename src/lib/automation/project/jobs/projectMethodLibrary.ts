@@ -14,6 +14,7 @@ import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import type { ProjectMethodPublicationRequest, ProjectMethodUndoRequest } from './projectMethodKeep';
 import { applyProjectMethodCandidate, type ProjectMethodResourcePort } from './projectMethodResources';
 import { methodJobJson } from './projectMethodPlan';
+import { ProjectMethodNotPublishedError } from './projectMethodTypes';
 
 export interface ProjectMethodPublicationData {
   readonly id: string;
@@ -52,8 +53,10 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
   return {
     database: host.database, readSource: host.readSource, getProject: host.getProject,
     async publish(request: ProjectMethodPublicationRequest) {
-      if (host.cloudBackupEnabled(request.projectId)) throw new Error(COPY.cloudBackup);
-      return host.withPhoto(request.projectId, request.target.documentRefId, async context => {
+      if (host.cloudBackupEnabled(request.projectId)) throw new ProjectMethodNotPublishedError(COPY.cloudBackup);
+      let applying = false;
+      try {
+      return await host.withPhoto(request.projectId, request.target.documentRefId, async context => {
         const project = await host.getProject(request.projectId);
         const ref = project?.documents.find(row => row.id === request.target.documentRefId);
         if (!project || !ref || !request.assertCurrent(project) || !context.assertActive()
@@ -67,6 +70,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         const originalSnapshot = ref.source.kind === 'handle' ? await context.captureSnapshot(context.document) : null;
         if (originalSnapshot && originalSnapshot.fidelity !== 'editable' || !context.assertActive() || useEditorStore.getState().document !== context.document) throw new Error(COPY.captureRefused);
         const priorHeadTileDocumentId = ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : originalSnapshot!.tileDocumentId;
+        applying = true;
         const applied = applyProjectMethodCandidate(request.candidate.candidate, context.document, context.renderer, context.commandOptions, request.candidate.nativePixels);
         if (!applied) throw new Error(COPY.keepRefused);
         let publicationAttempted = false;
@@ -115,10 +119,18 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         } catch (error) {
           // Compensate only a proven non-publication, and only our exact top command. Ambiguous writes require review.
           if (!publicationAttempted && useEditorStore.getState().document === applied.after
-            && useEditorStore.getState().history.undoStack.at(-1) === applied.command) useEditorStore.getState().undo();
+            && useEditorStore.getState().history.undoStack.at(-1) === applied.command) {
+            useEditorStore.getState().undo();
+            throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused);
+          }
           throw error;
         }
       });
+      } catch (error) {
+        // Before the candidate is applied nothing can have changed: the photo could not be borrowed or was not current.
+        if (!applying && !(error instanceof ProjectMethodNotPublishedError)) throw new ProjectMethodNotPublishedError(error instanceof Error ? error.message : COPY.keepRefused);
+        throw error;
+      }
     },
     canUndo(request: ProjectMethodUndoRequest): boolean {
       if (host.cloudBackupEnabled(request.projectId)) return false;

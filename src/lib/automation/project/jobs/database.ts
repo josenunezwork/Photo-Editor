@@ -1430,6 +1430,27 @@ export class AutomationJobsDatabase {
   }
 
   /** Compare-and-set journals fence duplicate clicks and uncertain cross-database publication. */
+  /**
+   * Withdraws a Keep intent whose publication never started. The publication receipt is written before the Library head
+   * can change, so its absence in the same transaction proves the head did not move; any receipt keeps the intent.
+   */
+  async releaseMethodKeepIntent(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
+    const expectedJson = canonicalJson(expected);
+    if (expected.state !== 'intent' || expected.publication) return { status: 'invalid-transition' };
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE);
+      const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+      const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
+      if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !item?.methodKeep
+        || canonicalJson(item.methodKeep) !== expectedJson) return { status: 'invalid-transition' };
+      if (await requestResult(store(AUTOMATION_METHOD_PUBLICATIONS_STORE).index('byOperationId').get(expected.operationId))) return { status: 'invalid-transition' };
+      const { methodKeep: _withdrawn, ...rest } = item;
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, this.now) }, this.policy);
+      await requestResult(items.put(rest)); await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
   async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null, journal: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
     const parsed = decodeProjectMethodKeep(journal);
     if (!parsed) return { status: 'invalid-transition' };
