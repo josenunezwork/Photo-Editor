@@ -724,6 +724,13 @@ export function editorKeymapAllowedInHub(event: HubKeymapEvent): boolean {
 }
 
 export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
+  // Canvas gateway updates replace the callbacks while a key can still be held.
+  // Only leaving the keymap, not refreshing its listeners, ends that hold.
+  useEffect(() => () => {
+    const store = useEditorStore.getState();
+    if (store.compareEffectsPeek) store.setCompareEffectsPeek(false);
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // Automation owns its host and portaled dialog surfaces. In particular,
@@ -1258,7 +1265,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      clearBeforeEffectsPeek();
     };
   }, [actions, dialogs]);
 }
