@@ -78,6 +78,7 @@ export type AutomationPanelCommand =
   | { command: 'get-task-pack-command'; id: string }
   | { command: 'get-manifest' }
   | { command: 'get-project-analytics'; projectId: string }
+  | { command: 'get-project-photo-measurements'; projectId: string }
   | { command: 'list-projects' }
   | { command: 'create-project'; name: string }
   | { command: 'update-project-metadata'; colorTag?: string | null; notes?: string; projectId: string }

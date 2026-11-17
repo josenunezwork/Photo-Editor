@@ -567,3 +567,11 @@ describe('automation agent commands', () => {
     ]);
   });
 });
+
+
+it('parses the on-device project measurement read on the closed project-id contract', () => {
+  expect(parseAutomationCommand({ command: 'get-project-photo-measurements', payload: { projectId: 'project-1' } })).toEqual({
+    command: { command: 'get-project-photo-measurements', projectId: 'project-1' }, errors: [],
+  });
+  expect(parseAutomationCommand({ command: 'get-project-photo-measurements', payload: {} }).command).toBeNull();
+});

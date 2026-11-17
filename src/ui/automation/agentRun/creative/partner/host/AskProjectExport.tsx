@@ -1,0 +1,70 @@
+import { useEffect, useRef, useState } from 'react';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { AskProjectExportRequest } from '@/lib/command/askProjectExport';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useProjectBatchExportWorkflow } from '@/ui/projects/useProjectBatchExportWorkflow';
+import { ProjectBatchExportStatus } from '@/ui/projects/ProjectBatchExportStatus';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_PROJECT_COPY as COPY } from './askProjectCopy';
+import { askProjectExportFile } from './askProjectExportFile';
+
+export interface AskProjectExportPlan {
+  readonly id: number;
+  readonly project: LibraryProject;
+  readonly request: AskProjectExportRequest;
+  readonly photos: readonly LibraryDocumentRef[];
+}
+export function AskProjectExport({ plan, actions, active, onReply }: Readonly<{
+  plan: AskProjectExportPlan; actions: CanvasActions; active: boolean; onReply: (text: string, ids: readonly string[]) => void;
+}>) {
+  const workflow = useProjectBatchExportWorkflow('ask', plan.project.id);
+  const [choice, setChoice] = useState<'edited' | 'originals' | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const [files, setFiles] = useState<readonly { file: File; name: string }[]>([]);
+  const lifetime = useRef(false);
+  const foreground = useRef(active); foreground.current = active;
+  const busy = useRef(false);
+  const hasBoth = plan.photos.some(ref => {
+    const tabs = useDocumentTabsStore.getState();
+    return !!ref.originalHandle || projectSessionHasUnsavedEdit(ref, projectEditorSession(plan.project.id, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document));
+  });
+  useEffect(() => { lifetime.current = true; return () => { lifetime.current = false; }; }, []);
+  const run = async () => {
+    if (busy.current || hasBoth && !choice) return;
+    busy.current = true; setFailed(false); setFiles([]); setRevealed(false);
+    const exported: { file: File; name: string }[] = [];
+    const current = () => lifetime.current && foreground.current && useLibraryStore.getState().projects.some(project => project.id === plan.project.id && project.createdAt === plan.project.createdAt);
+    try {
+      const { downloadBlob } = await import('@/lib/export/encode');
+      const result = await workflow.run(plan.project, plan.request.scope, plan.photos, {
+        extension: '.jpg',
+        resolveFile: ref => askProjectExportFile(plan.project.id, ref, choice ?? 'edited', plan.request.preset, actions),
+        download: (file, name) => { downloadBlob(file, name); exported.push({ file, name }); },
+      }, { current });
+      if (!lifetime.current) return;
+      setFiles(exported);
+      if (!result) setFailed(true);
+      if (result) onReply(COPY.exported(result.summary.succeeded), plan.photos.filter(ref => exported.some(entry => entry.file.name === `${ref.title.replace(/\.[^.]+$/u, '')}.jpg`)).map(ref => ref.id));
+    } catch { if (lifetime.current) setFailed(true); }
+    finally { busy.current = false; }
+  };
+  const running = workflow.view?.phase === 'running' || workflow.view?.phase === 'stopping';
+  const done = workflow.view?.phase === 'completed' && workflow.view.failed === 0;
+  return <section aria-label={COPY.exportTitle} data-ask-project-export="true" className="grid gap-2 rounded border border-border bg-panel p-3 text-[12px]">
+    <p>{COPY.plan(plan.photos.length, plan.request.preset)}</p>
+    {hasBoth && !workflow.view ? <fieldset className="grid gap-1"><legend>{COPY.choice}</legend>
+      {(['edited', 'originals'] as const).map(value => <label key={value} className="flex min-h-8 items-center gap-2"><input type="radio" name={`ask-export-${plan.id}`} checked={choice === value} onChange={() => setChoice(value)} />{COPY[value]}</label>)}
+    </fieldset> : null}
+    {!workflow.view || failed ? <button type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={!plan.photos.length || hasBoth && !choice} onClick={() => { void run(); }}>{COPY.export}</button> : null}
+    {!done ? <ProjectBatchExportStatus compact view={workflow.view} onStop={workflow.stop} /> : <p role="status" className="font-medium">{COPY.exported(workflow.view?.requested ?? 0)}</p>}
+    {failed ? <p role="alert">{COPY.exportFailed}</p> : null}
+    {!running && files.length ? <><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setRevealed(value => !value)} aria-expanded={revealed}>{COPY.reveal}</button>
+      {revealed ? <div className="max-h-40 space-y-1 overflow-y-auto"><p>{COPY.revealMeaning}</p>{files.map(({ file, name }) => <button key={name} type="button" className="focus-ring block min-h-8 w-full truncate text-left underline" aria-label={`${COPY.downloadAgain}: ${name}`} onClick={() => { void import('@/lib/export/encode').then(({ downloadBlob }) => downloadBlob(file, name)); }}>{name}</button>)}</div> : null}
+    </> : null}
+  </section>;
+}

@@ -497,7 +497,8 @@ export const PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'pixel-provenance-inspector',
 ] as const);
 export const PERFORMANCE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['performance-hud'] as const);
-export const CULL_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-mode'] as const);
+/** Culling and Ask's project photo review: both rank and filter a project's photos at first use. */
+export const CULL_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-mode', 'project-photo-review'] as const);
 /** Local segmentation's reviewed first-use host and LiteRT JavaScript runtime. */
 export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'local-segmentation',

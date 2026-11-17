@@ -438,12 +438,37 @@ export function embedJpegExportMetadata(
   return concatenate([source.subarray(0, insertionOffset), segment, source.subarray(insertionOffset)]);
 }
 
+/** Browser JPEG encoders may already tag sRGB; two sequence-1 ICC records make that profile unreadable. */
+function withoutJpegIccProfiles(source: Uint8Array): Uint8Array {
+  const parts: Uint8Array[] = [source.subarray(0, 2)];
+  const signature = textEncoder.encode('ICC_PROFILE\0');
+  const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
+  let offset = 2;
+  while (offset < source.length) {
+    const start = offset;
+    if (source[offset] !== 255) throw new Error('Invalid JPEG export marker.');
+    while (source[offset] === 255) offset++;
+    const marker = source[offset++];
+    if (marker === 0xda || marker === 0xd9) { parts.push(source.subarray(start)); break; }
+    if (marker === 0x01 || marker !== undefined && marker >= 0xd0 && marker <= 0xd7) {
+      parts.push(source.subarray(start, offset)); continue;
+    }
+    if (offset + 2 > source.length) throw new Error('Invalid JPEG export segment.');
+    const length = view.getUint16(offset, false), end = offset + length;
+    if (length < 2 || end > source.length) throw new Error('Invalid JPEG export segment.');
+    if (!(marker === 0xe2 && length >= 16 && bytesStartWith(source, signature, offset + 2))) parts.push(source.subarray(start, end));
+    offset = end;
+  }
+  return concatenate(parts);
+}
+
 /** Attach the fixed output profile, independently of the person's metadata policy. */
 export async function embedExportSrgbProfile(source: Uint8Array, format: 'jpeg' | 'png' | 'webp'): Promise<Uint8Array> {
   const { srgbIccProfile } = await import('./srgbProfile');
   const profile = srgbIccProfile();
   if (format === 'jpeg') {
     if (source[0] !== 255 || source[1] !== 216) throw new Error('Invalid JPEG export.');
+    source = withoutJpegIccProfiles(source);
     const segment = new Uint8Array(profile.length + 18);
     segment.set([255, 226], 0);
     new DataView(segment.buffer).setUint16(2, segment.length - 2, false);

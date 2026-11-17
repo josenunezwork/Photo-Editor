@@ -24,6 +24,7 @@ export interface AskMessage {
   readonly role: 'user' | 'assistant';
   readonly text: string;
   readonly requestOrdinal?: number;
+  readonly photoIds?: readonly string[];
   readonly reply?: string;
   readonly replyDrafted?: boolean;
   readonly discarded?: boolean;
@@ -111,6 +112,7 @@ export interface AskPhotoPorts {
 }
 
 export interface AskSlots {
+  readonly project?: ReactNode;
   readonly engineStatus?: ReactNode;
   readonly engineSetup?: ReactNode;
   readonly engineEstimate?: ReactNode;
@@ -136,6 +138,8 @@ export interface AskSlots {
 }
 
 export interface AskExperienceProps {
+  readonly projectReplyOverride?: string | null;
+  readonly projectRequest?: Readonly<{ matches: (text: string) => boolean; submit: (text: string) => void }>;
   readonly editorCommands?: readonly PaletteCommand[];
   readonly getEditorCommands?: () => readonly PaletteCommand[];
   readonly view: CreativeAssignmentViewV1;

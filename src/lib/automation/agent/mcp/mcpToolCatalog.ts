@@ -186,6 +186,7 @@ const COMMAND_EFFECTS: Readonly<Record<McpToolCommandName, McpToolEffectClass>> 
   'get-creative-brief-example': 'read-only',
   'get-manifest': 'read-only',
   'get-project-analytics': 'read-only',
+  'get-project-photo-measurements': 'read-only',
   'get-prompt': 'read-only',
   'get-status': 'read-only',
   'get-task-pack-command': 'read-only',

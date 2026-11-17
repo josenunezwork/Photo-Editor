@@ -641,6 +641,27 @@
       "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
     },
     {
+      "command": "get-project-photo-measurements",
+      "browserMethod": "getProjectPhotoMeasurements(projectId)",
+      "description": "Read cached on-device photo sharpness, exposure, noise, colour cast, subject evidence and near-duplicate groups. Missing measurements are computed in a worker; unavailable photos are explicit. No uploads or flags.",
+      "input": "project id string or { projectId }",
+      "producesRunReport": false,
+      "recommendedFor": [
+        "ranking technical quality",
+        "finding soft focus and exposure issues",
+        "finding near-duplicates"
+      ],
+      "requiresOpenDocument": false,
+      "schemaRef": "schemas/visible-agent-command.schema.json",
+      "sideEffect": "none",
+      "transports": [
+        "window-api",
+        "dom-event",
+        "visible-fallback"
+      ],
+      "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+    },
+    {
       "command": "list-project-documents",
       "browserMethod": "listProjectDocuments(request)",
       "description": "Read a page of local photo metadata, edited state, version counts and optional small thumbnails.",
@@ -9083,7 +9104,7 @@
       }
     }
   },
-  "generatedAt": "2026-11-16T22:41:41.169Z",
+  "generatedAt": "2026-11-17T00:03:34.659Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -11343,6 +11364,7 @@
         "createProject(name)",
         "updateProjectMetadata(projectId, patch)",
         "getProjectAnalytics(projectId)",
+        "getProjectPhotoMeasurements(projectId)",
         "listRecentFiles()",
         "openProjectDocument(projectId, documentId)",
         "listProjectDocuments(request)",
@@ -11400,6 +11422,7 @@
           "create-project",
           "update-project-metadata",
           "get-project-analytics",
+          "get-project-photo-measurements",
           "list-project-documents",
           "add-photos-to-project",
           "rename-documents",
@@ -17091,6 +17114,40 @@
               "additionalProperties": false,
               "properties": {
                 "command": {
+                  "const": "get-project-photo-measurements"
+                },
+                "payload": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "projectId"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "projectId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
                   "const": "update-project-metadata"
                 },
                 "payload": {
@@ -18057,6 +18114,27 @@
         "recommendedFor": [
           "sizing a project before queueing a batch",
           "reporting local storage use"
+        ],
+        "requiresOpenDocument": false,
+        "schemaRef": "schemas/visible-agent-command.schema.json",
+        "sideEffect": "none",
+        "transports": [
+          "window-api",
+          "dom-event",
+          "visible-fallback"
+        ],
+        "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+      },
+      {
+        "command": "get-project-photo-measurements",
+        "browserMethod": "getProjectPhotoMeasurements(projectId)",
+        "description": "Read cached on-device photo sharpness, exposure, noise, colour cast, subject evidence and near-duplicate groups. Missing measurements are computed in a worker; unavailable photos are explicit. No uploads or flags.",
+        "input": "project id string or { projectId }",
+        "producesRunReport": false,
+        "recommendedFor": [
+          "ranking technical quality",
+          "finding soft focus and exposure issues",
+          "finding near-duplicates"
         ],
         "requiresOpenDocument": false,
         "schemaRef": "schemas/visible-agent-command.schema.json",

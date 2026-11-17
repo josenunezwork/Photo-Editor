@@ -1,3 +1,7 @@
+import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
+import { clearProjectTriage } from './projectTriageActions';
+import { useProjectTriageStore } from '@/state/projectTriageStore';
+import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
 import { projectEditorSession, projectEditorThumbnail, projectSessionHasUnsavedEdit } from './projectEditorSession';
 import { projectEditExportFile } from './projectEditExport';
@@ -385,7 +389,12 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const rollup = useMemo(() => projectRollup(project), [project]);
   const metadataRows = useMemo(() => buildMetadataRows(project), [project]);
 
-  const visibleDocuments = photoQuery.visibleDocuments;
+  const triageView = useProjectTriageStore(state => state.view);
+  const triageResult = triageView?.projectId === project.id && triageView.createdAt === project.createdAt && triageView.phase === 'ready' ? triageView.result : null;
+  const triageReasons = new Map(triageResult?.photos.map(photo => [photo.id, photo.reason]) ?? []);
+  const visibleDocuments = triageResult && triageResult.request.kind !== 'eyes'
+    ? triageResult.photos.flatMap(pick => { const ref = photoQuery.visibleDocuments.find(photo => photo.id === pick.id); return ref ? [ref] : []; })
+    : photoQuery.visibleDocuments;
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
   const selection = useProjectDocumentSelection(project.id, project.documents, {
     claim: () => {
@@ -1491,6 +1500,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         </div>
       ) : null}
 
+      <ProjectTriageResults projectId={project.id} createdAt={project.createdAt} documents={project.documents} disabled={working}
+        onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
+
       {/* Filter, count, cull, sort and Select Documents share one row; every shown-document action
           reads the same projection. */}
       <div className="mt-3">
@@ -1710,9 +1722,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         </div>
       ) : visibleDocuments.length === 0 ? (
         <div className="mt-2 rounded border border-dashed border-border bg-input px-3 py-4 text-[12px] text-secondary" data-doc-filter-empty="true">
-          <p>{PROJECT_PHOTO_QUERY_COPY.empty}</p>
+          <p>{triageResult ? PHOTO_TRIAGE_COPY.empty : PROJECT_PHOTO_QUERY_COPY.empty}</p>
           <button className="focus-ring mt-2 inline-flex h-8 items-center rounded border border-border bg-panel-raised px-2.5 text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-            onClick={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); }} type="button">
+            onClick={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); if (triageResult) clearProjectTriage(); }} type="button">
             {PROJECT_PHOTO_QUERY_COPY.clear}
           </button>
         </div>
@@ -1816,6 +1828,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                     </span>
                   ) : null}
                 </div>
+                {triageReasons.has(ref.id) ? <p data-project-triage-reason={ref.id} className="px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReasons.get(ref.id)}</p> : null}
                 <div className="flex h-7 min-w-0 items-center gap-1 px-1.5">
                   <button className="focus-ring min-w-0 flex-1 truncate text-left text-[11px] text-primary" data-project-doc-title={ref.id}
                     title={ref.title} type="button" onDoubleClick={() => { if (!working) photoRename.begin([ref]); }}
