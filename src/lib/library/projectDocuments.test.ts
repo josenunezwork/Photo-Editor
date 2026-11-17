@@ -35,6 +35,7 @@ import {
   deleteProjectDocumentSnapshot,
   downsamplePixelBuffer,
   estimateProjectSnapshotBytes,
+  loadProjectDocumentComposite,
   loadProjectDocumentFittedComposite,
   loadProjectDocumentSnapshotHeader,
   loadProjectDocumentSnapshotResource,
@@ -1608,5 +1609,68 @@ describe('preallocated fresh project snapshots', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('snapshot format compatibility (legacy tiles beside shared resources)', () => {
+  beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('IDBKeyRange', IDBKeyRange); });
+
+  async function libraryTileKeys(): Promise<string[]> {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(PROJECT_SNAPSHOT_TILE_DATABASE);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const request = db.transaction('tiles', 'readonly').objectStore('tiles').getAllKeys();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return keys.filter((key): key is string => typeof key === 'string');
+  }
+
+  it('opens a snapshot written by an older build identically after newer snapshots share the database', async () => {
+    const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
+    await storeRawSnapshot('legacy-head', document, new Map([
+      [PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite],
+      [projectSnapshotLayerSourceResourceId(background.id), sources.get(background.id)!],
+      [projectSnapshotLayerSourceResourceId(overlay.id), sources.get(overlay.id)!],
+      [projectSnapshotLayerMaskResourceId(overlay.id), masks.get(overlay.id)!],
+    ]), 'editable');
+    const before = await loadProjectDocumentSnapshot('legacy-head');
+    const fittedBefore = await loadProjectDocumentFittedComposite('legacy-head', 3);
+
+    // A newer build saves a version whose base raster equals the legacy one.
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: { ...document, revision: document.revision + 1 },
+      fidelity: 'editable',
+      composite: solidBuffer(6, 4, 7),
+      readLayerPixels: (layer) => sources.get(layer.id) ?? null,
+      readMaskPixels: (layer) => masks.get(layer.id) ?? null,
+    });
+    expect((await libraryTileKeys()).some((key) => key.startsWith('__cas__:'))).toBe(true);
+
+    const after = await loadProjectDocumentSnapshot('legacy-head');
+    expect(after?.fidelity).toBe('editable');
+    expect(after?.document).toEqual(before?.document);
+    expect(after?.composite.data).toEqual(composite.data);
+    expect(after?.layerPixels.get(background.id)?.data).toEqual(sources.get(background.id)?.data);
+    expect(after?.layerPixels.get(overlay.id)?.data).toEqual(sources.get(overlay.id)?.data);
+    expect(after?.maskPixels.get(overlay.id)?.data).toEqual(masks.get(overlay.id)?.data);
+    expect(await loadProjectDocumentFittedComposite('legacy-head', 3)).toEqual(fittedBefore);
+
+    // Removing either format leaves the other intact, and integrity repair keeps shared rasters.
+    await deleteProjectDocumentSnapshot('legacy-head');
+    await reconcileProjectDocumentTileIntegrity();
+    const newer = await loadProjectDocumentSnapshot(saved.tileDocumentId);
+    expect(newer?.layerPixels.get(overlay.id)?.data).toEqual(sources.get(overlay.id)?.data);
+    expect(newer?.maskPixels.get(overlay.id)?.data).toEqual(masks.get(overlay.id)?.data);
+    expect(newer?.composite.data).toEqual(solidBuffer(6, 4, 7).data);
+
+    await storeRawSnapshot('legacy-second', document, new Map([[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite]]), 'flattened');
+    await deleteProjectDocumentSnapshot(saved.tileDocumentId);
+    expect((await libraryTileKeys()).some((key) => key.startsWith('__cas__:'))).toBe(false);
+    expect((await loadProjectDocumentComposite('legacy-second'))?.data).toEqual(composite.data);
   });
 });
