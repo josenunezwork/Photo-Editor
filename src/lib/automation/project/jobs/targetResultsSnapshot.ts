@@ -15,6 +15,7 @@ export interface AutomationJobTargetResult {
   readonly name: string;
   readonly evidence: AutomationJobTargetEvidence;
   readonly status: AutomationJobItemStatus | null;
+  readonly needsCheck?: true;
   readonly downloadRequestCount: number | null;
   readonly reason: string | null;
 }
@@ -59,6 +60,7 @@ function projectTargetResult(
     name: compactText(attachment.name, MAX_NAME_LENGTH),
     evidence,
     status: evidence === 'matched' ? item!.status : null,
+    ...(evidence === 'matched' && item!.needsCheck ? { needsCheck: true as const } : {}),
     downloadRequestCount: evidence === 'matched' ? item!.exportCount : null,
     reason: evidence === 'matched' && item!.skipReason !== null
       ? compactText(item!.skipReason, MAX_REASON_LENGTH) : null,
@@ -81,7 +83,7 @@ export async function readAutomationJobTargetResultsSnapshot(
   if (raw === undefined) return { status: 'missing' };
   const job = decodeAutomationJobRecord(raw);
   if (!job || job.id !== jobId) return { status: 'corrupt-job' };
-  if (job.plan.kind !== 'project-batch-v1') return { status: 'unsupported' };
+  if (job.plan.kind !== 'project-batch-v1' && job.plan.kind !== 'project-look-rollout-v1' && job.plan.kind !== 'creative-series-adaptation-v1') return { status: 'unsupported' };
   const attachments = job.plan.attachments;
   if (attachments.length > MAX_TARGETS
     || (job.batchSummary && job.batchSummary.total !== attachments.length)) return { status: 'corrupt-job' };
