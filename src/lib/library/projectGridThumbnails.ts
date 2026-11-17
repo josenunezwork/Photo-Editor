@@ -1,5 +1,5 @@
 import type { LibraryDocumentRef } from './types';
-import { mutateProject } from './libraryDb';
+import { replaceProjectDocumentThumbnail } from './libraryDb';
 import { projectDocumentToFile } from './projectDocuments';
 import { renderProjectThumbnailInWorker } from './projectThumbnailWorkerClient';
 import {
@@ -51,13 +51,11 @@ export async function renderSharpGridThumbnail(
   return rendered;
 }
 
+/** Writes a sharper stored thumbnail for one photo; only the thumbnail record changes, never the project row. */
 export function replaceGridThumbnail(projectId: string, ref: LibraryDocumentRef, thumbnail: string) {
-  return mutateProject(projectId, project => {
-    const current = project.documents.find(candidate => candidate.id === ref.id);
-    if (!current || current.thumbnail !== ref.thumbnail || current.addedAt !== ref.addedAt || current.source.kind !== ref.source.kind
-      || (current.source.kind === 'snapshot' && ref.source.kind === 'snapshot' && current.source.tileDocumentId !== ref.source.tileDocumentId)) return null;
-    return { ...project, documents: project.documents.map(candidate => candidate.id === ref.id ? { ...candidate, thumbnail } : candidate) };
-  });
+  return replaceProjectDocumentThumbnail(projectId, ref.id, current => current.thumbnail === ref.thumbnail
+    && current.addedAt === ref.addedAt && current.source.kind === ref.source.kind
+    && !(current.source.kind === 'snapshot' && ref.source.kind === 'snapshot' && current.source.tileDocumentId !== ref.source.tileDocumentId), thumbnail);
 }
 
 export const MAX_ACTIVE_GRID_THUMBNAILS = 2;
