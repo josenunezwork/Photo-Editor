@@ -669,7 +669,7 @@ export function AskExperience(props: AskExperienceProps) {
   // A request owns one spoken reply; view revisions and strength ticks do not speak it again.
   if (replyLine && !kept && !undone && !showProgressive && !currentFailure && replyStatus
     && announcedReply.current?.key !== replyRequestKey) announcedReply.current = { key: replyRequestKey, text: replyLine };
-  const requestReply = replyStatus && !kept && !undone && announcedReply.current?.key === replyRequestKey
+  const requestReply = setReviewOpen ? props.setReviewStatus ?? replyLine : replyStatus && !kept && !undone && announcedReply.current?.key === replyRequestKey
     ? announcedReply.current.text : null;
   const armedPendingKey = useRef<string | null>(null);
   useEffect(() => {

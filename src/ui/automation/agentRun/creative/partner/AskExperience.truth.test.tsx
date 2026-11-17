@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
+import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetCopy';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 
 const request = { id: 'first', role: 'user' as const, text: 'make the background white' };
@@ -82,4 +83,23 @@ it('says a hint about the draft in view verbatim and keeps the not-applied line 
   expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
   mounted.rerender(<AskExperience {...input({ ...hinted, reply: null, viewRevision: hinted.viewRevision + 1 })} />);
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.unsupported));
+});
+
+it('replaces the spoken set preparation status with ready and kept counts for the same request', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const props = { ...input(checked), setReviewOpen: true,
+    messages: [{ ...request, reply: SET_COPY.preparingProgress(0, 10), replyDrafted: true }] };
+  const mounted = render(<AskExperience {...props} setReviewStatus={SET_COPY.preparingProgress(0, 10)} />);
+  expect(screen.getByRole('status').textContent).toBe(SET_COPY.preparingProgress(0, 10));
+  const ready = SET_COPY.readyCounts(10, 0, 0, 0);
+  mounted.rerender(<AskExperience {...props} setReviewStatus={ready}
+    messages={[{ ...request, reply: SET_COPY.replyDraftedSet('warmer', 10, 0), replyDrafted: true }]} />);
+  expect(screen.getByRole('status').textContent).toBe(ready);
+  expect(document.body.textContent).not.toContain(SET_COPY.preparingProgress(0, 10));
+  const kept = SET_COPY.readyCounts(6, 0, 0, 4);
+  mounted.rerender(<AskExperience {...props} setReviewStatus={kept}
+    messages={[{ ...request, reply: SET_COPY.replyDraftedSet('warmer', 10, 0), replyDrafted: true },
+      { id: 'kept', role: 'assistant', text: SET_COPY.replyKeptSet(4, 10) }]} />);
+  expect(screen.getByRole('status').textContent).toBe(kept);
+  expect(document.body.textContent).not.toContain(SET_COPY.preparingProgress(0, 10));
 });
