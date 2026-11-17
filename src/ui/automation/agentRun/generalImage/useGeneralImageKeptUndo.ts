@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -8,12 +9,25 @@ type EditorState = ReturnType<typeof useEditorStore.getState>;
 /** The history stacks as they stood before a Keep, so the command it adds can be told apart from any other. */
 export interface GeneralImageKeptUndoBefore { readonly undo: readonly Command[]; readonly redo: readonly Command[] }
 
-interface KeptUndoOffer { readonly documentId: string; readonly layerId: string; readonly command: WeakRef<Command> }
+export interface KeptUndoOffer<TPayload = undefined> {
+  readonly documentId: string;
+  readonly layerId: string;
+  readonly command: WeakRef<Command>;
+  readonly payload?: TPayload;
+}
 
-export interface GeneralImageKeptUndoMemory { offer: KeptUndoOffer | null }
+export interface GeneralImageKeptUndoMemory<TPayload = undefined> { offer: KeptUndoOffer<TPayload> | null }
+
+export type GeneralImageKeptUndoSettled<TPayload = undefined> =
+  | Readonly<{ code: 'undone'; preimage: Document | null; payload: TPayload | undefined }>
+  | Readonly<{ code: 'refused'; reason: 'not-top' | 'unavailable' }>;
+
+export type GeneralImageKeptUndoOutcome<TPayload = undefined> =
+  | GeneralImageKeptUndoSettled<TPayload>
+  | Readonly<{ code: 'hydrating'; settled: Promise<GeneralImageKeptUndoSettled<TPayload>> }>;
 
 /** The offer stands only while the Keep's own command is the newest thing in History for the same open photo. */
-function offerAvailable(offer: KeptUndoOffer, state: EditorState): boolean {
+function offerAvailable<TPayload>(offer: KeptUndoOffer<TPayload>, state: EditorState): boolean {
   const command = offer.command.deref();
   return command !== undefined && state.document?.id === offer.documentId
     && state.history.undoStack[state.history.undoStack.length - 1] === command
@@ -28,12 +42,12 @@ function offerAvailable(offer: KeptUndoOffer, state: EditorState): boolean {
  * moment that command is no longer the newest in History, so a Redo never brings it back. Optional photo-owned
  * memory carries the offer across paging; without it, switching photos retires the offer.
  */
-export function useGeneralImageKeptUndo(memory?: GeneralImageKeptUndoMemory) {
+export function useGeneralImageKeptUndo<TPayload = undefined>(memory?: GeneralImageKeptUndoMemory<TPayload>) {
   const currentDocumentId = useEditorStore(state => state.document?.id);
   const history = useEditorStore(state => state.history);
-  const [publication, setPublication] = useState<KeptUndoOffer | null>(null);
-  const offerRef = useRef<KeptUndoOffer | null>(memory?.offer ?? null);
-  const [offer, setOffer] = useState<KeptUndoOffer | null>(memory?.offer ?? null);
+  const [publication, setPublication] = useState<KeptUndoOffer<TPayload> | null>(memory?.offer ?? null);
+  const offerRef = useRef<KeptUndoOffer<TPayload> | null>(memory?.offer ?? null);
+  const [offer, setOffer] = useState<KeptUndoOffer<TPayload> | null>(memory?.offer ?? null);
   const retire = useCallback(() => { offerRef.current = null; setOffer(null); if (memory) memory.offer = null; }, [memory]);
   useEffect(() => {
     if (memory) offerRef.current = memory.offer;
@@ -60,14 +74,14 @@ export function useGeneralImageKeptUndo(memory?: GeneralImageKeptUndoMemory) {
    * After a Keep that published `layerId`: offer Undo only when exactly one new command sits on top of History and
    * the kept layer is in the open photo. Anything less certain offers nothing (History still has it).
    */
-  const admit = useCallback((previous: GeneralImageKeptUndoBefore, layerId: string): boolean => {
+  const admit = useCallback((previous: GeneralImageKeptUndoBefore, layerId: string, payload?: TPayload): boolean => {
     retire();
     const state = useEditorStore.getState();
     const command = commandPublishedForDocument(state.document);
     const stack = state.history.undoStack;
     if (!state.document || !command || stack[stack.length - 1] !== command || previous.undo.includes(command) || previous.redo.includes(command)
       || stack.filter(entry => !previous.undo.includes(entry)).length !== 1 || !findLayerById(state.document.layers, layerId)) return false;
-    const next: KeptUndoOffer = { documentId: state.document.id, layerId, command: new WeakRef(command) };
+    const next: KeptUndoOffer<TPayload> = { documentId: state.document.id, layerId, command: new WeakRef(command), ...(payload !== undefined ? { payload } : {}) };
     if (!offerAvailable(next, state)) return false;
     offerRef.current = next;
     setPublication(next);
@@ -76,18 +90,39 @@ export function useGeneralImageKeptUndo(memory?: GeneralImageKeptUndoMemory) {
     return true;
   }, [retire, memory]);
 
-  /** The editor's Undo, only while the offer still names the newest command; true when it ran. */
-  const undo = useCallback((): boolean => {
+  /**
+   * Expected-command Undo: flushes pending raster or slider work first, verifies `command` still owns the top of
+   * History at replay, and carries back the verified preimage and offer payload only when that exact Keep was undone.
+   */
+  const undoOutcome = useCallback((): GeneralImageKeptUndoOutcome<TPayload> => {
     const current = offerRef.current;
     const state = useEditorStore.getState();
     retire();
-    if (!current || !offerAvailable(current, state)) return false;
-    state.undo();
-    return true;
+    const command = current?.command.deref();
+    if (!current || !command || !offerAvailable(current, state)) {
+      return Object.freeze({ code: 'refused', reason: 'not-top' });
+    }
+    const payload = current.payload;
+    const outcome = state.undoExpectedCommand(command);
+    if (outcome.code === 'refused') return outcome;
+    if (outcome.code === 'hydrating') {
+      return Object.freeze({
+        code: 'hydrating',
+        settled: outcome.settled.then(settled =>
+          settled.code === 'undone'
+            ? Object.freeze({ code: 'undone', preimage: settled.preimage, payload })
+            : settled,
+        ),
+      });
+    }
+    return Object.freeze({ code: 'undone', preimage: outcome.preimage, payload });
   }, [retire]);
+
+  /** The editor's Undo, only while the offer still names the newest command; true when it ran. */
+  const undo = useCallback((): boolean => undoOutcome().code !== 'refused', [undoOutcome]);
 
   const available = offer !== null && currentDocumentId === offer.documentId && offerRef.current === offer && offerAvailable(offer, useEditorStore.getState());
   const command = publication?.command.deref();
   const undone = publication?.documentId === currentDocumentId && command !== undefined && history.redoStack.includes(command);
-  return { available, undone, before, admit, undo, retire };
+  return { available, undone, before, admit, undo, undoOutcome, retire };
 }

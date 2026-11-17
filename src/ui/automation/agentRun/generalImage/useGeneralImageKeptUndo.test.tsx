@@ -3,7 +3,7 @@ import { StrictMode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
-import { useEditorStore } from '@/state/editorStore';
+import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 
 /** A Keep stands in as one ordinary History command that adds a layer: what the canvas host's Keep does. */
@@ -104,4 +104,47 @@ it('tracks Undo and Redo of a kept change that retains the existing layer', () =
   act(() => useEditorStore.getState().redo());
   expect(result.current.undone).toBe(false);
   expect(result.current.available).toBe(false);
+});
+
+it('flushes a pending raster stroke first and refuses rather than undoing that stroke', () => {
+  const { result } = renderHook(() => useGeneralImageKeptUndo());
+  const before = result.current.before();
+  const layerId = keep();
+  act(() => { expect(result.current.admit(before, layerId)).toBe(true); });
+  expect(result.current.available).toBe(true);
+  // A pending PBO stroke has not entered History yet, so the offer still looks live until Undo flushes it.
+  const unregister = registerPendingRasterCommit(() => {
+    useEditorStore.getState().setLayerName(layerId, 'Smudge stroke');
+  });
+  try {
+    act(() => { expect(result.current.undo()).toBe(false); });
+  } finally {
+    unregister();
+  }
+  const after = useEditorStore.getState();
+  expect(result.current.available).toBe(false);
+  expect(after.document!.layers.find(layer => layer.id === layerId)?.name).toBe('Smudge stroke');
+  expect(after.history.redoStack).toHaveLength(0);
+});
+
+it('withholds the verified preimage when a subscriber mutates the document during Undo replay', () => {
+  const original = useEditorStore.getState().document!;
+  const { result } = renderHook(() => useGeneralImageKeptUndo());
+  const before = result.current.before();
+  const layerId = keep();
+  act(() => { expect(result.current.admit(before, layerId)).toBe(true); });
+  let mutated = false;
+  const unsubscribe = useEditorStore.subscribe(state => {
+    if (!mutated && state.document === original) {
+      mutated = true;
+      useEditorStore.setState({ document: { ...original } });
+    }
+  });
+  let outcome!: ReturnType<typeof result.current.undoOutcome>;
+  try {
+    act(() => { outcome = result.current.undoOutcome(); });
+  } finally {
+    unsubscribe();
+  }
+  expect(outcome).toEqual({ code: 'undone', preimage: null, payload: undefined });
 });
