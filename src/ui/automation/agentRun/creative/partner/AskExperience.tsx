@@ -745,7 +745,7 @@ export function AskExperience(props: AskExperienceProps) {
         </div> : null}
       </div> : null}
       <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3' : 'hidden'}>
-        {slots?.project}
+        {!taskWorkspaceActive ? slots?.project : null}
         <div className={!taskWorkspaceActive && hasRequests ? 'mt-auto min-w-0 shrink-0' : 'contents'}>
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}

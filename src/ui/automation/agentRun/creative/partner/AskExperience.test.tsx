@@ -390,14 +390,18 @@ describe('Ask controlled continuity and admission', () => {
   });
 
   it('lets an active task own the conversation body without a second composer or Ask routes', () => {
-    render(<AskExperience {...props({ activeBody: 'activity', taskWorkspaceActive: true,
-      slots: { workspaceSwitch: <section aria-label="General Image workspace">Task workspace</section>, advanced: <p>Advanced Ask</p> } })} />);
+    const input = props({ activeBody: 'activity', taskWorkspaceActive: true,
+      slots: { project: <p>Project context</p>, workspaceSwitch: <section aria-label="General Image workspace">Task workspace</section>, advanced: <p>Advanced Ask</p> } });
+    const rendered = render(<AskExperience {...input} />);
 
     expect(screen.getByRole('region', { name: 'General Image workspace' })).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
     expect(screen.queryByText('Advanced Ask')).toBeNull();
+    expect(screen.queryByText('Project context')).toBeNull();
     expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
+    rendered.rerender(<AskExperience {...input} activeBody="conversation" taskWorkspaceActive={false} />);
+    expect(screen.getByText('Project context')).toBeTruthy();
   });
 
   it('retains words through cancelled subject selection and does not submit on photo arrival', () => {
@@ -1631,11 +1635,12 @@ it('replaces the project scope hint with live set progress and a ready count', (
   const input = props({ view: noSource() });
   const mounted = render(<AskExperience {...input} setReviewOpen projectSetLabel="Project scope hint"
     setReviewStatus={ASK_SET_REVIEW_COPY.preparingProgress(2, 15)} />);
-  expect(screen.getByText(ASK_SET_REVIEW_COPY.preparingProgress(2, 15))).toBeTruthy();
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe(ASK_SET_REVIEW_COPY.preparingProgress(2, 15));
   expect(screen.queryByText('Project scope hint')).toBeNull();
   mounted.rerender(<AskExperience {...input} setReviewOpen projectSetLabel="Project scope hint"
     setReviewStatus={ASK_SET_REVIEW_COPY.readyCounts(15, 0, 0, 0)} />);
-  expect(screen.getByText(ASK_SET_REVIEW_COPY.readyCounts(15, 0, 0, 0))).toBeTruthy();
+  expect(status.textContent).toBe(ASK_SET_REVIEW_COPY.readyCounts(15, 0, 0, 0));
   expect(screen.queryByText(ASK_SET_REVIEW_COPY.preparingProgress(2, 15))).toBeNull();
 });
 
