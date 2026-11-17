@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { describe, expect, it, vi } from 'vitest';
+import { vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LibraryProject } from '@/lib/library/types';
@@ -24,7 +24,7 @@ export async function methodJobTestSetup(now?: () => number, handleSource = fals
   const coordinator = new AutomationJobCoordinator({ database, ownerId: 'tab', getRuntime: () => null, getProject: async () => project,
     projectMethod: { readSource } });
   let commands = 0;
-  const beforeRefs = new Map<string, LibraryProject["documents"][number]>();
+  const beforeRefs = new Map<string, LibraryProject['documents'][number]>();
   const publication = {
     readSource,
     getProject: async () => project,

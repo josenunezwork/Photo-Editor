@@ -111,7 +111,7 @@ describe('durable interactive Agent Run Jobs database', () => {
 
     expect(await database.listEvents('legacy-job')).toMatchObject({ corruptCount: 0, events: [{ sequence: 1 }] });
     const upgraded = await openRaw(factory, name, AUTOMATION_JOBS_DB_VERSION);
-    expect(upgraded.version).toBe(5);
+    expect(upgraded.version).toBe(6);
     expect([...upgraded.objectStoreNames]).toContain(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE);
     expect([...upgraded.objectStoreNames]).toContain(AUTOMATION_SERIES_DRAFTS_STORE);
     upgraded.close();
