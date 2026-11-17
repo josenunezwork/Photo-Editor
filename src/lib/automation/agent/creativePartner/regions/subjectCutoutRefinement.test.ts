@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { srgbToLinearChannel, linearToSrgbChannel } from '@/lib/color/color';
-import { assessSubjectMatteConfidenceV1, featherSubjectCutout, isBackgroundFeaturelessV1, refineSubjectCutout, subjectCutoutGrid } from './subjectCutoutRefinement';
+import { subjectMatteInteriorHoleFraction, assessSubjectMatteConfidenceV1, featherSubjectCutout, isBackgroundFeaturelessV1, refineSubjectCutout, subjectCutoutGrid } from './subjectCutoutRefinement';
 
 function edge(aligned: boolean, boundary = 43) {
   const width = 96, height = 64;
@@ -223,5 +223,31 @@ describe('portrait grid refinement', () => {
     expect(assessSubjectMatteConfidenceV1({
       width, height, rgba, subjectAlpha: bystanderAlpha, method: 'plain-background', hasFace: false,
     })).toBe('high');
+  });
+});
+
+
+describe('interior matte holes', () => {
+  function fixture() {
+    const width = 100, height = 100;
+    const subjectAlpha = new Uint8Array(width * height);
+    for (let y = 10; y < 90; y += 1) subjectAlpha.fill(255, y * width + 20, y * width + 80);
+    return { width, height, subjectAlpha, rgba: new Uint8Array(width * height * 4), method: 'portrait' as const, hasFace: true };
+  }
+  it('requires a check for enclosed cheek holes even when a face is detected', () => {
+    const f = fixture();
+    expect(assessSubjectMatteConfidenceV1(f)).toBe('high');
+    for (let y = 30; y < 36; y += 1) f.subjectAlpha.fill(0, y * f.width + 40, y * f.width + 46);
+    expect(subjectMatteInteriorHoleFraction(f.width, f.height, f.subjectAlpha)).toBeCloseTo(36 / 4800);
+    expect(assessSubjectMatteConfidenceV1(f)).toBe('low');
+    expect(assessSubjectMatteConfidenceV1({ ...f, method: 'plain-background' })).toBe('low');
+  });
+  it('weights missing area and ignores a tiny speck or background connected to the frame', () => {
+    const f = fixture();
+    f.subjectAlpha[3040] = 0;
+    expect(assessSubjectMatteConfidenceV1(f)).toBe('high');
+    for (let y = 0; y < 36; y += 1) f.subjectAlpha.fill(0, y * f.width + 40, y * f.width + 46);
+    expect(subjectMatteInteriorHoleFraction(f.width, f.height, f.subjectAlpha)).toBe(0);
+    expect(assessSubjectMatteConfidenceV1(f)).toBe('high');
   });
 });
