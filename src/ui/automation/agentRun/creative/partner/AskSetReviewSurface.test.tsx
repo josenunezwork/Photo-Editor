@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { AskSetReviewSurface } from './AskSetReviewSurface';
-import { ASK_SET_REVIEW_COPY } from './askSetCopy';
+import { ASK_SET_COPY, ASK_SET_REVIEW_COPY } from './askSetCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
 afterEach(() => {
@@ -118,6 +118,9 @@ describe('AskSetReviewSurface', () => {
 
     expect(workspace.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
     expect(screen.getByText('3 photos')).toBeTruthy();
+    const fidelity = screen.getByRole('combobox', { name: ASK_SET_COPY.fidelity });
+    expect((fidelity as HTMLSelectElement).value).toBe('editable');
+    expect(document.getElementById(fidelity.getAttribute('aria-describedby')!)?.textContent).toBe(ASK_SET_COPY.renderedMeaning);
 
     // Only tiles #1 and #3 are checked; tile #2 has low-confidence matte ("Needs a check") and is excluded from Keep All.
     const keepAllButton = screen.getByRole('button', { name: 'Keep All (2)' });

@@ -402,6 +402,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           {view.scope !== 'tabs' ? (
             <select
               aria-label={ASK_SET_COPY.fidelity}
+              aria-describedby={`${headingId}-fidelity`}
               value={view.fidelity}
               disabled={view.keepingAll}
               onChange={event => onChangeFidelity(event.currentTarget.value as SnapshotFidelity)}
@@ -439,6 +440,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           </button>
         </div>
       </header>
+
+      {view.scope !== 'tabs' ? <p id={`${headingId}-fidelity`} className="shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedMeaning}</p> : null}
 
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
 

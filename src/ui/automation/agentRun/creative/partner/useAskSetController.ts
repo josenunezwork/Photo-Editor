@@ -260,7 +260,7 @@ export function useAskSetController(options: {
   const [scope, setScope] = useState<AskSetResolvedScope>('project');
   const chosenScopeRef = useRef<{ projectId: string | null; scope: AskSetResolvedScope } | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
-  const [fidelity, setFidelity] = useState<SnapshotFidelity>('flattened');
+  const [fidelity, setFidelity] = useState<SnapshotFidelity>('editable');
   const [preparing, setPreparing] = useState(false);
   const [preparedCount, setPreparedCount] = useState(0);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);

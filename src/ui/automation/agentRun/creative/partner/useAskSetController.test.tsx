@@ -75,6 +75,12 @@ function compile(text: string) {
 }
 
 describe('whole-set controller', () => {
+  it('starts with editable project results and retains an explicit one-layer choice', () => {
+    const { result } = renderHook(() => useAskSetController({ actions: null }));
+    expect(result.current.view.fidelity).toBe('editable');
+    act(() => result.current.setFidelity('flattened'));
+    expect(result.current.view.fidelity).toBe('flattened');
+  });
   it('asks once which numbered reference “this one” means without an open photo or selection, then uses the answer', async () => {
     const reply = vi.fn();
     const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));

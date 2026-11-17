@@ -20,7 +20,7 @@ export const ASK_SET_COPY = {
   targets: 'Photos to preview', tabs: 'Open photos', project: 'This project', selection: 'Selected photos',
   projectMeaning: 'Keep saves each changed photo as a version of its project item. Original files and existing versions stay available.',
   fidelity: 'Save project results as', editable: 'Editable versions', rendered: 'Rendered versions (one layer)',
-  renderedMeaning: 'Rendered versions keep the appearance in one layer; effects are no longer separately editable in the saved version.',
+  renderedMeaning: 'One-layer versions bake layers, masks and effects into the pixels; they are no longer separately editable.',
   saveFailed: 'The look is kept in its tab, but its project version could not be saved. Use Save edit to project to retry.',
   savedSummary: (saved: number, changed: number, skipped: number) => `${countNoun(saved, 'version')} saved; ${countNoun(changed, 'photo')} kept in tabs; ${countNoun(skipped, 'photo')} skipped.`,
   preparing: 'Preparing previews…',
