@@ -156,3 +156,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0147 | [Project Automation Keeps Its Results; Budgets for Project Work](0147-project-round-decisions-and-budgets.md) |
 | 0148 | [Optional Review and Export Dialogs Load on First Use](0148-optional-review-surfaces-load-on-first-use.md) |
 | 0149 | [Core Project-Grid Interaction Is Installed](0149-core-grid-interaction-is-installed.md) |
+| 0150 | [Paid Image Requests Reserve the Cap and Record Actual Spend](0150-paid-images-reserve-the-cap.md) |
