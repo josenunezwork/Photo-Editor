@@ -7,39 +7,18 @@ import { projectEditorSession, projectSessionHasUnsavedEdit } from './projectEdi
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 /**
- * Resolves the earliest preserved snapshot tile id for a snapshot-backed photo
- * without a linked file handle. When an earlier version was restored back to
- * the head, the head's revision predates every archived version and stays the
- * earliest state.
- */
-export function projectOriginalSnapshotTileId(ref: LibraryDocumentRef): string | null {
-  if (ref.source.kind !== 'snapshot' || ref.originalHandle) return null;
-  const versions = ref.versions ?? [];
-  if (versions.length === 0) return ref.source.tileDocumentId;
-  const earliest = [...versions].sort(
-    (left, right) =>
-      (left.savedAt - right.savedAt)
-      || (left.revisionAtSave - right.revisionAtSave)
-      || left.id.localeCompare(right.id),
-  )[0]!;
-  if (ref.revisionAtAdd !== undefined && ref.revisionAtAdd < earliest.revisionAtSave) {
-    return ref.source.tileDocumentId;
-  }
-  return earliest.tileDocumentId;
-}
-
-/**
- * True when a project photo has a distinct edited appearance alongside a
- * preserved original file or earlier saved snapshot version, or an unsaved edit
- * in an open editor tab.
+ * True when a project photo has both an exportable original and a distinct
+ * edited appearance: a retained original file, or an unsaved edit in an open
+ * tab. Saved snapshot versions do not count: a photo kept only as snapshots
+ * has no stored marker for the imported original (versions are evicted
+ * oldest-first, removed, or swapped by restore), so no version can be offered
+ * as "the original".
  */
 export function projectDocumentHasEdits(
   ref: LibraryDocumentRef,
   session: ReturnType<typeof projectEditorSession> | null = null,
 ): boolean {
-  if (ref.originalHandle || (session !== null && projectSessionHasUnsavedEdit(ref, session))) return true;
-  if (ref.source.kind !== 'snapshot' || (ref.versions?.length ?? 0) === 0) return false;
-  return projectOriginalSnapshotTileId(ref) !== ref.source.tileDocumentId;
+  return !!ref.originalHandle || (session !== null && projectSessionHasUnsavedEdit(ref, session));
 }
 
 export async function projectEditExportFile(projectId: string, ref: LibraryDocumentRef, choice: 'edited' | 'originals', actions: CanvasActions, original: (ref: LibraryDocumentRef) => Promise<File | null>): Promise<File | null> {
@@ -48,10 +27,6 @@ export async function projectEditExportFile(projectId: string, ref: LibraryDocum
     if (handle) {
       if (!await ensureReadPermission(handle)) throw new Error(COPY.changed);
       return handle.getFile();
-    }
-    const originalTileId = projectOriginalSnapshotTileId(ref);
-    if (originalTileId && ref.source.kind === 'snapshot' && originalTileId !== ref.source.tileDocumentId) {
-      return original({ ...ref, source: { ...ref.source, tileDocumentId: originalTileId } });
     }
     return original(ref);
   }
