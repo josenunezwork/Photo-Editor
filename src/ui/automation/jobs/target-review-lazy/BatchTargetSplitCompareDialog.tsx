@@ -207,13 +207,14 @@ export function BatchTargetSplitCompareDialog({
   });
 
   const prevOrdinalRef = useRef<number | null>(row?.ordinal ?? null);
+  const { setZoomToFit } = viewport;
   useLayoutEffect(() => {
     const nextOrdinal = row?.ordinal ?? null;
     if (nextOrdinal !== prevOrdinalRef.current) {
       prevOrdinalRef.current = nextOrdinal;
-      viewport.setZoomToFit();
+      setZoomToFit();
     }
-  }, [row?.ordinal, viewport.setZoomToFit]);
+  }, [row?.ordinal, setZoomToFit]);
 
   useLayoutEffect(() => {
     viewport.repaintPatches();
