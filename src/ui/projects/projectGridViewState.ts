@@ -134,3 +134,33 @@ export function projectGridRange(layout: ProjectGridLayout, top: number, height:
   const last = Math.max(first + 1, Math.min(layout.rows, rowAfter(layout.offsets, layout.rows, top + height - 1)));
   return { startRow: Math.max(0, first - overscan), endRow: Math.min(layout.rows, last + overscan) };
 }
+
+/**
+ * Rows visible inside `[top, top + height)`. Prefers rows whose full tile box fits inside the viewport so Tab
+ * re-entry and scroll focus handoff never land on an overscan or clipped row that would scroll the pane backward.
+ */
+export function projectGridVisibleRange(layout: ProjectGridLayout, top: number, height: number, gap = PROJECT_GRID_GAP): ProjectGridRange {
+  if (layout.rows === 0) return { startRow: 0, endRow: 0 };
+  const first = Math.min(layout.rows - 1, Math.max(0, rowAfter(layout.offsets, layout.rows, top) - 1));
+  const last = Math.max(first + 1, Math.min(layout.rows, rowAfter(layout.offsets, layout.rows, top + height - 1)));
+  const bottom = top + height;
+  let fullStart = -1;
+  let fullEnd = -1;
+  let overlapStart = -1;
+  let overlapEnd = -1;
+  for (let row = first; row < last; row += 1) {
+    const rowTop = layout.offsets[row];
+    const rowBottom = layout.offsets[row + 1] - gap;
+    if (rowBottom > top && rowTop < bottom) {
+      if (overlapStart < 0) overlapStart = row;
+      overlapEnd = row + 1;
+    }
+    if (rowTop >= top && rowBottom <= bottom) {
+      if (fullStart < 0) fullStart = row;
+      fullEnd = row + 1;
+    }
+  }
+  if (fullStart >= 0) return { startRow: fullStart, endRow: fullEnd };
+  if (overlapStart >= 0) return { startRow: overlapStart, endRow: overlapEnd };
+  return { startRow: first, endRow: first + 1 };
+}

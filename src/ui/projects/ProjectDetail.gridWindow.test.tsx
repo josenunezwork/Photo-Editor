@@ -24,6 +24,18 @@ vi.mock('@/lib/library/storageUsage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/library/storageUsage')>()),
   estimateBrowserStorage: vi.fn(async () => null),
 }));
+vi.mock('@/lib/library/projectPhotoNames', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/library/projectPhotoNames')>();
+  return {
+    ...actual,
+    renameProjectPhotos: vi.fn(async (request, undo = false) => {
+      const current = useLibraryStore.getState().projects.find(entry => entry.id === request.projectId);
+      if (!current) return { status: 'missing' as const };
+      const updated = actual.renamedProject(current, request, undo);
+      return updated ? { status: 'changed' as const, project: updated } : { status: 'unchanged' as const, project: current };
+    }),
+  };
+});
 // Each thumbnail render is one tile render, which is what memoization must keep low.
 const thumbnails = vi.hoisted(() => ({ renders: 0 }));
 vi.mock('./ProjectGridThumbnail', () => ({
@@ -33,6 +45,7 @@ vi.mock('./ProjectGridThumbnail', () => ({
 import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
+import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
 import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
 
@@ -106,13 +119,23 @@ function photos(): LibraryDocumentRef[] {
   }));
 }
 
+function LiveProjectDetail() {
+  const project = useLibraryStore(state => state.projects[0]!);
+  return (
+    <>
+      <div id="canvas-workspace" tabIndex={-1} />
+      <ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined} project={project} />
+    </>
+  );
+}
+
 function renderLargeProject(documents = photos()): LibraryProject {
   const project: LibraryProject = { id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents };
   useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id, hubSearchHitRefId: null,
     cullRequest: null, projectAutomationProjectId: null });
   render(
     <CanvasActionsProvider><HostedAccessGate><TooltipProvider>
-      <ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined} project={project} />
+      <LiveProjectDetail />
     </TooltipProvider></HostedAccessGate></CanvasActionsProvider>,
   );
   return project;
@@ -200,14 +223,30 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(target('ref-181')!.tabIndex).toBe(0);
   });
 
-  it('keeps the grid reachable by Tab after the focused photo scrolls out of the window', () => {
+  it('lands Tab re-entry on a visible tile rather than an overscan or clipped row above the viewport', async () => {
+    const user = userEvent.setup();
     renderLargeProject();
-    fireEvent.click(target('ref-2')!);
-    scrollPaneTo(GRID_OFFSET + STRIDE * 200);
-    expect(target('ref-2')).toBeNull();
-    const stops = [...document.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]')].filter(button => button.tabIndex === 0);
-    expect(stops).toHaveLength(1);
-    expect(stops[0]!.dataset.projectPhotoTarget).toBe(mountedIds()[0]);
+    await user.click(target('ref-1')!);
+    expect(document.activeElement).toBe(target('ref-1'));
+
+    // Row 0 sits in the overscan two rows above the viewport; leaving and Tabbing back must enter on visible row 2.
+    scrollPaneTo(GRID_OFFSET + STRIDE * 2);
+    expect(mountedIds()[0]).toBe('ref-1');
+    await user.tab({ shift: true });
+    expect(target('ref-1')!.contains(document.activeElement)).toBe(false);
+    await user.tab();
+    expect(document.activeElement).toBe(target('ref-13'));
+    expect(target('ref-13')!.getAttribute('aria-pressed')).toBe('false');
+    expect(target('ref-1')!.getAttribute('aria-pressed')).toBe('true');
+
+    // Leaving again and scrolling mid-row past row 200 skips both overscan row 198 and clipped row 200.
+    await user.tab({ shift: true });
+    scrollPaneTo(GRID_OFFSET + STRIDE * 200 + 60);
+    expect(target('ref-1')).toBeNull();
+    expect(mountedIds()[0]).toBe('ref-1189');
+    await user.tab();
+    expect(document.activeElement).toBe(target('ref-1207'));
+    expect(target('ref-1207')!.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('Shift-click selects a range that runs through unmounted rows', () => {
@@ -346,5 +385,100 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(screen.queryByText(PROJECT_VERSION_SAVE_COPY.shown)).toBeNull();
     expect(screen.getByText(PROJECT_VERSION_SAVE_COPY.unavailable)).toBeTruthy();
     expect(document.querySelector('[data-project-continue]')?.getAttribute('aria-disabled')).toBe('false');
+  });
+
+  it('hands focus to a visible tile after deliberate scrolling unmounts the focused row, preserving selection', () => {
+    renderLargeProject();
+    fireEvent.click(target('ref-1')!);
+    fireEvent.click(target('ref-2')!, { shiftKey: true });
+    act(() => target('ref-2')!.focus());
+    expect(document.activeElement).toBe(target('ref-2'));
+
+    scrollPaneTo(GRID_OFFSET + STRIDE * 200);
+    expect(target('ref-2')).toBeNull();
+    expect(pane().scrollTop).toBe(GRID_OFFSET + STRIDE * 200);
+    expect(document.activeElement).toBe(target('ref-1201'));
+    expect(target('ref-1201')!.getAttribute('aria-pressed')).toBe('false');
+    expect(readProjectGridView('catalogue').selected).toEqual(['ref-1', 'ref-2']);
+
+    fireEvent.keyDown(document.activeElement!, { key: ' ' });
+    expect(document.querySelector('[data-quick-look-counter]')?.textContent).toContain('1201');
+    fireEvent.keyDown(window, { key: ' ' });
+    expect(document.activeElement).toBe(target('ref-1201'));
+
+    scrollPaneTo(0);
+    expect(target('ref-1')!.getAttribute('aria-pressed')).toBe('true');
+    expect(target('ref-2')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('restores focus by photo id after a sort-changing rating edit unmounts the row, preserving selection', async () => {
+    writeProjectGridView('catalogue', { sort: 'rating', selected: ['ref-1', 'ref-2'] });
+    const setDocumentRating = vi.fn(async (projectId: string, docId: string, rating: number | null) => {
+      const current = useLibraryStore.getState().projects.find(entry => entry.id === projectId)!;
+      const updated: LibraryProject = {
+        ...current,
+        documents: current.documents.map(ref => ref.id === docId ? { ...ref, rating: rating ?? undefined } : ref),
+      };
+      useLibraryStore.setState({ projects: [updated] });
+      return { status: 'changed' as const, project: updated };
+    });
+    const setDocumentFlag = vi.fn(async (projectId: string, docId: string, flag: 'pick' | 'reject' | null) => {
+      const current = useLibraryStore.getState().projects.find(entry => entry.id === projectId)!;
+      const updated: LibraryProject = {
+        ...current,
+        documents: current.documents.map(ref => ref.id === docId ? { ...ref, flag: flag ?? undefined } : ref),
+      };
+      useLibraryStore.setState({ projects: [updated] });
+      return { status: 'changed' as const, project: updated };
+    });
+    useLibraryStore.setState({ setDocumentRating, setDocumentFlag });
+    renderLargeProject();
+
+    scrollPaneTo(GRID_OFFSET + STRIDE * 299);
+    act(() => target('ref-1800')!.focus());
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: '5' });
+    });
+
+    expect(setDocumentRating).toHaveBeenCalledWith('catalogue', 'ref-1800', 5);
+    expect(mountedIds()[0]).toBe('ref-1800');
+    expect(document.activeElement).toBe(target('ref-1800'));
+    expect(target('ref-1800')!.getAttribute('aria-pressed')).toBe('false');
+    expect(target('ref-1')!.getAttribute('aria-pressed')).toBe('true');
+    expect(target('ref-2')!.getAttribute('aria-pressed')).toBe('true');
+
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: 'p' });
+    });
+    expect(setDocumentFlag).toHaveBeenCalledWith('catalogue', 'ref-1800', 'pick');
+  });
+
+  it('restores focus to the renamed photo instead of the canvas when F2 or Undo moves its row under Title sort', async () => {
+    const user = userEvent.setup();
+    writeProjectGridView('catalogue', { sort: 'title', selected: ['ref-1', 'ref-2'] });
+    renderLargeProject();
+
+    scrollPaneTo(GRID_OFFSET + STRIDE * 332);
+    expect(target('ref-999')).not.toBeNull();
+    act(() => target('ref-999')!.focus());
+    fireEvent.keyDown(document.activeElement!, { key: 'F2' });
+
+    const input = await screen.findByRole('textbox', { name: PROJECT_GRID_COPY.name });
+    await user.clear(input);
+    await user.type(input, '000 Alpha{Enter}');
+    await act(async () => {
+      await new Promise(resolve => window.requestAnimationFrame(resolve));
+    });
+
+    expect(mountedIds()[0]).toBe('ref-999');
+    expect(document.activeElement).toBe(target('ref-999'));
+    expect(target('ref-999')!.getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: 'z', ctrlKey: true });
+    });
+    expect(target('ref-999')).not.toBeNull();
+    expect(document.activeElement).toBe(target('ref-999'));
+    expect(document.querySelector('[data-project-doc-title="ref-999"]')?.textContent).toBe('Product 999');
   });
 });

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 import {
   PROJECT_GRID_REASON_HEIGHT, estimatedProjectGridTileHeight, gridArrowIndex, projectGridColumns, projectGridLayout, projectGridRange,
-  readProjectGridView, writeProjectGridView,
+  projectGridVisibleRange, readProjectGridView, writeProjectGridView,
 } from './projectGridViewState';
 
 describe('project grid view preferences', () => {
@@ -55,5 +55,14 @@ describe('project grid row windowing', () => {
     expect(projectGridRange(layout, -2000, 800)).toEqual({ startRow: 0, endRow: 3 });
     expect(projectGridRange(layout, 1e9, 800)).toEqual({ startRow: layout.rows - 3, endRow: layout.rows });
     expect(projectGridRange(projectGridLayout([], new Map(), 6, 170, 40), 0, 800)).toEqual({ startRow: 0, endRow: 0 });
+  });
+  it('picks fully visible rows inside the viewport before falling back to clipped edge rows', () => {
+    const layout = projectGridLayout(photos(2000), new Map(), 6, 170, PROJECT_GRID_REASON_HEIGHT);
+    expect(projectGridVisibleRange(layout, 178 * 200, 800)).toEqual({ startRow: 200, endRow: 204 });
+    expect(projectGridVisibleRange(layout, 178 * 200 + 60, 800)).toEqual({ startRow: 201, endRow: 204 });
+    expect(projectGridVisibleRange(layout, 120, 100)).toEqual({ startRow: 0, endRow: 2 });
+    expect(projectGridVisibleRange(layout, -2000, 800)).toEqual({ startRow: 0, endRow: 1 });
+    expect(projectGridVisibleRange(layout, 1e9, 800)).toEqual({ startRow: layout.rows - 1, endRow: layout.rows });
+    expect(projectGridVisibleRange(projectGridLayout([], new Map(), 6, 170, 40), 0, 800)).toEqual({ startRow: 0, endRow: 0 });
   });
 });

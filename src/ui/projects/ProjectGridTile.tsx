@@ -1,4 +1,4 @@
-import { memo, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { memo, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -22,7 +22,8 @@ export interface ProjectGridTileHost {
   activate: (photo: LibraryDocumentRef, event: MouseEvent<HTMLButtonElement>) => void;
   open: (photo: LibraryDocumentRef) => void;
   keyDown: (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => void;
-  focus: (id: string) => void;
+  focus: (id: string, target: HTMLButtonElement) => void;
+  blur: (event: FocusEvent<HTMLButtonElement>) => void;
   check: (photo: LibraryDocumentRef, extendRange: boolean) => void;
   /** Renames the selection when the photo belongs to it, otherwise just this photo. */
   renameFromMenu: (photo: LibraryDocumentRef) => void;
@@ -43,6 +44,8 @@ export interface ProjectGridTileProps {
   selected: boolean;
   searchHit: boolean;
   tabStop: boolean;
+  /** False on overscan or clipped rows outside the viewport so Tab enters on a visible tile without scrolling back. */
+  inViewport?: boolean;
   working: boolean;
   selectionMode: boolean;
   square: boolean;
@@ -58,9 +61,10 @@ export interface ProjectGridTileProps {
 }
 
 function ProjectGridTileView({
-  host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
+  host, photo: ref, projectId, pane, selected, searchHit, tabStop, inViewport = true, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, detailsOpen, details,
 }: ProjectGridTileProps) {
+  const accessoryTabIndex = inViewport || detailsOpen ? undefined : -1;
   const cardMeta = projectPhotoCardMetaLine(ref);
   const isPlaceholder = ref.source.kind === 'placeholder';
   const rating = documentRating(ref);
@@ -86,13 +90,15 @@ function ProjectGridTileView({
         <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
           className={'focus-ring absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
           tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined}
-          onFocus={() => call(actions => actions.focus(ref.id))} onKeyDown={event => call(actions => actions.keyDown(event, ref))}
+          onFocus={event => call(actions => actions.focus(ref.id, event.currentTarget))}
+          onBlur={event => call(actions => actions.blur(event))}
+          onKeyDown={event => call(actions => actions.keyDown(event, ref))}
           onClick={event => call(actions => actions.activate(ref, event))}
           onDoubleClick={() => { if (!working && !isPlaceholder) call(actions => actions.open(ref)); }}>
           <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} />
         </button>
         {selectionMode ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected}
-          className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent" disabled={working}
+          className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent" disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} type="checkbox" /> : null}
         {/* Only unavailable sources need a warning over the photo itself. */}
         {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
@@ -143,11 +149,11 @@ function ProjectGridTileView({
         className="line-clamp-2 h-10 overflow-hidden px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReason}</p> : null}
       <div className="flex h-7 min-w-0 items-center gap-1.5 px-2" data-project-doc-footer={ref.id}>
         <button className="focus-ring min-w-0 flex-1 truncate rounded text-left text-[11px] font-medium text-primary" data-project-doc-title={ref.id}
-          title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) call(actions => actions.rename(ref)); }}
+          tabIndex={accessoryTabIndex} title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) call(actions => actions.rename(ref)); }}
           onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); call(actions => actions.rename(ref)); } }}>{ref.title}</button>
         {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={ref.id}>{cardMeta}</span> : null}
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
-          <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} type="button"
+          <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"
             className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"><MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" /></button></Popover.Trigger>
           {detailsOpen ? <Popover.Portal container={pane.current}><Popover.Content
             onOpenAutoFocus={event => { if (call(actions => actions.versionsOpen(ref))) event.preventDefault(); }}

@@ -531,7 +531,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const photoRename = useProjectPhotoRename(project, selection.reserveWork);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const grid = useProjectGridInteraction({
-    projectId: project.id, shown: visibleDocuments, reset: photoQuery.resetVersion, reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef,
+    projectId: project.id, shown: visibleDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
+    reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: ref => { if (ref.source.kind !== 'placeholder') void handleOpenDocument(ref); },
@@ -1472,12 +1473,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       open: ref => { void handleOpenDocument(ref); },
       keyDown: grid.keyDown,
       focus: grid.focus,
+      blur: grid.blur,
       check: (ref, extendRange) => {
         if (extendRange) selection.selectRange(ref.id, visibleDocuments, true);
         else selection.toggle(ref.id);
       },
-      renameFromMenu: ref => photoRename.begin(selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref]),
-      rename: ref => photoRename.begin([ref]),
+      renameFromMenu: ref => grid.beginRename(ref, selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref]),
+      rename: ref => grid.beginRename(ref, [ref]),
       detailsChange: (ref, open) => {
         // A closing panel clears only itself, and does not pull focus back when another photo's panel just
         // opened (that focus move would dismiss the new panel).
@@ -1962,7 +1964,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           data-project-doc-grid="true"
         >
           {/* Only the rows near the viewport are mounted; padding stands in for the rest, and overflow-anchor: none stops browser scroll anchoring from jumping scrollTop when rows swap. */}
-          {grid.window.items.map((ref) => {
+          {grid.window.items.map((ref, offset) => {
+            const tileIndex = grid.window.start + offset;
+            const inViewport = tileIndex >= grid.window.visibleStart && tileIndex < grid.window.visibleEnd;
             const session = editSession(ref);
             const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
             const edited = projectDocumentHasEdits(ref, session);
@@ -1988,13 +1992,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             return (
               <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
                 selected={selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={grid.tabStopId === ref.id}
-                working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
+                inViewport={inViewport} working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
                 triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={edited} edits={edits} detailsOpen={detailsOpen}
                 details={detailsOpen ? (
                     <div className="flex min-w-0 flex-col gap-1">
                       {shouldShowSourceBadge(ref) ? <span className="text-[10px] text-muted">{documentSourceBadge(ref)}</span> : null}
                       <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
-                        onClick={() => photoRename.begin([ref])}>{PROJECT_GRID_COPY.rename}</button>
+                        onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.rename}</button>
                       {isSnapshot ? <span className="text-[10px] text-muted" data-project-doc-fidelity={ref.source.kind === 'snapshot' ? ref.source.fidelity ?? 'legacy' : undefined}>
                         {ref.source.kind === 'snapshot' && ref.source.fidelity === 'editable' ? 'Editable' : ref.source.kind === 'snapshot' && ref.source.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
                       </span> : null}
