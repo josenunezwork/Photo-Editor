@@ -19,7 +19,8 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
   const abort = startTriageReview();
   const project = await loadProjectStrict(projectId);
   if (abort.signal.aborted || !project) return;
-  const token = {}, selected = projectPhotoSelection(projectId).filter(id => project.documents.some(ref => ref.id === id));
+  const available = new Set(project.documents.map(ref => ref.id));
+  const token = {}, selected = projectPhotoSelection(projectId).filter(id => available.has(id));
   useProjectTriageStore.setState({ view: { projectId, createdAt: project.createdAt, token, phase: 'measuring', done: 0,
     total: selected.length || project.documents.length, result: null, offer: null, undo: null, message: null, busy: false } });
   useLibraryStore.getState().setHubSection('projects');
@@ -35,9 +36,10 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
     abort.signal.throwIfAborted();
     const fresh = await loadProjectStrict(projectId);
     if (!fresh || fresh.createdAt !== project.createdAt) throw new Error('Project changed.');
+    const liveById = new Map(fresh.documents.map(ref => [ref.id, ref]));
     for (const photo of photos) {
       if (!photo.evidence) continue;
-      const live = fresh.documents.find(ref => ref.id === photo.id);
+      const live = liveById.get(photo.id);
       if (!live || photoMeasurementSourceKey(live) !== photo.sourceKey || live.photoMeasurements?.fileKey !== photo.fileKey) throw new Error('Photo changed.');
     }
     refreshProject(fresh);
@@ -56,8 +58,9 @@ export async function flagProjectTriage(undo = false): Promise<void> {
   if (!change) return;
   useProjectTriageStore.setState({ view: { ...view, busy: true } });
   try {
+    const refsById = new Map(project.documents.map(photo => [photo.id, photo]));
     for (const target of change.targets) {
-      const ref = project.documents.find(photo => photo.id === target.id);
+      const ref = refsById.get(target.id);
       if (ref?.source.kind === 'handle' && photoMeasurementFileKey(await ref.source.handle.getFile()) !== target.fileKey) throw new Error('Photo changed.');
     }
     if (useProjectTriageStore.getState().view?.token !== view.token) return;

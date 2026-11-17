@@ -241,4 +241,36 @@ describe('project grid windowing with 2,000 photos', () => {
     const mountedRows = Math.ceil(ids.length / COLUMNS);
     expect(Number.parseFloat(grid.style.paddingBottom)).toBe((Math.ceil(COUNT / COLUMNS) - mountedRows) * (STRIDE + 40));
   });
+
+  it('steps Quick Look past the mounted window and restores focus to the new row without changing selection', () => {
+    renderLargeProject();
+    fireEvent.click(target('ref-1')!);
+    fireEvent.click(target('ref-2')!, { shiftKey: true });
+    act(() => target('ref-2')!.focus());
+    fireEvent.keyDown(target('ref-2')!, { key: ' ' });
+    expect(document.querySelector('[data-quick-look-counter]')?.textContent).toContain('2');
+    for (let step = 0; step < 20; step += 1) {
+      fireEvent.keyDown(window, { key: 'ArrowDown' });
+    }
+    const finalId = `ref-${(2 + 20 * COLUMNS).toString()}`;
+    expect(target(finalId)).not.toBeNull();
+    fireEvent.keyDown(window, { key: ' ' });
+    expect(document.querySelector('[data-quick-look-counter]')).toBeNull();
+    expect(document.activeElement).toBe(target(finalId));
+    expect(target(finalId)!.getAttribute('aria-pressed')).toBe('false');
+    scrollPaneTo(0);
+    expect(target('ref-1')!.getAttribute('aria-pressed')).toBe('true');
+    expect(target('ref-2')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('closes an open details panel once its tile scrolls out of the mounted window', () => {
+    renderLargeProject();
+    const trigger = document.querySelector<HTMLButtonElement>('[data-project-doc-tile="ref-1"] button[aria-haspopup="dialog"]')!;
+    fireEvent.click(trigger);
+    expect(document.querySelector('[data-project-doc-details="ref-1"]')).not.toBeNull();
+    scrollPaneTo(GRID_OFFSET + STRIDE * 30);
+    expect(document.querySelector('[data-project-doc-details="ref-1"]')).toBeNull();
+    scrollPaneTo(0);
+    expect(document.querySelector('[data-project-doc-details="ref-1"]')).toBeNull();
+  });
 });

@@ -394,6 +394,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const detailTitleRef = useRef<HTMLInputElement | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<ProjectVersionRestoreTarget | null>(null);
   const [photoDetailsRefId, setPhotoDetailsRefId] = useState<string | null>(null);
+  const mountedDetailsRef = useRef<string | null>(null);
   const [versionsPopover, setVersionsPopover] = useState<{ projectId: string; refId: string } | null>(null);
   const versionsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreVisitRef = useRef<{ target: ProjectVersionRestoreTarget; trigger: HTMLButtonElement | null;
@@ -545,6 +546,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.unavailable); return;
       }
       clearPhotoQuery();
+      mountedDetailsRef.current = null;
       setPhotoDetailsRefId(inspectionRequest.refId);
       setVersionsPopover({ projectId: project.id, refId: inspectionRequest.refId });
       setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.shown);
@@ -552,6 +554,23 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     });
     return () => window.cancelAnimationFrame(frame);
   }, [inspectionRequest, project, isCurrentSelectionView, clearPhotoQuery, versionInspectionBlocked, revealGridPhoto]);
+
+  useLayoutEffect(() => {
+    if (photoDetailsRefId === null) {
+      mountedDetailsRef.current = null;
+      return;
+    }
+    if (grid.window.items.some(ref => ref.id === photoDetailsRefId)) {
+      mountedDetailsRef.current = photoDetailsRefId;
+      return;
+    }
+    // Once an open details panel leaves the mounted window, close it so scrolling back does not reopen and steal focus.
+    if (mountedDetailsRef.current === photoDetailsRefId) {
+      mountedDetailsRef.current = null;
+      setPhotoDetailsRefId(null);
+      setVersionsPopover(current => current?.refId === photoDetailsRefId ? null : current);
+    }
+  }, [photoDetailsRefId, grid.window.items]);
 
   // A Hub hit clears obstructing discovery criteria before the existing next-frame reveal.
   useEffect(() => {
@@ -959,7 +978,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     const ref = useLibraryStore.getState().projects.find(entry => entry.id === target.projectId)?.documents.find(entry => entry.id === target.ref.id);
     if (ref?.source.kind !== 'snapshot') return 'unavailable';
     photoQuery.clear();
+    mountedDetailsRef.current = null;
+    setPhotoDetailsRefId(target.ref.id);
     setVersionsPopover({ projectId: target.projectId, refId: target.ref.id });
+    revealGridPhoto(target.ref.id, 'nearest');
     closeRestoreVersion(target);
     return 'shown';
   };

@@ -5,15 +5,17 @@ export interface TriageFlagTarget { readonly id: string; readonly sourceKey: str
 export interface TriageFlagChange { readonly createdAt: number; readonly targets: readonly TriageFlagTarget[]; readonly flag: 'pick' | 'reject' }
 
 export function captureTriageFlagChange(project: LibraryProject, ids: readonly string[], flag: 'pick' | 'reject'): TriageFlagChange | null {
-  const targets = ids.map(id => project.documents.find(photo => photo.id === id));
+  const byId = new Map(project.documents.map(photo => [photo.id, photo]));
+  const targets = ids.map(id => byId.get(id));
   if (targets.length === 0 || targets.some(photo => !photo)) return null;
   return { createdAt: project.createdAt, flag, targets: targets.map(photo => ({ id: photo!.id, sourceKey: photoMeasurementSourceKey(photo!), previous: photo!.flag, fileKey: photo!.photoMeasurements?.fileKey ?? null })) };
 }
 
 /** A whole-set compare-and-swap preserves every prior flag, or refuses without publishing a partial set. */
 export function applyTriageFlagChange(project: LibraryProject, change: TriageFlagChange, undo = false): LibraryProject | null {
+  const byId = new Map(project.documents.map(item => [item.id, item]));
   if (project.createdAt !== change.createdAt || change.targets.some(target => {
-    const photo = project.documents.find(item => item.id === target.id);
+    const photo = byId.get(target.id);
     return !photo || photoMeasurementSourceKey(photo) !== target.sourceKey || (photo.photoMeasurements?.fileKey ?? null) !== target.fileKey
       || photo.flag !== (undo ? change.flag : target.previous);
   })) return null;

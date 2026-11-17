@@ -36,4 +36,19 @@ describe('one undoable project triage flag action', () => {
     expect(applyTriageFlagChange(manual, change, true)).toBeNull();
     expect(captureTriageFlagChange(before, ['missing'], 'pick')).toBeNull();
   });
+  it('captures and applies a 5,000-photo triage flag set in linear time', () => {
+    const documents: LibraryDocumentRef[] = Array.from({ length: 5000 }, (_, index) => ({
+      id: `p-${index.toString()}`, title: `Photo ${index.toString()}`, width: 4000, height: 3000, layerCount: 1,
+      thumbnail: null, addedAt: index, source: { kind: 'snapshot', tileDocumentId: `t-${index.toString()}` },
+    }));
+    const large: LibraryProject = { id: 'large', name: 'Large', createdAt: 1, updatedAt: 1, notes: '', documents };
+    const ids = documents.map(photo => photo.id).reverse();
+    const started = performance.now();
+    const change = captureTriageFlagChange(large, ids, 'pick')!;
+    const updated = applyTriageFlagChange(large, change)!;
+    const undone = applyTriageFlagChange(updated, change, true)!;
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(updated.documents.every(photo => photo.flag === 'pick')).toBe(true);
+    expect(undone.documents.every(photo => photo.flag === undefined)).toBe(true);
+  });
 });

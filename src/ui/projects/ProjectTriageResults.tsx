@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { PHOTO_TRIAGE_COPY as COPY } from '@/lib/library/projectPhotoTriage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
@@ -8,9 +9,13 @@ export function ProjectTriageResults({ projectId, createdAt, documents, onSelect
 }) {
   const current = useProjectTriageStore(state => state.view);
   const view = current?.projectId === projectId && current.createdAt === createdAt ? current : null;
+  const result = view?.result ?? null;
+  const chosen = useMemo(() => {
+    if (!result) return [];
+    const byId = new Map(documents.map(photo => [photo.id, photo]));
+    return result.photos.flatMap(pick => { const ref = byId.get(pick.id); return ref ? [ref] : []; });
+  }, [documents, result]);
   if (!view) return null;
-  const result = view.result;
-  const chosen = result?.photos.flatMap(pick => { const ref = documents.find(photo => photo.id === pick.id); return ref ? [ref] : []; }) ?? [];
   const button = 'focus-ring rounded border border-border px-2 py-1 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
   return <section className="mt-3 space-y-2 rounded border border-accent bg-panel p-3" aria-label={COPY.title} data-project-triage={view.phase}>
     <h3 className="text-[13px] font-semibold text-primary">{COPY.title}</h3>
