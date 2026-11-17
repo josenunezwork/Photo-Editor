@@ -225,7 +225,7 @@ export async function computeSubjectCutout(
   let regionMax = 0;
   if (region) for (const value of region) regionMax = Math.max(regionMax, value);
   const regionThreshold = regionMax > 1 ? 32 : 1;
-  const validRegion = Boolean(region && region.length === regionWidth * regionHeight && regionWidth > 0 && regionHeight > 0
+  const validRegion = Boolean(region && region.length === regionWidth * regionHeight && Number.isSafeInteger(regionWidth) && Number.isSafeInteger(regionHeight) && regionWidth > 0 && regionHeight > 0
     && region.some(v => v >= regionThreshold) && region.some(v => v < regionThreshold));
   if (region && !validRegion) pixels = { ...pixels, hint: pixels.hint?.point ? { point: pixels.hint.point } : undefined };
   const guided = hasHint(pixels.hint);
@@ -248,7 +248,7 @@ export async function computeSubjectCutout(
       const hinted = segmentBusySceneSubject(sourceBuffer, alpha, pixels.hint);
       signal.throwIfAborted();
       if (hinted?.status === 'cutout' && maskSanity(hinted.alpha, pixels).sane) {
-        return withFace({ alpha: hinted.alpha, seedAlpha: hinted.alpha, method: 'contrast' }, validRegion);
+        return withFace({ alpha: hinted.alpha, seedAlpha: hinted.alpha, method: 'contrast' }, hinted.guidedByRegion === true);
       }
       if (hinted?.status === 'ambiguous') {
         refusalReason = hinted.reason;

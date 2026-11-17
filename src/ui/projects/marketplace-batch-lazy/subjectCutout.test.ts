@@ -251,3 +251,16 @@ it.each([false, true])('limits weak-face enclosure upgrades to a compact detache
   expect(result?.method).toBe(compact ? 'contrast' : 'portrait');
   expect(result?.alpha).toEqual(compact ? enclosing : alpha);
 });
+
+
+it('does not claim guidance when the busy solver discards the region at its working scale', async () => {
+  const width = 100, height = 100, rgba = new Uint8Array(40_000).fill(255), alpha = new Uint8Array(10_000), regionMask = new Uint8Array(10_000);
+  for (let y = 20; y < 80; y += 1) for (let x = 30; x < 70; x += 1) alpha[y * width + x] = 255;
+  regionMask[0] = 255;
+  vi.spyOn(plainCutout, 'chooseMarketplaceCutout').mockReturnValue(null);
+  vi.spyOn(busyCutout, 'segmentBusySceneSubject').mockReturnValue({ status: 'cutout', alpha, width, height,
+    coverage: 0.24, borderContact: 0, candidateCount: 1, runnerUpRatio: 0, guidedByRegion: false });
+  const cutout = await computeSubjectCutout({ width, height, rgba, documentId: 'vanished-region', hint: { regionMask } }, new AbortController().signal);
+  expect(cutout?.method).toBe('contrast');
+  expect(Boolean(cutout?.guidedByRegion)).toBe(false);
+});

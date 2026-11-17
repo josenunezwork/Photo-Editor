@@ -16,6 +16,7 @@ export type SubjectCutoutRefusalReason = 'more-than-one-product';
 export type BusySceneCutoutResult =
   | {
       readonly status: 'cutout';
+      readonly guidedByRegion?: boolean;
       readonly alpha: Uint8Array;
       readonly width: number;
       readonly height: number;
@@ -1188,6 +1189,7 @@ export function segmentBusySceneSubject(
       const refined = refineSubjectCutout({ width: srcW, height: srcH, rgba }, coarseAlpha, { width: w, height: h });
       return {
         status: 'cutout',
+        guidedByRegion: regionOn !== null,
         alpha: refined,
         width: srcW,
         height: srcH,
@@ -1606,6 +1608,7 @@ export function segmentBusySceneSubject(
   const refined = refineSubjectCutout({ width: srcW, height: srcH, rgba }, coarseAlpha, { width: w, height: h });
   return {
     status: 'cutout',
+    guidedByRegion: regionOn !== null,
     alpha: refined,
     width: srcW,
     height: srcH,

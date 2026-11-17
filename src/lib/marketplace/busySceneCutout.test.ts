@@ -212,6 +212,7 @@ describe('busySceneCutout', () => {
       regionHeight: scene.height,
     });
     expect(byRegion?.status).toBe('cutout');
+    if (byRegion?.status === 'cutout') expect(byRegion.guidedByRegion).toBe(true);
     if (byRegion?.status !== 'cutout') return;
     expect(byRegion.alpha[110 * scene.width + 75]).toBe(255);
     expect(byRegion.alpha[40 * scene.width + 40]).toBe(0);
