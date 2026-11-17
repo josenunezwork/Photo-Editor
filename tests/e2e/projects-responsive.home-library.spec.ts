@@ -146,6 +146,8 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
       await expect(detail).toBeVisible();
       await expectInViewport(page, detail.locator('[data-project-detail-back]'), 'detail back action');
       await expectInViewport(page, detail.locator('[data-project-detail-title]'), 'project title editor');
+      await expectInViewport(page, detail.locator('[data-project-add-photos]'), 'add photos action');
+      await expectTouchTarget(detail.locator('[data-project-add-photos]'), 'add photos action');
       await expectInViewport(page, detail.locator('[data-project-automation-open]'), 'automate project action');
       await expectInViewport(page, detail.locator('[data-cull-open]'), 'cull project action');
       // Add files and Export are items of the one Project options menu.
