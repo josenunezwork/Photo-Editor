@@ -12,6 +12,7 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
 import { useCullPreviewWorkflow } from './useCullPreviewWorkflow';
 import { CullPreviewCanvas } from './CullPreviewCanvas';
+import { useCullArrivalHighlight } from './useCullArrivalHighlight';
 import {
   CULL_PREVIEW_LOADING,
   CULL_PREVIEW_LOAD,
@@ -159,6 +160,8 @@ export function CullMode() {
   // reject removed elsewhere, say) so the preview never points past the end.
   const safeIndex = count === 0 ? 0 : Math.min(index, count - 1);
   const current: LibraryDocumentRef | null = count === 0 ? null : documents[safeIndex];
+
+  const arrivalHighlighted = useCullArrivalHighlight(current?.id ?? null);
 
   const [zoomDocumentId, setZoomDocumentId] = useState<string | null>(null);
   const zoomed = current !== null && zoomDocumentId === current.id;
@@ -790,7 +793,7 @@ export function CullMode() {
 
       {/* Letterboxed preview — object-contain, centered against bg-canvas */}
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden bg-canvas p-6" data-cull-preview="true">
-        <div className="relative min-h-0 w-full flex-1 overflow-auto" data-cull-preview-viewport="true">
+        <div className={`relative min-h-0 w-full flex-1 overflow-auto rounded ${arrivalHighlighted ? 'ring-2 ring-inset ring-accent' : ''}`} data-cull-arrival-highlight={arrivalHighlighted ? 'true' : undefined} data-cull-preview-viewport="true">
           {preview.pixels ? (
             <CullPreviewCanvas pixels={preview.pixels} zoomed={zoomed} onToggleZoom={toggleZoom} />
           ) : isBoundedLocalLibraryThumbnail(current.thumbnail) ? (
