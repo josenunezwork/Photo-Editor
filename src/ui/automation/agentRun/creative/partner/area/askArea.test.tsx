@@ -254,6 +254,50 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it('refuses a one-click subject confirmation that finds no clean edge instead of applying the rough disc', async () => {
+    const w = 120;
+    const h = 90;
+    const flat = new Uint8Array(w * h * 4).fill(180);
+    for (let i = 3; i < flat.length; i += 4) flat[i] = 255;
+    const noCutout = async () => null;
+    const refusedCallback = vi.fn();
+    const pick = (onFallbackRefused?: () => void) => pickObjectAtPoint({
+      sample: { width: w, height: h, data: flat }, docWidth: w, docHeight: h, docX: 60, docY: 45,
+      documentId: 'flat', signal: new AbortController().signal, computeCutout: noCutout,
+      ...(onFallbackRefused ? { onFallbackRefused } : {}),
+    });
+    expect(await pick()).not.toBeNull();
+    expect(await pick(refusedCallback)).toBeNull();
+    expect(refusedCallback).toHaveBeenCalledTimes(1);
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => ({
+        createImageData: (cw: number, ch: number) => ({ width: cw, height: ch, data: new Uint8ClampedArray(cw * ch * 4) }),
+        putImageData: vi.fn(),
+        clearRect: vi.fn(),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
+    );
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(w, h, 'Flat')));
+    const onCompleted = vi.fn();
+    const unsubscribe = subscribeAskAreaPendingRequestComplete(onCompleted);
+    render(
+      <>
+        <AskAreaComposerBar />
+        <AskAreaCanvasOverlay active sampleMergedPixels={() => ({ width: w, height: h, data: flat })} computeCutout={noCutout} />
+      </>,
+    );
+    act(() => beginAskAreaPendingRequest({ key: 'bg-1', text: 'replace the background with white', prompt: 'Click the subject', mode: 'point' }));
+    const surface = workspace.querySelector<HTMLElement>('[data-ask-area-surface="point"]')!;
+    fireEvent(surface, new MouseEvent('pointerdown', { button: 0, clientX: 60, clientY: 45, bubbles: true }));
+    await waitFor(() => expect(getAskAreaRawState().toolMode).toBe('brush'));
+    expect(onCompleted).not.toHaveBeenCalled();
+    expect(getAskAreaRawState().pendingRequest).toMatchObject({ key: 'bg-1', mode: 'brush', prompt: ASK_AREA_COPY.subjectNotSeparated });
+    expect(resolveActiveAskArea(useEditorStore.getState().document).source).not.toBe('ask');
+    expect(screen.getByText(ASK_AREA_COPY.pendingDragHint(ASK_AREA_COPY.subjectNotSeparated))).toBeTruthy();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    unsubscribe();
+  });
+
   it('completes a pending part request in one drag gesture and cancels back to Ask on Escape', () => {
     const w = 200;
     const h = 150;

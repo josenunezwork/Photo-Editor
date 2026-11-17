@@ -201,6 +201,17 @@ export function subscribeAskAreaPendingRequestComplete(
   };
 }
 
+/**
+ * A one-click subject confirmation found no clean edge: keep the request waiting, switch it to Brush
+ * and say so, rather than completing it with a rough disc.
+ */
+export function refuseAskAreaPointConfirm(prompt: string): void {
+  const pending = state.pendingRequest;
+  if (!pending || pending.mode !== 'point') return;
+  state = { ...state, toolMode: 'brush', finding: false, pendingRequest: { ...pending, prompt, mode: 'brush' } };
+  emit();
+}
+
 export function setAskAreaFinding(finding: boolean): void {
   if (state.finding === finding) return;
   state = { ...state, finding };
