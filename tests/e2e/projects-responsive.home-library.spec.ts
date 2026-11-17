@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { PROJECT_HUB_SEARCH_COPY } from '@/ui/hub/projectHubSearchCopy';
+import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 
 import {
   openProjectPhotoDetails,
@@ -49,6 +50,9 @@ async function openProjects(page: Page): Promise<Locator> {
   }
   const section = page.locator('[data-hub-section="projects"]');
   await expect(section).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Projects', exact: true })).toHaveCount(1);
+  await expect(section.getByRole('navigation', { name: PROJECT_LIFECYCLE_COPY.views })
+    .getByRole('button', { name: PROJECT_LIFECYCLE_COPY.active, exact: true })).toHaveAttribute('aria-current', 'page');
   return section;
 }
 

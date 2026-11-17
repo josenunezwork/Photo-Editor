@@ -418,8 +418,10 @@ test('mounted Adaptive Batch Treatment stays local through inspect, canary, appr
   await api.createBlankDocument(1600, 1000, 'Adaptive second target');
   await page.locator(`[data-project-add-document="${project.id}"]`).click();
   await expect.poll(async () => (await api.getProjectAnalytics(project.id)).documentCount).toBe(2);
-  const beforeLibrary = await api.getProjectAnalytics(project.id);
-  const beforeProjects = await api.listProjects();
+  const sources = (await api.listProjects()).find(candidate => candidate.id === project.id)?.documents;
+  expect(sources).toHaveLength(2);
+  const activeSource = sources?.find(source => source.title === 'Adaptive second target');
+  expect(activeSource).toBeDefined();
   const originalStatus = await getStatus(page);
 
   // Move from the editor to the project detail without a provider or an
@@ -429,6 +431,17 @@ test('mounted Adaptive Batch Treatment stays local through inspect, canary, appr
   await expect(page.locator('#project-hub')).toBeVisible();
   await page.locator('[data-hub-nav="projects"]').click();
   await page.locator(`[data-project-card="${project.id}"]`).click();
+  const storedProjects = () => page.evaluate(async () => {
+    const { loadProjectsStrict } = await (0, eval)('import("/src/lib/library/libraryDb.ts")') as typeof import('@/lib/library/libraryDb');
+    return loadProjectsStrict();
+  });
+  // Creating the second document replaces the live first one; Project Detail
+  // saves that linked session before the inspect-only workflow begins.
+  await expect.poll(async () => (await storedProjects()).find(candidate => candidate.id === project.id)?.editingSession)
+    .toEqual({ documentIds: [activeSource?.id], activeDocumentId: activeSource?.id });
+  const beforeLibrary = await api.getProjectAnalytics(project.id);
+  const beforeProjects = await api.listProjects();
+  const beforeStoredProjects = await storedProjects();
   await page.getByRole('button', { name: 'Open AI and automation for this project' }).click();
   await expect(page.getByRole('dialog', { name: 'Automate Project' })).toBeVisible();
   await page.getByRole('button', { name: 'Use a Recipe Instead', exact: true }).click();
@@ -483,6 +496,7 @@ test('mounted Adaptive Batch Treatment stays local through inspect, canary, appr
   expect(await page.evaluate(() => (window as Window & { __adaptiveNetworkCalls?: number }).__adaptiveNetworkCalls ?? 0)).toBe(0);
   expect(await api.getProjectAnalytics(project.id)).toEqual(beforeLibrary);
   expect(await api.listProjects()).toEqual(beforeProjects);
+  expect(await storedProjects()).toEqual(beforeStoredProjects);
   expect(await getStatus(page)).toMatchObject({
     document: originalStatus.document,
     activeLayer: originalStatus.activeLayer,
@@ -504,6 +518,7 @@ test('mounted Adaptive Batch Treatment stays local through inspect, canary, appr
   expect(await disposable).toBe(false);
   expect(await page.evaluate(() => (window as Window & { __adaptiveNetworkCalls?: number }).__adaptiveNetworkCalls ?? 0)).toBe(0);
   expect(await api.getProjectAnalytics(project.id)).toEqual(beforeLibrary);
+  expect(await storedProjects()).toEqual(beforeStoredProjects);
   expect(await getStatus(page)).toMatchObject({
     document: originalStatus.document,
     activeLayer: originalStatus.activeLayer,
@@ -526,6 +541,7 @@ test('mounted Adaptive Batch Treatment stays local through inspect, canary, appr
   await expect(page.getByText(/2 export|Exports.*2/i).first()).toBeVisible();
   expect(await page.evaluate(() => (window as Window & { __adaptiveNetworkCalls?: number }).__adaptiveNetworkCalls ?? 0)).toBe(0);
   expect(await api.getProjectAnalytics(project.id)).toEqual(beforeLibrary);
+  expect(await storedProjects()).toEqual(beforeStoredProjects);
   browserErrors.assertClean();
 });
 
