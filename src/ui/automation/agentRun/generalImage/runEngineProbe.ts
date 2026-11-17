@@ -21,4 +21,3 @@ export async function runEngineProbe(input: EngineProbeInput): Promise<EnginePro
     return { kind: 'response', ok: response.ok, status: response.status, value: await response.json() as unknown };
   } catch { return null; }
 }
-
