@@ -1,3 +1,4 @@
+import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
@@ -686,7 +687,8 @@ export function AskExperience(props: AskExperienceProps) {
       beginAskAreaPendingRequest({
         key: replyRequestKey,
         text: latestWords,
-        prompt: subjectBackgroundFailure ?? replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
+        prompt: subjectBackgroundFailure === SUBJECT_BACKGROUND_REFUSAL_COPY['more-than-one-product']
+          ? subjectBackgroundFailure : replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
         mode: needsSubjectPointConfirm ? 'point' : 'brush',
       });
     }

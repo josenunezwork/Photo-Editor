@@ -1276,7 +1276,7 @@ it('auto-arms one-click Point mode to confirm the subject when a background repl
     ...base,
     brief: { ...base.brief!, clauses: [clause] },
     refusal: null,
-    reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: 'Click the subject on the photo to confirm what to keep.' },
+    reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject },
   };
   render(
     <AskExperience
@@ -1287,12 +1287,12 @@ it('auto-arms one-click Point mode to confirm the subject when a background repl
       })}
     />,
   );
-  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Click the subject on the photo to confirm what to keep.');
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject);
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
   expect(getAskAreaRawState().toolMode).toBe('point');
   expect(getAskAreaRawState().pendingRequest).toMatchObject({
     text: 'make the background white',
-    prompt: 'Click the subject on the photo to confirm what to keep.',
+    prompt: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject,
     mode: 'point',
   });
   act(() => {
@@ -1684,4 +1684,16 @@ it('does not carry a canvas tool offer from an earlier extension into a lighting
   })} />);
   expect(screen.queryByRole('button', { name: 'Canvas Size' })).toBeNull();
   expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(describeImageEngineFallback(words));
+});
+
+
+it.each(['more-than-one-product', 'no-subject', 'too-large'] as const)('uses only a multi-product refusal as the area prompt (%s)', reason => {
+  act(() => { resetAskAreaState(); });
+  const base = creativeAssignmentViewFixtureV1();
+  const prompt = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea;
+  const view = { ...base, brief: { ...base.brief!, clauses: [{ ...base.brief!.clauses[0]!, wording: 'make the background white', support: 'needs-target' as const }] },
+    refusal: null, reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: prompt } };
+  render(<AskExperience {...props({ view, subjectBackgroundFailure: SUBJECT_BACKGROUND_REFUSAL_COPY[reason],
+    messages: [{ id: 'one', role: 'user', text: 'make the background white' }] })} />);
+  expect(getAskAreaRawState().pendingRequest?.prompt).toBe(reason === 'more-than-one-product' ? SUBJECT_BACKGROUND_REFUSAL_COPY[reason] : prompt);
 });

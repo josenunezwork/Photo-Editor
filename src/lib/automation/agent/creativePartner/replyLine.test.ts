@@ -408,3 +408,10 @@ describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', ()
     expect(creativeAssignmentHistoryLabelV1(studioGraph)).toBe('Ask: whitened background, warmer');
   });
 });
+
+
+it('labels subject confirmation as needs a check when automatic subject targeting cannot qualify the matte', () => {
+  const reply = describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'make the background white' }]);
+  expect(reply).toEqual({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject });
+  expect(reply.text).toMatch(/needs a check/i);
+});
