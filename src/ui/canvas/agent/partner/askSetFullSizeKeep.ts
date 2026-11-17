@@ -17,7 +17,7 @@ import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { applyOperationsPreviewRgba, renderSetTilePreviewInWorker } from './askSetWorkerOps';
-import { askSetBackgroundRgb, askSetCanFrame, askSetFrameSize, askSetTargetFill } from './askSetFraming';
+import { askSetBackgroundRgb, askSetCanFrame, askSetFrameLayout } from './askSetFraming';
 
 export interface AskSetWorkingCutoutSeed {
   readonly workingWidth: number;
@@ -183,8 +183,7 @@ async function computeFullSizeBackgroundFillRgba(
         shadow: cutout.matteConfidence === 'high' ? bgFill.shadow : 'none',
         sweep,
         toneLuts,
-        targetSize: askSetFrameSize(width, height, bgFill),
-        targetFill: askSetTargetFill(bgFill, width, height, fullAlpha),
+        ...askSetFrameLayout(width, height, bgFill, fullAlpha),
       });
     } catch (error) {
       if (bgFill.frameToShorterSide || bgFill.frameShape || bgFill.preserveBackground) throw error;

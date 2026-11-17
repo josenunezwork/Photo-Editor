@@ -4,15 +4,15 @@ import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFram
 import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { renderSetTilePreviewInWorker } from './askSetWorkerOps';
-import { askSetBackgroundRgb, askSetCanFrame, askSetFrameSize, askSetTargetFill } from './askSetFraming';
+import { askSetBackgroundRgb, askSetCanFrame, askSetFrameLayout } from './askSetFraming';
 
 const options = { hasOpenDocument: false, availableSetCount: 10 };
 const fill = readAskSetRequest('centered, square, white backgrounds', options)!.backgroundFill!;
 
-function scene(width: number, height: number) {
+function scene(width: number, height: number, productWidth = 20, productHeight = 40) {
   const rgba = new Uint8Array(width * height * 4), alpha = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const subject = x >= 10 && x < 30 && y >= 12 && y < 52;
+    const subject = x >= 10 && x < 10 + productWidth && y >= 12 && y < 12 + productHeight;
     rgba.set(subject ? [100, 40, 30, 255] : [225, 225, 225, 255], (y * width + x) * 4);
     alpha[y * width + x] = subject ? 255 : 0;
   }
@@ -20,27 +20,52 @@ function scene(width: number, height: number) {
 }
 
 describe('catalogue framing', () => {
-  it.each([[120, 80], [80, 120]])('centers an off-axis product at 80%% of the shorter side on %ix%i', (width, height) => {
-    const { rgba, alpha } = scene(width, height);
+  it.each([
+    { name: 'tall product in a portrait frame', width: 80, height: 120, productWidth: 20, productHeight: 100, square: false, output: [80, 120], scale: 0.96 },
+    { name: 'wide product in a landscape frame', width: 120, height: 80, productWidth: 100, productHeight: 20, square: false, output: [120, 80], scale: 0.96 },
+    { name: 'small product in a large portrait frame', width: 80, height: 120, productWidth: 8, productHeight: 24, square: false, output: [20, 30], scale: 1 },
+    { name: 'small product in a large landscape frame', width: 120, height: 80, productWidth: 24, productHeight: 8, square: false, output: [30, 20], scale: 1 },
+    { name: 'square request for a tall product', width: 80, height: 120, productWidth: 20, productHeight: 100, square: true, output: [80, 80], scale: 0.64 },
+    { name: 'square request for a wide product', width: 120, height: 80, productWidth: 100, productHeight: 20, square: true, output: [80, 80], scale: 0.64 },
+    { name: 'square frame reduced to avoid upscaling', width: 120, height: 80, productWidth: 20, productHeight: 40, square: true, output: [50, 50], scale: 1 },
+  ])('fits the limiting axis: $name', ({ width, height, productWidth, productHeight, square, output, scale }) => {
+    const intent = readAskSetRequest(square ? 'square, same size, white backgrounds' : 'centered, same margins, white backgrounds', options)!.backgroundFill!;
+    const { rgba, alpha } = scene(width, height, productWidth, productHeight);
     const framed = frameSubjectOnBackground({ width, height, rgba, subjectAlpha: alpha,
-      targetSize: askSetFrameSize(width, height, fill), targetFill: askSetTargetFill(fill, width, height, alpha), shadow: 'none' });
-    expect(framed.width).toBe(80);
-    expect(framed.height).toBe(80);
-    expect(framed.transform.placedBox).toEqual({ left: 24, right: 56, top: 8, bottom: 72 });
+      ...askSetFrameLayout(width, height, intent, alpha), shadow: 'none' });
+    expect([framed.width, framed.height]).toEqual(output);
+    const box = framed.transform.placedBox;
+    expect(framed.transform.scale).toBeCloseTo(scale);
+    expect(framed.transform.scale).toBeLessThanOrEqual(1);
+    expect(Math.max((box.right - box.left) / framed.width, (box.bottom - box.top) / framed.height)).toBeCloseTo(0.8);
+    expect((box.left + box.right) / 2).toBeCloseTo(framed.width / 2);
+    expect((box.top + box.bottom) / 2).toBeCloseTo(framed.height / 2);
+    if (!square) expect(framed.width / framed.height).toBeCloseTo(width / height);
     expect([...framed.rgba.slice(0, 4)]).toEqual([255, 255, 255, 255]);
-    expect(framed.sourceBbox).toEqual({ x: 10, y: 12, width: 20, height: 40 });
+    expect(framed.sourceBbox).toEqual({ x: 10, y: 12, width: productWidth, height: productHeight });
   });
 
-  it('keeps the same product ratio on portrait and landscape frames without requesting square', () => {
-    const originalShape = { ...fill, frameShape: undefined };
-    for (const [width, height] of [[120, 80], [80, 120]]) {
-      const { rgba, alpha } = scene(width!, height!);
-      const framed = frameSubjectOnBackground({ width: width!, height: height!, rgba, subjectAlpha: alpha,
-        targetSize: askSetFrameSize(width!, height!, originalShape), targetFill: askSetTargetFill(originalShape, width!, height!, alpha), shadow: 'none' });
+  it('rounds a reduced frame down so fractional dimensions cannot upscale the source', () => {
+    const { alpha } = scene(83, 127, 21, 37);
+    const centered = readAskSetRequest('centered', options)!.backgroundFill!;
+    const layout = askSetFrameLayout(83, 127, centered, alpha);
+    const scale = layout.targetFill * Math.min(layout.targetSize.width / 21, layout.targetSize.height / 37);
+    expect(scale).toBeLessThanOrEqual(1);
+    expect(scale).toBeGreaterThan(0.97);
+    expect(layout.targetSize).toEqual({ width: 30, height: 46 });
+    expect(Math.abs(layout.targetSize.width / layout.targetSize.height - 83 / 127)).toBeLessThan(1 / layout.targetSize.height);
+  });
+
+  it('uses the same requested fill across mixed product shapes without needless shrinking', () => {
+    const intent = readAskSetRequest('same margins, product fills 70% of the frame', options)!.backgroundFill!;
+    for (const [width, height, productWidth, productHeight] of [[80, 120, 20, 70], [120, 80, 70, 20], [120, 80, 35, 10]] as const) {
+      const { rgba, alpha } = scene(width, height, productWidth, productHeight);
+      const framed = frameSubjectOnBackground({ width, height, rgba, subjectAlpha: alpha,
+        ...askSetFrameLayout(width, height, intent, alpha), shadow: 'none' });
       const box = framed.transform.placedBox;
-      expect(box.bottom - box.top).toBeCloseTo(64);
-      expect((box.left + box.right) / 2).toBe(width! / 2);
-      expect((box.top + box.bottom) / 2).toBe(height! / 2);
+      expect(Math.max((box.right - box.left) / framed.width, (box.bottom - box.top) / framed.height)).toBeCloseTo(0.7);
+      expect(framed.transform.scale).toBeGreaterThan(0.98);
+      expect(framed.transform.scale).toBeLessThanOrEqual(1);
     }
   });
 
@@ -51,11 +76,11 @@ describe('catalogue framing', () => {
       cutoutAlpha: alpha, cutoutWidth: 120, cutoutHeight: 80, hasFace: false,
       matteConfidence: 'high', sourceBorderContact: 0, backgroundFill: fill,
       operations: [{ kind: 'exposure', exposureMilliEv: 100 }], previewMaxEdge: 120 });
-    expect([rendered.previewWidth, rendered.previewHeight]).toEqual([80, 80]);
+    expect([rendered.previewWidth, rendered.previewHeight]).toEqual([50, 50]);
     const decoded = await decodeRgba8Png(rendered.afterPng);
-    expect([decoded.width, decoded.height]).toEqual([80, 80]);
+    expect([decoded.width, decoded.height]).toEqual([50, 50]);
     expect([...decoded.data.slice(0, 4)]).toEqual([255, 255, 255, 255]);
-    const at = (40 * 80 + 40) * 4;
+    const at = (25 * 50 + 25) * 4;
     expect(decoded.data[at]).toBeGreaterThan(100);
     expect(rgba).toEqual(before);
   });

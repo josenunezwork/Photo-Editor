@@ -4,9 +4,20 @@ import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 
-export function askSetFrameSize(width: number, height: number, fill: AskSetBackgroundFillIntent) {
+/** Fit the product on its limiting axis; reduce the frame before enlarging source pixels. */
+export function askSetFrameLayout(width: number, height: number, fill: AskSetBackgroundFillIntent, alpha: Uint8Array) {
+  const targetFill = 1 - 2 * fill.margin;
   const side = Math.min(width, height);
-  return fill.frameShape === 'square' ? { width: side, height: side } : { width, height };
+  const targetSize = fill.frameShape === 'square' ? { width: side, height: side } : { width, height };
+  const box = fill.frameToShorterSide ? wholeProductBounds(alpha, { width, height }) : null;
+  if (box) {
+    const scale = targetFill * Math.min(targetSize.width / box.width, targetSize.height / box.height);
+    if (scale > 1) {
+      targetSize.width = Math.max(1, Math.floor(targetSize.width / scale));
+      targetSize.height = Math.max(1, Math.floor(targetSize.height / scale));
+    }
+  }
+  return { targetSize, targetFill };
 }
 
 export function askSetBackgroundRgb(
@@ -28,15 +39,4 @@ export function askSetCanFrame(fill: AskSetBackgroundFillIntent, hasFace: boolea
   const safe = !hasFace && borderContact <= 0.025;
   if ((fill.preserveBackground || fill.frameToShorterSide || fill.frameShape) && !safe) throw new Error(SET_FRAMING_COPY.incompleteSubject);
   return fill.frameSubject && safe;
-}
-
-/** Normalized catalogue sizing uses the shorter frame side, even across mixed photo orientations. */
-export function askSetTargetFill(fill: AskSetBackgroundFillIntent, width: number, height: number, alpha: Uint8Array): number {
-  const ratio = 1 - 2 * fill.margin;
-  if (!fill.frameToShorterSide) return ratio;
-  const box = wholeProductBounds(alpha, { width, height });
-  if (!box) return ratio;
-  const target = askSetFrameSize(width, height, fill);
-  return ratio * Math.min(target.width, target.height) / Math.max(box.width, box.height)
-    / Math.min(target.width / box.width, target.height / box.height);
 }

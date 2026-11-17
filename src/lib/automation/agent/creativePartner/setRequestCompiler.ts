@@ -18,6 +18,7 @@ export interface AskSetBackgroundFillIntent {
   readonly frameSubject: boolean;
   readonly margin: number;
   readonly frameShape?: 'square';
+  /** Legacy intent key for explicit catalogue framing; fill follows the limiting frame axis. */
   readonly frameToShorterSide?: boolean;
   readonly preserveBackground?: boolean;
   readonly shadow: 'keep' | 'rebuild' | 'none';

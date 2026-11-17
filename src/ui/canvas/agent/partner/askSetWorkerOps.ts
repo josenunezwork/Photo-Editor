@@ -14,7 +14,7 @@ import {
   upsampleAlpha8Bilinear,
 } from '@/lib/selection/subjectMattePreparation';
 
-import { askSetBackgroundRgb, askSetCanFrame, askSetFrameSize, askSetTargetFill } from './askSetFraming';
+import { askSetBackgroundRgb, askSetCanFrame, askSetFrameLayout } from './askSetFraming';
 
 export interface AskSetTileAnalyzeInput {
   readonly tileId: string;
@@ -635,8 +635,7 @@ export async function renderSetTilePreviewInWorker(
           shadow: input.matteConfidence === 'high' ? bgFill.shadow : 'none',
           sweep,
           toneLuts,
-          targetSize: askSetFrameSize(pw, ph, bgFill),
-          targetFill: askSetTargetFill(bgFill, pw, ph, tightened),
+          ...askSetFrameLayout(pw, ph, bgFill, tightened),
         });
         currentRgba = framed.rgba;
         outputWidth = framed.width;

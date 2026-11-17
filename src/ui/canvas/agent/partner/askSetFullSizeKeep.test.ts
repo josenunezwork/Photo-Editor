@@ -57,18 +57,18 @@ describe('square catalogue publication', () => {
     const after = await applyAskSetFullSizeToActiveDocument(renderer, { label: 'Square catalogue',
       operations: [{ kind: 'exposure', exposureMilliEv: 100 }],
       backgroundFill: { ...white, frameShape: 'square', frameToShorterSide: true, margin: 0.1 }, cutout });
-    expect([after?.width, after?.height]).toEqual([80, 80]);
+    expect([after?.width, after?.height]).toEqual([50, 50]);
     expect(after?.layers[0]).toBe(document.layers[0]);
     expect(after?.layers.at(-1)?.type).toBe('adjustment');
     expect(uploads).toHaveLength(1);
-    expect([uploads[0]!.width, uploads[0]!.height, uploads[0]!.pixels.length]).toEqual([80, 80, 80 * 80 * 4]);
+    expect([uploads[0]!.width, uploads[0]!.height, uploads[0]!.pixels.length]).toEqual([50, 50, 50 * 50 * 4]);
     expect(data).toEqual(source);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     useEditorStore.getState().redo();
-    expect(useEditorStore.getState().document?.width).toBe(80);
+    expect(useEditorStore.getState().document?.width).toBe(50);
     expect(uploads[1]!.pixels).toEqual(uploads[0]!.pixels);
   });
 
@@ -77,7 +77,7 @@ describe('square catalogue publication', () => {
     const { renderAskSetInspectionPair } = await import('./askSetFullSizeKeep');
     const pair = await renderAskSetInspectionPair(renderer, document, { label: 'Square catalogue', operations: [],
       backgroundFill: { ...white, frameShape: 'square', frameToShorterSide: true, margin: 0.1 }, cutout });
-    expect([pair.width, pair.height, pair.beforeWidth, pair.beforeHeight]).toEqual([80, 80, 120, 80]);
+    expect([pair.width, pair.height, pair.beforeWidth, pair.beforeHeight]).toEqual([50, 50, 120, 80]);
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(uploads).toHaveLength(0);
