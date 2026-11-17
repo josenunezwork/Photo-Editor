@@ -125,7 +125,7 @@ describe('persisted mask hydration entry points', () => {
 
   it('passes the Library snapshot mask through the canonical upload', async () => {
     const f = fixture();
-    mocks.loadProjectDocuments.mockResolvedValueOnce({
+    mocks.loadProjectDocuments.mockResolvedValue({
       loadProjectDocumentSnapshotHeader: async () => ({
         document: f.document, fidelity: 'editable',
         layerSourceResourceIds: new Map([['layer', 'source']]), layerMaskResourceIds: new Map([['layer', 'mask']]),
@@ -144,16 +144,27 @@ describe('persisted mask hydration entry points', () => {
       openProject: vi.fn(), pendingHandlesRef: { current: new Map() }, latestRecentCaptureTokensRef: { current: new Map() },
       activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() },
       recentCaptureStatesRef: { current: new Map() }, remapImportedProjectIds: f.remapImportedProjectIds,
-      runAsNewDocumentTab: async (_title, open) => { await open(undefined as never); return true; },
+      runAsNewDocumentTab: async (_title, open) => {
+        try { await open(undefined as never); return true; } catch { return false; }
+      },
       setLoadedDocument: vi.fn(), showToast: vi.fn(),
       snapshotRgbaToMask: data => Float32Array.from({ length: width * height }, (_, index) => data[index * 4]! / 255),
       withTransientDocumentLease: vi.fn(),
     };
     const { result } = renderHook(() => useDocumentIO(ports));
 
-    await expect(result.current.openLibrarySnapshotInTab('library/snapshot', 'Masked')).resolves.toMatchObject({ opened: true });
+    await expect(result.current.openLibrarySnapshotInTab('library/snapshot', 'Project photo name')).resolves.toMatchObject({ opened: true });
 
     expect(f.uploadMaskDataTopDown).toHaveBeenCalledExactlyOnceWith('layer', width, height, coverage);
     expect(f.uploadMaskData).not.toHaveBeenCalled();
+    expect(ports.setLoadedDocument).toHaveBeenCalledWith(expect.objectContaining({ name: 'Project photo name' }), expect.anything());
+    expect(f.document.name).toBe('Masked');
+
+    f.compositor.caps.maxTextureSize = 2;
+    await expect(result.current.openLibrarySnapshotInTab('library/snapshot', 'Project photo name')).resolves.toMatchObject({
+      opened: false, reason: expect.stringContaining("3 × 2 px, above this GPU's 2 px texture limit"),
+    });
+    expect(f.compositor.uploadPixelsToLayer).toHaveBeenCalledTimes(1);
+    expect(ports.setLoadedDocument).toHaveBeenCalledTimes(1);
   });
 });

@@ -224,3 +224,18 @@ describe('AskSetReviewSurface', () => {
     expect(onUndoTile).toHaveBeenCalledWith('t-1');
   });
 });
+
+
+it('labels the smaller-version choice separately and excludes it from Keep All', () => {
+  const workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace'; document.body.append(workspace);
+  const onKeepTile = vi.fn();
+  render(<AskSetReviewSurface view={makeView({ tiles: [makeTile({ id: 'large', ordinal: 1, name: 'Large photo', smallerVersionAvailable: true })] })}
+    onKeepTile={onKeepTile} onKeepAll={vi.fn()} onToggleChecked={vi.fn()} onToggleSkipTile={vi.fn()}
+    onUndoTile={vi.fn()} onInspectTile100={vi.fn()} onCloseInspection={vi.fn()} onChangeScope={vi.fn()}
+    onChangeFidelity={vi.fn()} onStop={vi.fn()} onClose={vi.fn()} />);
+  expect((screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(0) }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: `${ASK_SET_REVIEW_COPY.keepSmallerVersion} #1 Large photo` }));
+  expect(onKeepTile).toHaveBeenCalledExactlyOnceWith('large');
+  expect(workspace.querySelector('[data-ask-set-note]')?.classList.contains('truncate')).toBe(false);
+});

@@ -493,7 +493,7 @@ describe('useDocumentIO', () => {
       )).resolves.toBe('editable result');
       expect(withTransientDocumentLease).toHaveBeenCalledOnce();
       expect(runAsNewDocumentTab).toHaveBeenCalledOnce();
-      expect(setLoadedDocument).toHaveBeenCalledWith(document, expect.objectContaining({ transitionToken: 'transition-token' }));
+      expect(setLoadedDocument).toHaveBeenCalledWith({ ...document, name: 'Hero' }, expect.objectContaining({ transitionToken: 'transition-token' }));
       expect(callback).toHaveBeenCalledOnce();
       expect(leased).toHaveLength(1);
       compositorRef.current = null;

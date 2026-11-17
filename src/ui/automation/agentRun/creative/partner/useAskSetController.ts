@@ -86,6 +86,7 @@ export interface AskSetTileView {
   readonly note: string;
   readonly busyAction: 'keeping' | 'undoing' | null;
   readonly canUndo: boolean;
+  readonly smallerVersionAvailable?: boolean;
 }
 
 export interface AskSetInspectionView {
@@ -994,7 +995,7 @@ export function useAskSetController(options: {
   // ── 4. Keep and Per-Photo Undo ─────────────────────────────────────────────
 
   const keepSingleTileInternal = useCallback(
-    async (tileId: string, activeIntent: AskSetCompiledIntent, currentFidelity: SnapshotFidelity): Promise<boolean> => {
+    async (tileId: string, activeIntent: AskSetCompiledIntent, currentFidelity: SnapshotFidelity, allowSmallerVersion = false): Promise<boolean> => {
       const actions = actionsRef.current;
       const internal = internalMapRef.current.get(tileId);
       const tileView = tilesRef.current.find(t => t.id === tileId);
@@ -1067,6 +1068,15 @@ export function useAskSetController(options: {
           if (!published) throw new Error(COPY.noteSaveFailed);
           savedRef = await saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
           tabUndoReceipt = { tabId: existingOpen.tabId, command: useEditorStore.getState().history.undoStack.at(-1) ?? null };
+        } else if (beforeRef.source.kind === 'snapshot' && tileView.smallerVersionAvailable && allowSmallerVersion) {
+          const { projectDocumentToFile } = await loadProjectDocuments();
+          const file = await projectDocumentToFile(beforeRef);
+          if (!file) throw new Error(COPY.noteSaveFailed);
+          savedRef = await actions.withTransientImageDocument(file, async () => {
+            const published = await actions.applyAskSetFullSize!(applyRequest);
+            if (!published) throw new Error(COPY.noteSaveFailed);
+            return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
+          });
         } else if (beforeRef.source.kind === 'snapshot') {
           const snapshotSource = beforeRef.source;
           savedRef = await actions.withTransientLibrarySnapshotDocument(
@@ -1155,7 +1165,8 @@ export function useAskSetController(options: {
         commitTiles(current =>
           current.map(item =>
             item.id === tileId
-              ? { ...item, busyAction: null, note: message }
+              ? { ...item, busyAction: null, note: message.includes('texture limit') ? COPY.smallerVersionMeaning(message) : message,
+                  smallerVersionAvailable: message.includes('texture limit') && internal.projectId !== null }
               : item,
           ),
         );
@@ -1276,7 +1287,7 @@ export function useAskSetController(options: {
         };
       }
       const actionReply = captureReply();
-      if (await keepSingleTileInternal(tileId, intent, fidelity)) {
+      if (await keepSingleTileInternal(tileId, intent, fidelity, Boolean(tile?.smallerVersionAvailable))) {
         actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'));
       }
     },
@@ -1286,7 +1297,7 @@ export function useAskSetController(options: {
   const keepAll = useCallback(async () => {
     if (!intent || keepingAll || preparing || keepAbortRef.current) return;
     const eligible = tilesRef.current.filter(
-      tile => tile.checked && !tile.skipped && !tile.isReferenceSource && tile.status === 'ready',
+      tile => tile.checked && !tile.skipped && !tile.isReferenceSource && !tile.smallerVersionAvailable && tile.status === 'ready',
     );
     if (eligible.length === 0) return;
 

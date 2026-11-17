@@ -3803,6 +3803,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const runtimeProject = remapImportedProjectIds(header.document);
     const runtimeDocument = {
       ...runtimeProject.document,
+      name: title.trim() || runtimeProject.document.name,
       selection: runtimeProject.document.selection
         ? {
             ...runtimeProject.document.selection,
@@ -3811,13 +3812,14 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         : null,
     };
     const failureFeedback: DocumentTabFailureFeedback = { reported: false };
+    let failureReason = 'The Library snapshot could not be opened into a document tab.';
     const opened = await runAsNewDocumentTab(title || runtimeDocument.name || 'Library Snapshot', async (transitionToken) => {
       const compositor = compositorRef.current;
       if (!compositor) throw new Error('The WebGL editor is not ready.');
-      assertDocumentFitsTextureLimit(header.document, compositor.caps.maxTextureSize);
       const createdResourceIds = new Set<string>();
 
       try {
+        assertDocumentFitsTextureLimit(header.document, compositor.caps.maxTextureSize);
         // Resource loading is intentionally serial. A large layered document
         // keeps only one tile-assembled RGBA buffer live while it is uploaded.
         for (const layer of runtimeDocument.layers) {
@@ -3874,6 +3876,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
         compositor.invalidate();
       } catch (error) {
+        failureReason = errorMessage(error, failureReason);
         for (const resourceId of createdResourceIds) {
           compositor.disposeLayerResource(resourceId);
         }
@@ -3882,7 +3885,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }, { ...tabOptions, failureFeedback });
 
     if (opened) return { opened: true, fidelity: header.fidelity };
-    const reason = 'The Library snapshot could not be opened into a document tab.';
+    const reason = failureReason;
     return failureFeedback.reported === true
       ? { opened: false, reason, failureReported: true }
       : { opened: false, reason };

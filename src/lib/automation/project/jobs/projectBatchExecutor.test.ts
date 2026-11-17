@@ -67,7 +67,7 @@ describe('project batch executor', () => {
     const retainProjectResult = vi.fn(async () => { events.push('saved'); return { tileDocumentId: 'result-a', projectUpdatedAt: 43 }; });
     const runtime = {
       retainProjectResult,
-      actions: { exportComposite: async () => { events.push('export'); }, fitToWindow: vi.fn(), resizeCanvas: vi.fn(),
+      actions: { isolateSubject: async () => ({ status: 'applied', outcome: { status: 'applied', sideEffect: 'document', documentRevisionBefore: 1, documentRevisionAfter: 2 } }), exportComposite: async () => { events.push('export'); }, fitToWindow: vi.fn(), resizeCanvas: vi.fn(),
         withTransientImageDocument: async (_file: File, callback: (lease: import('@/lib/automation/agent/canvasPort').AutomationTransientDocumentLease) => Promise<unknown>) => {
           const result = await callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' });
           events.push('closed'); return result;
@@ -75,11 +75,53 @@ describe('project batch executor', () => {
       },
       editor: { getDocumentName: () => 'photo.png', hasDocument: () => true },
     } as unknown as AutomationRuntime;
-    const prepared = prepareProjectBatchExecution(plan(['a']), project());
+    const current = project();
+    const raw = buildProjectBatchSubmission({ dedupeKey: 'changed', projectId: current.id, projectUpdatedAt: current.updatedAt,
+      documentRefIds: ['a'], recipe: { ...recipe, steps: [{ type: 'isolate-subject' }, ...recipe.steps] } }, current).plan;
+    const prepared = prepareProjectBatchExecution(raw, current);
     const result = await executeProjectBatchTarget(prepared, 'a', { runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') } });
     expect(retainProjectResult).toHaveBeenCalledWith('project-1', prepared.project.documents[0], expect.objectContaining({ documentId: 'd' }), undefined);
     expect(events).toEqual(['export', 'saved', 'closed']);
     expect(result.retainedResult).toEqual({ tileDocumentId: 'result-a', projectUpdatedAt: 43 });
+  });
+
+  it.each([false, true])('writes no project version for a needs-check target (snapshot lease: %s)', async native => {
+    const retainProjectResult = vi.fn();
+    const exportComposite = vi.fn();
+    const lease = { assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' };
+    const open = vi.fn(async (_source, callback) => callback(lease));
+    const runtime = {
+      retainProjectResult,
+      actions: { exportComposite, isolateSubject: async () => ({ status: 'needs-check', reason: 'Needs a check' }),
+        withTransientImageDocument: open, ...(native ? { withTransientLibrarySnapshotDocument: open } : {}) },
+      editor: { getDocumentName: () => 'a.png', hasDocument: () => true },
+    } as unknown as AutomationRuntime;
+    const current = project();
+    const raw = buildProjectBatchSubmission({ dedupeKey: 'skipped', projectId: current.id, projectUpdatedAt: current.updatedAt,
+      documentRefIds: ['a'], recipe: { ...recipe, steps: [{ type: 'isolate-subject' }, ...recipe.steps] } }, current).plan;
+    const result = await executeProjectBatchTarget(prepareProjectBatchExecution(raw, current), 'a', {
+      runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') },
+    });
+    expect(result.run.result.files[0]?.result.needsCheck).toBe('Needs a check');
+    expect(exportComposite).not.toHaveBeenCalled();
+    expect(retainProjectResult).not.toHaveBeenCalled();
+    expect(result.retainedResult).toBeUndefined();
+  });
+
+  it('writes no project version for an export-only target', async () => {
+    const retainProjectResult = vi.fn();
+    const runtime = {
+      retainProjectResult,
+      actions: { exportComposite: vi.fn(), withTransientImageDocument: async (_source: File, callback: (lease: import('@/lib/automation/agent/canvasPort').AutomationTransientDocumentLease) => Promise<unknown>) => callback({
+        assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY,
+        sourceDocumentId: null, sourceTabId: 's', tabId: 't',
+      }) },
+      editor: { getDocumentName: () => 'a.png', hasDocument: () => true },
+    } as unknown as AutomationRuntime;
+    await executeProjectBatchTarget(prepareProjectBatchExecution(plan(['a']), project()), 'a', {
+      runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') },
+    });
+    expect(retainProjectResult).not.toHaveBeenCalled();
   });
 
   it('reopens saved sources with their layers instead of opening the flattened reconstruction', async () => {
