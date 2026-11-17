@@ -1,3 +1,4 @@
+import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
 import { cancelProjectCreationRequest, requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { ProjectsLoading } from './ProjectsLoading';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -675,7 +676,10 @@ export function ProjectHub(props: ProjectHubProps) {
             <button type="button" aria-describedby={ASK_ENTRY_BUSY_DESCRIPTION_ID} aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
               className={askEntryClass}
               disabled title={ASK_ENTRY_COPY.legacyBusy}
-              onClick={() => { if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk(); }}>{ASK_ENTRY_COPY.label}</button>
+              onClick={() => { if (openAskEntry(__AGENT_RUNS__)) {
+                rememberAskTriageProject(useLibraryStore.getState().hubProjectId, useEditorStore.getState().document?.id ?? null);
+                useEditorStore.getState().leaveHubForAsk();
+              } }}>{ASK_ENTRY_COPY.label}</button>
             <p className="sr-only" id={ASK_ENTRY_BUSY_DESCRIPTION_ID}>{ASK_ENTRY_COPY.legacyBusy}</p>
           </>
         ) : (
@@ -693,7 +697,10 @@ export function ProjectHub(props: ProjectHubProps) {
               onFocus={warmEditorEntry}
               onPointerDown={warmEditorEntry}
               onPointerEnter={warmEditorEntry}
-              onClick={() => { if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk(); }}>{ASK_ENTRY_COPY.label}</button>
+              onClick={() => { if (openAskEntry(__AGENT_RUNS__)) {
+                rememberAskTriageProject(useLibraryStore.getState().hubProjectId, useEditorStore.getState().document?.id ?? null);
+                useEditorStore.getState().leaveHubForAsk();
+              } }}>{ASK_ENTRY_COPY.label}</button>
           </Tooltip>
         )) : null}
 

@@ -284,6 +284,18 @@ describe('flat export sRGB profiles', () => {
     expect(tagged.slice(20, -2)).toEqual(srgbIccProfile());
     expect(new DataView(tagged.buffer).getUint16(4)).toBe(srgbIccProfile().length + 16);
   });
+  it('replaces existing browser ICC APP2 records instead of writing a duplicate profile', async () => {
+    const { embedExportSrgbProfile } = await import('./metadata');
+    const jpeg = new Uint8Array([255, 216, 255, 224, 0, 4, 7, 9, 255, 217]);
+    const tagged = await embedExportSrgbProfile(jpeg, 'jpeg');
+    expect(await embedExportSrgbProfile(tagged, 'jpeg')).toEqual(tagged);
+    // APP2 data unrelated to an ICC profile remains byte-identical.
+    const app2 = new Uint8Array([255, 226, 0, 6, 77, 80, 70, 0]);
+    const multipart = new Uint8Array([...tagged.slice(0, 2), ...app2, ...tagged.slice(2)]);
+    expect(await embedExportSrgbProfile(multipart, 'jpeg')).toEqual(new Uint8Array([
+      ...tagged.slice(0, tagged.length - 8), ...app2, ...jpeg.slice(2),
+    ]));
+  });
   it('writes a PNG iCCP before pixels, with an independently verified CRC and zlib payload', async () => {
     const { embedExportSrgbProfile } = await import('./metadata');
     const { srgbIccProfile } = await import('./srgbProfile');

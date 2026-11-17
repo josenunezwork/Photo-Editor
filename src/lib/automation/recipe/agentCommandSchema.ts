@@ -342,6 +342,27 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
       required: ['command', 'payload'],
       additionalProperties: false,
       properties: {
+        command: { const: 'get-project-photo-measurements' },
+        payload: {
+          oneOf: [
+            { type: 'string', minLength: 1 },
+            {
+              type: 'object',
+              required: ['projectId'],
+              additionalProperties: false,
+              properties: {
+                projectId: { type: 'string', minLength: 1 },
+              },
+            },
+          ],
+        },
+      },
+    },
+    {
+      type: 'object',
+      required: ['command', 'payload'],
+      additionalProperties: false,
+      properties: {
         command: { const: 'update-project-metadata' },
         payload: {
           type: 'object',

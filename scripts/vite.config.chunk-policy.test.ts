@@ -846,7 +846,6 @@ describe('manualChunks dispatches every source pin through the shared resolver',
 });
 
 const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
-  'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts': ['snapshot-open-identity', 'library-snapshot-open'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-run'],
@@ -1059,6 +1058,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/dialogs/colorRangeSelection.ts': ['native-selection', 'color-range-dialog'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts': ['local-segmentation', 'marketplace-batch'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts': ['local-segmentation', 'marketplace-batch'],
+  'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts': ['snapshot-open-identity', 'library-snapshot-open'],
 } as const;
 
 function sourceFiles(root: string): string[] {
