@@ -473,7 +473,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       };
     }
     return { availableCount: 0, label: null };
-  }, [currentDocumentId, documentTabsCount, hubProjectId, libraryProjects, projectScopeId, scopeNavigation]);
+  }, [currentDocumentId, documentTabsCount, hubProjectId, libraryProjects, projectScopeId, scopeNavigation, selectionRevision]);
   const [documentMessages, setDocumentMessages] = useState<readonly AskMessage[]>(conversation.messages);
   const messages = projectWorkspace?.thread?.messages ?? documentMessages;
   const setMessages = projectWorkspace?.thread?.update ?? setDocumentMessages;

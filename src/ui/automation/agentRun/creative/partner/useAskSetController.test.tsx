@@ -296,3 +296,34 @@ it('marks unavailable framing as needing a check and excludes it from Keep All',
     expect(tile.note).toBe(SET_FRAMING_COPY.incompleteSubject);
   }
 });
+
+it('tracks live grid selection edits and prepares only the remaining selected photo', async () => {
+  const fivePhotos: LibraryProject = {
+    ...project,
+    documents: Array.from({ length: 5 }, (_, i) => ({
+      id: `photo-${i + 1}`,
+      title: `Photo ${i + 1}`,
+      width: 4000,
+      height: 3000,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${i + 1}` },
+    })),
+  };
+  useLibraryStore.setState({ projects: [fivePhotos], hubProjectId: fivePhotos.id });
+  rememberProjectPhotoSelection(fivePhotos.id, ['photo-1', 'photo-2', 'photo-3', 'photo-4', 'photo-5']);
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('Make it warmer')));
+  expect(result.current.view.tiles.map(tile => tile.projectRefId)).toEqual(['photo-1', 'photo-2', 'photo-3', 'photo-4', 'photo-5']);
+  expect(result.current.view.hasSelection).toBe(true);
+
+  act(() => rememberProjectPhotoSelection(fivePhotos.id, []));
+  expect(result.current.view.hasSelection).toBe(false);
+
+  act(() => rememberProjectPhotoSelection(fivePhotos.id, ['photo-3']));
+  expect(result.current.view.hasSelection).toBe(true);
+  await act(() => result.current.startSetDraft(compile('Make it warmer')));
+  expect(result.current.view.scope).toBe('selection');
+  expect(result.current.view.tiles.map(tile => tile.projectRefId)).toEqual(['photo-3']);
+});

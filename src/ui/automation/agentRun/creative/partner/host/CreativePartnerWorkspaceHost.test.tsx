@@ -1973,3 +1973,48 @@ it('retains the submitted request through connection setup when the composer cha
   expect((await screen.findByTestId('engine-task')).textContent).toBe(words);
   generalImageSessionSetup.clear();
 });
+
+it('updates Ask’s selection label live when the grid selection shrinks without reopening Ask', async () => {
+  sessionFixture();
+  const { detectAvailableAskSetContext } = await import('@/ui/automation/agentRun/creative/partner/askSetContext');
+  const project = {
+    id: 'live-selection-project',
+    name: 'Autumn shoot',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: [1, 2, 3, 4, 5].map(n => ({
+      id: `shot-${n}`,
+      title: `Shot ${n}`,
+      width: 4000,
+      height: 3000,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `shot-tile-${n}` },
+    })),
+  };
+  useEditorStore.setState({ document: null, hubOpen: true });
+  useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id });
+  rememberProjectPhotoSelection(project.id, ['shot-1', 'shot-2', 'shot-3', 'shot-4', 'shot-5']);
+  useAgentWorkspaceStore.setState({ open: true, surface: 'ask', projectScopeId: project.id });
+
+  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  const header = rendered.container.querySelector('[data-ask-header]') as HTMLElement;
+  expect(within(header).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 5))).toBeTruthy();
+  expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')?.textContent)
+    .toBe(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 5));
+
+  act(() => {
+    rememberProjectPhotoSelection(project.id, ['shot-3']);
+  });
+
+  expect(within(header).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1))).toBeTruthy();
+  expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')?.textContent)
+    .toBe(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1));
+  expect(detectAvailableAskSetContext()).toMatchObject({
+    availableCount: 1,
+    scope: 'selection',
+    projectId: project.id,
+  });
+});
