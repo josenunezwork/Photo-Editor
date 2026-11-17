@@ -4,6 +4,7 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePartner/documentUnits';
 import type { CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
 import type { SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutGrid';
+import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import type { AskSetBackgroundFillIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { ImageToneAdjustment } from '@/lib/marketplace/toneMatch';
@@ -15,7 +16,8 @@ import {
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { applyOperationsPreviewRgba } from './askSetWorkerOps';
+import { applyOperationsPreviewRgba, renderSetTilePreviewInWorker } from './askSetWorkerOps';
+import { askSetBackgroundRgb, askSetCanFrame, askSetFrameLayout } from './askSetFraming';
 
 export interface AskSetWorkingCutoutSeed {
   readonly workingWidth: number;
@@ -80,7 +82,7 @@ async function computeFullSizeBackgroundFillRgba(
   bgFill: AskSetBackgroundFillIntent,
   cutout: AskSetWorkingCutoutSeed,
   toneAdjustment: ImageToneAdjustment | null,
-): Promise<Uint8Array> {
+): Promise<{ width: number; height: number; rgba: Uint8Array }> {
   const { width, height } = before;
   const fullComposite = renderer.readCompositePixelsSrgb(before);
   const fullRgba = fullComposite.data;
@@ -152,6 +154,7 @@ async function computeFullSizeBackgroundFillRgba(
     ? buildToneChannelLuts(toneAdjustment)
     : null;
 
+  const background = askSetBackgroundRgb(bgFill, workingSample.width, workingSample.height, workingSample.data, sweep);
   if (bgFill.transparent) {
     const { foreground, alpha } = decontaminateSubjectForeground({
       width,
@@ -166,24 +169,24 @@ async function computeFullSizeBackgroundFillRgba(
     for (let i = 0; i < alpha.length; i += 1) {
       out[i * 4 + 3] = Math.round(alpha[i]! * 255);
     }
-    return out;
+    return { width, height, rgba: out };
   }
 
-  if (!cutout.hasFace && cutout.sourceBorderContact <= 0.025 && bgFill.frameSubject) {
+  if (askSetCanFrame(bgFill, cutout.hasFace, cutout.sourceBorderContact)) {
     try {
       return frameSubjectOnBackground({
         width,
         height,
         rgba: fullRgba,
         subjectAlpha: fullAlpha,
-        background: bgFill.rgb,
+        background,
         shadow: cutout.matteConfidence === 'high' ? bgFill.shadow : 'none',
         sweep,
         toneLuts,
-        targetSize: { width, height },
-        targetFill: 1 - 2 * bgFill.margin,
-      }).rgba;
-    } catch {
+        ...askSetFrameLayout(width, height, bgFill, fullAlpha),
+      });
+    } catch (error) {
+      if (bgFill.frameToShorterSide || bgFill.frameShape || bgFill.preserveBackground) throw error;
       // Fall back to 1:1 replacement when framing bounds are empty.
     }
   }
@@ -193,11 +196,11 @@ async function computeFullSizeBackgroundFillRgba(
     height,
     rgba: fullRgba,
     subjectAlpha: fullAlpha,
-    background: bgFill.rgb,
+    background,
     shadow: cutout.matteConfidence === 'high' ? bgFill.shadow : 'none',
     sweep,
     toneLuts,
-  }).rgba;
+  });
 }
 
 export const ASK_SET_SUBJECT_NOT_SEPARATED = "I couldn't separate this subject cleanly; open it and mark it with Brush.";
@@ -220,10 +223,12 @@ export async function applyAskSetFullSizeToActiveDocument(
 
   // No matte means no clean separation: like single-photo Ask, refuse instead of keeping a tone-only result.
   if (request.backgroundFill && !request.cutout) throw new Error(ASK_SET_SUBJECT_NOT_SEPARATED);
+  if (request.backgroundFill?.frameToShorterSide && request.cutout?.matteConfidence !== 'high') {
+    throw new Error(SET_FRAMING_COPY.incompleteSubject);
+  }
   const label = request.label.trim() || 'Set edit';
-  const adjustmentLayer = buildAdjustmentLayerForDocument(before, label, request.operations);
-
   if (!request.backgroundFill || !request.cutout) {
+    const adjustmentLayer = buildAdjustmentLayerForDocument(before, label, request.operations);
     if (!adjustmentLayer) return before;
     const after: Document = {
       ...before,
@@ -234,7 +239,7 @@ export async function applyAskSetFullSizeToActiveDocument(
     return committed ? useEditorStore.getState().document : null;
   }
 
-  const filledRgba = await computeFullSizeBackgroundFillRgba(
+  const filled = await computeFullSizeBackgroundFillRgba(
     renderer,
     before,
     request.backgroundFill,
@@ -245,15 +250,19 @@ export async function applyAskSetFullSizeToActiveDocument(
     return null;
   }
 
+  const { width, height, rgba: filledRgba } = filled;
+  const adjustmentLayer = buildAdjustmentLayerForDocument({ ...before, width, height }, label, request.operations);
   const rasterLayer = createRasterLayer({
     name: request.backgroundFill.transparent ? 'Cutout' : `${request.backgroundFill.label} Background`,
-    width: before.width,
-    height: before.height,
+    width,
+    height,
   });
-  renderer.uploadPixelsToLayer(rasterLayer.id, before.width, before.height, filledRgba);
+  renderer.uploadPixelsToLayer(rasterLayer.id, width, height, filledRgba);
   const topLayer = adjustmentLayer ?? rasterLayer;
   const after: Document = {
     ...before,
+    width,
+    height,
     activeLayerId: topLayer.id,
     layers: [...before.layers, rasterLayer, ...(adjustmentLayer ? [adjustmentLayer] : [])],
   };
@@ -263,7 +272,7 @@ export async function applyAskSetFullSizeToActiveDocument(
     before,
     after,
     () => {
-      renderer.uploadPixelsToLayer(rasterLayer.id, before.width, before.height, filledRgba);
+      renderer.uploadPixelsToLayer(rasterLayer.id, width, height, filledRgba);
       renderer.invalidate();
     },
     () => {
@@ -311,6 +320,8 @@ export async function renderAskSetInspectionPair(
 ): Promise<{
   readonly width: number;
   readonly height: number;
+  readonly beforeWidth: number;
+  readonly beforeHeight: number;
   readonly beforePng: Uint8Array;
   readonly afterPng: Uint8Array;
 }> {
@@ -318,106 +329,34 @@ export async function renderAskSetInspectionPair(
   const sample = isNativeScale
     ? renderer.readCompositePixelsSrgb(document)
     : renderer.captureCompositeSample(document, maxEdge);
-  const width = sample.width;
-  const height = sample.height;
+  const beforeWidth = sample.width, beforeHeight = sample.height;
   const beforeRgba = sample.data.slice();
 
-  let afterRgba: Uint8Array;
-  if (request.backgroundFill && request.cutout && isNativeScale) {
-    afterRgba = await computeFullSizeBackgroundFillRgba(
-      renderer,
-      document,
-      request.backgroundFill,
-      request.cutout,
-      request.toneAdjustment ?? null,
-    );
-  } else if (request.backgroundFill && request.cutout) {
-    const cutout = request.cutout;
-    const workingSample = renderer.captureCompositeSample(
-      document,
-      Math.max(cutout.workingWidth, cutout.workingHeight),
-    );
-    const tightenedWorking =
-      workingSample.width === cutout.workingWidth && workingSample.height === cutout.workingHeight
-        ? tightenSubjectEdgeSpill(cutout.workingWidth, cutout.workingHeight, workingSample.data, cutout.workingAlpha)
-        : cutout.workingAlpha;
-    const inspectAlpha = upsampleAlpha8Bilinear(
-      tightenedWorking,
-      cutout.workingWidth,
-      cutout.workingHeight,
-      width,
-      height,
-    );
-    const [
-      { estimateStudioSweepField },
-      { buildToneChannelLuts },
-      { frameSubjectOnBackground, replaceSubjectBackground },
-    ] = await Promise.all([
-      import('@/lib/marketplace/plainBackgroundCutout'),
-      import('@/lib/marketplace/toneMatch'),
-      import('@/lib/selection/subjectBackgroundFill'),
-    ]);
-    const sweep =
-      workingSample.width === cutout.workingWidth && workingSample.height === cutout.workingHeight
-        ? estimateStudioSweepField({
-            width: cutout.workingWidth,
-            height: cutout.workingHeight,
-            data: workingSample.data,
-          })
-        : null;
-    const toneLuts = request.toneAdjustment && !request.toneAdjustment.identity
-      ? buildToneChannelLuts(request.toneAdjustment)
-      : null;
-
-    if (!cutout.hasFace && cutout.sourceBorderContact <= 0.025 && request.backgroundFill.frameSubject) {
-      try {
-        afterRgba = frameSubjectOnBackground({
-          width,
-          height,
-          rgba: beforeRgba,
-          subjectAlpha: inspectAlpha,
-          background: request.backgroundFill.rgb,
-          shadow: cutout.matteConfidence === 'high' ? request.backgroundFill.shadow : 'none',
-          sweep,
-          toneLuts,
-          targetSize: { width, height },
-          targetFill: 1 - 2 * request.backgroundFill.margin,
-        }).rgba;
-      } catch {
-        afterRgba = replaceSubjectBackground({
-          width,
-          height,
-          rgba: beforeRgba,
-          subjectAlpha: inspectAlpha,
-          background: request.backgroundFill.rgb,
-          shadow: cutout.matteConfidence === 'high' ? request.backgroundFill.shadow : 'none',
-          sweep,
-          toneLuts,
-        }).rgba;
-      }
-    } else {
-      afterRgba = replaceSubjectBackground({
-        width,
-        height,
-        rgba: beforeRgba,
-        subjectAlpha: inspectAlpha,
-        background: request.backgroundFill.rgb,
-        shadow: cutout.matteConfidence === 'high' ? request.backgroundFill.shadow : 'none',
-        sweep,
-        toneLuts,
-      }).rgba;
-    }
-  } else {
-    afterRgba = beforeRgba.slice();
+  if (!isNativeScale) {
+    const rendered = await renderSetTilePreviewInWorker({
+      width: beforeWidth, height: beforeHeight, rgba: beforeRgba,
+      cutoutAlpha: request.cutout?.workingAlpha,
+      cutoutWidth: request.cutout?.workingWidth, cutoutHeight: request.cutout?.workingHeight,
+      hasFace: request.cutout?.hasFace, matteConfidence: request.cutout?.matteConfidence ?? 'none',
+      sourceBorderContact: request.cutout?.sourceBorderContact ?? 0,
+      backgroundFill: request.backgroundFill, toneAdjustment: request.toneAdjustment,
+      operations: request.operations, previewMaxEdge: maxEdge,
+    });
+    return { width: rendered.previewWidth, height: rendered.previewHeight, beforeWidth, beforeHeight,
+      beforePng: await encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba), afterPng: rendered.afterPng };
   }
 
-  if (request.operations.length > 0) {
-    afterRgba = applyOperationsPreviewRgba(afterRgba, width, height, request.operations);
-  }
-
+  const unframed = request.backgroundFill?.frameToShorterSide && request.cutout?.matteConfidence !== 'high';
+  const filled = request.backgroundFill && request.cutout && !unframed
+    ? await computeFullSizeBackgroundFillRgba(renderer, document, request.backgroundFill, request.cutout, request.toneAdjustment ?? null)
+    : { width: beforeWidth, height: beforeHeight, rgba: beforeRgba.slice() };
+  const { width, height } = filled;
+  const afterRgba = !unframed && request.operations.length > 0
+    ? applyOperationsPreviewRgba(filled.rgba, width, height, request.operations)
+    : filled.rgba;
   const [beforePng, afterPng] = await Promise.all([
-    encodeRgbaPngFast(width, height, beforeRgba),
+    encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba),
     encodeRgbaPngFast(width, height, afterRgba),
   ]);
-  return { width, height, beforePng, afterPng };
+  return { width, height, beforeWidth, beforeHeight, beforePng, afterPng };
 }

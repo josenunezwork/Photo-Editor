@@ -18,6 +18,7 @@ import {
   appendSetPhotoFollowUpWords,
   compileSetPhotoOperations,
 } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
+import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
@@ -100,6 +101,8 @@ export interface AskSetInspectionView {
   readonly loading: boolean;
   readonly width: number;
   readonly height: number;
+  readonly beforeWidth?: number;
+  readonly beforeHeight?: number;
   readonly beforeUrl: string | null;
   readonly afterUrl: string | null;
   readonly error: string | null;
@@ -236,6 +239,7 @@ function describeDefaultTileNote(
 ): string {
   if (intent.backgroundFill) {
     if (matteConfidence === 'low') return COPY.noteMatteUncertain;
+    if (intent.backgroundFill.preserveBackground) return SET_FRAMING_COPY.framed;
     if (intent.toneMatch !== 'none') return COPY.noteBackgroundAndTone(intent.backgroundFill.label);
     return COPY.noteBackgroundReplaced(intent.backgroundFill.label);
   }
@@ -826,7 +830,9 @@ export function useAskSetController(options: {
 
           const afterUrl = makePngUrl(rendered.afterPng);
           const subjectUncertain = compiled.subjectFilter === 'product' && hasFace && !portraitEvidence;
-          const defaultNote = subjectUncertain ? COPY.noteSubjectUncertain : describeDefaultTileNote(compiled, analyzed.matteConfidence);
+          const framingConfidence = rendered.framingIssue ? 'low' : analyzed.matteConfidence;
+          if (rendered.framingIssue && internal.cutout) internal.cutout = { ...internal.cutout, matteConfidence: 'low' };
+          const defaultNote = rendered.framingIssue ?? (subjectUncertain ? COPY.noteSubjectUncertain : describeDefaultTileNote(compiled, framingConfidence));
           internal.defaultNote = defaultNote;
 
           patchTile(entry.id, prev => ({
@@ -834,10 +840,10 @@ export function useAskSetController(options: {
             status: 'ready',
             beforeUrl,
             afterUrl,
-            checked: analyzed.matteConfidence !== 'low' && !subjectUncertain,
+            checked: framingConfidence !== 'low' && !subjectUncertain,
             skipped: false,
             hasFace,
-            matteConfidence: analyzed.matteConfidence,
+            matteConfidence: framingConfidence,
             warmthScore: rendered.warmthScore,
             brightnessScore: rendered.brightnessScore,
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
@@ -1446,7 +1452,7 @@ export function useAskSetController(options: {
 
       const wasHubOpen = useEditorStore.getState().hubOpen;
       try {
-        let pair: { width: number; height: number; beforePng: Uint8Array; afterPng: Uint8Array };
+        let pair: { width: number; height: number; beforeWidth?: number; beforeHeight?: number; beforePng: Uint8Array; afterPng: Uint8Array };
         const tabsState = useDocumentTabsStore.getState();
         const activeDoc = useEditorStore.getState().document;
 
@@ -1501,6 +1507,8 @@ export function useAskSetController(options: {
                 ...regions,
                 width: pair.width,
                 height: pair.height,
+                beforeWidth: pair.beforeWidth,
+                beforeHeight: pair.beforeHeight,
                 beforeUrl,
                 afterUrl,
               }

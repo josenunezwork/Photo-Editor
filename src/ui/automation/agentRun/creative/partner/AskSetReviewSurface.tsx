@@ -55,28 +55,31 @@ function InspectionOverlay({
   const previous = tiles.slice(0, index).reverse().find(tile => Boolean(tile.beforeUrl && tile.afterUrl));
   const next = tiles.slice(index + 1).find(tile => Boolean(tile.beforeUrl && tile.afterUrl));
   useEffect(() => { scrollRef.current?.focus(); }, []);
+  // Framing can change the canvas, so Before and After are inspected at their own dimensions.
+  const imageWidth = showingBefore ? inspection.beforeWidth ?? inspection.width : inspection.width;
+  const imageHeight = showingBefore ? inspection.beforeHeight ?? inspection.height : inspection.height;
 
   const jumpToRegion = useCallback((vertical: 'top' | 'center' | 'bottom') => {
     const el = scrollRef.current;
-    if (!el || inspection.width <= 0 || inspection.height <= 0) return;
+    if (!el || imageWidth <= 0 || imageHeight <= 0) return;
     const region = (showingBefore ? inspection.beforeRegion : inspection.afterRegion) ?? { x: 0.5, top: 0.05, bottom: 0.95 };
-    const targetX = Math.max(0, inspection.width * region.x - el.clientWidth / 2);
+    const targetX = Math.max(0, imageWidth * region.x - el.clientWidth / 2);
     const targetY =
       vertical === 'top'
-        ? Math.max(0, inspection.height * region.top - el.clientHeight / 2)
+        ? Math.max(0, imageHeight * region.top - el.clientHeight / 2)
         : vertical === 'bottom'
-          ? Math.max(0, inspection.height * region.bottom - el.clientHeight / 2)
-          : Math.max(0, (inspection.height - el.clientHeight) / 2);
+          ? Math.max(0, imageHeight * region.bottom - el.clientHeight / 2)
+          : Math.max(0, (imageHeight - el.clientHeight) / 2);
     el.scrollTo({ left: targetX, top: targetY });
-  }, [inspection.width, inspection.height, inspection.beforeRegion, inspection.afterRegion, showingBefore]);
+  }, [imageWidth, imageHeight, inspection.beforeRegion, inspection.afterRegion, showingBefore]);
 
   const jumpRef = useRef(jumpToRegion);
   jumpRef.current = jumpToRegion;
   useEffect(() => {
-    if (!inspection.loading && inspection.width > 0) {
+    if (!inspection.loading && imageWidth > 0) {
       jumpRef.current('center');
     }
-  }, [inspection.loading, inspection.width, inspection.tileId]);
+  }, [inspection.loading, imageWidth, inspection.tileId]);
 
   const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
 
@@ -100,7 +103,7 @@ function InspectionOverlay({
         </h3>
         {inspection.width > 0 ? (
           <span className="rounded bg-input px-2 py-0.5 text-[11px] text-secondary">
-            {COPY.inspectDimensions(inspection.width, inspection.height)}
+            {COPY.inspectDimensions(imageWidth, imageHeight)}
           </span>
         ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -155,9 +158,9 @@ function InspectionOverlay({
             draggable={false}
             src={activeUrl}
             alt={`#${inspection.ordinal} ${inspection.name} (${showingBefore ? COPY.beforeTag : COPY.afterTag})`}
-            width={inspection.width}
-            height={inspection.height}
-            style={{ width: `${inspection.width}px`, height: `${inspection.height}px` }}
+            width={imageWidth}
+            height={imageHeight}
+            style={{ width: `${imageWidth}px`, height: `${imageHeight}px` }}
             className="max-w-none rounded border border-border bg-white shadow"
           />
         ) : null}

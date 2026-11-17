@@ -277,3 +277,24 @@ it('pans native pixels without browser image dragging, browses adjacent photos a
   expect((screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectNext }) as HTMLButtonElement).disabled).toBe(true);
   vi.unstubAllGlobals();
 });
+
+it('keeps Before at its source dimensions when After has a square frame', () => {
+  const originalScroll = HTMLElement.prototype.scrollTo;
+  HTMLElement.prototype.scrollTo = vi.fn();
+  try {
+    render(<AskSetReviewSurface view={makeView({ inspection: {
+      tileId: 't-1', ordinal: 1, name: 'Product', loading: false, width: 80, height: 80,
+      beforeWidth: 120, beforeHeight: 80, beforeUrl: 'blob:before', afterUrl: 'blob:after', error: null,
+    } })}
+      onToggleChecked={() => undefined} onKeepTile={() => undefined} onKeepAll={() => undefined}
+      onToggleSkipTile={() => undefined} onUndoTile={() => undefined} onInspectTile100={() => undefined}
+      onCloseInspection={() => undefined} onChangeScope={() => undefined} onChangeFidelity={() => undefined}
+      onStop={() => undefined} onClose={() => undefined} />);
+    const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
+    expect(overlay.querySelector('img')?.getAttribute('width')).toBe('80');
+    fireEvent.click(within(overlay).getByRole('button', { name: ASK_SET_REVIEW_COPY.afterTag }));
+    expect(overlay.querySelector('img')?.getAttribute('width')).toBe('120');
+    expect(overlay.querySelector('img')?.getAttribute('height')).toBe('80');
+    expect(within(overlay).getByText(ASK_SET_REVIEW_COPY.inspectDimensions(120, 80))).toBeTruthy();
+  } finally { HTMLElement.prototype.scrollTo = originalScroll; }
+});

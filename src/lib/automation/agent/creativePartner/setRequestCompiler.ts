@@ -2,6 +2,7 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
+import { SET_FRAMING_COPY } from './setFramingCopy';
 import { readBackgroundReplacementRequestV1 } from './regions/backgroundReplacement';
 import { repairAskSpellingV1 } from './spellingRepair';
 
@@ -16,6 +17,10 @@ export interface AskSetBackgroundFillIntent {
   readonly transparent: boolean;
   readonly frameSubject: boolean;
   readonly margin: number;
+  readonly frameShape?: 'square';
+  /** Legacy intent key for explicit catalogue framing; fill follows the limiting frame axis. */
+  readonly frameToShorterSide?: boolean;
+  readonly preserveBackground?: boolean;
   readonly shadow: 'keep' | 'rebuild' | 'none';
 }
 
@@ -211,8 +216,8 @@ function stripSetFramingWords(clause: string): string {
   return clause
     .replace(/^(?:and|also|then|with|plus)\s+/iu, '')
     .replace(
-      /^(?:make|keep|turn|get|set|give|bring|put|place|match|even out|balance|equalize|equalise|normalize|normalise)\s+(?:all of (?:these|them)|(?:all )?(?:the )?(?:open |selected )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|these(?: (?:photos|images|products|portraits|items))?|them(?:\s+all)?|(?:the )?whole (?:project|set)|this (?:project|set))\s+/iu,
-      match => `${/^(?:put|place|set|match|even out|balance|equalize|equalise|normalize|normalise)/iu.exec(match)?.[0] ?? 'make'} it `,
+      /^(?:make|keep|turn|get|set|give|bring|put|place|center|centre|match|even out|balance|equalize|equalise|normalize|normalise)\s+(?:all of (?:these|them)|(?:all )?(?:the )?(?:open |selected )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|these(?: (?:photos|images|products|portraits|items))?|them(?:\s+all)?|(?:the )?whole (?:project|set)|this (?:project|set))\s+/iu,
+      match => `${/^(?:put|place|set|center|centre|match|even out|balance|equalize|equalise|normalize|normalise)/iu.exec(match)?.[0] ?? 'make'} it `,
     )
     .replace(
       /\b(?:in|across|on|for)\s+(?:all of (?:these|them)|all (?:the )?(?:open |selected )?photos|(?:the )?whole (?:project|set)|this (?:project|set)|every (?:photo|product|portrait))\b/giu,
@@ -237,6 +242,23 @@ function parseSetToneWords(words: string): AskSetToneMatchMode | null {
     return /\b(?:lighting|tones?|white balance)\b/iu.test(text) ? 'full' : 'brightness';
   }
   return null;
+}
+
+function readFramingClause(words: string): { readonly square: boolean; readonly margin: number | null } | null {
+  const text = words
+    .replace(/^cent(?:er|re) (?:all (?:the )?products|every product|each product|them(?: all)?|it)$/iu, 'centered')
+    .replace(/^(?:make|keep|get|put|place|set)(?: it)?\s+/iu, '')
+    .replace(/^(?:the )?(?:products?|subjects?|items?)(?: all)?\s+/iu, '')
+    .replace(/\s+(?:products?|subjects?|items?)$/iu, '')
+    .replace(/^cent(?:er|re) it$/iu, 'centered')
+    .trim();
+  const fill = /^(?:products? )?(?:fills?|filling|occupies?|occupying) (\d{1,2})\s*%(?: of (?:the )?(?:shorter side|frame|canvas))?$/iu.exec(text);
+  if (fill) {
+    const ratio = Number(fill[1]) / 100;
+    return ratio >= 0.1 && ratio <= 0.95 ? { square: false, margin: (1 - ratio) / 2 } : null;
+  }
+  if (!/^(?:(?:all |the )?same (?:size|margins|framing)|(?:matching|consistent|uniform|equal|even) (?:size|margins|framing)|(?:neatly |evenly )?cent(?:ered|red|er|re)|square(?: frames?| photos?| images?| canvas)?)(?:\s+(?:and\s+)?(?:cent(?:ered|red|er|re)|square|(?:the )?same (?:size|margins)))*$/iu.test(text)) return null;
+  return { square: /\b(?:square|same size|matching size|consistent size|uniform size)\b/iu.test(text), margin: null };
 }
 
 function localCompilerServesWords(words: string): boolean {
@@ -342,6 +364,9 @@ export function readAskSetRequest(
 
   let backgroundFill: AskSetBackgroundFillIntent | null = null;
   let toneMatch: AskSetToneMatchMode = 'none';
+  let framingRequested = false;
+  let squareFrame = false;
+  let frameMargin: number | null = null;
   const directParts: string[] = [];
   const engineParts: string[] = [];
 
@@ -356,6 +381,13 @@ export function readAskSetRequest(
         backgroundFill = bg;
         words = words.slice(0, onBackground.index).replace(/^(?:put|place|set) it$/iu, '').trim();
       }
+    }
+    const frame = readFramingClause(words);
+    if (frame) {
+      framingRequested = true;
+      squareFrame ||= frame.square;
+      frameMargin = frame.margin ?? frameMargin;
+      continue;
     }
     const tone = parseSetToneWords(words);
     if (tone) {
@@ -377,6 +409,21 @@ export function readAskSetRequest(
     }
   }
 
+  if (framingRequested && !backgroundFill?.transparent) {
+    backgroundFill = Object.freeze({
+      ...(backgroundFill ?? {
+        rgb: [255, 255, 255] as const, hex: '#ffffff', label: SET_FRAMING_COPY.existingBackground,
+        transparent: false, shadow: 'keep' as const, preserveBackground: true,
+      }),
+      frameSubject: true,
+      frameToShorterSide: true,
+      margin: frameMargin ?? 0.1,
+      ...(squareFrame ? { frameShape: 'square' as const } : {}),
+    });
+  } else if (framingRequested) {
+    engineParts.push(SET_FRAMING_COPY.transparentFraming);
+  }
+
   // Upgrade brightness matching to full set tone-matching when combined with studio white consistency.
   if (backgroundFill?.frameSubject && toneMatch === 'brightness' && mentionsConsistent) {
     toneMatch = 'full';
@@ -390,7 +437,8 @@ export function readAskSetRequest(
   }
 
   const summaryBits: string[] = [];
-  if (backgroundFill) {
+  if (backgroundFill?.frameSubject && framingRequested) summaryBits.push(SET_FRAMING_COPY.summary(squareFrame, Math.round((1 - 2 * backgroundFill.margin) * 100)));
+  if (backgroundFill && !backgroundFill.preserveBackground) {
     summaryBits.push(backgroundFill.transparent ? 'Transparent cutout' : `${backgroundFill.label} background`);
   }
   if (toneMatch === 'full') summaryBits.push('matched brightness & balance');
