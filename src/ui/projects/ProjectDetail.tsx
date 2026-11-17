@@ -2045,7 +2045,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                                           aria-pressed={Boolean(version.pinned)}
                                           className={`focus-ring inline-flex h-6 w-6 items-center justify-center rounded border transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${
                                             version.pinned
-                                              ? 'border-accent/40 bg-accent/15 text-accent hover:bg-accent/25'
+                                              ? 'border-accent bg-accent-surface text-primary hover:bg-accent-surface-strong'
                                               : 'border-transparent text-secondary hover:border-border hover:bg-hover hover:text-primary'
                                           }`}
                                           data-doc-version-pin={version.id}
