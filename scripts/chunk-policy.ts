@@ -629,7 +629,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 ] as const);
 
 /** Independent first-use chunks share accounting, never a static implementation bundle. */
-export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint'] as const);
+export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint'] as const);
 
 /**
  * The main-thread host of the Magic Wand worker. The worker it starts already ships in
@@ -669,6 +669,7 @@ export const VECTOR_ANCHOR_GEOMETRY_ON_DEMAND_CHUNK_NAMES = Object.freeze(['vect
 export const SHAPE_SELECTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['shape-selection'] as const);
 export const LAYER_STYLE_SELECTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-style-selection'] as const);
 export const CULL_PREVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-preview'] as const);
+export const PROJECT_METHOD_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-method', 'project-method-contracts'] as const);
 export const MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['marketplace-batch', 'marketplace-color-difference', 'set-photo-math', 'agent-ask-set'] as const);
 export const DOCUMENT_CLOSE_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['document-close-review'] as const);
 export const LAYER_PHOTOGRAPHIC_MERGE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-photographic-merge'] as const);
@@ -1166,6 +1167,10 @@ export function historyReturnOnDemandChunkRoot(name: string): string | null {
 export function cullPreviewOnDemandChunkRoot(name: string): string | null {
   return (CULL_PREVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
+export function projectMethodOnDemandChunkRoot(name: string): string | null {
+  return (PROJECT_METHOD_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? 'project-method-lazy' : null;
+}
+
 export function marketplaceBatchOnDemandChunkRoot(name: string): string | null {
   return (MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? 'marketplace-batch-lazy' : null;
 }

@@ -617,6 +617,8 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   // independent arm — a preload of either emitted directory would put the graph
   // back on the cold path without any source moving.
   'project-automation-lazy',
+  'project-method-',
+  'canvas-extension-',
   'agent-provider-lazy',
   // Vite's separate worker build. Registry hygiene, reserved before any worker
   // exists: worker output is fetched by `new Worker(url)` and can never
@@ -748,6 +750,8 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // editor's own Jobs launcher and the Automation panel's provider harness,
   // not an open Agent Run workspace.
   'project-automation-lazy/',
+  'project-method-lazy/',
+  'canvas-extension-lazy/',
   'agent-provider-lazy/',
   // Everything Vite's SEPARATE worker build emits, reserved 2026-09-11 ahead
   // of the CPU-kernel Worker migration. Unlike every root above it, this one
@@ -882,6 +886,8 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   // the provider seat — see the reprice comment on
   // NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES.
   'project-automation-lazy',
+  'project-method-lazy',
+  'canvas-extension-lazy',
   'agent-provider-lazy',
   // Vite's separate worker build (see PRECACHE_ON_DEMAND_PATH_SEGMENTS above).
   // Reserved empty: no worker ships yet. Charged here rather than to the Agent

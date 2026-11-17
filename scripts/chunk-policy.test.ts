@@ -42,6 +42,7 @@ import {
   isProjectMissionOnDemandChunkName,
   isWholeLayerFiltersOnDemandChunkName,
   projectAutomationOnDemandChunkRoot,
+  projectMethodOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   workerOutputFileName,
 } from './chunk-policy';
@@ -80,6 +81,14 @@ describe('isAgentRunOnDemandChunkName', () => {
 });
 
 describe('reviewed non-agent on-demand roots', () => {
+  it('admits only the exact project method chunks', () => {
+    for (const name of ['project-method', 'project-method-contracts']) {
+      expect(projectMethodOnDemandChunkRoot(name)).toBe('project-method-lazy');
+      expect(isAgentRunOnDemandChunkName(name)).toBe(false);
+    }
+    expect(projectMethodOnDemandChunkRoot('project-method-extra')).toBeNull();
+    expect(projectMethodOnDemandChunkRoot('projectMethodTypes')).toBeNull();
+  });
   it('keeps the local picker and provenance inspector on exact, separate paths', () => {
     expect([...LUT_PICKER_ON_DEMAND_CHUNK_NAMES]).toEqual(['lut-picker']);
     expect(isLutPickerOnDemandChunkName('lut-picker')).toBe(true);
@@ -694,7 +703,7 @@ describe('marketplace shared numerical leaf', () => {
 describe('editor first-use codec routing', () => {
   it('registers the PSD codec and vendor as independent first-use chunks', () => {
     expect([...chunkPolicy.EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES]).toEqual([
-      'content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint',
+      'content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint',
     ]);
   });
 });

@@ -1,0 +1,130 @@
+import { sha256Text } from '@/lib/automation/core/digest';
+import {
+  AUTOMATION_JOBS_STORE,
+  AUTOMATION_JOB_ITEMS_STORE,
+  AUTOMATION_METHOD_CANDIDATES_STORE,
+  AUTOMATION_METHOD_PUBLICATIONS_STORE,
+  type AutomationJobLoadResult,
+  type AutomationJobMutationResult,
+} from './database';
+import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
+import type { ProjectMethodPublicationData } from './projectMethodLibrary';
+import { PROJECT_METHOD_JOB_KIND, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal } from './projectMethodTypes';
+import { decodeAutomationJobItem, decodeAutomationJobRecord, type AutomationJobFence, type AutomationJobItem, type AutomationJobRecord } from './types';
+
+interface ProjectMethodStoragePorts {
+  transact<T>(stores: string | string[], mode: IDBTransactionMode, work: (context: { store: (name: string) => IDBObjectStore }) => Promise<T>): Promise<T>;
+  load(jobId: string): Promise<AutomationJobLoadResult>;
+  requestResult<T>(request: IDBRequest<T>): Promise<T>;
+  canonicalJson(value: unknown): string;
+  now(): number;
+  bumpedTime(record: AutomationJobRecord, now: number): number;
+  isLeaseCurrent(record: AutomationJobRecord, fence: AutomationJobFence, now: number): boolean;
+  validateRecord(record: AutomationJobRecord): AutomationJobRecord;
+}
+
+/** Detached result storage opens only on a method operation, before any IndexedDB transaction starts. */
+export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
+  const { requestResult, canonicalJson, bumpedTime, isLeaseCurrent, validateRecord } = ports;
+  return {
+    /** The exact prior row is stored before the Library transaction, never in portable method metadata. */
+    async writeMethodPublicationData(data: ProjectMethodPublicationData): Promise<boolean> {
+      if (data.priorRef.originalHandle || !['handle', 'snapshot'].includes(data.priorSourceKind)) return false;
+      const digest = await sha256Text(canonicalJson(data));
+      if (!data.operationId || !data.commandId || !data.nextTileDocumentId || !Number.isSafeInteger(data.nextRevision) || data.nextRevision < 0
+        || data.id !== `publication:${data.jobId}:${data.ordinal}`) return false;
+      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
+        const job = decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(data.jobId)));
+        const item = decodeAutomationJobItem(await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([data.jobId, data.ordinal])));
+        const target = job?.plan.projectMethod?.targets[data.ordinal];
+        if (!job || job.plan.target.kind !== 'project' || job.plan.target.projectId !== data.projectId || !target || item?.methodKeep?.state !== 'intent'
+          || item.methodKeep.operationId !== data.operationId || data.priorRef.id !== target.documentRefId
+          || data.priorRef.source.kind !== 'snapshot' || (target.headTileDocumentId === null ? data.priorSourceKind !== 'handle' : data.priorSourceKind !== 'snapshot' || data.priorRef.source.tileDocumentId !== target.headTileDocumentId)
+          || (data.priorRef.revisionAtAdd ?? null) !== target.revisionAtAdd || (data.priorRef.versions?.length ?? 0) !== target.versionCount) return false;
+        const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
+        if (await requestResult(publications.get(data.id))) return false;
+        await requestResult(publications.add({ ...data, digest }));
+        return true;
+      });
+    },
+
+    async readMethodPublicationData(operationId: string): Promise<ProjectMethodPublicationData | null> {
+      const stored = await ports.transact(AUTOMATION_METHOD_PUBLICATIONS_STORE, 'readonly', async ({ store }) =>
+        await requestResult(store(AUTOMATION_METHOD_PUBLICATIONS_STORE).index('byOperationId').get(operationId)) as (ProjectMethodPublicationData & { digest: string }) | undefined);
+      if (!stored) return null;
+      const { digest, ...data } = stored;
+      return data.operationId === operationId && !data.priorRef.originalHandle && await sha256Text(canonicalJson(data)) === digest ? data : null;
+    },
+
+    /** Candidate bytes and their successful item receipt settle together, without a Library write. */
+    async stageMethodCandidate(jobId: string, fence: AutomationJobFence, candidate: ProjectMethodCandidateRecord): Promise<AutomationJobMutationResult> {
+      const checked = await ports.load(jobId);
+      if (!checked.job || checked.job.plan.kind !== PROJECT_METHOD_JOB_KIND || candidate.jobId !== jobId
+        || !await validateMethodCandidate(checked.job.plan, candidate)) return { status: 'invalid-transition' };
+      const bytes = methodCandidateByteLength(candidate);
+      if (bytes > 1024 * 1024 * 1024) return { status: 'invalid-transition' };
+      const planJson = canonicalJson(checked.job.plan);
+      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+        const jobs = store(AUTOMATION_JOBS_STORE);
+        const items = store(AUTOMATION_JOB_ITEMS_STORE);
+        const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
+        const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+        const now = ports.now();
+        if (!record || !isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+        const summary = record.batchSummary;
+        const item = decodeAutomationJobItem(await requestResult(items.get([jobId, candidate.ordinal])));
+        if (canonicalJson(record.plan) !== planJson || !summary || summary.activeOrdinal !== candidate.ordinal || !item || item.status !== 'running'
+          || item.exportCount || candidate.id !== `method:${jobId}:${candidate.ordinal}`) return { status: 'invalid-transition' };
+        const ledgerRows = await requestResult(items.getAll()) as AutomationJobItem[];
+        const storedBytes = ledgerRows.reduce((sum, row) => sum + (decodeAutomationJobItem(row)?.methodResult?.storageBytes ?? 0), 0);
+        if (await requestResult(candidates.getKey(candidate.id)) || storedBytes + bytes > 4 * 1024 * 1024 * 1024) return { status: 'invalid-transition' };
+        const methodResult = { candidateId: candidate.id, payloadDigest: candidate.payloadDigest, storageBytes: bytes, executionJson: canonicalJson(candidate.receipt) };
+        const nextItem = { ...item, status: 'succeeded' as const, endedAt: now, methodResult };
+        if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
+        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary,
+          completed: summary.completed + 1, processed: summary.processed + 1, nextOrdinal: candidate.ordinal + 1, activeOrdinal: null, activeTimeMs: null } });
+        await requestResult(candidates.add(candidate));
+        await requestResult(items.put(nextItem));
+        await requestResult(jobs.put(next));
+        return { status: 'updated', job: next };
+      });
+    },
+
+    async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {
+      const snapshot = await ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readonly', async ({ store }) => ({
+        job: decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(jobId))),
+        item: decodeAutomationJobItem(await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([jobId, ordinal]))),
+        candidate: await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(`method:${jobId}:${ordinal}`)) as ProjectMethodCandidateRecord | undefined,
+      }));
+      const { job, item, candidate } = snapshot;
+      if (!job || !item?.methodResult || !candidate || candidate.jobId !== jobId || candidate.ordinal !== ordinal
+        || item.methodResult.candidateId !== candidate.id || item.methodResult.payloadDigest !== candidate.payloadDigest
+        || item.methodResult.executionJson !== canonicalJson(candidate.receipt)) return null;
+      return await validateMethodCandidate(job.plan, candidate) ? candidate : null;
+    },
+
+    /** Compare-and-set journals fence duplicate clicks and uncertain cross-database publication. */
+    async writeMethodKeepJournal(jobId: string, ordinal: number, expectedJson: string, captured: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
+      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+        const jobs = store(AUTOMATION_JOBS_STORE);
+        const items = store(AUTOMATION_JOB_ITEMS_STORE);
+        const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+        const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
+        if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)
+          || !item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson) return { status: 'invalid-transition' };
+        if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(item.methodResult.candidateId))) return { status: 'invalid-transition' };
+        const from = item.methodKeep;
+        const allowed = !from ? captured.state === 'intent' : from.operationId === captured.operationId && (
+          from.state === 'intent' && ['kept', 'uncertain'].includes(captured.state)
+          || from.state === 'uncertain' && !from.publication && captured.state === 'kept'
+          || from.state === 'kept' && captured.state === 'undo-intent'
+          || from.state === 'undo-intent' && ['undone', 'uncertain'].includes(captured.state));
+        if (!allowed || from?.publication && canonicalJson(from.publication) !== canonicalJson(captured.publication)) return { status: 'invalid-transition' };
+        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, ports.now()) });
+        await requestResult(items.put({ ...item, methodKeep: captured }));
+        await requestResult(jobs.put(next));
+        return { status: 'updated', job: next };
+      });
+    },
+  };
+}

@@ -64,6 +64,7 @@ import {
   batchExportReviewOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
+  projectMethodOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
   workerOutputFileName,
   workerEntryFileName,
@@ -249,6 +250,7 @@ function hostedArtifactPostBuild() {
         contentAwareScale: emittedFiles(resolve(dist, 'content-aware-scale-lazy')),
         nativeSelection: emittedFiles(resolve(dist, 'native-selection-lazy')),
         photoActionPreview: emittedFiles(resolve(dist, 'photo-action-preview-lazy')),
+        canvasExtension: emittedFiles(resolve(dist, 'canvas-extension-lazy')),
         imageCodecs: emittedFiles(resolve(dist, 'image-codecs-lazy')),
         exportDialog: emittedFiles(resolve(dist, 'export-dialog-lazy')),
         wandSelectHost: emittedFiles(resolve(dist, 'wand-select-host-lazy')),
@@ -301,6 +303,7 @@ function hostedArtifactPostBuild() {
         // un-enumerated root would be a silent behaviour question rather than a
         // dormant one.
         projectAutomation: emittedFiles(resolve(dist, 'project-automation-lazy')),
+        projectMethod: emittedFiles(resolve(dist, 'project-method-lazy')),
         agentProvider: emittedFiles(resolve(dist, 'agent-provider-lazy')),
         // Everything Vite's SEPARATE worker build emits (see the `worker`
         // block at the bottom of this file). Enumerated for the reason the AX
@@ -733,6 +736,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'gradient-ramp', match: 'prefix', path: 'src/ui/panels/gradient-ramp-lazy/' },
   { chunk: 'library-source-recovery', match: 'prefix', modes: ['hosted'], path: 'src/ui/projects/source-recovery-lazy/' },
   { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
+  // Export and review share the deferred ledger read. A CSV request never needs the review UI.
+  { chunk: 'target-results-snapshot', match: 'exact', path: 'src/lib/automation/project/jobs/targetResultsSnapshot.ts' },
   { chunk: 'target-review', match: 'prefix', path: 'src/ui/automation/jobs/target-review-lazy/' },
   { chunk: 'guide-workflow', match: 'prefix', path: 'src/ui/canvas/guide-workflow-lazy/' },
   { chunk: 'layer-clipping', match: 'prefix', path: 'src/ui/panels/layer-clipping-lazy/' },
@@ -1091,9 +1096,42 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/generalImageCopy.ts' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/' },
+  // The Jobs ledger and command grammar decode synchronously. Their execution paths import these chunks on demand.
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCandidate.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCopy.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodExecutor.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodKeep.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodLibrary.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodNativePixels.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodPlan.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodResources.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodStorage.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodAutomation.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodInvocation.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCatalog.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalRunner.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleProof.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleSelection.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodVersionModel.ts' },
+  // Engine sessions read the method grammar without evaluating the local Jobs runner.
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/compositionProtocol.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodProtocol.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodRecipeProtocol.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodRecipeTypes.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodTypes.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodReferenceWitness.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodSupportSetPreparationTypes.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodRegionPreparationProtocol.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodRegionPreparationTypes.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/collection/collectionRepairProtocol.ts' },
+  { chunk: 'project-method-contracts', match: 'exact', path: 'src/lib/automation/generalImage/collection/collectionRepairTypes.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodOutputs.ts' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/lib/automation/generalImage/' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/automationRuntime/generalImage/' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/canvas/agent/generalImage/' },
+  { chunk: 'canvas-extension', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },
   { chunk: 'marketplace-color-difference', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
@@ -1263,6 +1301,7 @@ export function emittedChunkFileName(chunkName: string): string {
   if (librarySourceRecoveryRoot) return `${librarySourceRecoveryRoot}/[name]-[hash].js`;
   const exportComparisonRoot = exportComparisonOnDemandChunkRoot(chunkName);
   if (exportComparisonRoot) return `${exportComparisonRoot}/[name]-[hash].js`;
+  if (chunkName === 'target-results-snapshot') return 'target-review-lazy/[name]-[hash].js';
   const targetReviewRoot = targetReviewOnDemandChunkRoot(chunkName);
   if (targetReviewRoot) return `${targetReviewRoot}/[name]-[hash].js`;
   const guideWorkflowRoot = guideWorkflowOnDemandChunkRoot(chunkName);
@@ -1335,6 +1374,8 @@ export function emittedChunkFileName(chunkName: string): string {
   // exactly one chunk under `project-mission-lazy/`.
   const projectAutomationRoot = projectAutomationOnDemandChunkRoot(chunkName);
   if (projectAutomationRoot) return `${projectAutomationRoot}/[name]-[hash].js`;
+  const projectMethodRoot = projectMethodOnDemandChunkRoot(chunkName);
+  if (projectMethodRoot) return `${projectMethodRoot}/[name]-[hash].js`;
   const agentProviderRoot = agentProviderOnDemandChunkRoot(chunkName);
   if (agentProviderRoot) return `${agentProviderRoot}/[name]-[hash].js`;
   return isAgentRunChunk
