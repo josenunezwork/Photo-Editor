@@ -2,8 +2,8 @@
  * Session-scoped LRU cache for DPR-sized local project thumbnails.
  *
  * IndexedDB project metadata caps each durable `LibraryDocumentRef.thumbnail`
- * at `MAX_LIBRARY_THUMBNAIL_BYTES` (48 KiB), which is smaller than a sharp 2x
- * DPR cover or large grid tile on detailed photographs. Caching rendered local
+ * at `MAX_LIBRARY_THUMBNAIL_BYTES` (48 KiB), which is smaller than a sharp high-DPR
+ * cover or large grid tile on detailed photographs. Caching rendered local
  * data URLs by exact source identity (`tileDocumentId` for snapshots, object
  * identity + dimensions for file handles) serves instant sharp previews across
  * view switches and size changes while automatically missing whenever a saved
@@ -39,7 +39,7 @@ export function projectThumbnailCacheKey(ref: LibraryDocumentRef): string | null
     return `snapshot:${ref.source.tileDocumentId}`;
   }
   if (ref.source.kind === 'handle') {
-    return `handle:${handleCacheId(ref.source.handle)}:${ref.width}x${ref.height}`;
+    return `handle:${handleCacheId(ref.source.handle)}:${ref.width}:${ref.height}`;
   }
   return null;
 }

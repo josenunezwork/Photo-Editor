@@ -59,7 +59,7 @@ export function ProjectDocumentSelectionResults({ result, removal, progress, bus
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p aria-live="polite" aria-atomic="true" className="font-medium text-primary">{PROJECT_BATCH_EXPORT_COPY.requestedPhotos(result.outcomes.length)}</p>
         <details className="min-w-0 flex-1">
-          <summary className="focus-ring inline-flex cursor-pointer rounded text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
+          <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
           <div className="mt-2">
             <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
             <p className="mt-1 text-[11px] leading-5 text-secondary">{COPY.exportNotice}</p>

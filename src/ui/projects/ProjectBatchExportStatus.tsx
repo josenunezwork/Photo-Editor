@@ -27,7 +27,7 @@ export function ProjectBatchExportStatus({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p aria-live="polite" aria-atomic="true" className="font-medium text-primary">{COPY.requestedPhotos(view.requested)}</p>
         <details className="min-w-0 flex-1">
-          <summary className="focus-ring inline-flex cursor-pointer rounded text-secondary hover:text-primary">{COPY.details}</summary>
+          <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{COPY.details}</summary>
           <div className="mt-1.5 space-y-0.5 text-secondary">
             <p>{COPY.scope(view.projectName, view.scope, view.total)}</p>
             <p>{COPY.result(view.requested, view.failed, view.unrequested)}</p>
