@@ -66,6 +66,7 @@ function project(id = 'project-1', updatedAt = 10): LibraryProject {
 
 function runtime(calls: string[]): AutomationRuntime {
   return {
+    retainProjectResult: async () => ({ tileDocumentId: 'retained-result', projectUpdatedAt: 11 }),
     actions: {
       exportComposite: async () => undefined,
       fitToWindow: () => undefined,
@@ -215,6 +216,24 @@ async function putRawJobItem(
 }
 
 describe('AutomationJobCoordinator', () => {
+  it('records a low-confidence cutout as a skipped photo needing a check and continues the batch', async () => {
+    const database = new AutomationJobsDatabase({ databaseName: `coord-cutout-${Math.random()}`, indexedDb: new IDBFactory() });
+    const current = project();
+    current.documents.push({ ...current.documents[0]!, id: 'second-photo' });
+    await submit(database, current);
+    const queued = (await database.list()).jobs[0]!;
+    const run = vi.fn(async (_recipe, documents) => {
+      const result: Awaited<ReturnType<typeof runAutomationProjectBatch>> = completedTarget(documents);
+      if (documents[0]!.id !== 'second-photo') result.result.files[0]!.result.needsCheck = 'Needs a check: uncertain matte';
+      return result;
+    });
+    await new AutomationJobCoordinator({ database, ownerId: 'cutout-tab', getProject: async () => current, getRuntime: () => runtime([]), runProjectBatch: run }).runNext();
+    const items = (await database.listItems(queued.id)).items;
+    expect(items[0]).toMatchObject({ status: 'skipped', exportCount: 0, skipReason: 'Needs a check: uncertain matte' });
+    expect(items[1]).toMatchObject({ status: 'succeeded' });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('treats a future not-before job as idle, then claims it at the boundary', async () => {
     let clock = 1_000;
     const database = new AutomationJobsDatabase({

@@ -358,7 +358,10 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
   'agent-reviewed-areas',
   'agent-ask-draft',
-  'agent-ask-set',
+  'agent-ask-replay',
+  'agent-preparation-shared',
+  'agent-pixel-math',
+  'agent-set-pixels',
   'agent-image-task',
   // Shared tool-name and limit constants remain their own initialization leaf
   // behind the existing Agent Run first-use boundary.
@@ -502,6 +505,7 @@ export const CULL_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-mode', 'project-p
 /** Local segmentation's reviewed first-use host and LiteRT JavaScript runtime. */
 export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'local-segmentation',
+  'segmentation-worker-math',
   'litert-runtime',
 ] as const);
 /** Exact reviewed Creative Studio workspace and local artifact-rendering entries. */
@@ -665,7 +669,7 @@ export const VECTOR_ANCHOR_GEOMETRY_ON_DEMAND_CHUNK_NAMES = Object.freeze(['vect
 export const SHAPE_SELECTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['shape-selection'] as const);
 export const LAYER_STYLE_SELECTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-style-selection'] as const);
 export const CULL_PREVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-preview'] as const);
-export const MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['marketplace-batch', 'marketplace-color-difference'] as const);
+export const MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['marketplace-batch', 'marketplace-color-difference', 'set-photo-math', 'agent-ask-set'] as const);
 export const DOCUMENT_CLOSE_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['document-close-review'] as const);
 export const LAYER_PHOTOGRAPHIC_MERGE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-photographic-merge'] as const);
 export const EFFECT_SETTINGS_REUSE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['effect-settings-reuse'] as const);
@@ -1044,7 +1048,7 @@ export function workerOutputFileName(kind: WorkerOutputFileKind): string {
 
 /** Ask and the image engine construct these workers; editor workers keep their own aggregate. */
 export function workerEntryFileName(chunk: { readonly name: string }): string {
-  return ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker'].includes(chunk.name)
+  return ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker', 'generalImageConnection.worker'].includes(chunk.name)
     ? 'agent-lazy/[name]-[hash].js'
     : workerOutputFileName('entry');
 }

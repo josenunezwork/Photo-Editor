@@ -77,6 +77,7 @@ export const AUTOMATION_RECIPE_SCHEMA = {
           },
           { type: 'object', required: ['type', 'color'], properties: { type: { enum: ['set-foreground-color', 'set-background-color'] }, color: { type: 'string', anyOf: [{ pattern: '^#[0-9a-fA-F]{6}$' }, { pattern: '{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}' }] } }, additionalProperties: false },
           { type: 'object', required: ['type', 'width', 'height'], properties: { type: { const: 'resize-canvas' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 }, anchor: { type: 'string' } }, additionalProperties: false },
+          { type: 'object', required: ['type'], properties: { type: { const: 'isolate-subject' } }, additionalProperties: false },
           { type: 'object', required: ['type'], properties: { type: { const: 'fit-to-window' } }, additionalProperties: false },
           {
             type: 'object',

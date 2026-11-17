@@ -60,6 +60,7 @@ tests/fixtures/photos/*
 
 # Local real-photo review evidence stays on this device.
 /.artifacts/asktriage/
+/.artifacts/pmgrid2/
 
 # Lane evidence (bundle cuts, guard and speed runs, gate flake logs) stays local; lint scans tracked .mjs here.
 /.artifacts/bootcut2/
@@ -69,3 +70,4 @@ tests/fixtures/photos/*
 /.artifacts/filterspeed/
 /.artifacts/gateflakes/
 /.artifacts/askwalk/
+/.artifacts/askset/

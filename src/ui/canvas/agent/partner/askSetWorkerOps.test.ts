@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import {
+  analyzeSetTileInWorker,
+  applyOperationsPreviewRgba,
+  computeSubjectLaplacianSharpness,
+  renderSetTilePreviewInWorker,
+} from './askSetWorkerOps';
+
+function createProductScene(width: number, height: number, blurred: boolean): {
+  readonly rgba: Uint8Array;
+  readonly alpha: Uint8Array;
+} {
+  const rgba = new Uint8Array(width * height * 4);
+  const alpha = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x;
+      const p = idx * 4;
+      const inSubject = x >= width * 0.3 && x < width * 0.7 && y >= height * 0.25 && y < height * 0.75;
+      if (!inSubject) {
+        rgba[p] = 236;
+        rgba[p + 1] = 236;
+        rgba[p + 2] = 238;
+        rgba[p + 3] = 255;
+        alpha[idx] = 0;
+        continue;
+      }
+      alpha[idx] = 255;
+      if (blurred) {
+        const grad = Math.round(110 + 14 * Math.sin(x * 0.08) + 14 * Math.cos(y * 0.08));
+        rgba[p] = grad;
+        rgba[p + 1] = grad - 10;
+        rgba[p + 2] = grad - 20;
+        rgba[p + 3] = 255;
+      } else {
+        const checker = ((x >> 1) + (y >> 1)) % 2 === 0 ? 185 : 48;
+        rgba[p] = checker;
+        rgba[p + 1] = Math.max(0, checker - 12);
+        rgba[p + 2] = Math.max(0, checker - 24);
+        rgba[p + 3] = 255;
+      }
+    }
+  }
+  return { rgba, alpha };
+}
+
+describe('askSetWorkerOps', () => {
+  it('measures subject sharpness without letting a smooth studio backdrop dilute crisp product detail', () => {
+    const crisp = createProductScene(128, 128, false);
+    const soft = createProductScene(128, 128, true);
+
+    const crispScore = computeSubjectLaplacianSharpness(crisp.rgba, 128, 128, crisp.alpha);
+    const softScore = computeSubjectLaplacianSharpness(soft.rgba, 128, 128, soft.alpha);
+
+    expect(crispScore).toBeGreaterThan(200);
+    expect(softScore).toBeLessThan(12);
+  });
+
+  it('grades clean cutouts as high confidence and flags border-cropped or missing masks as low confidence', async () => {
+    const clean = createProductScene(96, 96, false);
+    const highResult = await analyzeSetTileInWorker({
+      tileId: 'tile-clean',
+      width: 96,
+      height: 96,
+      rgba: clean.rgba,
+      cutoutAlpha: clean.alpha,
+      cutoutWidth: 96,
+      cutoutHeight: 96,
+      cutoutMethod: 'plain-background',
+      hasFace: false,
+      needsCutout: true,
+      frameSubjectRequested: true,
+      previewMaxEdge: 96,
+    });
+    expect(highResult.matteConfidence).toBe('high');
+    expect(highResult.beforePng.byteLength).toBeGreaterThan(64);
+
+    // Mask clipped along one source edge (>4% of bottom border, <20% of total perimeter) cannot be framed safely.
+    const clippedAlpha = new Uint8Array(96 * 96);
+    for (let y = 36; y < 96; y += 1) {
+      for (let x = 32; x < 64; x += 1) {
+        clippedAlpha[y * 96 + x] = 255;
+      }
+    }
+    const lowResult = await analyzeSetTileInWorker({
+      tileId: 'tile-clipped',
+      width: 96,
+      height: 96,
+      rgba: clean.rgba,
+      cutoutAlpha: clippedAlpha,
+      cutoutWidth: 96,
+      cutoutHeight: 96,
+      cutoutMethod: 'portrait',
+      hasFace: false,
+      needsCutout: true,
+      frameSubjectRequested: true,
+      previewMaxEdge: 96,
+    });
+    expect(lowResult.matteConfidence).toBe('low');
+    expect(lowResult.matteReason).toBe('cropped-at-source-frame');
+  });
+
+  it('flags a matte single-photo Ask would refuse, even on a plain backdrop', async () => {
+    const clean = createProductScene(96, 96, false);
+    // A person-model matte with no face that misses the product: plain backdrop, no border contact.
+    const strayAlpha = new Uint8Array(96 * 96);
+    for (let y = 30; y < 60; y += 1) {
+      for (let x = 4; x < 20; x += 1) strayAlpha[y * 96 + x] = 255;
+    }
+    const result = await analyzeSetTileInWorker({
+      tileId: 'tile-stray',
+      width: 96,
+      height: 96,
+      rgba: clean.rgba,
+      cutoutAlpha: strayAlpha,
+      cutoutWidth: 96,
+      cutoutHeight: 96,
+      cutoutMethod: 'portrait',
+      hasFace: false,
+      needsCutout: true,
+      frameSubjectRequested: false,
+      previewMaxEdge: 96,
+    });
+    expect(result.matteConfidence).toBe('low');
+    expect(result.matteReason).toBe('not-separated');
+  });
+
+  it('renders background replacement and linear-light adjustments for set preview tiles', async () => {
+    const scene = createProductScene(80, 80, false);
+    const operations = [
+      {
+        kind: 'exposure' as const,
+        scope: { kind: 'whole-photo' as const },
+        exposureMilliEv: 350,
+        brightnessPermille: 0,
+        contrastPermille: 0,
+      },
+      {
+        kind: 'temperature' as const,
+        scope: { kind: 'whole-photo' as const },
+        temperaturePermille: -240,
+        tintPermille: 0,
+      },
+    ];
+
+    const adjustedPixels = applyOperationsPreviewRgba(scene.rgba, 80, 80, operations);
+    // Center pixel in subject gets brighter and cooler (higher blue relative to red).
+    const centerIdx = (40 * 80 + 40) * 4;
+    expect(adjustedPixels[centerIdx + 2]!).toBeGreaterThan(scene.rgba[centerIdx + 2]!);
+
+    const rendered = await renderSetTilePreviewInWorker({
+      width: 80,
+      height: 80,
+      rgba: scene.rgba,
+      cutoutAlpha: scene.alpha,
+      cutoutWidth: 80,
+      cutoutHeight: 80,
+      hasFace: false,
+      matteConfidence: 'high',
+      sourceBorderContact: 0,
+      backgroundFill: {
+        rgb: [255, 255, 255],
+        hex: '#ffffff',
+        label: 'White',
+        transparent: false,
+        frameSubject: true,
+        margin: 0.075,
+        shadow: 'keep',
+      },
+      operations,
+      previewMaxEdge: 80,
+    });
+
+    expect(rendered.previewWidth).toBe(80);
+    expect(rendered.previewHeight).toBe(80);
+    expect(rendered.afterPng.byteLength).toBeGreaterThan(64);
+  });
+});
+
+it('excludes a face matte with an enclosed cheek hole from automatic high-confidence Keeps', async () => {
+  const scene = createProductScene(128, 128, false);
+  const input = { tileId: 'portrait', width: 128, height: 128, rgba: scene.rgba, cutoutAlpha: scene.alpha,
+    cutoutWidth: 128, cutoutHeight: 128, cutoutMethod: 'portrait' as const, hasFace: true, needsCutout: true };
+  expect((await analyzeSetTileInWorker(input)).matteConfidence).toBe('high');
+  for (let y = 48; y < 56; y += 1) scene.alpha.fill(0, y * 128 + 60, y * 128 + 68);
+  expect((await analyzeSetTileInWorker(input)).matteConfidence).toBe('low');
+});

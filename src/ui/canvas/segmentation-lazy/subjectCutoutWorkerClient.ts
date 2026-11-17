@@ -11,9 +11,9 @@ export type SubjectCutoutWorkerResponse = { id: number } & ({ ok: true; result: 
  * `photo-measurement` messages to one, so they ship no second copy of the segmentation code.
  */
 export function createSubjectCutoutWorker(): Worker {
-  // LiteRT uses importScripts. Vite serves ESM in development, so import that module inside a classic worker.
-  if (!import.meta.env.DEV || typeof URL.createObjectURL !== 'function') return new Worker(workerUrl);
-  const url = new URL(workerUrl, document.baseURI).toString();
+  // LiteRT uses importScripts; import the shared ESM graph inside a classic worker in both build modes.
+  if (typeof URL.createObjectURL !== 'function') return new Worker(workerUrl, { type: 'module' });
+  const url = new URL(workerUrl, globalThis.location.href).toString();
   const bootstrap = URL.createObjectURL(new Blob([
     `const queued = []; self.onmessage = event => queued.push(event); import(${JSON.stringify(url)}).then(() => { const handle = self.onmessage; for (const event of queued) handle(event); }).catch(error => { throw error; });`,
   ], { type: 'text/javascript' }));

@@ -461,6 +461,21 @@ function assessFidelityCapacity(
   };
 }
 
+/** Reads writable headroom without deleting or evicting a saved version. */
+export async function projectSnapshotStorageHeadroom(): Promise<number | null> {
+  if (!idbAvailable()) return null;
+  try {
+    await snapshotMutationQueue;
+    const origin = await estimateBrowserStorage();
+    if (origin && origin.quotaBytes > 0) {
+      return Math.max(0, origin.quotaBytes - originHeadroomBytes(origin.quotaBytes) - origin.usageBytes);
+    }
+    return Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - await aggregateSnapshotBytes(''));
+  } catch {
+    return null;
+  }
+}
+
 /** Reads origin storage quota + tile residency and returns an explicit save/offer/block decision. */
 export async function assessProjectSnapshotCapacity(
   document: Document,
@@ -1309,11 +1324,13 @@ export async function loadProjectDocumentCompositeRegion(
 
   try {
     await snapshotMutationQueue;
+    // A non-finite request field becomes the smallest safe value, never NaN geometry.
+    const finite = (value: number): number => (Number.isFinite(value) ? Math.round(value) : 0);
     const clampCrop = (sourceWidth: number, sourceHeight: number) => {
-      const w = Math.max(1, Math.min(sourceWidth, MAX_COMPOSITE_REGION_EDGE, Math.round(region.width)));
-      const h = Math.max(1, Math.min(sourceHeight, MAX_COMPOSITE_REGION_EDGE, Math.round(region.height)));
-      const x = Math.max(0, Math.min(sourceWidth - w, Math.round(region.x)));
-      const y = Math.max(0, Math.min(sourceHeight - h, Math.round(region.y)));
+      const w = Math.max(1, Math.min(sourceWidth, MAX_COMPOSITE_REGION_EDGE, finite(region.width)));
+      const h = Math.max(1, Math.min(sourceHeight, MAX_COMPOSITE_REGION_EDGE, finite(region.height)));
+      const x = Math.max(0, Math.min(sourceWidth - w, finite(region.x)));
+      const y = Math.max(0, Math.min(sourceHeight - h, finite(region.y)));
       return { x, y, width: w, height: h };
     };
 

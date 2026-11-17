@@ -139,7 +139,9 @@ export const BOOT_GZIP_BUDGET_BYTES = 695 * KB;
 // ADR 0146: install precache moves to 1505 kB (measured 1503.5 kB). The growth is the offline save path —
 // shared-picture snapshot storage, transactional tile writes, integrity scans and reclaim — which must be
 // installed so saving works offline and never half-writes a project. Optional UI was checked and is under 1 kB.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1505 * KB;
+// ADR 0147: install precache moves to 1515 kB (measured 1511.0 kB). The growth is project work that must run
+// offline — selection-scoped recipes, recipe results kept as project versions, quick filters and rename.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1515 * KB;
 // Ask is fetched on first open, so its aggregate does not add startup or
 // install-precache bytes. At the planning session's measured 374.7 kB gzip,
 // the 375 kB ceiling encourages shorter code instead of better on-device work.
@@ -171,12 +173,13 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 730 * KB;
 // The planning session under the owner's delegation reserves 780 kB for the
 // non-Agent aggregate after moving the roughly 90 kB PSD codec to first use.
 // It measured 616.75 -> 706.75 kB then, and 730 kB after export preview, curves and mask work landed; this bounds download on first use, not start-up.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 780 * KB;
+// ADR 0147: 785 kB (measured 780.23 kB) for whole-set Ask's set pipeline in the marketplace first-use group.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 785 * KB;
 // The same rule independently prices agentic's measured 543,103 bytes at
 // 565,000, leaving 21,897 (4.03%); keeping 549 kB leaves only 5,897 bytes.
 // Mode selection, first-use routing, privacy and source-shape checks stay binding.
 // Agentic receives the same 80 kB increase, preserving its 5 kB mode allowance.
-export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 785 * KB;
+export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 790 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.

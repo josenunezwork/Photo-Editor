@@ -8,10 +8,18 @@ import {
   type AskPrepDigestMaskResponse,
   type AskPrepExpandMaskResponse,
   type AskPrepPhotoStatisticsResponse,
+  type AskPrepSetTileAnalyzeResponse,
+  type AskPrepSetTileRenderResponse,
   type AskPrepSha256Response,
   type AskPreparationWorkerRequest,
   type AskPreparationWorkerResponse,
 } from './askPreparationWorkerProtocol';
+import type {
+  AskSetTileAnalyzeInput,
+  AskSetTileAnalyzeOutput,
+  AskSetTileRenderInput,
+  AskSetTileRenderOutput,
+} from './askSetWorkerOps';
 
 export interface AskPreparationWorkerLike {
   onmessage: ((event: MessageEvent<AskPreparationWorkerResponse>) => void) | null;
@@ -428,6 +436,48 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
         : null;
       if (input.signal?.aborted) return null;
       return { alpha8: input.alpha8, digest, admitted, flippedFloatMask };
+    },
+
+    async analyzeSetTile(
+      payload: AskSetTileAnalyzeInput,
+      signal?: AbortSignal,
+    ): Promise<AskSetTileAnalyzeOutput | null> {
+      if (signal?.aborted) return null;
+      const response = await callWorker(
+        id => ({ request: { id, kind: 'set-tile-analyze', payload } }),
+        signal,
+      );
+      if (response) {
+        if (!response.ok || response.kind !== 'set-tile-analyze') return null;
+        return (response as AskPrepSetTileAnalyzeResponse).result;
+      }
+      if (signal?.aborted) return null;
+      const ok = await yieldToAskInput(signal, { background: true });
+      if (!ok) return null;
+      const fallback = await executeAskPreparationRequest({ id: 0, kind: 'set-tile-analyze', payload });
+      if (!fallback.response.ok || fallback.response.kind !== 'set-tile-analyze') return null;
+      return fallback.response.result;
+    },
+
+    async renderSetTilePreview(
+      payload: AskSetTileRenderInput,
+      signal?: AbortSignal,
+    ): Promise<AskSetTileRenderOutput | null> {
+      if (signal?.aborted) return null;
+      const response = await callWorker(
+        id => ({ request: { id, kind: 'set-tile-render', payload } }),
+        signal,
+      );
+      if (response) {
+        if (!response.ok || response.kind !== 'set-tile-render') return null;
+        return (response as AskPrepSetTileRenderResponse).result;
+      }
+      if (signal?.aborted) return null;
+      const ok = await yieldToAskInput(signal, { background: true });
+      if (!ok) return null;
+      const fallback = await executeAskPreparationRequest({ id: 0, kind: 'set-tile-render', payload });
+      if (!fallback.response.ok || fallback.response.kind !== 'set-tile-render') return null;
+      return fallback.response.result;
     },
 
     dispose(): void {

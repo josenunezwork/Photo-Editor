@@ -32,6 +32,7 @@ import {
   PROJECT_SNAPSHOT_TILE_DATABASE,
   assembleSnapshotPixelBuffer,
   assessProjectSnapshotCapacity,
+  projectSnapshotStorageHeadroom,
   deleteProjectDocumentSnapshot,
   downsamplePixelBuffer,
   estimateProjectSnapshotBytes,
@@ -1676,5 +1677,20 @@ describe('snapshot format compatibility (legacy tiles beside shared resources)',
     await deleteProjectDocumentSnapshot(saved.tileDocumentId);
     expect((await libraryTileKeys()).some((key) => key.startsWith('__cas__:'))).toBe(false);
     expect((await loadProjectDocumentComposite('legacy-second'))?.data).toEqual(composite.data);
+  });
+});
+
+
+describe('project snapshot storage headroom', () => {
+  it('reserves origin safety headroom without reclaiming any stored data', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('navigator', { storage: { estimate: async () => ({ quota: 1000, usage: 700 }) } });
+    try { expect(await projectSnapshotStorageHeadroom()).toBe(250); }
+    finally { vi.unstubAllGlobals(); }
+  });
+  it('reports unavailable storage rather than granting an unchecked write', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    try { expect(await projectSnapshotStorageHeadroom()).toBeNull(); }
+    finally { vi.unstubAllGlobals(); }
   });
 });

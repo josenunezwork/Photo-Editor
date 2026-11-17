@@ -148,6 +148,23 @@ describe('AutomationJobsDatabase', () => {
     database = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now });
   });
 
+  it('retains the saved recipe result in the fenced target settlement and rejects malformed receipts', async () => {
+    const projectPlan = plan({ kind: 'project-batch-v1', recipeVersion: 'project-updated-at:100', target: { kind: 'project', projectId: 'p' },
+      attachments: [{ kind: 'project-document', id: 'a', projectId: 'p', documentRefId: 'a', name: 'A' }],
+      steps: [{ id: 'preflight', label: 'Verify Project', sideEffect: 'none' }, { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }],
+    });
+    await database.submit({ id: 'retained', dedupeKey: 'retained', plan: projectPlan });
+    const claim = await database.claim('retained', 'worker', 1000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.updateStep('retained', claim.fence, 'preflight', { status: 'running' });
+    await database.updateStep('retained', claim.fence, 'preflight', { status: 'succeeded' });
+    await database.updateStep('retained', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('retained', claim.fence, 0);
+    await expect(database.finishItem('retained', claim.fence, 0, 1, undefined, undefined, { tileDocumentId: '', projectUpdatedAt: 101 })).rejects.toThrow(/invalid/);
+    await database.finishItem('retained', claim.fence, 0, 1, undefined, undefined, { tileDocumentId: 'result-a', projectUpdatedAt: 101 });
+    expect((await database.listItems('retained')).items[0].projectResult).toEqual({ tileDocumentId: 'result-a', projectUpdatedAt: 101 });
+  });
+
   it('sets a queued job not-before time within the bounded horizon', async () => {
     await database.submit(submission('not-before-accepted'));
 

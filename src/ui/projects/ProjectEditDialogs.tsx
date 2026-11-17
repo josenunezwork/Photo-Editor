@@ -26,8 +26,8 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
       if (!session || !ref) throw new Error(COPY.changed);
       await actions.switchDocumentTab(session.tabId);
       if (useEditorStore.getState().document !== session.document) throw new Error(COPY.changed);
-      await saveProjectEdit(project.id, ref, session.document, actions, fidelity);
-      setMessage(COPY.saved);
+      const saved = await saveProjectEdit(project.id, ref, session.document, actions, fidelity);
+      setMessage(saved === ref ? COPY.alreadySaved : COPY.saved);
     } catch (error) { setMessage(error instanceof Error ? error.message : COPY.failed); }
     finally { setBusy(false); }
   };
@@ -39,7 +39,7 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
       {fidelity === 'flattened' ? COPY.renderedMeaning : COPY.saveMeaning}
     </label>
     {message ? <p role="status" className="mt-3 text-[12px]">{message}</p> : null}
-    <div className="mt-4 flex gap-2"><button type="button" className={BUTTON} disabled={busy || message === COPY.saved} onClick={() => { void save(); }}>{COPY.save}</button>
+    <div className="mt-4 flex gap-2"><button type="button" className={BUTTON} disabled={busy || (message === COPY.saved || message === COPY.alreadySaved)} onClick={() => { void save(); }}>{COPY.save}</button>
       <button type="button" className={BUTTON} disabled={busy} onClick={onClose}>{COPY.close}</button></div>
   </Dialog>;
 }

@@ -15,7 +15,9 @@ export function useDocumentTabPreview(rendererRef: RefObject<Compositor | null>,
     let cancelled = false;
     let idle: number | undefined;
     let timer: number;
+    const revision = document.revision;
     const current = () => !cancelled && useEditorStore.getState().document === document
+      && document.revision === revision
       && useDocumentTabsStore.getState().activeTabId === tabId
       && !useDocumentTabsStore.getState().busy && !editIsActive();
     const capture = async () => {
@@ -37,7 +39,7 @@ export function useDocumentTabPreview(rendererRef: RefObject<Compositor | null>,
           return;
         }
         const state = useDocumentTabsStore.getState();
-        state.publish(state.tabs.map(tab => tab.id === tabId ? { ...tab, preview } : tab));
+        state.publish(state.tabs.map(tab => tab.id === tabId ? { ...tab, preview, previewRevision: revision } : tab));
       } catch {
         // Display-only encoding cannot interrupt editing or document paging.
       }

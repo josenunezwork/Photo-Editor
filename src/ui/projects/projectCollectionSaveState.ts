@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { create } from 'zustand';
 
 import type { ProjectCollectionSaveStatus } from '@/lib/document/documentStats';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore, type DocumentTabsState } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -19,13 +19,15 @@ import { getProjectDocumentLink } from './projectDocumentLinkage';
  * edit branches that reuse a revision number. Every read re-verifies that the
  * target project and snapshot `tileDocumentId` still hold the head in
  * `useLibraryStore`, failing closed if the photo was restored, replaced, or
- * removed after the save.
+ * removed after the save. Only an editable save counts: a flattened save drops
+ * layers, so closing a tab on it must still ask.
  */
 export interface ProjectCollectionSaveReceipt {
   readonly projectId: string;
   readonly projectName: string;
   readonly refId: string;
   readonly tileDocumentId: string;
+  readonly fidelity: SnapshotFidelity;
   readonly savedAt: number;
 }
 
@@ -44,13 +46,23 @@ export function recordProjectCollectionSave(
   useProjectCollectionSaveStore.setState((state) => ({ epoch: state.epoch + 1 }));
 }
 
+/** The raw receipt for one photo, at any fidelity; callers compare it with the head they hold. */
+export function readProjectCollectionSaveReceipt(
+  document: Document,
+  projectId: string,
+  refId: string,
+): Readonly<ProjectCollectionSaveReceipt> | null {
+  const receipt = receipts.get(document);
+  return receipt && receipt.projectId === projectId && receipt.refId === refId ? receipt : null;
+}
+
 export function readProjectCollectionSave(
   document: Document | null | undefined,
   projects: readonly LibraryProject[],
 ): Readonly<ProjectCollectionSaveReceipt> | null {
   if (!document) return null;
   const receipt = receipts.get(document);
-  if (!receipt) return null;
+  if (!receipt || receipt.fidelity !== 'editable') return null;
   const project = projects.find((entry) => entry.id === receipt.projectId);
   const ref = project?.documents.find((entry) => entry.id === receipt.refId);
   if (
@@ -64,6 +76,17 @@ export function readProjectCollectionSave(
   return receipt.projectName === project.name
     ? receipt
     : Object.freeze({ ...receipt, projectName: project.name });
+}
+
+/**
+ * Whether closing this tab may lose work: it is dirty and its exact Document is
+ * not the editable head of its project photo. Close confirmation reads this.
+ */
+export function documentTabHasUnsavedWork(
+  tab: { readonly dirty: boolean; readonly session?: { readonly document: Document | null } | null },
+  projects: readonly LibraryProject[],
+): boolean {
+  return tab.dirty && readProjectCollectionSave(tab.session?.document, projects) === null;
 }
 
 export function resolveProjectCollectionSaveStatus(

@@ -3,7 +3,7 @@ import { makeSingleLayerDocument } from '@/test/factories';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { projectEditorSession, projectEditorThumbnail, projectSessionHasUnsavedEdit } from './projectEditorSession';
+import { projectEditorSession, projectEditorThumbnail, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
 afterEach(clearProjectDocumentLinks);
 describe('project editor sessions', () => {
   it('uses current editor state for the active tab and its existing thumbnail', () => {
@@ -57,4 +57,18 @@ it('keeps a live edit visible when an unchanged copy is opened later, and prefer
     const activeEdit = { ...later, revision: later.revision + 1 };
     expect(projectEditorSession('p', 'r', tabs, 'later', activeEdit)?.document).toBe(activeEdit);
   } finally { useEditorStore.setState(baseline, true); }
+});
+
+it('yields to the saved head thumbnail once a version is saved or when the tab preview belongs to an older revision', () => {
+  const savedHead = 'data:image/webp;base64,UklGRg==';
+  const staleColourPreview = 'data:image/png;base64,Y29sb3Vy';
+  const liveBwPreview = 'data:image/png;base64,Ync=';
+  const document = { ...makeSingleLayerDocument(), revision: 2 };
+  const savedRef = { id: 'r', revisionAtAdd: 2, thumbnail: savedHead } as import('@/lib/library/types').LibraryDocumentRef;
+  const unsavedRef = { id: 'r', revisionAtAdd: 1, thumbnail: savedHead } as import('@/lib/library/types').LibraryDocumentRef;
+
+  expect(projectUnsavedSessionPreview(savedRef, { tabId: 't', document, preview: staleColourPreview, previewRevision: 1 })).toBeNull();
+  expect(projectUnsavedSessionPreview(savedRef, { tabId: 't', document, preview: liveBwPreview, previewRevision: 2 })).toBeNull();
+  expect(projectUnsavedSessionPreview(unsavedRef, { tabId: 't', document, preview: staleColourPreview, previewRevision: 1 })).toBeNull();
+  expect(projectUnsavedSessionPreview(unsavedRef, { tabId: 't', document, preview: liveBwPreview, previewRevision: 2 })).toBe(liveBwPreview);
 });

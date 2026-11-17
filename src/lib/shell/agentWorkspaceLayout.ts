@@ -322,6 +322,8 @@ interface AgentWorkspaceLayoutState {
   retained: boolean;
   automatic: boolean;
   pendingPhotoId: string | null;
+  /** Session-only project scope captured by an explicit Ask navigation from the Library. */
+  projectScopeId: string | null;
   showAskOnPhotoOpen: boolean;
   /** Ask and the legacy workspace share one shell; this preference grants no work. */
   surface: 'legacy' | 'ask';
@@ -433,6 +435,7 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   retained: false,
   automatic: false,
   pendingPhotoId: null,
+  projectScopeId: null,
   showAskOnPhotoOpen: loadShowAskOnPhotoOpen(),
   surface: 'ask',
   editorPanelsVisible: false,
@@ -450,7 +453,7 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   askLegacyNavigation: null,
   parkable: false,
   parkRun: null,
-  reservePhoto: (pendingPhotoId) => set({ pendingPhotoId }),
+  reservePhoto: (pendingPhotoId) => set({ pendingPhotoId, projectScopeId: null }),
   revealPhoto: (documentId) => set(state => state.pendingPhotoId === documentId && state.showAskOnPhotoOpen
     ? { pendingPhotoId: null, open: true, retained: true, automatic: true, editorPanelsVisible: false, askDockExpanded: false } : {}),
   setShowAskOnPhotoOpen: (showAskOnPhotoOpen) => {

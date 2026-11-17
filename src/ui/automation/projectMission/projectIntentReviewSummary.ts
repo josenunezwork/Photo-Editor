@@ -57,6 +57,7 @@ export function projectIntentSafeStepLabel(step: AutomationRecipeStep): string {
     case 'set-foreground-color': return 'Set the foreground color';
     case 'set-background-color': return 'Set the background color';
     case 'resize-canvas': return 'Resize the canvas';
+    case 'isolate-subject': return 'Isolate subject';
     case 'fit-to-window': return 'Fit the document to the viewport';
     case 'export': {
       const details = [step.export.format.toUpperCase()];

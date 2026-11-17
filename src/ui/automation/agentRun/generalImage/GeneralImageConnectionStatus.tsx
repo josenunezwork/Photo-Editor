@@ -9,13 +9,16 @@ export function GeneralImageConnectionStatus({ working, onConnected, active = tr
   const [setupOpen, setSetupOpen] = useState(false);
   const [copyOutcome, setCopyOutcome] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
-    if (!active) return;
+    if (!active && !working) return;
     void generalImageConnection.discover();
+  }, [active, working]);
+  useEffect(() => {
+    if ((!active && !working) || (state.phase !== 'connected' && state.phase !== 'interrupted')) return;
     const refresh = () => { if (!document.hidden) void generalImageConnection.discover(); };
     window.addEventListener('focus', refresh);
     const timer = window.setInterval(refresh, 15_000);
     return () => { window.removeEventListener('focus', refresh); window.clearInterval(timer); };
-  }, [active]);
+  }, [active, working, state.phase]);
   useEffect(() => { if (setupRequest > 0) setSetupOpen(true); }, [setupRequest]);
   const phase = engineConnectionState(state, working);
   const { sentence, next, live } = ENGINE_CONNECTION_STATES[phase];
@@ -26,7 +29,7 @@ export function GeneralImageConnectionStatus({ working, onConnected, active = tr
       setConnecting(true);
       void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') onConnected(); }).finally(() => setConnecting(false));
     }}>{COPY.connect}</button> : null}
-    {next === 'setup' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-expanded={setupOpen} onClick={() => setSetupOpen(open => !open)}>{COPY.showSetup}</button> : null}
+    {next === 'setup' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-expanded={setupOpen} onClick={() => { if (!setupOpen) void generalImageConnection.discover(); setSetupOpen(open => !open); }}>{COPY.showSetup}</button> : null}
     {phase === 'model-missing' ? <p>{COPY.providerSetup}</p> : null}
     {next === 'setup' && setupOpen ? <div className="grid gap-2 rounded border border-border bg-panel-raised p-2" data-engine-setup="true">
       <p>{COPY.setup}</p><p>{COPY.prerequisites}</p>{COPY.repositoryLocation ? <p>{COPY.repositoryLocation}</p> : null}

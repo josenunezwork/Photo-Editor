@@ -22,6 +22,7 @@ export const ASK_PROJECT_COPY = {
   whiteBlocked: 'This draft cannot preserve the white background on this device. Your project brief keeps white-background protection on.',
   startFresh: 'Start fresh',
   local: 'Conversation saved on this device',
+  notSaved: 'Not saved — this photo isn’t in a project',
   storageFailed: 'This conversation could not be saved on this device.',
   photoUnavailable: 'Photo no longer in this project',
   affected: (count: number) => `${countNoun(count, 'photo')} in this request`,

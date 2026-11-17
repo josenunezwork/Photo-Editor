@@ -473,6 +473,48 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
   return blurDeltaSum / (w * h) <= 1.35;
 }
 
+/** Background connected to the frame is outside; enclosed missing alpha counts against the filled subject area. */
+export function subjectMatteInteriorHoleFraction(width: number, height: number, alpha: Uint8Array): number {
+  const area = width * height;
+  if (width < 1 || height < 1 || alpha.length !== area) return 0;
+  const outside = new Uint8Array(area);
+  const queue = new Uint32Array(area);
+  let read = 0, write = 0;
+  const visit = (index: number) => {
+    if (!outside[index] && alpha[index]! < 128) {
+      outside[index] = 1;
+      queue[write++] = index;
+    }
+  };
+  for (let x = 0; x < width; x += 1) { visit(x); visit((height - 1) * width + x); }
+  for (let y = 0; y < height; y += 1) { visit(y * width); visit(y * width + width - 1); }
+  const drain = (): number => {
+    let missingAlpha = 0;
+    while (read < write) {
+      const index = queue[read++]!;
+      missingAlpha += 1 - alpha[index]! / 255;
+      const x = index % width;
+      if (x > 0) visit(index - 1);
+      if (x + 1 < width) visit(index + 1);
+      if (index >= width) visit(index - width);
+      if (index + width < area) visit(index + width);
+    }
+    return missingAlpha;
+  };
+  drain();
+  const outlineArea = area - write;
+  let holeWeight = 0;
+  for (let i = 0; i < area; i += 1) {
+    if (outside[i] || alpha[i]! >= 128) continue;
+    read = 0; write = 0;
+    visit(i);
+    const missingAlpha = drain();
+    // A single sampling speck is not an interior defect; connected holes count by missing area.
+    if (missingAlpha >= 4) holeWeight += missingAlpha;
+  }
+  return outlineArea > 0 ? holeWeight / outlineArea : 0;
+}
+
 export type SubjectMatteConfidenceV1 = 'high' | 'low';
 
 /**
@@ -490,10 +532,12 @@ export function assessSubjectMatteConfidenceV1(input: {
   readonly hasFace: boolean;
 }): SubjectMatteConfidenceV1 {
   const { width, height, rgba, subjectAlpha, method, hasFace } = input;
-  if (method !== 'portrait' || hasFace) return 'high';
   if (width < 16 || height < 16 || rgba.length !== width * height * 4 || subjectAlpha.length !== width * height) {
     return 'high';
   }
+
+  if (subjectMatteInteriorHoleFraction(width, height, subjectAlpha) >= 0.0002) return 'low';
+  if (method !== 'portrait' || hasFace) return 'high';
 
   const cx0 = Math.floor(width * 0.28), cx1 = Math.ceil(width * 0.72);
   const cy0 = Math.floor(height * 0.22), cy1 = Math.ceil(height * 0.78);

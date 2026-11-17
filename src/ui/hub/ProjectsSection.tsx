@@ -856,11 +856,11 @@ export function ProjectsSection() {
                         data-remote-project-card={remote.id}
                         key={remote.id}
                       >
-                        <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
+                        <div className="relative aspect-[4/3] w-full overflow-hidden bg-inset">
                           {remote.status === 'readable' && remote.thumbnail ? (
-                            <img alt="" className="h-full w-full object-cover" src={remote.thumbnail} />
+                            <img alt="" className="h-full w-full object-contain" src={remote.thumbnail} />
                           ) : (
-                            <div className="grid h-full w-full place-items-center text-muted">
+                            <div className="grid h-full w-full place-items-center text-secondary">
                               <Cloud aria-hidden="true" className="h-8 w-8" />
                             </div>
                           )}

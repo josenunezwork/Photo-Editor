@@ -313,6 +313,18 @@
             ],
             "properties": {
               "type": {
+                "const": "isolate-subject"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
                 "const": "fit-to-window"
               }
             },

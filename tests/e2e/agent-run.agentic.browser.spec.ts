@@ -39,6 +39,7 @@ import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
 /** The `connect-src` origins ADR 0046 permits in this artifact, and only these. */
 const OPENAI_ORIGIN = 'https://api.openai.com';
 const GEMINI_ORIGIN = 'https://generativelanguage.googleapis.com';
+const ENGINE_DISCOVERY_URL = 'http://127.0.0.1:48732/v1/discover';
 
 /**
  * A synthetic key: 48 repetitions of one character. It satisfies the store's
@@ -170,12 +171,20 @@ async function waitForCanvasToFit(page: Page): Promise<void> {
         bottom: bottom.map(element => element.getBoundingClientRect().toJSON() as DOMRect), dpr: devicePixelRatio };
     });
     if (!state) return false;
+    // Ordinary editing uses the normal fit margin; only a visible draft reserves the measured chrome seats.
     const canvasSize = { width: state.box.width, height: state.box.height, dpr: state.dpr,
-      fitInsets: canvasFitInsets(state.box, state.top, state.bottom) };
+      fitInsets: state.top.length > 0 ? canvasFitInsets(state.box, state.top, state.bottom) : undefined };
     const fitted = fitViewport(createDocument(state.document), canvasSize);
     return state.viewport.panX === fitted.panX && state.viewport.panY === fitted.panY
       && Math.abs(state.viewport.zoom - fitted.zoom) < 0.000001;
   }, { message: 'The untouched imported photo has not fitted the current canvas layout and reserved insets.' }).toBe(true);
+}
+
+/** Draft chrome may refit the photo; document, History and structure still match the pre-draft state exactly. */
+async function expectUnpublishedAgenticDraft(page: Page, original: AgenticStatus): Promise<void> {
+  await waitForCanvasToFit(page);
+  const current = await agenticStatus(page);
+  expect(current).toEqual({ ...original, viewport: current.viewport });
 }
 
 /**
@@ -249,16 +258,25 @@ function cspDirective(policy: string, name: string): string[] {
 }
 
 async function openAskProviderControls(page: Page, fresh = true): Promise<Locator> {
+  const foreign = watchForeignRequests(page, new URL(test.info().project.use.baseURL as string).origin);
   if (fresh) await prepareProLayeredDocument(page);
   await agentRunShortcut(page).click();
   const host = page.locator('[data-creative-partner-host="true"]');
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
+  expect(foreign, 'Opening Ask must make no foreign request').toEqual([]);
+  // More Options explicitly checks the engine; provider setup adds no further recipient or request.
+  const discovery = page.waitForRequest(ENGINE_DISCOVERY_URL);
   await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
+  const request = await discovery;
+  expect(request.method()).toBe('GET');
+  expect(request.postData()).toBeNull();
+  expect(request.headers().authorization).toBeUndefined();
+  expect(foreign).toEqual([ENGINE_DISCOVERY_URL]);
   await expect(host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true })).toBeVisible();
   return host;
 }
 
-test('Ask shows no stored provider keys and opening setup sends nothing', async ({ page }) => {
+test('Ask shows no stored provider keys and provider setup adds no request beyond the explicit engine check', async ({ page }) => {
   const errors = collectBrowserErrors(page);
   const foreign = watchForeignRequests(page, new URL(test.info().project.use.baseURL as string).origin);
   const host = await openAskProviderControls(page);
@@ -267,7 +285,7 @@ test('Ask shows no stored provider keys and opening setup sends nothing', async 
   for (const provider of ['openai-browser', 'gemini-browser']) {
     await expect(disclosure.getByTestId(`agent-browser-provider-state-${provider}`)).toHaveText('No key');
   }
-  expect(foreign).toEqual([]);
+  expect(foreign).toEqual([ENGINE_DISCOVERY_URL]);
   errors.assertClean();
 });
 
@@ -420,13 +438,13 @@ test('CP18 agentic Ask: explicit sharing admits one bounded model revision and K
   await expect(review.locator('img')).toHaveCount(1);
   expect(await review.locator('img').getAttribute('src')).toMatch(/^data:image\/png;base64,/u);
   expect(prompts).toEqual([]);
-  expect(await agenticStatus(page)).toEqual(original);
+  await expectUnpublishedAgenticDraft(page, original);
   await composer.fill('Retain this unsent correction through Cancel');
   await review.getByRole('button', { name: CREATIVE_PARTNER_SHARING_COPY.cancel, exact: true }).click();
   await expect(review).toHaveCount(0);
   await expect(composer).toHaveValue('Retain this unsent correction through Cancel');
   expect(prompts).toEqual([]);
-  expect(await agenticStatus(page)).toEqual(original);
+  await expectUnpublishedAgenticDraft(page, original);
   // Cancelling a sharing review unwinds the suspended stage, so the truthful state is Stopped
   // and its supported route back into work is the explicit Continue of CP1 §7 — not a silently
   // still-live composer. The retained request, not a fresh one, is what gets reviewed again.
@@ -434,7 +452,7 @@ test('CP18 agentic Ask: explicit sharing admits one bounded model revision and K
   await expect(send).toBeEnabled();
   await expect(review.getByLabel(CREATIVE_PARTNER_SHARING_COPY.text, { exact: true })).toContainText('Make it warmer');
   expect(prompts).toEqual([]);
-  expect(await agenticStatus(page)).toEqual(original);
+  await expectUnpublishedAgenticDraft(page, original);
   await composer.fill('These newer words stay unsent');
   await send.click();
   // Gate on the wire settling before reading the decision surface, so a missing review reports
@@ -446,7 +464,7 @@ test('CP18 agentic Ask: explicit sharing admits one bounded model revision and K
   expect(prompts.map(prompt => prompt.purpose)).toEqual(['proposal', 'review', 'revision', 'review']);
   expect(new Set(prompts.map(prompt => prompt.requestId)).size).toBe(4);
   expect(prompts.every(prompt => prompt.text === 'Make it warmer')).toBe(true);
-  expect(await agenticStatus(page)).toEqual(original);
+  await expectUnpublishedAgenticDraft(page, original);
   await expect(composer).toHaveValue('These newer words stay unsent');
   await keep.click();
   await expect.poll(async () => (await agenticStatus(page)).history.undoCount).toBe(original.history.undoCount + 1);
@@ -531,7 +549,7 @@ test('CP18 agentic Ask: a correction needs revised coverage and spends the same 
   await expect.poll(() => prompts.map(prompt => prompt.purpose).join(','),
     { message: 'The first model turn did not settle on the wire.', timeout: 30_000 }).toBe('proposal,review');
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
-  expect(await agenticStatus(page)).toEqual(original);
+  await expectUnpublishedAgenticDraft(page, original);
 
   // The correction. Its words were never in the reviewed agreement, so it may not be dispatched on
   // the strength of the first review — and it may not dead-end either. A revised review appears,
@@ -556,7 +574,7 @@ test('CP18 agentic Ask: a correction needs revised coverage and spends the same 
   expect(prompts.slice(2).every(prompt => prompt.clauses[0]!.text === 'Make it a little less warm')).toBe(true);
   expect(new Set(prompts.map(prompt => prompt.requestId)).size).toBe(4);
   // Approving revised coverage published nothing by itself: the photo is still the person's.
-  expect(await agenticStatus(page)).toEqual(original);
+  await expectUnpublishedAgenticDraft(page, original);
   // R67: that second review is correlated against the words this submission actually sent, so the
   // model's verdict settles the correction's own clause. Discarding it left the clause unjudged and
   // the draft partial, from a review the person had already paid a request for.
@@ -573,17 +591,17 @@ test('CP18 agentic Ask: a correction needs revised coverage and spends the same 
   // instead of being offered a sharing review that would refuse the request it had just authorized.
   // Nothing is dispatched, nothing is refunded, and the photo and the kept words are left alone.
   await submit('Make it warmer again');
-  await expect(host.getByText(ASK_REFUSAL_COPY['allowance-exhausted'], { exact: true }).first()).toBeVisible();
+  await expect(host.getByText(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY['allowance-exhausted']), { exact: true }).first()).toBeVisible();
   await expect(review).toHaveCount(0);
   expect(prompts).toHaveLength(4);
-  expect(await agenticStatus(page)).toEqual(original);
+  await expectUnpublishedAgenticDraft(page, original);
   await expect(host.getByText('Make it a little less warm', { exact: true }).first()).toBeVisible();
   // Asking again neither refunds nor resets it: the same refusal, the same four requests.
   await submit('Make it warmer again');
   await expect(review).toHaveCount(0);
-  await expect(host.getByText(ASK_REFUSAL_COPY['allowance-exhausted'], { exact: true }).first()).toBeVisible();
+  await expect(host.getByText(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY['allowance-exhausted']), { exact: true }).first()).toBeVisible();
   expect(prompts).toHaveLength(4);
-  expect(await agenticStatus(page)).toEqual(original);
+  await expectUnpublishedAgenticDraft(page, original);
   const evidencePath = testInfo.outputPath('cp49-revised-coverage-wire.json');
   await writeFile(evidencePath, JSON.stringify({ original, prompts }, null, 2));
   await testInfo.attach('cp49-revised-coverage-wire', { path: evidencePath, contentType: 'application/json' });
@@ -644,8 +662,8 @@ async function createAgenticProject(page: Page, name: string): Promise<AgenticLi
   }, name);
 }
 
-async function dropAgenticPngs(page: Page, target: Locator, names: readonly string[], edge = 16): Promise<void> {
-  const dataTransfer = await page.evaluateHandle(async ({ fileNames, size }: { fileNames: string[]; size: number }) => {
+async function dropAgenticPngs(page: Page, target: Locator, names: readonly string[], edge = 16, transparentProduct = false): Promise<void> {
+  const dataTransfer = await page.evaluateHandle(async ({ fileNames, size, cutout }: { fileNames: string[]; size: number; cutout: boolean }) => {
     const transfer = new DataTransfer();
     for (let index = 0; index < fileNames.length; index += 1) {
       const canvas = document.createElement('canvas');
@@ -654,7 +672,13 @@ async function dropAgenticPngs(page: Page, target: Locator, names: readonly stri
       const context = canvas.getContext('2d');
       if (context) {
         context.fillStyle = `hsl(${((index * 71) % 360).toString()}, 70%, 50%)`;
-        context.fillRect(0, 0, size, size);
+        if (cutout) {
+          // A bottle with transparent margins exercises exports without inferring a subject from a flat stamp.
+          context.fillRect(size * 0.4, size * 0.15, size * 0.2, size * 0.15);
+          context.fillRect(size * 0.3, size * 0.3, size * 0.4, size * 0.55);
+        } else {
+          context.fillRect(0, 0, size, size);
+        }
       }
       const blob = await new Promise<Blob | null>((resolve) => {
         canvas.toBlob((result) => resolve(result), 'image/png');
@@ -662,7 +686,7 @@ async function dropAgenticPngs(page: Page, target: Locator, names: readonly stri
       if (blob) transfer.items.add(new File([blob], fileNames[index], { type: 'image/png' }));
     }
     return transfer;
-  }, { fileNames: names as string[], size: edge });
+  }, { fileNames: names as string[], size: edge, cutout: transparentProduct });
   await target.dispatchEvent('dragover', { dataTransfer });
   await target.dispatchEvent('drop', { dataTransfer });
   await dataTransfer.dispose();
@@ -1058,7 +1082,7 @@ test('CP18 agentic Ask: Stop keeps the settled draft, and Continue corrects that
   await f.send.click();
   await expect.poll(() => f.purposes(), { message: 'The first model turn did not settle on the wire.', timeout: 30_000 }).toBe('proposal,review');
   await expect(f.host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
-  expect(await agenticStatus(page)).toEqual(f.original);
+  await expectUnpublishedAgenticDraft(page, f.original);
 
   // Stop. Cancellable work ends and the live execution handles are revoked, but the checked draft
   // is the last settled view: the assignment reports it stopped and still offers Continue. A settled
@@ -1068,7 +1092,7 @@ test('CP18 agentic Ask: Stop keeps the settled draft, and Continue corrects that
   await expect(f.host.getByText(ASK_REFUSAL_COPY.cancelled, { exact: true }).first()).toBeVisible();
   await expect(f.resume).toBeEnabled();
   expect(f.purposes()).toBe('proposal,review');
-  expect(await agenticStatus(page)).toEqual(f.original);
+  await expectUnpublishedAgenticDraft(page, f.original);
 
   // Continue, then correct that draft with the same reviewed words. No second review is needed and
   // none is offered: the agreement was revalidated, not replaced.
@@ -1081,7 +1105,7 @@ test('CP18 agentic Ask: Stop keeps the settled draft, and Continue corrects that
   expect(f.prompts[3]!.imageParts.map(part => part.role)).toEqual(['reference', 'derived']);
   expect(new Set(f.prompts.map(prompt => prompt.requestId)).size).toBe(4);
   // Four requests under one allowance, and Stop refunded none of them. Nothing was published.
-  expect(await agenticStatus(page)).toEqual(f.original);
+  await expectUnpublishedAgenticDraft(page, f.original);
   const evidencePath = testInfo.outputPath('cp-stop-continue-correction.json');
   await writeFile(evidencePath, JSON.stringify({ original: f.original, prompts: f.prompts }, null, 2));
   await testInfo.attach('cp-stop-continue-correction', { path: evidencePath, contentType: 'application/json' });
@@ -1113,7 +1137,7 @@ test('CP18 agentic Ask: a cancelled revised review is re-raised by Continue and 
   await expect(f.review).toHaveCount(0);
   await expect(f.resume).toBeEnabled();
   expect(f.purposes()).toBe('proposal,review');
-  expect(await agenticStatus(page)).toEqual(f.original);
+  await expectUnpublishedAgenticDraft(page, f.original);
 
   // Continue re-raises exactly that review, still naming the same remaining allowance.
   await f.resume.click();
@@ -1131,7 +1155,7 @@ test('CP18 agentic Ask: a cancelled revised review is re-raised by Continue and 
   ]);
   expect(f.prompts[2]!.imageParts.map(part => part.role)).toEqual(['derived']);
   expect(new Set(f.prompts.map(prompt => prompt.requestId)).size).toBe(4);
-  expect(await agenticStatus(page)).toEqual(f.original);
+  await expectUnpublishedAgenticDraft(page, f.original);
   const evidencePath = testInfo.outputPath('cp-cancel-continue-send.json');
   await writeFile(evidencePath, JSON.stringify({ original: f.original, prompts: f.prompts }, null, 2));
   await testInfo.attach('cp-cancel-continue-send', { path: evidencePath, contentType: 'application/json' });
@@ -1233,13 +1257,12 @@ test('CP3 project brief in the agentic artifact persists and clears without prov
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(1);
 
   // Membership is established the way a person establishes it: by opening one
-  // of THIS project's documents. Scope to the tile — the detail header's own
-  // "Open AI and automation for this project" control also starts with "Open ".
+  // of THIS project's documents through the grid's keyboard open action.
   await detail
     .locator('[data-project-doc-tile]')
     .first()
-    .getByRole('button', { name: /^Open / })
-    .click();
+    .locator('[data-project-photo-target]')
+    .press('Enter');
   await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
   await expect
     .poll(async () => (await agenticStatus(page)).document !== null, { timeout: 30_000 })
@@ -1309,8 +1332,8 @@ test('CP3 saving another project brief in the agentic artifact leaves the curren
   await bystanderDetail
     .locator('[data-project-doc-tile]')
     .first()
-    .getByRole('button', { name: /^Open / })
-    .click();
+    .locator('[data-project-photo-target]')
+    .press('Enter');
   await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
   await expect
     .poll(async () => (await agenticStatus(page)).document !== null, { timeout: 30_000 })
@@ -1417,7 +1440,7 @@ test('CP3 §12 Jobs control in the agentic artifact: a real Batch Treatment paus
   // inbox past the config's 15 s expect budget between clicks (measured). More,
   // smaller targets keep the same runway with responsive controls. Nothing
   // else about the ingest path differs.
-  await dropAgenticPngs(page, detail, photos, 512);
+  await dropAgenticPngs(page, detail, photos, 512, true);
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
 
   const planner = await openAgenticAutomateProject(page, detail);
@@ -1472,6 +1495,10 @@ test('CP3 §12 Jobs control in the agentic artifact: a real Batch Treatment paus
   // The pause settles at a completed target boundary, which is what makes a
   // resume defensible; the row says so in the product's own words.
   await expect(row).toContainText('Resume continues only the remaining targets.', live);
+  await expect(row.getByRole('progressbar')).toHaveAccessibleName(
+    /^[1-9]\d* of 20 targets settled: [1-9]\d* processed targets? · 0 skipped targets$/u,
+  );
+  await expect(row).toContainText(/\b[1-9]\d* browser download requests initiated/u);
 
   // ── Stop, refused ───────────────────────────────────────────────────────
   // Taken at the paused boundary, where the runner is idle and the product's

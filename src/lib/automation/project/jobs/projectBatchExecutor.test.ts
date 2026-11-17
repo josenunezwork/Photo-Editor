@@ -62,6 +62,39 @@ describe('project batch executor', () => {
     expect(prepared.project.documents.map((document) => document.id)).toEqual(['a', 'c']);
   });
 
+  it('retains each successful recipe result on its exact project photo before closing the lease', async () => {
+    const events: string[] = [];
+    const retainProjectResult = vi.fn(async () => { events.push('saved'); return { tileDocumentId: 'result-a', projectUpdatedAt: 43 }; });
+    const runtime = {
+      retainProjectResult,
+      actions: { exportComposite: async () => { events.push('export'); }, fitToWindow: vi.fn(), resizeCanvas: vi.fn(),
+        withTransientImageDocument: async (_file: File, callback: (lease: import('@/lib/automation/agent/canvasPort').AutomationTransientDocumentLease) => Promise<unknown>) => {
+          const result = await callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' });
+          events.push('closed'); return result;
+        },
+      },
+      editor: { getDocumentName: () => 'photo.png', hasDocument: () => true },
+    } as unknown as AutomationRuntime;
+    const prepared = prepareProjectBatchExecution(plan(['a']), project());
+    const result = await executeProjectBatchTarget(prepared, 'a', { runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') } });
+    expect(retainProjectResult).toHaveBeenCalledWith('project-1', prepared.project.documents[0], expect.objectContaining({ documentId: 'd' }), undefined);
+    expect(events).toEqual(['export', 'saved', 'closed']);
+    expect(result.retainedResult).toEqual({ tileDocumentId: 'result-a', projectUpdatedAt: 43 });
+  });
+
+  it('reopens saved sources with their layers instead of opening the flattened reconstruction', async () => {
+    const native = vi.fn(async (_request, callback) => callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: null, sourceTabId: 's', tabId: 't' }));
+    const flat = vi.fn();
+    const runtime = {
+      retainProjectResult: async () => ({ tileDocumentId: 'result-a', projectUpdatedAt: 43 }),
+      actions: { exportComposite: vi.fn(async () => undefined), fitToWindow: vi.fn(), resizeCanvas: vi.fn(),
+        withTransientImageDocument: flat, withTransientLibrarySnapshotDocument: native },
+      editor: { getDocumentName: () => 'a.png', hasDocument: () => true },
+    } as unknown as AutomationRuntime;
+    await executeProjectBatchTarget(prepareProjectBatchExecution(plan(['a']), project()), 'a', { runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') } });
+    expect(native).toHaveBeenCalledWith({ tileDocumentId: 'tile-a', title: 'a.png' }, expect.any(Function), { isolateDocument: true });
+    expect(flat).not.toHaveBeenCalled();
+  });
   it('rejects a stale, missing, or reordered selected ref at strict execution preflight', () => {
     expect(() => prepareProjectBatchExecution(plan(['a']), { ...project(), updatedAt: 43 })).toThrow(/changed after the automation job was queued/i);
     expect(() => prepareProjectBatchExecution(plan(['a', 'c']), { ...project(), documents: project().documents.filter((document) => document.id !== 'c') })).toThrow(/changed or are out of order/i);
@@ -184,6 +217,7 @@ describe('CR8 — in-transient critic evidence', () => {
   function evidenceRuntime(port?: AutomationCriticEvidencePortV1) {
     const opened: string[] = [];
     const runtime: AutomationRuntime = {
+      retainProjectResult: vi.fn(async () => ({ tileDocumentId: 'result', projectUpdatedAt: 43 })),
       actions: {
         exportComposite: vi.fn(async () => undefined), fitToWindow: vi.fn(), resizeCanvas: vi.fn(),
         ...(port ? { criticEvidence: port } : {}),

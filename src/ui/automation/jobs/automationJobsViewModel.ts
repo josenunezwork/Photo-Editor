@@ -741,6 +741,7 @@ function recipeStepLabel(
       return 'background color';
     case 'resize-canvas':
       return 'canvas resize';
+    case 'isolate-subject': return 'Isolate subject';
     case 'fit-to-window':
       return 'canvas fit';
     case 'export':

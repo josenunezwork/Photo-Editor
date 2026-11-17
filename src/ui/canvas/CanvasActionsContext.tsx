@@ -1,5 +1,6 @@
 import type { ShowNotification } from '@/lib/platform/notifications';
 import type { AskSetReferenceStatistics, AskSetMode, AskSetPreview, KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
+import type { AskSetFullSizeApplyRequest } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
 import type { CollectionIndividualSourceRequest, OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
 import type { CollectionLearningSourceRequest, OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
@@ -279,6 +280,13 @@ export interface CanvasActions extends AutomationCanvasActions {
   prepareAskSetPaging?: () => Promise<void>;
   previewAskSetLook?: (document: Document, look: KeptAskLook, mode: AskSetMode) => Promise<AskSetPreview>;
   captureAskSetReference?: (document: Document) => Promise<AskSetReferenceStatistics>;
+  sampleAskSetDocument?: (document: Document, maxEdge?: number) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array }>;
+  applyAskSetFullSize?: (request: AskSetFullSizeApplyRequest) => Promise<Document | null>;
+  inspectAskSetFullSize?: (
+    document: Document,
+    request: Omit<AskSetFullSizeApplyRequest, 'expectedDocument'>,
+    maxEdge?: number,
+  ) => Promise<{ readonly width: number; readonly height: number; readonly beforePng: Uint8Array; readonly afterPng: Uint8Array }>;
   switchDocumentTab: (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;
   closeDocumentTab: (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;
   reviewOpenDocumentClose?: (opener?: HTMLElement) => void;
@@ -495,6 +503,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   superpixelMosaic: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   lowPolyImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   inkSketch: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
+  isolateSubject?: import('@/lib/automation/agent/canvasPort').AutomationCanvasActions['isolateSubject'];
   denoiseImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   retinexImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   anisotropicSmooth: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;

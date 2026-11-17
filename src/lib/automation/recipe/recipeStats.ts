@@ -61,6 +61,8 @@ export function automationRecipeStepLabel(step: AutomationRecipeStep): string {
     return 'Resize canvas: ' + dimensionText(step.width, step.height, '');
   }
 
+  if (step.type === 'isolate-subject') return 'Isolate subject, preserving photo detail';
+
   if (step.type === 'fit-to-window') {
     return 'Fit document to window';
   }

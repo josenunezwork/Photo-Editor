@@ -5,6 +5,7 @@ import { createBlankDocument } from '@/model/Document';
 
 import {
   collectSavedProjectTabIds,
+  documentTabHasUnsavedWork,
   readProjectCollectionSave,
   recordProjectCollectionSave,
   resolveProjectCollectionSaveStatus,
@@ -88,6 +89,7 @@ describe('projectCollectionSaveState', () => {
       projectName: project.name,
       refId: 'ref-1',
       tileDocumentId: 'tile-v2',
+      fidelity: 'editable',
       savedAt: 500,
     });
 
@@ -143,6 +145,7 @@ describe('projectCollectionSaveState', () => {
       projectName: 'Catalogue',
       refId: 'ref-1',
       tileDocumentId: 'tile-v2',
+      fidelity: 'editable',
       savedAt: 500,
     });
 
@@ -151,6 +154,63 @@ describe('projectCollectionSaveState', () => {
     expect(resolveProjectCollectionSaveStatus(savedDoc, true, [restoredProject])).toEqual({
       state: 'unsaved',
       projectName: 'Catalogue',
+    });
+  });
+
+  describe('close confirmation after a project save', () => {
+    const save = (document: ReturnType<typeof createBlankDocument>, fidelity: 'editable' | 'flattened' = 'editable', tileDocumentId = 'tile-v2') =>
+      recordProjectCollectionSave(document, { projectId: 'proj-1', projectName: 'Catalogue', refId: 'ref-1', tileDocumentId, fidelity, savedAt: 500 });
+    const project = () => makeProject(makeRef('tile-v2', 3));
+
+    it('skips the prompt only for the exact saved Document at the editable head', () => {
+      const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      save(savedDoc);
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', savedDoc), [project()])).toBe(false);
+    });
+
+    it('still asks after an edit, a layer or selection change, or a redo past the save', () => {
+      const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      save(savedDoc);
+      const edited = { ...savedDoc, revision: 4 };
+      const selection = { ...savedDoc, selection: null, revision: 4 };
+      const layers = { ...savedDoc, layers: [...savedDoc.layers], revision: 5 };
+      for (const document of [edited, selection, layers]) {
+        expect(documentTabHasUnsavedWork(makeTab('tab-1', document), [project()])).toBe(true);
+      }
+    });
+
+    it('still asks after Undo back to a Document from before the save', () => {
+      const beforeSave = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 2 };
+      const savedDoc = { ...beforeSave, revision: 3 };
+      save(savedDoc);
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', beforeSave), [project()])).toBe(true);
+    });
+
+    it('still asks for a different Document instance with the same id and revision', () => {
+      const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      save(savedDoc);
+      const twin = { ...savedDoc };
+      expect(twin.id).toBe(savedDoc.id);
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', twin), [project()])).toBe(true);
+    });
+
+    it('still asks when the save failed or was refused before a receipt was written', () => {
+      const unsavedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', unsavedDoc), [project()])).toBe(true);
+    });
+
+    it('still asks when the save was flattened, because layers are not in the project', () => {
+      const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      save(savedDoc, 'flattened');
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', savedDoc), [project()])).toBe(true);
+      expect(collectSavedProjectTabIds({ tabs: [makeTab('tab-1', savedDoc)], activeTabId: 'tab-1' }, savedDoc, [project()]).size).toBe(0);
+    });
+
+    it('still asks when another save or a restore moved the photo head', () => {
+      const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      save(savedDoc);
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', savedDoc), [makeProject(makeRef('tile-v3', 4))])).toBe(true);
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', savedDoc), [])).toBe(true);
     });
   });
 });

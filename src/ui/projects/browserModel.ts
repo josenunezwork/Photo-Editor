@@ -334,6 +334,27 @@ export function orderCullDocuments(
 }
 
 /**
+ * Most-recently-added local document eligible to render a project card cover,
+ * preferring documents that already carry a thumbnail so legacy/placeholder sets
+ * keep their cover selection order.
+ */
+export function pickCoverDocument(project: LibraryProject): LibraryDocumentRef | null {
+  let withThumbnail: LibraryDocumentRef | null = null;
+  let localFallback: LibraryDocumentRef | null = null;
+
+  for (const document of project.documents) {
+    if (document.thumbnail !== null && (withThumbnail === null || document.addedAt > withThumbnail.addedAt)) {
+      withThumbnail = document;
+    }
+    if (document.source.kind !== 'placeholder' && (localFallback === null || document.addedAt > localFallback.addedAt)) {
+      localFallback = document;
+    }
+  }
+
+  return withThumbnail ?? localFallback;
+}
+
+/**
  * The cover thumbnail for a project card: the most-recently-added document that
  * actually has a thumbnail. Returns `null` when the project is empty or none of
  * its documents captured a preview (the card then renders the folder glyph). The
