@@ -108,7 +108,7 @@ function InspectionOverlay({
         ? Math.max(0, imageHeight * region.top - el.clientHeight / 2)
         : vertical === 'bottom'
           ? Math.max(0, imageHeight * region.bottom - el.clientHeight / 2)
-          : Math.max(0, (imageHeight - el.clientHeight) / 2);
+          : Math.max(0, imageHeight * ((region.top + region.bottom) / 2) - el.clientHeight / 2);
     el.scrollTo({ left: targetX, top: targetY });
   }, [imageWidth, imageHeight, inspection.beforeRegion, inspection.afterRegion, showingBefore]);
 
@@ -118,7 +118,7 @@ function InspectionOverlay({
     if (!inspection.loading && imageWidth > 0) {
       jumpRef.current('center');
     }
-  }, [inspection.loading, imageWidth, inspection.tileId]);
+  }, [inspection.loading, imageWidth, inspection.tileId, showingBefore]);
 
   const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
 

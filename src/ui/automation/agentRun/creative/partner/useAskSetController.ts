@@ -1707,7 +1707,7 @@ export function useAskSetController(options: {
             cutoutRefusalReason: cut.refusal,
             hasFace: cut.hasFace,
             needsCutout: true,
-            frameSubjectRequested: Boolean(backgroundFill.frameToShorterSide),
+            frameSubjectRequested: Boolean(backgroundFill.frameSubject),
             previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
           },
           signal,
