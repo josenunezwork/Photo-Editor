@@ -84,7 +84,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   openInAsk: 'Open in Ask',
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
   noResults: 'No results yet.',
-  keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'The photo changed after this result was prepared. Run the method again.', 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.' },
+  keepOutcome: { kept: 'Kept', 'already-kept': 'Already kept', 'stale-source': 'The photo changed after this result was prepared. Run the method again.', 'storage-refused': 'The saved result could not be read safely.', unavailable: 'This result is not available to keep.', uncertain: 'Keep was interrupted. Check this photo before continuing.', 'cannot-open': 'This photo is larger than this device’s graphics can edit, so it was not changed. Keep it on a device that can open it.' },
   undoOutcome: { undone: 'Undone', unavailable: 'This photo changed after Keep, so Undo would lose later edits.', uncertain: 'Undo was interrupted. Check this photo before continuing.' },
   // Saved list
   version: (n: number) => `Version ${n}`,

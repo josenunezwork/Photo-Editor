@@ -285,7 +285,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   sampleAskSetDocument?: (document: Document, maxEdge?: number) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array }>;
   applyAskSetFullSize?: (request: AskSetFullSizeApplyRequest) => Promise<Document | null>;
   /** Human Keep of a staged project-method result; the Job adapter applies its own guarded History command. */
-  projectMethodRenderer?: () => import('@/lib/automation/project/jobs/projectMethodLibrary').ProjectMethodPhotoContext['renderer'] | null;
+  projectMethodRenderer?: () => (import('@/lib/automation/project/jobs/projectMethodLibrary').ProjectMethodPhotoContext['renderer'] & { readonly maxTextureSize: number }) | null;
   inspectAskSetFullSize?: (
     document: Document,
     request: Omit<AskSetFullSizeApplyRequest, 'expectedDocument'>,
@@ -361,7 +361,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   withTransientLibrarySnapshotDocument: <T>(
     request: { readonly tileDocumentId: string; readonly title: string },
     callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options?: { isolateDocument?: boolean },
+    options?: { isolateDocument?: boolean; preserveHubOnOpen?: boolean },
   ) => Promise<T>;
   // ── end CR9 § 3A ──────────────────────────────────────────────────────────
   openProjectFile: (file: File) => Promise<boolean | void>;

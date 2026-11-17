@@ -1,6 +1,8 @@
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectMethodLibraryPorts, type ProjectMethodPhotoContext } from '@/lib/automation/project/jobs/projectMethodLibrary';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import type { ProjectMethodKeepPorts } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { projectMethodSource } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
@@ -12,7 +14,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import type { LibraryProject } from '@/lib/library/types';
 
-let ports: ReturnType<typeof createProjectMethodLibraryPorts> | null = null;
+let ports: ProjectMethodKeepPorts | null = null;
 let liveActions: CanvasActions | null = null;
 function actions(): CanvasActions {
   if (!liveActions) throw new Error('The renderer is unavailable.');
@@ -37,7 +39,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     return { document, renderer, assertActive, captureSnapshot: capture, captureThumbnail: thumbnail };
   };
   const leaseActive = (lease: { assertActive: () => void }) => () => { try { lease.assertActive(); return true; } catch { return false; } };
-  ports = createProjectMethodLibraryPorts({
+  const created = createProjectMethodLibraryPorts({
     database: automationJobsDatabase,
     readSource: (project, id) => readProjectMethodSource(project, id, { ensureReadPermission }),
     getProject: loadProjectStrict,
@@ -53,7 +55,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
         return run(context(() => useDocumentTabsStore.getState().activeTabId === open.tabId));
       }
       if (ref.source.kind === 'snapshot') {
-        return actions().withTransientLibrarySnapshotDocument({ tileDocumentId: ref.source.tileDocumentId, title: ref.title }, async lease => run(context(leaseActive(lease))));
+        return actions().withTransientLibrarySnapshotDocument({ tileDocumentId: ref.source.tileDocumentId, title: ref.title }, async lease => run(context(leaseActive(lease))), { preserveHubOnOpen: true });
       }
       if (!await ensureReadPermission(ref.source.handle)) throw new Error('This photo could not be read on the device.');
       const file = await ref.source.handle.getFile();
@@ -70,5 +72,10 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });
+  ports = { ...created, refusePublication: target => {
+    const limit = actions().projectMethodRenderer?.()?.maxTextureSize;
+    const source = projectMethodSource(target);
+    return limit && Math.max(source.width, source.height) > limit ? 'texture-limit' : null;
+  } };
   return ports;
 }

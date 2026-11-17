@@ -1,6 +1,6 @@
 import { ProjectJobOutcome } from './ProjectJobOutcome';
 import { projectPhotoSelection, rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
-import { PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, subscribeProjectMethodsRequest, takeProjectMethodsRequest } from './projectMethodsRequest';
+import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeProjectMethodsRequest } from './projectMethodsRequest';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
@@ -314,11 +314,15 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const editorTabs = useDocumentTabsStore(state => state.tabs);
   const editorActiveTabId = useDocumentTabsStore(state => state.activeTabId);
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
-  const [methodsOpen, setMethodsOpen] = useState<{ readonly reviewJobId: string | null } | null>(null);
+  const [methodsOpen, setMethodsOpenState] = useState<{ readonly reviewJobId: string | null } | null>(() => openProjectMethodsFlow(project.id));
+  const setMethodsOpen = useCallback((value: { readonly reviewJobId: string | null } | null) => {
+    rememberProjectMethodsFlow(project.id, value);
+    setMethodsOpenState(value);
+  }, [project.id]);
   useEffect(() => {
     if (takeProjectMethodsRequest(project.id)) setMethodsOpen({ reviewJobId: null });
     return subscribeProjectMethodsRequest(() => { if (takeProjectMethodsRequest(project.id)) setMethodsOpen({ reviewJobId: null }); });
-  }, [project.id]);
+  }, [project.id, setMethodsOpen]);
   const exportChoice = useProjectExportChoice(project.id);
   const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
   const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => projectDocumentHasEdits(ref, editSession(ref)));
@@ -1393,6 +1397,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     >
       <ProjectJobOutcome projectId={project.id} onReviewMethod={jobId => setMethodsOpen({ reviewJobId: jobId })} />
       {methodsOpen ? <ProjectMethodsDialog actions={actions} onClose={() => setMethodsOpen(null)} project={project} reviewJobId={methodsOpen.reviewJobId}
+        onReviewJob={jobId => rememberProjectMethodsFlow(project.id, { reviewJobId: jobId })}
         selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
         onOpenInAsk={__AGENT_RUNS__ ? refId => {
           // Opening sends nothing; Ask shows its own sharing choice before a photo leaves the device.

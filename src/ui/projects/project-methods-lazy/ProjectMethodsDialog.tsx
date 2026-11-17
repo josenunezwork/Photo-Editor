@@ -24,6 +24,8 @@ export interface ProjectMethodsDialogProps {
   readonly actions: CanvasActions | null;
   readonly reviewJobId?: string | null;
   readonly onOpenInAsk?: (documentRefId: string) => void;
+  /** Records the reviewed run so a remounted project page reopens it. */
+  readonly onReviewJob?: (jobId: string) => void;
   readonly onClose: () => void;
 }
 type View = 'list' | 'samples' | 'request' | 'proof' | 'run' | 'review';
@@ -45,7 +47,7 @@ async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels 
   } catch { return null; }
 }
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, onOpenInAsk, onClose }: ProjectMethodsDialogProps) {
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, onOpenInAsk, onReviewJob, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const scopeIds = useMemo(() => {
     const selected = selectedIds.filter(id => project.documents.some(ref => ref.id === id));
@@ -145,7 +147,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       const result = await coordinator.submitProjectMethod(submission);
       if (!live.current) return;
       if (result.status === 'conflict') throw new Error('conflict');
-      setJobId(result.job.id); setView('review');
+      setJobId(result.job.id); setView('review'); onReviewJob?.(result.job.id);
     } catch { if (live.current) setMessage(COPY.runFailed); } finally { if (live.current) setRunProgress(null); }
   };
   const startRename = async () => {

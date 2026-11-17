@@ -79,6 +79,16 @@ describe('project method runs', () => {
     expect(passingOrdinals(await projectMethodResultRows(s.database, 'run-two'))).toEqual([1, 2]);
   });
 
+  it('refuses Keep of a photo this device cannot open before any durable intent, so it stays keepable elsewhere', async () => {
+    const s = await methodJobTestSetup();
+    await s.coordinator.runNext();
+    const ports = { database: s.database, ...s.publication, refusePublication: () => 'texture-limit' };
+    expect(await keepProjectMethodResults('method-job', [0], ports)).toEqual(['cannot-open']);
+    expect(s.publication.publish).not.toHaveBeenCalled();
+    expect((await projectMethodResultRows(s.database, 'method-job'))[0]!.state).toBe('changed');
+    expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['kept']);
+  });
+
   it('lists needs-check photos with their failed check in plain words and never as passing', async () => {
     const s = await methodJobTestSetup();
     s.sources[0]!.rgba.fill(255);

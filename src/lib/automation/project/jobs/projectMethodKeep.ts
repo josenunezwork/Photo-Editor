@@ -31,8 +31,13 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
   /** Refuses if the head or the top History command has moved; never undoes later edits. */
   readonly canUndo?: (request: ProjectMethodUndoRequest) => boolean;
   readonly undo: (request: ProjectMethodUndoRequest) => Promise<boolean>;
+  /**
+   * A known refusal, such as a photo larger than this device's graphics can open, is found before the durable intent
+   * so it never becomes an uncertain Keep that can no longer be retried elsewhere.
+   */
+  readonly refusePublication?: (target: ProjectMethodTarget) => string | null;
 }
-export type ProjectMethodKeepOutcome = 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain';
+export type ProjectMethodKeepOutcome = 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'cannot-open';
 
 /** Called only by the person's Keep action; a run or sample approval never calls this function. */
 export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts): Promise<ProjectMethodKeepOutcome[]> {
@@ -61,6 +66,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
     if (methodJobJson(await methodSampleWitness(projectMethodSource(target).id, source)) !== methodJobJson(projectMethodSource(target))) return 'stale-source';
     const latest = await ports.getProject(projectId);
     if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';
+    if (ports.refusePublication?.(target)) return 'cannot-open';
     intent = { operationId: crypto.randomUUID(), state: 'intent' };
     if ((await ports.database.writeMethodKeepJournal(jobId, ordinal, null, intent)).status !== 'updated') return 'uncertain';
     // The durable intent precedes the only publication call. A crash from here is never automatically replayed.
