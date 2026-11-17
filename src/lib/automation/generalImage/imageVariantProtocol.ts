@@ -53,30 +53,30 @@ export function parseGeneralImageImageVariantsRequest(value: unknown): GeneralIm
   const imageService = v ? parseGeneralImageImageServiceDescriptor(v.imageService) : null;
   if (!v || v.humanSelection !== undefined && v.humanSelection !== true || v.version !== GENERAL_IMAGE_PROTOCOL || !id(v.taskId) || !count(v.intentEpoch) || !id(v.requestId) || !source || source.id !== 'source' || source.role !== 'source'
     || v.mask !== null && (!mask || mask.role !== 'mask' || mask.id === source.id || mask.width !== source.width || mask.height !== source.height)
-    || !variants || v.humanSelection === true && variants.length !== 3 && variants.length !== 1 || !imageService || !ceiling(v.maxCostMicrosPerCall) || v.maxCostMicrosPerCall !== imageService.maxCostMicrosPerCall || !ceiling(v.reviewCeilingMicros) || !ceiling(v.selectorCeilingMicros)
+    || !variants || v.humanSelection === true && variants.length !== 3 && variants.length !== 1 || !imageService || !ceiling(v.maxCostMicrosPerCall) || v.maxCostMicrosPerCall > imageService.maxCostMicrosPerCall || !ceiling(v.reviewCeilingMicros) || !ceiling(v.selectorCeilingMicros)
     || !imageVariantsFitBounds({ width: source.width, height: source.height, hasMask: mask !== null, variants: variants.length as 1 | 2 | 3, availableCandidateSlots: GENERAL_IMAGE_LIMITS.maxCandidates })) return null;
   const result = Object.freeze({ version: GENERAL_IMAGE_PROTOCOL, taskId: v.taskId, intentEpoch: v.intentEpoch, requestId: v.requestId, ...(v.humanSelection === true ? { humanSelection: true as const } : {}), source: Object.freeze(source), mask: mask ? Object.freeze(mask) : null, variants, imageService: Object.freeze(imageService), maxCostMicrosPerCall: v.maxCostMicrosPerCall, reviewCeilingMicros: v.reviewCeilingMicros, selectorCeilingMicros: v.selectorCeilingMicros });
   return fitsWire(result) ? result : null;
 }
 function receipt(value: unknown): GeneralImageImageVariantReceipt | null {
   const v = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'batchId', 'variantId', 'ordinal', 'reservedMicros', 'retainedMicros', 'dispatch', 'dispatchedAt', 'settledAt'] });
-  if (!v || !id(v.taskId) || !count(v.intentEpoch) || !id(v.batchId) || !id(v.variantId) || !count(v.ordinal, 2) || !ceiling(v.reservedMicros) || !count(v.retainedMicros, v.reservedMicros)
+  if (!v || !id(v.taskId) || !count(v.intentEpoch) || !id(v.batchId) || !id(v.variantId) || !count(v.ordinal, 2) || !ceiling(v.reservedMicros) || !count(v.retainedMicros, 100_000_000)
     || v.dispatch !== 'sent' && v.dispatch !== 'notSent' && v.dispatch !== 'unknown' || !count(v.settledAt)
     || v.dispatchedAt !== null && (!count(v.dispatchedAt) || v.dispatchedAt > v.settledAt)
     || v.dispatch === 'sent' && v.dispatchedAt === null || v.dispatch === 'notSent' && (v.dispatchedAt !== null || v.retainedMicros !== 0)
-    || v.dispatch !== 'notSent' && v.retainedMicros !== v.reservedMicros) return null;
+    ) return null;
   return Object.freeze({ taskId: v.taskId, intentEpoch: v.intentEpoch, batchId: v.batchId, variantId: v.variantId, ordinal: v.ordinal, reservedMicros: v.reservedMicros, retainedMicros: v.retainedMicros, dispatch: v.dispatch, dispatchedAt: v.dispatchedAt as number | null, settledAt: v.settledAt });
 }
 export function parseGeneralImageImageVariantOutcome(value: unknown): GeneralImageImageVariantOutcome | null {
   const success = readExactDataRecord(value, { required: ['kind', 'receipt', 'result'] });
   if (success?.kind === 'candidate') {
     const paid = receipt(success.receipt); const result = parseGeneralImageServiceResult(success.result); const proof = result?.workingOutput;
-    return paid && paid.dispatch === 'sent' && result && !result.method && proof && proof.taskId === paid.taskId && proof.intentEpoch === paid.intentEpoch && result.chargedMicros <= paid.reservedMicros
+    return paid && paid.dispatch === 'sent' && result && !result.method && proof && proof.taskId === paid.taskId && proof.intentEpoch === paid.intentEpoch && (result.costStatus === 'actual' ? result.reservedMicros === paid.reservedMicros && result.chargedMicros === paid.retainedMicros : result.chargedMicros <= paid.reservedMicros && paid.retainedMicros === paid.reservedMicros)
       ? Object.freeze({ kind: 'candidate', receipt: paid, result: Object.freeze({ ...result, pixels: Object.freeze(result.pixels), measurements: Object.freeze(result.measurements), workingOutput: Object.freeze(proof) }) }) : null;
   }
   const failed = readExactDataRecord(value, { required: ['kind', 'receipt', 'failure'] });
   const paid = failed ? receipt(failed.receipt) : null; const failure = failed ? parseGeneralImageImageServiceFailure(failed.failure) : null;
-  return failed?.kind === 'failed' && paid && failure && paid.dispatch === failure.dispatch ? Object.freeze({ kind: 'failed', receipt: paid, failure: Object.freeze(failure) }) : null;
+  return failed?.kind === 'failed' && paid && failure && paid.dispatch === failure.dispatch && paid.retainedMicros === (paid.dispatch === 'notSent' ? 0 : paid.reservedMicros) ? Object.freeze({ kind: 'failed', receipt: paid, failure: Object.freeze(failure) }) : null;
 }
 export function parseGeneralImageImageVariantsResult(value: unknown): GeneralImageImageVariantsResult | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId', 'batchId', 'selection', 'outcomes', 'reviewHolds', 'selectorHoldMicros'], optional: ['humanSelection'] });

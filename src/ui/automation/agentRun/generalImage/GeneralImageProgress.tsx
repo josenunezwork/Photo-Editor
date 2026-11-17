@@ -1,3 +1,4 @@
+import { generalImageSpendCopy as imageReceiptCopy } from '@/lib/automation/generalImage/imageSpend';
 import { generalImageStageTiming } from './generalImageStageTiming';
 import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
 import { useEffect, useId, useState } from 'react';
@@ -27,7 +28,7 @@ export function generalImageProgressFinished(view: GeneralImageTaskView): boolea
  * reservations — upper bounds — and the same formatters as the usage details, so the two never disagree.
  */
 export function GeneralImageSpendLine({ view, imageAllowanceMicros }: Readonly<{ view: GeneralImageTaskView; imageAllowanceMicros: number | null }>) {
-  return <p data-general-image-spend="true" className="break-words text-[11px] leading-4 text-secondary">{generalImageSpendCopy(view.modelCostMicros, view.modelAllowanceMicros, view.imageCostMicros, imageAllowanceMicros)}</p>;
+  return <p data-general-image-spend="true" className="break-words text-[11px] leading-4 text-secondary">{[generalImageSpendCopy(view.modelCostMicros, view.modelAllowanceMicros, view.imageCostMicros, imageAllowanceMicros), ...(view.imageReceipts ?? []).map(imageReceiptCopy)].join(' ')}</p>;
 }
 
 const LIVE_PHASES: readonly GeneralImageTaskView['phase'][] = ['planning', 'experimenting', 'reviewing', 'publishing'];

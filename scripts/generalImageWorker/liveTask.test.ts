@@ -35,7 +35,7 @@ describe('live task options', () => {
 
   it('writes what the task reserved against both limits, and each step’s seconds since the task started', () => {
     expect(liveTaskSpend({ modelCostMicros: 231_000, imageCostMicros: 250_000 }, { maxModelCostMicros: 1_260_000, maxImageCostMicros: 1_000_000 }))
-      .toEqual({ modelCostMicros: 231_000, maxModelCostMicros: 1_260_000, imageCostMicros: 250_000, maxImageCostMicros: 1_000_000 });
+      .toEqual({ modelCostMicros: 231_000, maxModelCostMicros: 1_260_000, imageCostMicros: 250_000, maxImageCostMicros: 1_000_000, imageReceipts: [] });
     expect(liveTaskSeconds(null, 5_000)).toBe(0);
     expect(liveTaskSeconds(1_000, 45_260)).toBe(44.3);
     expect(liveTaskSeconds(5_000, 1_000)).toBe(0);

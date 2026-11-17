@@ -1494,8 +1494,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const result = parsedResult && restoreMask ? checkedPixels?.kind==='candidate' ? {...parsedResult,pixels:checkedPixels.pixels} : null : parsedResult;
       if (reservation) await reservation.settle(parsedResult?.chargedMicros ?? ceiling);
       if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); if (ndjsonStarted && !response.writableEnded) response.end(); return; }
-      if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} sendImageOutcome(502, { code: 'invalid-provider-result' }); return; }
+      if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling && result.costStatus !== 'actual' || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} sendImageOutcome(502, { code: 'invalid-provider-result' }); return; }
       grant.cost -= ceiling - result.chargedMicros;
+      if (result.chargedMicros > ceiling) grant.imageBlocked = true;
       if (child && (!child.current() || child.terminal || !await child.candidate(result.pixels) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
         child.finish(); sendImageOutcome(409,{code:'task-unavailable'}); return;
       }

@@ -1,3 +1,4 @@
+import { generalImageSpendCopy } from '@/lib/automation/generalImage/imageSpend';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { findLayerById } from '@/model/Layer';
 import { generalImageConnection } from './generalImageConnection';
@@ -289,7 +290,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const focusIntentRevision = state.view?.intentRevision ?? -1;
   const focusQuestionText = question?.text ?? null;
   const questionId = `${id}-question`;
-  const costDisclosure = state.view && allowance !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, allowance, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null);
+  const allowanceDisclosure = state.view && allowance !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, allowance, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null);
+  const costDisclosure = [allowanceDisclosure, ...(state.view?.imageReceipts ?? []).map(generalImageSpendCopy)].join(' ');
   const startDisabledReason = useMemo(() => candidateCount === 3 && allowImageServices && state.worker?.imageService && !generalImageCandidateCostFits(3, state.worker.imageService.maxCostMicrosPerCall, maxCostMicros) ? CANDIDATE_COPY.insufficient : loadingAsset || pairing || starting ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : state.worker && !state.worker.providerReady ? ENGINE_CONNECTION_COPY.modelMissing : !state.worker || state.worker.runtime !== 'ready' ? COPY.unavailable : maxModelCostMicros < (selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall ? COPY.modelAllowanceRequired(generalImageModelMoney((selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall)) : null, [candidateCount, allowImageServices, maxCostMicros, goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, selectionMode, source, sourceCapture, starting, state.worker]);
 
   useEffect(() => { if (sourceSeed) goalInput.current?.focus(); }, [sourceSeed]);

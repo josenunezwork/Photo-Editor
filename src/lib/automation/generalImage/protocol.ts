@@ -650,15 +650,19 @@ export function parseGeneralImageServiceRequest(value: unknown, preparedReferenc
   return { version: VERSION, ...(reference ? { reference } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, prompt: v.prompt, source, mask, maxCostMicros: v.maxCostMicros, ...(repairInput ? { repairInput } : {}), ...(workingInput ? { workingInput } : {}), ...(imageService ? { imageService } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(rects ? { targetRects: rects } : {}) };
 }
 export function parseGeneralImageServiceResult(value: unknown): GeneralImageServiceResult | null {
-  const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput'] });
-  if (!v || !count(v.chargedMicros, 100_000_000) || (v.costStatus !== 'upper-bound' && v.costStatus !== 'reported')) return null;
+  const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros'] });
+  if (!v || !count(v.chargedMicros, 100_000_000) || (v.costStatus !== 'upper-bound' && v.costStatus !== 'reported' && v.costStatus !== 'actual')) return null;
+  const usage = v.usage === undefined ? null : readExactDataRecord(v.usage, { required: ['textInputTokens', 'imageInputTokens', 'cachedTextInputTokens', 'cachedImageInputTokens', 'imageOutputTokens'] });
+  if (v.reservedMicros !== undefined && (!count(v.reservedMicros, 100_000_000) || v.reservedMicros < 1)) return null;
+  if (v.usage !== undefined && (!usage || Object.values(usage).some(n => !count(n, Number.MAX_SAFE_INTEGER)) || Number(usage.cachedTextInputTokens) > Number(usage.textInputTokens) || Number(usage.cachedImageInputTokens) > Number(usage.imageInputTokens))) return null;
+  if (v.costStatus === 'actual' && (!usage || v.reservedMicros === undefined)) return null;
   const result = parseGeneralImageExperimentResult({ pixels: v.pixels, summary: v.summary, measurements: v.measurements });
   const method = v.method === undefined ? null : readExactDataRecord(v.method, { required: ['contentDigest', 'invocationDigest', 'serviceContextDigest'] });
   const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
   if (!result || (v.method !== undefined && (!method || !hash(method.contentDigest) || !hash(method.invocationDigest) || !hash(method.serviceContextDigest)))) return null;
   const workingOutput = v.workingOutput === undefined ? null : parseGeneralImageWorkingOutputProof(v.workingOutput);
   if (v.workingOutput !== undefined && (!workingOutput || method || workingOutput.kind !== 'image-service' || workingOutput.width !== result.pixels.width || workingOutput.height !== result.pixels.height)) return null;
-  return { ...result, chargedMicros: v.chargedMicros, costStatus: v.costStatus, ...(workingOutput ? { workingOutput } : {}), ...(method ? { method: { contentDigest: method.contentDigest as string, invocationDigest: method.invocationDigest as string, serviceContextDigest: method.serviceContextDigest as string } } : {}) };
+  return { ...result, chargedMicros: v.chargedMicros, costStatus: v.costStatus, ...(v.reservedMicros === undefined ? {} : { reservedMicros: v.reservedMicros as number }), ...(usage ? { usage: { textInputTokens: Number(usage.textInputTokens), imageInputTokens: Number(usage.imageInputTokens), cachedTextInputTokens: Number(usage.cachedTextInputTokens), cachedImageInputTokens: Number(usage.cachedImageInputTokens), imageOutputTokens: Number(usage.imageOutputTokens) } } : {}), ...(workingOutput ? { workingOutput } : {}), ...(method ? { method: { contentDigest: method.contentDigest as string, invocationDigest: method.invocationDigest as string, serviceContextDigest: method.serviceContextDigest as string } } : {}) };
 }
 export type GeneralImageServiceStreamEvent =
   | Readonly<{ kind: 'partial'; partial: GeneralImagePartialPreview }>

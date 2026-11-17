@@ -1,3 +1,4 @@
+import { generalImageSpendCopy as imageReceiptCopy } from '@/lib/automation/generalImage/imageSpend';
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -179,3 +180,9 @@ it('surfaces a review deadline below two minutes and hides it above the boundary
   rendered.rerender(<ProgressLine {...props} view={{ ...ready, deadlineAt: 120_999 }} />);
   expect(screen.getByText(GENERAL_IMAGE_COPY.finalMinuteWarning)).toBeTruthy();
 });
+
+ it('shows actual image spend, provider usage, and the over-cap stop beside a finished result', () => {
+  const receipt = {chargedMicros:308925,reservedMicros:250000,costStatus:'actual' as const,usage:{textInputTokens:500,imageInputTokens:1000,cachedTextInputTokens:100,cachedImageInputTokens:200,imageOutputTokens:10000}};
+  const shown=render(<GeneralImageSpendLine view={view({phase:'stopped',imageCostMicros:308925,imageReceipts:[receipt]})} imageAllowanceMicros={1000000} />);
+  expect(shown.container.textContent).toContain(imageReceiptCopy(receipt));
+ });

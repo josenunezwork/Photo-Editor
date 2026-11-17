@@ -81,6 +81,7 @@ export class ImageVariantsBatch {
           this.#arms[ordinal]!.output = output;
           return { ...result, workingOutput: output };
         },
+        settled: result => { if (result.chargedMicros > request.maxCostMicrosPerCall) this.budget.imageBlocked = true; },
         failed: (ordinal, failure) => {
           this.#releaseReview(this.#arms[ordinal]!);
           if (['auth', 'billing', 'model-unavailable'].includes(failure.kind)) this.budget.imageBlocked = true;
@@ -101,7 +102,8 @@ export class ImageVariantsBatch {
         const outbound: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: request.taskId, intentEpoch: request.intentEpoch, source: request.source, mask: request.mask, prompt: request.variants[arm.ordinal]!.prompt, maxCostMicros: request.maxCostMicrosPerCall, imageService: request.imageService };
         dispatchedAt = Date.now();
         const raw = await options.imageEdit(outbound, signal), result = parseGeneralImageServiceResult(raw);
-        if (!result || result.workingOutput || result.method || result.chargedMicros > request.maxCostMicrosPerCall) throw new ImageServiceFailure('invalid', 'sent');
+        if (!result || result.workingOutput || result.method || result.chargedMicros > request.maxCostMicrosPerCall && result.costStatus !== 'actual') throw new ImageServiceFailure('invalid', 'sent');
+        if (result.chargedMicros > request.maxCostMicrosPerCall) this.budget.imageBlocked = true;
         return { arm, dispatchedAt, result, failure: null };
       } catch (error) {
         const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', dispatchedAt === null ? 'notSent' : 'unknown');
@@ -113,8 +115,9 @@ export class ImageVariantsBatch {
     this.#imageReceipts = Object.freeze(settled.map((settledArm, ordinal) => {
       const arm=this.#arms[ordinal]!,record=settledArm.status==='fulfilled'?settledArm.value:null,dispatch=record?.failure?.dispatch??(record?.result?'sent':'unknown');
       const reservedMicros = record?.result?.costStatus === 'upper-bound' ? Math.max(1, record.result.chargedMicros) : request.maxCostMicrosPerCall;
-      if (record?.result) this.budget.cost -= request.maxCostMicrosPerCall - reservedMicros;
-      return Object.freeze({taskId:request.taskId,intentEpoch:request.intentEpoch,batchId:this.batchId,variantId:arm.id,ordinal,reservedMicros,retainedMicros:dispatch==='notSent'?0:reservedMicros,dispatch,dispatchedAt:record?.dispatchedAt??null,settledAt:Date.now()});
+      const retainedMicros = dispatch === 'notSent' ? 0 : record?.result?.costStatus === 'actual' ? record.result.chargedMicros : reservedMicros;
+      if (record?.result) this.budget.cost -= request.maxCostMicrosPerCall - retainedMicros;
+      return Object.freeze({taskId:request.taskId,intentEpoch:request.intentEpoch,batchId:this.batchId,variantId:arm.id,ordinal,reservedMicros,retainedMicros,dispatch,dispatchedAt:record?.dispatchedAt??null,settledAt:Date.now()});
     }));
     const outcomes: GeneralImageImageVariantOutcome[] = [];
     for (let ordinal = 0; ordinal < settled.length; ordinal++) {
