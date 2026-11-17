@@ -19,9 +19,25 @@ interface Reader {
   requested: VersionReviewChoice;
   generation: number;
   head: VersionReviewPreview | null;
+  headImage: ImageData | null;
+  versionImage: ImageData | null;
 }
 function clearCanvas(canvas: HTMLCanvasElement | null): void {
   if (canvas) { canvas.width = 0; canvas.height = 0; }
+}
+function paintCanvasImage(canvas: HTMLCanvasElement | null, image: ImageData | null): boolean {
+  if (!canvas || !image) return false;
+  try {
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    if (!context) { clearCanvas(canvas); return false; }
+    context.putImageData(image, 0, 0);
+    return true;
+  } catch {
+    clearCanvas(canvas);
+    return false;
+  }
 }
 
 /** Return scalar metadata so the native header's document graph does not cross the composite await. */
@@ -31,6 +47,7 @@ async function readMetadata(source: VersionReviewSource): Promise<VersionReviewM
 }
 
 async function readPreview(source: VersionReviewSource, canvas: HTMLCanvasElement | null,
+  onImage: (image: ImageData) => void,
   current: () => boolean): Promise<VersionReviewPreview | null> {
   if (!current()) return null;
   let metadata: VersionReviewMetadata | null;
@@ -57,14 +74,12 @@ async function readPreview(source: VersionReviewSource, canvas: HTMLCanvasElemen
   if (!admittedVersionReviewBuffer(pixels.data.buffer.byteLength, size.width, size.height)) return { status: 'oversize', metadata };
   if (!canvas) return { status: 'display-unavailable', metadata };
   try {
-    canvas.width = size.width; canvas.height = size.height;
-    const context = canvas.getContext('2d');
-    if (!context) { clearCanvas(canvas); return { status: 'display-unavailable', metadata }; }
     const clamped = new Uint8ClampedArray(pixels.data);
     const image = typeof ImageData === 'function'
       ? new ImageData(clamped, size.width, size.height)
       : ({ data: clamped, width: size.width, height: size.height } as ImageData);
-    context.putImageData(image, 0, 0);
+    if (!paintCanvasImage(canvas, image)) return { status: 'display-unavailable', metadata };
+    onImage(image);
     return { status: 'ready', metadata };
   } catch {
     if (!current()) return null;
@@ -90,7 +105,12 @@ export function useVersionReviewPreviews({ target, current, prepare }: VersionRe
       try {
         if (!active(reader)) return;
         if (!reader.head) {
-          const head = await readPreview(target.head, headCanvas.current, () => active(reader));
+          const head = await readPreview(
+            target.head,
+            headCanvas.current,
+            image => { reader.headImage = image; },
+            () => active(reader),
+          );
           reader.head = head;
           if (!head || !active(reader)) return;
           setPresentation(value => ({ ...value, head }));
@@ -99,7 +119,12 @@ export function useVersionReviewPreviews({ target, current, prepare }: VersionRe
           const choice = reader.requested;
           const generation = reader.generation;
           const exact = () => active(reader) && reader.generation === generation;
-          const preview = await readPreview(choice, versionCanvas.current, exact);
+          const preview = await readPreview(
+            choice,
+            versionCanvas.current,
+            image => { if (reader.generation === generation) reader.versionImage = image; },
+            exact,
+          );
           if (!active(reader)) return;
           if (reader.generation !== generation) continue;
           if (preview) setPresentation(value => ({ ...value, chosen: choice, version: preview, busy: false }));
@@ -109,7 +134,10 @@ export function useVersionReviewPreviews({ target, current, prepare }: VersionRe
     });
   };
   useLayoutEffect(() => {
-    const reader: Reader = { active: true, running: false, requested: target.versions[0], generation: 0, head: null };
+    const reader: Reader = {
+      active: true, running: false, requested: target.versions[0], generation: 0,
+      head: null, headImage: null, versionImage: null,
+    };
     owner.current = reader;
     setPresentation({ chosen: reader.requested, head: { status: 'loading' }, version: { status: 'loading' }, busy: true });
     const head = headCanvas.current;
@@ -118,6 +146,8 @@ export function useVersionReviewPreviews({ target, current, prepare }: VersionRe
     pump(reader);
     return () => {
       reader.active = false;
+      reader.headImage = null;
+      reader.versionImage = null;
       if (owner.current === reader) owner.current = null;
       clearCanvas(head); clearCanvas(version);
     };
@@ -130,9 +160,16 @@ export function useVersionReviewPreviews({ target, current, prepare }: VersionRe
     if (!reader || !choice || choice.id === reader.requested.id || !active(reader)) return;
     reader.requested = choice;
     reader.generation += 1;
+    reader.versionImage = null;
     clearCanvas(versionCanvas.current);
     setPresentation(value => ({ ...value, chosen: choice, version: { status: 'loading' }, busy: true }));
     pump(reader);
   };
-  return { ...presentation, choose, headCanvas, versionCanvas };
+  const repaint = () => {
+    const reader = owner.current;
+    if (!reader || !active(reader)) return;
+    if (reader.headImage) paintCanvasImage(headCanvas.current, reader.headImage);
+    if (reader.versionImage) paintCanvasImage(versionCanvas.current, reader.versionImage);
+  };
+  return { ...presentation, choose, repaint, headCanvas, versionCanvas };
 }

@@ -105,6 +105,7 @@ import {
   retireFailedRecentAdmission,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
+import { documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
@@ -2248,7 +2249,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       syncLiveDocumentTab(tab.id);
       tab = documentTabsRef.current.find((candidate) => candidate.id === tab.id) ?? tab;
     }
-    if (!tab.dirty && !storagePressure) return { action: 'discard' };
+    if (!documentTabHasUnsavedWork(tab, useLibraryStore.getState().projects) && !storagePressure) {
+      return { action: 'discard' };
+    }
 
     // Capture a concrete save capability at the instant the dialog is opened.
     // A later H1 -> H2 replacement, tab switch, or document replacement must

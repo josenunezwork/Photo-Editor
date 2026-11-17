@@ -11,6 +11,7 @@ import { saveProjectEdit } from './saveProjectEdit';
 import { addCurrentDocument } from './addCurrentDocument';
 import { rememberProjectDocumentLink, clearProjectDocumentLinks } from './projectDocumentLinkage';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 
 const editor = useEditorStore.getState(), library = useLibraryStore.getState();
 const thumbnail = 'data:image/png;base64,YQ==';
@@ -109,5 +110,23 @@ describe('save a project photo edit', () => {
     actions.captureLibrarySnapshot = vi.fn(async () => { open = false; return { tileDocumentId: 'stale-edit', fidelity: 'editable' as const, estimatedBytes: 16 }; });
     await expect(saveProjectEdit(project.id, ref, document, actions, 'editable', { assertMaySave: () => open })).rejects.toThrow(COPY.changed);
     expect((await loadProject(project.id))?.documents[0].source.kind).toBe('handle');
+  });
+  it('clears close confirmation only for an editable save that published the head', async () => {
+    const tab = { dirty: true, session: { document } };
+    expect(documentTabHasUnsavedWork(tab, useLibraryStore.getState().projects)).toBe(true);
+    await saveProjectEdit(project.id, ref, document, actions);
+    expect(documentTabHasUnsavedWork(tab, useLibraryStore.getState().projects)).toBe(false);
+    expect(documentTabHasUnsavedWork({ dirty: true, session: { document: { ...document } } }, useLibraryStore.getState().projects)).toBe(true);
+  });
+  it('keeps close confirmation after a flattened save or a refused save', async () => {
+    actions.captureLibrarySnapshot = vi.fn(async () => ({ tileDocumentId: 'flat-edit', fidelity: 'flattened' as const, estimatedBytes: 16 }));
+    await saveProjectEdit(project.id, ref, document, actions, 'flattened');
+    expect(documentTabHasUnsavedWork({ dirty: true, session: { document } }, useLibraryStore.getState().projects)).toBe(true);
+    const next = { ...document, revision: document.revision + 1 };
+    useEditorStore.setState({ document: next });
+    const head = useLibraryStore.getState().projects[0].documents[0];
+    head.versions = Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_, index) => ({ id: `v${index}`, tileDocumentId: `old-${index}`, savedAt: index, estimatedBytes: 16, revisionAtSave: 0 }));
+    await expect(saveProjectEdit(project.id, head, next, actions)).rejects.toThrow(COPY.full);
+    expect(documentTabHasUnsavedWork({ dirty: true, session: { document: next } }, useLibraryStore.getState().projects)).toBe(true);
   });
 });

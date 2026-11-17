@@ -21,6 +21,7 @@ import {
   prepareProjectBatchCriticEvidence,
   prepareProjectBatchExecution,
 } from './projectBatchExecutor';
+import { createBatchTargetPreviewCollector } from './batchResultPreviews';
 import { decodeProjectBatchPlan } from './projectBatchPlan';
 import type { ProjectLookRolloutTargetPortV1 } from './projectLookRolloutPlan';
 import {
@@ -884,6 +885,7 @@ export class AutomationJobCoordinator {
           // unavailable chunk) leaves the target's behaviour unchanged and
           // settles it with every critic reported as not measured.
           const criticEvidence = await prepareProjectBatchCriticEvidence(runtime.actions?.criticEvidence, runtime, guard);
+          const targetPreview = !rollout ? createBatchTargetPreviewCollector(job.id, item.ordinal, runtime, guard) : null;
           try {
             const executorDeps = {
               runtime,
@@ -893,6 +895,7 @@ export class AutomationJobCoordinator {
               stepObserver: async (completed: AutomationBatchStepCompleted) => recordTargetExport(completed.step.index, completed.step),
               executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
               ...(criticEvidence ? { criticEvidence } : {}),
+              ...(targetPreview ? { targetPreview } : {}),
             };
             if (rollout && rolloutPort) {
               // CR9 — one rollout target. Every precondition is rechecked HERE,
@@ -1040,8 +1043,10 @@ export class AutomationJobCoordinator {
                 ),
                 'finish a target',
               );
+              await targetPreview?.persist();
             }
           } catch (error) {
+            await targetPreview?.persist();
             if (rollout) this.options.projectLookRolloutGate?.revoke(job.id, 'uncertain-mutation');
             const message = failureMessage(error);
             // A runner may observe a lost lease at a checkpoint. Do not attempt

@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import type { DocumentTabsState } from '@/state/documentTabsStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { readProjectCollectionSave } from './projectCollectionSaveState';
 import { getProjectDocumentLink, type ProjectDocumentLink } from './projectDocumentLinkage';
 
 /** Origin links identify a session, never equality with a saved Library head. */
@@ -12,6 +13,7 @@ export interface ProjectOpenSessionTarget {
   readonly position: number;
   readonly current: boolean;
   readonly dirty: boolean;
+  readonly savedInProject?: boolean;
   readonly document: WeakRef<Document>;
   readonly reference: WeakRef<LibraryDocumentRef>;
   readonly link: WeakRef<ProjectDocumentLink>;
@@ -34,11 +36,16 @@ export function projectOpenSessionIndex(
     const link = getProjectDocumentLink(document.id);
     const reference = link?.projectId === project.id ? refs.get(link.refId) : null;
     if (!link || !reference) return;
+    const rawDirty = current ? liveDirty && tabs.savedDocumentByTabId.get(tab.id) !== document : tab.dirty;
+    const savedReceipt = readProjectCollectionSave(document, [project]);
+    const savedInProject = (savedReceipt?.refId === reference.id)
+      || (!rawDirty && document.revision === (reference.revisionAtAdd ?? link.revisionAtOpen ?? document.revision));
     const target: ProjectOpenSessionTarget = {
       projectId: project.id, refId: reference.id, tabId: tab.id,
       title: current ? document.name.trim() || tab.title : tab.title,
       position: offset + 1, current,
-      dirty: current ? liveDirty && tabs.savedDocumentByTabId.get(tab.id) !== document : tab.dirty,
+      dirty: savedInProject ? false : rawDirty,
+      savedInProject,
       document: new WeakRef(document), reference: new WeakRef(reference), link: new WeakRef(link),
     };
     const matches = index.get(reference.id);

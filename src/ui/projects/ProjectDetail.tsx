@@ -6,6 +6,13 @@ import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectEditExportFile } from './projectEditExport';
+import { exportConfiguredProjectPhoto } from './convertBatchExportFile';
+import { useProjectBatchExportReview } from './ProjectBatchExportReviewDialog';
+import {
+  planConfiguredBatchExportNames,
+  readRememberedBatchExportSettings,
+  type BatchExportSettings,
+} from '@/lib/library/batchExportSettings';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -401,6 +408,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     ? triageResult.photos.flatMap(pick => { const ref = photoQuery.visibleDocuments.find(photo => photo.id === pick.id); return ref ? [ref] : []; })
     : photoQuery.visibleDocuments;
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
+  const batchExportReview = useProjectBatchExportReview(project.id, project.name);
+  const lastBatchExportSettingsRef = useRef<BatchExportSettings | null>(null);
   const selection = useProjectDocumentSelection(project.id, project.documents, {
     claim: () => {
       if (documentWorkRef.current) return false;
@@ -1006,12 +1015,49 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     const currentProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
     return selection.capture(sortDocuments(currentProject?.documents ?? [], docSort));
   };
-  const selectedExport: ProjectSelectionExport = async (refs, request, progress) => {
-    if (!actions) return null;
-    const choice = hasEdits(refs) ? await exportChoice.choose() : 'originals';
-    if (!choice || !request.current()) return null;
-    return batchExport.run(project, PROJECT_BATCH_EXPORT_COPY.selected, refs,
-      { resolveFile: ref => projectEditExportFile(project.id, ref, choice, actions, resolveDocumentFile), download: (file, fileName) => downloadBlob(file, fileName) }, request, progress);
+  const runSelectedExportWithSettings = (
+    settings: BatchExportSettings,
+  ): ProjectSelectionExport => async (refs, request, progress) => {
+    if (!actions || !request.current()) return null;
+    const plannedById = new Map(
+      planConfiguredBatchExportNames(refs, project.name, settings).map(entry => [entry.id, entry.fileName]),
+    );
+    return batchExport.run(
+      project,
+      PROJECT_BATCH_EXPORT_COPY.selected,
+      refs,
+      {
+        planFileNames: documents => planConfiguredBatchExportNames(documents, project.name, settings),
+        resolveFile: ref =>
+          exportConfiguredProjectPhoto(
+            project.id,
+            ref,
+            plannedById.get(ref.id) ?? ref.title,
+            settings,
+            actions,
+            resolveDocumentFile,
+          ),
+        download: (file, fileName) => downloadBlob(file, fileName),
+      },
+      request,
+      progress,
+    );
+  };
+  const selectedExport: ProjectSelectionExport = (refs, request, progress) =>
+    runSelectedExportWithSettings(lastBatchExportSettingsRef.current ?? readRememberedBatchExportSettings())(
+      refs,
+      request,
+      progress,
+    );
+  const beginSelectedExportReview = () => {
+    if (!actions || documentWorkRef.current) return;
+    const refs = captureSelectedDocuments();
+    if (refs.length === 0) return;
+    void batchExportReview.review(refs, hasEdits(refs)).then(settings => {
+      if (!settings || !selection.isCurrentView()) return;
+      lastBatchExportSettingsRef.current = settings;
+      selection.run({ kind: 'export' }, refs, runSelectedExportWithSettings(settings));
+    });
   };
   const retrySelectedAvailable = (selection.result?.operation.kind !== 'export' || actions !== null)
     && (selection.result?.outcomes.some(outcome => outcome.status === 'unconfirmed'
@@ -1651,7 +1697,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           const refs = captureSelectedDocuments();
           if (refs.length) openCull(project.id, 0, refs.map(ref => ref.id));
         }}
-        onExport={() => { if (actions) selection.run({ kind: 'export' }, captureSelectedDocuments(), selectedExport); }}
+        onExport={beginSelectedExportReview}
         onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
@@ -2335,20 +2381,21 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       ) : null}
 
       {versionReview.view ? <Dialog description={PROJECT_VERSION_REVIEW_COPY.description}
+        footer={
+          <button className={'focus-ring rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover ' + DIALOG_ACTION_HEIGHT_CLASS}
+            onClick={versionReview.close} ref={versionReview.closeRef} type="button">{PROJECT_VERSION_REVIEW_COPY.close}</button>
+        }
         initialFocusRef={versionReview.closeRef} onOpenChange={open => { if (!open) versionReview.close(); }} open
-        surfaceWidthClass="w-[min(900px,calc(100vw-2rem))]" title={PROJECT_VERSION_REVIEW_COPY.title}>
+        surfaceWidthClass="w-[min(1380px,calc(100vw-2rem))]" title={PROJECT_VERSION_REVIEW_COPY.title}>
         {VersionReviewBody ? <VersionReviewBody target={versionReview.view.target} current={versionReview.view.current}
           prepare={versionReview.view.prepare} openCopy={versionReview.view.openCopy} restore={versionReview.view.restore} />
           : <p className="mt-3 text-[12px] leading-5 text-secondary" role={versionReview.view.failed ? 'alert' : 'status'}>
             {versionReview.view.failed ? PROJECT_VERSION_REVIEW_COPY.unavailable : PROJECT_VERSION_REVIEW_COPY.loading}
           </p>}
-        <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 flex justify-end border-t border-border bg-panel px-4 py-3">
-          <button className={'focus-ring rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover ' + DIALOG_ACTION_HEIGHT_CLASS}
-            onClick={versionReview.close} ref={versionReview.closeRef} type="button">{PROJECT_VERSION_REVIEW_COPY.close}</button>
-        </div>
       </Dialog> : null}
 
       {exportChoice.dialog}
+      {batchExportReview.dialog}
       {saveEditRefId && actions ? <ProjectEditSaveDialog project={project} refId={saveEditRefId} actions={actions} onClose={() => setSaveEditRefId(null)} /> : null}
       {restoreTarget ? <ProjectVersionRestoreDialog target={restoreTarget} restore={confirmRestoreVersion}
         close={closeRestoreVersion} viewVersions={viewRestoreVersions} /> : null}

@@ -3,9 +3,11 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { errorMessage } from '@/lib/platform/errors';
 import { projectSavePresentationText, type ProjectSaveAttempt, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { resolveProjectCollectionSaveStatus, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
 import { PROJECT_SAVE_DETAILS_COPY as COPY } from './projectSaveDetailsCopy';
@@ -23,6 +25,11 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   const [acknowledged, setAcknowledged] = useState<Readonly<ProjectSaveAttempt> | null>(null);
   const [saveAsName, setSaveAsName] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
+  const liveDocument = useEditorStore((state) => state.document);
+  const liveDirty = useEditorStore((state) => state.dirty);
+  const projects = useLibraryStore((state) => state.projects);
+  useProjectCollectionSaveStore((state) => state.epoch);
+  const collectionStatus = resolveProjectCollectionSaveStatus(liveDocument, liveDirty, projects);
   const destination = actions?.readProjectSaveDestination() ?? null;
   const attempt = actions?.readProjectSaveAttempt() ?? null;
   const pending = saving || attempt?.pending === true;
@@ -99,6 +106,17 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   return <Dialog open={true} onOpenChange={(open) => { if (!open) close(); }} title={COPY.title}
     initialFocusRef={closeButtonRef} surfaceWidthClass="w-[min(560px,calc(100vw-32px))]">
     <div className="space-y-4 text-[12px] leading-5 text-primary" aria-busy={pending}>
+      {collectionStatus ? (
+        <section aria-labelledby="project-collection-save-status" className="space-y-1 rounded border border-border bg-panel-raised p-3">
+          <h3 className="text-[11px] text-muted" id="project-collection-save-status">{COPY.collectionHeading}</h3>
+          <p className="font-medium text-primary">
+            {collectionStatus.state === 'saved'
+              ? COPY.collectionSaved(projectSavePresentationText(collectionStatus.projectName, 256))
+              : COPY.collectionUnsaved(projectSavePresentationText(collectionStatus.projectName, 256))}
+          </p>
+          <p className="text-[11px] text-secondary">{COPY.collectionSeparateFileNote}</p>
+        </section>
+      ) : null}
       <section aria-labelledby="project-save-attempt" className="space-y-1">
         <h3 className="text-[11px] text-muted" id="project-save-attempt">{COPY.latestAttempt}</h3>
         <div role="status" aria-live="polite" aria-atomic="true" className="space-y-1">

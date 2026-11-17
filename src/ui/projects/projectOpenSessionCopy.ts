@@ -7,6 +7,9 @@ export const PROJECT_OPEN_SESSION_COPY = {
   current: 'Current tab',
   unsaved: 'Unsaved changes',
   saved: 'No unsaved changes',
+  savedInProject: 'Saved in project',
+  unsavedInProject: 'Unsaved in project',
+  savedFileOnly: 'Saved to file · Unsaved in project',
   origin: 'This session is linked to this photo. Its edits may differ from the saved source.',
   savedSource: 'Open Saved Source',
   savedSourceTooltip: 'Open the saved source in a new tab',
@@ -28,8 +31,12 @@ export const PROJECT_OPEN_SESSION_COPY = {
 };
 
 export function projectOpenSessionState(target: ProjectOpenSessionTarget): string {
-  return [target.current ? PROJECT_OPEN_SESSION_COPY.current : null,
-    target.dirty ? PROJECT_OPEN_SESSION_COPY.unsaved : PROJECT_OPEN_SESSION_COPY.saved].filter(Boolean).join(' · ');
+  const stateLabel = target.savedInProject === true
+    ? PROJECT_OPEN_SESSION_COPY.savedInProject
+    : target.savedInProject === false
+      ? (target.dirty ? PROJECT_OPEN_SESSION_COPY.unsavedInProject : PROJECT_OPEN_SESSION_COPY.savedFileOnly)
+      : (target.dirty ? PROJECT_OPEN_SESSION_COPY.unsaved : PROJECT_OPEN_SESSION_COPY.saved);
+  return [target.current ? PROJECT_OPEN_SESSION_COPY.current : null, stateLabel].filter(Boolean).join(' · ');
 }
 
 export function projectOpenSessionChoice(target: ProjectOpenSessionTarget): string {

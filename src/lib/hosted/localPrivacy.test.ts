@@ -123,6 +123,7 @@ describe('hosted local privacy cleanup', () => {
       'gimpshop-agent-project-fanout',
       'gimpshop-spatial-masks',
       'gimpshop-generated-references',
+      'gimpshop-batch-result-previews',
     ]);
   });
 

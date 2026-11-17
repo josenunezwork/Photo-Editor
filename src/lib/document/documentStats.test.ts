@@ -309,6 +309,24 @@ describe('documentSaveStatusMeta', () => {
       tooltip: 'No unsaved changes - No project file saved yet',
     });
   });
+
+  it('distinguishes project collection saves from separate .gimpshop file copies', () => {
+    const doc = makeDoc([]);
+    expect(documentSaveStatusMeta(doc, true, null, null, { state: 'saved', projectName: 'Catalogue' })).toEqual({
+      ariaLabel: 'Document save state: Saved in project. Saved to this photo in project “Catalogue” on this device; no separate .gimpshop file saved',
+      label: 'Saved in project',
+      tooltip: 'Saved in project - Saved to this photo in project “Catalogue” on this device; no separate .gimpshop file saved',
+    });
+    expect(documentSaveStatusMeta(doc, true, 'shoe.gimpshop', 'downloaded', { state: 'saved', projectName: 'Catalogue' }).label)
+      .toBe('Saved in project');
+    expect(documentSaveStatusMeta(doc, true, null, null, { state: 'unsaved', projectName: 'Catalogue' })).toEqual({
+      ariaLabel: 'Document save state: Unsaved in project. Edits not yet saved to project “Catalogue”',
+      label: 'Unsaved in project',
+      tooltip: 'Unsaved in project - Edits not yet saved to project “Catalogue”',
+    });
+    expect(documentSaveStatusMeta(doc, false, 'shoe.gimpshop', 'on-disk', { state: 'unsaved', projectName: 'Catalogue' }).label)
+      .toBe('Saved to file · Not in project');
+  });
 });
 
 describe('documentStructureStatusMeta', () => {

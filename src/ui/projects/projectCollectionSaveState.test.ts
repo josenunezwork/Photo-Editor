@@ -1,0 +1,216 @@
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { createBlankDocument } from '@/model/Document';
+
+import {
+  collectSavedProjectTabIds,
+  documentTabHasUnsavedWork,
+  readProjectCollectionSave,
+  recordProjectCollectionSave,
+  resolveProjectCollectionSaveStatus,
+} from './projectCollectionSaveState';
+import { clearProjectDocumentLinks, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { PROJECT_OPEN_SESSION_COPY, projectOpenSessionState } from './projectOpenSessionCopy';
+import { projectOpenSessionIndex } from './projectOpenSessionModel';
+import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
+import { createHistoryState } from '@/state/history';
+
+function makeProject(ref: LibraryDocumentRef, name = 'Catalogue'): LibraryProject {
+  return {
+    id: 'proj-1',
+    name,
+    createdAt: 100,
+    updatedAt: 200,
+    documents: [ref],
+  };
+}
+
+function makeRef(tileDocumentId = 'tile-v2', revisionAtAdd = 3): LibraryDocumentRef {
+  return {
+    id: 'ref-1',
+    title: 'shoe.jpg',
+    width: 100,
+    height: 100,
+    layerCount: 1,
+    thumbnail: null,
+    addedAt: 100,
+    revisionAtAdd,
+    source: { kind: 'snapshot', tileDocumentId, fidelity: 'editable' },
+  };
+}
+
+function makeTab(id: string, document: ReturnType<typeof createBlankDocument>): DocumentTabSession {
+  return {
+    ...createEmptyDocumentTab(id),
+    kind: 'document',
+    title: document.name,
+    dirty: true,
+    session: {
+      document,
+      dirty: true,
+      savedProjectName: null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      activeLayerId: document.activeLayerId,
+      selectedLayerIds: document.activeLayerId ? [document.activeLayerId] : [],
+      history: createHistoryState(),
+      layerThumbnails: {},
+      pendingInitialFit: false,
+      opacityDraft: null,
+      effectDraft: null,
+      selectedEffectId: null,
+      activeEditTarget: null,
+      quickMaskActive: false,
+      lastPickedColor: null,
+      lastPickedColorContext: null,
+      compareEffectsEnabled: false,
+      compareEffectsSplit: 0.5,
+      compareEffectsPeek: false,
+      effectSoloTarget: null,
+      documentStartContext: null,
+    },
+  };
+}
+
+afterEach(() => {
+  clearProjectDocumentLinks();
+});
+
+describe('projectCollectionSaveState', () => {
+  it('marks the exact saved Document object as saved in the project and clears open-session dirty status', () => {
+    const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+    const laterDoc = { ...savedDoc, revision: 4 };
+    const sameRevisionBranch = { ...savedDoc, revision: 3 };
+    rememberProjectDocumentLink(savedDoc.id, { projectId: 'proj-1', refId: 'ref-1', revisionAtOpen: 1 });
+
+    const project = makeProject(makeRef('tile-v2', 3));
+    recordProjectCollectionSave(savedDoc, {
+      projectId: 'proj-1',
+      projectName: project.name,
+      refId: 'ref-1',
+      tileDocumentId: 'tile-v2',
+      fidelity: 'editable',
+      savedAt: 500,
+    });
+
+    expect(resolveProjectCollectionSaveStatus(savedDoc, true, [project])).toEqual({
+      state: 'saved',
+      projectName: 'Catalogue',
+    });
+    expect(resolveProjectCollectionSaveStatus(laterDoc, true, [project])).toEqual({
+      state: 'unsaved',
+      projectName: 'Catalogue',
+    });
+    expect(resolveProjectCollectionSaveStatus(sameRevisionBranch, true, [project])).toEqual({
+      state: 'unsaved',
+      projectName: 'Catalogue',
+    });
+
+    const tab = makeTab('tab-1', savedDoc);
+    expect(collectSavedProjectTabIds({ tabs: [tab], activeTabId: 'tab-1' }, savedDoc, [project]).has('tab-1')).toBe(true);
+    expect(collectSavedProjectTabIds({ tabs: [tab], activeTabId: 'tab-1' }, laterDoc, [project]).has('tab-1')).toBe(false);
+
+    const openIndex = projectOpenSessionIndex(
+      project,
+      { tabs: [tab], activeTabId: 'tab-1', savedDocumentByTabId: new Map() },
+      savedDoc,
+      true,
+    );
+    const savedTarget = openIndex.get('ref-1')?.[0];
+    expect(savedTarget?.dirty).toBe(false);
+    expect(savedTarget?.savedInProject).toBe(true);
+    expect(projectOpenSessionState(savedTarget!)).toBe(
+      `${PROJECT_OPEN_SESSION_COPY.current} · ${PROJECT_OPEN_SESSION_COPY.savedInProject}`,
+    );
+
+    const editedIndex = projectOpenSessionIndex(
+      project,
+      { tabs: [tab], activeTabId: 'tab-1', savedDocumentByTabId: new Map() },
+      laterDoc,
+      true,
+    );
+    const editedTarget = editedIndex.get('ref-1')?.[0];
+    expect(editedTarget?.dirty).toBe(true);
+    expect(editedTarget?.savedInProject).toBe(false);
+    expect(projectOpenSessionState(editedTarget!)).toBe(
+      `${PROJECT_OPEN_SESSION_COPY.current} · ${PROJECT_OPEN_SESSION_COPY.unsavedInProject}`,
+    );
+  });
+
+  it('fails closed when the project snapshot head moves to another version', () => {
+    const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+    rememberProjectDocumentLink(savedDoc.id, { projectId: 'proj-1', refId: 'ref-1', revisionAtOpen: 1 });
+    recordProjectCollectionSave(savedDoc, {
+      projectId: 'proj-1',
+      projectName: 'Catalogue',
+      refId: 'ref-1',
+      tileDocumentId: 'tile-v2',
+      fidelity: 'editable',
+      savedAt: 500,
+    });
+
+    const restoredProject = makeProject(makeRef('tile-restored-v1', 1));
+    expect(readProjectCollectionSave(savedDoc, [restoredProject])).toBeNull();
+    expect(resolveProjectCollectionSaveStatus(savedDoc, true, [restoredProject])).toEqual({
+      state: 'unsaved',
+      projectName: 'Catalogue',
+    });
+  });
+
+  describe('close confirmation after a project save', () => {
+    const save = (document: ReturnType<typeof createBlankDocument>, fidelity: 'editable' | 'flattened' = 'editable', tileDocumentId = 'tile-v2') =>
+      recordProjectCollectionSave(document, { projectId: 'proj-1', projectName: 'Catalogue', refId: 'ref-1', tileDocumentId, fidelity, savedAt: 500 });
+    const project = () => makeProject(makeRef('tile-v2', 3));
+
+    it('skips the prompt only for the exact saved Document at the editable head', () => {
+      const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      save(savedDoc);
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', savedDoc), [project()])).toBe(false);
+    });
+
+    it('still asks after an edit, a layer or selection change, or a redo past the save', () => {
+      const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      save(savedDoc);
+      const edited = { ...savedDoc, revision: 4 };
+      const selection = { ...savedDoc, selection: null, revision: 4 };
+      const layers = { ...savedDoc, layers: [...savedDoc.layers], revision: 5 };
+      for (const document of [edited, selection, layers]) {
+        expect(documentTabHasUnsavedWork(makeTab('tab-1', document), [project()])).toBe(true);
+      }
+    });
+
+    it('still asks after Undo back to a Document from before the save', () => {
+      const beforeSave = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 2 };
+      const savedDoc = { ...beforeSave, revision: 3 };
+      save(savedDoc);
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', beforeSave), [project()])).toBe(true);
+    });
+
+    it('still asks for a different Document instance with the same id and revision', () => {
+      const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      save(savedDoc);
+      const twin = { ...savedDoc };
+      expect(twin.id).toBe(savedDoc.id);
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', twin), [project()])).toBe(true);
+    });
+
+    it('still asks when the save failed or was refused before a receipt was written', () => {
+      const unsavedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', unsavedDoc), [project()])).toBe(true);
+    });
+
+    it('still asks when the save was flattened, because layers are not in the project', () => {
+      const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      save(savedDoc, 'flattened');
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', savedDoc), [project()])).toBe(true);
+      expect(collectSavedProjectTabIds({ tabs: [makeTab('tab-1', savedDoc)], activeTabId: 'tab-1' }, savedDoc, [project()]).size).toBe(0);
+    });
+
+    it('still asks when another save or a restore moved the photo head', () => {
+      const savedDoc = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+      save(savedDoc);
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', savedDoc), [makeProject(makeRef('tile-v3', 4))])).toBe(true);
+      expect(documentTabHasUnsavedWork(makeTab('tab-1', savedDoc), [])).toBe(true);
+    });
+  });
+});
