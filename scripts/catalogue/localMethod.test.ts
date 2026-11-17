@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import jpeg from 'jpeg-js';
 import { prepareCatalogueMethod } from './localMethod';
 import { decodeSource } from '../marketplaceBatch/decode';
+import * as decoder from '../marketplaceBatch/decode';
 
 function cmykWithProfile(): Uint8Array {
   const raw = Buffer.from(jpeg.encode({ width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255) }, 100).data);
@@ -14,12 +15,23 @@ function cmykWithProfile(): Uint8Array {
   return bytes;
 }
 describe('catalogue local method intake', () => {
-  it('returns a clean needs-check for ICC-tagged CMYK without an installed colour decoder', async () => {
+  afterEach(() => vi.restoreAllMocks());
+  it('returns a clean needs-check when local colour-managed intake is unavailable', async () => {
+    const managed = vi.spyOn(decoder, 'decodeSourceSrgb').mockRejectedValueOnce(new Error('decoder unavailable'));
     const bytes = cmykWithProfile(), original = bytes.slice();
     expect(decodeSource(bytes)).toMatchObject({ ok: false, reason: expect.stringMatching(/^cmyk-icc-requires-browser/) });
     const result = await prepareCatalogueMethod({ method: {}, bytes });
-    expect(result).toMatchObject({ status: 'needs-check', receipt: { failures: [expect.stringMatching(/^cmyk-icc-requires-browser/)] } });
+    expect(result).toMatchObject({ status: 'needs-check', receipt: { failures: ['colour-managed-intake-unavailable'] } });
     expect(result).not.toHaveProperty('candidate'); expect(bytes).toEqual(original);
+    expect(managed).toHaveBeenCalledOnce(); managed.mockRestore();
+  });
+  it('automatically tries the installed colour-managed decoder for embedded CMYK profiles', async () => {
+    const managed = vi.spyOn(decoder, 'decodeSourceSrgb').mockResolvedValueOnce({ ok: true, source: { format: 'jpeg', width: 8, height: 8, rgba: new Uint8Array(8 * 8 * 4).fill(255), orientation: 1, alphaInput: false, colorProfile: 'Embedded CMYK' } });
+    const bytes = cmykWithProfile();
+    const result = await prepareCatalogueMethod({ method: {}, bytes });
+    expect(managed).toHaveBeenCalledWith(bytes, undefined);
+    expect(result).toMatchObject({ status: 'needs-check', receipt: { failures: ['invalid-local-method'] } });
+    managed.mockRestore();
   });
   it('uses the shared colour-managed path and handles a failed decoder without crashing', async () => {
     const decodeToSrgb = vi.fn(async () => { throw new Error('decoder unavailable'); });

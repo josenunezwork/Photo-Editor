@@ -33,6 +33,7 @@ export interface BrowserColorDecoder {
 }
 
 const MAX_PIXELS = 64_000_000;
+const PIXEL_TRANSFER_CHUNK_BYTES = 1024 * 1024;
 
 export function sniffFormat(bytes: Uint8Array): 'jpeg' | 'png' | null {
   if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg';
@@ -176,7 +177,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
 export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
   const { chromium } = await import('@playwright/test');
   const inputs = new Map<string, { mime: string; bytes: Uint8Array }>();
-  const outputs = new Map<string, Uint8Array>();
+  const outputs = new Map<string, { rgba: Uint8Array; received: number }>();
 
   const server = createHttpServer((req, res) => {
     const url = req.url ?? '/';
@@ -193,16 +194,32 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
       return;
     }
     if (req.method === 'POST' && url.startsWith('/out/')) {
-      const id = url.slice(5);
+      const request = new URL(url, 'http://localhost');
+      const id = request.pathname.slice(5);
+      const offset = Number(request.searchParams.get('offset'));
+      const length = Number(request.searchParams.get('length'));
+      if (!inputs.has(id)) { res.writeHead(404); res.end(); return; }
+      if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 1 || length > MAX_PIXELS * 4) {
+        res.writeHead(400); res.end(); return;
+      }
+      let output = outputs.get(id);
+      if (!output && offset === 0) {
+        output = { rgba: new Uint8Array(length), received: 0 };
+        outputs.set(id, output);
+      }
+      if (!output || output.rgba.length !== length || offset !== output.received) { res.writeHead(400); res.end(); return; }
+      const target = output;
       const chunks: Buffer[] = [];
       let total = 0;
       req.on('data', (chunk: Buffer) => {
         total += chunk.byteLength;
-        if (total <= MAX_PIXELS * 4) chunks.push(chunk);
+        if (total <= PIXEL_TRANSFER_CHUNK_BYTES) chunks.push(chunk);
       });
       req.on('end', () => {
-        if (total > MAX_PIXELS * 4) { res.writeHead(413); res.end(); return; }
-        outputs.set(id, new Uint8Array(Buffer.concat(chunks)));
+        if (!total || total > PIXEL_TRANSFER_CHUNK_BYTES || offset + total > length || target.received !== offset) {
+          res.writeHead(413); res.end(); return;
+        }
+        for (const chunk of chunks) { target.rgba.set(chunk, target.received); target.received += chunk.length; }
         res.writeHead(200);
         res.end('ok');
       });
@@ -244,7 +261,7 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
           : 1;
         inputs.set(id, { mime, bytes });
         try {
-          const meta = await page.evaluate(async ({ token, maxPixels }) => {
+          const meta = await page.evaluate(async ({ token, maxPixels, chunkBytes }) => {
             const response = await fetch(`/in/${token}`);
             const blob = await response.blob();
             const bitmap = await createImageBitmap(blob, {
@@ -263,15 +280,21 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
               const raw = new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength);
               let alphaInput = false;
               for (let i = 3; i < raw.length; i += 4) if (raw[i] !== 255) { alphaInput = true; break; }
-              const post = await fetch(`/out/${token}`, { method: 'POST', body: raw });
-              if (!post.ok) throw new Error('pixel-transfer-failed');
+              // Request interception carries bodies over the browser protocol. Bound each message
+              // so an ordinary full-resolution photo cannot exhaust the renderer during transfer.
+              for (let offset = 0; offset < raw.byteLength; offset += chunkBytes) {
+                const post = await fetch(`/out/${token}?offset=${offset}&length=${raw.byteLength}`,
+                  { method: 'POST', body: raw.subarray(offset, offset + chunkBytes) });
+                if (!post.ok) throw new Error('pixel-transfer-failed');
+              }
               return { width, height, alphaInput };
             } finally {
               bitmap.close();
             }
-          }, { token: id, maxPixels: MAX_PIXELS });
-          const rgba = outputs.get(id);
-          if (!rgba || rgba.byteLength !== meta.width * meta.height * 4) {
+          }, { token: id, maxPixels: MAX_PIXELS, chunkBytes: PIXEL_TRANSFER_CHUNK_BYTES });
+          const output = outputs.get(id);
+          const rgba = output?.rgba;
+          if (!rgba || output?.received !== rgba.byteLength || rgba.byteLength !== meta.width * meta.height * 4) {
             return { ok: false, reason: 'decode-failed: sRGB pixel buffer size mismatch' };
           }
           return {

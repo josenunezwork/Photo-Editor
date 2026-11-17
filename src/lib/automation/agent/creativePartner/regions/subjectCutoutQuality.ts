@@ -39,7 +39,10 @@ export function measureSubjectCutoutQuality(width: number, height: number, rgba:
       if (mask[i + step]! >= 128) continue;
       edges++;
       let contrast = 0;
-      for (let d = 1; d <= 3; d++) contrast = Math.max(contrast, distance(i - step * d, i + step * d));
+      // A thin refractive rim can be darker than both sides. Omitting the contour pixel
+      // mistakes that source-supported line for a cut through uniform material.
+      for (let d = 1; d <= 3; d++) contrast = Math.max(contrast,
+        distance(i - step * d, i + step * d), distance(i, i - step * d), distance(i, i + step * d));
       if (contrast < 24) unsupported++;
       if (!background) continue;
       const inside = i - step * 3;

@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { runLocalMethod, type LocalMethodResult } from '@/lib/automation/generalImage/methodLocalRunner';
-import { decodeSource, decodeSourceSrgb, type BrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
+import { decodeSourceSrgb, type BrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
 
 export interface CatalogueMethodInput {
   readonly method: unknown;
   readonly bytes: Uint8Array;
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
-  /** Optional colour-managed local intake. The caller owns this decoder's lifetime. */
+  /** Optional reusable colour decoder; otherwise the shared decoder owns its lifetime. */
   readonly colorDecoder?: () => Promise<BrowserColorDecoder>;
 }
 /** Detached candidates only. Delivery and native project serialization belong to the explicit CLI destination path. */
@@ -16,7 +16,7 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
   const bytes = input.bytes.slice();
   const originalByteDigest = createHash('sha256').update(bytes).digest('hex');
   let decoded: DecodeResult;
-  try { decoded = input.colorDecoder ? await decodeSourceSrgb(bytes, input.colorDecoder) : decodeSource(bytes); }
+  try { decoded = await decodeSourceSrgb(bytes, input.colorDecoder); }
   catch { return { status: 'needs-check', receipt: { originalByteDigest, failures: ['colour-managed-intake-unavailable'] } }; }
   if (!decoded.ok) return { status: 'needs-check', receipt: { originalByteDigest, failures: [decoded.reason] } };
   const { source } = decoded;

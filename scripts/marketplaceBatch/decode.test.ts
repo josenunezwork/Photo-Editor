@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { startBrowserColorDecoder } from './decode';
+
+const browser = vi.hoisted(() => ({ origin: '', close: vi.fn(), route: vi.fn() }));
+vi.mock('@playwright/test', () => ({ chromium: { launch: vi.fn(async () => ({
+  close: browser.close,
+  newContext: async () => ({
+    route: browser.route,
+    newPage: async () => ({
+      goto: async (url: string) => { browser.origin = new URL(url).origin; },
+      evaluate: async (run: (value: unknown) => unknown, value: unknown) => run(value),
+    }),
+  }),
+})) } }));
+
+afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+describe('offline browser colour pixel transfer', () => {
+  it('transfers exact pixels in bounded requests so a large photo never enters one protocol message', async () => {
+    const width = 768, height = 1024;
+    const pixels = Uint8Array.from({ length: width * height * 4 }, (_, i) => i % 251);
+    const originalFetch = globalThis.fetch;
+    const sizes: number[] = [];
+    vi.stubGlobal('fetch', async (url: string, options?: RequestInit) => {
+      if (options?.body instanceof Uint8Array) sizes.push(options.body.byteLength);
+      return originalFetch(new URL(url, browser.origin), options);
+    });
+    vi.stubGlobal('createImageBitmap', async () => ({ width, height, close: vi.fn() }));
+    vi.stubGlobal('OffscreenCanvas', class {
+      getContext() { return { drawImage: vi.fn(), getImageData: () => ({ data: pixels }) }; }
+    });
+    const decoder = await startBrowserColorDecoder();
+    try {
+      const result = await decoder.decodeToSrgb(new Uint8Array([0xff, 0xd8, 0xff]), 'jpeg');
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.source.rgba).toEqual(pixels);
+      expect(sizes.length).toBeGreaterThan(1);
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(1024 * 1024);
+      expect(sizes.reduce((a, b) => a + b, 0)).toBe(pixels.byteLength);
+    } finally { await decoder.close(); }
+    expect(browser.close).toHaveBeenCalledOnce();
+  });
+  it('withholds incomplete pixels even when each request received a successful response', async () => {
+    const pixels = new Uint8Array(8 * 8 * 4).fill(255);
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, options?: RequestInit) => {
+      const body = options?.body;
+      return originalFetch(new URL(url, browser.origin), body instanceof Uint8Array
+        ? { ...options, body: body.subarray(0, body.length - 1) } : options);
+    });
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 8, height: 8, close: vi.fn() }));
+    vi.stubGlobal('OffscreenCanvas', class {
+      getContext() { return { drawImage: vi.fn(), getImageData: () => ({ data: pixels }) }; }
+    });
+    const decoder = await startBrowserColorDecoder();
+    try {
+      expect(await decoder.decodeToSrgb(new Uint8Array([0xff, 0xd8, 0xff]), 'jpeg'))
+        .toMatchObject({ ok: false, reason: 'decode-failed: sRGB pixel buffer size mismatch' });
+    } finally { await decoder.close(); }
+  });
+
+});

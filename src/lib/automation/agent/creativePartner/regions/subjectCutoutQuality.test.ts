@@ -28,6 +28,19 @@ describe('source-supported cutout quality', () => {
     expect(f.subjectAlpha).toEqual(original);
     expect(f.rgba).toEqual(pixels);
   });
+  it('measures a thin refractive rim at the contour instead of only the equal colours on either side', () => {
+    const f = fixture();
+    for (let i = 0; i < f.subjectAlpha.length; i++) f.rgba.set([230, 232, 234, 255], i * 4);
+    for (let y = 20; y < 140; y++) for (let x = 40; x < 120; x++) {
+      if (x === 40 || x === 119 || y === 20 || y === 139) f.rgba.set([80, 90, 100, 255], (y * 160 + x) * 4);
+    }
+    const before = f.subjectAlpha.slice();
+    expect(measureSubjectCutoutQuality(f.width, f.height, f.rgba, f.subjectAlpha).unsupportedEdgeFraction).toBeLessThan(.01);
+    expect(assessSubjectMatteConfidenceV1(f)).toBe('high');
+    expect(f.subjectAlpha).toEqual(before);
+    for (let i = 0; i < f.subjectAlpha.length; i++) f.rgba.set([230, 232, 234, 255], i * 4);
+    expect(assessSubjectMatteConfidenceV1(f)).toBe('low');
+  });
   it('requires a check for background-like glass interiors with weak rims', () => {
     const f = fixture();
     for (let i = 0; i < f.subjectAlpha.length; i++) if (f.subjectAlpha[i]) f.rgba.set([244, 246, 248, 255], i * 4);
