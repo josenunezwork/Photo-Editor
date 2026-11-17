@@ -13,19 +13,15 @@ import { canPreparePixelsInWorker, preparePixelsInWorker } from './pixelPreparat
 import { seedQuickGeneralImagePreviewUrl } from './pixels';
 import { parseGeneralImagePhotoWarmupRequest, parseGeneralImagePhotoWarmupResult } from './photoWarmup';
 import { createGeneralImageStatusRequest } from './statusRequest';
+import { parseGeneralImagePairing } from './discovery';
+import { readGeneralImageWorkerStatus } from './statusDiscovery';
+export { parseGeneralImagePairing } from './discovery';
 import { GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
-import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
 import { parseGeneralImageImageVariantOutcome, parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from './imageVariantProtocol';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
-import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA } from './diagnosticCandidateTypes';
 import { createGeneralImageDiagnosticCandidateClient } from './diagnosticCandidateClient';
-import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA } from './diagnosticRasterTypes';
 import { parseGeneralImageDiagnosticRasterRequest, parseGeneralImageDiagnosticRasterResult, digestGeneralImageDiagnosticRaster, parseGeneralImageDiagnosticRasterRetireRequest, parseGeneralImageDiagnosticRasterRetireResult } from './diagnosticRasterProtocol';
 import { digestGeneralImagePixels, seedGeneralImagePixelDigest } from './pixelDigest';
-import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
-import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from './localRepairInputTypes';
-import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTypes';
-import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from './qualityEvidenceProtocol';
 import { createGeneralImageRepairInputClient } from './repairInputClient';
 import { createGeneralImageDeliveryGateClient } from './deliveryGateClient';
@@ -38,20 +34,13 @@ import { parseGeneralImageModelReceipt } from './modelRouting';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
-import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerStatus } from './protocol';
-import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
+import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent } from './protocol';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
 
 import { GENERAL_IMAGE_WORKER_ORIGIN } from './workerOrigin';
 export { GENERAL_IMAGE_WORKER_ORIGIN } from './workerOrigin';
 /** Thrown when the browser's own request fails the protocol parser, so it is never sent; distinct from a worker's invalid response. */
 export const GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE = 'GIMPshop Web built a request the image worker would not accept, so nothing was sent.';
-export function parseGeneralImagePairing(value: string): Readonly<{ origin: string; token: string }> | null {
-  try {
-    const url = new URL(value.trim());
-    if (url.origin !== GENERAL_IMAGE_WORKER_ORIGIN || url.pathname !== '/' || url.search || url.username || url.password || !/^#[a-f0-9]{64}$/.test(url.hash)) return null;
-    return { origin: url.origin, token: url.hash.slice(1) };
-  } catch { return null; }
-}
 
 const SHORT_REQUEST_TIMEOUT_MS = 90_000;
 const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
@@ -380,47 +369,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       if (result.sourceSha256 !== digest) throw new Error('The image worker warmed a different photo.');
       return result;
     },
-    async status(signal) {
-      const session = statusRequest(signal);
-      try {
-        const readStatus = async (path: string, requireModelCapacity = true) => {
-          const prefix = 'status?features=';
-          if (!path.startsWith(prefix)) throw new TypeError('Invalid status query.');
-          const value = await session.read(`${path.slice(prefix.length)},${GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA}`);
-          if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
-          const parsed = parseGeneralImageWorkerStatus(value);
-          if (!parsed && isExactDataRecord(value) && ['imageVariants', 'modelCallCapacity', 'originalReference', 'diagnosticCandidate', 'diagnosticRaster', 'workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput', 'currentRegionInput'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
-          const status = admitted(parsed);
-          if ((requireModelCapacity || Object.hasOwn(status, 'imageVariants')) && status.modelCallCapacity?.ready !== true) throw new GeneralImageWorkerUpdateRequiredError();
-          session.assertActive();
-          return status;
-        };
-        const variants = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA},${GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA}`, false);
-        if (Object.hasOwn(variants, 'imageVariants')) return variants;
-        signal.throwIfAborted();
-        const reference = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}`);
-        if (Object.hasOwn(reference, 'originalReference')) return reference;
-        signal.throwIfAborted();
-        const candidate = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA}`);
-        if (Object.hasOwn(candidate, 'diagnosticCandidate')) return candidate;
-        signal.throwIfAborted();
-        const diagnostic = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA}`);
-        if (Object.hasOwn(diagnostic, 'diagnosticRaster')) return diagnostic;
-        signal.throwIfAborted();
-        const current = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA}`);
-        if (['repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput', 'currentRegionInput'].some(key => Object.hasOwn(current, key))) return current;
-        signal.throwIfAborted();
-        const local = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA}`);
-        if (['repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput'].some(key => Object.hasOwn(local, key))) return local;
-        signal.throwIfAborted();
-        const newest = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA}`);
-        if (['repairInput', 'qualityEvidence', 'continuationReview'].some(key => Object.hasOwn(newest, key))) return newest;
-        signal.throwIfAborted();
-        const status = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA}`);
-        if (!Object.hasOwn(status, 'repairInput') && !Object.hasOwn(status, 'qualityEvidence')) { signal.throwIfAborted(); return await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA}`); }
-        return status;
-      } finally { session.close(); }
-    },
+    status: signal => readGeneralImageWorkerStatus(statusRequest(signal), signal),
     async activateWorkingInput(input, signal) { const sent = sendable(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
     async propose(input, signal) {
       let sent: typeof input;

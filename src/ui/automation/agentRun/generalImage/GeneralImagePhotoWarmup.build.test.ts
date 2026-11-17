@@ -27,13 +27,13 @@ describe('photo warmup transport import boundary', () => {
     expect(compiled(probeClientSource, false)).not.toContain('new Worker');
   });
 
-  it('loads the worker client dynamically in agentic code', () => {
+  it('loads the task client only for photo warmup while probes use shared status discovery', () => {
     const output = compiled(source, true);
     expect(output).toContain(`import("${clientPath}")`);
     expect(output).not.toMatch(/import\s*\{[^}]*createGeneralImageWorkerClient/);
     expect(output).toContain('controller.prewarmPhoto');
     const connectionOutput = compiled(probeSource, true);
-    expect(connectionOutput).toContain(`import("${clientPath}")`);
-    expect(connectionOutput).not.toMatch(/import\s*\{[^}]*createGeneralImageWorkerClient\s*\}\s*from/);
+    expect(connectionOutput).not.toContain(clientPath);
+    expect(connectionOutput).toContain('readGeneralImageWorkerStatus');
   });
 });

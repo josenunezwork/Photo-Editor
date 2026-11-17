@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-const status = vi.hoisted(() => vi.fn(async () => ({ provider: 'fixture' })));
+const status = vi.hoisted(() => vi.fn(async (_signal: AbortSignal) => ({ provider: 'fixture' })));
 vi.mock('./generalImageConnectionProbe', async () => ({ probeEngineConnection: (await import('./runEngineProbe')).runEngineProbe }));
-vi.mock('@/lib/automation/generalImage/client', () => ({ GENERAL_IMAGE_WORKER_ORIGIN: 'http://127.0.0.1:48732', createGeneralImageWorkerClient: () => ({ status }) }));
+vi.mock('@/lib/automation/generalImage/statusDiscovery', () => ({ readGeneralImageWorkerStatus: async (session: { close: () => void }, signal: AbortSignal) => { try { return await status(signal); } finally { session.close(); } } }));
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); sessionStorage.clear(); status.mockClear(); });
 it('discovers without obtaining a credential and exchanges it only through Connect, without sending a task', async () => {
   const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/discover')

@@ -6,7 +6,11 @@ export function probeEngineConnection(input: EngineProbeInput): Promise<EnginePr
   if (typeof Worker === 'undefined') return Promise.resolve(null);
   return new Promise(resolve => {
     let worker: Worker;
-    try { worker = new Worker(new URL('./generalImageConnection.worker.ts', import.meta.url), { type: 'module' }); }
+    try {
+      worker = input.kind === 'status'
+        ? new Worker(new URL('./generalImageStatus.worker.ts', import.meta.url), { type: 'module' })
+        : new Worker(new URL('./generalImageConnection.worker.ts', import.meta.url), { type: 'module' });
+    }
     catch { resolve(null); return; }
     const finish = (result: EngineProbeResult) => { clearTimeout(timer); worker.terminate(); resolve(result); };
     const timer = setTimeout(() => finish(null), 5000);
