@@ -651,7 +651,7 @@ export function parseGeneralImageServiceRequest(value: unknown, preparedReferenc
 }
 export function parseGeneralImageServiceResult(value: unknown): GeneralImageServiceResult | null {
   const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros'] });
-  if (!v || !count(v.chargedMicros, 100_000_000) || (v.costStatus !== 'upper-bound' && v.costStatus !== 'reported' && v.costStatus !== 'actual')) return null;
+  if (!v || !count(v.chargedMicros, Number.MAX_SAFE_INTEGER) || (v.costStatus !== 'upper-bound' && v.costStatus !== 'reported' && v.costStatus !== 'actual')) return null;
   const usage = v.usage === undefined ? null : readExactDataRecord(v.usage, { required: ['textInputTokens', 'imageInputTokens', 'cachedTextInputTokens', 'cachedImageInputTokens', 'imageOutputTokens'] });
   if (v.reservedMicros !== undefined && (!count(v.reservedMicros, 100_000_000) || v.reservedMicros < 1)) return null;
   if (v.usage !== undefined && (!usage || Object.values(usage).some(n => !count(n, Number.MAX_SAFE_INTEGER)) || Number(usage.cachedTextInputTokens) > Number(usage.textInputTokens) || Number(usage.cachedImageInputTokens) > Number(usage.imageInputTokens))) return null;

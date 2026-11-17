@@ -1,3 +1,4 @@
+import { generalImageSpendCopy } from '@/lib/automation/generalImage/imageSpend';
 import { matchesGeneralImageFinitePreparedReference } from './generalImageFinitePreparationReference';
 import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
 import { createGeneralImageMethodReferenceWitnessFromCollection, digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
@@ -59,6 +60,7 @@ export async function runGeneralImageFiniteMethod(worker: GeneralImageFiniteMeth
     const resolvedInvocation = preparation?.result.invocation ?? invocation;
     const resolvedInvocationDigest = preparation?.result.receipt.resolvedInvocationDigest ?? invocationDigest;
     const execution = { definition: version.definition, contentDigest: version.contentDigest, invocation: resolvedInvocation, invocationDigest: resolvedInvocationDigest, ...(preparation ? { preparation: preparation.result.receipt } : {}), ...(task.serviceContextDigest ? { serviceContextDigest: task.serviceContextDigest } : {}) };
+    let imageReceipt: import('@/lib/automation/generalImage/types').GeneralImageImageReceipt | undefined;
     let pixels: GeneralImagePixels;
     if (artifact.kind === 'python') {
       if (input.reviewCounters && input.reviewCounters.experiments >= GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.experiments) return unresolved();
@@ -82,9 +84,11 @@ export async function runGeneralImageFiniteMethod(worker: GeneralImageFiniteMeth
         return fail('The image service could not complete this item.', error instanceof GeneralImageImageServiceError && ['billing', 'auth', 'model-unavailable'].includes(error.kind), error instanceof GeneralImageImageServiceError && error.dispatch !== 'unknown' && error.kind !== 'unknown' && error.kind !== 'invalid');
       }
       if (!alive()) return unresolved();
-      if (!result.method || result.method.contentDigest !== version.contentDigest || result.method.invocationDigest !== resolvedInvocationDigest || result.method.serviceContextDigest !== task.serviceContextDigest || !Number.isSafeInteger(result.chargedMicros) || result.chargedMicros < 0 || result.chargedMicros > task.imageService.maxCostMicrosPerCall) return fail('The image service returned an invalid receipt.');
+      if (!result.method || result.method.contentDigest !== version.contentDigest || result.method.invocationDigest !== resolvedInvocationDigest || result.method.serviceContextDigest !== task.serviceContextDigest || !Number.isSafeInteger(result.chargedMicros) || result.chargedMicros < 0 || result.chargedMicros > task.imageService.maxCostMicrosPerCall && result.costStatus !== 'actual') return fail('The image service returned an invalid receipt.');
+      imageReceipt = {chargedMicros:result.chargedMicros,costStatus:result.costStatus,reservedMicros:task.imageService.maxCostMicrosPerCall,...(result.usage?{usage:result.usage}:{})};
+      if (result.chargedMicros > task.imageService.maxCostMicrosPerCall) return {...fail(generalImageSpendCopy(imageReceipt),true),imageReceipt};
       pixels = result.pixels;
     }
-    return await reviewGeneralImageFiniteCandidate(worker, input, pixels, preparation, preparationOverlayPixels);
+    return {...await reviewGeneralImageFiniteCandidate(worker, input, pixels, preparation, preparationOverlayPixels),...(imageReceipt?{imageReceipt}:{})};
   } catch { return unresolved(); }
 }

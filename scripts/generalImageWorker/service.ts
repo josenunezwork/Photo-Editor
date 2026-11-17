@@ -1492,11 +1492,15 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const parsedResult = parseGeneralImageServiceResult(rawResult);
       const checkedPixels = parsedResult && restoreMask ? enforceEffectiveMask({kind:'candidate',pixels:parsedResult.pixels,report:{summary:parsedResult.summary,measurements:parsedResult.measurements}},restoreSource,{id:'mask',name:'Mask',role:'mask',...restoreMask}) : null;
       const result = parsedResult && restoreMask ? checkedPixels?.kind==='candidate' ? {...parsedResult,pixels:checkedPixels.pixels} : null : parsedResult;
-      if (reservation) await reservation.settle(parsedResult?.chargedMicros ?? ceiling);
+      if (reservation) {
+        if (parsedResult?.costStatus === 'actual') await reservation.settleImage({chargedMicros:parsedResult.chargedMicros,costStatus:parsedResult.costStatus,reservedMicros:parsedResult.reservedMicros,usage:parsedResult.usage});
+        else await reservation.settle(parsedResult?.chargedMicros ?? ceiling);
+      }
       if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); if (ndjsonStarted && !response.writableEnded) response.end(); return; }
       if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling && result.costStatus !== 'actual' || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} sendImageOutcome(502, { code: 'invalid-provider-result' }); return; }
       grant.cost -= ceiling - result.chargedMicros;
       if (result.chargedMicros > ceiling) grant.imageBlocked = true;
+      if (child && result.costStatus === 'actual' && result.chargedMicros > ceiling) { sendImageOutcome(200, {...result,...(method?{method:{contentDigest:method.contentDigest,invocationDigest:method.invocationDigest,serviceContextDigest:method.serviceContextDigest!}}:{})}); return; }
       if (child && (!child.current() || child.terminal || !await child.candidate(result.pixels) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
         child.finish(); sendImageOutcome(409,{code:'task-unavailable'}); return;
       }

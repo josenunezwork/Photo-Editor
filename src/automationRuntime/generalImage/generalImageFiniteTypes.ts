@@ -13,7 +13,7 @@ export interface GeneralImageFiniteCallBudget {
 }
 export type GeneralImageFiniteMethodResult = (
   | Readonly<{ status: 'ready'; taskId: string; pixels: GeneralImagePixels; candidateDigest: string; measurement: GeneralImageMeasurement; summary: string; reviewReceiptId: string }>
-  | Readonly<{ status: 'needs-repair' | 'unresolved'; taskId: string; reason: string; providerBlocked?: boolean; settlementEligible?: boolean; checkedNegative?: CheckedGeneralImageFiniteNegative }>) & Readonly<{ qualityEvidence?: GeneralImageQualityEvidence; qualityReviewContext?: GeneralImageQualityReviewContext; preparation?: GeneralImageMethodRegionPreparationSummary; preparationOverlayPixels?: GeneralImagePixels }>;
+  | Readonly<{ status: 'needs-repair' | 'unresolved'; taskId: string; reason: string; providerBlocked?: boolean; settlementEligible?: boolean; checkedNegative?: CheckedGeneralImageFiniteNegative }>) & Readonly<{ imageReceipt?: import('@/lib/automation/generalImage/types').GeneralImageImageReceipt; qualityEvidence?: GeneralImageQualityEvidence; qualityReviewContext?: GeneralImageQualityReviewContext; preparation?: GeneralImageMethodRegionPreparationSummary; preparationOverlayPixels?: GeneralImagePixels }>;
 export interface GeneralImageFiniteMethodTask {
   readonly method: GeneralImageMethodVersion;
   readonly goal: string;

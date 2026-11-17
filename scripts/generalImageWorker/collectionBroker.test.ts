@@ -389,3 +389,16 @@ it.each(['witness-digest','effective-mask'] as const)('independently rejects alt
  const preparation=kind==='witness-digest'?{...f.preparation,receipt:{...receipt,referenceWitnessDigest:'f'.repeat(64)}}:{...f.preparation,effectiveMask:{...f.preparation.effectiveMask,...encodeGeneralImagePixels(1,1,new Uint8Array([0,0,0,0]))!}};
  expect(f.broker.prepared(f.child,preparation)).toBe(true);const execution={...f.execution,method:{...f.execution.method,preparation:preparation.receipt}};expect(await f.broker.allowExperiment(f.child,execution)).toBe(false);expect(f.child.executing).toBe(false);expect(f.child.state).toBe('prepared');
 });
+
+it.each([12,35])('settles collection image usage to %i and blocks the collection on a per-image overage',async actual=>{
+ const f=await fixture();const definition:GeneralImageMethodDefinition={...f.manifest.method.definition,schema:'general-image-method-v2',artifact:{kind:'image-service',target:'task-allowed-area',promptParts:[{kind:'literal',text:'Tint'}]}};
+ const imageService={provider:'openai',model:'image-model',executionRevision:'fixture',maxCostMicrosPerCall:30};
+ const manifest={...f.manifest,collectionId:'actual-collection',method:{...f.manifest.method,definition,contentDigest:await digestGeneralImageMethodDefinition(definition)},shareImageService:true,imageService,serviceContextDigest:await digestGeneralImageImageServiceContext(imageService),budgets:{modelMicros:100000,imageMicros:100,totalMicros:100100}};
+ const receipt=(await f.broker.admit({version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)},{...f.status,imageService},f.signal))!,parent={version:GENERAL_IMAGE_PROTOCOL,collectionId:receipt.collectionId,manifestDigest:receipt.manifestDigest,ledgerId:receipt.ledgerId,admissionId:receipt.admissionId,executionEpoch:receipt.executionEpoch};
+ const admitted=(await f.broker.admitItem({...f.item(0,parent),taskId:'actual-task',attemptId:'actual-attempt'},f.signal))!;
+ const reservation=(await f.broker.reserve(admitted.child,'image',30,f.signal))!;
+ await f.broker.settleImage(reservation,{costStatus:'actual',reservedMicros:30,chargedMicros:actual,usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}});
+ expect(f.events).toContainEqual(expect.objectContaining({kind:'image-settlement',receipt:expect.objectContaining({chargedMicros:actual})}));
+ if(actual>30){expect(admitted.child.session.blocked).toBe(true);expect(f.events).toContainEqual(expect.objectContaining({kind:'terminal',retainedImageMicros:actual}));}
+ else expect(admitted.child.session.blocked).toBe(false);
+});

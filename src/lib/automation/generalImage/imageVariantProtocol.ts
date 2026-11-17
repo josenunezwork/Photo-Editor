@@ -60,7 +60,7 @@ export function parseGeneralImageImageVariantsRequest(value: unknown): GeneralIm
 }
 function receipt(value: unknown): GeneralImageImageVariantReceipt | null {
   const v = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'batchId', 'variantId', 'ordinal', 'reservedMicros', 'retainedMicros', 'dispatch', 'dispatchedAt', 'settledAt'] });
-  if (!v || !id(v.taskId) || !count(v.intentEpoch) || !id(v.batchId) || !id(v.variantId) || !count(v.ordinal, 2) || !ceiling(v.reservedMicros) || !count(v.retainedMicros, 100_000_000)
+  if (!v || !id(v.taskId) || !count(v.intentEpoch) || !id(v.batchId) || !id(v.variantId) || !count(v.ordinal, 2) || !ceiling(v.reservedMicros) || !count(v.retainedMicros, Number.MAX_SAFE_INTEGER)
     || v.dispatch !== 'sent' && v.dispatch !== 'notSent' && v.dispatch !== 'unknown' || !count(v.settledAt)
     || v.dispatchedAt !== null && (!count(v.dispatchedAt) || v.dispatchedAt > v.settledAt)
     || v.dispatch === 'sent' && v.dispatchedAt === null || v.dispatch === 'notSent' && (v.dispatchedAt !== null || v.retainedMicros !== 0)

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { geminiImageCostBound, openAIImageCostBound, openAIImageInputTokenBound, IMAGE_PRICES } from './imagePrices';
+import { openAIImageActualCost, geminiImageCostBound, openAIImageCostBound, openAIImageInputTokenBound, IMAGE_PRICES } from './imagePrices';
 
 const square = { model: 'gpt-image-2.5-sunburst', width: 1024, height: 1024, quality: 'auto' as const, count: 1, inputTokens: 1000, partialImages: 0 };
 it('uses a documented 100 percent margin for the image-input pre-check, never as an exact formula', () => {
@@ -25,4 +25,14 @@ it('reserves computed Gemini input, output, thinking and per-image bounds', () =
   expect(geminiImageCostBound('gemini-nano-banana-2.1', '2K')).toBe(812256);
   expect(geminiImageCostBound('gemini-3.1-flash-lite-image', '1K')).toBe(287552);
   expect(geminiImageCostBound('gemini-3.1-flash-lite-image', '2K')).toBeNull();
+});
+
+it.each([
+ [{textInputTokens:1,imageInputTokens:0,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:0},5],
+ [{textInputTokens:0,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:0},8],
+ [{textInputTokens:4,imageInputTokens:0,cachedTextInputTokens:4,cachedImageInputTokens:0,imageOutputTokens:0},5],
+ [{textInputTokens:0,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:1,imageOutputTokens:0},2],
+ [{textInputTokens:0,imageInputTokens:0,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1},30],
+])('prices token classes independently at published standard rates', (usage,expected)=>{
+ expect(openAIImageActualCost(square.model,usage)).toBe(expected);
 });

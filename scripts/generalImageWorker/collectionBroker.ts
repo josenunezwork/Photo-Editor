@@ -1,3 +1,4 @@
+import type { GeneralImageImageReceipt } from '@/lib/automation/generalImage/types';
 import { createGeneralImageMethodReferenceWitnessFromCollection, digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
 import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_RECEIPT_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION, type GeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { parseGeneralImageCollectionExecuteRequest } from '@/lib/automation/generalImage/collection/collectionExecuteProtocol';
@@ -41,7 +42,7 @@ const live=(signal:AbortSignal)=>{if(signal.aborted)throw new DOMException('Canc
 type AdmissionEvent=Extract<CollectionJournalEvent,{kind:'admission'}>;
 type AttemptEvent=Extract<CollectionJournalEvent,{kind:'attempt'}>;
 type TerminalEvent=Extract<CollectionJournalEvent,{kind:'terminal'}>;
-interface AttemptLedger { admission:AttemptEvent; model:number; image:number; terminal:TerminalEvent|null; retired:boolean }
+interface AttemptLedger { imageSettled?: boolean; admission:AttemptEvent; model:number; image:number; terminal:TerminalEvent|null; retired:boolean }
 type SelectionStartEvent=Extract<CollectionJournalEvent,{kind:'selection-start'}>;
 type SelectionSettlementEvent=Extract<CollectionJournalEvent,{kind:'selection-settlement'}>;
 type SelectionChoiceEvent=Extract<CollectionJournalEvent,{kind:'selection-choice'}>;
@@ -61,7 +62,7 @@ export interface CollectionChild {
   terminal:boolean; executing:boolean; executed:boolean; uncertain:boolean; expertCalls:number; expertFollowupAllowed:boolean;
   accepted:boolean; conclusive:boolean; reviewReceiptId:string|null; settled:GeneralImageCollectionItemResultReceipt|null;
 }
-export interface CollectionReservation { readonly child:CollectionChild; readonly category:'model'|'image'; readonly amountMicros:number }
+export interface CollectionReservation { readonly child:CollectionChild; readonly category:'model'|'image'; readonly amountMicros:number; readonly reservationId: string }
 
 /** A durable collection ledger admits each collection's finite children. */
 export class GeneralImageCollectionBroker {
@@ -95,14 +96,14 @@ export class GeneralImageCollectionBroker {
       else if(event.kind==='selection-settlement')ledger.selectionSettlement=event;
       else if(event.kind==='selection-choice')ledger.selectionChoice=event;
       else if(event.kind==='attempt'){ledger.attempts.set(event.memberId,{admission:event,model:0,image:0,terminal:null,retired:false});this.tasks.add(event.taskId);this.attemptedIds.add(event.attemptId);}
-      else {const attempt=[...ledger.attempts.values()].find(item=>item.admission.attemptId===event.attemptId);if(!attempt)throw new Error('Collection attempt unavailable.');if(event.kind==='charge')attempt[event.category]+=event.amountMicros;else if(event.kind==='terminal')attempt.terminal=event;else if(event.kind==='retire')attempt.retired=true;}
+      else {const attempt=[...ledger.attempts.values()].find(item=>item.admission.attemptId===event.attemptId);if(!attempt)throw new Error('Collection attempt unavailable.');if(event.kind==='charge')attempt[event.category]+=event.amountMicros;else if(event.kind==='image-settlement'){attempt.image=event.receipt.chargedMicros;attempt.imageSettled=true;}else if(event.kind==='terminal')attempt.terminal=event;else if(event.kind==='retire')attempt.retired=true;}
     }
   }
   private async exclusive<T>(fn:()=>Promise<T>):Promise<T>{const before=this.gate;let release!:()=>void;this.gate=new Promise(resolve=>{release=resolve;});await before;try{return await fn();}finally{release();}}
   private async record(event:CollectionJournalEvent):Promise<void>{try{await this.journal.record(event);this.refresh();}catch{this.healthy=false;for(const session of this.sessions.values()){session.revoked=true;session.selection?.controller.abort();session.reference?.controller.abort();session.reference?.registry.close();}throw new Error('Collection journal unavailable.');}}
   private retained(ledger:Ledger):GeneralImageCollectionBudgets {
     let modelMicros=ledger.selectionSettlement?.retainedMicros??ledger.selectionStart?.heldMicros??0,imageMicros=0;
-    for(const attempt of ledger.attempts.values()){modelMicros+=attempt.terminal?.retainedModelMicros??Math.max(attempt.model,attempt.admission.heldModelMicros);imageMicros+=attempt.terminal?.retainedImageMicros??Math.max(attempt.image,attempt.admission.heldImageMicros);}
+    for(const attempt of ledger.attempts.values()){modelMicros+=attempt.terminal?.retainedModelMicros??Math.max(attempt.model,attempt.admission.heldModelMicros);imageMicros+=attempt.terminal?.retainedImageMicros??(attempt.imageSettled?attempt.image:Math.max(attempt.image,attempt.admission.heldImageMicros));}
     return{modelMicros,imageMicros,totalMicros:modelMicros+imageMicros};
   }
   private canary(ledger:Ledger):string|null{return ledger.admission.canaryMemberId??ledger.selectionChoice?.chosenMemberId??null;}
@@ -432,13 +433,18 @@ export class GeneralImageCollectionBroker {
   finish(child:CollectionChild):void{child.repair?.variants.revoke();child.terminal=true;child.executing=false;child.state='terminal';}
   block(child:CollectionChild):void{child.session.blocked=true;this.finish(child);}
   async reserve(child:CollectionChild,category:'model'|'image',amountMicros:number,signal:AbortSignal):Promise<CollectionReservation|null>{
-    return await this.exclusive(async()=>{live(signal);if(!this.current(child)||child.terminal||!Number.isSafeInteger(amountMicros)||amountMicros<1)return null;if(category==='model'&&child.session.manifest.numericRepair&&(child.modelCalls>=13||child.repair?.phase!=='proposing-repair'&&child.phaseModelCalls>=6))return null;const ledger=this.ledgers.get(child.binding.collectionId)!,attempt=ledger.attempts.get(child.member.memberId)!,limit=category==='model'?attempt.admission.heldModelMicros:attempt.admission.heldImageMicros;if(attempt[category]+amountMicros>limit)return null;await this.record({eventId:unique(),kind:'charge',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,reservationId:unique(),category,amountMicros});if(category==='model'){child.modelCalls++;if(child.repair?.phase!=='proposing-repair')child.phaseModelCalls++;}return this.current(child)&&!signal.aborted?{child,category,amountMicros}:null;});
+    return await this.exclusive(async()=>{live(signal);if(!this.current(child)||child.terminal||!Number.isSafeInteger(amountMicros)||amountMicros<1)return null;if(category==='model'&&child.session.manifest.numericRepair&&(child.modelCalls>=13||child.repair?.phase!=='proposing-repair'&&child.phaseModelCalls>=6))return null;const ledger=this.ledgers.get(child.binding.collectionId)!,attempt=ledger.attempts.get(child.member.memberId)!,limit=category==='model'?attempt.admission.heldModelMicros:attempt.admission.heldImageMicros;if(attempt[category]+amountMicros>limit)return null;const reservationId=unique();await this.record({eventId:unique(),kind:'charge',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,reservationId,category,amountMicros});if(category==='model'){child.modelCalls++;if(child.repair?.phase!=='proposing-repair')child.phaseModelCalls++;}return this.current(child)&&!signal.aborted?{child,category,amountMicros,reservationId}:null;});
+  }
+  async settleImage(reservation:CollectionReservation,receipt:GeneralImageImageReceipt):Promise<void>{
+    if(reservation.category!=='image'||receipt.costStatus!=='actual'||receipt.reservedMicros!==reservation.amountMicros)return;
+    await this.exclusive(async()=>{await this.record({eventId:unique(),kind:'image-settlement',collectionId:reservation.child.binding.collectionId,attemptId:reservation.child.binding.attemptId,reservationId:reservation.reservationId,receipt});});
+    await this.settle(reservation,receipt.chargedMicros);
   }
   async settle(reservation:CollectionReservation,actualMicros:number):Promise<void>{
     if(!Number.isSafeInteger(actualMicros)||actualMicros<=reservation.amountMicros)return;
     await this.exclusive(async()=>{const child=reservation.child,ledger=this.ledgers.get(child.binding.collectionId)!,attempt=ledger.attempts.get(child.member.memberId)!;if(attempt.terminal)return;
       this.finish(child);child.conclusive=false;child.session.blocked=true;
-      const delta=actualMicros-reservation.amountMicros;
+      const delta=reservation.category==='image'&&attempt.imageSettled?0:actualMicros-reservation.amountMicros;
       await this.record({eventId:unique(),kind:'terminal',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,outcome:'unresolved',retainedModelMicros:Math.max(attempt.model+(reservation.category==='model'?delta:0),attempt.admission.heldModelMicros),retainedImageMicros:Math.max(attempt.image+(reservation.category==='image'?delta:0),attempt.admission.heldImageMicros),conclusive:false,candidatePixelDigest:null,reviewReceiptId:null});
       child.settled={collectionBinding:child.binding,ledgerId:ledger.admission.ledgerId,ledgerRevision:ledger.revision,taskId:child.taskId,outcome:'unresolved',dispatch:'unknown',retained:this.retained(ledger),conclusive:false,result:null,...(this.repairTrace(child)?{repair:this.repairTrace(child)!}:{})};this.settledReceipts.set(child.taskId,structuredClone(child.settled));
     });
@@ -474,7 +480,7 @@ export class GeneralImageCollectionBroker {
     if(ready&&(!this.current(child)||!child.conclusive||!result||!same(request.result,result))||!ready&&request.result!==null)return null;
     return await this.exclusive(async()=>{live(signal);if(child.settled||ready&&!this.current(child))return null;const ledger=this.ledgers.get(child.binding.collectionId)!,attempt=ledger.attempts.get(child.member.memberId)!;
       const conclusive=child.conclusive&&child.reviewReceiptId!==null&&this.current(child);
-      const retainedModelMicros=conclusive?attempt.model:Math.max(attempt.model,attempt.admission.heldModelMicros),retainedImageMicros=conclusive?attempt.image:Math.max(attempt.image,attempt.admission.heldImageMicros);
+      const retainedModelMicros=conclusive?attempt.model:Math.max(attempt.model,attempt.admission.heldModelMicros),retainedImageMicros=conclusive||attempt.imageSettled?attempt.image:Math.max(attempt.image,attempt.admission.heldImageMicros);
       await this.record({eventId:unique(),kind:'terminal',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,outcome:request.outcome,retainedModelMicros,retainedImageMicros,conclusive,candidatePixelDigest:ready?child.candidateDigest:null,reviewReceiptId:conclusive?child.reviewReceiptId:null});
       const receipt:GeneralImageCollectionItemResultReceipt={collectionBinding:child.binding,ledgerId:ledger.admission.ledgerId,ledgerRevision:ledger.revision,taskId:child.taskId,outcome:request.outcome,dispatch:conclusive?'dispatched':'unknown',retained:this.retained(ledger),conclusive,result:ready?result:null,...(!ready&&this.repairTrace(child)?{repair:this.repairTrace(child)!}:{})};child.settled=receipt;this.settledReceipts.set(child.taskId,structuredClone(receipt));return receipt;
     });

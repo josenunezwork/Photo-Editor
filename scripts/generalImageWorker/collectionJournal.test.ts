@@ -215,3 +215,15 @@ it('keeps selection choice serialization order and refuses to relabel an uncerta
  await expect(journal.record({...selectionChoice,eventId:'uncertain-fallback',chosenIndex:0,chosenMemberId:'member-0',selectionKind:'first-eligible-fallback',fallbackReason:'uncertain'} as unknown as CollectionJournalEvent)).rejects.toThrow();await journal.record(selectionChoice);
  const event=journal.events().find(event=>event.kind==='selection-choice')!;expect(Object.keys(event)).toEqual(['eventId','collectionId','kind','selectionId','chosenMemberId','chosenIndex','selectionKind','fallbackReason','reason']);await journal.close();const replay=await opened(path);expect(replay.events().find(event=>event.kind==='selection-choice')).toEqual(selectionChoice);
 });
+
+it('durably replaces a full image reservation with actual usage and rejects duplicate or substituted settlements', async () => {
+ const path=await location(),journal=await opened(path);await admitted(journal);await journal.record(attempt(0,20,50));await journal.record(charge(0,'image',50));
+ const receipt={chargedMicros:12,reservedMicros:50,costStatus:'actual' as const,usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}};
+ const settlement:CollectionJournalEvent={eventId:'image-actual',collectionId:'collection-1',kind:'image-settlement',attemptId:'attempt-0',reservationId:'reservation-0-image',receipt};
+ await expect(journal.record({...settlement,reservationId:'other'})).rejects.toThrow();
+ await expect(journal.record({...settlement,receipt:{...receipt,reservedMicros:49}})).rejects.toThrow();
+ await journal.record(settlement);
+ await expect(journal.record({...settlement,eventId:'duplicate'})).rejects.toThrow();
+ await journal.record(terminal(0,20,12,false));
+ await journal.close();const reopened=await opened(path);expect(reopened.events().find(event=>event.kind==='image-settlement')).toEqual(settlement);
+});
