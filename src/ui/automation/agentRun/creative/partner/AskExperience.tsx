@@ -44,7 +44,7 @@ const EXPORT_COMMAND_ID = 'editor.file.export-as';
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 
-export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void }>;
+export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null }>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -59,7 +59,7 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, onConnectEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
-    progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
+    progressive = null, canAdmitCurrentPhoto = false, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, photo, keptUndo = null } = props;
   const id = useId();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -148,18 +148,18 @@ export function AskExperience(props: AskExperienceProps) {
       if (result?.code === 'refused') publishFailure(ASK_REFUSAL_COPY[result.reason]);
     } catch { publishFailure(ASK_COPY.failedAction); }
   };
-  const action = view.actions.steer.enabled && draft.context !== null ? 'steer' : 'submit';
+  const action = !setReviewOpen && view.actions.steer.enabled && draft.context !== null ? 'steer' : 'submit';
   const availability = view.actions[action];
-  const unboundAdmission = !view.source && canAdmitCurrentPhoto && action === 'submit'
+  const unboundAdmission = !view.source && (canAdmitCurrentPhoto || canAdmitProjectSet) && action === 'submit'
     && (availability.enabled || availability.reason === 'needs-source');
   const inputContextMatches = inputContextsMatch(draft.context, view.inputContext);
-  const sourceMismatch = draft.text.trim().length > 0 && !inputContextMatches;
-  const unsafe = (!unboundAdmission && view.sourceStatus !== 'current') || view.publication === 'uncertain' || sourceMismatch;
+  const sourceMismatch = !setReviewOpen && draft.text.trim().length > 0 && !inputContextMatches;
+  const unsafe = !setReviewOpen && ((!unboundAdmission && view.sourceStatus !== 'current') || view.publication === 'uncertain' || sourceMismatch);
   const projectReview = props.canReviewProject && parsePhotoTriageRequest(draft.text) !== null;
   // Project questions route before project exports, so a triage question never becomes an export plan.
   const projectRequestReady = !projectReview && props.projectRequest?.matches(draft.text) === true;
-  const canSubmit = projectReview || projectRequestReady || (Boolean(view.source) || unboundAdmission) && draft.text.trim().length > 0 && (availability.enabled || unboundAdmission) && !unsafe;
-  const disabledReason = projectReview ? null : view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? ASK_COPY.noSource
+  const canSubmit = projectReview || projectRequestReady || (setReviewOpen || ((Boolean(view.source) || unboundAdmission) && (availability.enabled || unboundAdmission) && !unsafe)) && draft.text.trim().length > 0;
+  const disabledReason = projectReview || setReviewOpen ? null : view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? ASK_COPY.noSource
     : view.sourceStatus === 'changed' ? ASK_COPY.sourceChanged : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
     : !availability.enabled ? ASK_REFUSAL_COPY[availability.reason] : sourceMismatch ? ASK_COPY.staleDraft : null;
   const currentDraft = view.currentDraft;
@@ -189,7 +189,8 @@ export function AskExperience(props: AskExperienceProps) {
     cancelAskAreaPendingRequest();
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
-    if (action === 'steer' && draft.context) emit({ type: 'steer', text: draft.text, context: draft.context });
+    if (setReviewOpen) emit({ type: 'submit', text: draft.text, context: null });
+    else if (action === 'steer' && draft.context) emit({ type: 'steer', text: draft.text, context: draft.context });
     else emit({ type: 'submit', text: draft.text, context: unboundAdmission ? null : draft.context });
   };
   const changeBody = (body: AskBodyView) => onBodyChange(body);
@@ -309,7 +310,7 @@ export function AskExperience(props: AskExperienceProps) {
   const skippedParts = view.reply?.kind === 'draft' ? (view.reply.skipped ?? []) : [];
   const projectReply = latestMessage && props.projectRequest?.matches(latestMessage.text) ? latestMessage.reply ?? null : null;
   const enginePrompt = decideAskEnginePrompt({
-    canConnect: projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined,
+    canConnect: !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined,
     requestText: engineWords,
     hasDraft: currentRequestDrafted,
     hasTools,
@@ -321,7 +322,7 @@ export function AskExperience(props: AskExperienceProps) {
   if (replySettledForPrompt && enginePrompt.kind === 'full' && latestMessage && firstEnginePromptRef.current.messageId === null) {
     firstEnginePromptRef.current.messageId = latestMessage.id;
   }
-  const engineReply = projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
+  const engineReply = !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
@@ -458,7 +459,7 @@ export function AskExperience(props: AskExperienceProps) {
   const [strengthPending, setStrengthPending] = useState(false);
   const keepControl = useAskKeep({ view, onKeep, progressing: showProgressive || strengthPending, comparing: holding || (photo?.auditioning ?? false) });
   const barDecision = view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial';
-  const draftOnPhoto = !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current'
+  const draftOnPhoto = !setReviewOpen && !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current'
     && barDecision && view.publication !== 'committed' && view.publication !== 'uncertain'
     && (showProgressive || view.currentDraft !== null && (view.presentation === 'exact-draft' || view.presentation === 'progressive-draft'));
   const draftKey = !draftOnPhoto ? null : showProgressive ? `${progressive.branchId}:${progressive.graphDigest}`
@@ -518,17 +519,18 @@ export function AskExperience(props: AskExperienceProps) {
     ? ASK_COPY.requestNotApplied(unservedReason) : null;
   const toolOnlyReply = !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
   // Source admission can fail before a conversation exists; the visible status owns that refusal.
-  const replyLine = props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
+  const setReplyLine = setReviewOpen ? (latestMessage?.reply ?? null) : null;
+  const replyLine = setReviewOpen ? setReplyLine : props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : unservedReply ?? (currentFailure && hasTools && !noStraightenLineHint ? currentFailure : null)
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
     : latestMessage?.replyDrafted === false ? latestMessage.reply ?? null
     : askReplyLineV1(view)));
-  const retainedReplyLine = replyLine ?? (replySettled && toolOnlyReply ? ASK_COPY.editorTools : null);
-  const requestDrafted = replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
-  useEffect(() => { if (replySettled && retainedReplyLine && !kept && !undone && (view.reply || currentFailure)) onReply?.(retainedReplyLine, requestDrafted); }, [onReply, retainedReplyLine, requestDrafted, latestMessage?.id, kept, undone, view.reply, currentFailure, replySettled]);
-  const replyKind = undone ? 'undone' : kept ? 'kept' : view.reply?.kind === 'hint' ? 'hint' : 'reply';
+  const retainedReplyLine = replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? ASK_COPY.editorTools : null);
+  const requestDrafted = !setReviewOpen && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
+  useEffect(() => { if (!setReviewOpen && replySettled && retainedReplyLine && !kept && !undone && (view.reply || currentFailure)) onReply?.(retainedReplyLine, requestDrafted); }, [setReviewOpen, onReply, retainedReplyLine, requestDrafted, latestMessage?.id, kept, undone, view.reply, currentFailure, replySettled]);
+  const replyKind = setReviewOpen ? (latestMessage?.replyDrafted === false ? 'hint' : 'reply') : undone ? 'undone' : kept ? 'kept' : view.reply?.kind === 'hint' ? 'hint' : 'reply';
   // MAGIC1 A2 item 4: beside the canvas the bar's Keep is the one primary Keep in view. The panel's Keep (the same
   // `useAskKeep`, so the same action and enablement) is a compact control on Ask's reply row: reached in reading and
   // keyboard order right after Ask's line, never a second primary button. In a sheet the slot's own Keep stays.
@@ -566,14 +568,14 @@ export function AskExperience(props: AskExperienceProps) {
       {enginePrompt.linkLabel}
     </button>
   ) : null;
-  const replyAction = enginePrompt.kind === 'full'
+  const replyAction = setReviewOpen ? null : enginePrompt.kind === 'full'
     ? <>{keptAction}<button key="engine-connect-button" type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder
       ? <>{keptAction}{engineOneLineLink}</>
       : keptAction ?? panelKeep;
   // MAGIC1 A2 item 3: the likely next words while a draft is unkept. Each sends through the box's own path; a chip the
   // view would answer with a hint stays (the hint explains), except Undo That with nothing to take back.
-  const unkeptDraft = !taskWorkspaceActive && view.currentDraft !== null && view.sourceStatus === 'current' && barDecision
+  const unkeptDraft = !setReviewOpen && !taskWorkspaceActive && view.currentDraft !== null && view.sourceStatus === 'current' && barDecision
     && view.publication !== 'committed' && view.publication !== 'committing' && view.publication !== 'uncertain'
     && (view.presentation === 'exact-draft' || view.presentation === 'progressive-draft');
   const teaching = useRef({ sessionId: view.sessionId, drafts: new Set<string>() });
@@ -623,8 +625,8 @@ export function AskExperience(props: AskExperienceProps) {
   // sentence the composer's reason carries, so the column printed "Open or create a document to
   // preview an edit" twice (G18). The composer points at whichever site already says it;
   // `currentFailure` keeps priority because the live region is the runtime's own statement.
-  const stageLine = unboundAdmission ? ASK_COPY.readyToAdmit : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view);
-  const quietStage = stageLine === ASK_COPY.checkedDraft || stageLine === ASK_COPY.draftPreview
+  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? ASK_COPY.readyToAdmit)) : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view);
+  const quietStage = setReviewOpen || stageLine === ASK_COPY.checkedDraft || stageLine === ASK_COPY.draftPreview
     || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit;
   const duplicateReason = disabledReason !== null && (disabledReason === currentFailure || disabledReason === stageLine);
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
@@ -681,6 +683,7 @@ export function AskExperience(props: AskExperienceProps) {
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
       onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
       canAdmitCurrentPhoto={canAdmitCurrentPhoto}
+      projectScopeLabel={props.projectScopeLabel}
       simplifiedEmpty={simplifiedEmpty}
       taskWorkspaceActive={taskWorkspaceActive} engineStatus={taskWorkspaceActive ? slots?.engineStatus : null}
       titleId={`${id}-title`} />}
@@ -705,6 +708,7 @@ export function AskExperience(props: AskExperienceProps) {
         {engineReply && !hasTools ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
+        {!view.source && canAdmitProjectSet && projectSetLabel && !setReviewOpen && !hasRequests ? <p data-ask-project-set-hint="true" className="rounded border border-border bg-panel px-3 py-2 text-[12px] leading-5 text-secondary">{projectSetLabel}</p> : null}
         {!view.source && !unboundAdmission ? <div className="grid gap-2">
           {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}
           {/* The window drop handler owns importing; this card only opens the file picker. */}
@@ -717,7 +721,7 @@ export function AskExperience(props: AskExperienceProps) {
             </div>
           </div>
         </div> : null}
-        {view.sourceStatus === 'changed' && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
+        {!setReviewOpen && view.sourceStatus === 'changed' && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
         {!simplifiedEmpty && !props.subjectBackgroundDraft ? slots?.sourceActions : null}
         {/* UX10 A2: only what is running or what answers the pending question sits above the box. */}
@@ -733,7 +737,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {hasTools && engineReply && onSendToEngine ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
-        {!taskWorkspaceActive && hasOpenPhoto && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
+        {!setReviewOpen && !taskWorkspaceActive && hasOpenPhoto && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
           ranked={starterThumbnails?.ranked} onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange}
           subjectBackground={props.subjectBackgroundEligible} subjectStatus={starterThumbnails?.subjectStatus}
           engineStarters={engineStarters} engineEstimate={slots?.engineEstimate}
@@ -812,7 +816,7 @@ export function AskExperience(props: AskExperienceProps) {
         onDraftChange({ text: draft.text, context: currentContext });
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
-      {hasOpenPhoto && simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="max-h-[40vh] overflow-y-auto overscroll-contain border-t border-border px-3 pt-3">
+      {!setReviewOpen && hasOpenPhoto && simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="max-h-[40vh] overflow-y-auto overscroll-contain border-t border-border px-3 pt-3">
         <AskStartingPoints area={areaStarters} introduced={false} ranked={starterThumbnails?.ranked}
           onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange} subjectBackground={props.subjectBackgroundEligible}
           subjectStatus={starterThumbnails?.subjectStatus}

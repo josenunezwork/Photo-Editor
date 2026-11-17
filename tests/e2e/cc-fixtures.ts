@@ -85,6 +85,11 @@ export function ccBytesHash(bytes: Uint8Array): string {
 export async function readCcDocument(page: Page) {
   const snapshot = await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const { useDocumentTabsStore } = await import('/src/state/documentTabsStore.ts');
+    // ADR 0136 pages the outgoing photo while it is still published. Its source pixels are unreadable until
+    // the transition settles; return a pending observation so expect.poll can wait without swallowing errors.
+    const tabs = useDocumentTabsStore.getState();
+    if (tabs.busy || tabs.transitioning) return null;
     const state = useEditorStore.getState();
     const document = state.document;
     if (!document) return null;

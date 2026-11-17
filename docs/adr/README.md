@@ -153,3 +153,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0144 | [Layer Mask Gestures Are Commands](0144-mask-commands-and-parameters.md) |
 | 0145 | [Boot and Install Budgets Carry the Fast Stroke Path](0145-stroke-path-boot-budget.md) |
 | 0146 | [Install Precache Carries the Offline Save Path](0146-offline-save-path-precache.md) |
+| 0147 | [Project Automation Keeps Its Results; Budgets for Project Work](0147-project-round-decisions-and-budgets.md) |

@@ -461,6 +461,21 @@ function assessFidelityCapacity(
   };
 }
 
+/** Reads writable headroom without deleting or evicting a saved version. */
+export async function projectSnapshotStorageHeadroom(): Promise<number | null> {
+  if (!idbAvailable()) return null;
+  try {
+    await snapshotMutationQueue;
+    const origin = await estimateBrowserStorage();
+    if (origin && origin.quotaBytes > 0) {
+      return Math.max(0, origin.quotaBytes - originHeadroomBytes(origin.quotaBytes) - origin.usageBytes);
+    }
+    return Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - await aggregateSnapshotBytes(''));
+  } catch {
+    return null;
+  }
+}
+
 /** Reads origin storage quota + tile residency and returns an explicit save/offer/block decision. */
 export async function assessProjectSnapshotCapacity(
   document: Document,

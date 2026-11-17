@@ -1,11 +1,12 @@
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
-/** A linked photo wins over the Library selection that opened the workspace. */
+/** An explicit project entry retains its scope even while another photo remains open behind Ask. */
 export function currentAskProject() {
   const library = useLibraryStore.getState();
   const document = useEditorStore.getState().document;
-  const projectId = document ? getProjectDocumentLink(document.id)?.projectId ?? library.hubProjectId : library.hubProjectId;
+  const projectId = useAgentWorkspaceStore.getState().projectScopeId ?? (document ? getProjectDocumentLink(document.id)?.projectId ?? library.hubProjectId : library.hubProjectId);
   return library.projects.find(project => project.id === projectId) ?? null;
 }

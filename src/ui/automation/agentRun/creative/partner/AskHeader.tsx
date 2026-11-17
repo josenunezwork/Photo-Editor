@@ -28,6 +28,7 @@ const COMPACT_INVOLVEMENT_MEANING = ASK_SHORT_CHROME.hideMeaningLine;
 
 export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selectedArea' | 'onInput' | 'onShowEditorPanels' | 'onRequestPeek' | 'onClose' | 'sourceLabel' | 'canAdmitCurrentPhoto'> {
   readonly titleId: string;
+  readonly projectScopeLabel?: string | null;
   readonly engineStatus?: ReactNode;
   /** Before a first request the scope stays available to assistive technology only. */
   readonly simplifiedEmpty?: boolean;
@@ -70,8 +71,8 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selec
  * with them: making 1440 × 700 a modal sheet is a far larger product change than the
  * fit problem asks for.
  */
-export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, simplifiedEmpty = false, taskWorkspaceActive = false, engineStatus }: AskHeaderProps) {
-  const scopeLabel = selectedArea?.getView().target === 'selected-area' ? ASK_COPY.selectedArea : !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto;
+export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, projectScopeLabel, simplifiedEmpty = false, taskWorkspaceActive = false, engineStatus }: AskHeaderProps) {
+  const scopeLabel = projectScopeLabel ?? (selectedArea?.getView().target === 'selected-area' ? ASK_COPY.selectedArea : !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto);
   const escapes = <>
     {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
     <AskEditorPanelsButton onShowEditorPanels={onShowEditorPanels} />
@@ -92,7 +93,7 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
   // The host supplies a photo name only when multiple documents are open, and it shows even before a first
   // request; the scope stays in the accessibility tree until then. Both are one truncated line each.
   const identityText = 'truncate text-[11px] leading-4 text-secondary';
-  const identityLine = simplifiedEmpty ? 'sr-only' : identityText;
+  const identityLine = simplifiedEmpty && !projectScopeLabel ? 'sr-only' : identityText;
   return <header data-ask-header="true" className={`grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       {/* Task identity, scope and the photo this assignment is bound to are one block beside the escapes. */}

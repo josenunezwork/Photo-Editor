@@ -3,10 +3,19 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { ProjectDeletionNotice, ProjectLifecycleList } from './ProjectLifecycleArea';
+import { ProjectDeletionNotice, ProjectLifecycleList, ProjectLifecycleNavigation } from './ProjectLifecycleArea';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 afterEach(cleanup);
 const project = { id: 'deleted', name: 'Campaign', documents: [], createdAt: 1, updatedAt: 1, deletedAt: 1 };
+it('names the active project view separately from the Hub section switch', () => {
+  const onChange = vi.fn();
+  render(<><button>Projects</button><ProjectLifecycleNavigation view="archived" onChange={onChange} /></>);
+  expect(screen.getAllByRole('button', { name: 'Projects' })).toHaveLength(1);
+  const active = screen.getByRole('button', { name: COPY.active });
+  fireEvent.click(active);
+  expect(onChange).toHaveBeenCalledWith('active');
+  expect(screen.getByRole('button', { name: COPY.archived }).getAttribute('aria-current')).toBe('page');
+});
 it('keeps permanent removal behind its irreversible confirmation', async () => {
   const remove = vi.fn(async () => {});
   useLibraryStore.setState({ projects: [project], permanentlyDeleteProject: remove });

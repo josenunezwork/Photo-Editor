@@ -55,7 +55,7 @@ export function generalImageVariantsCapacity(input: Readonly<{
     && (input.humanSelection || input.remainingReviewCalls >= count + 1 && input.remainingModelMicros >= count * input.expertReviewCeilingMicros + input.selectorCeilingMicros)
     && input.retainedPixels + count * input.source.width * input.source.height <= GENERAL_IMAGE_LIMITS.maxTotalPixels
     && imageVariantsFitBounds({ width: input.source.width, height: input.source.height, hasMask: input.mask !== null, variants: count, availableCandidateSlots: input.candidateSlots });
-  return Object.freeze({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, maxVariantsNow: fits(3) ? 3 : fits(2) ? 2 : 0, remainingImageCalls: Math.max(0, input.remainingImageCalls), imageCeilingMicros: Math.max(0, input.imageCeilingMicros), remainingImageMicros: Math.max(0, input.remainingImageMicros), expertReviewCeilingMicros: Math.max(0, input.expertReviewCeilingMicros), remainingReviewCalls: Math.max(0, input.remainingReviewCalls), remainingModelMicros: Math.max(0, input.remainingModelMicros), candidateSlots: Math.max(0, input.candidateSlots), selectorCalls: 1, selectorCeilingMicros: Math.max(0, input.selectorCeilingMicros) });
+  return Object.freeze({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, maxVariantsNow: fits(3) ? 3 : fits(2) ? 2 : input.humanSelection && fits(1) ? 1 : 0, remainingImageCalls: Math.max(0, input.remainingImageCalls), imageCeilingMicros: Math.max(0, input.imageCeilingMicros), remainingImageMicros: Math.max(0, input.remainingImageMicros), expertReviewCeilingMicros: Math.max(0, input.expertReviewCeilingMicros), remainingReviewCalls: Math.max(0, input.remainingReviewCalls), remainingModelMicros: Math.max(0, input.remainingModelMicros), candidateSlots: Math.max(0, input.candidateSlots), selectorCalls: 1, selectorCeilingMicros: Math.max(0, input.selectorCeilingMicros) });
 }
 
 export type GeneralImageVariantsBatchIdentity = Readonly<{ requestId: string; taskId: string; intentEpoch: number }>;
@@ -147,7 +147,7 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
     }
     if (request.humanSelection) {
       if (!(await finishBatch())) return ports.current() ? partial(COPY.partial) : stale();
-      return candidates.some(entry => entry.candidate.hardChecks === 'passed' && entry.candidate.measurement.changedPixels > 0) ? { kind: 'human', summary: COPY.humanChoice, requested: request.variants.length, ready: candidates.filter(entry => entry.candidate.hardChecks === 'passed' && entry.candidate.measurement.changedPixels > 0).length } : partial(COPY.partial);
+      return { kind: 'human', summary: COPY.humanChoice, requested: request.variants.length, ready: candidates.filter(entry => entry.candidate.hardChecks === 'passed' && entry.candidate.measurement.changedPixels > 0).length };
     }
     for (const entry of candidates) {
       if (!ports.current()) return stale();

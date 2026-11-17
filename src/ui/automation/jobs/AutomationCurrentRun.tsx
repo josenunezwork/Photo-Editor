@@ -112,6 +112,12 @@ function count(value: number | null): string {
   return value === null ? '—' : value.toLocaleString();
 }
 
+/** Recipe runs cannot imply a canary review merely by reaching the Run step. */
+export function automationCurrentRunWorkflow(job: AutomationJobRecord | null): 'reviewed' | 'recipe' {
+  return job?.plan.plannerProvenance || job?.plan.attachments.some(attachment => attachment.kind === 'project-document' && attachment.approvedCanary)
+    || job?.plan.goalEnvelopeSnapshot ? 'reviewed' : 'recipe';
+}
+
 /** A compact, read-only receipt follow-up. Jobs remains the only control surface. */
 export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
   const hydrationState = useAutomationJobsStore(
@@ -126,7 +132,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
   if (presentation.kind === 'loading') {
     return (
       <div className="grid gap-5">
-        <BatchTreatmentJourney current="run" />
+        <BatchTreatmentJourney current="run" workflow="recipe" />
         <section
           className="rounded border border-border bg-input p-4"
           aria-labelledby="automation-current-run-title"
@@ -151,7 +157,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
   if (presentation.kind === 'missing') {
     return (
       <div className="grid gap-5">
-        <BatchTreatmentJourney current="run" />
+        <BatchTreatmentJourney current="run" workflow="recipe" />
         <section
           className="rounded border border-warn-border bg-warn-surface p-4"
           aria-labelledby="automation-current-run-title"
@@ -177,7 +183,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
   if (presentation.kind === 'error') {
     return (
       <div className="grid gap-5">
-        <BatchTreatmentJourney current="run" />
+        <BatchTreatmentJourney current="run" workflow="recipe" />
         <section
           className="rounded border border-warn-border bg-warn-surface p-4"
           aria-labelledby="automation-current-run-title"
@@ -204,6 +210,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
   return (
     <div className="grid gap-5">
       <BatchTreatmentJourney
+        workflow={automationCurrentRunWorkflow(job)}
         complete={presentation.journeyComplete}
         current="run"
         targetCount={presentation.selected}

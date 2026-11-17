@@ -27,6 +27,7 @@ const VALID_STEP_TYPES = new Set<AutomationRecipeStep['type']>([
   'set-background-color',
   'resize-canvas',
   'fit-to-window',
+  'isolate-subject',
   'export',
   'operator-note',
   'minted-effect-add',
@@ -216,6 +217,11 @@ function validateStep(step: unknown, index: number, errors: string[]): void {
 
   if ((type === 'apply-look-preset' || type === 'apply-layer-style-preset' || type === 'apply-text-style-preset') && !isNonEmptyString(step.presetId)) {
     errors.push(path + '.presetId must be a non-empty string.');
+  }
+
+  if (type === 'isolate-subject') {
+    validateExactObjectKeys(step, ['type'], path, errors);
+    if (index !== 0) errors.push(path + ' subject isolation must be the first step, before any mutation or export.');
   }
 
   if (type === 'apply-look-preset') {

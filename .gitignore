@@ -70,3 +70,4 @@ tests/fixtures/photos/*
 /.artifacts/filterspeed/
 /.artifacts/gateflakes/
 /.artifacts/askwalk/
+/.artifacts/askset/

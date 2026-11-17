@@ -48,11 +48,12 @@ export async function exerciseEngineCandidates(page: Page, options: Readonly<{ p
   await page.locator('[data-agent-run-topbar-shortcut]').click();
   const ask = page.locator('[data-creative-partner-host="true"]');
   await expect(ask.locator('[data-ask-composer]')).toBeVisible();
+  // The option count lives inside More Options, so open it before choosing three options.
+  await ask.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   const choose = ask.getByRole('group', { name: OPTIONS.optionsLabel });
   await expect(choose.getByRole('button', { name: '1', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await choose.getByRole('button', { name: '3', exact: true }).click();
   await expect(ask.getByText(OPTIONS.unknownCost, { exact: true })).toBeVisible();
-  await ask.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await ask.getByRole('button', { name: SETUP.enterAddress, exact: true }).click();
   const panel = page.locator('[data-general-image-task="true"]');
   await panel.getByRole('textbox', { name: SETUP.goal, exact: true }).fill('Make the photo warmer');

@@ -29,6 +29,7 @@ import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredEr
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { GeneralImageRetry } from './GeneralImageRetry';
+import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
 import { GeneralImageCanvasProgress, GeneralImageCanvasResult } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -992,10 +993,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 </section>
               ) : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) + ' · ' : ''}${CANDIDATE_COPY.choose}` : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary)}</p> : null}
-              {view.humanCandidates && view.humanCandidateBatch && view.humanCandidateBatch.ready < view.humanCandidateBatch.requested && !ACTIVE.has(view.phase) ? <div className="grid gap-1">
-                <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={!!view.transitionPending || !generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} onClick={() => void state.controller?.tryThreeMore?.()}>{CANDIDATE_COPY.retry}</button>
-                <p className="text-[11px] text-secondary">{view.humanCandidateBatch.imageBoundMicros ? CANDIDATE_COPY.cost(view.humanCandidateBatch.imageBoundMicros) : CANDIDATE_COPY.unknownCost}</p>
-              </div> : null}
+              {view.humanCandidates && view.humanCandidateBatch?.failures?.length && !ACTIVE.has(view.phase) ? <GeneralImageFailedOptions failures={view.humanCandidateBatch.failures} cost={state.worker?.imageService?.maxCostMicrosPerCall} remaining={(allowance ?? 0) - view.imageCostMicros} busy={!!view.transitionPending} onRetry={option => void state.controller?.retryFailedOption?.(option)} /> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && areaScopedResult ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}

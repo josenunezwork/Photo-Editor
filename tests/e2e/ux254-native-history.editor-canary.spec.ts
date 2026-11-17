@@ -17,9 +17,11 @@ interface MaskObserver {
 async function preparePixels(page: Page): Promise<string> {
   await openFreshEditor(page);
   const id = await page.evaluate(async ({ width, height }) => {
+    const api = window.gimpshopAutomation;
+    if (!api) throw new Error('The automation bridge is not ready.');
+    await api.createBlankDocument({ width, height });
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const store = useEditorStore.getState();
-    store.newDocument(width, height, 'transparent');
     store.setHubOpen(false);
     const state = useEditorStore.getState(), layer = state.document?.layers[0];
     if (!layer || !state.resourceBridge) throw new Error('Native raster fixture did not allocate.');

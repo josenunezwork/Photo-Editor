@@ -162,6 +162,7 @@ export function historyRecipeStepLabel(step: AutomationRecipeStep): string {
     case 'set-foreground-color': return 'Set foreground color';
     case 'set-background-color': return 'Set background color';
     case 'resize-canvas': return 'Resize canvas';
+    case 'isolate-subject': return 'Isolate subject';
     case 'fit-to-window': return 'Fit to window';
     case 'export': return 'Export';
     case 'operator-note': return 'Operator note';

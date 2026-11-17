@@ -57,6 +57,7 @@ export const PROJECT_DETAIL_COPY = {
 
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
+  ask: 'Ask…',
   select: 'Select Documents',
   finish: 'Finish Selecting',
   selectShown: 'Select Shown',

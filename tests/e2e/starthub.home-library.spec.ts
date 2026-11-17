@@ -213,8 +213,10 @@ test('an empty project offers the existing file picker where its photos will app
   await page.locator(`[data-project-card="${created.id}"]`).click();
   const empty = page.locator('[data-project-documents-empty="true"]');
   await expect(empty).toBeVisible();
-  const continueProject = page.getByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.title, exact: true });
-  await expect(continueProject).not.toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
+  const continueProject = page.getByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue, exact: true });
+  const assistantContext = page.getByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.title, exact: true });
+  await expect(continueProject).toHaveAttribute('aria-disabled', 'true');
+  await expect(assistantContext).not.toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
   await page.evaluate(() => { Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: undefined }); });
   const picker = page.waitForEvent('filechooser');
   await empty.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos }).click();
@@ -224,7 +226,12 @@ test('an empty project offers the existing file picker where its photos will app
   await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG.sync.write(photo) });
   await expect(empty).toBeHidden();
   await expect(page.locator('[data-project-doc-grid="true"]')).toBeVisible();
+  await expect(continueProject).toHaveAttribute('aria-disabled', 'false');
   await expect(continueProject).toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
+  await expect(assistantContext).not.toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
+  await continueProject.click();
+  await expect(page.locator('#project-hub')).toBeHidden();
+  await expect.poll(async () => (await getStatus(page)).document?.width).toBe(16);
 });
 
 test('empty Recents opens the photo picker directly', async ({ page }) => {

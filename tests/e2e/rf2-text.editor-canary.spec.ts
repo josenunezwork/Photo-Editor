@@ -59,9 +59,11 @@ type Rf2Window = Window & {
 
 async function seedStyledText(page: Page, content: string, paragraphs?: readonly TextParagraph[], withoutBackground = false): Promise<void> {
   await page.evaluate(async ({ content, paragraphs, withoutBackground: removeBackground }) => {
+    const api = window.gimpshopAutomation;
+    if (!api) throw new Error('The automation bridge is not ready.');
+    await api.createBlankDocument({ width: 640, height: 320 });
     const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
     const store = module.useEditorStore.getState();
-    store.newDocument(640, 320, 'transparent');
     store.setHubOpen(false);
     store.addTextLayer({
       boxHeight: 140,
@@ -339,6 +341,7 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   const download = await downloadPromise;
   const archivePath = testInfo.outputPath('rf2-styled-text.gimpshop');
   await download.saveAs(archivePath);
+  expect(await download.failure()).toBeNull();
   const archive = new Uint8Array(await readFile(archivePath));
   const files = unzipSync(archive);
   const manifest = JSON.parse(strFromU8(files['manifest.json']!)) as ProjectManifest;
@@ -348,6 +351,7 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   expect(archivedText?.paragraphs).toEqual(before.text.paragraphs);
 
   await page.locator('input[type="file"][accept*=".gimpshop"]').setInputFiles(archivePath);
+  await expect.poll(async () => (await textState(page)).documentId).not.toBe(before.documentId);
   await expect.poll(async () => (await textState(page)).text.content).toBe('aaaa\nBeta');
   await expect.poll(async () => (await textState(page)).text.runs).toEqual(before.text.runs);
   await expect.poll(async () => (await textState(page)).text.paragraphs).toEqual(before.text.paragraphs);

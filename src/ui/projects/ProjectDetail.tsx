@@ -1,3 +1,4 @@
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
@@ -10,6 +11,7 @@ import { projectContinueTarget, projectContinueSources, reopenProjectSources } f
 import { useProjectEditingSession } from './useProjectEditingSession';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
@@ -41,6 +43,7 @@ import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
+import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip } from './projectPhotoCardMeta';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
@@ -1413,6 +1416,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
               data-project-automation-open="true"
               onClick={() => {
                 if (!canAutomateProject(project.documents.length, ingestBusy) || ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
+                rememberProjectPhotoSelection(project.id, [...selection.ids]);
                 openProjectAutomation(project.id);
               }}
               type="button"
@@ -1651,6 +1655,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
+        onAskSet={__AGENT_RUNS__ ? () => {
+          const ids = captureSelectedDocuments().map(ref => ref.id);
+          const captured = new Set(ids);
+          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
+          rememberProjectPhotoSelection(project.id, ids);
+          if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk();
+        } : undefined}
       />
       {snapshotOpen.view ? <Dialog open title={PROJECT_SNAPSHOT_OPEN_COPY.title} description={PROJECT_SNAPSHOT_OPEN_COPY.description}
         surfaceWidthClass="w-[min(560px,calc(100vw-24px))]" onOpenChange={open => { if (!open) snapshotOpen.close(); }}>
@@ -1761,6 +1772,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             const versionsOpen = versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id;
 
             return (
+              <ProjectPhotoContextMenu key={ref.id} disabled={working}
+                onRename={() => photoRename.begin(selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref])}>
               <div
                 className={
                   'group relative flex min-w-0 flex-col rounded border bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
@@ -1835,7 +1848,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                 <div className="flex h-7 min-w-0 items-center gap-1.5 px-2" data-project-doc-footer={ref.id}>
                   <button className="focus-ring min-w-0 flex-1 truncate rounded text-left text-[11px] font-medium text-primary" data-project-doc-title={ref.id}
                     title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) photoRename.begin([ref]); }}
-                    onKeyDown={event => { if (event.key === 'F2') { event.preventDefault(); photoRename.begin([ref]); } }}>{ref.title}</button>
+                    onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); photoRename.begin([ref]); } }}>{ref.title}</button>
                   {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={ref.id}>{cardMeta}</span> : null}
                   <Popover.Root>
                     <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} type="button"
@@ -2117,6 +2130,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                   </Popover.Root>
                 </div>
               </div>
+              </ProjectPhotoContextMenu>
             );
           })}
         </div>

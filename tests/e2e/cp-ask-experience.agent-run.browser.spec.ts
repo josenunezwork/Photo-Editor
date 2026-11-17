@@ -477,7 +477,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
       return total / (pixels.length / 4);
     });
     await submitPublicAsk(page, 'warmer');
-    await expect(host.locator('[data-ask-reply="true"]')).toHaveText('Warmer, +48 %');
+    await expect(host.locator('[data-ask-reply="true"]')).toHaveText('Warmer, +48 %.');
     const warm = await canvasArtifact(page, testInfo, 'discard-warm');
     expect(warm.hash).not.toBe(original.hash);
     await page.locator('[data-ask-draft-bar="true"]').getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
@@ -486,7 +486,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await expect(host.locator('[data-ask-reply]')).toHaveCount(0);
     expect((await canvasArtifact(page, testInfo, 'discard-restored')).hash).toBe(original.hash);
     await submitPublicAsk(page, 'more contrast');
-    await expect(host.locator('[data-ask-reply="true"]')).toHaveText('More contrast, +15 %');
+    await expect(host.locator('[data-ask-reply="true"]')).toHaveText('More contrast, +15 %.');
     const contrast = await canvasArtifact(page, testInfo, 'discard-contrast');
     expect(await readCcDocument(page)).toEqual(source);
     await page.locator('[data-ask-draft-bar="true"]').getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
@@ -510,8 +510,8 @@ test('Ask drafts a named recipe or a look together with its finishing operation'
   const source = await importCcFixture(page, 'Ask combinations');
   const host = await openPublicAsk(page);
   for (const [request, reply, effects] of [
-    ['noir with vignette', 'Noir, with a vignette', ['curves', 'brightness-contrast', 'vibrance', 'vignette']],
-    ['golden hour with grain', 'Golden hour, with grain', ['exposure', 'color-temperature', 'vibrance', 'film-grain']],
+    ['noir with vignette', 'Noir, with a vignette.', ['curves', 'brightness-contrast', 'vibrance', 'vignette']],
+    ['golden hour with grain', 'Golden hour, with grain.', ['exposure', 'color-temperature', 'vibrance', 'film-grain']],
   ] as const) {
     const beforeDraft = await readCcDocument(page);
     await submitPublicAsk(page, request);

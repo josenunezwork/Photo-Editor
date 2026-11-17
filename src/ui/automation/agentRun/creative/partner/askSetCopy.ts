@@ -1,11 +1,11 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 export const ASK_SET_COPY = {
   action: 'Apply to other photos…', title: 'Apply to Other Photos',
   description: 'Preview this look on each photo. Keep applies it to the selected photos, with one Undo each. Everything stays on this device.',
   same: 'Same settings', sameMeaning: 'Use the same operations and values on every photo.',
   match: 'Match this photo', matchMeaning: 'Recalculate tone and neutral balance from each photo to approach the kept photo; keep the creative effects.',
-  add: 'Add photos…', apply: 'Keep look', stop: 'Stop', close: 'Done',
+  add: 'Add photos…', stop: 'Stop', close: 'Done',
   empty: 'Open or add another photo to try this look.', unavailable: 'Keep an on-device, whole-photo look first.',
   unsupported: 'This look uses a selected area. Apply a whole-photo look to use it on a set.',
   changed: 'The photo changed after its preview. Open this sheet again to review it.',
@@ -23,7 +23,103 @@ export const ASK_SET_COPY = {
   renderedMeaning: 'Rendered versions keep the appearance in one layer; effects are no longer separately editable in the saved version.',
   saveFailed: 'The look is kept in its tab, but its project version could not be saved. Use Save edit to project to retry.',
   savedSummary: (saved: number, changed: number, skipped: number) => `${countNoun(saved, 'version')} saved; ${countNoun(changed, 'photo')} kept in tabs; ${countNoun(skipped, 'photo')} skipped.`,
-  preparing: 'Preparing previews…', ready: 'Ready to review',
+  preparing: 'Preparing previews…',
+  reviewCount: (selected: number, total: number) => `${countNoun(selected, 'photo')} ready to keep · ${countNoun(total, 'photo')} in this group`,
+  keepCount: (count: number) => `Keep look on ${countNoun(count, 'photo')}`,
   progress: (done: number, total: number, name?: string) => `${done} of ${total}${name ? `: ${name}` : ''}`,
   summary: (applied: number, skipped: number) => `${countNoun(applied, 'photo')} changed; ${countNoun(skipped, 'photo')} skipped.`,
+};
+
+export const ASK_SET_REVIEW_COPY = {
+  title: 'Set Draft Review',
+  projectAskButton: 'Ask Set…',
+  projectScopeHint: (projectName: string, count: number) => `Ready for “${projectName}” (${countNoun(count, 'photo')}). Ask for an edit across the set.`,
+  selectionScopeHint: (projectName: string, count: number) => `Ready for ${countNoun(count, 'selected photo')} in “${projectName}”. Ask for an edit across the selection.`,
+  openTabsScopeHint: (count: number) => `Ready for ${countNoun(count, 'open photo')}.`,
+  photoCount: (total: number) => countNoun(total, 'photo'),
+  preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
+  readyCounts: (ready: number, needsCheck: number, skipped: number, kept: number) => {
+    const parts = [`${countNoun(ready, 'draft')} ready`];
+    if (needsCheck > 0) parts.push(`${needsCheck} need${needsCheck === 1 ? 's' : ''} a check`);
+    if (skipped > 0) parts.push(`${skipped} skipped`);
+    if (kept > 0) parts.push(`${kept} kept`);
+    return parts.join(' · ');
+  },
+  keepAll: (count: number) => count > 0 ? `Keep All (${count})` : 'Keep All',
+  keepingAll: (done: number, total: number) => `Keeping ${done} of ${total}…`,
+  keepOne: 'Keep',
+  keepingOne: 'Keeping…',
+  skipOne: 'Skip',
+  includeOne: 'Include',
+  undoOne: 'Undo',
+  undoingOne: 'Undoing…',
+  inspect100: '100%',
+  inspectClose: 'Close 100% View',
+  inspectLoading: 'Rendering full-resolution 100% view…',
+  inspectDimensions: (width: number, height: number) => `${dimensionText(width, height)} at 100%`,
+  beforeAfterLabel: arrowText('Before', 'After'),
+  beforeTag: 'Before',
+  afterTag: 'After',
+  closeSurface: 'Close Review',
+  stopPreparing: 'Stop',
+  needsCheckBadge: 'Needs a check',
+  keptBadge: 'Kept',
+  skippedBadge: 'Skipped',
+  undoneBadge: 'Undone',
+  referenceBadge: 'Reference',
+  includeCheckboxLabel: (ordinal: number, name: string) => `Include #${ordinal} ${name} in Keep All`,
+  notePreparing: 'Measuring photo…',
+  noteBackgroundReplaced: (label: string) => `${label} background replaced`,
+  noteBackgroundAndTone: (label: string) => `${label} background · brightness matched`,
+  noteMatteUncertain: 'Matte uncertain — check edges',
+  noteToneMatched: 'Brightness matched to set',
+  noteLookMatched: 'Matched to reference look',
+  noteAdjusted: (summary: string) => summary,
+  noteReferenceSource: 'Reference photo — unchanged',
+  noteSkippedPortrait: 'Portrait — skipped for product request',
+  noteSkippedNotPortrait: 'Not a portrait — skipped',
+  noteSkippedBlurry: 'Skipped — blurry',
+  noteSkippedManual: 'Skipped',
+  noteKeptProject: 'Saved as new project version',
+  noteKeptTab: 'Kept in open tab (1 History step)',
+  noteUndone: 'Reverted to previous state',
+  noteUndoRefused: 'Not undone: this photo changed after it was kept. Its versions are in the project.',
+  noteUndoNoSlot: 'Not undone: this photo has no free version slot. Remove a version in the project first.',
+  noteCapacityFull: 'Version limit reached — existing versions preserved',
+  noteSaveFailed: 'Could not save version on this device',
+  storageUnavailable: 'Could not check storage on this device. Nothing was kept. Try again.',
+  storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep All again. Existing versions stay available.`,
+  engineNotice: (words: string) => `“${words}” needs the optional image engine. Nothing leaves this device unless you send it.`,
+  engineCost: (totalPhotos: number, totalFormattedCost: string | null) =>
+    totalFormattedCost
+      ? `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: about ${totalFormattedCost} before sending.`
+      : `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: connect the image engine to estimate cost before sending.`,
+  engineOverBudget: 'Estimated set cost exceeds your engine spending limit. Adjust Engine Options before sending.',
+  openEngineButton: 'Review in Image Engine…',
+  replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}. Undo is beside each kept photo.`,
+  replyDraftedSet: (summary: string, total: number, needsCheck: number) =>
+    needsCheck > 0
+      ? `Prepared ${summary} across ${countNoun(total, 'photo')}. ${countNoun(needsCheck, 'photo')} need${needsCheck === 1 ? 's' : ''} an edge check and stay${needsCheck === 1 ? 's' : ''} unticked for Keep All.`
+      : `Prepared ${summary} across ${countNoun(total, 'photo')}. Review Before and After tiles, then Keep or Keep All.`,
+  replyAdjustedTiles: (ordinals: readonly number[], words: string) =>
+    `Updated ${ordinals.map(n => `#${n}`).join(', ')} (${words}).`,
+  replySkippedTiles: (ordinals: readonly number[]) =>
+    `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
+  replyIncludedTiles: (ordinals: readonly number[]) =>
+    `Included ${ordinals.map(n => `#${n}`).join(', ')} in Keep All.`,
+  replyUndoneTiles: (ordinals: readonly number[]) =>
+    `Reverted ${ordinals.map(n => `#${n}`).join(', ')} only.`,
+  replyClarifyOnce: (phrase: string, candidates: readonly number[], total: number) => {
+    const shown = candidates.length > 0 && candidates.length < total
+      ? `candidates ${candidates.map(n => `#${n}`).join(', ')} (out of #1–#${total})`
+      : `tiles #1–#${total}`;
+    return `Which photo do you mean by “${phrase}”? Reply with a tile number (${shown}).`;
+  },
+  replyNoneBlurry: (total: number) =>
+    `None of the ${countNoun(total, 'photo')} look blurry on this device. Name a tile number (#1–#${total}) to skip one.`,
+  replyNoneUncertain: 'Every cutout matte in this set passed edge checks.',
+  replyNoPriorFocus: (total: number) =>
+    `Name which tile number to undo (#1–#${total}), for example “undo #3”.`,
+  replyOutOfRange: (requested: number, total: number) =>
+    `Tile #${requested} is outside this review (#1–#${total}).`,
 };

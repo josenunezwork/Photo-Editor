@@ -271,7 +271,7 @@ export class WorkingInputRegistry {
   }
   variantCandidateSlots(): number { return Math.max(0, GENERAL_IMAGE_LIMITS.maxCandidates - this.#variantHeldSlots() - [...this.#outputs.keys()].filter(id => this.#outputPinned(id)).length); }
   reserveVariantOutputs(count: number): WorkingInputVariantReservation | null {
-    if (!this.#scope || !this.#live(this.#scope.intentEpoch) || !Number.isSafeInteger(count) || count < 2 || count > 3 || this.#variantReservations.size || this.variantCandidateSlots() < count) return null;
+    if (!this.#scope || !this.#live(this.#scope.intentEpoch) || !Number.isSafeInteger(count) || count < 1 || count > 3 || this.#variantReservations.size || this.variantCandidateSlots() < count) return null;
     while (this.#outputs.size + count > GENERAL_IMAGE_LIMITS.maxCandidates) {
       const victim = [...this.#outputs.keys()].find(id => !this.#outputPinned(id));
       if (!victim) return null;

@@ -18,6 +18,9 @@ import {
   loadCustomAutomationRecipes,
   type AutomationRecipe,
 } from '@/lib/automation/recipe/recipes';
+import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { projectAutomationSelection } from './projectAutomationSelection';
+import { PROJECT_AUTOMATION_SCOPE_COPY } from './projectAutomationWorkspaceCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from '@/lib/automation/recipe/status';
@@ -269,6 +272,7 @@ export function ProjectAutomationWorkspace({
   onSubmit,
 }: ProjectAutomationWorkspaceProps) {
   const adaptiveRuntime = useAutomationRuntime();
+  const [selectedPhotoIds] = useState(() => projectPhotoSelection(projectId));
   const project = useLibraryStore(
     (state) =>
       state.projects.find((candidate) => candidate.id === projectId) ?? null,
@@ -346,14 +350,14 @@ export function ProjectAutomationWorkspace({
   const planValidation = useMemo(
     () =>
       project
-        ? validateProjectAutomationPlan(project, selectedRecipe, variables)
+        ? validateProjectAutomationPlan(project, selectedRecipe, variables, projectAutomationSelection(project, selectedPhotoIds))
         : { errors: ['This project is no longer available.'], plan: null },
-    [project, selectedRecipe, variables],
+    [project, selectedRecipe, variables, selectedPhotoIds],
   );
   const plan = planValidation.plan;
   const reviewStageNumber = selectedRecipe?.parameters?.length ? 4 : 3;
   const sourceSummary = project
-    ? summarizeProjectAutomationSources(project.documents)
+    ? summarizeProjectAutomationSources(project.documents.filter(ref => projectAutomationSelection(project, selectedPhotoIds).includes(ref.id)))
     : [];
   const runButtonRef = useRef<HTMLButtonElement>(null);
   const queuedHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -987,6 +991,8 @@ export function ProjectAutomationWorkspace({
                     ) : null}
                   </div>
                   <ul className="mt-3 divide-y divide-border rounded border border-border bg-input">
+                    <p className="mb-3 text-[12px] text-secondary" role="status">{PROJECT_AUTOMATION_SCOPE_COPY.scope(selectedPhotoIds.length, sourceSummary.length)}</p>
+                    <p className="mb-3 text-[12px] text-secondary">{PROJECT_AUTOMATION_SCOPE_COPY.retained}</p>
                     {sourceSummary.map((source) => (
                       <li
                         className="flex items-start justify-between gap-3 px-3 py-3"

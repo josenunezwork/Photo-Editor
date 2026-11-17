@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -1681,6 +1681,8 @@ it('choosing Square by hand and running its command prepare the same frame witho
   const user = userEvent.setup();
   const frames: ReturnType<typeof centeredCropRect>[] = [];
   const start = vi.fn(() => {
+    const trigger = screen.getByRole('combobox', { name: toolOptionsBarCopy.cropAspectRatio, hidden: true });
+    expect(trigger.closest('[aria-hidden="true"]')).toBeNull();
     const state = useEditorStore.getState();
     frames.push(centeredCropRect(state.toolOptions.cropAspectRatio, state.document!));
     return true;
@@ -1692,7 +1694,7 @@ it('choosing Square by hand and running its command prepare the same frame witho
     screen.getByRole('combobox', { name: toolOptionsBarCopy.cropAspectRatio }).focus();
     await user.keyboard('{ArrowDown}');
     await user.keyboard('{ArrowDown}{Enter}');
-    expect(start).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
     expect(useEditorStore.getState().toolOptions.cropAspectRatio).toBe('1:1');
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);

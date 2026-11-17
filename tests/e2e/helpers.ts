@@ -626,7 +626,7 @@ export async function clickStartMoreOption(page: Page, name: string = QUICK_CANV
 export async function revealAskOptions(host: Locator): Promise<void> {
   for (const selector of ['details[data-ask-header-options="true"]', 'details[data-ask-advanced="true"]']) {
     const details = host.locator(selector);
-    if (await details.count() === 1 && await details.getAttribute('open') === null) await details.locator('summary').click();
+    if (await details.count() === 1 && await details.getAttribute('open') === null) await details.locator(':scope > summary').click();
   }
 }
 
