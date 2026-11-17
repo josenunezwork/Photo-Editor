@@ -1,14 +1,21 @@
 import { isRecord } from '@/lib/guards';
-import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+
+/** Only words are stored: the fields below are everything a saved photo conversation keeps. */
+export interface StoredAskPhotoMessage {
+  readonly id: string;
+  readonly role: 'user' | 'assistant';
+  readonly text: string;
+  readonly reply?: string;
+}
 
 // The project thread also uses localStorage. This separate key bounds photo words without evicting any other data.
 export const ASK_PHOTO_CONVERSATIONS_KEY = 'gimpshop:ask-photo-conversations:v1';
 export const ASK_PHOTO_MESSAGE_LIMIT = 200;
 export const ASK_PHOTO_STORAGE_BYTES = 2 * 1024 * 1024;
-interface PhotoTranscript { key: string; messages: readonly AskMessage[] }
+interface PhotoTranscript { key: string; messages: readonly StoredAskPhotoMessage[] }
 export const askPhotoConversationKey = (projectId: string, createdAt: number, photoId: string) => JSON.stringify([projectId, createdAt, photoId]);
 
-function words(messages: readonly AskMessage[]): readonly AskMessage[] {
+function words(messages: readonly StoredAskPhotoMessage[]): readonly StoredAskPhotoMessage[] {
   return messages.slice(-ASK_PHOTO_MESSAGE_LIMIT).map(message => ({
     id: message.id.slice(0, 160), role: message.role, text: message.text.slice(0, 8000),
     ...(message.reply === undefined ? {} : { reply: message.reply.slice(0, 8000) }),
@@ -24,14 +31,15 @@ function readTranscripts(): PhotoTranscript[] {
       || entry.messages.length > ASK_PHOTO_MESSAGE_LIMIT || !entry.messages.every(message => isRecord(message)
         && typeof message.id === 'string' && (message.role === 'user' || message.role === 'assistant')
         && typeof message.text === 'string' && (message.reply === undefined || typeof message.reply === 'string'))) return [];
-    return [{ key: entry.key, messages: words(entry.messages as readonly AskMessage[]) }];
+    return [{ key: entry.key, messages: words(entry.messages as readonly StoredAskPhotoMessage[]) }];
   });
 }
-export function readAskPhotoConversation(key: string): readonly AskMessage[] {
+export function readAskPhotoConversation(key: string): readonly StoredAskPhotoMessage[] {
   try { return readTranscripts().find(entry => entry.key === key)?.messages ?? []; }
   catch { return []; }
 }
-export function writeAskPhotoConversation(key: string, messages: readonly AskMessage[]): boolean {
+// Callers pass Ask's full messages; `words` keeps only the stored fields.
+export function writeAskPhotoConversation<M extends StoredAskPhotoMessage>(key: string, messages: readonly M[]): boolean {
   try {
     const transcripts = readTranscripts().filter(entry => entry.key !== key);
     const current = { key, messages: [...words(messages)] };
