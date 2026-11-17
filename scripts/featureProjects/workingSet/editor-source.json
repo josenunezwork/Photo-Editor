@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9b997d9130f44d5209c9c859871c8145254bc64a",
-  "editorRevision": "9b997d9130f44d5209c9c859871c8145254bc64a",
+  "qualifiedBase": "d54311c419f4a214c5c6231039b09ab99500985a",
+  "editorRevision": "d54311c419f4a214c5c6231039b09ab99500985a",
   "files": [
     {
       "path": "index.html",
@@ -4006,8 +4006,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts",
-      "sha256": "3b6d4ccea14c69ab431406ddb2d2221c7324bb41c5c31662e04d9d47c1d61e71",
-      "bytes": 27809
+      "sha256": "9c6fab3e7cd4d0580c7a310cbed540d1bf00e275ce46c4491a5970dbbade99cf",
+      "bytes": 31824
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
@@ -5670,9 +5670,14 @@
       "bytes": 6498
     },
     {
+      "path": "src/lib/automation/project/jobs/batchResultPreviews.ts",
+      "sha256": "2b66f28a4df26bbd12c18652b4fc9cbe87450668cb2ce5306cf161b9d79fcf88",
+      "bytes": 12347
+    },
+    {
       "path": "src/lib/automation/project/jobs/coordinator.ts",
-      "sha256": "0abdd51c840da05e3cda5460b540a2d94aec08fbb7a746524c67b718f4633580",
-      "bytes": 72527
+      "sha256": "f7abf8922ccbd0dbddbb7e60c9eb8e1ac1971b0f70cd451554666285ba195806",
+      "bytes": 72874
     },
     {
       "path": "src/lib/automation/project/jobs/creativeSeriesContinuation.ts",
@@ -5716,8 +5721,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectBatchExecutor.ts",
-      "sha256": "0979e64636adb405c25a3db59461ddd0fca17326ec7baaffc6344451353f72dd",
-      "bytes": 20681
+      "sha256": "edd2bb64068fbf95efc59a783d5786ceeb839d4599db3baecbd97c82d65812e1",
+      "bytes": 21118
     },
     {
       "path": "src/lib/automation/project/jobs/projectBatchPlan.ts",
@@ -6846,8 +6851,8 @@
     },
     {
       "path": "src/lib/document/documentStats.ts",
-      "sha256": "19d31acd8f9ec95bbdcec43aa5cd555dff1a7c8a1bbf05426a86c58cd10e6619",
-      "bytes": 7670
+      "sha256": "2da6587c06d3c3d5e7573f9392b235127038d41368a6a18ba4a2a54f87e676f6",
+      "bytes": 10277
     },
     {
       "path": "src/lib/document/documentTabLabels.ts",
@@ -7141,8 +7146,8 @@
     },
     {
       "path": "src/lib/hosted/localPrivacy.ts",
-      "sha256": "76f6abf8687e005387b0ee565518a44983571c5791fef266a217de02632b2a44",
-      "bytes": 3839
+      "sha256": "f9bc2d8c123c3f4ec22a1b271fa8cc3aeed99aa7fb60e24a472da16024c06522",
+      "bytes": 3875
     },
     {
       "path": "src/lib/hosted/projectSync.ts",
@@ -7381,13 +7386,18 @@
     },
     {
       "path": "src/lib/library/batchExport.ts",
-      "sha256": "5edcaf80b4c85e919a528ba71d5efea28401b2a1600e2d91ef52d2fc64d38980",
-      "bytes": 10581
+      "sha256": "6a99e1b41320547fa7d4a4c9551ac1fa7a580877d2fa57aa0639b9260ea1cd15",
+      "bytes": 10850
     },
     {
       "path": "src/lib/library/batchExportCopy.ts",
       "sha256": "2c49ef0767bd66aaf0a105c765dd961a8c8ea81ce8eb61eb07bba99d6be8214e",
       "bytes": 1122
+    },
+    {
+      "path": "src/lib/library/batchExportSettings.ts",
+      "sha256": "e0d4ee48a21a13195b222eb4f226eca91c0643a4e7b512230a74bc595aa25b13",
+      "bytes": 7016
     },
     {
       "path": "src/lib/library/bulkIngest.ts",
@@ -7486,8 +7496,8 @@
     },
     {
       "path": "src/lib/library/projectDocuments.ts",
-      "sha256": "1307f4a686b92dda4a86724c407d028cb2000db540ca75c163dd61e64b95f829",
-      "bytes": 55968
+      "sha256": "7f9f0b5853a579cc9234d56f8e83254798f4ea53c33a549be2c6f640a5952ba9",
+      "bytes": 59986
     },
     {
       "path": "src/lib/library/projectGridThumbnails.ts",
@@ -10811,8 +10821,8 @@
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobTargetResultsPanel.tsx",
-      "sha256": "6a652366c08b3b60875dad77a6103c9c6109b8aa59806e5583abc33868097294",
-      "bytes": 13700
+      "sha256": "2a022718ce5cf1c9885b694bb090c8d56d05bc8594450f3084ed5b8f487acf6c",
+      "bytes": 16989
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobsDialog.tsx",
@@ -10823,6 +10833,16 @@
       "path": "src/ui/automation/jobs/AutomationJobsHistorySearch.tsx",
       "sha256": "9706b106e2ff3c2f23fea8c50afa54dc31dbeee411c225d812664e9eaa6b9b91",
       "bytes": 2066
+    },
+    {
+      "path": "src/ui/automation/jobs/BatchTargetResultsGrid.tsx",
+      "sha256": "f13187b81df3b737b13e1cbda48faf68216668eb0935f6b97ed0d8d849eec0f4",
+      "bytes": 9413
+    },
+    {
+      "path": "src/ui/automation/jobs/BatchTargetSplitCompareDialog.tsx",
+      "sha256": "9c2d983aadfd0e545b3ce79469cf02ebe2859447ffc02ab0faab7ca6d67567b6",
+      "bytes": 16972
     },
     {
       "path": "src/ui/automation/jobs/InteractiveRunCheckpointReviewPanel.tsx",
@@ -10866,8 +10886,8 @@
     },
     {
       "path": "src/ui/automation/jobs/automationJobTargetResultsCopy.ts",
-      "sha256": "0c743f2f063de6905e6e2a21903817812d2601ff7e3022e19b9f645585d501f6",
-      "bytes": 5041
+      "sha256": "8a68317cd3208aa4dbea17740abdfd3022bc37ca376ec85d58d16bbc32040951",
+      "bytes": 6250
     },
     {
       "path": "src/ui/automation/jobs/automationJobsCopy.ts",
@@ -10946,8 +10966,8 @@
     },
     {
       "path": "src/ui/automation/jobs/target-review-lazy/TargetReviewWorkspace.tsx",
-      "sha256": "21bd5202e9be6b871255813de4abd6ed5a8f6d154b054abb00c2d54c55a2eb05",
-      "bytes": 8677
+      "sha256": "989722daac1e67c35e829962a8a86d462acc5d7ac3412ad6b765d7b6bb8c8c6b",
+      "bytes": 10564
     },
     {
       "path": "src/ui/automation/jobs/target-review-lazy/targetReviewCopy.ts",
@@ -10976,8 +10996,8 @@
     },
     {
       "path": "src/ui/automation/jobs/useAutomationJobTargetResults.ts",
-      "sha256": "a0f7d73b99cd09d4b73ea211041971a11ecb7241af778f1130f0f9aaf66f7b17",
-      "bytes": 11536
+      "sha256": "2e3b23e7a8af7618389f2fb17343c143f5b181483ea5c83b6ac15cbd23a4d6ad",
+      "bytes": 13259
     },
     {
       "path": "src/ui/automation/jobs/useInteractiveRunCheckpointReview.ts",
@@ -11656,8 +11676,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "401f594dc4d1b35c5a2738e82587a7ce6a89d7a9a49db306096343be810d7761",
-      "bytes": 205793
+      "sha256": "122b1ce835c28300e74f35959d4bf08b1344f6c7750ab27d3938e7d623524f83",
+      "bytes": 205951
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
@@ -12401,8 +12421,8 @@
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
-      "sha256": "be273c5453e0c54d96dc0e9b117951ed19ec1ead2c2b1eb2e943770e59daa736",
-      "bytes": 10536
+      "sha256": "981d7f5f01c61e7f52f27299f311fd1b08ed8e6dbbf61c1413fefa3bd119a2f9",
+      "bytes": 11787
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
@@ -12701,8 +12721,8 @@
     },
     {
       "path": "src/ui/dialogs/projectSaveDetailsCopy.ts",
-      "sha256": "23b36bbe1bf37f25e30bb869d5fcf5097ea12d33190ad83b734a51a8a04ee6a5",
-      "bytes": 4919
+      "sha256": "09698cebeb3b190b4561e2f723eb0259307aebbb9ed5762ff98c7c626a59b580",
+      "bytes": 5437
     },
     {
       "path": "src/ui/dialogs/quickExport.ts",
@@ -12856,8 +12876,8 @@
     },
     {
       "path": "src/ui/hub/ContinueStrip.tsx",
-      "sha256": "854f863d0e8a2713801fde3dcdbeba3a56dbdbfd7564aaf002063ac020619a31",
-      "bytes": 5046
+      "sha256": "2c2f05c2f1e8f9b51154803c3d9f7f340dad129ede5c8d4ac9fbc06d8aa7f028",
+      "bytes": 5303
     },
     {
       "path": "src/ui/hub/HubPhotoEntry.tsx",
@@ -12996,8 +13016,8 @@
     },
     {
       "path": "src/ui/layout/DocumentTabStrip.tsx",
-      "sha256": "c9dbca3145a8ad75cea167a1650eac7b37ce866b5c5f6c287148edb7317e3d37",
-      "bytes": 19405
+      "sha256": "b271dcbc6f03e6e35f76b3fdebda20adc115b9cbed57735833a5bbb4a02d5c61",
+      "bytes": 19610
     },
     {
       "path": "src/ui/layout/EditorChrome.tsx",
@@ -13051,8 +13071,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "62c2aaa139da556ee3acc9e4b1e626d7dffc45d8e96d80defad5d3e542aa2394",
-      "bytes": 20862
+      "sha256": "f083b6f4207bc8b63dd86af95a7f2945634225da407302c97848ab813b0b8bf0",
+      "bytes": 21601
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
@@ -14455,6 +14475,11 @@
       "bytes": 5798
     },
     {
+      "path": "src/ui/projects/ProjectBatchExportReviewDialog.tsx",
+      "sha256": "bf8e78146592be75b280ba7cc5dca0b33028de48cab54acb4992bceb7bf50085",
+      "bytes": 12152
+    },
+    {
       "path": "src/ui/projects/ProjectBatchExportStatus.tsx",
       "sha256": "2464ff1353c466a7928001df04bbdbd3ccb1155e034773a4a3825fa232ab4b44",
       "bytes": 3603
@@ -14481,8 +14506,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "2d3aab318de7cdaf4015b4b395a54053126fabe91cb9e9abd0b68fe7cee0690e",
-      "bytes": 146575
+      "sha256": "182227c118b04d9adfa3f36e6cc3fe95f8583915ebec54b2eb63c2291c5e22c3",
+      "bytes": 148001
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -14625,9 +14650,19 @@
       "bytes": 1219
     },
     {
+      "path": "src/ui/projects/batchExportReviewCopy.ts",
+      "sha256": "1176a1c902f3e58aaa24cc5d4dd6db87c95cb9e49fe6e9d22bd70a1bbe7a991e",
+      "bytes": 2153
+    },
+    {
       "path": "src/ui/projects/browserModel.ts",
       "sha256": "4bec1e511eac0aa934881af989439751787b0e0780ddf7cfb8692538859ccb08",
       "bytes": 14952
+    },
+    {
+      "path": "src/ui/projects/convertBatchExportFile.ts",
+      "sha256": "652456fd3686e4fd9fc6bec7a496bc6f9e08655363e3282285cb70e281d283ae",
+      "bytes": 3550
     },
     {
       "path": "src/ui/projects/cullModeCopy.ts",
@@ -14785,6 +14820,11 @@
       "bytes": 4052
     },
     {
+      "path": "src/ui/projects/projectCollectionSaveState.ts",
+      "sha256": "00c728bb1a974d9a22a4466d40ecfb749c36829d7aac688a304e2cd6e437edf0",
+      "bytes": 5804
+    },
+    {
       "path": "src/ui/projects/projectColor.ts",
       "sha256": "258cfc0462ab2e25e099860c66eed3f0c616eb1e520cd033f64a5561799b3636",
       "bytes": 2127
@@ -14821,8 +14861,8 @@
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "ae94e971b0740d3b94b76e943c2e558648c7cb93fb7f15772acd5f25114e8d79",
-      "bytes": 8204
+      "sha256": "0f16a11022e389a230002d61e29d24d78d060bcf6a8a57fe0921d2ec849b0b0e",
+      "bytes": 8207
     },
     {
       "path": "src/ui/projects/projectDocumentBatch.ts",
@@ -14891,13 +14931,13 @@
     },
     {
       "path": "src/ui/projects/projectOpenSessionCopy.ts",
-      "sha256": "99882ac468e33a7d06e559f36827c547886a11d9770cd0558a999fb169ff26a7",
-      "bytes": 3095
+      "sha256": "b2b307a777b111919228877020a6a2eb2a7e78f84095aa6683f81ae0f398d6d8",
+      "bytes": 3496
     },
     {
       "path": "src/ui/projects/projectOpenSessionModel.ts",
-      "sha256": "792315e10b0d08122f4e56c766ddb634340dbfecddc680d1f168364b658a7e5d",
-      "bytes": 3245
+      "sha256": "a085b95e2d0e750097eaa41f49e7049189bad8ff89e9fd989f90867f241d58e2",
+      "bytes": 3690
     },
     {
       "path": "src/ui/projects/projectPhotoCardMeta.ts",
@@ -15016,8 +15056,8 @@
     },
     {
       "path": "src/ui/projects/saveProjectEdit.ts",
-      "sha256": "ebe0804067dbb5a5f67540544ab523e7244feb56e4919cc684450bc6c424aa3a",
-      "bytes": 5152
+      "sha256": "c64fae34697856df2c0ec72aac6123e1be3fef4c5654e27978c268fe71f0e80b",
+      "bytes": 5158
     },
     {
       "path": "src/ui/projects/snapshot-open-lazy/ProjectSnapshotOpenDialog.tsx",
@@ -15136,8 +15176,8 @@
     },
     {
       "path": "src/ui/projects/useProjectOpenSessionWorkflow.ts",
-      "sha256": "203a8774c3c20c59709d114fa94165014020dc2bb6b780699f17239583793119",
-      "bytes": 16659
+      "sha256": "ac09711ca323274eeb24f64cd3ddbc77fcbd16b9560e2e7af233bd2ff7fa8324",
+      "bytes": 16792
     },
     {
       "path": "src/ui/projects/useProjectPhotoQuery.ts",
@@ -15181,18 +15221,23 @@
     },
     {
       "path": "src/ui/projects/version-review-lazy/ProjectVersionReviewDialog.tsx",
-      "sha256": "119d5b11edc9ff9aeae1a034289f9c21986a7e85ead0bc9b24e95d28255d1f9f",
-      "bytes": 4375
+      "sha256": "26cb8fc95baba816a4ba46c46198a43fb68dd6f893c1df8c5596fff0d50804a2",
+      "bytes": 19928
     },
     {
       "path": "src/ui/projects/version-review-lazy/useVersionReviewPreviews.ts",
-      "sha256": "c8e8aa8dd46a2a78fa1cc7303d513290b6655649d78280e75554803b2fb76d95",
-      "bytes": 6754
+      "sha256": "efd29d2ad961cd0c74396d0e6bf14c5f9b798fea16df2ecea22061432c1f7f77",
+      "bytes": 7846
+    },
+    {
+      "path": "src/ui/projects/version-review-lazy/useVersionReviewViewport.ts",
+      "sha256": "7441dbd96391119b75c3aefd7f2c4c4c5569b9bc447cf19e2135f09a755feda6",
+      "bytes": 16844
     },
     {
       "path": "src/ui/projects/version-review-lazy/versionReviewCopy.ts",
-      "sha256": "06f3503fb1ae60d87e22109b3fad93e17b456fad5ca634f3bda1c06e2ea4463f",
-      "bytes": 2736
+      "sha256": "939ca1b1c08494ce25d977627170f10145dbe4410734d5e79c3487882d1fcee1",
+      "bytes": 3412
     },
     {
       "path": "src/ui/projects/version-review-lazy/versionReviewModel.ts",
