@@ -1,4 +1,5 @@
 import { AUTOMATION_LLM_TOOL_MANIFEST } from '@/lib/automation/recipe/llmToolManifest';
+import { AUTOMATION_AGENT_CAPABILITIES } from '@/lib/automation/recipe/agentCapabilities';
 import {
   PROJECT_INTENT_REPLAYABLE_BATCH_FORBIDDEN_PHOTO_ACTION_IDS,
   PROJECT_INTENT_REPLAYABLE_RECIPE_LIMITS,
@@ -183,8 +184,28 @@ function schemaMatches(value: unknown, schema: JsonSchema, path: string): string
   return errors;
 }
 
-export const PROJECT_INTENT_ONE_OFF_TOOL_NAMES = AUTOMATION_LLM_TOOL_MANIFEST.tools
-  .map((tool) => tool.name)
+const PROJECT_OR_DOCUMENT_ID_KEY = /^(?:project|document)Ids?$/;
+
+/**
+ * Project Intent plans without IDs and never executes, so a tool that acts on the Library or needs a
+ * project/document ID is not planning vocabulary. The batch lane is the exception: the local app binds
+ * its project scope after review, and the provider only ever writes its recipe.
+ */
+export function projectIntentDisclosesTool(tool: { name: string; inputSchema?: unknown }): boolean {
+  if (tool.name === 'gimpshop.run_project_batch') return true;
+  const capability = AUTOMATION_AGENT_CAPABILITIES.find((entry) => ('toolName' in entry ? entry.toolName : undefined) === tool.name)
+    ?? AUTOMATION_AGENT_CAPABILITIES.find((entry) => `gimpshop.${entry.command.replaceAll('-', '_')}` === tool.name);
+  if (capability?.sideEffect === 'project-library') return false;
+  const required = (tool.inputSchema as { required?: readonly string[] } | undefined)?.required ?? [];
+  return !required.some((key) => PROJECT_OR_DOCUMENT_ID_KEY.test(key));
+}
+
+/** The manifest tools Project Intent may describe or propose, in manifest order. */
+export const PROJECT_INTENT_DISCLOSED_TOOL_NAMES = AUTOMATION_LLM_TOOL_MANIFEST.tools
+  .filter(projectIntentDisclosesTool)
+  .map((tool) => tool.name);
+
+export const PROJECT_INTENT_ONE_OFF_TOOL_NAMES = PROJECT_INTENT_DISCLOSED_TOOL_NAMES
   .filter((toolName) => toolName !== 'gimpshop.run_project_batch');
 
 /** Provider-safe terminal DTO. The project batch lane is exclusively batchRecipe. */
