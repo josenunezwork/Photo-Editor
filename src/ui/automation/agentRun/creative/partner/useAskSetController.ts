@@ -302,7 +302,7 @@ export function useAskSetController(options: {
   const [intent, setIntent] = useState<AskSetCompiledIntent | null>(null);
   const [scope, setScope] = useState<AskSetResolvedScope>('project');
   const [projectId, setProjectId] = useState<string | null>(null);
-  const [fidelity, setFidelity] = useState<SnapshotFidelity>('editable');
+  const [fidelity, setFidelity] = useState<SnapshotFidelity>('flattened');
   const [preparing, setPreparing] = useState(false);
   const [preparedCount, setPreparedCount] = useState(0);
   const [keepingAll, setKeepingAll] = useState(false);
@@ -649,6 +649,7 @@ export function useAskSetController(options: {
 
           if (segmentationMod) {
             try {
+              let detectedFace = false;
               const outcome = await segmentationMod.computeSubjectCutout(
                 {
                   width: working.width,
@@ -658,10 +659,15 @@ export function useAskSetController(options: {
                 },
                 abort.signal,
                 undefined,
-                { retainRuntime: true },
+                {
+                  retainRuntime: true,
+                  onFaceGrid: face => {
+                    detectedFace = face !== null;
+                  },
+                },
               );
               if (abort.signal.aborted) return;
-              hasFace = Boolean(outcome?.faceGrid);
+              hasFace = detectedFace || Boolean(outcome?.faceGrid);
               if (outcome?.alpha) {
                 cutoutMethod = outcome.method;
                 const rawSeed = outcome.seedAlpha;
@@ -1004,6 +1010,7 @@ export function useAskSetController(options: {
       );
 
       const originTabId = useDocumentTabsStore.getState().activeTabId;
+      const wasHubOpen = useEditorStore.getState().hubOpen;
       const applyRequest = {
         label: activeIntent.summaryLabel,
         operations: internal.operations,
@@ -1072,7 +1079,6 @@ export function useAskSetController(options: {
               if (!published) throw new Error(COPY.noteSaveFailed);
               return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
             },
-            { isolateDocument: true },
           );
         } else {
           const handleSource = beforeRef.source;
@@ -1087,7 +1093,6 @@ export function useAskSetController(options: {
               if (!published) throw new Error(COPY.noteSaveFailed);
               return saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
             },
-            { isolateDocument: true },
           );
         }
 
@@ -1156,6 +1161,9 @@ export function useAskSetController(options: {
         );
         return false;
       } finally {
+        if (!wasHubOpen && useEditorStore.getState().hubOpen) {
+          useEditorStore.getState().leaveHubForAsk();
+        }
         if (
           originTabId
           && useDocumentTabsStore.getState().activeTabId !== originTabId
@@ -1430,6 +1438,7 @@ export function useAskSetController(options: {
         cutout: internal.cutout,
       };
 
+      const wasHubOpen = useEditorStore.getState().hubOpen;
       try {
         let pair: { width: number; height: number; beforePng: Uint8Array; afterPng: Uint8Array };
         const tabsState = useDocumentTabsStore.getState();
@@ -1498,6 +1507,10 @@ export function useAskSetController(options: {
               }
             : current,
         );
+      } finally {
+        if (!wasHubOpen && useEditorStore.getState().hubOpen) {
+          useEditorStore.getState().leaveHubForAsk();
+        }
       }
     },
     [intent, makePngUrl],

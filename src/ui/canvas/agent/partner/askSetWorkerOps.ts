@@ -490,8 +490,7 @@ export async function analyzeSetTileInWorker(
         && !featureless
         && !sweep
         && subjectEv.contrast?.measured
-        && subjectEv.contrast.ringGradient >= 14
-        && subjectEv.contrast.colourOverlap >= 0.58
+        && (subjectEv.contrast.ringGradient >= 8 || subjectEv.contrast.colourOverlap >= 0.45)
       ) {
         matteConfidence = 'low';
         matteReason = 'cluttered-surroundings';

@@ -207,8 +207,14 @@ interface AskSetLookBinding {
 }
 
 export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHostProps) {
-  const documentId = useEditorStore(state => state.document?.id ?? '');
-  const hubOpen = useEditorStore(state => state.hubOpen);
+  const stableDocIdRef = useRef('');
+  const documentId = useEditorStore(state => {
+    if (state.automationDocumentIsolationActive) return stableDocIdRef.current;
+    const next = state.document?.id ?? '';
+    stableDocIdRef.current = next;
+    return next;
+  });
+  const hubOpen = useEditorStore(state => (state.automationDocumentIsolationActive ? false : state.hubOpen));
   const actions = useCanvasActions();
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
   const [setSheetOpen, setSetSheetOpen] = useState(false);
@@ -400,10 +406,19 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return next;
     });
   }, [conversation]);
+  const retainSetReply = useCallback((reply: string, drafted: boolean) => {
+    setMessages(current => {
+      const latest = current.map(message => message.role).lastIndexOf('user');
+      if (latest < 0 || current[latest]!.discarded) return current;
+      return current.map((message, index) =>
+        index === latest ? { ...message, reply, replyDrafted: drafted, unkept: drafted } : message,
+      );
+    });
+  }, []);
   useLayoutEffect(() => {
-    setReplyBridgeRef.current = retainReply;
-    return () => { if (setReplyBridgeRef.current === retainReply) setReplyBridgeRef.current = null; };
-  }, [retainReply, setReplyBridgeRef]);
+    setReplyBridgeRef.current = retainSetReply;
+    return () => { if (setReplyBridgeRef.current === retainSetReply) setReplyBridgeRef.current = null; };
+  }, [retainSetReply, setReplyBridgeRef]);
   const [peekRequested, setPeekRequested] = useState(false);
   const demonstrationForeground = active && !peekRequested
     && presentation !== 'editor-panels' && presentation !== 'sheet-peek';

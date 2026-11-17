@@ -159,7 +159,7 @@ function SetTileCard({
   const cardBorder = tile.status === 'kept'
     ? 'border-ask'
     : needsCheck
-      ? 'border-amber-500/70'
+      ? 'border-warn-border'
       : 'border-border';
 
   return (
@@ -190,7 +190,7 @@ function SetTileCard({
           {shortenName(tile.name, 24)}
         </span>
         {needsCheck ? (
-          <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
+          <span className="shrink-0 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-medium text-primary">
             {COPY.needsCheckBadge}
           </span>
         ) : tile.status === 'kept' ? (
@@ -209,7 +209,7 @@ function SetTileCard({
       </div>
 
       <div className="grid grid-cols-2 gap-1.5">
-        <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-canvas">
+        <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
           {tile.beforeUrl ? (
             <img
               src={tile.beforeUrl}
@@ -218,11 +218,11 @@ function SetTileCard({
               className="h-full w-full object-contain"
             />
           ) : null}
-          <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-app/80 px-1 py-0.5 text-[10px] text-secondary">
+          <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border/70 bg-panel/95 px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
             {COPY.beforeTag}
           </span>
         </div>
-        <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-canvas">
+        <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
           {tile.afterUrl ? (
             <img
               src={tile.afterUrl}
@@ -231,7 +231,7 @@ function SetTileCard({
               className="h-full w-full object-contain"
             />
           ) : null}
-          <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-app/80 px-1 py-0.5 text-[10px] text-secondary">
+          <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border/70 bg-panel/95 px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
             {COPY.afterTag}
           </span>
           {tile.status === 'ready' || tile.status === 'kept' ? (
@@ -241,7 +241,7 @@ function SetTileCard({
               aria-label={`Inspect #${tile.ordinal} ${tile.name} at 100%`}
               disabled={disabled}
               onClick={onInspect100}
-              className="focus-ring absolute right-1 top-1 min-h-6 rounded border border-border bg-panel/90 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-hover disabled:opacity-50"
+              className="focus-ring absolute right-1 top-1 min-h-6 rounded border border-border bg-panel/95 px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm hover:bg-hover disabled:opacity-50"
             >
               {COPY.inspect100}
             </button>
@@ -466,7 +466,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
             </p>
             {overEngineBudget ? (
-              <p className="text-[11px] text-amber-200">{COPY.engineOverBudget}</p>
+              <p className="text-[11px] font-medium text-primary">{COPY.engineOverBudget}</p>
             ) : null}
           </div>
           {engineCost?.onOpenEngine ? (
