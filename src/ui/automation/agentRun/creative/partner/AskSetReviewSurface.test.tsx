@@ -242,3 +242,38 @@ it('labels the smaller-version choice separately and excludes it from Keep All',
   expect(onKeepTile).toHaveBeenCalledExactlyOnceWith('large');
   expect(workspace.querySelector('[data-ask-set-note]')?.classList.contains('truncate')).toBe(false);
 });
+
+it('pans native pixels without browser image dragging, browses adjacent photos and centers outer-edge presets', () => {
+  vi.stubGlobal('PointerEvent', MouseEvent);
+  const scrollTo = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, writable: true, value: scrollTo });
+  const onInspectTile100 = vi.fn();
+  const base = makeView();
+  const inspection = { tileId: 't-1', ordinal: 1, name: 'First photo', loading: false,
+    width: 4000, height: 6000, beforeUrl: 'blob:before', afterUrl: 'blob:after', error: null,
+    afterRegion: { x: 0.5, top: 0.075, bottom: 0.925 } };
+  const props = { view: { ...base, inspection }, onKeepTile: vi.fn(), onKeepAll: vi.fn(), onToggleChecked: vi.fn(),
+    onToggleSkipTile: vi.fn(), onUndoTile: vi.fn(), onInspectTile100, onCloseInspection: vi.fn(),
+    onChangeScope: vi.fn(), onChangeFidelity: vi.fn(), onStop: vi.fn(), onClose: vi.fn() };
+  const mounted = render(<AskSetReviewSurface {...props} />);
+  const viewport = screen.getByLabelText(ASK_SET_REVIEW_COPY.inspectViewport);
+  Object.defineProperties(viewport, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
+  expect(viewport.querySelector('img')?.draggable).toBe(false);
+  viewport.scrollLeft = 1400; viewport.scrollTop = 2500;
+  fireEvent.pointerDown(viewport, { button: 0, clientX: 400, clientY: 400 });
+  fireEvent.pointerMove(viewport, { clientX: 500, clientY: 470 });
+  fireEvent.pointerUp(viewport);
+  expect(viewport.scrollLeft).toBe(1300); expect(viewport.scrollTop).toBe(2430);
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectBottom }));
+  expect(scrollTo).toHaveBeenLastCalledWith({ left: 1600, top: 5250 });
+  expect((screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectPrevious }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.keyDown(viewport, { key: 'ArrowRight' });
+  expect(onInspectTile100).toHaveBeenLastCalledWith('t-2');
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectNext }));
+  expect(onInspectTile100).toHaveBeenLastCalledWith('t-2');
+  mounted.rerender(<AskSetReviewSurface {...props} view={{ ...base, inspection: { ...inspection, tileId: 't-3', ordinal: 3 } }} />);
+  fireEvent.keyDown(viewport, { key: 'ArrowLeft' });
+  expect(onInspectTile100).toHaveBeenLastCalledWith('t-2');
+  expect((screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectNext }) as HTMLButtonElement).disabled).toBe(true);
+  vi.unstubAllGlobals();
+});

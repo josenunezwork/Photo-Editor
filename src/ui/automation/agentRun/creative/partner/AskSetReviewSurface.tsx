@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { shortenName } from '@/lib/shell/copyFormat';
@@ -38,32 +39,44 @@ export interface AskSetReviewSurfaceProps {
 function InspectionOverlay({
   inspection,
   onClose,
+  tiles,
+  onInspect,
 }: {
+  readonly tiles: readonly AskSetTileView[];
+  readonly onInspect: (tileId: string) => void;
   readonly inspection: AskSetInspectionView;
   readonly onClose: () => void;
 }) {
   const headingId = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showingBefore, setShowingBefore] = useState(false);
+  const pan = useScrollViewportPan(scrollRef, !inspection.loading);
+  const index = tiles.findIndex(tile => tile.id === inspection.tileId);
+  const previous = tiles.slice(0, index).reverse().find(tile => Boolean(tile.beforeUrl && tile.afterUrl));
+  const next = tiles.slice(index + 1).find(tile => Boolean(tile.beforeUrl && tile.afterUrl));
+  useEffect(() => { scrollRef.current?.focus(); }, []);
 
   const jumpToRegion = useCallback((vertical: 'top' | 'center' | 'bottom') => {
     const el = scrollRef.current;
     if (!el || inspection.width <= 0 || inspection.height <= 0) return;
-    const targetX = Math.max(0, (inspection.width - el.clientWidth) / 2);
+    const region = (showingBefore ? inspection.beforeRegion : inspection.afterRegion) ?? { x: 0.5, top: 0.05, bottom: 0.95 };
+    const targetX = Math.max(0, inspection.width * region.x - el.clientWidth / 2);
     const targetY =
       vertical === 'top'
-        ? Math.max(0, inspection.height * 0.12 - el.clientHeight * 0.3)
+        ? Math.max(0, inspection.height * region.top - el.clientHeight / 2)
         : vertical === 'bottom'
-          ? Math.max(0, inspection.height * 0.85 - el.clientHeight * 0.7)
+          ? Math.max(0, inspection.height * region.bottom - el.clientHeight / 2)
           : Math.max(0, (inspection.height - el.clientHeight) / 2);
     el.scrollTo({ left: targetX, top: targetY });
-  }, [inspection.width, inspection.height]);
+  }, [inspection.width, inspection.height, inspection.beforeRegion, inspection.afterRegion, showingBefore]);
 
+  const jumpRef = useRef(jumpToRegion);
+  jumpRef.current = jumpToRegion;
   useEffect(() => {
     if (!inspection.loading && inspection.width > 0) {
-      jumpToRegion('center');
+      jumpRef.current('center');
     }
-  }, [inspection.loading, inspection.width, jumpToRegion]);
+  }, [inspection.loading, inspection.width, inspection.tileId]);
 
   const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
 
@@ -84,6 +97,8 @@ function InspectionOverlay({
           </span>
         ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          <button type="button" className={ASK_CONTROL_CLASS} disabled={inspection.loading || !previous} onClick={() => previous && onInspect(previous.id)}>{COPY.inspectPrevious}</button>
+          <button type="button" className={ASK_CONTROL_CLASS} disabled={inspection.loading || !next} onClick={() => next && onInspect(next.id)}>{COPY.inspectNext}</button>
           <button
             type="button"
             className={ASK_CONTROL_CLASS}
@@ -93,13 +108,13 @@ function InspectionOverlay({
             {showingBefore ? COPY.beforeTag : COPY.afterTag}
           </button>
           <button type="button" className={ASK_CONTROL_CLASS} onClick={() => jumpToRegion('top')}>
-            Top Edge
+            {COPY.inspectTop}
           </button>
           <button type="button" className={ASK_CONTROL_CLASS} onClick={() => jumpToRegion('center')}>
-            Center
+            {COPY.inspectCenter}
           </button>
           <button type="button" className={ASK_CONTROL_CLASS} onClick={() => jumpToRegion('bottom')}>
-            Bottom / Shadow
+            {COPY.inspectBottom}
           </button>
           <button
             type="button"
@@ -113,7 +128,18 @@ function InspectionOverlay({
       </header>
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 overflow-auto bg-canvas p-4"
+        className="focus-ring min-h-0 flex-1 cursor-grab touch-none select-none overflow-auto bg-canvas p-4 active:cursor-grabbing"
+        tabIndex={0}
+        aria-label={COPY.inspectViewport}
+        onPointerDown={pan.onPointerDown} onPointerMove={pan.onPointerMove}
+        onPointerUp={pan.onPointerUp} onPointerCancel={pan.onPointerCancel}
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault(); event.stopPropagation();
+            const adjacent = event.key === 'ArrowLeft' ? previous : next;
+            if (!inspection.loading && adjacent) onInspect(adjacent.id);
+          } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
+        }}
         data-ask-set-inspection-viewport="true"
       >
         {inspection.loading ? (
@@ -126,6 +152,7 @@ function InspectionOverlay({
           </p>
         ) : activeUrl ? (
           <img
+            draggable={false}
             src={activeUrl}
             alt={`#${inspection.ordinal} ${inspection.name} (${showingBefore ? COPY.beforeTag : COPY.afterTag})`}
             width={inspection.width}
@@ -505,7 +532,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       </div>
 
       {view.inspection ? (
-        <InspectionOverlay inspection={view.inspection} onClose={onCloseInspection} />
+        <InspectionOverlay inspection={view.inspection} tiles={view.tiles} onInspect={onInspectTile100} onClose={onCloseInspection} />
       ) : null}
     </section>
   );

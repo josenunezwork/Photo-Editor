@@ -1,3 +1,4 @@
+import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -90,6 +91,8 @@ export interface AskSetTileView {
 }
 
 export interface AskSetInspectionView {
+  readonly beforeRegion?: AskSetInspectionRegion;
+  readonly afterRegion?: AskSetInspectionRegion;
   readonly tileId: string;
   readonly ordinal: number;
   readonly name: string;
@@ -1480,6 +1483,8 @@ export function useAskSetController(options: {
           throw new Error('Photo unavailable.');
         }
 
+        const { askSetInspectionRegions } = await import('./askSetInspectionRegions');
+        const regions = askSetInspectionRegions(internal.cutout, intent.backgroundFill);
         const beforeUrl = makePngUrl(pair.beforePng);
         const afterUrl = makePngUrl(pair.afterPng);
         setInspection(current =>
@@ -1487,6 +1492,7 @@ export function useAskSetController(options: {
             ? {
                 ...current,
                 loading: false,
+                ...regions,
                 width: pair.width,
                 height: pair.height,
                 beforeUrl,
