@@ -551,7 +551,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   }
   const imageMethod = method?.definition.artifact.kind === 'image-service';
   const censusRows = census.map(entry => ({ itemId: entry.memberId, name: entry.name, status: entry.status === 'ready' ? 'eligible' as const : entry.status === 'duplicate' ? 'duplicate' as const : entry.reason === 'type' || entry.reason === 'unsupported-alpha' ? 'unsupported' as const : 'failed' as const, reason: entry.status === 'failed' ? COPY.intakeFailure[entry.reason] : entry.status === 'duplicate' ? COPY.duplicateMeaning : null }));
-  const compatibleMethods = methods.filter(item => isCollectionReferenceMethod(item) || item.definition.referenceSlots.length === 0 && item.definition.artifact.kind !== 'composition' && (item.definition.schema === 'general-image-method-v3' || item.definition.artifact.kind === 'python' || item.definition.artifact.target === 'task-allowed-area'));
+  const compatibleMethods = methods.filter(item => isCollectionReferenceMethod(item) || item.definition.referenceSlots.length === 0 && item.definition.artifact.kind !== 'composition' && (item.definition.schema === 'general-image-method-v3' || item.definition.artifact.kind === 'python' || item.definition.artifact.kind === 'image-service' && item.definition.artifact.target === 'task-allowed-area'));
   const counts = snapshot?.counts;
   const criterionLines = criteria.split('\n').map(text => text.trim()).filter(Boolean);
   const modelHoldsSupported = supportsCollectionDraftHolds(method, status, census, numericRepair, sampleTrial, budgets);

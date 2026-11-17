@@ -287,11 +287,11 @@ function MethodInspector({ version, context, observedPreparation }: Readonly<{ v
       {definition.parameters.length ? <div><dt className="text-primary">{COPY.parameters}</dt><dd>{definition.parameters.map(parameter => parameter.name).join(', ')}</dd></div> : null}
       {definition.referenceSlots.length ? <div><dt className="text-primary">{COPY.references}</dt><dd>{definition.referenceSlots.map(slot => `${slot.name} (${slot.required ? COPY.required : COPY.optional})`).join(', ')}</dd></div> : null}
     </dl>
-    {definition.artifact.kind === 'python' ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.code}</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all">{definition.artifact.program}</pre></details> : definition.artifact.kind === 'composition' ? <p>{COPY.native}: {definition.artifact.plan.kind}</p> : <section className="grid gap-1 border-t border-border pt-2" aria-label={COPY.serviceTemplate}>
+    {definition.artifact.kind === 'python' ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.code}</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all">{definition.artifact.program}</pre></details> : definition.artifact.kind === 'composition' ? <p>{COPY.native}: {definition.artifact.plan.kind}</p> : definition.artifact.kind === 'image-service' ? <section className="grid gap-1 border-t border-border pt-2" aria-label={COPY.serviceTemplate}>
       <p className="font-medium text-primary">{COPY.serviceTemplate}</p>
       <p className="whitespace-pre-wrap break-words">{definition.artifact.promptParts.map((part, index) => part.kind === 'literal' ? <span key={index}>{part.text}</span> : <span key={index} className="font-medium text-primary">{COPY.parameterPlaceholder(part.name)}</span>)}</p>
       <p>{definition.artifact.target === 'region-required' ? COPY.serviceRegion : COPY.serviceAllowedArea}</p>
       <p>{COPY.serviceFreshReview}</p>
-    </section>}
+    </section> : null}
   </details>;
 }

@@ -52,3 +52,16 @@ describe('capability-gated V5 planner method grammar', () => {
     expect(parseGeneralImageProposalForRole({ ...proposal, definition: { ...definition, referenceSlots: [{ name: 'ref', required: true }] } }, 'planner', undefined, capability)).toBeNull();
   });
 });
+
+describe('portable method storage schema', () => {
+  it('exports the shared recipe grammar without advertising method authoring', async () => {
+    const { generalImageStoredRecipeMethodArtifactSchema } = await import('./methodSchema');
+    const { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA } = await import('@/lib/automation/generalImage/methodRecipeSchema');
+    expect(generalImageStoredRecipeMethodArtifactSchema).toBe(GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA);
+    expect(definitions(generalImageMethodSchemas(composition, requirementIds, true, true, true, true)).map(schemaName)).not.toContain('general-image-method-v6');
+    const properties = field(generalImageStoredRecipeMethodArtifactSchema, 'properties');
+    expect(field(field(properties, 'execution'), 'enum')).toEqual(['device-local']);
+    expect(field(generalImageStoredRecipeMethodArtifactSchema, 'additionalProperties')).toBe(false);
+    expect(JSON.stringify(generalImageStoredRecipeMethodArtifactSchema)).not.toContain('minted-');
+  });
+});
