@@ -192,8 +192,8 @@ const findingScopeUnreachableFeedback = (boxes: readonly GeneralImageInspectionR
 type FindingScope = Readonly<{ citedBoxes: readonly GeneralImageInspectionRect[]; unreachable: readonly number[]; bounds: GeneralImageInspectionRect | null }>;
 const findingScopeOf = (selection: unknown): FindingScope | undefined => (selection as { readonly findingScope?: FindingScope } | null)?.findingScope;
 // Model requests reserve room for inspection crops after source, candidate, and region evidence.
-const MAX_SHARED_BASE_PREVIEWS = GENERAL_IMAGE_LIMITS.maxAssets + 1;
-const MAX_PLANNER_REQUEST_PREVIEWS = MAX_SHARED_BASE_PREVIEWS + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
+const maxSharedBasePreviews = () => GENERAL_IMAGE_LIMITS.maxAssets + 1;
+const maxPlannerRequestPreviews = () => maxSharedBasePreviews() + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
 // Critic coverage previews share the automatic native pair slots. A working-input review holds at most 10 own previews (two
 // whole images plus four pairs), so a fresh review gives coverage three pairs and keeps one critic inspection; a continuation
 // review keeps its two. A finding within the pad of a strong collateral box addresses it.
@@ -1108,7 +1108,7 @@ export function createGeneralImageTaskController(
       ...(candidate === null ? [] : [makePreview(candidate, candidateAssetId, 'candidate')]),
       ...(repair === null ? [] : [makePreview(repair.pixels, GENERAL_IMAGE_REPAIR_ASSET_ID, 'candidate')]),
       ...overlays,
-      ...references.slice(0, Math.max(0, MAX_SHARED_BASE_PREVIEWS - fixed)).map(asset => makePreview(asset, asset.id, 'reference')),
+      ...references.slice(0, Math.max(0, maxSharedBasePreviews() - fixed)).map(asset => makePreview(asset, asset.id, 'reference')),
     ]);
     return live(run) && revision === view.intentRevision ? Object.freeze(result) : null;
   };
@@ -1200,18 +1200,18 @@ export function createGeneralImageTaskController(
     // Batched captures stay retained, newest first, only within the request preview bound the worker admits.
     const sameCrop = (left: GeneralImagePreview, right: GeneralImagePreview) => left.assetId === right.assetId && left.crop?.x === right.crop?.x && left.crop?.y === right.crop?.y && left.crop?.width === right.crop?.width && left.crop?.height === right.crop?.height;
     const retainedAll = (evidenceBinding ? plannerEvidence.read(evidenceBinding) : []).filter(retained => !findingCrops.some(finding => sameCrop(finding, retained)));
-    const retainedCrops = retainedAll.slice(Math.max(0, retainedAll.length - Math.max(0, MAX_PLANNER_REQUEST_PREVIEWS - fixedPreviews.length - findingCrops.length - crops.length)));
+    const retainedCrops = retainedAll.slice(Math.max(0, retainedAll.length - Math.max(0, maxPlannerRequestPreviews() - fixedPreviews.length - findingCrops.length - crops.length)));
     const basePreviews = Object.freeze([...fixedPreviews, ...findingCrops, ...retainedCrops, ...crops]);
     const observationTool = observedRead ? candidateDiagnosticCapability() : null;
     // An observed turn still shows the candidate it revises (full view and finding pairs); retained OBSERVED triplets must fit beside it.
     const observedRecords = observedRead ? candidateDiagnostics.snapshot().records.length : 0;
     const observationBase = observedRead ? generalImageObservedPlannerPreviews(basePreviews.filter(preview => preview.assetId !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID && (preview.assetId !== GENERAL_IMAGE_CURRENT_ASSET_ID || workingAvailable()) && preview.role !== 'diagnostic'), {
       retained: retainedCrops, findingPairs: Array.from({ length: findingCrops.length / 2 }, (_, index) => findingCrops.slice(index * 2, index * 2 + 2)), previous: shared.find(preview => preview.assetId === PREVIOUS_CANDIDATE_ID && !preview.crop) ?? null,
-    }, observedRecords > 0 ? MAX_SHARED_BASE_PREVIEWS - 3 * observedRecords : MAX_PLANNER_REQUEST_PREVIEWS) : basePreviews;
+    }, observedRecords > 0 ? maxSharedBasePreviews() - 3 * observedRecords : maxPlannerRequestPreviews()) : basePreviews;
     const diagnosticTool = observedRead || !methodSurface() ? null : diagnosticCapability();
     const diagnostic = diagnosticTool ? diagnosticContext(run, revision) : null;
-    const diagnosticEvidence = diagnostic ? await diagnostics.evidence(diagnostic, observationBase, MAX_SHARED_BASE_PREVIEWS) : { previews: observationBase.filter(preview => preview.role !== 'diagnostic'), descriptors: [] };
-    const observationEvidence = await candidateDiagnostics.evidence(diagnosticEvidence.previews, MAX_SHARED_BASE_PREVIEWS);
+    const diagnosticEvidence = diagnostic ? await diagnostics.evidence(diagnostic, observationBase, maxSharedBasePreviews()) : { previews: observationBase.filter(preview => preview.role !== 'diagnostic'), descriptors: [] };
+    const observationEvidence = await candidateDiagnostics.evidence(diagnosticEvidence.previews, maxSharedBasePreviews());
     const observationTarget = candidateDiagnostics.target();
     if (observedRead && (!observedRead.isCurrent() || !observationTarget)) return null;
     if (!live(run) || revision !== view.intentRevision || pendingDirection !== qualityCapture.direction) return null;

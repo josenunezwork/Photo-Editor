@@ -12,8 +12,9 @@ export interface GeneralImagePlannerEvidenceBinding {
   readonly regions: readonly object[];
 }
 type CaptureRecord = Pick<GeneralImagePreview, 'assetId' | 'width' | 'height'> & { readonly crop: NonNullable<GeneralImagePreview['crop']> };
-const MAX_RECORDS = GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT * GENERAL_IMAGE_LIMITS.maxPlannerInspectionViews;
-const MAX_CROPS = GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
+// Worker-first imports can reach this module before the protocol constants initialize; read caps when evidence is used.
+const maxRecords = () => GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT * GENERAL_IMAGE_LIMITS.maxPlannerInspectionViews;
+const maxCrops = () => GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
 /** Host-attached crops (source/overlay pairs) fill only room model-requested crops leave. */
 const MAX_HOST_CROPS = 4;
 const sameRect = (left: GeneralImageInspectionRect, right: GeneralImageInspectionRect) => left.x === right.x && left.y === right.y && left.width === right.width && left.height === right.height;
@@ -61,8 +62,8 @@ export class GeneralImagePlannerEvidence {
   }
   read(binding: GeneralImagePlannerEvidenceBinding): readonly GeneralImagePreview[] {
     this.sync(binding);
-    const model = this.crops.slice(-MAX_CROPS);
-    return [...model, ...this.hostCrops.slice(Math.max(0, this.hostCrops.length - (MAX_CROPS - model.length)))];
+    const model = this.crops.slice(-maxCrops());
+    return [...model, ...this.hostCrops.slice(Math.max(0, this.hostCrops.length - (maxCrops() - model.length)))];
   }
   /** A reused host crop becomes model evidence, so model-priority retention keeps the reattached image in the request. */
   private promote(crop: GeneralImagePreview): void {
@@ -116,8 +117,8 @@ export class GeneralImagePlannerEvidence {
       if (host) this.hostCrops = Object.freeze(this.hostCrops.filter(crop => crop !== host));
       if (!retained.some(crop => crop.assetId === capture.assetId && sameRect(crop.crop!, capture.crop!))) retained.push(host ?? Object.freeze({ ...capture, crop: Object.freeze({ ...capture.crop }) }));
     }
-    this.crops = Object.freeze(retained.slice(-MAX_CROPS));
-    this.records = Object.freeze(records.slice(-MAX_RECORDS));
+    this.crops = Object.freeze(retained.slice(-maxCrops()));
+    this.records = Object.freeze(records.slice(-maxRecords()));
     focused.forEach(id => this.focused.add(id));
   }
   /** Host-attached crops spend no inspection, record no capture and never displace a model-requested crop. */
