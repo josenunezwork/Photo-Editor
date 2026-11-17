@@ -33,7 +33,8 @@ export function AskSetRuntime(props: {
   const view = controller.view;
   const scopeLabel = view.scope === 'selection' ? COPY.selectionScopeHint(view.projectName ?? '', view.tiles.length)
     : view.scope === 'project' ? COPY.projectScopeHint(view.projectName ?? '', view.tiles.length) : COPY.openTabsScopeHint(view.tiles.length);
-  useEffect(() => { props.onScopeLabelChange(scopeLabel); }, [scopeLabel, props.onScopeLabelChange]);
+  const { onScopeLabelChange } = props;
+  useEffect(() => { onScopeLabelChange(scopeLabel); }, [scopeLabel, onScopeLabelChange]);
   if (!props.visible) return null;
   return <AskSetReviewSurface view={controller.view} engineCost={props.engineCost}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
