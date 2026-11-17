@@ -136,6 +136,7 @@ interface InternalTileData {
   readonly projectId: string | null;
   readonly projectRefId: string | null;
   readonly tabId: string | null;
+  revision: number;
   workingWidth: number;
   workingHeight: number;
   workingRgba: Uint8Array | null;
@@ -314,15 +315,28 @@ export async function replanSetToneAdjustments(input: {
           Math.abs(prevAdj.wbGains[2] - finalAdj.wbGains[2]),
         )
       : 0;
-    internal.toneAdjustment = finalAdj;
-    if (evDiff < 0.025 && wbDiff < 0.015) continue;
+    if (evDiff < 0.025 && wbDiff < 0.015) {
+      internal.toneAdjustment = finalAdj;
+      continue;
+    }
 
-    compileTileOperations(internal, input.compiled, input.referenceProfile);
+    const candidate: AskSetReplanTileData = {
+      ...internal,
+      toneAdjustment: finalAdj,
+      steerWords: [...internal.steerWords],
+    };
+    compileTileOperations(candidate, input.compiled, input.referenceProfile);
     const rerendered = await input.renderPreview(
-      tilePreviewInput(internal, input.compiled, internal.workingRgba),
+      tilePreviewInput(candidate, input.compiled, internal.workingRgba),
       input.signal,
     );
     if (input.signal.aborted || !rerendered || input.isTileFrozen(id)) continue;
+    internal.toneAdjustment = finalAdj;
+    internal.operations = candidate.operations;
+    internal.undoDraftStack = candidate.undoDraftStack;
+    if ('revision' in internal && typeof internal.revision === 'number') {
+      internal.revision += 1;
+    }
     const nextAfterUrl = input.makePngUrl(rerendered.afterPng);
     input.patchTile(id, prev => ({
       ...prev,
@@ -503,6 +517,7 @@ export function useAskSetController(options: {
     return Boolean(tile && (tile.status === 'kept' || tile.busyAction === 'keeping' || tile.busyAction === 'undoing'));
   }, []);
   const objectUrlsRef = useRef<Set<string>>(new Set());
+  const reviewRevisionRef = useRef(0);
   const prepAbortRef = useRef<AbortController | null>(null);
   const keepAbortRef = useRef<AbortController | null>(null);
   const fixAbortRef = useRef<AbortController | null>(null);
@@ -675,6 +690,7 @@ export function useAskSetController(options: {
       }
 
       revokeAllUrls();
+      reviewRevisionRef.current += 1;
       internalMapRef.current.clear();
       followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
 
@@ -702,6 +718,7 @@ export function useAskSetController(options: {
           projectId: entry.projectId,
           projectRefId: entry.projectRefId,
           tabId: entry.tabId,
+          revision: 1,
           workingWidth: 0,
           workingHeight: 0,
           workingRgba: null,
@@ -1081,13 +1098,50 @@ export function useAskSetController(options: {
     [captureReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, readWorkingPixelsForTarget, revokeAllUrls],
   );
 
-  const rerenderSingleTile = useCallback(
-    async (tileId: string, activeIntent: AskSetCompiledIntent): Promise<void> => {
+  const commitTileDraftChange = useCallback(
+    async (
+      tileId: string,
+      activeIntent: AskSetCompiledIntent,
+      expectedReviewRevision: number,
+      plan: (
+        internal: InternalTileData,
+        liveTile: AskSetTileView,
+      ) => {
+        readonly operations: readonly CreativeAssignmentOperationValueV1[];
+        readonly undoDraftStack: (readonly CreativeAssignmentOperationValueV1[])[];
+        readonly steerWords: string[];
+        readonly patchView?: (prev: AskSetTileView) => Partial<AskSetTileView>;
+      } | null,
+    ): Promise<'updated' | 'frozen' | 'stale'> => {
+      if (reviewRevisionRef.current !== expectedReviewRevision) return 'stale';
       const internal = internalMapRef.current.get(tileId);
-      if (!internal || !internal.workingRgba || isTileFrozen(tileId)) return;
-      const rendered = await askPreparationWorkerClient.renderSetTilePreview(tilePreviewInput(internal, activeIntent, internal.workingRgba));
-      if (!rendered || isTileFrozen(tileId)) return;
+      const liveBefore = tilesRef.current.find(item => item.id === tileId);
+      if (!internal || !liveBefore) return 'stale';
+      if (isTileFrozen(tileId) || liveBefore.busyAction !== null || liveBefore.status !== 'ready') {
+        return isTileFrozen(tileId) ? 'frozen' : 'stale';
+      }
+      if (!internal.workingRgba) return 'stale';
+      const nextDraft = plan(internal, liveBefore);
+      if (!nextDraft) return 'stale';
+      const baseTileRevision = internal.revision;
+      const candidate: AskSetReplanTileData = { ...internal, operations: nextDraft.operations };
+      const rendered = await askPreparationWorkerClient.renderSetTilePreview(
+        tilePreviewInput(candidate, activeIntent, internal.workingRgba),
+      );
+      if (!rendered || reviewRevisionRef.current !== expectedReviewRevision) return 'stale';
+      const currentInternal = internalMapRef.current.get(tileId);
+      const liveAfter = tilesRef.current.find(item => item.id === tileId);
+      if (currentInternal !== internal || internal.revision !== baseTileRevision || !liveAfter) {
+        return isTileFrozen(tileId) ? 'frozen' : 'stale';
+      }
+      if (isTileFrozen(tileId) || liveAfter.busyAction !== null || liveAfter.status !== 'ready') {
+        return isTileFrozen(tileId) ? 'frozen' : 'stale';
+      }
       const nextUrl = makePngUrl(rendered.afterPng);
+      internal.operations = nextDraft.operations;
+      internal.undoDraftStack = nextDraft.undoDraftStack;
+      internal.steerWords = nextDraft.steerWords;
+      internal.revision += 1;
       commitTiles(current =>
         current.map(item =>
           item.id === tileId
@@ -1097,10 +1151,12 @@ export function useAskSetController(options: {
                 afterUrl: nextUrl,
                 warmthScore: rendered.warmthScore,
                 brightnessScore: rendered.brightnessScore,
+                ...(nextDraft.patchView ? nextDraft.patchView(item) : {}),
               }
             : item,
         ),
       );
+      return 'updated';
     },
     [commitTiles, isTileFrozen, makePngUrl],
   );
@@ -1122,6 +1178,7 @@ export function useAskSetController(options: {
       commitTiles(current =>
         current.map(item => (item.id === tileId ? { ...item, busyAction: 'keeping' } : item)),
       );
+      internal.revision += 1;
 
       const originTabId = useDocumentTabsStore.getState().activeTabId;
       const wasHubOpen = useEditorStore.getState().hubOpen;
@@ -1368,6 +1425,7 @@ export function useAskSetController(options: {
       }
 
       internal.undoReceipt = null;
+      internal.revision += 1;
       if (internalMapRef.current.get(tileId) === internal) {
         commitTiles(current =>
           current.map(item =>
@@ -1723,6 +1781,7 @@ export function useAskSetController(options: {
         }
         const candidate: InternalTileData = {
           ...internal,
+          revision: internal.revision + 1,
           statsSample: { width: analyzed.statsWidth, height: analyzed.statsHeight, rgba: analyzed.statsRgba },
           statistics: analyzed.statistics,
           sharpnessScore: analyzed.sharpnessScore,
@@ -1833,30 +1892,40 @@ export function useAskSetController(options: {
         return true;
       }
 
-      const steerTile = (internal: InternalTileData, words: string) => {
-        internal.undoDraftStack.push(internal.operations);
-        internal.steerWords.push(words);
-        internal.operations = appendSetPhotoFollowUpWords(
+      const activeReviewRevision = reviewRevisionRef.current;
+      const planSteeredDraft = (
+        internal: InternalTileData,
+        words: string,
+        patchView?: (prev: AskSetTileView) => Partial<AskSetTileView>,
+      ) => ({
+        operations: appendSetPhotoFollowUpWords(
           internal.operations,
           words,
           { width: internal.workingWidth, height: internal.workingHeight },
           internal.statistics,
-        );
-      };
+        ),
+        undoDraftStack: [...internal.undoDraftStack, internal.operations],
+        steerWords: [...internal.steerWords, words],
+        ...(patchView ? { patchView } : {}),
+      });
 
       if (resolved.kind === 'whole-set-adjust') {
         followUpStateRef.current = { ...followUpStateRef.current, pendingClarification: null };
-        const targets = tilesRef.current.filter(t => !t.skipped && !t.isReferenceSource && t.status === 'ready' && t.busyAction === null);
-        for (const tile of targets) {
-          const internal = internalMapRef.current.get(tile.id);
-          if (!internal) continue;
-          steerTile(internal, resolved.words);
-          await rerenderSingleTile(tile.id, intent);
-        }
-        reply?.(
-          COPY.replyAdjustedTiles(targets.map(t => t.ordinal), resolved.words),
-          true,
+        const targets = tilesRef.current.filter(
+          t => !t.skipped && !t.isReferenceSource && t.status === 'ready' && t.busyAction === null,
         );
+        const updatedOrdinals: number[] = [];
+        for (const tile of targets) {
+          if (reviewRevisionRef.current !== activeReviewRevision) return true;
+          const outcome = await commitTileDraftChange(tile.id, intent, activeReviewRevision, (internal, live) =>
+            live.skipped || live.isReferenceSource ? null : planSteeredDraft(internal, resolved.words),
+          );
+          if (outcome === 'updated') updatedOrdinals.push(tile.ordinal);
+        }
+        if (reviewRevisionRef.current !== activeReviewRevision) return true;
+        if (updatedOrdinals.length > 0) {
+          reply?.(COPY.replyAdjustedTiles(updatedOrdinals, resolved.words), true);
+        }
         return true;
       }
 
@@ -1920,74 +1989,89 @@ export function useAskSetController(options: {
       }
 
       if (action.type === 'adjust') {
-        const adjustable = matchedTiles.filter(tile => !isTileFrozen(tile.id) && tile.busyAction === null);
-        const held = matchedTiles.filter(tile => !adjustable.includes(tile)).map(tile => tile.ordinal);
-        for (const tile of adjustable) {
-          const internal = internalMapRef.current.get(tile.id);
-          if (!internal) continue;
-          steerTile(internal, action.words);
-          await rerenderSingleTile(tile.id, intent);
-          commitTiles(current =>
-            current.map(item =>
-              item.id === tile.id
-                ? {
-                    ...item,
-                    skipped: false,
-                    checked: item.matteConfidence !== 'low' ? true : item.checked,
-                    note: `${internal.defaultNote} · ${action.words}`,
-                  }
-                : item,
-            ),
+        const updatedOrdinals: number[] = [];
+        const heldOrdinals: number[] = [];
+        for (const tile of matchedTiles) {
+          if (reviewRevisionRef.current !== activeReviewRevision) return true;
+          if (isTileFrozen(tile.id)) {
+            heldOrdinals.push(tile.ordinal);
+            continue;
+          }
+          const outcome = await commitTileDraftChange(tile.id, intent, activeReviewRevision, internal =>
+            planSteeredDraft(internal, action.words, item => ({
+              skipped: false,
+              checked: item.matteConfidence !== 'low' ? true : item.checked,
+              note: `${internal.defaultNote} · ${action.words}`,
+            })),
           );
+          if (outcome === 'updated') updatedOrdinals.push(tile.ordinal);
+          else if (outcome === 'frozen') heldOrdinals.push(tile.ordinal);
         }
+        if (reviewRevisionRef.current !== activeReviewRevision) return true;
         const parts = [
-          ...(adjustable.length > 0 ? [COPY.replyAdjustedTiles(adjustable.map(tile => tile.ordinal), action.words)] : []),
-          ...(held.length > 0 ? [COPY.replyKeptUnchanged(held)] : []),
+          ...(updatedOrdinals.length > 0 ? [COPY.replyAdjustedTiles(updatedOrdinals, action.words)] : []),
+          ...(heldOrdinals.length > 0 ? [COPY.replyKeptUnchanged(heldOrdinals)] : []),
         ];
-        reply?.(parts.join(' '), adjustable.length > 0);
+        reply?.(parts.join(' '), updatedOrdinals.length > 0);
         return true;
       }
 
       if (action.type === 'undo') {
         let refusedNote: string | null = null;
+        const undoneOrdinals: number[] = [];
         for (const tile of matchedTiles) {
+          if (reviewRevisionRef.current !== activeReviewRevision) return true;
+          const live = tilesRef.current.find(item => item.id === tile.id);
           const internal = internalMapRef.current.get(tile.id);
-          if (!internal) continue;
-          if (tile.status === 'kept') {
-            if (!(await undoSingleTileInternal(tile.id))) {
+          if (!live || !internal) continue;
+          if (live.status === 'kept') {
+            if (await undoSingleTileInternal(tile.id)) {
+              undoneOrdinals.push(live.ordinal);
+            } else {
               refusedNote = tilesRef.current.find(item => item.id === tile.id)?.note ?? COPY.noteUndoRefused;
             }
-          } else if (tile.busyAction !== null) {
+          } else if (isTileFrozen(tile.id) || live.busyAction !== null) {
             continue;
           } else if (internal.undoDraftStack.length > 0) {
-            internal.operations = internal.undoDraftStack.pop()!;
-            internal.steerWords.pop();
-            await rerenderSingleTile(tile.id, intent);
+            const outcome = await commitTileDraftChange(tile.id, intent, activeReviewRevision, cur => {
+              if (cur.undoDraftStack.length === 0) return null;
+              const nextUndoStack = cur.undoDraftStack.slice(0, -1);
+              const nextOperations = cur.undoDraftStack.at(-1)!;
+              const nextSteerWords = cur.steerWords.slice(0, -1);
+              const lastSteer = nextSteerWords.at(-1);
+              return {
+                operations: nextOperations,
+                undoDraftStack: nextUndoStack,
+                steerWords: nextSteerWords,
+                patchView: () => ({ note: lastSteer ? `${cur.defaultNote} · ${lastSteer}` : cur.defaultNote }),
+              };
+            });
+            if (outcome === 'updated') undoneOrdinals.push(live.ordinal);
+          } else if (!isTileFrozen(tile.id) && reviewRevisionRef.current === activeReviewRevision) {
+            internal.revision += 1;
+            undoneOrdinals.push(live.ordinal);
             commitTiles(current =>
               current.map(item =>
-                item.id === tile.id
-                  ? { ...item, note: internal.defaultNote }
-                  : item,
-              ),
-            );
-          } else {
-            commitTiles(current =>
-              current.map(item =>
-                item.id === tile.id
+                item.id === tile.id && !isTileFrozen(tile.id)
                   ? { ...item, skipped: true, checked: false, note: COPY.noteUndone }
                   : item,
               ),
             );
           }
         }
+        if (reviewRevisionRef.current !== activeReviewRevision) return true;
         // A refused Undo says so; it never reports a revert that did not happen.
-        reply?.(refusedNote ?? COPY.replyUndoneTiles(resolved.ordinals), refusedNote === null);
+        if (refusedNote !== null) {
+          reply?.(refusedNote, false);
+        } else if (undoneOrdinals.length > 0) {
+          reply?.(COPY.replyUndoneTiles(undoneOrdinals), true);
+        }
         return true;
       }
 
       return false;
     },
-    [captureReply, commitTiles, intent, isTileFrozen, open, rerenderSingleTile, runPreparation, scope, undoSingleTileInternal],
+    [captureReply, commitTileDraftChange, commitTiles, intent, isTileFrozen, open, runPreparation, scope, undoSingleTileInternal],
   );
 
   const changeScope = useCallback(
@@ -2011,6 +2095,7 @@ export function useAskSetController(options: {
     prepAbortRef.current?.abort();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
+    reviewRevisionRef.current += 1;
     markPreparing(false);
     setOpen(false);
     setInspection(null);

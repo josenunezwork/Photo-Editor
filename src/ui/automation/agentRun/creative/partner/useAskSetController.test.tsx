@@ -585,3 +585,98 @@ it('keeps the preparing lock active on mixed local and engine requests until the
   await act(() => result.current.keepTile('photo-2'));
   expect(apply).toHaveBeenCalledOnce();
 });
+
+it('commits follow-up and draft-Undo operations with their preview and never overwrites a tile kept mid-render', async () => {
+  storage.available = Infinity;
+  distinctPreviewUrls();
+  const realRender = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
+  const { apply, actions } = snapshotKeepActions();
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  const initialUrl1 = result.current.view.tiles[0]!.afterUrl;
+
+  // 1. Targeted follow-up gated in worker: Keep during the await publishes the visible draft, not the unrendered steer.
+  let releaseAdjust: () => void = () => {};
+  const adjustGate = new Promise<void>(resolve => { releaseAdjust = resolve; });
+  const renderSpy = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementationOnce(async (input, signal) => {
+    await adjustGate;
+    return realRender(input, signal);
+  });
+  let adjusting: Promise<boolean> = Promise.resolve(false);
+  act(() => { adjusting = result.current.handleFollowUp('make #1 brighter'); });
+  await waitFor(() => expect(renderSpy).toHaveBeenCalledOnce());
+
+  await act(() => result.current.keepTile('photo-1'));
+  expect(apply).toHaveBeenCalledOnce();
+  const publishedOps1 = apply.mock.calls[0]![0].operations;
+  expect(publishedOps1.some((op: { kind?: string }) => op.kind === 'exposure')).toBe(false);
+
+  await act(async () => { releaseAdjust(); await adjusting; });
+  const kept1 = result.current.view.tiles[0]!;
+  expect(kept1.status).toBe('kept');
+  expect(kept1.afterUrl).toBe(initialUrl1);
+  expect(kept1.checked).toBe(false);
+  expect(kept1.skipped).toBe(false);
+  expect(kept1.note).toBe(COPY.noteKeptProject);
+
+  // 2. Draft Undo gated in worker: Keep during the await publishes the steered draft still on screen.
+  renderSpy.mockRestore();
+  await act(() => result.current.handleFollowUp('make #3 brighter'));
+  const steeredUrl3 = result.current.view.tiles[2]!.afterUrl;
+
+  let releaseUndo: () => void = () => {};
+  const undoGate = new Promise<void>(resolve => { releaseUndo = resolve; });
+  const undoRenderSpy = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementationOnce(async (input, signal) => {
+    await undoGate;
+    return realRender(input, signal);
+  });
+  let undoingDraft: Promise<boolean> = Promise.resolve(false);
+  act(() => { undoingDraft = result.current.handleFollowUp('undo #3'); });
+  await waitFor(() => expect(undoRenderSpy).toHaveBeenCalledOnce());
+
+  await act(() => result.current.keepTile('photo-3'));
+  expect(apply).toHaveBeenCalledTimes(2);
+  const publishedOps3 = apply.mock.calls[1]![0].operations;
+  expect(publishedOps3.some((op: { kind?: string }) => op.kind === 'exposure')).toBe(true);
+
+  await act(async () => { releaseUndo(); await undoingDraft; });
+  const kept3 = result.current.view.tiles[2]!;
+  expect(kept3.status).toBe('kept');
+  expect(kept3.afterUrl).toBe(steeredUrl3);
+  expect(kept3.note).toBe(COPY.noteKeptProject);
+});
+
+it('skips a later tile that became kept while an earlier tile in a whole-set follow-up was rendering', async () => {
+  storage.available = Infinity;
+  distinctPreviewUrls();
+  const realRender = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
+  const { apply, actions } = snapshotKeepActions();
+  const reply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions, onReply: reply }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  const url2Before = result.current.view.tiles[1]!.afterUrl;
+
+  let releaseFirst: () => void = () => {};
+  const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
+  const renderSpy = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview');
+  renderSpy.mockImplementationOnce(async (input, signal) => {
+    await firstGate;
+    return realRender(input, signal);
+  });
+
+  let wholeAdjust: Promise<boolean> = Promise.resolve(false);
+  act(() => { wholeAdjust = result.current.handleFollowUp('make them all brighter'); });
+  await waitFor(() => expect(renderSpy).toHaveBeenCalledOnce());
+
+  await act(() => result.current.keepTile('photo-2'));
+  expect(result.current.view.tiles[1]?.status).toBe('kept');
+
+  const followUpReply = vi.fn();
+  await act(async () => { releaseFirst(); await wholeAdjust; });
+  void followUpReply;
+  expect(renderSpy).toHaveBeenCalledTimes(2);
+  expect(result.current.view.tiles[1]?.status).toBe('kept');
+  expect(result.current.view.tiles[1]?.afterUrl).toBe(url2Before);
+  expect(apply).toHaveBeenCalledOnce();
+  expect(reply).toHaveBeenLastCalledWith(COPY.replyAdjustedTiles([1, 3], 'make it brighter'), true);
+});
