@@ -75,7 +75,6 @@ export function useAutomationJobTargetResults(
 ) {
   const sessionRef = useRef<object | null>(null);
   const requestRef = useRef<TargetResultsRequest | null>(null);
-  const reviewOriginRef = useRef<TargetResultsRequest | null>(null);
   const liveReviewRef = useRef<AutomationJobTargetResultsReview | null>(null);
   const matchingExportRef = useRef<object | null>(null);
   const [review, setReview] = useState<AutomationJobTargetResultsReview | null>(null);
@@ -94,7 +93,6 @@ export function useAutomationJobTargetResults(
     sessionRef.current = session;
     requestRef.current?.controller.abort();
     requestRef.current = null;
-    reviewOriginRef.current = null;
     setReview(null);
     setDownloadJobId(null);
     setFeedback(null);
@@ -103,7 +101,6 @@ export function useAutomationJobTargetResults(
       if (sessionRef.current === session) sessionRef.current = null;
       requestRef.current?.controller.abort();
       requestRef.current = null;
-      reviewOriginRef.current = null;
     };
   }, [open]);
 
@@ -156,35 +153,17 @@ export function useAutomationJobTargetResults(
   const openReview = useCallback((jobId: string, trigger: HTMLElement, attentionOnly = false) => {
     const request = beginRequest(jobId, trigger, attentionOnly);
     if (!request) return;
-    reviewOriginRef.current = request;
     void readReview(request, false);
   }, [beginRequest, readReview]);
-
-  const closeReview = useCallback(() => {
-    requestRef.current?.controller.abort();
-    requestRef.current = null;
-    setReview(null);
-    setReviewFeedback(null);
-  }, []);
 
   const retire = useCallback(() => {
     requestRef.current?.controller.abort();
     requestRef.current = null;
-    reviewOriginRef.current = null;
     setReview(null);
     setDownloadJobId(null);
     setFeedback(null);
     setReviewFeedback(null);
   }, []);
-
-  const restoreReviewFocus = useCallback((fallback: () => void) => {
-    const origin = reviewOriginRef.current;
-    reviewOriginRef.current = null;
-    if (!origin || sessionRef.current !== origin.session || getVisit() !== origin.visit) return;
-    const trigger = origin.trigger?.deref();
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    else fallback();
-  }, [getVisit]);
 
   const refreshReview = useCallback(() => {
     if (!review || review.loading) return;
@@ -331,6 +310,6 @@ export function useAutomationJobTargetResults(
         }
       : review;
   const stale = snapshot !== null && (!durableJob || durableJob.updatedAt !== snapshot.updatedAt);
-  return { review: enrichedReview, stale, feedback, reviewFeedback, downloadJobId, openReview, closeReview,
-    refreshReview, downloadDirect, downloadCaptured, downloadMatching, restoreReviewFocus, retire };
+  return { review: enrichedReview, stale, feedback, reviewFeedback, downloadJobId, openReview,
+    refreshReview, downloadDirect, downloadCaptured, downloadMatching, retire };
 }

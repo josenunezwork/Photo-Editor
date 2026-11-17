@@ -257,16 +257,23 @@ describe('mounted exact Jobs target recovery', () => {
 
 it('replaces Jobs with target review and returns directly to the project from one close', async () => {
   const job = recoveredJob();
-  useAutomationJobsStore.setState({ jobs: [job], refresh: vi.fn(async () => true) });
-  vi.spyOn(automationJobsDatabase, 'readTargetResultsSnapshot').mockResolvedValue({ status: 'available',
-    snapshot: { jobId: job.id, updatedAt: job.updatedAt, rows: [] } });
+  const second = { ...job, id: 'second-job' };
+  useAutomationJobsStore.setState({ jobs: [job, second], refresh: vi.fn(async () => true) });
+  const read = vi.spyOn(automationJobsDatabase, 'readTargetResultsSnapshot').mockImplementation(async jobId => ({ status: 'available',
+    snapshot: { jobId, updatedAt: job.updatedAt, rows: [] } }));
   const onReturn = vi.fn();
-  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()}
+  const view = render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()}
     exactTarget={{ jobId: job.id, requestToken: 'results', source: 'job-results' }}
     onReturnFromTargetResults={onReturn} />);
   await screen.findByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title });
   expect(document.querySelector('[data-automation-jobs-dialog]')).toBeNull();
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  view.rerender(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()}
+    exactTarget={{ jobId: second.id, requestToken: 'second-results', source: 'job-results' }}
+    onReturnFromTargetResults={onReturn} />);
+  await waitFor(() => expect(read).toHaveBeenCalledWith(second.id, expect.any(AbortSignal)));
+  await screen.findByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title });
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: /^Close$/u }));
-  expect(onReturn).toHaveBeenCalledWith(job.id);
+  expect(onReturn).toHaveBeenCalledWith(second.id);
 });

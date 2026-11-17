@@ -34,7 +34,7 @@ interface TargetReviewWorkspaceProps {
   readonly onDownloadMatching: (snapshot: AutomationJobTargetResultsSnapshot, criteria: TargetReviewCriteria) => Promise<void>;
 }
 
-const CONTROL_CLASS = 'focus-ring inline-flex min-h-8 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const CONTROL_CLASS = 'focus-ring inline-flex min-h-8 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /** Investigation retains one snapshot witness and scalar criteria, never a second target collection. */
 export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, previews, fallbackBeforeUrls, targetSources, loading, onCloseReview, onDownloadMatching }: TargetReviewWorkspaceProps) {
@@ -74,13 +74,13 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
 
   return <section aria-label={copy.title} className="space-y-2">
     <p className="sr-only" id={`${id}-scope`}>{copy.scope}</p>
-    <label className="inline-flex w-80 max-w-full flex-col gap-1">
-      <span>{copy.search}</span>
-      <input aria-describedby={`${id}-scope`} className="focus-ring min-h-8 w-full rounded border border-control bg-input px-3 text-primary"
-        maxLength={TARGET_REVIEW_QUERY_LIMIT} onChange={(event) => changeCriteria({ ...criteria, query: event.currentTarget.value })}
-        placeholder={copy.searchPlaceholder} type="search" value={criteria.query} />
-    </label>
     <div className="flex flex-wrap items-end gap-2">
+      <label className="inline-flex w-64 max-w-full flex-col gap-1">
+        <span>{copy.search}</span>
+        <input aria-describedby={`${id}-scope`} className="focus-ring min-h-8 w-full rounded border border-control bg-input px-3 text-primary"
+          maxLength={TARGET_REVIEW_QUERY_LIMIT} onChange={(event) => changeCriteria({ ...criteria, query: event.currentTarget.value })}
+          placeholder={copy.searchPlaceholder} type="search" value={criteria.query} />
+      </label>
       <label className="flex min-w-0 flex-col gap-1">
         <span>{copy.filter}</span>
         <select aria-describedby={`${id}-outcomes`} className="focus-ring min-h-8 max-w-full rounded border border-control bg-input px-3 text-primary"
@@ -93,12 +93,10 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
       </label>
       <button className={CONTROL_CLASS} disabled={criteria.query.length === 0} onClick={() => changeCriteria({ ...criteria, query: '' })} type="button">{copy.clearSearch}</button>
       <button className={CONTROL_CLASS} disabled={criteria.query.length === 0 && criteria.filter === 'all'} onClick={() => changeCriteria({ query: '', filter: initialFilter })} type="button">{copy.returnToAll}</button>
-    </div>
-    <p className="sr-only" id={`${id}-outcomes`}>{copy.literalOutcomes}</p>
-    <div className="flex flex-wrap items-end gap-2">
+      <p className="sr-only" id={`${id}-outcomes`}>{copy.literalOutcomes}</p>
       <label className="flex min-w-0 flex-col gap-1">
         <span>{copy.ordinal}</span>
-        <input aria-describedby={`${id}-ordinal-help`} className="focus-ring min-h-8 w-48 max-w-full rounded border border-control bg-input px-3 tabular-nums text-primary"
+        <input aria-describedby={`${id}-ordinal-help`} className="focus-ring min-h-8 w-28 max-w-full rounded border border-control bg-input px-3 tabular-nums text-primary"
           inputMode="numeric" maxLength={5} onChange={(event) => { setOrdinalInput(event.currentTarget.value); setNavigationFeedback(null); }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -112,14 +110,14 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
     <p className="sr-only" id={`${id}-ordinal-help`}>{copy.ordinalHelp}</p>
     {navigationFeedback ? <p role="status">{navigationFeedback}</p> : null}
     {position.announcement ? <p role="status">{position.announcement}</p> : null}
-    <p className="text-secondary" role="status">{targetReviewMatchingSummary(page.rowCount, snapshot.rows.length)}</p>
     <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-secondary" role="status">{targetReviewMatchingSummary(page.rowCount, snapshot.rows.length)}</p>
       <button className={CONTROL_CLASS} disabled={loading || page.rowCount === 0}
         onClick={() => { void onDownloadMatching(snapshot, criteria); }} type="button">{copy.downloadMatching}</button>
       <div aria-label={basicCopy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
         <button
           aria-pressed={viewMode === 'grid'}
-          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-8 ${viewMode === 'grid' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'grid' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
           onClick={() => setViewMode('grid')}
           type="button"
         >
@@ -128,7 +126,7 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
         </button>
         <button
           aria-pressed={viewMode === 'table'}
-          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-8 ${viewMode === 'table' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'table' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
           onClick={() => setViewMode('table')}
           type="button"
         >

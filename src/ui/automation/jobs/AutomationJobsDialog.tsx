@@ -1805,7 +1805,7 @@ export function AutomationJobsDialog({
   const getTargetResultsVisit = useCallback(() => recoveryOpenVisitRef.current, []);
   const targetResults = useAutomationJobTargetResults(open, jobs, getTargetResultsVisit);
   const targetResultsReview = open ? targetResults.review : null;
-  // Latched after the first review so the dialog keeps its close and focus-return path afterwards.
+  // The loaded review stays mounted until Jobs closes, including its lazy-load failure path.
   const [targetResultsLoaded, setTargetResultsLoaded] = useState(false);
   if (targetResultsReview && !targetResultsLoaded) setTargetResultsLoaded(true);
   const historyReview = useAutomationJobHistoryReview(open, getTargetResultsVisit);
@@ -1873,6 +1873,9 @@ export function AutomationJobsDialog({
     retireStartReview();
     return downloadTargetResultsDirect(jobId, trigger);
   }, [retireCheckpointReview, retireHistoryReview, retireStartReview, downloadTargetResultsDirect]);
+  useLayoutEffect(() => {
+    if (exactTargetRequestToken !== null) retireTargetResults();
+  }, [exactTargetRequestToken, retireTargetResults]);
   useLayoutEffect(() => { retireHistoryReview(); }, [exactTargetRequestToken, retireHistoryReview]);
   const presentationOwnerRef = useRef<JobPresentationRequest | null>(null);
   const retryExactTargetFocusAllowance = useRef<AutomationJobsRetryFocusAllowance | null>(null);
@@ -3519,25 +3522,25 @@ export function AutomationJobsDialog({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
-          {targetResultsLoaded ? <Suspense fallback={null}>
-            <AutomationJobTargetResults
-              loadOpen={targetResultsReview !== null}
-              review={targetResultsReview}
-              stale={targetResults.stale}
-              feedback={targetResults.reviewFeedback}
-              onClose={() => {
-                const jobId = targetResultsReview?.jobId;
-                if (jobId && onReturnFromTargetResults) {
-                  retireTargetResults();
-                  onReturnFromTargetResults(jobId);
-                } else handleJobsOpenChange(false);
-              }}
-              onRefresh={targetResults.refreshReview}
-              onDownload={targetResults.downloadCaptured}
-              onDownloadMatching={targetResults.downloadMatching}
-              onRestoreFocus={() => undefined}
-            />
-          </Suspense> : null}
+    {targetResultsLoaded ? <Suspense fallback={null}>
+      <AutomationJobTargetResults
+        loadOpen={targetResultsReview !== null}
+        review={targetResultsReview}
+        stale={targetResults.stale}
+        feedback={targetResults.reviewFeedback}
+        onClose={() => {
+          const jobId = targetResultsReview?.jobId;
+          if (jobId && onReturnFromTargetResults) {
+            retireTargetResults();
+            onReturnFromTargetResults(jobId);
+          } else handleJobsOpenChange(false);
+        }}
+        onRefresh={targetResults.refreshReview}
+        onDownload={targetResults.downloadCaptured}
+        onDownloadMatching={targetResults.downloadMatching}
+        onRestoreFocus={() => undefined}
+      />
+    </Suspense> : null}
     </>
   );
 }

@@ -255,7 +255,10 @@ export function AutomationWorkspaceHost() {
     const job = jobs.find(entry => entry.id === submittedJobId);
     if (!job || !['succeeded', 'failed', 'cancelled'].includes(job.status)) return;
     setSubmittedJobId(null);
-    if (job.status !== 'succeeded' || job.plan.kind !== 'project-batch-v1' || (!projectId && !jobsOpen)) return;
+    if (job.status !== 'succeeded' || job.plan.kind !== 'project-batch-v1' || job.plan.target.kind !== 'project') return;
+    const returnTarget = jobsFocusReturnRef.current;
+    if (projectId !== job.plan.target.projectId && !(jobsOpen && returnTarget?.kind === 'project'
+      && returnTarget.projectId === job.plan.target.projectId)) return;
     closeProjectAutomation();
     replaceJobsExactTarget({ jobId: job.id, requestToken: crypto.randomUUID(), source: 'job-results' });
     setFocusJobsAttention(false);
