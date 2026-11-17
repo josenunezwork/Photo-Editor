@@ -74,9 +74,6 @@ const GEMINI_2K_CANVAS = Object.freeze({ width: 2528, height: 1696 });
 const GEMINI_FULL_FRAME_MAX_ASPECT_DRIFT = 1.25;
 const OPENAI_MAX_WIDTH = 3840;
 const OPENAI_MAX_HEIGHT = 2160;
-/** OpenAI GPT Image 2.5 uses at most 96 × 64 sixteen-pixel patches (`1536 × 1024` = `1,572,864` pixels) at max quality. */
-export const OPENAI_SCALED_MAX_EDGE = 96 * 16;
-export const OPENAI_SCALED_MAX_PIXELS = 96 * 64 * 16 * 16;
 const MASK_EPSILON = 1 / 512;
 
 /**
@@ -231,33 +228,6 @@ function fitGeminiFullFrameCanvas(
   return matching[0] ?? fitFixedCanvases(docWidth, docHeight, canvases, maxPixels);
 }
 
-function fitOpenAiScaledGrid(
-  docWidth: number,
-  docHeight: number,
-  maxPixels: number,
-): Readonly<{ width: number; height: number }> {
-  const cappedPixels = Math.min(maxPixels, OPENAI_SCALED_MAX_PIXELS);
-  const scale = Math.min(
-    1,
-    OPENAI_SCALED_MAX_EDGE / Math.max(docWidth, docHeight),
-    Math.sqrt(cappedPixels / (docWidth * docHeight)),
-  );
-  const snap16 = (raw: number, limit: number, roundUp: boolean): number => {
-    if (limit < 16) return Math.max(1, Math.min(limit, Math.floor(raw)));
-    const patches = Math.max(1, roundUp ? Math.round(raw / 16) : Math.floor(raw / 16));
-    const aligned = patches * 16;
-    return aligned <= limit ? aligned : Math.max(16, Math.floor(limit / 16) * 16);
-  };
-  for (const roundUp of [true, false]) {
-    const width = snap16(docWidth * scale, docWidth, roundUp);
-    const height = snap16(docHeight * scale, docHeight, roundUp);
-    if (openaiEditAdmissible(width, height, cappedPixels)) {
-      return { width, height };
-    }
-  }
-  return fitMaxPixelsPreservingAspect(docWidth, docHeight, cappedPixels, true);
-}
-
 /**
  * Plans the outbound working dimensions for a whole-photo engine request.
  * Photos already within protocol and provider bounds stay 1:1; larger photos scale down without exceeding `GENERAL_IMAGE_LIMITS.maxPixels`.
@@ -297,19 +267,13 @@ export function planWholePhotoScale(
     chosen = isGeminiFullFrame
       ? fitGeminiFullFrameCanvas(documentWidth, documentHeight, canvases, maxRequestPixels)
       : fitFixedCanvases(documentWidth, documentHeight, canvases, maxRequestPixels);
-  } else if (
-    sourcePixels <= maxRequestPixels
-    && candidateCount !== 3
-    && !hasMask
-    && (provider !== 'openai' || openaiEditAdmissible(documentWidth, documentHeight, maxRequestPixels))
-  ) {
+  } else if (sourcePixels <= maxRequestPixels && candidateCount !== 3 && !hasMask && provider !== 'openai') {
     chosen = { width: documentWidth, height: documentHeight };
-  } else if (provider === 'openai') {
-    chosen = fitOpenAiScaledGrid(documentWidth, documentHeight, maxRequestPixels);
   } else {
-    const requireOpenAi = sourcePixels > GENERAL_IMAGE_LIMITS.maxPixels;
+    // The OpenAI request size is also the provider's output size and price bound, so it keeps this budget.
+    const requireOpenAi = provider === 'openai' || sourcePixels > GENERAL_IMAGE_LIMITS.maxPixels;
     chosen = fitMaxPixelsPreservingAspect(documentWidth, documentHeight, maxRequestPixels, requireOpenAi);
-    if (chosen.width === 1 && chosen.height === 1 && (documentWidth > 1 || documentHeight > 1)) {
+    if (chosen.width === 1 && chosen.height === 1 && (documentWidth > 1 || documentHeight > 1) && provider !== 'openai') {
       chosen = fitMaxPixelsPreservingAspect(documentWidth, documentHeight, maxRequestPixels, false);
     }
   }

@@ -15,6 +15,7 @@ const SG01_B1 = 0x47; // 'G'
 const SG01_B2 = 0x30; // '0'
 const SG01_B3 = 0x31; // '1'
 const SG01_HEADER_BYTES = 13;
+const INFLATE_SLICE_BYTES = 16 * 1024;
 
 /** Cached rasters are memory-only, bounded, and rechecked by the normal request parser after expansion. */
 export class ImagePacketCache {
@@ -118,10 +119,14 @@ async function inflateZlibExact(compressed: Uint8Array, expected: number): Promi
   const payload = compressed.buffer instanceof ArrayBuffer
     ? (compressed as Uint8Array<ArrayBuffer>)
     : new Uint8Array(compressed);
+  // A browser inflates a whole input chunk before the reader can check the size; bounded slices cap that expansion.
+  let read = 0;
   const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
-    start(controller) {
-      controller.enqueue(payload);
-      controller.close();
+    pull(controller) {
+      if (read >= payload.length) { controller.close(); return; }
+      const end = Math.min(payload.length, read + INFLATE_SLICE_BYTES);
+      controller.enqueue(payload.subarray(read, end));
+      read = end;
     },
   });
   const reader = stream.pipeThrough(new DecompressionStream('deflate')).getReader();

@@ -33,6 +33,8 @@ const SUPPORTED_DEPTHS: Readonly<Record<number, readonly number[]>> = {
 };
 
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+/** Deflate expands at most about 1032:1, so one 16 KiB slice can emit at most about 16 MiB before the size check. */
+const INFLATE_SLICE_BYTES = 16 * 1024;
 
 interface PngHeader {
   width: number;
@@ -256,6 +258,7 @@ async function inflateImageData(bytes: Uint8Array, firstDataOffset: number, expe
   const scanlines = new Uint8Array(expected);
   let written = 0;
   let dataOffset = firstDataOffset;
+  let payloadOffset = 0;
   const compressed = new ReadableStream<Uint8Array<ArrayBuffer>>({
     pull(controller) {
       while (dataOffset + 12 <= bytes.length) {
@@ -268,16 +271,21 @@ async function inflateImageData(bytes: Uint8Array, firstDataOffset: number, expe
         ) {
           break;
         }
-        if (length > 0) {
-          const chunkView = bytes.subarray(dataOffset + 8, dataOffset + 8 + length);
+        // Browsers inflate a whole input chunk before the reader can check the size, so bounded slices keep a
+        // small decompression bomb from expanding past the declared dimensions in one step.
+        if (payloadOffset < length) {
+          const size = Math.min(INFLATE_SLICE_BYTES, length - payloadOffset);
+          const start = dataOffset + 8 + payloadOffset;
+          const chunkView = bytes.subarray(start, start + size);
           const payload = bytes.buffer instanceof ArrayBuffer
             ? (chunkView as Uint8Array<ArrayBuffer>)
             : new Uint8Array(chunkView);
-          dataOffset += length + 12;
+          payloadOffset += size;
           controller.enqueue(payload);
           return;
         }
         dataOffset += length + 12;
+        payloadOffset = 0;
       }
       controller.close();
     },

@@ -1,7 +1,8 @@
+import { zlibSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { decodeImagePacket, encodeImagePacket, ImagePacketCache, IMAGE_PACKET_VERSION } from './binaryTransport';
+import { decodeImagePacket, decodeRasterSlice, encodeImagePacket, encodeRasterSlice, ImagePacketCache, IMAGE_PACKET_VERSION } from './binaryTransport';
 import { decodeGeneralImageBytes, encodeGeneralImagePixels, isValidGeneralImageBase64 } from './pixels';
 
 const source = () => encodeGeneralImagePixels(512, 512, Uint8Array.from({ length: 512 * 512 * 4 }, (_, index) => index % 256))!;
@@ -61,6 +62,80 @@ describe('versioned binary raster packets', () => {
     legacyPacket.set(meta, 4);
     legacyPacket.set(png, 4 + meta.length);
     expect(await decodeImagePacket(legacyPacket, new ImagePacketCache())).toEqual({ alpha: alphaPixels });
+  });
+  it('round-trips every byte for RGB, RGBA, odd widths, one pixel, all-transparent and large rasters', async () => {
+    let state = 0x2545f491;
+    const noise = () => { state ^= state << 13; state ^= state >>> 17; state ^= state << 5; return state & 255; };
+    const shapes: [number, number, (index: number) => number][] = [
+      [1, 1, () => noise()],
+      [1, 1, index => index % 4 === 3 ? 255 : noise()],
+      [3, 5, index => index % 4 === 3 ? 255 : noise()],
+      [17, 9, () => noise()],
+      [33, 2, index => index % 4 === 3 ? 0 : noise()],
+      [7, 31, index => index % 4 === 3 ? (index % 12 === 3 ? 255 : 0) : 255 - (index & 255)],
+      [2048, 1024, index => index % 4 === 3 ? 255 : noise()],
+    ];
+    for (const [width, height, fill] of shapes) {
+      const raw = Uint8Array.from({ length: width * height * 4 }, (_, index) => fill(index));
+      const slice = encodeRasterSlice(width, height, raw);
+      expect(Buffer.compare(Buffer.from(await decodeRasterSlice(slice, width, height)), Buffer.from(raw))).toBe(0);
+      const pixels = encodeGeneralImagePixels(width, height, raw)!;
+      const packet = await encodeImagePacket({ pixels });
+      expect(await decodeImagePacket(packet.bytes, new ImagePacketCache())).toEqual({ pixels });
+    }
+  });
+  it('rejects malformed slices and packets with the packet error and never returns a body', async () => {
+    const raw = Uint8Array.from({ length: 9 * 4 * 4 }, (_, index) => (index * 89 + 7) & 255);
+    const slice = encodeRasterSlice(9, 4, raw);
+    const variants: Uint8Array[] = [];
+    const flags = slice.slice(); flags[12] = 2; variants.push(flags);
+    const width = slice.slice(); new DataView(width.buffer).setUint32(4, 10); variants.push(width);
+    const garbage = slice.slice(); garbage.fill(0x5a, 13); variants.push(garbage);
+    variants.push(slice.subarray(0, 14), slice.subarray(0, slice.length - 3), new Uint8Array(0), Uint8Array.from([0x53, 0x47, 0x30, 0x31]));
+    const zeros = zlibSync(new Uint8Array(1024 * 1024));
+    const bomb = new Uint8Array(13 + zeros.length); bomb.set(slice.subarray(0, 13)); bomb.set(zeros, 13); variants.push(bomb);
+    for (const variant of variants) await expect(decodeRasterSlice(variant, 9, 4)).rejects.toThrow('invalid-image-packet');
+
+    const id = await sha256Bytes(raw);
+    const wrapped = (descriptorId: string, payload: Uint8Array, widthValue = 9) => {
+      const meta = new TextEncoder().encode(JSON.stringify({ version: IMAGE_PACKET_VERSION, body: { pixels: { width: 9, height: 4, rgbaBase64: { $rgba: descriptorId } } }, rasters: [{ id: descriptorId, offset: 0, length: payload.length, width: widthValue, height: 4 }] }));
+      const bytes = new Uint8Array(4 + meta.length + payload.length);
+      new DataView(bytes.buffer).setUint32(0, meta.length); bytes.set(meta, 4); bytes.set(payload, 4 + meta.length);
+      return bytes;
+    };
+    expect(await decodeImagePacket(wrapped(id, slice), new ImagePacketCache())).toEqual({ pixels: encodeGeneralImagePixels(9, 4, raw) });
+    const wrongId = id.replace(/^./, character => character === 'a' ? 'b' : 'a');
+    for (const bytes of [wrapped(wrongId, slice), wrapped(id, garbage), wrapped(id, slice, 0), wrapped(id, slice, 4_194_305), Uint8Array.from([0, 0, 0, 9, 1, 2])]) {
+      await expect(decodeImagePacket(bytes, new ImagePacketCache())).rejects.toThrow(/invalid-image-packet/);
+    }
+  });
+  it('feeds a raster slice to the inflater in bounded pieces', async () => {
+    const Native = globalThis.DecompressionStream;
+    let largest = 0;
+    class Recording {
+      readonly readable: ReadableStream<Uint8Array>;
+      readonly writable: WritableStream<Uint8Array>;
+      constructor(format: CompressionFormat) {
+        const inner = new Native(format);
+        const writer = inner.writable.getWriter();
+        this.readable = inner.readable;
+        this.writable = new WritableStream<Uint8Array>({
+          write: async chunk => { largest = Math.max(largest, chunk.byteLength); await writer.write(chunk as Uint8Array<ArrayBuffer>); },
+          close: async () => { await writer.close(); },
+          abort: async reason => { await writer.abort(reason); },
+        });
+      }
+    }
+    vi.stubGlobal('DecompressionStream', Recording);
+    try {
+      let state = 0x1234567;
+      const raw = Uint8Array.from({ length: 512 * 512 * 4 }, () => { state ^= state << 13; state ^= state >>> 17; state ^= state << 5; return state & 255; });
+      const slice = encodeRasterSlice(512, 512, raw);
+      expect(slice.length).toBeGreaterThan(256 * 1024);
+      expect(Buffer.compare(Buffer.from(await decodeRasterSlice(slice, 512, 512)), Buffer.from(raw))).toBe(0);
+      expect(largest).toBeGreaterThan(0);
+      expect(largest).toBeLessThanOrEqual(64 * 1024);
+    } finally { vi.unstubAllGlobals(); }
   });
   it('validates canonical base64 shape identically to full byte decoding without allocating buffers', () => {
     for (let len = 1; len <= 12; len += 1) {
