@@ -1,0 +1,85 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createMethodAuthoringRun, prepareMethodAuthoringContract, projectMethodAuthoringImages, validateAuthoredMethod } from './methodAuthoring';
+import { createOpenAIMethodAuthor } from './methodAuthoringProvider';
+
+const digest = 'a'.repeat(64);
+const samples = [1, 2, 3].map(n => ({ id: `sample-${n}`, role: 'sample' as const, width: 1, height: 1, dataUrl: `data:image/png;base64,${Buffer.from(`sample-${n}`).toString('base64')}` }));
+const unrelated = { ...samples[0]!, id: 'unrelated', dataUrl: 'data:image/png;base64,dW5yZWxhdGVk' };
+const catalog = { revision: 'project-method-local-v1', helpers: [{ op: 'measure-source' as const, revision: 'measure-v1', digest }], checks: [{ metric: 'output-size' as const, revision: 'size-v1', digest }], requiredChecks: ['output-size' as const], recipeSteps: [{ type: 'fit-to-window' as const }], limits: { steps: 8, pixels: 100000000, bytes: 400000000, memoryBytes: 4000000000, checks: 8, milliseconds: 120000 } };
+const input = () => ({ runId: 'author-1', request: 'Preserve products and inspect output size', references: 'Preserve original tone; no reference image', samples, catalog, recipient: 'openai' as const, capMicros: 2000000, expiresAt: Date.now() + 1200000 });
+const method = () => ({ schema: 'general-image-method-v6', name: 'Product size check', purpose: 'Check product output size', appliesWhen: 'Product photo', excludes: 'Unresolved product detail', guidance: 'Review the result', parameters: [], referenceSlots: [], artifact: { kind: 'recipe', execution: 'device-local', capabilityRevision: catalog.revision, referenceProfileDigest: null, targetProfile: { width: 1200, height: 1200, background: '#ffffff', tone: { mode: 'preserve' }, shadow: 'keep' }, limits: { ...catalog.limits }, helpers: [{ ...catalog.helpers[0], measurement: 'subject-bounds' }], recipe: { id: 'product', name: 'Product', description: 'Check product', loop: 'product-cleanup', tags: [], steps: catalog.recipeSteps }, checks: [{ ...catalog.checks[0], scope: 'output', unit: 'pixels', required: true }], onCheckFailure: 'needs-check' } });
+const signal = () => new AbortController().signal;
+
+describe('sample-only method authoring', () => {
+  it('first refuses unrelated targets before preflight, generation and CLI projection', async () => {
+    const admitted = input();
+    for (const stage of ['preflight', 'generation', 'codex-cli', 'claude-cli', 'gemini'] as const) {
+      expect(() => prepareMethodAuthoringContract(admitted, [...samples, unrelated], stage)).toThrow(/sample/i);
+    }
+    const fetcher = vi.fn();
+    const author = createOpenAIMethodAuthor({ key: 'test', fetcher });
+    const run = createMethodAuthoringRun(admitted, { persist: async () => undefined });
+    await expect(run.call(author, [...samples, unrelated], signal())).rejects.toThrow(/sample/i);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('preflight, generation and CLI arguments contain exactly the admitted copies', async () => {
+    const admitted = input(); const bodies: string[] = [];
+    const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith('/models')) return Response.json({ data: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map(id => ({ id })) });
+      bodies.push(String(init?.body));
+      return String(url).endsWith('/input_tokens') ? Response.json({ input_tokens: 1000 }) : Response.json({ model: 'gpt-6.1-sol', status: 'completed', service_tier: 'default', output_text: JSON.stringify(method()), usage: { input_tokens: 1000, output_tokens: 100 } });
+    });
+    const run = createMethodAuthoringRun(admitted, { persist: async () => undefined });
+    expect((await run.call(createOpenAIMethodAuthor({ key: 'test', fetcher }), samples, signal())).schema).toBe('general-image-method-v6');
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) {
+      for (const sample of samples) expect(body).toContain(sample.dataUrl);
+      expect(body).not.toContain(unrelated.dataUrl);
+      expect(body).not.toContain('image_generation');
+    }
+    for (const stage of ['codex-cli', 'claude-cli', 'gemini'] as const) {
+      const projected = projectMethodAuthoringImages({ ...admitted, recipient: stage }, samples, stage);
+      expect(projected.images.map(i => i.bytes.toString())).toEqual(samples.map(i => Buffer.from(i.dataUrl.split(',')[1]!, 'base64').toString()));
+      expect(JSON.stringify(projected)).not.toContain('unrelated');
+    }
+    expect(run.ledger().calls[0]).toMatchObject({ status: 'actual', chargedMicros: 6000 });
+  });
+  it('the fifth call refuses without preflight or a new request and reserves no more than $2', async () => {
+    const author = { recipient: 'openai' as const, model: 'test', reserveMicros: 500000, dispatch: vi.fn(async () => ({ method: method(), actualMicros: 1000 })) };
+    const admitted = input(); const run = createMethodAuthoringRun(admitted, { persist: async () => undefined });
+    for (let i = 0; i < 4; i++) await run.call(author, samples, signal());
+    await expect(run.call(author, samples, signal())).rejects.toThrow(/call/i);
+    expect(author.dispatch).toHaveBeenCalledTimes(4);
+    expect(run.ledger().calls.reduce((n, c) => n + c.reservedMicros, 0)).toBe(2000000);
+    const resumed = createMethodAuthoringRun({ ...input(), expiresAt: admitted.expiresAt }, { persist: async () => undefined, ledger: run.ledger() });
+    await expect(resumed.call(author, samples, signal())).rejects.toThrow(/call/i);
+  });
+  it('reserves durably before dispatch, forbids concurrent calls and stops on uncertainty or over-cap actual', async () => {
+    const persist = vi.fn(async () => undefined);
+    let release!: (v: { method: unknown; actualMicros: number }) => void;
+    const author = { recipient: 'openai' as const, model: 'test', reserveMicros: 500000, dispatch: vi.fn(() => new Promise<{ method: unknown; actualMicros: number }>(resolve => { release = resolve; })) };
+    const admitted = input(); const run = createMethodAuthoringRun(admitted, { persist });
+    const pending = run.call(author, samples, signal());
+    await vi.waitFor(() => expect(author.dispatch).toHaveBeenCalledOnce());
+    expect(persist).toHaveBeenCalled();
+    await expect(run.call(author, samples, signal())).rejects.toThrow();
+    release({ method: method(), actualMicros: 2100000 });
+    await expect(pending).rejects.toThrow(/cost/i);
+    expect(run.ledger().calls[0]?.chargedMicros).toBe(2100000);
+    await expect(run.call(author, samples, signal())).rejects.toThrow();
+    const uncertain = createMethodAuthoringRun(admitted, { persist: async () => undefined });
+    await expect(uncertain.call({ ...author, dispatch: async () => { throw new Error('network'); } }, samples, signal())).rejects.toThrow();
+    expect(uncertain.ledger().calls[0]).toMatchObject({ status: 'uncertain', chargedMicros: 500000 });
+    const resumed = createMethodAuthoringRun(admitted, { persist: async () => undefined, ledger: uncertain.ledger() });
+    await expect(resumed.call(author, samples, signal())).rejects.toThrow();
+  });
+  it('rejects invented capabilities, missing checks, oversized limits and executable artifacts', () => {
+    const admitted = input();
+    expect(validateAuthoredMethod(method(), admitted).schema).toBe('general-image-method-v6');
+    const mutate = (change: (v: ReturnType<typeof method>) => void) => { const v = method(); change(v); expect(() => validateAuthoredMethod(v, admitted)).toThrow(); };
+    mutate(v => { v.artifact.helpers[0]!.digest = 'b'.repeat(64); });
+    mutate(v => { v.artifact.checks[0]!.required = false; });
+    mutate(v => { v.artifact.limits.pixels = 200000000; });
+    expect(() => validateAuthoredMethod({ ...method(), artifact: { kind: 'python', program: 'run()' } }, admitted)).toThrow();
+  });
+});

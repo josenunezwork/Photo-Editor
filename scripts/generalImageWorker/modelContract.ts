@@ -859,3 +859,6 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   if (proposal.kind === 'plan' && !request.planAllowed) throw notAllowed(proposal);
   return proposal;
 }
+
+// Authoring has a separate sample-only grant and never inherits an ordinary task's targets or image service.
+export { prepareMethodAuthoringContract, validateAuthoredMethod } from './methodAuthoring';
