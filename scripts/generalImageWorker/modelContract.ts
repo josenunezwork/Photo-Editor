@@ -32,7 +32,7 @@ import { SAM31_MAX_PROMPTS } from '@/lib/segmentation/sam31Protocol';
 import { generalImageMethodSchemas } from './methodSchema';
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { GENERAL_IMAGE_MAX_MASK_REGIONS, parseGeneralImageProposal, parseGeneralImageProposalForRole } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MAX_MASK_REGIONS, generalImageRegionChainCapacity, generalImageRegionChainProposalAllowed, parseGeneralImageProposal, parseGeneralImageProposalForRole } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageVerifiedFacts } from '@/lib/automation/generalImage/types';
 
 const IMAGE_VARIANTS_GUIDANCE = ' The optional imageVariants projection permits image-edit-variants only when maxVariantsNow is at least two. It is one optional batch of two or three meaningfully differentiated prompts over the exact ORIGINAL source and original task mask. Single image-edit remains available. Do not use CURRENT, REPAIR, references, methods, regions, intermediate artifacts, cohorts or collections. Every prompt must independently describe the full requested result and relevant preservation requirements; no arm may depend on another. All image calls, first expert reviews and one restricted selection call must fit existing task allowances before generation. Extra inspections or malformed reviews still use remaining capacity. A selector can express preference only among canonically accepted variants; it cannot establish acceptance or visual superiority. Capacity is advisory, never execution authority or a guarantee of improvement. Do not silently shrink a requested batch, retry an arm, create child tasks, choose a first arrival or claim unreviewed output succeeded.';
@@ -337,7 +337,7 @@ function workingInputAllowed(request: GeneralImageModelRequest): boolean {
  */
 const ASSET_ID = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' };
 
-function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boolean, inspectableIds: readonly string[], expertAuthor: boolean, planRequired: boolean, regionsAllowed: boolean, imageServicesAllowed: boolean, methodRegionPreparationAllowed: boolean, methodPreparedReferenceAllowed: boolean, methodSupportSetAllowed: boolean, currentAllowed: boolean, repairAllowed: boolean, localRepairAllowed: boolean, currentRegionIds: readonly string[] | null, segmentationSourceIds: readonly string[], nativeAdjustment: NativeAdjustmentPlanning | null, currentRequirementIds: readonly string[], qualityContext: GeneralImageQualityReviewContext | null, diagnostics: readonly Record<string, unknown>[] = [], reconciliation: readonly Record<string, unknown>[] = [], originalReferenceTargets: readonly string[] = [], variantsMax = 0, variantsMask: string | null = null, regionMaskCapacity = 0): Record<string, unknown> {
+function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boolean, inspectableIds: readonly string[], expertAuthor: boolean, planRequired: boolean, regionsAllowed: boolean, imageServicesAllowed: boolean, methodRegionPreparationAllowed: boolean, methodPreparedReferenceAllowed: boolean, methodSupportSetAllowed: boolean, currentAllowed: boolean, repairAllowed: boolean, localRepairAllowed: boolean, currentRegionIds: readonly string[] | null, segmentationSourceIds: readonly string[], nativeAdjustment: NativeAdjustmentPlanning | null, currentRequirementIds: readonly string[], qualityContext: GeneralImageQualityReviewContext | null, diagnostics: readonly Record<string, unknown>[] = [], reconciliation: readonly Record<string, unknown>[] = [], originalReferenceTargets: readonly string[] = [], variantsMax = 0, variantsMask: string | null = null, regionMaskCapacity = 0, regionChainCapacity = 0): Record<string, unknown> {
   const closedObject = (properties: Record<string, unknown>, required: readonly string[]) => ({ type: 'object', additionalProperties: false, properties, required });
   const inspect = closedObject({
     kind: { type: 'string', enum: ['inspect'] },
@@ -361,6 +361,23 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
     closedObject({ kind: { type: 'string', enum: ['refine'] }, regionId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' }, prompt: geometricUnlabelledRef }, ['kind', 'regionId', 'prompt']),
     closedObject({ kind: { type: 'string', enum: ['derive'] }, operation: { type: 'string', enum: ['union', 'intersect', 'subtract', 'invert', 'dilate', 'erode'] }, regionIds: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' } }, radiusPx: { type: ['integer', 'null'], minimum: 1, maximum: 256 } }, ['kind', 'operation', 'regionIds', 'radiusPx']),
   ] };
+  const stepId = { type: 'string', enum: ['$1', '$2', '$3', '$4'] };
+  const fraction = { type: 'number', minimum: 0, maximum: 1 };
+  const chainOperations = [
+    { ...regionOperation.anyOf[0]!, properties: { ...regionOperation.anyOf[0]!.properties, sourceAssetId: { type: 'string', enum: segmentationSourceIds.filter(id => id !== GENERAL_IMAGE_CURRENT_ASSET_ID) } } },
+    { ...regionOperation.anyOf[1]!, properties: { ...regionOperation.anyOf[1]!.properties, regionId: stepId } },
+    { ...regionOperation.anyOf[2]!, properties: { ...regionOperation.anyOf[2]!.properties, regionIds: { type: 'array', minItems: 1, maxItems: 3, items: stepId } } },
+  ];
+  const chainEdit = closedObject({ stepId, prompt: { type: 'string' }, requirementIds: nullableRequirementIds }, ['stepId', 'prompt', 'requirementIds']);
+  const chain = closedObject({
+    kind: { type: 'string', enum: ['chain'] },
+    steps: { type: 'array', minItems: 1, maxItems: regionChainCapacity, items: closedObject({
+      id: stepId, operation: { anyOf: chainOperations }, minCoverage: fraction, maxCoverage: fraction,
+      minScore: { ...fraction, type: ['number', 'null'] }, scoreKind: { anyOf: [{ type: 'string', enum: ['predicted-iou', 'detector-confidence'] }, { type: 'null' }] },
+    }, ['id', 'operation', 'minCoverage', 'maxCoverage', 'minScore', 'scoreKind']) },
+    edit: imageServicesAllowed ? { anyOf: [chainEdit, { type: 'null' }] } : { type: 'null' },
+    explanation: { type: 'string' },
+  }, ['kind', 'steps', 'edit', 'explanation']);
   const fallback = closedObject({ modelId: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' }, prompt: geometricUnlabelledRef }, ['modelId', 'prompt']);
   const textSegment = closedObject({ kind: { type: 'string', enum: ['segment'] }, sourceAssetId: segmentSource, modelId: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' }, prompt: textPrompt }, ['kind', 'sourceAssetId', 'modelId', 'prompt']);
   const regionVariants = [
@@ -409,7 +426,7 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
     type: 'object',
     additionalProperties: false,
     ...(role === 'planner' && regionsAllowed ? { $defs: { geometricRegionPrompt: geometric, geometricUnlabelledRegionPrompt: geometricUnlabelled } } : {}),
-    properties: { proposal: { anyOf: role === 'critic' ? [critique, ...(inspectableIds.length ? [inspect] : [])] : reconciliation.length ? [...reconciliation, question, unsupported] : planRequired ? [plan, question, unsupported] : [...(planAllowed ? [plan] : []), ...(regionsAllowed ? regionVariants : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []), ...(localRepairAllowed ? [localRepairExperiment] : []), ...(currentRegionIds?.length ? [currentRegionExperiment] : []), ...diagnostics, ...(expertAuthor ? methods : methods.slice(1)), ...(variantsMax >= 2 ? [imageVariants] : []), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_CURRENT_ASSET_ID) ? [originalReferenceSchema(currentImageEdit)] : [])] : []), ...(repairAllowed ? [repairImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID) ? [originalReferenceSchema(repairImageEdit)] : [])] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
+    properties: { proposal: { anyOf: role === 'critic' ? [critique, ...(inspectableIds.length ? [inspect] : [])] : reconciliation.length ? [...reconciliation, question, unsupported] : planRequired ? [plan, question, unsupported] : [...(planAllowed ? [plan] : []), ...(regionsAllowed ? regionVariants : []), ...(regionChainCapacity > 0 ? [chain] : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []), ...(localRepairAllowed ? [localRepairExperiment] : []), ...(currentRegionIds?.length ? [currentRegionExperiment] : []), ...diagnostics, ...(expertAuthor ? methods : methods.slice(1)), ...(variantsMax >= 2 ? [imageVariants] : []), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_CURRENT_ASSET_ID) ? [originalReferenceSchema(currentImageEdit)] : [])] : []), ...(repairAllowed ? [repairImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID) ? [originalReferenceSchema(repairImageEdit)] : [])] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
     required: ['proposal'],
   };
 }
@@ -641,9 +658,13 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
 function withoutNullRadius(proposal: Record<string, unknown>): Record<string, unknown> {
   const without = (record: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
   const unlabelled = (holder: Record<string, unknown>) => isRecord(holder.prompt) && holder.prompt.kind === 'geometric' && holder.prompt.label === null ? { ...holder, prompt: without(holder.prompt, 'label') } : holder;
+  const cleanOperation = (operation: Record<string, unknown>) => operation.kind === 'derive' && operation.radiusPx === null ? without(operation, 'radiusPx') : unlabelled(operation);
+  if (proposal.kind === 'chain' && Array.isArray(proposal.steps)) {
+    return { ...proposal, steps: proposal.steps.map(step => isRecord(step) && isRecord(step.operation) ? { ...step, operation: cleanOperation(step.operation) } : step) };
+  }
   const strip = (region: unknown) => {
     if (!isRecord(region) || region.kind !== 'region' || !isRecord(region.operation)) return region;
-    const operation = region.operation.kind === 'derive' && region.operation.radiusPx === null ? without(region.operation, 'radiusPx') : unlabelled(region.operation);
+    const operation = cleanOperation(region.operation);
     return { ...region, operation, ...(isRecord(region.zeroMatchFallback) ? { zeroMatchFallback: unlabelled(region.zeroMatchFallback) } : {}) };
   };
   return proposal.kind === 'plan' && isRecord(proposal.initialAction) ? { ...proposal, initialAction: strip(proposal.initialAction) } : strip(proposal) as Record<string, unknown>;
@@ -749,6 +770,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     (subjectHelperPlanning(request, pythonTools, SUBJECT_HARMONY_FEEDBACK_RE) ? harmonizePlannerGuidance() : ''),
     (subjectHelperPlanning(request, pythonTools, SUBJECT_SHADOW_FEEDBACK_RE) ? contactShadowPlannerGuidance() : ''),
     (currentRegions !== null ? CURRENT_REGION_PLANNER_GUIDANCE : ''),
+    (generalImageRegionChainCapacity(request) > 0 ? ' When the intended edit area follows directly from local segmentation, prefer one chain over separate turns. Number steps $1 through $4 in order and refer only to earlier step IDs in region operations. For an object to keep unchanged during a background replacement, segment it first, then invert its mask and point edit.stepId at the inverted region, which is the area to EDIT. Give each step justified minCoverage and maxCoverage as fractions of the whole source. Require minScore and the matching scoreKind on segmentation and refinement. Set both null on derived steps. Text segmentation in a chain needs exactly one complete match. If you need to inspect the mask before choosing what to edit, use standalone region steps. Use edit null for a region-only chain. The worker runs the chain locally and can dispatch the image edit only after every step passes.' : ''),
     (regionMaskCapacity(request) > 0 && regionMaskIds(request).length > 0 ? REGION_MASK_EXPERIMENT_GUIDANCE : ''),
     (nativeAdjustment ? ` ${NATIVE_ADJUSTMENT_PLANNER_GUIDANCE}` : ''),
     (methodSupportSetAllowed ? ' A reusable general-image-method-v5 uses the advertised methodSupportSet capability to prepare one source-only support set from one to three ordered named target groups. Each group requires exactly one complete instance or all complete instances, at most four per group and six overall. The host combines the groups, optionally inverts once, and intersects original task permission. Keep the existing eight-operation and eleven-region bounds. Use only a Python artifact or a region-required image-service artifact when image services are allowed. No references, cohorts, collections, arbitrary masks or cross-task handles are admitted. Submit original parameters, no reference bindings and no targetRegionId; the host prepares fresh support or verifies an exact same-task support memo. Definition creation needs enough fresh operation capacity. An existing method-use can request a private memo at zero remaining region operations; a real miss is refused before fresh work. Each new result still needs independent review; definitions are not qualified merely by being created.' : ''),
@@ -760,7 +782,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   return {
     instructions: request.role === 'critic' ? CRITIC_INSTRUCTIONS + CRITERIA_INTENT_GUIDANCE + SOURCE_GROUNDED_VISUAL_GUIDANCE + (helperFirstContract() ? CRITIC_LOSS_PATTERN_GUIDANCE : '') : PLANNER_INSTRUCTIONS + CRITERIA_INTENT_GUIDANCE + SOURCE_GROUNDED_VISUAL_GUIDANCE + WORKING_IMAGE_PRESERVATION_GUIDANCE,
     metadata: metadata.stable, previews, turnMetadata: metadata.turn, turnGuidance: turnGuidanceText(guidance),
-    schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request), request.routing.route === 'repair' && request.remainingMethodCreations !== 0 && methodsInPlay(request), request.planRequired === true, request.remainingRegionOperations !== 0, request.imageServicesAllowed, methodRegionPreparationAllowed, methodPreparedReferenceAllowed, methodSupportSetAllowed, workingInputAllowed(request), repair !== null, localRepair !== null, currentRegions === null ? null : currentRegions.map(region => region.id), [...request.assets.filter(asset => asset.role === 'source').map(asset => asset.id), ...(currentRegions !== null && request.regionCapabilities?.length ? [GENERAL_IMAGE_CURRENT_ASSET_ID] : [])], nativeAdjustment, request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id), quality, [...diagnosticRasterSchemas(request), ...diagnosticCandidateSchemas(request)], criteriaRevisionSchemas(request), originalReference?.actionAvailableNow ? originalReference.targets : [], imageVariantsPlanning(request)?.maxVariantsNow ?? 0, request.assets.find(asset => asset.role === 'mask')?.id ?? null, regionMaskCapacity(request)),
+    schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request), request.routing.route === 'repair' && request.remainingMethodCreations !== 0 && methodsInPlay(request), request.planRequired === true, request.remainingRegionOperations !== 0, request.imageServicesAllowed, methodRegionPreparationAllowed, methodPreparedReferenceAllowed, methodSupportSetAllowed, workingInputAllowed(request), repair !== null, localRepair !== null, currentRegions === null ? null : currentRegions.map(region => region.id), [...request.assets.filter(asset => asset.role === 'source').map(asset => asset.id), ...(currentRegions !== null && request.regionCapabilities?.length ? [GENERAL_IMAGE_CURRENT_ASSET_ID] : [])], nativeAdjustment, request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id), quality, [...diagnosticRasterSchemas(request), ...diagnosticCandidateSchemas(request)], criteriaRevisionSchemas(request), originalReference?.actionAvailableNow ? originalReference.targets : [], imageVariantsPlanning(request)?.maxVariantsNow ?? 0, request.assets.find(asset => asset.role === 'mask')?.id ?? null, regionMaskCapacity(request), generalImageRegionChainCapacity(request)),
   };
 }
 
@@ -784,6 +806,7 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   const reviewed = request.role === 'critic' ? projectSourceComparison(value, request) : value;
   const proposal = modelProposal(reviewed, request.role, request.role === 'planner' ? request.methodPreparedReference : undefined, request.role === 'planner' ? request.methodSupportSet : undefined);
   if (!originalReferenceProposalAllowed(request, proposal, workingInputAllowed(request), repairInputContext(request) !== null)) throw notAllowed(proposal);
+  if (proposal.kind === 'chain' && !generalImageRegionChainProposalAllowed(request, proposal)) throw notAllowed(proposal);
   if (!criteriaRevisionProposalAllowed(request, proposal)) throw notAllowed(proposal);
   if (!diagnosticCandidateProposalAllowed(request, proposal) || !diagnosticRasterProposalAllowed(request, proposal)) throw notAllowed(proposal);
   if (proposal.kind === 'experiment' && proposal.input === 'repair-integration' && (!localRepairInputContext(request) || proposal.targetRegionId !== undefined)) throw notAllowed(proposal);

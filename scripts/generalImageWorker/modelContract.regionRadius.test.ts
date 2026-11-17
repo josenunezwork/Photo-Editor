@@ -30,3 +30,39 @@ describe('nullable derive radius', () => {
     for (const radiusPx of [0, 1.5, 257]) expect(() => validateGeneralImageModelProposal({ proposal: derive('dilate', radiusPx) }, planner)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
   });
 });
+
+describe('negotiated region chains', () => {
+  const request = {
+    ...planner,
+    regionChainMaxSteps: 2,
+    imageServicesAllowed: true,
+    regionCapabilities: [{ modelId: 'sam', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] as const,
+  };
+  const segment = {
+    id: '$1', minCoverage: 0.1, maxCoverage: 0.5, minScore: 0.8, scoreKind: 'predicted-iou',
+    operation: { kind: 'segment', modelId: 'sam', sourceAssetId: 'source', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null, label: null } },
+  };
+  const invert = { id: '$2', minCoverage: 0.5, maxCoverage: 0.9, minScore: null, scoreKind: null,
+    operation: { kind: 'derive', operation: 'invert', radiusPx: null, regionIds: ['$1'] } };
+  const proposal = { kind: 'chain', steps: [segment, invert], edit: { stepId: '$2', prompt: 'Replace the background', requirementIds: ['req-1'] }, explanation: 'Protect the foreground.' };
+
+  it('advertises an optional invert radius and admits a scoped two-step edit only on negotiated turns', () => {
+    const schema = prepareGeneralImageModelContract(request).schema;
+    expect(new Ajv().validate(schema, { proposal })).toBe(true);
+    expect(new Ajv().validate(prepareGeneralImageModelContract({ ...request, regionChainMaxSteps: undefined }).schema, { proposal })).toBe(false);
+    expect(prepareGeneralImageModelContract(request).turnGuidance).toContain('prefer one chain');
+    expect(validateGeneralImageModelProposal({ proposal }, request)).toMatchObject({ kind: 'chain', steps: [{ id: '$1' }, { operation: { regionIds: ['$1'] } }] });
+    expect(validateGeneralImageModelProposal({ proposal: { ...proposal, edit: null } }, { ...request, imageServicesAllowed: false })).toMatchObject({ kind: 'chain', edit: null });
+  });
+
+  it('refuses forward, external and dangling references, invalid bounds and unavailable edit capacity', () => {
+    const later = (regionIds: string[]) => ({ ...proposal, steps: [segment, { ...invert, operation: { ...invert.operation, regionIds } }] });
+    for (const bad of [later(['$2']), later(['region_1']), { ...proposal, edit: { ...proposal.edit, stepId: '$4' } },
+      { ...proposal, steps: [{ ...segment, minCoverage: 0.9 }, invert] }, { ...proposal, steps: [{ ...segment, minScore: null }, invert] }]) {
+      expect(() => validateGeneralImageModelProposal({ proposal: bad }, request)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
+    }
+    for (const unavailable of [{ regionChainMaxSteps: 1 }, { remainingRegionOperations: 1 }, { planRequired: true }, { shareEvidence: false }, { imageServicesAllowed: false }, { remainingExperiments: 2 }]) {
+      expect(() => validateGeneralImageModelProposal({ proposal }, { ...request, ...unavailable })).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: expect.stringContaining('not allowed') }));
+    }
+  });
+});

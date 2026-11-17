@@ -189,6 +189,8 @@ export interface GeneralImageModelCallCapacity {
 }
 export type GeneralImagePriorOpenFinding = Readonly<{ bbox: GeneralImageQualityBox; severity: 'minor' | 'major' | 'critical'; category: (typeof GENERAL_IMAGE_QUALITY_CATEGORIES)[number] }>;
 export interface GeneralImageModelRequest {
+  /** Negotiated on the turn URL. The worker replaces it with its admitted step capacity. */
+  readonly regionChainMaxSteps?: number;
   readonly imageVariants?: GeneralImageImageVariantsCapacity;
   readonly originalReference?: GeneralImageOriginalReferenceCapability;
   readonly originalReferenceEligible?: boolean;
@@ -272,8 +274,38 @@ export interface GeneralImageModelRequest {
   readonly loadedMethod?: GeneralImageMethodVersion;
 }
 export type GeneralImageRegionFallback = Readonly<{ modelId: string; prompt: Extract<import('./regionTypes').GeneralImageRegionPrompt, { kind: 'geometric' }> }>;
+export const GENERAL_IMAGE_REGION_CHAIN_FEATURE = 'region-chain-v1';
+export const GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS = 4;
+export type GeneralImageRegionChainStep = Readonly<{
+  id: string;
+  operation: GeneralImageRegionOperation;
+  minCoverage: number;
+  maxCoverage: number;
+  minScore: number | null;
+  scoreKind: 'predicted-iou' | 'detector-confidence' | null;
+}>;
+export type GeneralImageRegionChainProposal = Readonly<{
+  kind: 'chain';
+  steps: readonly GeneralImageRegionChainStep[];
+  edit: Readonly<{ stepId: string; prompt: string; requirementIds?: readonly string[] }> | null;
+  explanation: string;
+}>;
+export interface GeneralImageRegionChainRequest {
+  readonly version: typeof GENERAL_IMAGE_PROTOCOL;
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly assets: readonly GeneralImageAsset[];
+}
+export interface GeneralImageRegionChainResult {
+  readonly attemptedSteps: number;
+  readonly regions: readonly GeneralImageRegionResource[];
+  readonly evictedRegionIds: readonly string[];
+  readonly targetRegionId: string | null;
+  readonly feedback: string;
+}
 export type GeneralImageInitialAction = Readonly<{ kind: 'region'; operation: GeneralImageRegionOperation; explanation: string; zeroMatchFallback?: GeneralImageRegionFallback }> | Readonly<{ kind: 'method-load'; methodId: string; contentDigest: string }>;
 export type GeneralImageProposal =
+  | GeneralImageRegionChainProposal
   | GeneralImageImageVariantsProposal
   | GeneralImageCriteriaRevisionProposal
   | GeneralImageDiagnosticCandidateProposal
@@ -330,6 +362,7 @@ export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariant
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
   prepareMethodRegion?(request: GeneralImageMethodRegionPreparationRequest, signal: AbortSignal, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<GeneralImageMethodRegionPreparationResult>;
   region?(request: GeneralImageRegionRequest<GeneralImageAsset>, signal: AbortSignal): Promise<GeneralImageRegionResult>;
+  regionChain?(request: GeneralImageRegionChainRequest, signal: AbortSignal): Promise<GeneralImageRegionChainResult>;
   cancel(taskId: string): Promise<void>;
 }
 export interface GeneralImageSourceBinding { readonly documentId: string; readonly revision: number; readonly generation: number }

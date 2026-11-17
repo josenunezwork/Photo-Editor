@@ -43,7 +43,7 @@ export function parseGeneralImageRegionPrompt(value: unknown): GeneralImageRegio
     : null;
 }
 
-export function parseGeneralImageRegionOperation(value: unknown): GeneralImageRegionOperation | null {
+export function parseGeneralImageRegionOperation(value: unknown, regionIdPattern = ID): GeneralImageRegionOperation | null {
   const segment = readExactDataRecord(value, { required: ['kind', 'sourceAssetId', 'modelId', 'prompt'] });
   if (segment?.kind === 'segment') {
     const prompt = parseGeneralImageRegionPrompt(segment.prompt);
@@ -52,13 +52,13 @@ export function parseGeneralImageRegionOperation(value: unknown): GeneralImageRe
   const refine = readExactDataRecord(value, { required: ['kind', 'regionId', 'prompt'] });
   if (refine?.kind === 'refine') {
     const prompt = parseGeneralImageRegionPrompt(refine.prompt);
-    return typeof refine.regionId === 'string' && ID.test(refine.regionId) && prompt?.kind === 'geometric' && prompt.label === undefined ? { kind: 'refine', regionId: refine.regionId, prompt } : null;
+    return typeof refine.regionId === 'string' && regionIdPattern.test(refine.regionId) && prompt?.kind === 'geometric' && prompt.label === undefined ? { kind: 'refine', regionId: refine.regionId, prompt } : null;
   }
   const derive = readExactDataRecord(value, { required: ['kind', 'operation', 'regionIds'], optional: ['radiusPx'] });
   const ids = derive ? readDenseDataArray(derive.regionIds, 12) : null;
   const operation = derive?.operation;
   const valid: readonly GeneralImageRegionDerivation[] = ['union', 'intersect', 'subtract', 'invert', 'dilate', 'erode'];
-  if (!derive || derive.kind !== 'derive' || !valid.includes(operation as GeneralImageRegionDerivation) || !ids || ids.length < 1 || ids.some(item => typeof item !== 'string' || !ID.test(item)) || new Set(ids).size !== ids.length) return null;
+  if (!derive || derive.kind !== 'derive' || !valid.includes(operation as GeneralImageRegionDerivation) || !ids || ids.length < 1 || ids.some(item => typeof item !== 'string' || !regionIdPattern.test(item)) || new Set(ids).size !== ids.length) return null;
   const radius = derive.radiusPx;
   if (!(radius === undefined || typeof radius === 'number' && Number.isSafeInteger(radius) && radius >= 1 && radius <= 256)) return null;
   if ((operation === 'invert' || operation === 'dilate' || operation === 'erode') && ids.length !== 1) return null;

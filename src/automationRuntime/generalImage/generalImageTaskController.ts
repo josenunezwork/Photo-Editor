@@ -30,7 +30,7 @@ import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspec
 import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
 import { createGeneralImageSubjectMaskCache, extractCollateralBoxes, formatGeneralImageCoverageBox as formatCoverageBox, generalImageCriticCoverage, generalImageCriticCoverageFeedback as criticCoverageFeedback, type GeneralImageCriticCoverage } from './generalImageChangeAtlas';
 import { GENERAL_IMAGE_BUDGET_DELIVERY_CALLS, GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, generalImageCycleEstimate, generalImageCycleFits, generalImageMinorFindingDelivery, generalImageWithinDeadlineReserve } from './generalImageDeadlineReserve';
-import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
+import { generalImageRegionChainProposalAllowed, parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from '@/lib/automation/generalImage/localRepairInputTypes';
 import { generalImageCandidateChangeRects } from '@/lib/automation/generalImage/candidateChangeRects';
 import { GeneralImageContinuationReviews, type GeneralImageContinuationParent } from './generalImageContinuationReview';
@@ -65,6 +65,7 @@ import {
   GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA,
   GENERAL_IMAGE_VIEW_LIMITS,
   GENERAL_IMAGE_PROTOCOL,
+  GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS,
   GENERAL_IMAGE_TASK_TERMINAL_REASONS,
   type GeneralImageAsset,
   type GeneralImageCandidate,
@@ -1249,6 +1250,8 @@ export function createGeneralImageTaskController(
       shareEvidence: input.sharePreviews,
       remainingInspections: Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.maxInspections, generalImageTaskInspectionLimit(view) - view.inspections, plannerCritiqueInspections === null ? GENERAL_IMAGE_LIMITS.maxInspections : GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS - plannerCritiqueInspections)),
       ...plannerCallBudgetFields(routingReason !== 'routine'),
+      ...(worker.regionChain && !polish && input.sharePreviews && input.candidateCount !== 3 && !observedRead && !methods.loadedMethod()
+        && status?.regionCapabilities?.length && !input.assets.some(asset => asset.role === 'reference') ? { regionChainMaxSteps: GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS } : {}),
       remainingRegionOperations: worker.region === undefined || polish ? 0 : Math.max(0, GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations - regionState.operations),
       remainingMethodCreations: !methodPlanning ? 0 : methods.remainingCreations(),
       remainingTaskMs: Math.min(GENERAL_IMAGE_LIMITS.taskTimeoutMs, Math.max(0, Math.round(deadline - requestedAt))), cycleEstimateMs,
@@ -2461,6 +2464,68 @@ export function createGeneralImageTaskController(
           const plan = instantiateGeneralImageMethodComposition(version.definition, methodInvocation);
           if (!plan) { feedback = 'The method composition is invalid for this invocation.'; continue; }
           proposal = { kind: 'compose', plan, explanation: `Test method: ${version.definition.name}`, requirementIds: proposed.requirementIds };
+        }
+      }
+      if (proposal.kind === 'chain') {
+        const chain: Extract<GeneralImageProposal, { kind: 'chain' }> = proposal;
+        if (!worker.regionChain || !generalImageRegionChainProposalAllowed(request, chain)) {
+          feedback = 'A region chain is unavailable. Use an individual region operation.';
+          continue;
+        }
+        trimCurrentRegions();
+        set({ phase: 'experimenting' });
+        journal('plan', chain.explanation);
+        const active = beginRequest('region');
+        let attemptedSteps = chain.steps.length;
+        try {
+          const result = await worker.regionChain({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, assets: input!.assets }, abort!.signal);
+          if (!live(runEpoch)) return;
+          retireRegions(result.evictedRegionIds);
+          if (requestRevision !== view.intentRevision || pendingDirection !== null) {
+            feedback = 'Direction changed. Re-plan before using the returned object regions.';
+            continue;
+          }
+          const valid = result.attemptedSteps > 0 && result.attemptedSteps <= chain.steps.length
+            && result.regions.every(region => region.taskId === view.taskId && region.intentEpoch === requestRevision && region.sourceAssetId === source.id && region.width === source.width && region.height === source.height)
+            && (await Promise.all(result.regions.map(region => verifiedGeneralImageRegion(region, source)))).every(Boolean);
+          if (!live(runEpoch)) return;
+          if (requestRevision !== view.intentRevision || pendingDirection !== null) { feedback = 'Direction changed. Re-plan before using the returned object regions.'; continue; }
+          if (!valid) { feedback = 'The region chain did not bind to this task source. Use an individual region operation.'; continue; }
+          attemptedSteps = result.attemptedSteps;
+          const targetIndex = chain.steps.findIndex(step => step.id === chain.edit?.stepId);
+          const canEdit = chain.edit && result.regions.length === chain.steps.length && result.targetRegionId !== null
+            && result.regions[targetIndex]?.id === result.targetRegionId;
+          const retained = canEdit ? result.regions : await Promise.all(result.regions.map(async region => {
+            const pixels = regionOverlayPixels(source, region);
+            if (!pixels) return { region, preview: null };
+            const preview = await makePreview(pixels, region.id, 'region');
+            return { region: { ...region, overlayPreviewId: region.id }, preview };
+          }));
+          if (!live(runEpoch)) return;
+          if (requestRevision !== view.intentRevision || pendingDirection !== null) { feedback = 'Direction changed. Re-plan before using the returned object regions.'; continue; }
+          const regions = retained.map(entry => 'region' in entry ? entry.region : entry);
+          if (!canEdit) regionPreviews = retained.flatMap(entry => 'preview' in entry && entry.preview ? [entry.preview] : []);
+          regionState = addGeneralImageTaskRegions(regionState, regions);
+          for (const step of chain.steps.slice(0, attemptedSteps)) {
+            if (step.operation.kind !== 'refine') continue;
+            const parentId = step.operation.regionId;
+            const parent = regions[chain.steps.findIndex(prior => prior.id === parentId)];
+            if (parent) regionState = recordGeneralImageTaskRegionRefinement(regionState, parent.id);
+          }
+          set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
+          feedback = result.feedback;
+          if (!canEdit || !chain.edit || result.targetRegionId === null) continue;
+          proposal = { kind: 'image-edit', sourceAssetId: source.id, maskAssetId: mask?.id ?? null, prompt: chain.edit.prompt, explanation: chain.explanation, targetRegionId: result.targetRegionId, requirementIds: chain.edit.requirementIds };
+        } catch {
+          if (!live(runEpoch)) return;
+          feedback = 'The region chain could not complete. Use an individual region operation.';
+          continue;
+        } finally {
+          if (live(runEpoch)) {
+            for (let step = 0; step < attemptedSteps; step += 1) regionState = reserveGeneralImageTaskRegionOperation(regionState);
+            set({ experiments: view.experiments + attemptedSteps });
+          }
+          endRequest(active);
         }
       }
       if (proposal.kind === 'region') {
