@@ -101,6 +101,8 @@ describe('native composition review settlement', () => {
     expect(JSON.stringify(critic.browserCompositionEvidence)).not.toContain('stage-1');
     expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'planner').every(([request]) => request.browserCompositionEvidence === undefined)).toBe(true);
     controller.stop();
+    expect(canvas.releaseComposition).not.toHaveBeenCalledWith('stage-1');
+    controller.dispose();
     await vi.waitFor(() => expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1'));
     expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-2');
   });
@@ -120,7 +122,11 @@ describe('native composition review settlement', () => {
     // 'deadline-none', basis 'best-effort') instead of expiring with nothing; the late accept still does not rewrite the terminal.
     expect(controller.getSnapshot().phase).toBe(mode === 'stop' ? 'stopped' : 'partial');
     if (mode === 'deadline') expect(controller.getSnapshot()).toMatchObject({ terminalReason: 'deadline-none', delivery: { basis: 'best-effort' } });
-    expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1');
+    if (mode === 'stop') {
+      expect(canvas.releaseComposition).not.toHaveBeenCalledWith('stage-1');
+      controller.dispose();
+    }
+    await vi.waitFor(() => expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1'));
   });
   it('retains the better incumbent and keeps unmet requirements open in until-complete pace', async () => {
     const { controller, worker, canvas } = fixture();
@@ -146,6 +152,8 @@ describe('native composition review settlement', () => {
     expect(canvas.releaseComposition).toHaveBeenCalledExactlyOnceWith('stage-2');
     expect(controller.getSnapshot().candidates[0]?.stagedCompositionId).toBe('stage-1');
     controller.stop();
+    expect(canvas.releaseComposition).not.toHaveBeenCalledWith('stage-1');
+    controller.dispose();
     await vi.waitFor(() => expect(canvas.releaseComposition).toHaveBeenCalledTimes(2));
     expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1');
   });

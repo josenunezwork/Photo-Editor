@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_QUALITY_REVIEW_COPY as QUALITY_COPY } from './generalImageQualityReviewCopy';
 import type { createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
 import { describe, expect, it, vi } from 'vitest';
@@ -92,6 +93,45 @@ describe('Keep on engine result arrival', () => {
     controller.dispose();
   });
 
+  it('retains a result through Stop, marks review incomplete, and publishes only on Keep', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    const critic = deferred<GeneralImageProposal>();
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
+      .mockImplementationOnce(generalImageTestImplementation(() => critic.promise));
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+    await expect(controller.keep()).resolves.toEqual({ status: 'invalid' });
+    expect(canvas.publish).not.toHaveBeenCalled();
+    controller.stop();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [{ review: 'unreviewed', reviewSummary: QUALITY_COPY.stopped }] });
+    expect(canvas.publish).not.toHaveBeenCalled();
+    critic.resolve({ kind: 'critique', verdict: 'reject', summary: 'Late review.', issues: [] });
+    await started;
+    expect(controller.getSnapshot().candidates[0]?.reviewSummary).toBe(QUALITY_COPY.stopped);
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+    await expect(controller.keep('human')).resolves.toEqual({ status: 'invalid' });
+    expect(canvas.publish).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'published', steps: [{ basis: 'human' }] });
+    controller.dispose();
+  });
+
+  it('does not retry an uncertain publication after Stop', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] }));
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'uncertain' });
+    await controller.start(input(source));
+    await expect(controller.keep()).resolves.toEqual({ status: 'uncertain' });
+    controller.stop();
+    await expect(controller.keep('human')).resolves.toEqual({ status: 'invalid' });
+    expect(canvas.publish).toHaveBeenCalledOnce();
+    controller.dispose();
+  });
+
   it.each(['accept', 'uncertain'] as const)('keeps after a %s review without giving the model publication authority', async verdict => {
     const { controller, worker, canvas, source } = fixture();
     vi.mocked(worker.propose)
@@ -118,6 +158,8 @@ describe('Keep on engine result arrival', () => {
     await expect(controller.keep('human')).resolves.toEqual({ status: 'invalid' });
     expect(canvas.publish).not.toHaveBeenCalled();
     controller.stop();
+    await expect(controller.keep('human')).resolves.toEqual({ status: 'invalid' });
+    expect(canvas.publish).not.toHaveBeenCalled();
     next.resolve({ kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: [] });
     await started;
     controller.dispose();

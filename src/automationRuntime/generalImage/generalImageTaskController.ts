@@ -3314,8 +3314,9 @@ export function createGeneralImageTaskController(
     },
     async keep(review): Promise<GeneralImagePublication> {
       // The result the deadline-delivery path handed over stays keepable after the deadline; Keep spends no paid call.
-      const delivered = deadlineDelivery !== null && !running && deadlineDelivery.taskId === view.taskId && deadlineDelivery.candidateId === view.selectedCandidateId && (view.terminalReason === 'deadline-accepted' || view.terminalReason === 'deadline-minor' || view.terminalReason === 'budget-minor' || view.delivery?.candidateId === deadlineDelivery.candidateId);
-      if (stopTeardown || (variantBatch.active || view.imageVariantsPending) && !view.humanCandidates || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || input === null || !['ready', 'partial', 'unsupported', 'held', 'reviewing', 'planning', 'experimenting'].includes(view.phase) || view.selectedCandidateId === null || abort === null || !delivered && (abort.signal.aborted || now() >= deadline)) return { status: 'invalid' };
+      const stoppedResult = view.phase === 'stopped' && view.terminalReason === 'stopped' && !running;
+      const delivered = stoppedResult || deadlineDelivery !== null && !running && deadlineDelivery.taskId === view.taskId && deadlineDelivery.candidateId === view.selectedCandidateId && (view.terminalReason === 'deadline-accepted' || view.terminalReason === 'deadline-minor' || view.terminalReason === 'budget-minor' || view.delivery?.candidateId === deadlineDelivery.candidateId);
+      if (stopTeardown || publicationUncertain || view.steps.some(step => step.taskId === view.taskId && step.candidateId === view.selectedCandidateId) || (variantBatch.active || view.imageVariantsPending) && !view.humanCandidates || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || input === null || !['ready', 'partial', 'unsupported', 'held', 'reviewing', 'planning', 'experimenting', 'stopped'].includes(view.phase) || view.selectedCandidateId === null || abort === null || !delivered && (abort.signal.aborted || now() >= deadline)) return { status: 'invalid' };
       const candidate = view.candidates.find((entry) => entry.id === view.selectedCandidateId);
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;
       const acceptedByHuman = review === 'human' && pendingDirection === null && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
@@ -3480,8 +3481,10 @@ export function createGeneralImageTaskController(
         transition?.abort.abort();
         criteriaReconciliation.clear();
         if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
-        workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); clearVariantRevoke(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = [];
-        set({ phase: 'stopped', terminalReason: 'stopped', requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('failure', 'The task was stopped.', undefined, undefined, 'stop');
+        workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); clearVariantRevoke(); abortWorker();
+        // Retained candidates still own their staged publication data until a new task or disposal.
+        const candidates = Object.freeze(view.candidates.map(candidate => candidate.review === 'pending' ? Object.freeze({ ...candidate, review: 'unreviewed' as const, reviewSummary: QUALITY_COPY.stopped }) : candidate));
+        set({ phase: 'stopped', terminalReason: 'stopped', candidates, activeRequest: null, requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('failure', 'The task was stopped.', undefined, undefined, 'stop');
         recordTask('stopped');
       } finally {
         stopTeardown = false;

@@ -26,6 +26,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); workspace.remove(); vi.unstubAllGlobals(); act(() => useEditorStore.setState({ document: null })); });
 
 describe('GeneralImageCanvasResult (ASK3)', () => {
+  it('labels drafts at actual size and above without claiming native detail', () => {
+    show();
+    expect(screen.getByText(COPY.draftResolution)).toBeTruthy();
+    act(() => useEditorStore.setState({ viewport: { zoom: 1, panX: 0, panY: 0 } }));
+    expect(screen.getByText(COPY.draftResolution)).toBeTruthy();
+    act(() => useEditorStore.setState({ viewport: { zoom: 0.5, panX: 0, panY: 0 } }));
+    expect(screen.queryByText(COPY.draftResolution)).toBeNull();
+  });
+
   it('projects a document rectangle with the editor viewport', () => {
     expect(generalImageCanvasResultFrame({ zoom: 0.5, panX: 12, panY: -8 }, { width: 400, height: 300 })).toEqual({ left: 12, top: -8, width: 200, height: 150 });
   });
@@ -351,6 +360,8 @@ describe('on-photo wait sheen, emerging partial preview, reduced motion, and rev
 
 it('matches a scaled whole-photo result to its full-size document when request dimensions were rounded', async () => {
   const preview = vi.spyOn(generalImageCanvasHost, 'renderGeneralImageScaledPreviewPngAsync').mockResolvedValue(new Uint8Array([1]));
+  const native = vi.spyOn(generalImageCanvasHost, 'renderGeneralImageNativePreviewPngAsync').mockResolvedValue(new Uint8Array([2]));
+  Object.defineProperties(workspace, { clientWidth: { configurable: true, value: 200 }, clientHeight: { configurable: true, value: 100 } });
   const doc = createBlankDocument(300, 101, 'Panorama');
   act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 0, panY: 0 } }));
   const fourByOnePixels = { width: 4, height: 1, rgbaBase64: btoa(String.fromCharCode(...new Uint8Array(4 * 1 * 4).fill(255))) };
@@ -384,6 +395,9 @@ it('matches a scaled whole-photo result to its full-size document when request d
   );
   await waitFor(() => expect(workspace.querySelector('[data-general-image-canvas-result="candidate-scaled"]')).not.toBeNull());
   expect(screen.getByAltText(COPY.resultAlt).className).not.toContain('checkerboard');
+  await waitFor(() => expect(workspace.querySelector('[data-general-image-native-detail]')).not.toBeNull());
+  expect(native).toHaveBeenCalledWith(expect.anything(), fourByOnePixels, { x: 0, y: 0, width: 200, height: 100 });
+  native.mockRestore();
   preview.mockRestore();
 });
 

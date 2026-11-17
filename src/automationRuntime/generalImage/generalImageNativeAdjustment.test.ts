@@ -51,6 +51,18 @@ describe('finite native adjustment controller admission', () => {
     expect(controller.getSnapshot().candidates).toHaveLength(0);
     expect(vi.mocked(worker.propose).mock.calls.some(([request]) => request.role === 'critic')).toBe(false);
   });
+  it('retains a staged native result after Stop until Keep or disposal', async () => {
+    const { controller, worker, canvas } = fixture();
+    vi.mocked(worker.propose).mockImplementation(turns([segment, step, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] }]));
+    vi.mocked(canvas.publishComposition!).mockResolvedValue({ status: 'published', historyEntryId: 'history', layerId: 'layer', form: 'overlay', binding: input.binding, sourceKey: 'kept' });
+    await controller.start(input);
+    controller.stop();
+    expect(controller.getSnapshot().candidates[0]?.stagedCompositionId).toBe('native-1');
+    expect(canvas.releaseComposition).not.toHaveBeenCalledWith('native-1');
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+    expect(canvas.publishComposition).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ stagedId: 'native-1' }));
+    controller.dispose();
+  });
   it('releases a stage returned after Stop and does not request review', async () => {
     const { controller, worker, canvas } = fixture();
     vi.mocked(worker.propose).mockImplementation(turns([segment, step, finish]));

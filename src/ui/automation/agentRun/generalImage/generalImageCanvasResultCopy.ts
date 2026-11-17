@@ -3,6 +3,7 @@ import { generalImageMoney } from './generalImageMoney';
 /** Copy for the result layer shown over the photo. */
 export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   region: 'Result on your photo',
+  draftResolution: 'Draft preview — Keep applies at full size',
   resultAlt: 'The result, shown over your photo',
   before: 'Before',
   after: 'After',

@@ -17,6 +17,19 @@ function props(overrides: Partial<GeneralImageActionBarProps> = {}): GeneralImag
 }
 
 describe('GeneralImageActionBar', () => {
+  it('keeps a retained eligible result after Stop', () => {
+    const input = props({ view: view('stopped'), selected: candidate });
+    render(<GeneralImageActionBar {...input} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    expect(input.onKeep).toHaveBeenCalledExactlyOnceWith('human');
+  });
+
+  it('scopes already-kept candidates to their task because continuation IDs repeat', () => {
+    const previousStep = { taskId: 'earlier-task', candidateId: candidate.id } as GeneralImageTaskView['steps'][number];
+    const input = props({ view: view('ready', { steps: [previousStep] }), selected: candidate });
+    render(<GeneralImageActionBar {...input} />);
+    expect(screen.getByRole('button', { name: COPY.keep })).toHaveProperty('disabled', false);
+  });
   it('uses the persistent composer for a kept result refinement without starting an assignment', () => {
     const input = props({ view: view('published', { canContinue: true }), direction: 'Move it left' });
     render(<GeneralImageActionBar {...input} refiningResult />);
