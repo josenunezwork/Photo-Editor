@@ -453,7 +453,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     const workerTarget = state.worker?.imageService
       ? { ...state.worker.imageService, candidateCount }
       : state.worker
-        ? { provider: state.worker.provider, candidateCount }
+        ? { provider: 'python', candidateCount }
         : { candidateCount };
     const targetKey = `${String(candidateCount)}:${workerTarget.provider ?? ''}:${'executionRevision' in workerTarget ? (workerTarget.executionRevision ?? '') : ''}`;
     if (

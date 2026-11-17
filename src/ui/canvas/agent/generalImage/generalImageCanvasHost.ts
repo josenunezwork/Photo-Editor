@@ -19,6 +19,7 @@ import {
   type AreaEditRect,
 } from '@/lib/automation/generalImage/areaEdit';
 import {
+  downsampleWholePhotoRgba,
   planWholePhotoScale,
   renderScaledPreviewWithPlan,
   wholePhotoDimensionsAreAdmissible,
@@ -91,13 +92,13 @@ type AreaCaptureRecord = Readonly<{
   selectionName: string;
 }>;
 
-type ScaledCaptureRecord = Readonly<{
-  plan: WholePhotoScalePlan;
-  requestSourceRgba: Uint8Array;
-  previewBaseRgba: Uint8Array;
-  previewWidth: number;
-  previewHeight: number;
-}>;
+type ScaledCaptureRecord = {
+  readonly plan: WholePhotoScalePlan;
+  readonly requestSourceRgba: Uint8Array;
+  previewBaseRgba: Uint8Array | null;
+  readonly previewWidth: number;
+  readonly previewHeight: number;
+};
 
 type CachedScaledChangePlan = PrecomputedWorkingChangePlan & Readonly<{
   denseCandidate: Uint8Array;
@@ -271,8 +272,17 @@ export function renderGeneralImageScaledPreview(
       height: scaled.previewHeight,
     });
   }
+  const previewBaseRgba = scaled.previewBaseRgba ?? (
+    scaled.previewBaseRgba = downsampleWholePhotoRgba(
+      scaled.requestSourceRgba,
+      scaled.plan.requestWidth,
+      scaled.plan.requestHeight,
+      scaled.previewWidth,
+      scaled.previewHeight,
+    )
+  );
   const rendered = renderScaledPreviewWithPlan(
-    scaled.previewBaseRgba,
+    previewBaseRgba,
     scaled.previewWidth,
     scaled.previewHeight,
     scaled.requestSourceRgba,
@@ -944,8 +954,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const previewScale = longestEdge > MAX_SCALED_PREVIEW_EDGE ? MAX_SCALED_PREVIEW_EDGE / longestEdge : 1;
         const previewWidth = Math.max(1, Math.round(source.width * previewScale));
         const previewHeight = Math.max(1, Math.round(source.height * previewScale));
-        const needsSeparatePreview = previewWidth !== scalePlan.requestWidth || previewHeight !== scalePlan.requestHeight;
-        const targets = needsSeparatePreview
+        // When the working copy already meets or exceeds preview resolution, derive previewBaseRgba off-thread on demand
+        // instead of spawning a second full-photo downsampler and copying every full-width strip on the main thread.
+        const needsFullResPreviewCapture = previewWidth > scalePlan.requestWidth || previewHeight > scalePlan.requestHeight;
+        const targets = needsFullResPreviewCapture
           ? [
               { width: scalePlan.requestWidth, height: scalePlan.requestHeight },
               { width: previewWidth, height: previewHeight },
@@ -982,7 +994,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         if (!downsampled || downsampled.length !== targets.length) return null;
 
         const requestSourceRgba = downsampled[0]!;
-        const previewBaseRgba = needsSeparatePreview ? downsampled[1]! : requestSourceRgba.slice();
+        const previewBaseRgba = needsFullResPreviewCapture
+          ? downsampled[1]!
+          : (previewWidth === scalePlan.requestWidth && previewHeight === scalePlan.requestHeight ? requestSourceRgba : null);
         const pixels = await encodeGeneralImagePixelsAsync(scalePlan.requestWidth, scalePlan.requestHeight, requestSourceRgba);
         if (
           !pixels
@@ -1014,13 +1028,13 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         }
 
         captures.set(binding, captureRecord);
-        scaledCaptures.set(binding, Object.freeze({
+        scaledCaptures.set(binding, {
           plan: scalePlan,
           requestSourceRgba,
           previewBaseRgba,
           previewWidth,
           previewHeight,
-        }));
+        });
         rememberPublishedScaledContinuity(sourceKey, scalePlan);
         return rememberCapture(Object.freeze({
           binding,

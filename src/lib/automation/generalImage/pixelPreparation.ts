@@ -1,5 +1,5 @@
 import { measureGeneralImagePartialApplication, type PartialApplicationDiagnostics } from './partialApplicationDiagnostics';
-import { renderScaledPreviewWithPlan, type WholePhotoChangePlan } from './wholePhotoScale';
+import { downsampleWholePhotoRgba, renderScaledPreviewWithPlan, type WholePhotoChangePlan } from './wholePhotoScale';
 import { encodeRgba8PngFast } from '@/lib/export/pngWriter';
 import { encodeImagePacket, type ImagePacket } from './binaryTransport';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -8,7 +8,7 @@ import type { GeneralImageInspectionRect, GeneralImageMeasurement, GeneralImageV
 
 export type PixelPreparation =
   | { readonly kind: 'partial'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly protectionMask: GeneralImagePixels | null }
-  | { readonly kind: 'scaled'; readonly base: Uint8Array; readonly width: number; readonly height: number; readonly source: Uint8Array; readonly candidate: Uint8Array; readonly requestWidth: number; readonly requestHeight: number }
+  | { readonly kind: 'scaled'; readonly base: Uint8Array | null; readonly width: number; readonly height: number; readonly source: Uint8Array; readonly candidate: Uint8Array; readonly requestWidth: number; readonly requestHeight: number }
   | { readonly kind: 'packet'; readonly body: unknown; readonly known: readonly string[] }
   | { readonly kind: 'png'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'encode'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
@@ -22,7 +22,10 @@ export async function preparePixels(input: PixelPreparation) {
   try {
     switch (input.kind) {
       case 'partial': return measureGeneralImagePartialApplication(input);
-      case 'scaled': return renderScaledPreviewWithPlan(input.base, input.width, input.height, input.source, input.candidate, input.requestWidth, input.requestHeight);
+      case 'scaled': {
+        const base = input.base ?? downsampleWholePhotoRgba(input.source, input.requestWidth, input.requestHeight, input.width, input.height);
+        return renderScaledPreviewWithPlan(base, input.width, input.height, input.source, input.candidate, input.requestWidth, input.requestHeight);
+      }
       case 'packet': return await encodeImagePacket(input.body, input.known);
       case 'png': return new Uint8Array(await (await encodeRgba8PngFast({ width: input.width, height: input.height, data: input.rgba })).arrayBuffer());
       case 'encode': return encodeGeneralImagePixels(input.width, input.height, input.rgba);
