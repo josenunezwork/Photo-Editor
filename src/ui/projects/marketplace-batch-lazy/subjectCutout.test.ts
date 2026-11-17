@@ -289,3 +289,46 @@ it('falls through to point-guided busy-scene isolation when the person model bri
   expect(clicked?.alpha[100 * width + 150]).toBe(255);
   expect(clicked?.alpha[100 * width + 70]).toBe(0);
 });
+
+it('separates two touching products when pointed even when model or plain-background cutout connects them', async () => {
+  const width = 240, height = 180;
+  const shelfRgba = new Uint8Array(width * height * 4);
+  const plainRgba = new Uint8Array(width * height * 4).fill(255);
+  const connected = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const rail = (y >= 82 && y < 92) || (y >= 152 && y < 162);
+      const rgb = rail ? [162, 145, 118] : y < 22 ? [84, 66, 46] : [42, 36, 32];
+      shelfRgba.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * width + x) * 4);
+    }
+  }
+  for (let y = 34; y < 150; y += 1) {
+    for (let x = 44; x < 108; x += 1) {
+      shelfRgba.set([212, 46, 40, 255], (y * width + x) * 4);
+      plainRgba.set([212, 46, 40, 255], (y * width + x) * 4);
+      connected[y * width + x] = 255;
+    }
+    for (let x = 108; x < 172; x += 1) {
+      shelfRgba.set([36, 140, 218, 255], (y * width + x) * 4);
+      plainRgba.set([36, 140, 218, 255], (y * width + x) * 4);
+      connected[y * width + x] = 255;
+    }
+  }
+
+  runtime.alpha = connected;
+  runtime.segmentSelectionSet.mockResolvedValueOnce([{ candidate: {} }]);
+  const fromModel = await computeSubjectCutout(
+    { width, height, rgba: shelfRgba, documentId: 'touching-model', hint: { point: { x: 76 / width, y: 92 / height } } },
+    new AbortController().signal,
+  );
+  expect(fromModel?.alpha[92 * width + 76]).toBe(255);
+  expect(fromModel?.alpha[92 * width + 140]).toBe(0);
+
+  runtime.alpha = null;
+  const fromPlain = await computeSubjectCutout(
+    { width, height, rgba: plainRgba, documentId: 'touching-plain', hint: { point: { x: 76 / width, y: 92 / height } } },
+    new AbortController().signal,
+  );
+  expect(fromPlain?.alpha[92 * width + 76]).toBe(255);
+  expect(fromPlain?.alpha[92 * width + 140]).toBe(0);
+});

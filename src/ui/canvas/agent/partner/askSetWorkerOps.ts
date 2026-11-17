@@ -291,10 +291,24 @@ export async function analyzeSetTileInWorker(
         : null;
       const pointPx = point ? Math.max(0, Math.min(width - 1, Math.round(point.x * (width - 1)))) : 0;
       const pointPy = point ? Math.max(0, Math.min(height - 1, Math.round(point.y * (height - 1)))) : 0;
+      const singlePointedProduct = point !== null && !input.hasFace
+        ? (await import('@/lib/marketplace/busySceneCutout')).guidedMaskIsolatesSingleProduct(
+            { width, height, data: rgba },
+            workingAlpha,
+            point,
+          )
+        : true;
 
       if (!regionMaskIsAdmittedV1(workingAlpha, width, height) || (point !== null && workingAlpha[pointPy * width + pointPx]! < 96)) {
         matteConfidence = 'low';
         matteReason = 'no-subject';
+      } else if (point !== null && input.hasFace) {
+        // Point repair targets a product; person or pet mattes are never promoted to ready by clicking.
+        matteConfidence = 'low';
+        matteReason = 'person-or-pet';
+      } else if (!singlePointedProduct) {
+        matteConfidence = 'low';
+        matteReason = 'more-than-one-product';
       } else if (!sanity.sane) {
         matteConfidence = 'low';
         matteReason = sanity.reason ?? 'mask-sanity-failed';
@@ -306,7 +320,7 @@ export async function analyzeSetTileInWorker(
         height,
         rgba,
         subjectAlpha: workingAlpha,
-        // A pointed product confirms placement; interior integrity and contour contrast still apply.
+        // A pointed product confirms placement once single-product isolation passes; interior and contour checks still apply.
         ...(point ? { method: 'plain-background' } : input.cutoutMethod ? { method: input.cutoutMethod } : {}),
         hasFace: Boolean(input.hasFace),
       }) === 'low') {
@@ -314,12 +328,15 @@ export async function analyzeSetTileInWorker(
         matteConfidence = 'low';
         matteReason = 'not-separated';
       } else if (
-        !point
-        && input.cutoutMethod === 'portrait'
+        input.cutoutMethod === 'portrait'
         && !featureless
         && !sweep
         && subjectEv.contrast?.measured
-        && (subjectEv.contrast.ringGradient >= 8 || subjectEv.contrast.colourOverlap >= 0.45)
+        && (
+          subjectEv.contrast.colourOverlap >= 0.45
+          || (!point && subjectEv.contrast.ringGradient >= 8)
+          || (point !== null && subjectEv.contrast.ringGradient >= 8 && subjectEv.contrast.edgeRatio < 1.25)
+        )
       ) {
         matteConfidence = 'low';
         matteReason = 'cluttered-surroundings';

@@ -241,3 +241,87 @@ it('promotes a point-guided contrast cutout only when it covers the clicked poin
   expect(holed.matteConfidence).toBe('low');
   expect(holed.matteReason).toBe('not-separated');
 });
+
+it('rejects point-guided masks that still span two touching products, a detected face, or background clutter', async () => {
+  const width = 120, height = 96;
+  const rgba = new Uint8Array(width * height * 4).fill(240);
+  for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+  const twoProductsAlpha = new Uint8Array(width * height);
+  for (let y = 20; y < 76; y += 1) {
+    for (let x = 20; x < 60; x += 1) {
+      rgba.set([210, 44, 38, 255], (y * width + x) * 4);
+      twoProductsAlpha[y * width + x] = 255;
+    }
+    for (let x = 60; x < 100; x += 1) {
+      rgba.set([32, 136, 214, 255], (y * width + x) * 4);
+      twoProductsAlpha[y * width + x] = 255;
+    }
+  }
+  const touching = await analyzeSetTileInWorker({
+    tileId: 'touching-two',
+    width,
+    height,
+    rgba,
+    cutoutAlpha: twoProductsAlpha,
+    cutoutWidth: width,
+    cutoutHeight: height,
+    cutoutMethod: 'portrait',
+    cutoutPoint: { x: 40 / width, y: 48 / height },
+    hasFace: false,
+    needsCutout: true,
+    frameSubjectRequested: false,
+    previewMaxEdge: 96,
+  });
+  expect(touching.matteConfidence).toBe('low');
+  expect(touching.matteReason).toBe('more-than-one-product');
+
+  const single = createProductScene(96, 96, false);
+  const faceFlagged = await analyzeSetTileInWorker({
+    tileId: 'face-contrast',
+    width: 96,
+    height: 96,
+    rgba: single.rgba,
+    cutoutAlpha: single.alpha,
+    cutoutWidth: 96,
+    cutoutHeight: 96,
+    cutoutMethod: 'contrast',
+    cutoutPoint: { x: 0.5, y: 0.5 },
+    hasFace: true,
+    needsCutout: true,
+    frameSubjectRequested: false,
+    previewMaxEdge: 96,
+  });
+  expect(faceFlagged.matteConfidence).toBe('low');
+
+  // Cluttered background whose colours match the portrait mask (colourOverlap >= 0.45) stays low even when pointed.
+  const clutterRgba = new Uint8Array(96 * 96 * 4);
+  const clutterAlpha = new Uint8Array(96 * 96);
+  for (let y = 0; y < 96; y += 1) {
+    for (let x = 0; x < 96; x += 1) {
+      const i = y * 96 + x;
+      const checker = ((x >> 2) + (y >> 2)) % 2 === 0 ? [190, 80, 50] : [50, 90, 170];
+      const inMask = x >= 28 && x < 68 && y >= 24 && y < 72;
+      const onRim = inMask && (x < 30 || x >= 66 || y < 26 || y >= 70);
+      const rgb = onRim ? [250, 250, 250] : checker;
+      clutterRgba.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], i * 4);
+      clutterAlpha[i] = inMask ? 255 : 0;
+    }
+  }
+  const cluttered = await analyzeSetTileInWorker({
+    tileId: 'cluttered-pointed',
+    width: 96,
+    height: 96,
+    rgba: clutterRgba,
+    cutoutAlpha: clutterAlpha,
+    cutoutWidth: 96,
+    cutoutHeight: 96,
+    cutoutMethod: 'portrait',
+    cutoutPoint: { x: 0.5, y: 0.5 },
+    hasFace: false,
+    needsCutout: true,
+    frameSubjectRequested: false,
+    previewMaxEdge: 96,
+  });
+  expect(cluttered.matteConfidence).toBe('low');
+  expect(cluttered.matteReason).toBe('cluttered-surroundings');
+});

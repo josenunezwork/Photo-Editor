@@ -1693,6 +1693,8 @@ export function useAskSetController(options: {
         const clamped = { x: Math.min(1, Math.max(0, point.x)), y: Math.min(1, Math.max(0, point.y)) };
         const cut = await cutTileSubject(segmentation, working, tileId, signal, clamped);
         if (!isCurrent()) return;
+        // Point repair isolates a single product; reject person/pet masks and respect the set's subject filter.
+        if (cut.hasFace || activeIntent.subjectFilter === 'portrait') return;
         const analyzed = await askPreparationWorkerClient.analyzeSetTile(
           {
             tileId,

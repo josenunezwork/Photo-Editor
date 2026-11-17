@@ -484,3 +484,72 @@ it('redoes a needs-check cutout from the pointed product and makes the draft rea
   expect(stillLow.note).toBe(COPY.notePointNotFixed);
   expect(stillLow.busyAction).toBeNull();
 });
+
+it('refuses point repair when the guided mask still holds two touching products or detects a face', async () => {
+  const width = 40, height = 32;
+  const twoProductsRgba = new Uint8Array(width * height * 4).fill(240);
+  for (let i = 3; i < twoProductsRgba.length; i += 4) twoProductsRgba[i] = 255;
+  const mergedAlpha = new Uint8Array(width * height);
+  for (let y = 6; y < 26; y += 1) {
+    for (let x = 6; x < 20; x += 1) {
+      twoProductsRgba.set([212, 46, 40, 255], (y * width + x) * 4);
+      mergedAlpha[y * width + x] = 255;
+    }
+    for (let x = 20; x < 34; x += 1) {
+      twoProductsRgba.set([36, 140, 218, 255], (y * width + x) * 4);
+      mergedAlpha[y * width + x] = 255;
+    }
+  }
+  const widerProject: LibraryProject = {
+    ...project,
+    documents: project.documents.map(doc => ({ ...doc, width, height })),
+  };
+  useLibraryStore.setState({ projects: [widerProject], hubProjectId: widerProject.id });
+  const actions = {
+    sampleAskSetDocument: vi.fn(),
+    applyAskSetFullSize: vi.fn(),
+  } as unknown as CanvasActions;
+  const accessMod = await import('@/lib/library/projectDocumentAccess');
+  vi.spyOn(accessMod, 'loadProjectDocuments').mockResolvedValue({
+    loadProjectDocumentComposite: async () => ({ width, height, data: twoProductsRgba.slice() }),
+    projectSnapshotStorageHeadroom: async () => Infinity,
+    projectDocumentToFile: storage.materialize,
+  });
+
+  segmentation.cutout = () => ({ alpha: mergedAlpha.slice(), seedAlpha: mergedAlpha.slice(), method: 'contrast' as const });
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('put every product on white')));
+  expect(result.current.view.tiles[0]?.matteConfidence).toBe('low');
+
+  await act(() => result.current.fixTileAtPoint('photo-1', { x: 12 / width, y: 16 / height }));
+  expect(result.current.view.tiles[0]?.matteConfidence).toBe('low');
+  expect(result.current.view.tiles[0]?.checked).toBe(false);
+
+  // Even when a clean single-product silhouette is returned, a detected face rejects point repair for product cutouts.
+  const singleAlpha = new Uint8Array(width * height);
+  const singleRgba = new Uint8Array(width * height * 4).fill(240);
+  for (let i = 3; i < singleRgba.length; i += 4) singleRgba[i] = 255;
+  for (let y = 6; y < 26; y += 1) {
+    for (let x = 10; x < 30; x += 1) {
+      singleRgba.set([48, 40, 32, 255], (y * width + x) * 4);
+      singleAlpha[y * width + x] = 255;
+    }
+  }
+  vi.spyOn(accessMod, 'loadProjectDocuments').mockResolvedValue({
+    loadProjectDocumentComposite: async () => ({ width, height, data: singleRgba.slice() }),
+    projectSnapshotStorageHeadroom: async () => Infinity,
+    projectDocumentToFile: storage.materialize,
+  });
+  segmentation.cutout = () => ({ alpha: singleAlpha.slice(), seedAlpha: singleAlpha.slice(), method: 'contrast' as const });
+  await act(() => result.current.startSetDraft(compile('put every product on white')));
+  expect(result.current.view.tiles[1]?.matteConfidence).toBe('low');
+
+  segmentation.face = {
+    grid: new Float32Array(256 * 256),
+    portraitEvidence: true,
+    preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: width, sourceHeight: height, padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 },
+  };
+  await act(() => result.current.fixTileAtPoint('photo-2', { x: 0.5, y: 0.5 }));
+  expect(result.current.view.tiles[1]?.matteConfidence).toBe('low');
+  expect(result.current.view.tiles[1]?.checked).toBe(false);
+});
