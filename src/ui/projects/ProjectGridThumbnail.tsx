@@ -1,42 +1,103 @@
 import { useEffect, useRef, useState } from 'react';
 import { ImageIcon } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import {
+  achievableGridThumbnailEdge,
+  projectThumbnailCacheKey,
+  readCachedProjectThumbnail,
+} from '@/lib/library/projectThumbnailCache';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useLibraryStore } from '@/state/libraryStore';
 
 /** `preview` is the live editor-tab appearance when the photo is open with edits; it wins over the stored thumbnail. */
-export function ProjectGridThumbnail({ projectId, photo, square, preview = null }: { projectId: string; photo: LibraryDocumentRef; square: boolean; preview?: string | null }) {
-  const source = preview ?? (isBoundedLocalLibraryThumbnail(photo.thumbnail) ? photo.thumbnail : null);
+export function ProjectGridThumbnail({
+  projectId,
+  photo,
+  square,
+  preview = null,
+  coverProjectId,
+}: {
+  projectId: string;
+  photo: LibraryDocumentRef;
+  square: boolean;
+  preview?: string | null;
+  coverProjectId?: string;
+}) {
+  const cacheKey = projectThumbnailCacheKey(photo);
+  const [sharp, setSharp] = useState<{ key: string; url: string } | null>(null);
+  const cached = preview ? null : readCachedProjectThumbnail(photo);
+  const durable = isBoundedLocalLibraryThumbnail(photo.thumbnail) ? photo.thumbnail : null;
+  const activeSharp = !preview && cacheKey && sharp?.key === cacheKey ? sharp.url : null;
+  const source = preview ?? activeSharp ?? cached ?? durable;
   const host = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(0);
+
   useEffect(() => {
+    if (preview) return;
     const element = host.current;
     if (!element || typeof ResizeObserver === 'undefined' || typeof IntersectionObserver === 'undefined') return;
-    let active = true; let visible = false; let attempted = 0;
+    let active = true;
+    let visible = false;
+    let attempted = 0;
     const refresh = async () => {
-      if (!active || !visible || !element.clientWidth || (isBoundedLocalLibraryThumbnail(photo.thumbnail) && !loaded)) return;
+      if (!active || !visible || !element.clientWidth || !element.clientHeight) return;
+      if (durable && !cached && !activeSharp && !loaded) return;
+      const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
       const module = await import('@/lib/library/projectGridThumbnails');
       if (!active) return;
-      const edge = module.gridThumbnailEdge(element.clientWidth, element.clientHeight, window.devicePixelRatio, photo, square);
-      if (edge <= attempted || (image.current && Math.max(image.current.naturalWidth, image.current.naturalHeight) >= edge)) return;
-      attempted = edge;
+      const edge = module.gridThumbnailEdge(element.clientWidth, element.clientHeight, ratio, photo, square);
+      const targetEdge = achievableGridThumbnailEdge(photo, edge);
+      const hit = readCachedProjectThumbnail(photo, targetEdge);
+      if (hit) {
+        if (cacheKey) setSharp(current => (current?.key === cacheKey && current.url === hit ? current : { key: cacheKey, url: hit }));
+        return;
+      }
+      const currentEdge = image.current ? Math.max(image.current.naturalWidth, image.current.naturalHeight) : 0;
+      if (targetEdge <= attempted || currentEdge >= targetEdge) return;
+      attempted = targetEdge;
       void module.queueGridThumbnail(async () => {
         if (!active) return;
-        const thumbnail = await module.renderGridThumbnail(photo, edge);
-        if (!active || !thumbnail) return;
-        const result = await module.replaceGridThumbnail(projectId, photo, thumbnail);
-        if (result.status === 'changed') useLibraryStore.getState().applySyncProjectPostimage(result.project);
+        const rendered = await module.renderSharpGridThumbnail(photo, targetEdge);
+        if (!active || !rendered) return;
+        if (cacheKey) setSharp({ key: cacheKey, url: rendered.displayUrl });
+        if (rendered.durableUrl && rendered.durableUrl !== photo.thumbnail && currentEdge < Math.min(targetEdge, 320)) {
+          const result = await module.replaceGridThumbnail(projectId, photo, rendered.durableUrl);
+          if (result.status === 'changed') useLibraryStore.getState().applySyncProjectPostimage(result.project);
+        }
       }).catch(() => undefined);
     };
-    const visibility = new IntersectionObserver(entries => { visible = entries[0]?.isIntersecting ?? false; void refresh(); });
+    const visibility = new IntersectionObserver(entries => {
+      visible = entries[0]?.isIntersecting ?? false;
+      void refresh();
+    });
     const resize = new ResizeObserver(() => { void refresh(); });
-    visibility.observe(element); resize.observe(element);
-    return () => { active = false; visibility.disconnect(); resize.disconnect(); };
-  }, [projectId, photo, square, loaded]);
-  return <div className="pointer-events-none h-full w-full" ref={host}>
-    {source ? <img alt="" className={'h-full w-full ' + (square ? 'object-cover' : 'object-contain')}
-      data-project-doc-thumbnail={photo.id} src={source} ref={image} onLoad={() => setLoaded(value => value + 1)} />
-      : <div className="grid h-full w-full place-items-center text-muted"><ImageIcon aria-hidden="true" className="h-7 w-7" /></div>}
-  </div>;
+    visibility.observe(element);
+    resize.observe(element);
+    return () => {
+      active = false;
+      visibility.disconnect();
+      resize.disconnect();
+    };
+  }, [projectId, photo, square, preview, cacheKey, cached, activeSharp, durable, loaded]);
+
+  return (
+    <div className="pointer-events-none h-full w-full" ref={host}>
+      {source ? (
+        <img
+          alt=""
+          className={'h-full w-full ' + (square ? 'object-cover' : 'object-contain')}
+          data-project-card-cover={coverProjectId}
+          data-project-doc-thumbnail={coverProjectId ? undefined : photo.id}
+          onLoad={() => setLoaded(value => value + 1)}
+          ref={image}
+          src={source}
+        />
+      ) : (
+        <div className="grid h-full w-full place-items-center text-muted">
+          <ImageIcon aria-hidden="true" className="h-7 w-7" />
+        </div>
+      )}
+    </div>
+  );
 }
