@@ -252,7 +252,7 @@ function SetTileCard({
 
       <p
         data-ask-set-note={tile.ordinal}
-        className="truncate text-[11px] leading-4 text-secondary"
+        className={`${tile.smallerVersionAvailable ? 'whitespace-normal' : 'truncate'} text-[11px] leading-4 text-secondary`}
         title={tile.note}
       >
         {tile.note}
@@ -275,12 +275,12 @@ function SetTileCard({
             <button
               type="button"
               data-ask-set-keep={tile.ordinal}
-              aria-label={`${COPY.keepOne} #${tile.ordinal} ${tile.name}`}
+              aria-label={`${tile.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne} #${tile.ordinal} ${tile.name}`}
               disabled={disabled || tile.status !== 'ready' || tile.skipped || tile.busyAction !== null}
               onClick={onKeep}
               className={ASK_CONTROL_CLASS}
             >
-              {tile.busyAction === 'keeping' ? COPY.keepingOne : COPY.keepOne}
+              {tile.busyAction === 'keeping' ? COPY.keepingOne : tile.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne}
             </button>
             <button
               type="button"
@@ -329,7 +329,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   if (!view.open || !view.intent) return null;
 
   const readyTiles = view.tiles.filter(t => t.status === 'ready' && !t.skipped && !t.isReferenceSource);
-  const keepAllCount = readyTiles.filter(t => t.checked).length;
+  const keepAllCount = readyTiles.filter(t => t.checked && !t.smallerVersionAvailable).length;
 
   const engineWords = view.intent.engineStepWords;
   const activeEnginePhotos = Math.max(1, view.tiles.filter(t => !t.skipped).length);
