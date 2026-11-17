@@ -58,7 +58,7 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
-    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, onConnectEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
+    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, onConnectEngine, onCheckEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, photo, keptUndo = null } = props;
   const id = useId();
@@ -309,16 +309,26 @@ export function AskExperience(props: AskExperienceProps) {
   const liveDraftActive = view.currentDraft !== null && view.publication !== 'committed' && view.publication !== 'uncertain';
   const skippedParts = view.reply?.kind === 'draft' ? (view.reply.skipped ?? []) : [];
   const projectReply = latestMessage && props.projectRequest?.matches(latestMessage.text) ? latestMessage.reply ?? null : null;
-  const enginePrompt = decideAskEnginePrompt({
-    canConnect: !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined,
+  const canOfferEngine = !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive;
+  const enginePromptInput = {
+    canConnect: canOfferEngine && onConnectEngine !== undefined,
     requestText: engineWords,
     hasDraft: currentRequestDrafted,
     hasTools,
     onDeviceCannot: !liveDraftActive && onDeviceCannot,
     skippedParts,
     alreadyPrompted,
-  });
+  };
+  const enginePrompt = decideAskEnginePrompt(enginePromptInput);
+  const needsEngineCheck = latestMessage !== undefined && decideAskEnginePrompt({ ...enginePromptInput, requestText: latestMessage.text,
+    canConnect: canOfferEngine && onCheckEngine !== undefined }).kind !== 'none';
+  const checkedEngineFor = useRef(0);
   const replySettledForPrompt = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
+  useEffect(() => {
+    if (!latestMessage || !replySettledForPrompt || !needsEngineCheck || !onCheckEngine || sendCount === 0 || checkedEngineFor.current === sendCount) return;
+    checkedEngineFor.current = sendCount;
+    onCheckEngine(latestMessage.text);
+  }, [latestMessage, needsEngineCheck, onCheckEngine, replySettledForPrompt, sendCount]);
   if (replySettledForPrompt && enginePrompt.kind === 'full' && latestMessage && firstEnginePromptRef.current.messageId === null) {
     firstEnginePromptRef.current.messageId = latestMessage.id;
   }
@@ -865,7 +875,7 @@ export function AskExperience(props: AskExperienceProps) {
             requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} /> : null}
           {props.subjectBackgroundDraft ? slots?.sourceActions : null}
           {!simplifiedEmpty ? slots?.optionActions : null}
-          {hasOpenPhoto && !nativeSpotRequest ? slots?.engineStatus : null}
+          {optionsOpen && !taskWorkspaceActive && !nativeSpotRequest ? slots?.engineStatus : null}
           {hasOpenPhoto && __AGENTIC_PROVIDERS__ ? <GeneralImageCandidateOptions disabled={composing} /> : null}
           {slots?.legacySwitch}
           {slots?.advanced}

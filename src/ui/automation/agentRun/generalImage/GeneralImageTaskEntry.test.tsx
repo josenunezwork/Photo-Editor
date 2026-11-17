@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
@@ -9,6 +10,8 @@ import { GeneralImageTaskEntry } from './GeneralImageTaskEntry';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+
+vi.mock('./generalImageConnection', () => ({ generalImageConnection: { discover: vi.fn(async () => {}) } }));
 
 vi.mock('./GeneralImageTaskHost', () => ({
   GeneralImageTaskHost: ({ initialGoal, express, revealAddress, confirmFromAsk, reviewBeforeSend, onClose, onComplete }: { initialGoal: string; express?: boolean; revealAddress?: boolean; confirmFromAsk?: boolean; reviewBeforeSend?: boolean; onClose: () => void; onComplete?: (result: GeneralImageTaskCompletion) => void }) =>
@@ -158,4 +161,19 @@ describe('returning to the Ask conversation', () => {
       expect(screen.queryByRole('button', { name: RESULT_COPY.undo })).toBeNull();
     }
   });
+});
+
+
+it('does not contact or warm a remembered engine while Ask is open without an engine task', async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  const capture = vi.fn();
+  generalImageSessionSetup.set({ ...setup, pairingAddress: 'http://127.0.0.1:48732#' + 'a'.repeat(64) });
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+  try {
+    render(<GeneralImageTaskEntry {...base} actions={{ generalImage: { capture } } as unknown as CanvasActions} />);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(capture).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
 });

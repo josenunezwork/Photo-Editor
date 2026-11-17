@@ -35,6 +35,7 @@ import { demonstrationWorkspaceFixtureV1 } from '@/ui/automation/agentRun/creati
 import { TASTE_COPY } from '@/ui/automation/agentRun/creative/partner/taste/tasteCopy';
 import { DEMONSTRATION_RANGE_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationRangeCopy';
 import { FOLLOW_THIS_EDIT_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy';
+import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import type { AskDraft, AskProgressiveDisplay } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { seriesDraftManifestFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -46,7 +47,7 @@ import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
 
-const engineConnection = vi.hoisted(() => ({ state: { phase: 'absent' as const, worker: null }, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
+const engineConnection = vi.hoisted(() => ({ state: { phase: 'found', worker: null } as EngineConnection, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => engineConnection.state, subscribe: () => () => undefined,
   discover: engineConnection.discover, connect: engineConnection.connect,
@@ -92,6 +93,7 @@ afterEach(() => {
   useProjectContextHandoffStore.setState({ pending: null, assignmentOccupied: false });
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
   vi.clearAllMocks();
+  engineConnection.state = { phase: 'found', worker: null };
   useEditorStore.setState({ document: null });
   useAgentWorkspaceStore.setState({ projectScopeId: null, automatic: false, surface: 'legacy', editorPanelsVisible: false, open: false });
   useLibraryStore.setState({ projects: [] });
@@ -575,7 +577,7 @@ describe('Ask production workspace host', () => {
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
         .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => starter.label), ...ASK_IMAGE_STARTERS.map(starter => starter.label), ASK_COPY.submit, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-      expect(options.contains(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }))).toBe(true);
+      expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
       expect(options.querySelectorAll('[aria-pressed]')).not.toHaveLength(0);
       expect(visible('input, textarea, select')).toEqual([composer]);
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreMoods, ASK_COPY.moreOptions]);
@@ -588,7 +590,7 @@ describe('Ask production workspace host', () => {
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       expect(await screen.findByText(askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 7, editableLayers: 1, layerReason: 'layer-topology' }))).toBeTruthy();
       expect(screen.queryByRole('button', { name: /Flatten/ })).toBeNull();
-      expect(screen.getByText(ENGINE_CONNECTION_COPY.absent)).toBeTruthy();
+      expect(screen.queryByText(ENGINE_CONNECTION_COPY.absent)).toBeNull();
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
     } finally { delete (actions as { flattenImage?: unknown }).flattenImage; }
   });
@@ -697,6 +699,7 @@ describe('Ask production workspace host', () => {
         expect(admitSource).toHaveBeenCalledTimes(1);
         expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: words }));
         expect(screen.queryByTestId('engine-task')).toBeNull();
+        expect(engineConnection.discover).not.toHaveBeenCalled();
       } else {
         // A request the device cannot serve whole goes to the engine whole, and the device is not asked.
         const task = await screen.findByTestId('engine-task');
@@ -905,6 +908,7 @@ describe('Ask production workspace host', () => {
     await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('Make the glass card navy')).length).toBeGreaterThan(0));
     expect(screen.queryByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeNull();
     expect(screen.queryByTestId('engine-task')).toBeNull();
+    engineConnection.connect.mockImplementationOnce(async () => { engineConnection.state = { phase: 'absent', worker: null }; });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
     await waitFor(() => expect(engineConnection.connect).toHaveBeenCalledOnce());
     expect(screen.queryByTestId('engine-task')).toBeNull();
@@ -1872,4 +1876,39 @@ it('keeps the project thread out of a photo opened after Ask was used in the pro
   act(() => useEditorStore.setState({ document: photo }));
   expect(await screen.findByText('Photo-specific request')).toBeTruthy();
   expect(screen.queryByText('Project-wide request')).toBeNull();
+});
+
+it('opens and focuses Ask without discovery, then checks when More Options opens and stops when it closes', async () => {
+  sessionFixture();
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  composer.focus();
+  fireEvent.focus(window);
+  fireEvent.change(composer, { target: { value: 'Add a balloon' } });
+  expect(engineConnection.discover).not.toHaveBeenCalled();
+  const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+  options.open = true;
+  fireEvent(options, new Event('toggle'));
+  await waitFor(() => expect(engineConnection.discover).toHaveBeenCalledOnce());
+  options.open = false;
+  fireEvent(options, new Event('toggle'));
+  fireEvent.focus(window);
+  expect(engineConnection.discover).toHaveBeenCalledOnce();
+});
+
+it('checks an unmet submitted request once and withholds the engine offer when absent', async () => {
+  engineConnection.state = { phase: 'absent', worker: null };
+  sessionFixture();
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.change(composer, { target: { value: 'Add a balloon' } });
+  expect(engineConnection.discover).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await waitFor(() => expect(engineConnection.discover).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  fireEvent.focus(window);
+  fireEvent.change(composer, { target: { value: 'Add a hat' } });
+  expect(engineConnection.discover).toHaveBeenCalledOnce();
 });

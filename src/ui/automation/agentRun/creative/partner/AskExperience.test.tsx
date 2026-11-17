@@ -1446,12 +1446,17 @@ it('keeps engine candidate count in More Options and out of the request composer
   } finally { vi.stubGlobal('__AGENTIC_PROVIDERS__', true); }
 });
 
-it('keeps engine setup in More Options while local requests stay next to the photo', () => {
+it('mounts engine setup only while More Options is open', () => {
   render(<AskExperience {...props({ slots: { engineStatus: <p>Engine setup</p> } })} />);
-  const setup = screen.getByText('Engine setup');
   const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-  expect(options.contains(setup)).toBe(true);
+  expect(screen.queryByText('Engine setup')).toBeNull();
   expect(options.open).toBe(false);
+  options.open = true;
+  fireEvent(options, new Event('toggle'));
+  expect(options.contains(screen.getByText('Engine setup'))).toBe(true);
+  options.open = false;
+  fireEvent(options, new Event('toggle'));
+  expect(screen.queryByText('Engine setup')).toBeNull();
   expect(document.querySelector('[data-ask-composer]')?.closest('details')).toBeNull();
 });
 
