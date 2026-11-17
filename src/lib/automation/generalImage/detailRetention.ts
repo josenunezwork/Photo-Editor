@@ -125,5 +125,69 @@ export function summarizeGeneralImageDetailTiles(tiles: GeneralImageDetailTiles)
 }
 
 export function measureGeneralImageDetailRetention(reference: Uint8Array, candidate: Uint8Array, width: number, height: number): GeneralImageDetailRetention {
-  return summarizeGeneralImageDetailTiles(measureGeneralImageDetailTiles(reference, candidate, width, height));
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || reference.length !== width * height * 4 || candidate.length !== reference.length) throw new Error('Detail retention dimensions are invalid.');
+  const tile = GENERAL_IMAGE_DETAIL_TILE, gridWidth = Math.ceil(width / tile), gridHeight = Math.ceil(height / tile), cells = gridWidth * gridHeight;
+  const counted = new Int32Array(cells), changed = new Int32Array(cells);
+  for (let y = 0; y < height; y++) {
+    const cellRow = (y >>> 4) * gridWidth;
+    const rowByteOffset = y * width * 4;
+    for (let x = 0, offset = rowByteOffset; x < width; x++, offset += 4) {
+      if (reference[offset + 3] === 0) continue;
+      const cell = cellRow + (x >>> 4);
+      counted[cell]++;
+      if (reference[offset] !== candidate[offset] || reference[offset + 1] !== candidate[offset + 1] || reference[offset + 2] !== candidate[offset + 2]) changed[cell]++;
+    }
+  }
+  const activeTile = new Uint8Array(cells);
+  const activeGridRow = new Uint8Array(gridHeight);
+  let anyActive = false;
+  for (let gy = 0; gy < gridHeight; gy++) {
+    for (let gx = 0; gx < gridWidth; gx++) {
+      const cell = gy * gridWidth + gx;
+      if (counted[cell]! >= MIN_TILE_PIXELS && changed[cell]! >= MIN_CHANGED_FRACTION * counted[cell]!) {
+        activeTile[cell] = 1;
+        activeGridRow[gy] = 1;
+        anyActive = true;
+      }
+    }
+  }
+  if (!anyActive) return Object.freeze({ tilesMeasured: 0, retainedPercent: 100, lossTiles: 0 });
+
+  const refBlur = createRollingRowBlur(reference, width, height);
+  const candBlur = createRollingRowBlur(candidate, width, height);
+  const referenceEnergy = new Float64Array(cells), candidateEnergy = new Float64Array(cells);
+  for (let gy = 0; gy < gridHeight; gy++) {
+    if (!activeGridRow[gy]) continue;
+    const yStart = gy * tile, yEnd = Math.min(height, yStart + tile);
+    for (let y = yStart; y < yEnd; y++) {
+      const rs0 = refBlur.ensureRow(y - 2), rs1 = refBlur.ensureRow(y - 1), rs2 = refBlur.ensureRow(y), rs3 = refBlur.ensureRow(y + 1), rs4 = refBlur.ensureRow(y + 2);
+      const cs0 = candBlur.ensureRow(y - 2), cs1 = candBlur.ensureRow(y - 1), cs2 = candBlur.ensureRow(y), cs3 = candBlur.ensureRow(y + 1), cs4 = candBlur.ensureRow(y + 2);
+      const rRaw = refBlur.rawSlots[rs2]!, r0 = refBlur.horizSlots[rs0]!, r1 = refBlur.horizSlots[rs1]!, r2 = refBlur.horizSlots[rs2]!, r3 = refBlur.horizSlots[rs3]!, r4 = refBlur.horizSlots[rs4]!;
+      const cRaw = candBlur.rawSlots[cs2]!, c0 = candBlur.horizSlots[cs0]!, c1 = candBlur.horizSlots[cs1]!, c2 = candBlur.horizSlots[cs2]!, c3 = candBlur.horizSlots[cs3]!, c4 = candBlur.horizSlots[cs4]!;
+      const cellRow = gy * gridWidth;
+      const rowByteOffset = y * width * 4;
+      for (let gx = 0; gx < gridWidth; gx++) {
+        const cell = cellRow + gx;
+        if (!activeTile[cell]) continue;
+        const xStart = gx * tile, xEnd = Math.min(width, xStart + tile);
+        for (let x = xStart, offset = rowByteOffset + xStart * 4; x < xEnd; x++, offset += 4) {
+          if (reference[offset + 3] === 0) continue;
+          const r = rRaw[x]! - (r0[x]! + 4 * r1[x]! + 6 * r2[x]! + 4 * r3[x]! + r4[x]!) / 16;
+          const c = cRaw[x]! - (c0[x]! + 4 * c1[x]! + 6 * c2[x]! + 4 * c3[x]! + c4[x]!) / 16;
+          referenceEnergy[cell] += r * r;
+          candidateEnergy[cell] += c * c;
+        }
+      }
+    }
+  }
+
+  let tilesMeasured = 0, lossTiles = 0, totalRef = 0, totalRetained = 0;
+  for (let cell = 0; cell < cells; cell++) {
+    if (!activeTile[cell] || referenceEnergy[cell]! <= MIN_TEXTURE_ENERGY * counted[cell]!) continue;
+    tilesMeasured++;
+    if (candidateEnergy[cell]! / referenceEnergy[cell]! < GENERAL_IMAGE_DETAIL_LOSS_RATIO) lossTiles++;
+    totalRef += referenceEnergy[cell]!;
+    totalRetained += Math.min(referenceEnergy[cell]!, candidateEnergy[cell]!);
+  }
+  return Object.freeze({ tilesMeasured, retainedPercent: tilesMeasured === 0 ? 100 : Math.round(100 * totalRetained / totalRef), lossTiles });
 }

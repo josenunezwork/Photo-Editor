@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { binomialBlur, GENERAL_IMAGE_DETAIL_TILE, measureGeneralImageDetailRetention, measureGeneralImageDetailTiles } from './detailRetention';
+import { binomialBlur, GENERAL_IMAGE_DETAIL_TILE, measureGeneralImageDetailRetention, measureGeneralImageDetailTiles, summarizeGeneralImageDetailTiles } from './detailRetention';
 
 const W = 64, H = 32;
 function texture(): Uint8Array {
@@ -53,6 +53,7 @@ describe('general image detail retention', () => {
       }
       expect(Array.from(tiles.referenceEnergy)).toEqual(Array.from(expectedRefE));
       expect(Array.from(tiles.candidateEnergy)).toEqual(Array.from(expectedCandE));
+      expect(measureGeneralImageDetailRetention(ref, cand, w, h)).toEqual(summarizeGeneralImageDetailTiles(tiles));
     }
   });
 });
