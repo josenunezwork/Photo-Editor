@@ -169,20 +169,17 @@ describe('CanvasView transient-resource plane wiring', () => {
       .toEqual(["import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';"]);
     expect(source.split('@/lib/automation/agent/recipe/agentRecipeActions')).toHaveLength(2);
     expect(lifecycle).not.toMatch(/(?:from|import)\s*(?:\()?['"]@\/(?:automationRuntime|lib\/automation\/agent|ui\/automation)\//u);
-    // CR1's pinned inventory of agent-library edges, unchanged by Cut 0.
+    // Raster execution is first-use; the remaining agent-library edges stay pinned here.
     expect(
       [...new Set(importSpecifiers.filter((specifier) => specifier.startsWith('@/lib/automation/agent/')))].sort(),
     ).toEqual([
       '@/lib/automation/agent/agentCheckpointDiff',
       '@/lib/automation/agent/agentCheckpointDiffImage',
       '@/lib/automation/agent/agentColorDifference',
-      '@/lib/automation/agent/agentDocumentGraph',
       '@/lib/automation/agent/agentImageInspection',
       '@/lib/automation/agent/agentObservationContractV2',
-      '@/lib/automation/agent/agentRasterTransform',
       '@/lib/automation/agent/creativePartner/regions/regionReviewController',
       '@/lib/automation/agent/execution/agentCanvasCapability',
-      '@/lib/automation/agent/execution/agentExactResourceCommand',
       '@/lib/automation/agent/recipe/agentRecipeActions',
       '@/lib/automation/agent/selection/agentColorRangeSelection',
     ]);

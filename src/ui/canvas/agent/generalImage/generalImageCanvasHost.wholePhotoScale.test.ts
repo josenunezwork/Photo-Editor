@@ -376,6 +376,16 @@ describe('generalImageCanvasHost whole-photo scaling on 12 MP and 48 MP photos',
     expect(capture).not.toBeNull();
     expect(capture!.scaledPhoto?.downscaled).toBe(true);
 
+    expect(asyncReadRegion).toHaveBeenCalled();
+    expect(syncReadRegion).not.toHaveBeenCalled();
+
+    const reads = asyncReadRegion.mock.calls.length;
+    const repeated = await port.capture(signal, { selection: 'ignore', providerTarget: { provider: 'gemini', candidateCount: 3 }, areaEdit: false });
+    expect(repeated).toBe(capture);
+    expect(asyncReadRegion).toHaveBeenCalledTimes(reads);
+    const cancelled = new AbortController(); cancelled.abort();
+    expect(await port.capture(cancelled.signal, { selection: 'ignore', providerTarget: { provider: 'gemini', candidateCount: 3 }, areaEdit: false })).toBeNull();
+
     const reqW = capture!.asset.width;
     const reqH = capture!.asset.height;
     const workingSourceBytes = decodeGeneralImagePixels(capture!.asset)!;

@@ -110,13 +110,14 @@ const originalLibraryActions = {
   deleteProject: useLibraryStore.getState().deleteProject,
   hydrateLibrary: useLibraryStore.getState().hydrateLibrary,
   pushDocumentVersion: useLibraryStore.getState().pushDocumentVersion,
+  pushDocumentVersionIfCapacity: useLibraryStore.getState().pushDocumentVersionIfCapacity,
   removeDocumentFromProject: useLibraryStore.getState().removeDocumentFromProject,
   renameProject: useLibraryStore.getState().renameProject,
   setDocumentVersionPinned: useLibraryStore.getState().setDocumentVersionPinned,
   touchProjectOpened: useLibraryStore.getState().touchProjectOpened,
 };
 
-let pushDocumentVersion: ReturnType<typeof vi.fn>;
+let pushDocumentVersionIfCapacity: ReturnType<typeof vi.fn>;
 
 const HEAD_REF: LibraryDocumentRef = {
   addedAt: 10,
@@ -167,7 +168,7 @@ beforeEach(() => {
     showPanels: true,
     collapsedPanels: { ...useEditorStore.getState().collapsedPanels, project: false },
   });
-  pushDocumentVersion = vi.fn(async () => undefined);
+  pushDocumentVersionIfCapacity = vi.fn(async () => undefined);
   useLibraryStore.setState({
     addDocumentToProject: vi.fn(async () => undefined),
     hydrated: true,
@@ -176,7 +177,7 @@ beforeEach(() => {
     pendingProjectCleanup: [],
     projectCleanupStatus: 'idle',
     projects: [CAMPAIGN],
-    pushDocumentVersion,
+    pushDocumentVersionIfCapacity,
   });
   mocks.assessCapacity.mockReset();
   mocks.assessCapacity.mockResolvedValue({ decision: 'save-requested' });
@@ -224,7 +225,7 @@ describe('ProjectPanel save-version document identity', () => {
       await waitFor(() => expect(capture).toHaveBeenCalledOnce());
     }
     await act(async () => finishCapture());
-    await waitFor(() => expect(pushDocumentVersion).toHaveBeenCalledOnce());
+    await waitFor(() => expect(pushDocumentVersionIfCapacity).toHaveBeenCalledOnce());
   });
 
   it('fences the editable capture on the exact document object and revision', async () => {
@@ -270,7 +271,7 @@ describe('ProjectPanel save-version document identity', () => {
     expect(errorToasts(actions)).toHaveLength(0);
     expect(screen.queryByRole('button', { name: PROJECT_VERSION_SAVE_COPY.view })).toBeNull();
     // 2048x1536 pixels must never be filed as 800x600 at the superseded revision.
-    expect(pushDocumentVersion).not.toHaveBeenCalled();
+    expect(pushDocumentVersionIfCapacity).not.toHaveBeenCalled();
   });
 
   it('refuses to file stale metadata when the document moves during the flattened capture', async () => {
@@ -299,7 +300,7 @@ describe('ProjectPanel save-version document identity', () => {
     await waitFor(() => expect(capture).toHaveBeenCalledOnce());
     expect(errorToasts(actions)).toHaveLength(0);
     expect(screen.queryByRole('button', { name: PROJECT_VERSION_SAVE_COPY.view })).toBeNull();
-    expect(pushDocumentVersion).not.toHaveBeenCalled();
+    expect(pushDocumentVersionIfCapacity).not.toHaveBeenCalled();
   });
 
   it('still saves a flattened version, with matching metadata, when nothing moves', async () => {
@@ -320,14 +321,13 @@ describe('ProjectPanel save-version document identity', () => {
     const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Snapshot?' });
     await user.click(within(fallback).getByRole('button', { name: 'Save Flattened Snapshot' }));
 
-    await waitFor(() => expect(pushDocumentVersion).toHaveBeenCalledWith('project-1', 'snapshot-ref', {
+    await waitFor(() => expect(pushDocumentVersionIfCapacity).toHaveBeenCalledWith('project-1', 'snapshot-ref', {
       estimatedBytes: 2048,
       fidelity: 'flattened',
       height: 600,
       layerCount: 1,
       revision: open.revision,
       tileDocumentId: 'tiles/flat-head',
-      title: 'Hero retouch',
       width: 800,
     }));
     expect(errorToasts(actions)).toHaveLength(0);
@@ -355,6 +355,7 @@ describe('ProjectPanel save-version document identity', () => {
     useLibraryStore.setState({
       projects: [CAMPAIGN],
       pushDocumentVersion: originalLibraryActions.pushDocumentVersion,
+      pushDocumentVersionIfCapacity: originalLibraryActions.pushDocumentVersionIfCapacity,
     });
     const actions = { ...makeActions(capture), snapshotComposite } as unknown as CanvasActions;
     mocks.actions.current = actions;
@@ -389,6 +390,7 @@ describe('ProjectPanel save-version document identity', () => {
     useLibraryStore.setState({
       projects: [CAMPAIGN],
       pushDocumentVersion: originalLibraryActions.pushDocumentVersion,
+      pushDocumentVersionIfCapacity: originalLibraryActions.pushDocumentVersionIfCapacity,
     });
 
     let step = 0;
@@ -446,6 +448,7 @@ describe('ProjectPanel save-version document identity', () => {
     useLibraryStore.setState({
       projects: [seeded],
       pushDocumentVersion: originalLibraryActions.pushDocumentVersion,
+      pushDocumentVersionIfCapacity: originalLibraryActions.pushDocumentVersionIfCapacity,
       setDocumentVersionPinned: originalLibraryActions.setDocumentVersionPinned,
     });
 
@@ -542,7 +545,7 @@ describe('ProjectPanel save-version document identity', () => {
     await user.click(retryBtn);
 
     await waitFor(() => expect(capture).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(pushDocumentVersion).toHaveBeenCalledWith('project-1', 'snapshot-ref', expect.objectContaining({
+    await waitFor(() => expect(pushDocumentVersionIfCapacity).toHaveBeenCalledWith('project-1', 'snapshot-ref', expect.objectContaining({
       tileDocumentId: 'tiles/retried-head',
       fidelity: 'editable',
     })));

@@ -1,3 +1,4 @@
+import { generalImagePngDataUrl } from './base64Shape';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageAsset, parseGeneralImagePixels, parseGeneralImageImageServiceDescriptor, parseGeneralImageServiceResult, GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
 import { parseGeneralImageModelReceipt } from './modelRouting';
@@ -129,7 +130,7 @@ export function parseGeneralImageImageVariantsFinishResult(value: unknown): Gene
 function selectionPreview(value: unknown, role: 'source' | 'candidate'): GeneralImagePreview | null {
   const v = readExactDataRecord(value, { required: ['assetId', 'role', 'dataUrl', 'width', 'height'] });
   return v && id(v.assetId) && v.role === role && count(v.width, 512) && v.width > 0 && count(v.height, 512) && v.height > 0
-    && typeof v.dataUrl === 'string' && v.dataUrl.length <= 1_500_000 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(v.dataUrl)
+    && typeof v.dataUrl === 'string' && v.dataUrl.length <= 1_500_000 && generalImagePngDataUrl(v.dataUrl)
     ? Object.freeze({ assetId: v.assetId, role, dataUrl: v.dataUrl, width: v.width, height: v.height }) : null;
 }
 function selectionCoverage(value: unknown): GeneralImageQualityCoverage | null {

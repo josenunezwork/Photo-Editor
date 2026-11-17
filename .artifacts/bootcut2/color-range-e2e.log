@@ -1,0 +1,20 @@
+(node:38999) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:39002) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[Default hosted server] {"pid":39002,"port":37758,"cacheDir":"/Users/josenunez/.gimpshop-worktrees/cx-bootcut2/node_modules/.cache/default-browser-hosted/37758-rRpE6N"}
+[Default plain server] {"pid":38999,"port":37750,"cacheDir":"/Users/josenunez/.gimpshop-worktrees/cx-bootcut2/node_modules/.cache/default-browser-plain/37750-yUef09"}
+
+Running 1 test using 1 worker
+
+(node:39070) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+A PostCSS plugin did not pass the `from` option to `postcss.parse`. This may cause imported assets to be incorrectly transformed. If you've recently added a PostCSS plugin that raised this warning, please contact the package author to fix the issue.
+
+A PostCSS plugin did not pass the `from` option to `postcss.parse`. This may cause imported assets to be incorrectly transformed. If you've recently added a PostCSS plugin that raised this warning, please contact the package author to fix the issue.
+[BABEL] Note: The code generator has deoptimised the styling of /Users/josenunez/.gimpshop-worktrees/cx-bootcut2/src/ui/canvas/CanvasView.tsx as it exceeds the max of 500KB.
+[BABEL] Note: The code generator has deoptimised the styling of /Users/josenunez/.gimpshop-worktrees/cx-bootcut2/src/ui/canvas/CanvasView.tsx as it exceeds the max of 500KB.
+  ✓  1 [chromium-desktop] › tests/e2e/vector-io.editor-canary.spec.ts:723:1 › Select ▸ Color Range previews live, commits once, and one Undo clears it (19.7s)
+
+  1 passed (21.4s)

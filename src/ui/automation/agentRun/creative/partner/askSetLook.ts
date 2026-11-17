@@ -76,12 +76,13 @@ export function compileAskSetDocument(before: Document, look: KeptAskLook, opera
   return { ...before, layers: [...before.layers, layer] };
 }
 
-export interface AskSetTarget { readonly id: string; readonly name: string; readonly preview: AskSetPreview | null; readonly reason?: string }
-export interface AskSetOutcome { readonly id: string; readonly name: string; readonly applied: boolean; readonly reason: string | null; readonly milliseconds: number }
+export interface AskSetTarget { readonly id: string; readonly name: string; readonly preview: AskSetPreview | null; readonly reason?: string; readonly projectRefId?: string }
+export interface AskSetOutcome { readonly id: string; readonly name: string; readonly applied: boolean; readonly reason: string | null; readonly milliseconds: number; readonly saved?: boolean }
 export interface AskSetRunPorts {
   readonly switchTo: (id: string) => Promise<void>;
   readonly current: () => Document | null;
   readonly commit: (name: string, before: Document, after: Document) => boolean;
+  readonly save?: (target: AskSetTarget, document: Document) => Promise<void>;
   readonly onStart?: (index: number, target: AskSetTarget) => void;
   readonly onProgress: (outcomes: readonly AskSetOutcome[]) => void;
 }
@@ -92,6 +93,8 @@ export async function applyAskSet(look: KeptAskLook, targets: readonly AskSetTar
   for (const target of targets) {
     const start = performance.now();
     ports.onStart?.(outcomes.length + 1, target);
+    let applied = false;
+    let saved = false;
     let reason: string | null = signal.aborted ? ASK_SET_COPY.stopped : target.reason ?? null;
     if (!reason && !target.preview) reason = ASK_SET_COPY.previewFailed;
     if (!reason && target.preview) {
@@ -101,9 +104,21 @@ export async function applyAskSet(look: KeptAskLook, targets: readonly AskSetTar
         else if (ports.current() !== target.preview.before) reason = ASK_SET_COPY.changed;
         else if (target.preview.before === target.preview.after) reason = ASK_SET_COPY.noChange;
         else if (!ports.commit(look.name, target.preview.before, target.preview.after)) reason = ASK_SET_COPY.publicationFailed;
+        else {
+          applied = true;
+          if (target.projectRefId) {
+            if (!ports.save) throw new Error(ASK_SET_COPY.saveFailed);
+            try {
+              const committed = ports.current();
+              if (!committed || committed.id !== target.preview.before.id || committed.layers !== target.preview.after.layers) throw new Error(ASK_SET_COPY.saveFailed);
+              await ports.save(target, committed); saved = true;
+            }
+            catch { reason = ASK_SET_COPY.saveFailed; }
+          }
+        }
       } catch (error) { reason = error instanceof Error && [ASK_SET_COPY.missing, ASK_SET_COPY.loadFailed].includes(error.message) ? error.message : ASK_SET_COPY.publicationFailed; }
     }
-    outcomes.push({ id: target.id, name: target.name, applied: reason === null, reason, milliseconds: performance.now() - start });
+    outcomes.push({ id: target.id, name: target.name, applied, ...(target.projectRefId ? { saved } : {}), reason, milliseconds: performance.now() - start });
     ports.onProgress([...outcomes]);
     await new Promise<void>(resolve => setTimeout(resolve, 0));
   }

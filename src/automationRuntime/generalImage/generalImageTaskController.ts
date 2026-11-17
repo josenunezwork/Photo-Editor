@@ -1,3 +1,4 @@
+import { canPreparePixelsInWorker, preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
 import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
@@ -313,12 +314,6 @@ function detachAsset(asset: GeneralImageAsset): GeneralImageAsset {
   return Object.freeze({ ...asset });
 }
 
-function detachPixels(pixels: GeneralImagePixels): GeneralImagePixels | null {
-  const rgba = decodeGeneralImagePixels(pixels);
-  if (rgba === null) return null;
-  const detached = encodeGeneralImagePixels(pixels.width, pixels.height, rgba);
-  return detached === null ? null : Object.freeze(detached);
-}
 
 function explanationForMeasurement(measurement: GeneralImageMeasurement): string {
   if (measurement.maxOutsideMaskDelta !== null && measurement.maxOutsideMaskDelta > 0) {
@@ -485,20 +480,22 @@ export function createGeneralImageTaskController(
   const candidateEffectiveMasks = new Map<string, GeneralImageAsset | null>();
   // Source-pixel boxes an image edit was sent to change; its first review attaches native crops of them.
   const candidateTargetRects = new Map<string, readonly GeneralImageInspectionRect[]>();
-  const candidatePartialApplications = new WeakMap<GeneralImageCandidate, PartialApplicationDiagnostics | null>();
+  const candidatePartialApplications = new WeakMap<GeneralImagePixels, { source: GeneralImagePixels; effectiveMask: GeneralImagePixels | null; mask: GeneralImagePixels | null; ready: Promise<PartialApplicationDiagnostics | null> }>();
   const candidateEffectiveMask = (candidate: GeneralImageCandidate, mask: GeneralImageAsset | null): GeneralImageAsset | null => {
     const region = candidateRegions.get(candidate.id);
     return candidateEffectiveMasks.has(candidate.id) ? candidateEffectiveMasks.get(candidate.id) ?? null : region ? effectiveRegionMaskAsset(region, mask) : mask;
   };
-  const partialApplicationFor = (candidate: GeneralImageCandidate): PartialApplicationDiagnostics | null => {
-    if (candidatePartialApplications.has(candidate)) return candidatePartialApplications.get(candidate) ?? null;
+  const partialApplicationFor = async (candidate: GeneralImageCandidate): Promise<PartialApplicationDiagnostics | null> => {
     const source = input ? sourceAsset(input.assets) : null;
     if (!source) return null;
     const mask = maskAsset(input!.assets);
     const effectiveMask = candidateEffectiveMask(candidate, mask);
-    const diagnostics = measureGeneralImagePartialApplication({ source, candidate: candidate.pixels, effectiveMask, protectionMask: mask });
-    candidatePartialApplications.set(candidate, diagnostics);
-    return diagnostics;
+    const cached = candidatePartialApplications.get(candidate.pixels);
+    if (cached && cached.source === source && cached.mask === mask && cached.effectiveMask === effectiveMask) return cached.ready;
+    const options = { source, candidate: candidate.pixels, effectiveMask, protectionMask: mask };
+    const ready = canPreparePixelsInWorker() ? new Promise<void>(resolve => setTimeout(resolve, 0)).then(() => preparePixelsInWorker({ kind: 'partial', ...options })) : Promise.resolve(measureGeneralImagePartialApplication(options));
+    candidatePartialApplications.set(candidate.pixels, { source, mask, effectiveMask, ready });
+    return ready;
   };
   const candidateCompositions = new Map<string, Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan; step?: never } | { stagedId: string; step: GeneralImageNativeAdjustmentStep; plan?: never }>>();
   let transition: Readonly<{ epoch: number; abort: AbortController; kind: 'start' | 'continue' | 'publish' }> | null = null;
@@ -857,9 +854,9 @@ export function createGeneralImageTaskController(
     return entry;
   };
 
-  const browserChecks = (candidate: GeneralImageCandidate) => {
+  const browserChecks = async (candidate: GeneralImageCandidate) => {
     const base = `Browser-created candidate measurements: ${explanationForMeasurement(candidate.measurement)}`;
-    const partial = partialApplicationFor(candidate);
+    const partial = await partialApplicationFor(candidate);
     const partialText = partial ? formatPartialApplicationCriticFeedback(partial) : '';
     const coverage = criticCoverageOn ? criticCoverageNotes.get(candidate.pixels) ?? '' : '';
     return [base, partialText, coverage].filter(Boolean).join('\n');
@@ -1175,7 +1172,8 @@ export function createGeneralImageTaskController(
     const observedRead = await offerCandidateDiagnostic(run, revision);
     if (!live(run) || revision !== view.intentRevision) return null;
     const partialRepairTarget = repair ?? (reference && (reference.review === 'revise' || reference.review === 'rejected') ? reference : null);
-    const partialRepairDiag = input.sharePreviews && partialRepairTarget ? partialApplicationFor(partialRepairTarget) : null;
+    const partialRepairDiag = input.sharePreviews && partialRepairTarget ? await partialApplicationFor(partialRepairTarget) : null;
+    if (!live(run) || revision !== view.intentRevision) return null;
     const partialRepairText = partialRepairTarget && partialRepairDiag ? formatPartialApplicationPlannerFeedback(partialRepairDiag, partialRepairTarget.id) : '';
     // After a critique, its localized findings arrive as source/candidate crop pairs so the planner need not re-inspect them.
     const findingAlias = !input.sharePreviews || !partialRepairTarget?.qualityEvidence ? null : partialRepairTarget === repair ? GENERAL_IMAGE_REPAIR_ASSET_ID : partialRepairTarget === reference ? PREVIOUS_CANDIDATE_ID : null;
@@ -1298,11 +1296,13 @@ export function createGeneralImageTaskController(
     if (!qualityCurrent()) return null;
     if (qualityReady && !qualityEvidence) { fail(run, 'quality-evidence-unavailable', QUALITY_COPY.unavailable, 'partial'); return null; }
     const priorOpenFindings = Object.freeze((priorFindingCandidate(candidate.id)?.qualityEvidence?.findings ?? []).flatMap(({ bbox, severity, category, disposition }) => disposition === 'nonissue' || severity === 'none' ? [] : [Object.freeze({ bbox, severity, category })]).slice(0, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings));
+    const feedback = await browserChecks(candidate);
+    if (!qualityCurrent()) return null;
     const routing: GeneralImageModelRequest['routing'] = expert !== 'none' ? { route: 'expert-critic', reason: expert === 'qualification' ? 'method-qualification' : expert === 'generative' ? 'generative-review' : 'uncertain-review' } : { route: 'critic', reason: 'critic' };
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'critic', routingPolicyId: status!.modelRouting.policyId, routing, maxModelCostMicros: input.maxModelCostMicros, ...modelCallCapField, planAllowed: false, goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze(reviewPreviews), previousProgram: null,
-      feedback: browserChecks(candidate), remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
+      feedback, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: false, ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: true, remainingInspections: criticInspectionCapacity(expert !== 'none', true, { previews: reviewPreviews, continuationReview, workingReview, qualityEvidence: qualityEvidence ?? undefined, routing }),
       ...(qualityEvidence ? { qualityEvidence } : {}),
@@ -1413,7 +1413,9 @@ export function createGeneralImageTaskController(
         const evidenceBinding = { ...(parent ? { parentOutputId: parent.parentOutputId, parent: parent.parent } : {}), taskId: view.taskId!, intentEpoch: reviewRevision, source: sourceAsset(input.assets)!, candidateId: candidate.id, pixels: candidate.pixels };
         if (!autoEvidenceAttached) {
           autoEvidenceAttached = true;
-          const partial = partialApplicationFor(candidate);
+          const partial = await partialApplicationFor(candidate);
+          if (!live(run)) return null;
+          if (reviewRevision !== view.intentRevision) return 'stale';
           const maxAutoRects = parent ? GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS : GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS;
           // Every open prior finding box comes first (merged into rects of at most 512 px), then the boxes the edit targeted, then
           // partial-application crops, then where the candidate actually changed, so even a first review with none of these starts with
@@ -1550,15 +1552,20 @@ export function createGeneralImageTaskController(
   };
 
   // ── 4. Candidate checks and review ────────────────────────────────────
-  const addCandidate = (result: Extract<GeneralImageExperimentOutcome, { kind: 'candidate' }>, source: GeneralImageAsset, mask: GeneralImageAsset | null, claimed: readonly string[] = [], composition?: Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan }>, native?: Readonly<{ stagedId: string; step: GeneralImageNativeAdjustmentStep; measurement: GeneralImageMeasurement }>, comparison?: Readonly<{ baseline: GeneralImagePixels; mask: GeneralImageAsset | null }>, followupPermission?: GeneralImageAsset | null, deferPublication = false): GeneralImageCandidate | null => {
+  const addCandidate = async (result: Extract<GeneralImageExperimentOutcome, { kind: 'candidate' }>, source: GeneralImageAsset, mask: GeneralImageAsset | null, claimed: readonly string[] = [], composition?: Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan }>, native?: Readonly<{ stagedId: string; step: GeneralImageNativeAdjustmentStep; measurement: GeneralImageMeasurement }>, comparison?: Readonly<{ baseline: GeneralImagePixels; mask: GeneralImageAsset | null }>, followupPermission?: GeneralImageAsset | null, deferPublication = false): Promise<GeneralImageCandidate | null> => {
     if (!pixelsEqualShape(source, result.pixels)) return null;
-    const detached = variantBatch.active ? Object.freeze({ width: result.pixels.width, height: result.pixels.height, rgbaBase64: result.pixels.rgbaBase64 }) : detachPixels(result.pixels);
-    if (detached === null) return null;
-    routingReason = 'routine';
-    const measurement = native?.measurement ?? measureGeneralImageCandidate(comparison?.baseline ?? source, detached, comparison ? comparison.mask : mask);
+    const detached = Object.freeze({ width: result.pixels.width, height: result.pixels.height, rgbaBase64: result.pixels.rgbaBase64 });
+    const capturedInput = input, capturedEpoch = epoch, capturedRevision = view.intentRevision;
+    const originalMask = input === null ? null : maskAsset(input.assets);
+    const measured = canPreparePixelsInWorker() ? await preparePixelsInWorker({ kind: 'measure', source, candidate: detached, mask: originalMask, baseline: comparison?.baseline ?? source, comparisonMask: comparison ? comparison.mask : mask }) : {
+      measurement: measureGeneralImageCandidate(comparison?.baseline ?? source, detached, comparison ? comparison.mask : mask),
+      verifiedFacts: measureGeneralImageVerifiedFacts(source, detached, originalMask),
+    };
+    if (input !== capturedInput || epoch !== capturedEpoch || view.intentRevision !== capturedRevision || !live(capturedEpoch)) return null;
+    const measurement = native?.measurement ?? measured.measurement;
     if (measurement === null) return null;
-    // Facts bind the ORIGINAL task permission, never the effective region/footprint `mask`; the worker measures the same.
-    const verifiedFacts = measureGeneralImageVerifiedFacts(source, detached, input === null ? null : maskAsset(input.assets));
+    const verifiedFacts = measured.verifiedFacts;
+    routingReason = 'routine';
     placeholderRequirement = false;
     const candidate: GeneralImageCandidate = Object.freeze({
       id: `candidate-${++candidateSequence}`, pixels: detached, summary: result.report.summary, measurement, ...(verifiedFacts ? { verifiedFacts } : {}),
@@ -2089,6 +2096,7 @@ export function createGeneralImageTaskController(
         const ceiling = refreshed.imageCeilingMicros;
         const batch = createGeneralImageVariantsBatch({ requestId: makeTaskId(), taskId: task, intentEpoch: requestRevision }, count, ceiling);
         const eligible = () => current() && !batch.revoked;
+        let imageBoundMicros = 0;
         assignmentReserved += count * ceiling; taskImageCeilings += count * ceiling; taskImageCalls += count;
         variantBatch.state = batch;
         if (humanOptions) {
@@ -2096,7 +2104,7 @@ export function createGeneralImageTaskController(
           for (const candidate of view.candidates) { workingInputs.forget(candidate.id); candidatePrograms.delete(candidate.id); candidateLedgerShapes.delete(candidate.id); candidateEffectiveMasks.delete(candidate.id); }
           set({ candidates: [], selectedCandidateId: null, incumbentCandidateId: null, partialPreview: null });
         }
-        set({ phase: 'experimenting', humanCandidates: humanOptions, imageVariantsPending: true, imageCostMicros: assignmentReserved, activeRequirementIds: Object.freeze(claimed) });
+        set({ phase: 'experimenting', humanCandidates: humanOptions, humanCandidateBatch: undefined, imageVariantsPending: true, imageCostMicros: assignmentReserved, activeRequirementIds: Object.freeze(claimed) });
         journal('plan', VARIANTS_COPY.admitted(count, count * ceiling, humanOptions ? 0 : count * refreshed.expertReviewCeilingMicros, humanOptions ? 0 : refreshed.selectorCeilingMicros));
         variantBatch.active = true;
         let outcome: Awaited<ReturnType<typeof runGeneralImageVariants>>;
@@ -2123,6 +2131,8 @@ export function createGeneralImageTaskController(
               for (const arm of result.outcomes) {
                 assignmentReserved -= ceiling - arm.receipt.retainedMicros;
                 if (arm.kind === 'candidate') taskImageCeilings -= ceiling - arm.receipt.retainedMicros;
+                // The worker's computed per-image bound, which prices a retry of this batch.
+                if (arm.kind === 'candidate') imageBoundMicros = Math.max(imageBoundMicros, arm.receipt.reservedMicros);
                 if (arm.receipt.dispatch === 'notSent') { taskImageCeilings -= ceiling; taskImageCalls -= 1; }
                 if (arm.kind === 'failed') { if (arm.failure.kind === 'auth' || arm.failure.kind === 'billing' || arm.failure.kind === 'model-unavailable') imageServiceBlocked = arm.failure.kind; const detail = VARIANTS_COPY.armFailed(arm.failure.kind, arm.failure.dispatch); recordAttempt('image-edit', 'failed', claimed, null, detail); journal('failure', detail); }
               }
@@ -2130,7 +2140,7 @@ export function createGeneralImageTaskController(
             },
             add: async arm => {
               if (!arm.result.workingOutput) return null;
-              const candidate = addCandidate({ kind: 'candidate', pixels: arm.result.pixels, workingOutput: arm.result.workingOutput, report: { summary: arm.result.summary, measurements: arm.result.measurements } }, source, mask, claimed, undefined, undefined, undefined, undefined, humanOptions);
+              const candidate = await addCandidate({ kind: 'candidate', pixels: arm.result.pixels, workingOutput: arm.result.workingOutput, report: { summary: arm.result.summary, measurements: arm.result.measurements } }, source, mask, claimed, undefined, undefined, undefined, undefined, humanOptions);
               if (!candidate) return null;
               variantBatch.pins.add(candidate.id);
               candidateEffectiveMasks.set(candidate.id, mask);
@@ -2172,7 +2182,10 @@ export function createGeneralImageTaskController(
         }
         if (!current() || outcome.kind === 'stale') { feedback = VARIANTS_COPY.stale; continue; }
         settleCycle();
-        if (outcome.kind === 'human') { running = false; set({ phase: 'partial', terminalReason: 'planner-complete', summary: outcome.summary, question: null }); recordTask('partial'); return; }
+        if (outcome.kind === 'human') {
+          const phase = outcome.ready === outcome.requested ? 'ready' : 'partial';
+          running = false; set({ phase, humanCandidateBatch: { requested: outcome.requested, ready: outcome.ready, ...(imageBoundMicros > 0 ? { imageBoundMicros } : {}) }, terminalReason: 'planner-complete', summary: outcome.summary, question: null }); recordTask(phase); return;
+        }
         const choice = outcome.kind === 'selected' ? outcome.candidate : null;
         const selected = choice ? view.candidates.find(candidate => candidate.id === choice.id && candidate.pixels === choice.pixels) ?? null : null;
         if (!selected || !workingInputs.available(selected, context)) { const summary = outcome.kind === 'selected' ? VARIANTS_COPY.partial : outcome.summary; running = false; set({ phase: 'partial', terminalReason: 'variants-partial', summary, question: null }); settleWithMinorDelivery(summary); recordTask('partial'); return; }
@@ -2548,7 +2561,7 @@ export function createGeneralImageTaskController(
           if (outcome.status !== 'staged') { if (outcome.status === 'cleanup-failed') { fail(runEpoch, 'internal', outcome.summary); return; } if (!live(runEpoch)) return; feedback = outcome.summary; continue; }
           const { staged, measurement } = outcome;
           if (!isCurrent()) { void queueCompositionRelease(staged.stagedId); if (!live(runEpoch)) return; feedback = NATIVE_COPY.stale; continue; }
-          const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: NATIVE_COPY.summary(count), measurements: {} } }, source, mask, claimed, undefined, { stagedId: staged.stagedId, step: staged.step, measurement }, undefined, proposal.base === 'ORIGINAL' ? unionGeneralImageNativeFootprints(heldRegions, mask) : base?.footprint ?? mask);
+          const candidate = await addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: NATIVE_COPY.summary(count), measurements: {} } }, source, mask, claimed, undefined, { stagedId: staged.stagedId, step: staged.step, measurement }, undefined, proposal.base === 'ORIGINAL' ? unionGeneralImageNativeFootprints(heldRegions, mask) : base?.footprint ?? mask);
           if (!candidate) { void queueCompositionRelease(staged.stagedId); feedback = NATIVE_COPY.protection; continue; }
           candidateCompositions.set(candidate.id, { stagedId: staged.stagedId, step: staged.step });
           candidateEffectiveMasks.set(candidate.id, proposal.base === 'ORIGINAL' ? unionGeneralImageNativeFootprints(heldRegions, mask) : base?.footprint ?? mask);
@@ -2625,7 +2638,7 @@ export function createGeneralImageTaskController(
           const repeated = view.candidates.find(entry => modelRejectedCandidates.has(entry.id)
             && entry.reviewRevision === view.intentRevision && candidateLedgerShapes.get(entry.id) === shape
             && JSON.stringify(entry.composition) === JSON.stringify(proposal.plan) && samePixels(entry.pixels, staged.pixels));
-          const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } }, source, mask, claimed, { stagedId: staged.stagedId, plan: staged.plan }, undefined, undefined, effectiveRegionMaskAsset(region, mask));
+          const candidate = await addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } }, source, mask, claimed, { stagedId: staged.stagedId, plan: staged.plan }, undefined, undefined, effectiveRegionMaskAsset(region, mask));
           if (candidate === null) { void queueCompositionRelease(staged.stagedId); feedback = 'The staged composition did not pass local source or preservation checks.'; continue; }
           if (pendingMethod) { const trial = pendingMethod; const trialMethods = methods; await trialMethods.attach(trial.invocationId, candidate.id, candidate.pixels, claimed); if (!live(runEpoch) || trialMethods !== methods || pendingMethod !== trial) { trialMethods.finish(trial.invocationId, 'unreviewed'); if (pendingMethod === trial) { pendingMethod = null; syncMethods(); } void queueCompositionRelease(staged.stagedId); return; } if (requestRevision !== view.intentRevision) { trialMethods.finish(trial.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); void queueCompositionRelease(staged.stagedId); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; } syncMethods(); }
           candidateRegions.set(candidate.id, region);
@@ -2904,7 +2917,9 @@ export function createGeneralImageTaskController(
         feedback = 'The selected object region is no longer valid for this task.';
         continue;
       }
-      const candidate = addCandidate(result, source, candidateMask, claimed, undefined, undefined, regionSelection ? { baseline: workingBase!, mask: candidateMask } : localSelection ? { baseline: workingBase!, mask: localSelection.footprint } : repairSelection ? { baseline: repairSelection.input.pixels, mask: repairSelection.footprint } : undefined);
+      const candidate = await addCandidate(result, source, candidateMask, claimed, undefined, undefined, regionSelection ? { baseline: workingBase!, mask: candidateMask } : localSelection ? { baseline: workingBase!, mask: localSelection.footprint } : repairSelection ? { baseline: repairSelection.input.pixels, mask: repairSelection.footprint } : undefined);
+      if (!live(runEpoch)) return;
+      if (requestRevision !== view.intentRevision || pendingDirection !== null) continue;
       if (candidate === null) { recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'Candidate bytes or dimensions invalid.'; continue; }
       let continuationAssociated = false;
       const contextForOutput = workingContext();

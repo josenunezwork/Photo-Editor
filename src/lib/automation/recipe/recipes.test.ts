@@ -38,7 +38,7 @@ describe('automation recipes', () => {
     expect(AUTOMATION_RECIPE_SCHEMA.properties.steps.minItems).toBe(1);
     expect(AUTOMATION_RECIPE_SCHEMA.properties.parameters).toBeDefined();
     expect(AUTOMATION_AGENT_COMMAND_SCHEMA.title).toBe('GIMPshop Visible Agent Command');
-    expect(AUTOMATION_AGENT_COMMAND_SCHEMA.oneOf).toHaveLength(25);
+    expect(AUTOMATION_AGENT_COMMAND_SCHEMA.oneOf).toHaveLength(46);
     expect(JSON.stringify(AUTOMATION_AGENT_COMMAND_SCHEMA)).toContain('"run-ai-treatment-artifact"');
     expect(AUTOMATION_VARIANT_QUEUE_SCHEMA.minItems).toBe(1);
     expect(AUTOMATION_VARIABLES_SCHEMA.additionalProperties.anyOf).toHaveLength(3);
@@ -82,6 +82,26 @@ describe('automation recipes', () => {
       'gimpshop.apply_recipe_with_variables',
       'gimpshop.apply_recipe_variant_queue',
       'gimpshop.run_project_batch',
+      'gimpshop.get_project_batch_status',
+      'gimpshop.list_project_documents',
+      'gimpshop.query_project_documents',
+      'gimpshop.add_photos_to_project',
+      'gimpshop.set_document_rating',
+      'gimpshop.set_document_flag',
+      'gimpshop.rename_documents',
+      'gimpshop.undo_rename_documents',
+      'gimpshop.save_document_version',
+      'gimpshop.list_versions',
+      'gimpshop.restore_version',
+      'gimpshop.export_documents',
+      'gimpshop.archive_project',
+      'gimpshop.unarchive_project',
+      'gimpshop.delete_project',
+      'gimpshop.restore_project',
+      'gimpshop.get_project_brief',
+      'gimpshop.set_project_brief',
+      'gimpshop.rename_project',
+      'gimpshop.run_project_selection',
     ]);
     expect(automationLlmPrompt()).toContain('Return only JSON');
     expect(automationLlmPrompt()).toContain('GIMPshop Visible Agent Command schema');

@@ -6,7 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
 
-type Destination = 'detail' | 'dock';
+type Destination = 'detail' | 'dock' | 'ask';
 export interface ProjectExportReservation { current: () => boolean; }
 export interface ProjectBatchExportView extends ControlledProjectExportProgress {
   projectId: string;
@@ -29,10 +29,12 @@ interface ExportOwner {
 }
 
 function editorSurface(destination: Destination, editor: ReturnType<typeof useEditorStore.getState>): boolean {
+  if (destination === 'ask') return true;
   return destination === 'detail' ? editor.hubOpen
     : !editor.hubOpen && editor.experienceMode === 'pro' && !editor.zenMode && !editor.collapsedPanels.project;
 }
 function librarySurface(destination: Destination, projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
+  if (destination === 'ask') return library.cullRequest === null && library.projectAutomationProjectId === null;
   return library.cullRequest === null && library.projectAutomationProjectId === null
     && (destination === 'dock' || (library.hubSection === 'projects' && library.hubProjectId === projectId));
 }

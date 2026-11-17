@@ -109,7 +109,7 @@ const RECIPE: AutomationRecipe = {
   description: 'Apply a look to every project document.',
   loop: 'product-cleanup',
   tags: ['test'],
-  steps: [{ type: 'apply-look-preset', presetId: 'cinematic-teal' }],
+  steps: [{ type: 'apply-look-preset', presetId: 'cinematic-teal' }, { type: 'export', export: { format: 'png', fileSuffix: 'edited' } }],
 };
 
 describe('project document materialization', () => {
@@ -218,7 +218,7 @@ describe('runAutomationProjectBatch', () => {
       snapshotDeps(new Set(['b'])),
     );
 
-    expect(calls).toEqual(['open:first.png', 'look:cinematic-teal', 'open:second.png', 'look:cinematic-teal']);
+    expect(calls).toEqual(['open:first.png', 'look:cinematic-teal', 'export:Doc-edited.png', 'open:second.png', 'look:cinematic-teal', 'export:Doc-edited.png']);
     expect(result.processedFileCount).toBe(2);
     expect(result.files.map((file) => file.name)).toEqual(['first.png', 'second.png']);
     expect(materialization.errors).toEqual([]);
@@ -243,7 +243,7 @@ describe('runAutomationProjectBatch', () => {
       [captured],
     );
 
-    expect(calls).toEqual(['open:first.png', 'captured:Reviewed Teal:brightness-contrast']);
+    expect(calls).toEqual(['open:first.png', 'captured:Reviewed Teal:brightness-contrast', 'export:Doc-edited.png']);
   });
 
   it('fails before export when a witnessed project mutation is a no-op', async () => {

@@ -18,6 +18,7 @@ type CacheEntry = {
 
 type PendingLoad = {
   promise: Promise<CullPreviewPixels | null>;
+  controller: AbortController;
 };
 
 /**
@@ -64,7 +65,7 @@ export class CullPreviewCache {
     return entry.pixels;
   }
 
-  load(key: string, loader: () => Promise<CullPreviewPixels | null>): Promise<CullPreviewPixels | null> {
+  load(key: string, loader: (signal: AbortSignal) => Promise<CullPreviewPixels | null>): Promise<CullPreviewPixels | null> {
     if (this.disposed) {
       return Promise.resolve(null);
     }
@@ -77,9 +78,10 @@ export class CullPreviewCache {
       return pending.promise;
     }
 
+    const controller = new AbortController();
     let loaded: Promise<CullPreviewPixels | null>;
     try {
-      loaded = loader();
+      loaded = loader(controller.signal);
     } catch (error) {
       return Promise.reject(error);
     }
@@ -89,7 +91,7 @@ export class CullPreviewCache {
       }
       return pixels;
     });
-    const request: PendingLoad = { promise };
+    const request: PendingLoad = { promise, controller };
     this.inFlight.set(key, request);
     const finish = () => {
       if (this.inFlight.get(key) === request) {
@@ -109,8 +111,18 @@ export class CullPreviewCache {
     }
   }
 
+  cancelOutside(keys: ReadonlySet<string>): void {
+    for (const [key, pending] of this.inFlight) {
+      if (!keys.has(key)) {
+        pending.controller.abort();
+        this.inFlight.delete(key);
+      }
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
+    for (const pending of this.inFlight.values()) pending.controller.abort();
     this.entries.clear();
     this.inFlight.clear();
     this.retainedBytes = 0;
@@ -123,6 +135,7 @@ export class CullPreviewCache {
 
   private invalidate(key: string): void {
     this.removeEntry(key);
+    this.inFlight.get(key)?.controller.abort();
     this.inFlight.delete(key);
   }
 

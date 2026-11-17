@@ -1,3 +1,5 @@
+import * as Popover from '@radix-ui/react-popover';
+import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { useState, type RefObject } from 'react';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
@@ -18,7 +20,8 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, triggerRef, onTo
     type="button">{enabled ? COPY.finish : COPY.select}</button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onRename }: {
+  onRename: () => void;
   inspecting: boolean; inspectionId: string; inspectionTriggerRef: RefObject<HTMLButtonElement>; onInspect: () => void;
   enabled: boolean; total: number; hidden: number; busy: boolean; canExport: boolean;
   triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
@@ -31,7 +34,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, 
   const [rating, setRating] = useState('clear');
   const unavailable = busy || total === 0;
   if (!enabled && total === 0 && !inspecting) return null;
-  return <section aria-label={COPY.select} className="mt-3 space-y-2 rounded border border-border bg-panel p-2">
+  return <section aria-label={COPY.select} className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-panel p-1.5">
     <div className="flex flex-wrap items-center gap-2">
       {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} className={BUTTON}
         onClick={event => {
@@ -48,7 +51,9 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, 
         <button className={BUTTON} disabled={busy || hidden === 0} onClick={onReveal} type="button">{COPY.reveal}</button>
       </> : null}
     </div>
-    {enabled || total > 0 ? <div className="flex flex-wrap items-center gap-2">
+    {enabled || total > 0 ? <Popover.Root><Popover.Trigger asChild><button className={BUTTON} type="button" disabled={unavailable}>{COPY.actions}</button></Popover.Trigger>
+      <Popover.Portal><Popover.Content align="end" className="z-40 flex max-w-lg flex-wrap gap-2 rounded border border-border bg-panel-raised p-3 shadow-xl">
+      <button className={BUTTON} disabled={unavailable} onClick={onRename} type="button">{PROJECT_GRID_COPY.rename}</button>
       <button className={BUTTON} disabled={unavailable || !canExport} onClick={event => onOpenSelected(event.currentTarget)} type="button">{PROJECT_SNAPSHOT_OPEN_COPY.launch}</button>
       <button className={BUTTON} disabled={unavailable} onClick={event => onCreateProject(event.currentTarget)} type="button">{PROJECT_SUBSET_COPY.launch}</button>
       <button className={BUTTON} disabled={unavailable} onClick={event => onAddToProject(event.currentTarget)} type="button">{PROJECT_COLLECTION_APPEND_COPY.launch}</button>
@@ -63,6 +68,6 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, 
       <button className={BUTTON} disabled={unavailable} onClick={() => onFlag('reject')} type="button">{COPY.reject}</button>
       <button className={BUTTON} disabled={unavailable} onClick={() => onFlag(null)} type="button">{COPY.clearFlag}</button>
       <button className={BUTTON + ' hover:border-danger'} disabled={unavailable} onClick={onRemove} type="button">{COPY.remove}</button>
-    </div> : null}
+      </Popover.Content></Popover.Portal></Popover.Root> : null}
   </section>;
 }

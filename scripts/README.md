@@ -89,6 +89,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `automation-project.ts` | `automation:project` | Run closed local project commands against a loopback editor; file paths become data URLs in Node, exports confirm files written. `--help` lists arguments. |
 | `write-automation-manifest.ts` | `automation:manifest` | Regenerates the canonical `docs/generated/gimpshop-automation-tools.json` and the MCP tool catalog from the command manifest. |
 | `automation-agent-preflight.ts` | `automation:agent-preflight` | Reports installed Codex/Antigravity versions, the 24,000-byte rules pointer and Node pipeline minimum with remedies; only absence of both usable CLI version probes exits nonzero. |
 | `automationAgentKit/smoke-proof.json` | *(measured evidence)* | Exact argv, versions, timings, fixture/output hashes and browser observations from the shared CLI proof. |
@@ -160,6 +161,7 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `shared-codec-workers.ts` | *(build helper)* | Lists the codec workers (export, size pack, decode, recovery) that are compiled through the shared Rollup graph so they share codec bytes while keeping separate worker instances. |
 | `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker with a fixed local collection journal; model credentials remain in its environment. `--planner-provider` selects `openai` (default), `gemini`, `codex-cli` or `claude-cli` (with `--planner-executable`) before pairing; a CLI planner reads no key. `--planner-executable-profile` approves an updated CLI build for one run. `--model-repair-calls` and `--model-concurrency` set disclosed limits; `--routine-model` selects a catalog-available model with known pricing. Optional `--image-original-reference enabled` requires an admitted Gemini service and image cost; omission leaves it disabled. |
 | `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket; optional tools require an exact qualified image. See [runtime tools](../docs/agents/general-image-runtime-tools.md). |
 | `generalImageWorker/pythonToolContext.ts`, `generalImageWorker/pythonToolContext.test.ts`, `generalImageWorker/service.pythonToolContext.process.test.ts`, `generalImageWorker/modelContract.pythonToolContext.test.ts` | *(worker module and tests)* | Bind optional supervisor-qualified Python tools to the exact live ordinary planner request, omitting critics, copied requests and stale intent. |

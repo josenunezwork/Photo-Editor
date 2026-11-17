@@ -1,3 +1,4 @@
+import { saveProjectEdit } from './saveProjectEdit';
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -141,6 +142,12 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     const captureSnapshot = attempt.captureSnapshot.deref();
     if (!document || !captureSnapshot) return;
     publish(attempt, { ...attempt.view, fidelity, phase: 'capturing', message: COPY.capturing, evictingVersion: undefined });
+    const linkedRef = useLibraryStore.getState().projects.find(project => project.id === attempt.view.projectId)?.documents.find(ref => ref.id === attempt.view.refId);
+    if (linkedRef?.source.kind === 'handle' && ports.current.actions) {
+      const ref = await saveProjectEdit(attempt.view.projectId, linkedRef, document, ports.current.actions, fidelity);
+      publish(attempt, { ...attempt.view, phase: 'saved', message: COPY.saved(ref.versions?.length ?? 0) });
+      return;
+    }
     const captureRequest = {
       documentId: document.id, expectedDocument: document, expectedRevision: attempt.view.revision,
     };
@@ -157,33 +164,23 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     publish(attempt, { ...attempt.view, phase: 'attaching', message: COPY.attaching, tileDocumentId: saved.tileDocumentId });
     if (!attempt.current()) return;
     attempt.dispatched = true;
+    // The photo keeps its Library display name; a version save never renames it to the document name.
     const nextPayload = {
-      ...saved,
-      title: document.name.trim() || 'Untitled',
-      width: document.width,
-      height: document.height,
-      layerCount: document.layers.length,
-      revision: attempt.view.revision,
+      ...saved, width: document.width, height: document.height,
+      layerCount: document.layers.length, revision: attempt.view.revision,
       ...(thumbnail !== null ? { thumbnail } : {}),
     };
+    // Without an explicit eviction choice the capacity-safe push refuses at the
+    // limit instead of removing anything; only a confirmed choice may evict or pin.
     const result = evictionOptions
-      ? await useLibraryStore.getState().pushDocumentVersion(
-          attempt.view.projectId,
-          attempt.view.refId,
-          nextPayload,
-          evictionOptions,
-        )
-      : await useLibraryStore.getState().pushDocumentVersion(
-          attempt.view.projectId,
-          attempt.view.refId,
-          nextPayload,
-        );
-    const ref = result?.status === 'changed' && result.project.id === attempt.view.projectId
+      ? await useLibraryStore.getState().pushDocumentVersion(attempt.view.projectId, attempt.view.refId, nextPayload, evictionOptions)
+      : await useLibraryStore.getState().pushDocumentVersionIfCapacity(attempt.view.projectId, attempt.view.refId, nextPayload);
+    const ref = result.status === 'changed' && result.project.id === attempt.view.projectId
       ? result.project.documents.find(candidate => candidate.id === attempt.view.refId)
       : null;
     const attached = ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === saved.tileDocumentId;
-    publish(attempt, { ...attempt.view, phase: attached ? 'saved' : result?.status === 'changed' ? 'unconfirmed' : 'not-attached',
-      message: attached ? COPY.saved(ref?.versions?.length ?? 0) : result?.status === 'changed' ? COPY.unconfirmed : COPY.notAttached });
+    publish(attempt, { ...attempt.view, phase: attached ? 'saved' : result.status === 'changed' ? 'unconfirmed' : 'not-attached',
+      message: attached ? COPY.saved(ref?.versions?.length ?? 0) : result.status === 'changed' ? COPY.unconfirmed : COPY.notAttached });
   };
   const checkEvictionBeforeCapture = async (
     attempt: VersionOwner,
@@ -258,7 +255,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     if (!mounted.current || owner.current?.reserved || !document || !sourceActions || !dockVisible(state)
       || useCreativeStudioLayoutStore.getState().open || library.cullRequest || library.projectAutomationProjectId
       || (sheet && sheet.getAttribute('data-narrow-panel-sheet') !== 'open')
-      || link?.projectId !== project.id || link.refId !== ref.id || ref.source.kind !== 'snapshot'
+      || link?.projectId !== project.id || link.refId !== ref.id || ref.source.kind === 'placeholder'
       || library.projects.find(candidate => candidate.id === project.id)?.documents.find(candidate => candidate.id === ref.id) !== ref) return;
     const releaseWork = ports.current.work.claim();
     if (!releaseWork) return;
@@ -267,7 +264,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       document: new WeakRef(document), history: new WeakRef(state.history), epoch: state.documentReplacementEpoch,
       captureSnapshot: new WeakRef(sourceActions.captureLibrarySnapshot), opener: new WeakRef(opener), unsubscribe: () => {}, current: () => false,
       releaseWork, focus: null,
-      view: { projectId: project.id, refId: ref.id, projectName: project.name.slice(0, 256), title: document.name.slice(0, 256),
+      view: { projectId: project.id, refId: ref.id, projectName: project.name.slice(0, 256), title: ref.title.slice(0, 256),
         revision: document.revision, fidelity: 'editable', phase: 'assessing', message: COPY.assessing } };
     owner.current = attempt;
     const observer = sheet ? new MutationObserver(records => {

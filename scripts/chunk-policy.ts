@@ -25,39 +25,103 @@ export interface ChunkPolicyModuleInfo {
 
 export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | null;
 
-/**
- * Exact domain modules already fetched together by the editor boot graph.
- * Only protocol and scheduling seams belong here when their feature calculations load on demand.
- * Co-location removes repeated chunk interfaces without moving the entry,
- * optional surfaces or independently cached third-party packages.
- */
-export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
-  'src/engine/Compositor.ts',
+/** The unconditional automation host already fetches this static closure on every startup. */
+export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
+  'src/automationRuntime/AutomationBridge.tsx',
+  'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
+  'src/automationRuntime/AutomationRoot.tsx',
+  'src/automationRuntime/agentProjectLookRolloutController.ts',
+  'src/automationRuntime/automationJobNotifications.ts',
+  'src/automationRuntime/useAutomationRuntime.ts',
+  'src/lib/automation/agent/agentAdjustment.ts',
+  'src/lib/automation/agent/agentEffect.ts',
+  'src/lib/automation/agent/project/agentProjectLookGrant.ts',
+  'src/lib/automation/core/budgets.ts',
+  'src/lib/automation/core/fnv1a64.ts',
+  'src/lib/automation/core/planningGoalSafety.ts',
+  'src/lib/automation/core/sourceFileWitness.ts',
+  'src/lib/automation/guards.ts',
+  'src/lib/automation/project/aiTreatmentCanary.ts',
+  'src/lib/automation/project/aiTreatmentPlan.ts',
+  'src/lib/automation/project/aiTreatmentPlanningContract.ts',
+  'src/lib/automation/project/jobs/adaptiveCanary.ts',
+  'src/lib/automation/project/jobs/adaptiveResolver.ts',
+  'src/lib/automation/project/jobs/coordinator.ts',
+  'src/lib/automation/project/jobs/creativeSeriesRuntimeCopy.ts',
+  'src/lib/automation/project/jobs/database.ts',
+  'src/lib/automation/project/jobs/goalEnvelope.ts',
+  'src/lib/automation/project/jobs/projectBatchExecutor.ts',
+  'src/lib/automation/project/jobs/projectBatchPlan.ts',
+  'src/lib/automation/project/jobs/projectBatchReport.ts',
+  'src/lib/automation/project/jobs/types.ts',
+  'src/lib/automation/project/lookPresetSnapshots.ts',
+  'src/lib/automation/project/projectBatchActionPolicy.ts',
+  'src/lib/automation/project/projectIntentPlan.ts',
+  'src/lib/automation/project/projectIntentPlanningSchema.ts',
+  'src/lib/automation/project/projectMissionScope.ts',
+  'src/lib/automation/project/projectTargetCriteria.ts',
+  'src/lib/automation/provider/providerDefaults.ts',
+  'src/lib/automation/recipe/agentCapabilities.ts',
+  'src/lib/automation/recipe/agentCommandSchema.ts',
+  'src/lib/automation/recipe/agentPlaybook.ts',
+  'src/lib/automation/recipe/bridge.ts',
+  'src/lib/automation/recipe/briefs.ts',
+  'src/lib/automation/recipe/builtInRecipes.ts',
+  'src/lib/automation/recipe/commandManifest.ts',
+  'src/lib/automation/recipe/commands.ts',
+  'src/lib/automation/recipe/creativeBriefPlan.ts',
+  'src/lib/automation/recipe/designerLoopTaskPacks.ts',
+  'src/lib/automation/recipe/historyRecipeDigest.ts',
+  'src/lib/automation/recipe/jobSheets.ts',
+  'src/lib/automation/recipe/llmToolManifest.ts',
+  'src/lib/automation/recipe/mintedSteps.ts',
+  'src/lib/automation/recipe/projectManagement.ts',
+  'src/lib/automation/recipe/projectRecipeOutputCopy.ts',
+  'src/lib/automation/recipe/recipeMarkdown.ts',
+  'src/lib/automation/recipe/recipeSchemas.ts',
+  'src/lib/automation/recipe/recipeStats.ts',
+  'src/lib/automation/recipe/recipeStorage.ts',
+  'src/lib/automation/recipe/recipeTypes.ts',
+  'src/lib/automation/recipe/recipes.ts',
+  'src/lib/automation/recipe/recipeValidation.ts',
+  'src/lib/automation/recipe/recipeVariables.ts',
+  'src/lib/automation/recipe/reports.ts',
+  'src/lib/automation/recipe/runtime.ts',
+  'src/lib/automation/recipe/sourceImage.ts',
+  'src/lib/automation/recipe/status.ts',
+  'src/lib/automation/recipe/taskPacks.ts',
+  'src/lib/automation/recipe/tonePolicySchema.ts',
+  'src/lib/automation/recipe/toolCalls.ts',
+  'src/lib/automation/recipe/toolCatalog.ts',
+  'src/lib/automation/recipe/validation.ts',
+  'src/lib/library/creativeCompanionActions.ts',
+  'src/lib/library/libraryVersionActions.ts',
+  'src/lib/library/projectDocuments.ts',
+  'src/lib/library/projectStats.ts',
+  'src/lib/library/thumbnailSizing.ts',
+  'src/lib/shell/automationBlankDocument.ts',
+  'src/state/automationJobsStore.ts',
+  'src/ui/automation/projectMission/projectAutomationModel.ts',
+  'src/ui/automation/shared/automationMutationExecutor.ts',
+  'src/ui/automation/shared/automationProjectCommands.ts',
+  'src/ui/automation/shared/librarySummaries.ts',
+  'src/ui/projects/projectDocumentLinkage.ts',
+] as const);
+
+/** Rendering loads with Compositor before a document opens; strokes and Undo never await these modules. */
+export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/CompositorReadback.ts',
   'src/engine/LayerStyleRenderer.ts',
   'src/engine/ResourceManager.ts',
-  'src/engine/agentResourceSnapshot.ts',
-  'src/engine/blendModes.ts',
   'src/engine/compositeDirtyRegion.ts',
   'src/engine/gl/context.ts',
   'src/engine/gl/fboPool.ts',
   'src/engine/gl/framebuffer.ts',
   'src/engine/gl/program.ts',
   'src/engine/gl/quad.ts',
-  'src/engine/gl/rawTextureSnapshot.ts',
-  'src/engine/gl/rawTextureTileSnapshot.ts',
   'src/engine/gl/texture.ts',
   'src/engine/gl/texture3d.ts',
-  'src/engine/groupCompositing.ts',
-  'src/engine/histogram.ts',
-  'src/engine/layerStylePresets.ts',
-  'src/engine/ops/curveMath.ts',
   'src/engine/ops/executor.ts',
-  'src/engine/ops/gaussianPyramid.ts',
-  'src/engine/ops/layerEffectCacheBudget.ts',
-  'src/engine/ops/opSpatialClass.ts',
-  'src/engine/ops/presets.ts',
-  'src/engine/ops/registry.ts',
   'src/engine/shaders/blend.ts',
   'src/engine/shaders/common.ts',
   'src/engine/shaders/ops/blur.ts',
@@ -70,13 +134,43 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/engine/shaders/ops/shared.ts',
   'src/engine/shaders/ops/stylize.ts',
   'src/engine/shaders/ops/tone.ts',
+  'src/engine/askDraftPreview.ts',
+  'src/engine/gl/programCache.ts',
+  'src/engine/gl/programDiagnostics.ts',
+  'src/engine/shaders/maskProperties.ts',
+  'src/engine/shaders/ops/maskedColorFill.ts',
+  'src/engine/shaders/ops/shadowsHighlights.ts',
+  'src/engine/shaders/ops/maskedGaussianBlur.ts',
+] as const);
+
+/**
+ * Exact domain modules already fetched together by the editor boot graph.
+ * Only protocol and scheduling seams belong here when their feature calculations load on demand.
+ * Co-location removes repeated chunk interfaces without moving the entry,
+ * optional surfaces or independently cached third-party packages.
+ */
+export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
+  'src/lib/shell/programWarmupRequest.ts',
+  'src/engine/ops/shadowsHighlights.ts',
+  'src/engine/ops/gaussianPyramid.ts',
+  'src/engine/agentResourceSnapshot.ts',
+  'src/engine/blendModes.ts',
+  'src/engine/gl/rawTextureSnapshot.ts',
+  'src/engine/gl/rawTextureTileSnapshot.ts',
+  'src/engine/groupCompositing.ts',
+  'src/engine/histogram.ts',
+  'src/engine/layerStylePresets.ts',
+  'src/engine/ops/curveMath.ts',
+  'src/engine/ops/layerEffectCacheBudget.ts',
+  'src/engine/ops/opSpatialClass.ts',
+  'src/engine/ops/presets.ts',
+  'src/engine/ops/registry.ts',
   'src/lib/autoEnhance.ts',
   'src/lib/automation/agent/agentDocumentGraph.ts',
   'src/lib/automation/agent/agentImageInspectionProtocol.ts',
   'src/lib/automation/agent/agentObservationContractV2.ts',
   'src/lib/automation/agent/agentRasterTransform.ts',
   'src/lib/automation/agent/execution/agentCanvasCapability.ts',
-  'src/lib/automation/agent/execution/agentCommitWitness.ts',
   'src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts',
   'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
   'src/lib/automation/agent/trust/agentAuthorityProfile.ts',
@@ -87,13 +181,10 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recipe/executionGate.ts',
   'src/lib/automation/recipe/historyRecipeMintWitness.ts',
   'src/lib/automation/studio/creativeStudioLayout.ts',
-  'src/lib/bytes.ts',
   'src/lib/clipboard/clipboardText.ts',
-  'src/lib/color/color.ts',
   'src/lib/color/colorRange.ts',
   'src/lib/color/colorSamplers.ts',
   'src/lib/command/commandPaletteCopy.ts',
-  'src/lib/dimensions.ts',
   'src/lib/document/documentByteAdmission.ts',
   'src/lib/document/documentStats.ts',
   'src/lib/document/documentTabs.ts',
@@ -102,16 +193,12 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/effect/effectSoloPreview.ts',
   'src/lib/effect/effectSoloPreviewCopy.ts',
   'src/lib/effect/lookPresetCapture.ts',
-  'src/lib/export/encode.ts',
-  'src/lib/export/resolution.ts',
-  'src/lib/guards.ts',
   'src/lib/history/historyBaselineCopy.ts',
   'src/lib/history/historyClearCopy.ts',
   'src/lib/history/historySummary.ts',
   'src/lib/history/historyVisuals.ts',
   'src/lib/homography.ts',
   'src/lib/image/documentColorSettings.ts',
-  'src/lib/image/encodedDimensions.ts',
   'src/lib/layer/layerAlign.ts',
   'src/lib/layer/layerAlignment.ts',
   'src/lib/layer/layerBlendPreview.ts',
@@ -133,7 +220,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/recentAssetView.ts',
   'src/lib/library/sharedImageQuota.ts',
   'src/lib/library/tileIntegrity.ts',
-  'src/lib/mathUtils.ts',
   'src/lib/pixelOutput.ts',
   'src/lib/platform/appearance.ts',
   'src/lib/platform/errorLog.ts',
@@ -142,7 +228,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/platform/indexedDb.ts',
   'src/lib/platform/perfStats.ts',
   'src/lib/platform/resourceScope.ts',
-  'src/lib/platform/swPreload.ts',
   'src/lib/platform/tileStore.ts',
   'src/lib/project/projectFileKinds.ts',
   'src/lib/recent/recent.ts',
@@ -156,7 +241,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/autoEnhanceCopy.ts',
   'src/lib/shell/brushTipLibrary.ts',
   'src/lib/shell/cloneSourceRoutes.ts',
-  'src/lib/shell/copyFormat.ts',
   'src/lib/shell/cullKeys.ts',
   'src/lib/shell/dialogMeta.ts',
   'src/lib/shell/engineOffer.ts',
@@ -413,7 +497,8 @@ export const PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'pixel-provenance-inspector',
 ] as const);
 export const PERFORMANCE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['performance-hud'] as const);
-export const CULL_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-mode'] as const);
+/** Culling and Ask's project photo review: both rank and filter a project's photos at first use. */
+export const CULL_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-mode', 'project-photo-review'] as const);
 /** Local segmentation's reviewed first-use host and LiteRT JavaScript runtime. */
 export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'local-segmentation',
@@ -540,7 +625,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 ] as const);
 
 /** Independent first-use chunks share accounting, never a static implementation bundle. */
-export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint'] as const);
+export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint'] as const);
 
 /**
  * The main-thread host of the Magic Wand worker. The worker it starts already ships in
@@ -955,6 +1040,13 @@ export type WorkerOutputFileKind = (typeof WORKER_OUTPUT_FILE_KINDS)[number];
  */
 export function workerOutputFileName(kind: WorkerOutputFileKind): string {
   return `${WORKER_ON_DEMAND_OUTPUT_ROOT}/[name]-[hash].${kind === 'asset' ? '[ext]' : 'js'}`;
+}
+
+/** Ask and the image engine construct these workers; editor workers keep their own aggregate. */
+export function workerEntryFileName(chunk: { readonly name: string }): string {
+  return ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker'].includes(chunk.name)
+    ? 'agent-lazy/[name]-[hash].js'
+    : workerOutputFileName('entry');
 }
 
 interface WalkResult {

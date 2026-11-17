@@ -196,10 +196,13 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     now: number,
     incarnation: string,
     capture: SeriesCleanup | DeferredCleanup,
+    requireDeleted: boolean,
+    expectedDeletedAt?: number,
   ): Promise<ProjectDeletionCommit | null> {
     return port.transact((rows, store) => {
       const project = rows.projects.find((candidate) => candidate.id === id);
       if (!project) return null;
+      if (requireDeleted && (project.deletedAt === undefined || (expectedDeletedAt !== undefined && project.deletedAt !== expectedDeletedAt))) throw new Error('Move this project to Recently deleted before removing it permanently.');
       const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
       const dropped = collectProjectTileIds(project);
       const referencedAfter = collectProjectsTileIds(projectsAfter);
@@ -222,10 +225,13 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     now: number,
     incarnation: string,
     capture: SeriesCleanup | DeferredCleanup,
+    requireDeleted: boolean,
+    expectedDeletedAt?: number,
   ): Promise<LibraryProject | null> {
     return port.transact((rows, store) => {
       const project = rows.projects.find((candidate) => candidate.id === id);
       if (!project) return null;
+      if (requireDeleted && (project.deletedAt === undefined || (expectedDeletedAt !== undefined && project.deletedAt !== expectedDeletedAt))) throw new Error('Move this project to Recently deleted before removing it permanently.');
       const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
       journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
       store.delete(id);
@@ -246,6 +252,8 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     id: string,
     now = Date.now(),
     expectedIncarnation?: string,
+    requireDeleted = false,
+    expectedDeletedAt?: number,
   ): Promise<LibraryProject | null> {
     const incarnation = await port.readProjectIncarnation(id);
     if (incarnation === null) return null;
@@ -256,7 +264,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     // to cancel on an abort and nothing to drain on a commit.
     const deferred = capture.version === 'series-draft-cleanup-deferred-v1';
     let project: LibraryProject | null;
-    try { project = await deleteProjectWithCapturedCleanup(id, now, incarnation, capture); }
+    try { project = await deleteProjectWithCapturedCleanup(id, now, incarnation, capture, requireDeleted, expectedDeletedAt); }
     catch (error) {
       if (deferred) throw error;
       try { await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture); }
@@ -278,7 +286,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   }
 
   async function deleteProjectWithCapturedCleanup(id: string, now: number, incarnation: string,
-    capture: SeriesCleanup | DeferredCleanup): Promise<LibraryProject | null> {
+    capture: SeriesCleanup | DeferredCleanup, requireDeleted: boolean, expectedDeletedAt?: number): Promise<LibraryProject | null> {
 
     let queueProjectSnapshotDeletion:
       | typeof import('./projectDocuments').withProjectSnapshotDeletionQueue
@@ -287,10 +295,10 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       const projectDocuments = await import('./projectDocuments');
       queueProjectSnapshotDeletion = projectDocuments.withProjectSnapshotDeletionQueue;
     } catch {
-      return commitProjectDeletionWithJournal(id, now, incarnation, capture);
+      return commitProjectDeletionWithJournal(id, now, incarnation, capture, requireDeleted, expectedDeletedAt);
     }
     if (typeof queueProjectSnapshotDeletion !== 'function') {
-      return commitProjectDeletionWithJournal(id, now, incarnation, capture);
+      return commitProjectDeletionWithJournal(id, now, incarnation, capture, requireDeleted, expectedDeletedAt);
     }
 
     let committedProject: LibraryProject | undefined;
@@ -298,7 +306,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       return await queueProjectSnapshotDeletion(async (deleteSnapshotNow) => {
         const claimNow = Date.now();
         const leaseOwner = `project-delete:${id}:${claimNow}`;
-        const deletion = await commitProjectDeletionWithClaims(id, leaseOwner, claimNow, incarnation, capture);
+        const deletion = await commitProjectDeletionWithClaims(id, leaseOwner, claimNow, incarnation, capture, requireDeleted, expectedDeletedAt);
         if (!deletion) return null;
         committedProject = deletion.project;
         await drainProjectTileDeletions(deletion.claims, deleteSnapshotNow);

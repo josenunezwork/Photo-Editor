@@ -100,7 +100,7 @@ export interface GeneralImageVariantsRunPorts {
   readonly journal: (summary: string) => void;
   readonly onPartial?: GeneralImagePartialPreviewListener;
 }
-export type GeneralImageVariantsRunOutcome = Readonly<{ kind: 'selected'; candidate: GeneralImageCandidate }> | Readonly<{ kind: 'human'; summary: string }> | Readonly<{ kind: 'partial' | 'stale'; summary: string }>;
+export type GeneralImageVariantsRunOutcome = Readonly<{ kind: 'selected'; candidate: GeneralImageCandidate }> | Readonly<{ kind: 'human'; summary: string; requested: number; ready: number }> | Readonly<{ kind: 'partial' | 'stale'; summary: string }>;
 
 /** One generation settlement barrier precedes independent reviews and the private worker choice. */
 export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPorts): Promise<GeneralImageVariantsRunOutcome> {
@@ -147,7 +147,7 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
     }
     if (request.humanSelection) {
       if (!(await finishBatch())) return ports.current() ? partial(COPY.partial) : stale();
-      return candidates.some(entry => entry.candidate.hardChecks === 'passed' && entry.candidate.measurement.changedPixels > 0) ? { kind: 'human', summary: COPY.humanChoice } : partial(COPY.partial);
+      return candidates.some(entry => entry.candidate.hardChecks === 'passed' && entry.candidate.measurement.changedPixels > 0) ? { kind: 'human', summary: COPY.humanChoice, requested: request.variants.length, ready: candidates.filter(entry => entry.candidate.hardChecks === 'passed' && entry.candidate.measurement.changedPixels > 0).length } : partial(COPY.partial);
     }
     for (const entry of candidates) {
       if (!ports.current()) return stale();

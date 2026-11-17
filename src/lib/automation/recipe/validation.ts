@@ -1,3 +1,4 @@
+import { isProjectManagementCommand } from './projectManagement';
 import { errorMessage } from '@/lib/platform/errors';
 import { parseAutomationCommandJson, type AutomationPanelCommand } from './commands';
 import {
@@ -253,6 +254,10 @@ export function validateAutomationCommandText(text: string): AutomationValidatio
       ok: true,
       summary: 'OpenAI mock AI edit command is valid and can run without a provider key.',
     };
+  }
+
+  if (isProjectManagementCommand(command.command)) {
+    return { command: command.command, errors: [], ok: true, summary: 'Project command is valid; current membership is checked in the browser.' };
   }
 
   if (command.command === 'run-project-batch') {

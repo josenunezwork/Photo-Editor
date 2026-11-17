@@ -1,3 +1,4 @@
+import { PROJECT_MANAGEMENT_SCHEMAS } from './projectManagement';
 /**
  * The agent command schema and its worked examples.
  */
@@ -12,6 +13,7 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
   title: 'GIMPshop Visible Agent Command',
   description: 'A bridge-compatible command JSON object for the visible Automation panel Agent Command inbox.',
   oneOf: [
+    ...Object.entries(PROJECT_MANAGEMENT_SCHEMAS).map(([command, payload]) => ({ type: 'object', required: ['command', 'payload'], additionalProperties: false, properties: { command: { const: command }, payload } })),
     {
       type: 'object',
       required: ['command'],
@@ -320,6 +322,27 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
       additionalProperties: false,
       properties: {
         command: { const: 'get-project-analytics' },
+        payload: {
+          oneOf: [
+            { type: 'string', minLength: 1 },
+            {
+              type: 'object',
+              required: ['projectId'],
+              additionalProperties: false,
+              properties: {
+                projectId: { type: 'string', minLength: 1 },
+              },
+            },
+          ],
+        },
+      },
+    },
+    {
+      type: 'object',
+      required: ['command', 'payload'],
+      additionalProperties: false,
+      properties: {
+        command: { const: 'get-project-photo-measurements' },
         payload: {
           oneOf: [
             { type: 'string', minLength: 1 },

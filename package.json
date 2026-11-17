@@ -117,6 +117,7 @@
     "automation:agent-gemini-replay-canary": "vite-node scripts/agent-run-gemini-replay-canary.ts",
     "automation:gemini-edit": "vite-node scripts/openai-automation-edit.ts --provider gemini",
     "automation:job-sheet": "vite-node scripts/automation-job-sheet.ts",
+    "automation:project": "vite-node scripts/automation-project.ts",
     "automation:manifest": "vite-node scripts/write-automation-manifest.ts",
     "automation:openai-smoke": "vite-node scripts/openai-automation-smoke.ts",
     "automation:ai-smoke": "vite-node scripts/openai-automation-smoke.ts",

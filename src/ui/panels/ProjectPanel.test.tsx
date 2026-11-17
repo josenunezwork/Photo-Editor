@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { projectDeleteConfirmationBody } from '@/ui/projects/projectDeleteCopy';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import {
   PROJECT_BUSY_REFUSAL,
@@ -136,7 +137,7 @@ const originalLibraryActions = {
   createProject: useLibraryStore.getState().createProject,
   deleteProject: useLibraryStore.getState().deleteProject,
   hydrateLibrary: useLibraryStore.getState().hydrateLibrary,
-  pushDocumentVersion: useLibraryStore.getState().pushDocumentVersion,
+  pushDocumentVersionIfCapacity: useLibraryStore.getState().pushDocumentVersionIfCapacity,
   removeDocumentFromProject: useLibraryStore.getState().removeDocumentFromProject,
   renameProject: useLibraryStore.getState().renameProject,
   touchProjectOpened: useLibraryStore.getState().touchProjectOpened,
@@ -146,7 +147,7 @@ let addDocumentToProject: ReturnType<typeof vi.fn>;
 let createProject: ReturnType<typeof vi.fn>;
 let deleteProject: ReturnType<typeof vi.fn>;
 let hydrateLibrary: ReturnType<typeof vi.fn>;
-let pushDocumentVersion: ReturnType<typeof vi.fn>;
+let pushDocumentVersionIfCapacity: ReturnType<typeof vi.fn>;
 let removeDocumentFromProject: ReturnType<typeof vi.fn>;
 let renameProject: ReturnType<typeof vi.fn>;
 let touchProjectOpened: ReturnType<typeof vi.fn>;
@@ -234,7 +235,7 @@ beforeEach(() => {
   createProject = vi.fn(async (name: string) => project({ name }));
   deleteProject = vi.fn(async () => undefined);
   hydrateLibrary = vi.fn(async () => undefined);
-  pushDocumentVersion = vi.fn(async () => undefined);
+  pushDocumentVersionIfCapacity = vi.fn(async () => undefined);
   removeDocumentFromProject = vi.fn(async () => undefined);
   renameProject = vi.fn(async () => undefined);
   touchProjectOpened = vi.fn(async () => undefined);
@@ -248,7 +249,7 @@ beforeEach(() => {
     projectCleanupStatus: 'idle',
     hydrateLibrary,
     projects: [],
-    pushDocumentVersion,
+    pushDocumentVersionIfCapacity,
     removeDocumentFromProject,
     renameProject,
     touchProjectOpened,
@@ -393,7 +394,7 @@ describe('ProjectPanel', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete project Campaign' }));
     const deleteDialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
-    expect(deleteDialog.textContent).toContain('Delete the project “Campaign”? Its 0 document references will be removed. The original files stay on your device.');
+    expect(deleteDialog.textContent).toContain(projectDeleteConfirmationBody({ name: 'Campaign', documents: [] }));
     await user.click(within(deleteDialog).getByRole('button', { name: 'Delete Project' }));
     expect(deleteProject).toHaveBeenCalledWith('project-1');
   });
@@ -502,7 +503,7 @@ describe('ProjectPanel', () => {
     expect(cappedActions.showToast).toHaveBeenCalledWith('Document tab limit reached — close a tab before opening another.', 'error');
     expect(cappedActions.openLibrarySnapshotInTab).not.toHaveBeenCalled();
 
-    const openedDocument = createBlankDocument(800, 600, 'Hero retouch.psd');
+    const openedDocument = createBlankDocument(800, 600, 'Original camera filename');
     const actions = makeActions({
       openLibrarySnapshotInTab: vi.fn(async () => {
         useEditorStore.setState({ document: openedDocument });
@@ -514,12 +515,12 @@ describe('ProjectPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Open Hero retouch.psd' }));
 
     await waitFor(() => expect(actions.openLibrarySnapshotInTab).toHaveBeenCalledWith('tiles/snapshot-ref', 'Hero retouch.psd'));
-    expect(mocks.rememberLink).toHaveBeenCalledWith(openedDocument.id, { projectId: 'project-1', refId: 'snapshot-ref' });
+    expect(mocks.rememberLink).toHaveBeenCalledWith(openedDocument.id, { projectId: 'project-1', refId: 'snapshot-ref', revisionAtOpen: openedDocument.revision });
     expect(touchProjectOpened).toHaveBeenCalledWith('project-1', 'snapshot-ref');
 
     const saveVersion = await screen.findByRole('button', { name: 'Save a new version of Hero retouch.psd' });
     await user.click(saveVersion);
-    await waitFor(() => expect(pushDocumentVersion).toHaveBeenCalledWith(
+    await waitFor(() => expect(pushDocumentVersionIfCapacity).toHaveBeenCalledWith(
       'project-1',
       'snapshot-ref',
       expect.objectContaining({
@@ -527,9 +528,10 @@ describe('ProjectPanel', () => {
         layerCount: 1,
         revision: openedDocument.revision,
         tileDocumentId: 'tiles/new-head',
-        title: 'Hero retouch.psd',
       }),
     ));
+    // The Library display name is separate from the snapshot's original filename.
+    expect(pushDocumentVersionIfCapacity.mock.calls[0][2]).not.toHaveProperty('title');
   });
 
   it('exports each available project document through the shared resolver and download seam', async () => {

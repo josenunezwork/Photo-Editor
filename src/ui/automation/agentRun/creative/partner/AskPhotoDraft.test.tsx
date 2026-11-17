@@ -30,6 +30,8 @@ const barKeep = () => within(bar()!).getByRole('button', { name: ASK_COPY.keep }
 const panelKeep = () => document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
 
 beforeEach(() => {
+  // jsdom has no 2D canvas; AskBeforeLayer reads a null context and draws nothing, which is what these tests assume.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
   act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
 });

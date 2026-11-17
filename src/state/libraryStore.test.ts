@@ -62,6 +62,11 @@ function snapshotRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocume
   };
 }
 
+async function permanentlyDeleteProject(id: string): Promise<void> {
+  await libraryDb.mutateProject(id, project => ({ ...project, deletedAt: Date.now() }));
+  await useLibraryStore.getState().permanentlyDeleteProject(id);
+}
+
 function resetStore(): void {
   useLibraryStore.setState({
     hydrated: false,
@@ -196,7 +201,7 @@ describe('useLibraryStore', () => {
     useLibraryStore.getState().selectHubProject(project.id);
     useLibraryStore.getState().openProjectAutomation(project.id);
 
-    await useLibraryStore.getState().deleteProject(project.id);
+    await permanentlyDeleteProject(project.id);
 
     expect(useLibraryStore.getState().hubProjectId).toBeNull();
     expect(useLibraryStore.getState().projectAutomationProjectId).toBeNull();
@@ -279,7 +284,7 @@ describe('useLibraryStore', () => {
       snapshotRef({ id: 'd-b', source: { kind: 'snapshot', tileDocumentId: 'tile-b' } }),
     );
 
-    await useLibraryStore.getState().deleteProject(project.id);
+    await permanentlyDeleteProject(project.id);
 
     expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId).sort()).toEqual(['tile-a', 'tile-b']);
     expect(useLibraryStore.getState().projects).toEqual([]);
@@ -429,11 +434,11 @@ describe('useLibraryStore', () => {
     deleteProjectDocumentSnapshot.mockClear();
 
     // Deleting the source must NOT drop the tile — the duplicate still owns it.
-    await useLibraryStore.getState().deleteProject(source.id);
+    await permanentlyDeleteProject(source.id);
     expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
 
     // Deleting the last referrer finally reclaims the tile.
-    await useLibraryStore.getState().deleteProject(dup!.id);
+    await permanentlyDeleteProject(dup!.id);
     expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId)).toContain('tile-shared');
   });
 
@@ -768,7 +773,7 @@ describe('useLibraryStore', () => {
       }),
     );
 
-    await useLibraryStore.getState().deleteProject(project.id);
+    await permanentlyDeleteProject(project.id);
 
     expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId).sort()).toEqual([
       'tile-head',
@@ -1358,7 +1363,7 @@ describe('project deletion cleanup disposition', () => {
     vi.spyOn(libraryDb, 'deleteProjectWithTileIntegrity').mockRejectedValue(
       new libraryDb.ProjectDeletionCleanupPendingError(project, 'operation-1', new Error('Jobs unavailable')),
     );
-    await expect(useLibraryStore.getState().deleteProject(project.id)).resolves.toBeUndefined();
+    await expect(permanentlyDeleteProject(project.id)).resolves.toBeUndefined();
     expect(useLibraryStore.getState()).toMatchObject({ projects: [], hubProjectId: null,
       projectAutomationProjectId: null, cullRequest: null,
       pendingProjectCleanup: [{ operationId: 'operation-1', projectId: project.id }] });
@@ -1369,7 +1374,7 @@ describe('project deletion cleanup disposition', () => {
     useLibraryStore.setState({ hubProjectId: project.id });
     const failure = new Error('Library unavailable');
     vi.spyOn(libraryDb, 'deleteProjectWithTileIntegrity').mockRejectedValue(failure);
-    await expect(useLibraryStore.getState().deleteProject(project.id)).rejects.toBe(failure);
+    await expect(permanentlyDeleteProject(project.id)).rejects.toBe(failure);
     expect(useLibraryStore.getState()).toMatchObject({ projects: [project], hubProjectId: project.id, pendingProjectCleanup: [] });
   });
 
@@ -1436,7 +1441,7 @@ describe('project deletion cleanup disposition', () => {
     let finishRead!: (value: readonly { operationId: string; projectId: string | null }[]) => void;
     vi.spyOn(libraryDb, 'loadPendingProjectSeriesCleanupV1').mockImplementation(() => new Promise((resolve) => { finishRead = resolve; }));
     const hydration = useLibraryStore.getState().hydrateLibrary();
-    await useLibraryStore.getState().deleteProject(project.id);
+    await permanentlyDeleteProject(project.id);
     const newlyPending = [{ operationId: 'new-operation', projectId: project.id }];
     finishRead([]);
     await hydration;

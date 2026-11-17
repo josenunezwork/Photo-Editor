@@ -39,12 +39,14 @@ interface Attempt {
 }
 
 function modalShown(): boolean {
-  return document.querySelector('[role="dialog"]:not([data-state="closed"]):not([hidden]), [role="alertdialog"]:not([data-state="closed"]):not([hidden])') !== null;
+  return document.querySelector('[role="dialog"]:not([data-project-doc-details]):not([data-state="closed"]):not([hidden]), [role="alertdialog"]:not([data-state="closed"]):not([hidden])') !== null;
 }
 
 function tileControl(pane: HTMLElement, id: string, selector: string): HTMLButtonElement | null {
   const tiles = [...pane.querySelectorAll<HTMLElement>('[data-project-doc-tile]')].filter(tile => tile.dataset.projectDocTile === id);
-  return tiles.length === 1 ? tiles[0].querySelector<HTMLButtonElement>(selector) : null;
+  const details = [...pane.querySelectorAll<HTMLElement>('[data-project-doc-details]')].find(content => content.dataset.projectDocDetails === id);
+  return tiles.length === 1 ? details?.querySelector<HTMLButtonElement>(selector)
+    ?? tiles[0].querySelector<HTMLButtonElement>(selector) ?? tiles[0].querySelector<HTMLButtonElement>('[data-project-photo-target]') : null;
 }
 
 function revealInPane(pane: HTMLElement, control: HTMLElement): void {

@@ -21,7 +21,7 @@ import { isRecord } from '@/lib/guards';
  */
 export interface AutomationMutationExecutorDeps {
   assertDocumentTransitionIdle: () => void;
-  createBlankDocument: (payload: AutomationCreateBlankDocumentPayload) => AutomationEditorStatus;
+  createBlankDocument: (payload: AutomationCreateBlankDocumentPayload) => AutomationEditorStatus | Promise<AutomationEditorStatus>;
   getEditorCommands: () => readonly EditorCommandSource[];
   getRecipeById: (id: string) => AutomationRecipe | undefined;
   getStatus: () => AutomationEditorStatus;

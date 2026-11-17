@@ -1,3 +1,5 @@
+import { PROJECT_MANAGEMENT_COPY } from '@/ui/automation/shared/automationProjectManagementCopy';
+import { isProjectManagementPanelCommand } from '@/lib/automation/recipe/projectManagement';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 
 import { Bot, CheckCircle2, Clipboard, Download, FileJson, Files, FileText, Play, Radio, Save, Trash2, Upload, WandSparkles } from 'lucide-react';
@@ -29,6 +31,7 @@ import {
   automationCreateProject,
   automationListProjects,
   automationProjectAnalytics,
+  automationProjectPhotoMeasurements,
   automationUpdateProjectMetadata,
 } from '@/ui/automation/shared/automationProjectCommands';
 // The OpenAI-shaped provider seat moved to `agent-provider-lazy/` on 2026-09-05
@@ -562,8 +565,8 @@ export function AutomationPanel() {
       assertDocumentTransitionIdle: () => {
         useEditorStore.getState().assertDocumentTransitionIdle();
       },
-      createBlankDocument: (payload) => {
-        createAutomationBlankDocument(payload);
+      createBlankDocument: async (payload) => {
+        await createAutomationBlankDocument(payload, actions?.ensureRendererReady);
         return currentAutomationStatus();
       },
       getEditorCommands: () => editorCommandRegistry.getCommands(),
@@ -956,7 +959,7 @@ export function AutomationPanel() {
         const model = OPENAI_AUTOMATION_DEFAULT_MODEL;
         const { runOpenAiAutomationBrowserMockEdit } = await loadOpenAiAutomationBrowser();
         return runOpenAiAutomationBrowserMockEdit({
-        createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, {
+        createDocument: () => mutationExecutor.createBlankDocumentInSession(session, {
           dpi: 72,
           height: 1080,
           name: 'OpenAI mock instructed edit',
@@ -1013,7 +1016,7 @@ export function AutomationPanel() {
     try {
       const run = await mutationExecutor.withSession(async (session) => (await loadOpenAiAutomationBrowser()).runOpenAiAutomationBrowserMockSmoke({
         action: 'denoise',
-        createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, {
+        createDocument: () => mutationExecutor.createBlankDocumentInSession(session, {
           dpi: 72,
           height: 128,
           name: 'OpenAI mock smoke',
@@ -1241,6 +1244,17 @@ export function AutomationPanel() {
       return;
     }
 
+    if (isProjectManagementPanelCommand(command)) {
+      try {
+        const module = await import('@/ui/automation/shared/automationProjectManagement');
+        const result = command.command === 'run-project-selection'
+          ? await module.automationProjectSelection(command.request as import('@/lib/automation/recipe/projectManagement').ProjectManagementRequests['run-project-selection'], submitProjectBatch)
+          : await module.automationProjectManagement(command.command, command.request, actions);
+        setAgentCommandResult(agentCommandResultText(result));
+      } catch (error) { setAgentCommandErrors([errorMessage(error, PROJECT_MANAGEMENT_COPY.commandFailed)]); }
+      return;
+    }
+
     // Durable Library project group. These run the same shared operations the
     // window API and DOM-event transports use, so the manifest's three-transport
     // declaration for them is real rather than aspirational. They need no open
@@ -1250,6 +1264,7 @@ export function AutomationPanel() {
       || command.command === 'create-project'
       || command.command === 'update-project-metadata'
       || command.command === 'get-project-analytics'
+      || command.command === 'get-project-photo-measurements'
     ) {
       try {
         if (command.command === 'list-projects') {
@@ -1275,10 +1290,15 @@ export function AutomationPanel() {
           return;
         }
 
+        if (command.command === 'get-project-photo-measurements') {
+          setAgentCommandResult(agentCommandResultText(await automationProjectPhotoMeasurements(command.projectId)));
+          return;
+        }
+
         setAgentCommandResult(agentCommandResultText(await automationProjectAnalytics(command.projectId)));
         actions?.showToast('Read Library project analytics for Agent Command', 'success');
       } catch (error) {
-        const message = errorMessage(error, 'Library project command failed.');
+        const message = errorMessage(error, PROJECT_MANAGEMENT_COPY.commandFailed);
 
         setAgentCommandErrors([message]);
         actions?.showToast(message, 'error');
@@ -1433,7 +1453,7 @@ export function AutomationPanel() {
             }
             const { runOpenAiAutomationBrowserMockEdit } = await loadOpenAiAutomationBrowser();
             return runOpenAiAutomationBrowserMockEdit({
-            createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, command.document ?? {
+            createDocument: () => mutationExecutor.createBlankDocumentInSession(session, command.document ?? {
               dpi: 72,
               height: 1080,
               name: 'OpenAI mock instructed edit',
@@ -1481,7 +1501,7 @@ export function AutomationPanel() {
       }
 
       if (command.command === 'create-and-run-recipe-json' || command.command === 'create-and-run-recipe-json-variants') {
-        const recipeParse = parseAutomationRecipeJson(command.json);
+      const recipeParse = parseAutomationRecipeJson(command.json);
 
         if (!recipeParse.recipe) {
           setAgentCommandErrors(recipeParse.errors);

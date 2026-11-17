@@ -6,18 +6,20 @@ import type { Manifest } from 'vite';
 export interface ChunkEvaluationOrder {
   readonly label: string;
   readonly files: readonly string[];
+  readonly worker?: boolean;
 }
 
 /** Importing each chunk first exercises both sides of cycles hidden by a warm module registry. */
 export function chunkEvaluationOrders(manifest: Manifest): ChunkEvaluationOrder[] {
-  const chunks = [...new Set(Object.values(manifest).map(chunk => chunk.file).filter(file => file.endsWith('.js')))].sort();
-  const entries = Object.values(manifest).filter(chunk => chunk.isEntry).map(chunk => chunk.file);
+  const workerEntries = Object.values(manifest).filter(chunk => chunk.isEntry && chunk.file.startsWith('worker-lazy/')).map(chunk => chunk.file);
+  const chunks = [...new Set(Object.values(manifest).map(chunk => chunk.file).filter(file => file.endsWith('.js') && !workerEntries.includes(file)))].sort();
+  const entries = Object.values(manifest).filter(chunk => chunk.isEntry && !workerEntries.includes(chunk.file)).map(chunk => chunk.file);
   if (chunks.length === 0 || entries.length !== 1) throw new Error('Expected a production manifest with one application entry and JavaScript chunks.');
   const entry = entries[0]!;
-  return chunks.flatMap(file => [
+  return [...chunks.flatMap(file => [
     { label: `cold ${file}`, files: [file] },
     ...(file === entry ? [] : [{ label: `entry then ${file}`, files: [entry, file] }]),
-  ]);
+  ]), ...workerEntries.map(file => ({ label: `worker ${file}`, files: [file], worker: true }))];
 }
 
 /** Uses emitted bytes without the app's preload links, which would hide a first-import failure. */
@@ -58,7 +60,19 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
           await page.goto(origin);
           try {
             // A string keeps vite-node from rewriting browser imports into its SSR loader.
-            await page.evaluate(`(async () => {
+            if (order.worker) {
+              await page.evaluate(async (url) => {
+                const bootstrap = URL.createObjectURL(new Blob([`import(${JSON.stringify(url)}).then(() => postMessage('ready')).catch(error => { throw error; });`], { type: 'text/javascript' }));
+                const worker = new Worker(bootstrap, { type: 'module' });
+                try {
+                  await new Promise<void>((accept, reject) => {
+                    const timer = setTimeout(() => reject(new Error('Worker evaluation exceeded 15s')), 15000);
+                    worker.onmessage = () => { clearTimeout(timer); accept(); };
+                    worker.onerror = event => { clearTimeout(timer); reject(new Error(event.message)); };
+                  });
+                } finally { worker.terminate(); URL.revokeObjectURL(bootstrap); }
+              }, `${origin}/${order.files[0]}`);
+            } else await page.evaluate(`(async () => {
               let timer;
               try {
                 await Promise.race([

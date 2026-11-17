@@ -32,7 +32,7 @@
 
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
-import type { PixelBuffer } from '@/lib/export/encode';
+import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
@@ -363,6 +363,16 @@ async function readHandleMeta(file: File, kind: IngestKind): Promise<HandleMeta>
       };
     }
   }
+}
+
+/** Reuses each layered format's stored composite for local grid previews, without opening an editor tab. */
+export async function localProjectFilePreview(file: File): Promise<File | null> {
+  const kind = classifyFileName(file.name);
+  if (!kind || kind === 'raster') return null;
+  const meta = await readHandleMeta(file, kind);
+  if (!meta.thumbnailSource) return null;
+  const blob = await encodePixelsToBlob(meta.thumbnailSource, { format: 'png' });
+  return new File([blob], 'preview.png', { type: 'image/png' });
 }
 
 /** Everything the snapshot save needs: a document, a composite, and pixel readers. */

@@ -1481,3 +1481,32 @@ it('offers Export PNG beside Undo after keeping a transparent background cutout'
   fireEvent.click(exportBtn);
   expect(runExport).toHaveBeenCalledOnce();
 });
+
+
+it('lets project evidence questions submit without an open photo while photo edits still need one', () => {
+  const onInput = vi.fn();
+  const input = props({ view: noSource(), onInput, draft: { text: 'pick the best 5 portraits', context: null } });
+  const rendered = render(<AskExperience {...input} canReviewProject />);
+  const send = rendered.container.querySelector('form button[type="submit"]')!;
+  expect((send as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(send);
+  expect(onInput).toHaveBeenCalledWith({ type: 'submit', text: 'pick the best 5 portraits', context: null });
+  rendered.rerender(<AskExperience {...input} canReviewProject draft={{ text: 'Make it warmer', context: null }} />);
+  expect((rendered.container.querySelector('form button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+  rendered.rerender(<AskExperience {...input} />);
+  expect((rendered.container.querySelector('form button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('routes a project question to triage before a project export claims it', () => {
+  const onInput = vi.fn();
+  const exportSubmit = vi.fn();
+  const projectRequest = { matches: () => true, submit: exportSubmit };
+  const input = props({ view: noSource(), onInput, draft: { text: 'pick the best 5 portraits', context: null } });
+  const rendered = render(<AskExperience {...input} canReviewProject projectRequest={projectRequest} />);
+  fireEvent.click(rendered.container.querySelector('form button[type="submit"]')!);
+  expect(onInput).toHaveBeenCalledWith({ type: 'submit', text: 'pick the best 5 portraits', context: null });
+  expect(exportSubmit).not.toHaveBeenCalled();
+  rendered.rerender(<AskExperience {...input} canReviewProject projectRequest={projectRequest} draft={{ text: 'export everything as square 2000 px JPEGs', context: null }} />);
+  fireEvent.click(rendered.container.querySelector('form button[type="submit"]')!);
+  expect(exportSubmit).toHaveBeenCalledWith('export everything as square 2000 px JPEGs');
+});

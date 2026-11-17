@@ -53,6 +53,8 @@ function props(view: CreativeAssignmentViewV1, overrides: Partial<AskExperienceP
 }
 
 beforeEach(() => {
+  // jsdom has no 2D canvas; AskBeforeLayer reads a null context and draws nothing, which is what these tests assume.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   workspace = document.createElement('div');
   workspace.id = 'canvas-workspace';
   document.body.append(workspace);

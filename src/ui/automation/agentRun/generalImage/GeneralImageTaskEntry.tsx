@@ -1,3 +1,5 @@
+import { findLayerById } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageConnection } from './generalImageConnection';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
@@ -34,7 +36,7 @@ const PhotoWarmup = __AGENTIC_PROVIDERS__
   : () => null;
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend'> & Readonly<{ onOpenChange?: (open: boolean) => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend'> & Readonly<{ onOpenChange?: (open: boolean) => void; onKept?: () => void;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null;
   /**
@@ -62,11 +64,19 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const askRoot = useRef<HTMLElement | null>(null);
   const completionNotice = useRef<HTMLParagraphElement>(null);
   const keptUndo = useGeneralImageKeptUndo();
+  const editorDocument = useEditorStore(state => state.document);
+  const completionUndone = completion?.outcome === 'kept' && (keptUndo.undone || !findLayerById(editorDocument?.layers ?? [], completion.layerId));
   useEffect(() => {
-    if (completion && !hostVisible) completionNotice.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [completion, hostVisible]);
+    if (!completion || hostVisible) return;
+    const target = askRoot.current?.querySelector<HTMLElement>('[data-ask-engine-receipt]');
+    if (target && target !== conversation) setConversation(target);
+    completionNotice.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [completion, completionUndone, conversation, hostVisible]);
   useEffect(() => {
-    if (Host && hostVisible) firstStep(task.current, revealAddress)?.focus();
+    if (Host && hostVisible) {
+      const target = firstStep(task.current, revealAddress);
+      target?.focus({ preventScroll: target.matches('[data-general-image-send-card]') });
+    }
     else if (restoreFocus.current) { (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus(); restoreFocus.current = false; }
   // Only a newly mounted host moves focus; `revealAddress` is set in the same gesture that mounts it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -100,7 +110,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     const root = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? null;
     askRoot.current = root;
     setConversation(root?.querySelector<HTMLElement>('[data-ask-conversation-scroll]') ?? null);
-    if (result.outcome === 'kept') keptUndo.admit(result.before, result.layerId);
+    if (result.outcome === 'kept') { keptUndo.admit(result.before, result.layerId); onKept?.(); }
     setCompletion(result);
     restoreFocus.current = true;
     onOpenChange?.(false);
@@ -108,8 +118,9 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     if (result.outcome === 'discarded') { setHost(null); setRequest(null); }
   }
   const notice = completion ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
-    {completion.outcome === 'kept' ? RESULT_COPY.kept : RESULT_COPY.discarded}
-    {completion.outcome === 'kept' && keptUndo.available ? <button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button> : null}
+    {completion.outcome === 'kept' ? completionUndone ? COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
+    {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button></> : null}
+    {completion.outcome === 'kept' && !completionUndone ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
   </p> : null;
   const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<Suspense fallback={null}>{setup && actions?.generalImage ? <PhotoWarmup pairingAddress={setup.pairingAddress} enabled={!opening.current}
@@ -125,10 +136,12 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   </section></> : null}</>;
 }
 
-/** Where focus lands in a newly opened task: the address when asked for, else the request box when shown, else the first control. */
+/** A new task focuses its address when requested, then its send card, request box or first available control. */
 function firstStep(root: HTMLElement | null, address: boolean): HTMLElement | null {
   if (!root) return null;
   if (address) { const field = root.querySelector<HTMLInputElement>('[data-general-image-address] input'); if (field) return field; }
+  const card = root.querySelector<HTMLElement>('[data-general-image-send-card]');
+  if (card) return card;
   const box = [...root.querySelectorAll<HTMLTextAreaElement>('textarea')].find(element => !element.closest('[hidden]'));
   return box ?? root.querySelector<HTMLElement>('[data-general-image-body="true"] button:not(:disabled)');
 }

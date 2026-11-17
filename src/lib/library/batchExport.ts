@@ -171,6 +171,8 @@ export function projectExportTone(summary: BatchExportSummary): 'success' | 'err
 
 /** Injected side effects so the orchestrator stays free of IndexedDB / DOM. */
 export interface ProjectExportDeps {
+  /** A converted batch uses one explicit output suffix, independent of its source containers. */
+  extension?: string;
   /**
    * Reconstruct a document ref into a downloadable {@link File}, or `null` when
    * the source pixels/handle are unavailable. Snapshot refs go through
@@ -231,7 +233,7 @@ async function executeProjectExport(
   deps: ProjectExportDeps,
   control?: ProjectExportControl,
 ): Promise<ControlledProjectExportResult> {
-  const plan = planProjectExport(documents);
+  const plan = deps.extension ? planUniqueExportNames(documents, deps.extension) : planProjectExport(documents);
   const byId = new Map(documents.map((document) => [document.id, document]));
   const failed: BatchExportFailure[] = [];
   let succeeded = 0;
@@ -263,7 +265,7 @@ async function executeProjectExport(
       if (!file) {
         failed.push({ id: ref.id, title: ref.title, reason: 'The document’s pixels could not be read.' });
       } else {
-        const fileName = ref.source.kind === 'handle'
+        const fileName = !deps.extension && (ref.source.kind === 'handle' || ref.originalHandle)
           ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
           : entry.fileName;
         if (!current()) { stopped = true; break; }
