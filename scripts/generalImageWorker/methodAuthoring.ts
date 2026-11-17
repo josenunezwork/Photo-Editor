@@ -9,6 +9,7 @@ import type { GeneralImageMethodRecipeTone, GeneralImageMethodRecipeArtifact, Ge
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA } from '@/lib/automation/generalImage/methodRecipeSchema';
 import { readGeminiJpegGeometry } from './geminiJpegDecode';
+import { localMethodCatalog, LOCAL_METHOD_HELPER_DESCRIPTIONS } from '@/lib/automation/generalImage/methodLocalCatalog';
 
 export const METHOD_AUTHORING_LIMITS = Object.freeze({ calls: 4, capMicros: 2000000, milliseconds: 1200000, images: 12, imageBytes: 2 * 1024 * 1024, pixels: 2000000 });
 export type MethodAuthoringRecipient = 'openai' | 'gemini' | 'codex-cli' | 'claude-cli';
@@ -31,6 +32,10 @@ export interface MethodAuthoringCatalog {
   readonly recipeSteps: readonly AutomationRecipeStep[];
   readonly limits: GeneralImageMethodRecipeArtifact['limits'];
   readonly referenceProfile?: Readonly<{ digest: string; tone: Extract<GeneralImageMethodRecipeTone, { mode: 'reference' }> }>;
+}
+/** The author sees the same revisioned editing helpers the browser and catalogue executor admit. */
+export async function installedMethodAuthoringCatalog(referenceProfile?: MethodAuthoringCatalog['referenceProfile']): Promise<MethodAuthoringCatalog> {
+  return { ...await localMethodCatalog(), ...(referenceProfile ? { referenceProfile } : {}) };
 }
 /** This is the exact visible sharing choice, including all reference images and crops. It contains no target census. */
 export interface MethodAuthoringAdmission {
@@ -108,11 +113,22 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
     return { type: value === null ? 'null' : typeof value, enum: [value] };
   };
   const artifact = schema.properties.artifact as { properties: Record<string, unknown> };
+  artifact.properties.capabilityRevision = exact(catalog.revision);
+  for (const [field, identityKey, installed] of [
+    ['helpers', 'op', catalog.helpers], ['checks', 'metric', catalog.checks],
+  ] as const) {
+    const list = artifact.properties[field] as { items: { anyOf: Array<{ properties: Record<string, { enum?: string[] }> }> } };
+    list.items.anyOf = list.items.anyOf.flatMap(variant => {
+      const id = variant.properties[identityKey]?.enum?.[0];
+      const identity = installed.find(entry => ('op' in entry ? entry.op : entry.metric) === id);
+      return identity ? [{ ...variant, properties: { ...variant.properties, revision: exact(identity.revision), digest: exact(identity.digest) } }] : [];
+    });
+  }
   // The stored recipe grammar has optional fields; this authoring grammar advertises only host-supported exact steps.
   artifact.properties.recipe = object({ id: string(80), name: string(80), description: string(500), loop: { type: 'string', enum: ['social-variants', 'product-cleanup', 'thumbnail-cover', 'watermark-branding', 'proofing-handoff'] }, tags: { type: 'array', maxItems: 32, items: string(80) }, steps: { type: 'array', minItems: 1, maxItems: catalog.limits.steps, items: catalog.recipeSteps.length ? { anyOf: catalog.recipeSteps.map(exact) } : { type: 'string', enum: ['unavailable'] }, ...(catalog.recipeSteps.length ? {} : { maxItems: 0 }) } });
   return schema as unknown as Record<string, unknown>;
 }
-export const METHOD_AUTHORING_INSTRUCTIONS = 'Author a reusable device-local project method from only the admitted samples, request and references. Return one general-image-method-v6 JSON definition matching the schema. Use only the exact host catalog helper/check identities, supported fixed recipe steps and limits. Include all required checks as required:true. Never invent a capability, code, executable expression, proof, receipt, publication or provider action. No image generation. Preserve tone without comparable same-product or neutral reference evidence. Explain applicability and exclusions honestly; unseen targets have not been inspected. The complete embedded recipe needs at least one host-supported fixed step, even for a measurement-only proposal; fit-to-window changes the view, not the photo. The proposal grants no execution, saving or publication authority.';
+export const METHOD_AUTHORING_INSTRUCTIONS = 'Author a reusable device-local project method from only the admitted samples, request and references. Return one general-image-method-v6 JSON definition matching the schema. Use only the exact host catalog helper/check identities, supported fixed recipe steps and limits. Include all required checks as required:true. Never invent a capability, code, executable expression, proof, receipt, publication or provider action. No image generation. Preserve tone without comparable same-product or neutral reference evidence. Explain applicability and exclusions honestly; unseen targets have not been inspected. Use subject-evidence, frame-subject (margin 0.1 means 80% limiting-axis fill), background-fill and shadow for white studio editing. The targetProfile sets exact output dimensions and background; reference-tone additionally requires the supplied frozen comparable reference profile and fresh evidence on each source. For white studio editing require subject-position, subject-fill, background-evenness and background-residual checks; reference-tone also requires tone-clipping. Required evidence failures return needs-check locally. The embedded recipe needs a host-supported fixed step; fit-to-window only changes the view, while the helpers perform the edits. Do not substitute measurement-only review for requested edits the catalog supports. The proposal grants no execution, saving or publication authority.';
 
 /** Every adapter rechecks the exact disclosed copies before a count, generation or CLI image argument. */
 export function prepareMethodAuthoringContract(admission: MethodAuthoringAdmission, images: readonly MethodAuthoringImage[], stage: MethodAuthoringStage) {
@@ -121,7 +137,7 @@ export function prepareMethodAuthoringContract(admission: MethodAuthoringAdmissi
   if (canonical(images) !== canonical(admission.samples)) throw new Error('Only the exact admitted sample copies may leave the device.');
   return {
     instructions: METHOD_AUTHORING_INSTRUCTIONS, schema: authoringSchema(admission.catalog),
-    metadata: canonical({ operation: 'author-project-method', request: admission.request, references: admission.references, catalog: admission.catalog, imageGeneration: false }),
+    metadata: canonical({ operation: 'author-project-method', request: admission.request, references: admission.references, catalog: admission.catalog, helperUsage: Object.fromEntries(admission.catalog.helpers.map(h => [h.op, LOCAL_METHOD_HELPER_DESCRIPTIONS[h.op]])), imageGeneration: false }),
     images: copy(images),
   };
 }
@@ -136,11 +152,15 @@ export function validateAuthoredMethod(raw: unknown, admission: MethodAuthoringA
   const method = parseStoredGeneralImageMethodDefinition(raw);
   if (!method || method.schema !== 'general-image-method-v6') throw new Error('Invalid authored recipe method.');
   const artifact = method.artifact, catalog = admission.catalog;
+  const requiredChecks = new Set(catalog.requiredChecks);
+  if (artifact.helpers.some(h => h.op === 'frame-subject')) { requiredChecks.add('subject-position'); requiredChecks.add('subject-fill'); }
+  if (artifact.helpers.some(h => h.op === 'background-fill')) { requiredChecks.add('background-evenness'); requiredChecks.add('background-residual'); }
+  if (artifact.helpers.some(h => h.op === 'reference-tone')) requiredChecks.add('tone-clipping');
   if ((artifact.targetProfile.tone.mode === 'reference' ? !catalog.referenceProfile || artifact.referenceProfileDigest !== catalog.referenceProfile.digest || canonical(artifact.targetProfile.tone) !== canonical(catalog.referenceProfile.tone) : artifact.referenceProfileDigest !== null)
     || artifact.capabilityRevision !== catalog.revision
     || artifact.helpers.some(h => !catalog.helpers.some(c => c.op === h.op && c.revision === h.revision && c.digest === h.digest))
     || artifact.checks.some(h => !catalog.checks.some(c => c.metric === h.metric && c.revision === h.revision && c.digest === h.digest))
-    || catalog.requiredChecks.some(metric => !artifact.checks.some(c => c.metric === metric && c.required))
+    || [...requiredChecks].some(metric => !artifact.checks.some(c => c.metric === metric && c.required))
     || (Object.keys(catalog.limits) as Array<keyof typeof catalog.limits>).some(key => artifact.limits[key] > catalog.limits[key])
     || artifact.recipe.steps.some(step => !catalog.recipeSteps.some(allowed => canonical(step) === canonical(allowed)))) throw new Error('Authored method exceeds the actual local capability catalog.');
   return method;
