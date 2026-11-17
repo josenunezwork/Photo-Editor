@@ -1,7 +1,12 @@
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { useEffect, useState } from 'react';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePng } from '@/lib/automation/generalImage/pixels';
+import {
+  createGeneralImagePreview,
+  decodeGeneralImagePixels,
+  encodeGeneralImagePng,
+  getQuickGeneralImagePreviewUrl,
+} from '@/lib/automation/generalImage/pixels';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
 interface Entry { url: string | null; owners: number; ready: Promise<string | null> }
@@ -44,14 +49,15 @@ export function useCandidateImageUrl(pixels: GeneralImagePixels | null): string 
 
 /** A bounded first look can draw while the detailed scaled composition is still being prepared. */
 export function useCandidatePreviewUrl(pixels: GeneralImagePixels | null): string | null {
+  const quickUrl = pixels ? getQuickGeneralImagePreviewUrl(pixels) : null;
   const [loaded, setLoaded] = useState<{ pixels: GeneralImagePixels; url: string } | null>(null);
   useEffect(() => {
-    if (!pixels) return undefined;
+    if (!pixels || quickUrl) return undefined;
     let current = true;
     void createGeneralImagePreview(pixels, 'candidate', 'candidate').then(preview => {
       if (current) setLoaded({ pixels, url: preview.dataUrl });
     }, () => { if (current) setLoaded(null); });
     return () => { current = false; };
-  }, [pixels]);
-  return loaded?.pixels === pixels ? loaded.url : null;
+  }, [pixels, quickUrl]);
+  return quickUrl ?? (loaded?.pixels === pixels ? loaded.url : null);
 }

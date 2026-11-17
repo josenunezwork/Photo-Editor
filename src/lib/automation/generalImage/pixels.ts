@@ -5,6 +5,7 @@ import { measureGeneralImageDetailRetention } from './detailRetention';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
 
 const validBase64 = new Map<string, number>();
+const VALID_BASE64_CACHE_LIMIT = 12;
 const ASYNC_PIXEL_YIELD_BYTES = 262_144;
 const ASYNC_SLICE_BUDGET_MS = 6;
 
@@ -43,23 +44,52 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(parts.join(''));
 }
 
+/**
+ * Validates canonical RFC 4648 base64 for an exact byte length without allocating or decoding `expectedLength` bytes.
+ * Checks padded length, exact padding count, zero unused pad bits in the final data quantum, and strict base64 alphabet.
+ */
+export function isValidGeneralImageBase64(value: string, expectedLength: number): boolean {
+  if (
+    !Number.isSafeInteger(expectedLength)
+    || expectedLength < 1
+    || expectedLength > GENERAL_IMAGE_LIMITS.maxPixels * 4
+    || typeof value !== 'string'
+    || value.length !== Math.ceil(expectedLength / 3) * 4
+  ) {
+    return false;
+  }
+  if (validBase64.get(value) === expectedLength) return true;
+  const remainder = expectedLength % 3;
+  if (remainder === 0) {
+    if (value.endsWith('=')) return false;
+  } else if (remainder === 1) {
+    if (!value.endsWith('==') || !'AQgw'.includes(value[value.length - 3]!)) return false;
+  } else if (!value.endsWith('=') || value.endsWith('==') || !'AEIMQUYcgkosw048'.includes(value[value.length - 2]!)) {
+    return false;
+  }
+  if (!generalImageBase64Alphabet(value)) return false;
+  rememberValidBase64(value, expectedLength);
+  return true;
+}
+
+export function isValidGeneralImagePixels(pixels: GeneralImagePixels): boolean {
+  const length = generalImageByteLength(pixels.width, pixels.height);
+  return length !== null && isValidGeneralImageBase64(pixels.rgbaBase64, length);
+}
+
 export function decodeGeneralImageBytes(value: string, expectedLength: number): Uint8Array | null {
-  if (!Number.isSafeInteger(expectedLength) || expectedLength < 1 || expectedLength > GENERAL_IMAGE_LIMITS.maxPixels * 4
-    || typeof value !== 'string' || value.length !== Math.ceil(expectedLength / 3) * 4 || (!validBase64.has(value) && !generalImageBase64Alphabet(value))) return null;
+  if (!isValidGeneralImageBase64(value, expectedLength)) return null;
   try {
     const fromBase64 = nativeFromBase64();
     if (typeof fromBase64 === 'function') {
-      // Strict chunk handling rejects nonzero padding bits, so the canonical-form guard below needs no btoa round trip here.
       const bytes = fromBase64.call(Uint8Array, value, { lastChunkHandling: 'strict' });
       if (bytes.length !== expectedLength) return null;
-      rememberValidBase64(value, expectedLength);
       return bytes;
     }
     const binary = atob(value);
-    if (binary.length !== expectedLength || btoa(binary) !== value) return null;
+    if (binary.length !== expectedLength) return null;
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-    rememberValidBase64(value, expectedLength);
     return bytes;
   } catch { return null; }
 }
@@ -67,7 +97,7 @@ export function decodeGeneralImageBytes(value: string, expectedLength: number): 
 /** Canonical immutable strings can skip the alphabet scan; decoded arrays are always fresh and caller-owned. */
 function rememberValidBase64(value: string, length: number): void {
   validBase64.set(value, length);
-  while (validBase64.size > 2) validBase64.delete(validBase64.keys().next().value!);
+  while (validBase64.size > VALID_BASE64_CACHE_LIMIT) validBase64.delete(validBase64.keys().next().value!);
 }
 
 export function decodeGeneralImagePixels(pixels: GeneralImagePixels): Uint8Array | null {
@@ -249,11 +279,77 @@ export async function prepareGeneralImageKeepAsync(
   return Object.freeze({ changedPixels, candidateBytes: after, overlay });
 }
 
+const MAX_QUICK_PREVIEW_URLS = 6;
+const quickPreviewUrls = new Map<string, Readonly<{ width: number; height: number; dataUrl: string }>>();
+
+export function seedQuickGeneralImagePreviewUrl(width: number, height: number, rgbaBase64: string, dataUrl: string): void {
+  quickPreviewUrls.set(rgbaBase64, { width, height, dataUrl });
+  while (quickPreviewUrls.size > MAX_QUICK_PREVIEW_URLS) {
+    quickPreviewUrls.delete(quickPreviewUrls.keys().next().value!);
+  }
+}
+
+export function getQuickGeneralImagePreviewUrl(pixels: GeneralImagePixels): string | null {
+  const hit = quickPreviewUrls.get(pixels.rgbaBase64);
+  return hit && hit.width === pixels.width && hit.height === pixels.height ? hit.dataUrl : null;
+}
+
 /** One preview per live pixel object; exact source fields prevent reuse after caller mutation. */
 const previewMemo = new WeakMap<GeneralImagePixels, Readonly<{
   sourceWidth: number; sourceHeight: number; rgbaBase64: string;
   width: number; height: number; dataUrl: string;
 }>>();
+
+export function seedGeneralImagePreviewMemo(
+  pixels: GeneralImagePixels,
+  preview: Readonly<{ width: number; height: number; dataUrl: string }>,
+): void {
+  previewMemo.set(pixels, {
+    sourceWidth: pixels.width,
+    sourceHeight: pixels.height,
+    rgbaBase64: pixels.rgbaBase64,
+    width: preview.width,
+    height: preview.height,
+    dataUrl: preview.dataUrl,
+  });
+}
+
+export function copyGeneralImagePreviewMemo(from: GeneralImagePixels, to: GeneralImagePixels): void {
+  const cached = previewMemo.get(from);
+  if (cached && cached.sourceWidth === to.width && cached.sourceHeight === to.height && cached.rgbaBase64 === to.rgbaBase64) {
+    previewMemo.set(to, cached);
+  }
+}
+
+export function renderGeneralImagePreviewFromBytes(
+  sourceWidth: number,
+  sourceHeight: number,
+  bytes: Uint8Array,
+  assetId: string,
+  role: GeneralImagePreview['role'],
+): GeneralImagePreview {
+  const scale = Math.min(1, 512 / Math.max(sourceWidth, sourceHeight));
+  const width = Math.max(1, Math.round(sourceWidth * scale));
+  const height = Math.max(1, Math.round(sourceHeight * scale));
+  let data = bytes;
+  if (width !== sourceWidth || height !== sourceHeight) {
+    data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      const srcY = Math.min(sourceHeight - 1, Math.floor(y / scale)) * sourceWidth;
+      const dstRow = y * width;
+      for (let x = 0; x < width; x += 1) {
+        const source = (srcY + Math.min(sourceWidth - 1, Math.floor(x / scale))) * 4;
+        const dst = (dstRow + x) * 4;
+        data[dst] = bytes[source]!;
+        data[dst + 1] = bytes[source + 1]!;
+        data[dst + 2] = bytes[source + 2]!;
+        data[dst + 3] = bytes[source + 3]!;
+      }
+    }
+  }
+  const png = encodeRgba8Png({ width, height, data });
+  return { assetId, role, width, height, dataUrl: `data:image/png;base64,${bytesToBase64(png)}` };
+}
 
 const pendingPreviews = new WeakMap<GeneralImagePixels, { width: number; height: number; rgbaBase64: string; ready: Promise<GeneralImagePreview> }>();
 
@@ -499,8 +595,17 @@ export function formatGeneralImageVerifiedFactsFeedback(facts: GeneralImageVerif
 export async function encodeGeneralImagePixelsAsync(width: number, height: number, rgba: Uint8Array): Promise<GeneralImagePixels | null> {
   if (generalImageByteLength(width, height) !== rgba.length) return null;
   if (typeof window !== 'undefined' && typeof Worker !== 'undefined' && rgba.length > ASYNC_PIXEL_YIELD_BYTES) {
-    const { canPreparePixelsInWorker, preparePixelsInWorker } = await import('./pixelPreparationClient');
-    if (canPreparePixelsInWorker()) return preparePixelsInWorker({ kind: 'encode', width, height, rgba });
+    const [{ canPreparePixelsInWorker, preparePixelsInWorker }, { seedGeneralImagePixelDigest }] = await Promise.all([
+      import('./pixelPreparationClient'),
+      import('./pixelDigest'),
+    ]);
+    if (canPreparePixelsInWorker()) {
+      const prepared = await preparePixelsInWorker({ kind: 'encodeSource', width, height, rgba });
+      if (!prepared) return null;
+      seedGeneralImagePreviewMemo(prepared.pixels, prepared.preview);
+      seedGeneralImagePixelDigest(prepared.pixels, prepared.sha256);
+      return prepared.pixels;
+    }
   }
   return encodeGeneralImagePixels(width, height, rgba);
 }

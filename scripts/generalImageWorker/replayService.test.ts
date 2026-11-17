@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
+import { decodeImagePacket, encodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { createGeneralImageReplayService, REPLAY_ENGINE_ID } from './replayService';
 import { candidateFixtureService } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
@@ -27,10 +28,36 @@ it('pairs, replays a complete fixture result, cancels and reconnects without a p
   service = createGeneralImageReplayService({ port, origin }); await service.listen();
   expect((await call('status')).status).toBe(403);
   const token = await connect();
-  const status = parseGeneralImageWorkerStatus(await (await call('status', token)).json());
+  const statusRes = await call('status', token);
+  expect(statusRes.headers.get(IMAGE_PACKET_HEADER)).toBe(IMAGE_PACKET_VERSION);
+  const status = parseGeneralImageWorkerStatus(await statusRes.json());
   expect(status?.workerId).toBe(REPLAY_ENGINE_ID);
   const turn = parseGeneralImageModelTurnResult(await (await call('turn', token, planner)).json());
   expect(turn?.proposal.kind).toBe('image-edit');
+  const editPacket = await encodeImagePacket({
+    version: GENERAL_IMAGE_PROTOCOL,
+    taskId: 'task',
+    intentEpoch: 0,
+    source,
+    mask: null,
+    prompt: 'Warm it',
+    maxCostMicros: 100_000,
+    imageService: candidateFixtureService,
+  });
+  const editRes = await fetch(base + 'image-edit', {
+    method: 'POST',
+    headers: {
+      Origin: origin,
+      Authorization: `Bearer ${token}`,
+      'Content-Type': IMAGE_PACKET_TYPE,
+      Accept: `${IMAGE_PACKET_TYPE}, application/json`,
+    },
+    body: new Blob([editPacket.bytes as Uint8Array<ArrayBuffer>]),
+  });
+  expect(editRes.status).toBe(200);
+  expect(editRes.headers.get('content-type')).toBe(IMAGE_PACKET_TYPE);
+  const decodedEdit = await decodeImagePacket(new Uint8Array(await editRes.arrayBuffer()), new ImagePacketCache()) as { pixels: { width: number; height: number } };
+  expect(decodedEdit.pixels).toMatchObject({ width: 1, height: 1 });
   const variants = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, requestId: 'request', humanSelection: true, source, mask: null, variants: Array.from({ length: 3 }, () => ({ prompt: 'Warm it', explanation: 'Warm it' })), imageService: candidateFixtureService, maxCostMicrosPerCall: 100_000, reviewCeilingMicros: 210_000, selectorCeilingMicros: 21_000 };
   const output = await call('image-variants', token, variants);
   expect(output.status).toBe(200);

@@ -1,5 +1,16 @@
-import { IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from './binaryTransport';
+import {
+  clonePacketInput,
+  decodeImagePacket,
+  encodeEmptyImagePacket,
+  hasRgbaBase64,
+  ImagePacketCache,
+  IMAGE_PACKET_HEADER,
+  IMAGE_PACKET_RASTERS_HEADER,
+  IMAGE_PACKET_TYPE,
+  IMAGE_PACKET_VERSION,
+} from './binaryTransport';
 import { canPreparePixelsInWorker, preparePixelsInWorker } from './pixelPreparationClient';
+import { seedQuickGeneralImagePreviewUrl } from './pixels';
 import { parseGeneralImagePhotoWarmupRequest, parseGeneralImagePhotoWarmupResult } from './photoWarmup';
 import { createGeneralImageStatusRequest } from './statusRequest';
 import { GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
@@ -10,7 +21,7 @@ import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA } from './diagnosticCandidate
 import { createGeneralImageDiagnosticCandidateClient } from './diagnosticCandidateClient';
 import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA } from './diagnosticRasterTypes';
 import { parseGeneralImageDiagnosticRasterRequest, parseGeneralImageDiagnosticRasterResult, digestGeneralImageDiagnosticRaster, parseGeneralImageDiagnosticRasterRetireRequest, parseGeneralImageDiagnosticRasterRetireResult } from './diagnosticRasterProtocol';
-import { digestGeneralImagePixels } from './pixelDigest';
+import { digestGeneralImagePixels, seedGeneralImagePixelDigest } from './pixelDigest';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from './localRepairInputTypes';
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTypes';
@@ -100,14 +111,63 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     const code = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? ` (${status} ${value.code})` : ` (${status})`;
     throw new Error(`The local image worker refused the request${code}.`);
   }
+  const fallbackResponseCache = new ImagePacketCache();
+  async function prepareOutgoingPacket(packetInput: unknown, known: readonly string[]) {
+    if (packetInput === null || !binaryTransport || !canPreparePixelsInWorker()) return null;
+    if (!hasRgbaBase64(packetInput)) return encodeEmptyImagePacket(packetInput);
+    return preparePixelsInWorker({ kind: 'packet', body: packetInput, known });
+  }
+  async function readBinaryPacketBody(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    maxBytes: number,
+    requestSignal: AbortSignal,
+  ): Promise<unknown> {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const part = await readPart(reader, requestSignal);
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > maxBytes) throw new Error('The image worker response exceeds the limit.');
+      chunks.push(part.value);
+    }
+    let packetBytes: Uint8Array;
+    if (chunks.length === 1 && chunks[0]!.byteOffset === 0 && chunks[0]!.byteLength === chunks[0]!.buffer.byteLength) {
+      packetBytes = chunks[0]!;
+    } else {
+      packetBytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        packetBytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+    }
+    if (canPreparePixelsInWorker()) {
+      const transfer = packetBytes.byteOffset === 0
+        && packetBytes.byteLength === packetBytes.buffer.byteLength
+        && packetBytes.buffer instanceof ArrayBuffer
+        ? [packetBytes.buffer]
+        : undefined;
+      const decoded = await preparePixelsInWorker({ kind: 'decodePacket', bytes: packetBytes }, transfer);
+      for (const preview of decoded.previews) {
+        seedQuickGeneralImagePreviewUrl(preview.width, preview.height, preview.rgbaBase64, preview.dataUrl);
+        seedGeneralImagePixelDigest({ width: preview.width, height: preview.height, rgbaBase64: preview.rgbaBase64 }, preview.id);
+      }
+      return decoded.body;
+    }
+    return decodeImagePacket(packetBytes, fallbackResponseCache);
+  }
   async function request(path: string, body: unknown, signal: AbortSignal, timeoutMs = isShortControlPath(path, body) ? SHORT_REQUEST_TIMEOUT_MS : LONG_REQUEST_TIMEOUT_MS, onEvent?: (value: unknown) => Promise<void>): Promise<unknown> {
-    const packetInput = body !== null && binaryTransport ? structuredClone(body) : body;
-    let packet = body !== null && binaryTransport && canPreparePixelsInWorker()
-      ? await preparePixelsInWorker({ kind: 'packet', body: packetInput, known: [...knownRasters] }) : null;
+    const packetInput = body !== null && binaryTransport ? clonePacketInput(body) : body;
+    let packet = await prepareOutgoingPacket(packetInput, [...knownRasters]);
     let payload = body === null ? null : packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
     if (payload && (typeof payload === 'string' ? new TextEncoder().encode(payload).length : payload.size) > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
-    const headers = { Authorization: `Bearer ${pairing!.token}`, ...(payload === null ? {} : { 'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json' }) };
+    const headers = {
+      Authorization: `Bearer ${pairing!.token}`,
+      ...(payload === null ? {} : { 'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json' }),
+      ...(packet && !onEvent ? { Accept: `${IMAGE_PACKET_TYPE}, application/json` } : {}),
+    };
     for (let attempt = 0; ; attempt += 1) {
       const response = await connectedFetch(`${pairing!.origin}/v1/${path}`, {
         method: payload === null ? 'GET' : 'POST',
@@ -116,44 +176,52 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       });
       if (response.headers.get(IMAGE_PACKET_HEADER) === IMAGE_PACKET_VERSION) binaryTransport = true;
       const contentType = (response.headers.get('Content-Type') ?? '').toLowerCase();
+      const binaryResponse = response.ok && contentType.startsWith(IMAGE_PACKET_TYPE);
       const streaming = response.ok && contentType.startsWith('application/x-ndjson');
       const maxResponseBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (streaming ? GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 2 : 1);
       const length = response.headers.get('Content-Length');
       if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxResponseBytes)) throw new Error('The image worker response exceeds the limit.');
       const reader = response.body?.getReader();
       if (!reader) throw new Error('The image worker returned an empty response.');
-      const decoder = new TextDecoder('utf-8', { fatal: true });
-      let size = 0; let content = ''; let value: unknown;
-      try {
-        for (;;) {
-          const part = await readPart(reader, requestSignal);
-          if (part.done) break;
-          size += part.value.byteLength;
-          if (size > maxResponseBytes) throw new Error('The image worker response exceeds the limit.');
-          content += decoder.decode(part.value, { stream: true });
-          if (streaming) {
-            let newline: number;
-            while ((newline = content.indexOf('\n')) >= 0) {
-              const event: unknown = JSON.parse(content.slice(0, newline)); content = content.slice(newline + 1);
-              const completion = readExactDataRecord(event, { required: ['result'] });
-              if (completion) value = completion.result;
-              else if (onEvent) await onEvent(event);
-              else throw new Error('Unexpected candidate stream.');
+      let value: unknown;
+      if (binaryResponse) {
+        try {
+          value = await readBinaryResponseChecked(reader, maxResponseBytes, requestSignal);
+        } finally { await reader.cancel().catch(() => undefined); }
+      } else {
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        let size = 0; let content = '';
+        try {
+          for (;;) {
+            const part = await readPart(reader, requestSignal);
+            if (part.done) break;
+            size += part.value.byteLength;
+            if (size > maxResponseBytes) throw new Error('The image worker response exceeds the limit.');
+            content += decoder.decode(part.value, { stream: true });
+            if (streaming) {
+              let newline: number;
+              while ((newline = content.indexOf('\n')) >= 0) {
+                const event: unknown = JSON.parse(content.slice(0, newline)); content = content.slice(newline + 1);
+                const completion = readExactDataRecord(event, { required: ['result'] });
+                if (completion) value = completion.result;
+                else if (onEvent) await onEvent(event);
+                else throw new Error('Unexpected candidate stream.');
+              }
             }
           }
-        }
-        content += decoder.decode();
-        if (!streaming) value = JSON.parse(content) as unknown;
-        else if (content.trim() || value === undefined) throw new Error('Incomplete candidate stream.');
-      } finally { await reader.cancel().catch(() => undefined); }
+          content += decoder.decode();
+          if (!streaming) value = JSON.parse(content) as unknown;
+          else if (content.trim() || value === undefined) throw new Error('Incomplete candidate stream.');
+        } finally { await reader.cancel().catch(() => undefined); }
+      }
       if (response.ok) {
         rememberRasters(response, packet?.ids);
         return value;
       }
       if (packet && attempt === 0 && response.status === 409 && isExactDataRecord(value) && value.code === 'image-cache-miss') {
         knownRasters.clear();
-        packet = await preparePixelsInWorker({ kind: 'packet', body: packetInput, known: [] });
-        payload = new Blob([packet.bytes as Uint8Array<ArrayBuffer>]);
+        packet = await prepareOutgoingPacket(packetInput, []);
+        payload = new Blob([packet!.bytes as Uint8Array<ArrayBuffer>]);
         if (payload.size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
         continue;
       }
@@ -165,48 +233,73 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       throwResponseError(path, response.status, value);
     }
   }
+  async function readBinaryResponseChecked(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    maxBytes: number,
+    requestSignal: AbortSignal,
+  ): Promise<unknown> {
+    try {
+      return await readBinaryPacketBody(reader, maxBytes, requestSignal);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'The image worker response exceeds the limit.') throw error;
+      if (requestSignal.aborted) throw error;
+      throw new Error('The image worker returned an invalid response.');
+    }
+  }
   async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<unknown> {
     if (!onPartial) return request(path, body, signal);
-    const packetInput = binaryTransport ? structuredClone(body) : body;
-    let packet = binaryTransport && canPreparePixelsInWorker() ? await preparePixelsInWorker({ kind: 'packet', body: packetInput, known: [...knownRasters] }) : null;
+    const packetInput = binaryTransport ? clonePacketInput(body) : body;
+    let packet = await prepareOutgoingPacket(packetInput, [...knownRasters]);
     let payload = packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
     if ((typeof payload === 'string' ? new TextEncoder().encode(payload).length : payload.size) > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(LONG_REQUEST_TIMEOUT_MS)]);
-    const headers = { Authorization: `Bearer ${pairing!.token}`, 'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json', Accept: 'application/x-ndjson, application/json' };
+    const headers = {
+      Authorization: `Bearer ${pairing!.token}`,
+      'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json',
+      Accept: packet ? `${IMAGE_PACKET_TYPE}, application/x-ndjson, application/json` : 'application/x-ndjson, application/json',
+    };
     const maxStreamBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 1);
     for (let attempt = 0; ; attempt += 1) {
       const response = await connectedFetch(`${pairing!.origin}/v1/${path}`, {
         method: 'POST', headers, body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: requestSignal,
       });
       const contentType = (response.headers.get('Content-Type') ?? '').toLowerCase();
+      const binaryResponse = response.ok && contentType.startsWith(IMAGE_PACKET_TYPE);
       const ndjson = response.ok && contentType.startsWith('application/x-ndjson');
       const maxBytes = ndjson ? maxStreamBytes : GENERAL_IMAGE_MAX_WIRE_BYTES;
       const length = response.headers.get('Content-Length');
       if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) throw new Error('The image worker response exceeds the limit.');
       const reader = response.body?.getReader();
       if (!reader) throw new Error('The image worker returned an empty response.');
-      const decoder = new TextDecoder('utf-8', { fatal: true });
       if (!ndjson) {
-        let size = 0; let content = ''; let value: unknown;
-        try {
-          for (;;) {
-            const part = await readPart(reader, requestSignal);
-            if (part.done) break;
-            size += part.value.byteLength;
-            if (size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
-            content += decoder.decode(part.value, { stream: true });
-          }
-          content += decoder.decode();
-          value = JSON.parse(content) as unknown;
-        } finally { await reader.cancel().catch(() => undefined); }
+        let value: unknown;
+        if (binaryResponse) {
+          try {
+            value = await readBinaryResponseChecked(reader, GENERAL_IMAGE_MAX_WIRE_BYTES, requestSignal);
+          } finally { await reader.cancel().catch(() => undefined); }
+        } else {
+          const decoder = new TextDecoder('utf-8', { fatal: true });
+          let size = 0; let content = '';
+          try {
+            for (;;) {
+              const part = await readPart(reader, requestSignal);
+              if (part.done) break;
+              size += part.value.byteLength;
+              if (size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
+              content += decoder.decode(part.value, { stream: true });
+            }
+            content += decoder.decode();
+            value = JSON.parse(content) as unknown;
+          } finally { await reader.cancel().catch(() => undefined); }
+        }
         if (response.ok) {
           rememberRasters(response, packet?.ids);
           return value;
         }
         if (packet && attempt === 0 && response.status === 409 && isExactDataRecord(value) && value.code === 'image-cache-miss') {
           knownRasters.clear();
-          packet = await preparePixelsInWorker({ kind: 'packet', body: packetInput, known: [] });
-          payload = new Blob([packet.bytes as Uint8Array<ArrayBuffer>]);
+          packet = await prepareOutgoingPacket(packetInput, []);
+          payload = new Blob([packet!.bytes as Uint8Array<ArrayBuffer>]);
           if (payload.size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
           continue;
         }
@@ -217,6 +310,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         }
         throwResponseError(path, response.status, value);
       }
+      const decoder = new TextDecoder('utf-8', { fatal: true });
       let size = 0; let buffer = ''; let nextPartialIndex = 0; let finalResult: unknown; let hasResult = false;
       const consumeLine = (rawLine: string) => {
         const line = rawLine.trim();

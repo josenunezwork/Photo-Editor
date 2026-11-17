@@ -1,10 +1,22 @@
 import { createServer, type IncomingMessage } from 'node:http';
+import {
+  decodeImagePacket,
+  encodeImagePacket,
+  hasRgbaBase64,
+  ImagePacketCache,
+  IMAGE_PACKET_HEADER,
+  IMAGE_PACKET_RASTERS_HEADER,
+  IMAGE_PACKET_TYPE,
+  IMAGE_PACKET_VERSION,
+} from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
-import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { candidateFixtureResult, candidateFixtureStatus, streamCandidateFixtureOutcomes } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageModelRequest, parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
 import { parseGeneralImageImageVariantsRequest } from '@/lib/automation/generalImage/imageVariantProtocol';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 
 export const REPLAY_ENGINE_ID = 'replay-engine';
@@ -13,13 +25,32 @@ export const REPLAY_ENGINE_LABEL = 'Replay engine — no real generation';
 /** A separate, credential-free HTTP peer reuses the recorded e2e scenario; it has no provider or sandbox dispatch. */
 export function createGeneralImageReplayService(options: Readonly<{ port: number; origin: string }>) {
   const pairing = createEnginePairing();
+  const imageCache = new ImagePacketCache();
   const tasks = new Map<string, { planner: GeneralImageModelRequest; expires: number; cancelled: boolean }>();
   const server = createServer((request, response) => {
     const release = pairing.hold(request.headers.authorization ?? '');
+    const commonHeaders = {
+      [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION,
+      'Access-Control-Expose-Headers': `${IMAGE_PACKET_HEADER}, ${IMAGE_PACKET_RASTERS_HEADER}`,
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': options.origin,
+      Vary: 'Origin',
+      'X-Content-Type-Options': 'nosniff',
+    };
     const reply = (status: number, value: unknown) => {
       if (response.destroyed || response.writableEnded) return;
-      response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': options.origin, Vary: 'Origin', 'X-Content-Type-Options': 'nosniff' });
+      response.writeHead(status, { 'Content-Type': 'application/json', ...commonHeaders });
       response.end(JSON.stringify(value));
+    };
+    const replyPacketOrJson = async (status: number, value: unknown) => {
+      if (response.destroyed || response.writableEnded) return;
+      if (status === 200 && typeof request.headers.accept === 'string' && request.headers.accept.includes(IMAGE_PACKET_TYPE) && hasRgbaBase64(value)) {
+        const packet = await encodeImagePacket(value);
+        response.writeHead(200, { 'Content-Type': IMAGE_PACKET_TYPE, 'Content-Length': String(packet.bytes.byteLength), ...commonHeaders });
+        response.end(Buffer.from(packet.bytes.buffer, packet.bytes.byteOffset, packet.bytes.byteLength));
+        return;
+      }
+      reply(status, value);
     };
     async function handle() {
       const local = ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(request.socket.remoteAddress ?? '');
@@ -34,22 +65,74 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
       if (request.method === 'GET' && path === '/v1/delivery-gate/status') { reply(200, { version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, ready: false, segmentation: null, gateVersion: 1 }); return; }
       if (request.method !== 'POST') { reply(404, { code: 'replay-route-unavailable' }); return; }
       for (const [id, task] of tasks) if (task.expires <= Date.now()) { task.cancelled = true; tasks.delete(id); }
-      const body = await readReplayBody(request);
+      const body = await readReplayBody(request, imageCache);
       if (path === '/v1/turn') {
-        const planner = parseGeneralImageModelRequest(body);
-        if (!planner || planner.role !== 'planner' || !planner.imageServicesAllowed || !planner.shareEvidence) { reply(400, { code: 'invalid-request' }); return; }
-        if (!tasks.has(planner.taskId) && tasks.size >= 32) { reply(409, { code: 'replay-capacity' }); return; }
-        tasks.set(planner.taskId, { planner, expires: Date.now() + 15 * 60_000, cancelled: false });
-        reply(200, generalImageTestTurn(planner, { kind: 'image-edit', sourceAssetId: 'source', maskAssetId: null, prompt: 'Make the photo warmer', explanation: REPLAY_ENGINE_LABEL })); return;
+        const turn = parseGeneralImageModelRequest(body);
+        if (!turn) { reply(400, { code: 'invalid-request' }); return; }
+        if (turn.role === 'critic') {
+          const reqIds = turn.requirements.map(item => item.id);
+          const sourceFull = turn.qualityEvidence?.views.find(v => v.role === 'source' && v.kind === 'individual-full')?.viewId ?? 'source-full';
+          const candFull = turn.qualityEvidence?.views.find(v => v.role === 'candidate' && v.kind === 'individual-full')?.viewId ?? 'candidate-full';
+          reply(200, generalImageTestTurn(turn, {
+            kind: 'critique',
+            verdict: 'accept',
+            summary: REPLAY_ENGINE_LABEL,
+            issues: [],
+            metRequirementIds: reqIds,
+            unmetRequirementIds: [],
+            ...(turn.qualityEvidence && reqIds[0]
+              ? {
+                  qualityEvidence: {
+                    version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,
+                    viewSetDigest: turn.qualityEvidence.viewSetDigest,
+                    findings: [{
+                      requirementId: reqIds[0],
+                      viewIds: [sourceFull, candFull],
+                      bbox: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
+                      category: 'color',
+                      sourceObservation: 'Original tones.',
+                      candidateObservation: 'Replay warm tones.',
+                      origin: 'intentional-or-valid',
+                      disposition: 'nonissue',
+                      severity: 'none',
+                      confidence: 'high',
+                      suggestedIntervention: 'none',
+                    }],
+                  },
+                }
+              : {}),
+          }));
+          return;
+        }
+        if (!turn.imageServicesAllowed || !turn.shareEvidence) { reply(400, { code: 'invalid-request' }); return; }
+        if (!tasks.has(turn.taskId) && tasks.size >= 32) { reply(409, { code: 'replay-capacity' }); return; }
+        tasks.set(turn.taskId, { planner: turn, expires: Date.now() + 15 * 60_000, cancelled: false });
+        reply(200, generalImageTestTurn(turn, { kind: 'image-edit', sourceAssetId: 'source', maskAssetId: null, prompt: 'Make the photo warmer', explanation: REPLAY_ENGINE_LABEL })); return;
+      }
+      if (path === '/v1/image-edit') {
+        const parsed = parseGeneralImageServiceRequest(body), task = parsed ? tasks.get(parsed.taskId) : undefined;
+        if (!parsed || !task || task.cancelled || parsed.intentEpoch !== task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
+        const rgba = new Uint8Array(decodeGeneralImagePixels(parsed.source)!);
+        for (let offset = 0; offset < rgba.length; offset += 4) rgba[offset] = Math.min(255, rgba[offset]! + 25);
+        const pixels = encodeGeneralImagePixels(parsed.source.width, parsed.source.height, rgba)!;
+        if (task.cancelled || task.expires <= Date.now()) { reply(409, { code: 'task-cancelled' }); return; }
+        await replyPacketOrJson(200, { pixels, summary: REPLAY_ENGINE_LABEL, measurements: {}, chargedMicros: parsed.maxCostMicros, costStatus: 'upper-bound' });
+        return;
       }
       if (path === '/v1/image-variants') {
         const parsed = parseGeneralImageImageVariantsRequest(body), task = parsed ? tasks.get(parsed.taskId) : undefined;
         if (!parsed || !task || task.cancelled || !parsed.humanSelection || parsed.intentEpoch !== task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
-        const outcomes = await candidateFixtureOutcomes(parsed, task.planner);
-        if (task.cancelled || task.expires <= Date.now()) { reply(409, { code: 'task-cancelled' }); return; }
-        response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': options.origin, Vary: 'Origin' });
-        for (const outcome of outcomes) response.write(JSON.stringify({ outcome }) + '\n');
-        response.end(JSON.stringify({ result: candidateFixtureResult(parsed, outcomes) }) + '\n'); return;
+        if (task.expires <= Date.now()) { reply(409, { code: 'task-cancelled' }); return; }
+        response.writeHead(200, { 'Content-Type': 'application/x-ndjson', ...commonHeaders });
+        const outcomes = await streamCandidateFixtureOutcomes(parsed, task.planner, outcome => {
+          if (!response.destroyed && !response.writableEnded && !task.cancelled) {
+            response.write(JSON.stringify({ outcome }) + '\n');
+          }
+        });
+        if (!response.destroyed && !response.writableEnded) {
+          response.end(JSON.stringify({ result: candidateFixtureResult(parsed, outcomes) }) + '\n');
+        }
+        return;
       }
       if (body && typeof body === 'object' && 'taskId' in body && typeof body.taskId === 'string') {
         const task = tasks.get(body.taskId);
@@ -58,7 +141,11 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
       }
       reply(404, { code: 'replay-route-unavailable' });
     }
-    void handle().catch(() => reply(400, { code: 'invalid-request' })).finally(release);
+    void handle().catch(error => {
+      if (error instanceof Error && error.message === 'image-transport-mismatch') { reply(415, { code: 'image-transport-mismatch' }); return; }
+      if (error instanceof Error && error.message === 'image-cache-miss') { reply(409, { code: 'image-cache-miss' }); return; }
+      reply(400, { code: 'invalid-request' });
+    }).finally(release);
   });
   server.requestTimeout = 35_000; server.headersTimeout = 10_000; server.maxConnections = 64;
   return {
@@ -67,15 +154,18 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
   };
 }
 
-async function readReplayBody(request: IncomingMessage): Promise<unknown> {
-  if (request.headers['content-type'] !== 'application/json') throw new Error('invalid-content-type');
+async function readReplayBody(request: IncomingMessage, imageCache: ImagePacketCache): Promise<unknown> {
+  const binary = request.headers['content-type'] === IMAGE_PACKET_TYPE;
+  if (!binary && request.headers['content-type']?.startsWith('application/vnd.gimpshop.image-packet')) throw new Error('image-transport-mismatch');
+  if (!binary && request.headers['content-type'] !== 'application/json') throw new Error('invalid-content-type');
   const chunks: Buffer[] = []; let size = 0;
   for await (const chunk of request) {
     const bytes = Buffer.from(chunk as Uint8Array); size += bytes.length;
     if (size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('request-too-large');
     chunks.push(bytes);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  const bytes = Buffer.concat(chunks);
+  return binary ? await decodeImagePacket(bytes, imageCache) : JSON.parse(bytes.toString('utf8')) as unknown;
 }
 
 export async function runGeneralImageReplay(args: readonly string[]): Promise<void> {

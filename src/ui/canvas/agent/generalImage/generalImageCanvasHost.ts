@@ -5,7 +5,7 @@ import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels, encodeGeneralImagePixelsAsync } from '@/lib/automation/generalImage/pixels';
+import { copyGeneralImagePreviewMemo, decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels, encodeGeneralImagePixelsAsync } from '@/lib/automation/generalImage/pixels';
 import {
   compositeAreaEditPatch,
   downsampleAreaSourceRgba,
@@ -919,10 +919,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             requestSourceRgba,
             selectionName,
           }));
+          const asset = Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels });
+          copyGeneralImagePreviewMemo(pixels, asset);
           return Object.freeze({
             binding,
             sourceKey,
-            asset: Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels }),
+            asset,
             selectionMask: Object.freeze({ id: 'selection', name: selectionName, role: 'mask' as const, ...selectionMask }),
             areaEdit: frozenPlan,
           });
@@ -1036,10 +1038,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           previewHeight,
         });
         rememberPublishedScaledContinuity(sourceKey, scalePlan);
+        const asset = Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels });
+        copyGeneralImagePreviewMemo(pixels, asset);
         return rememberCapture(Object.freeze({
           binding,
           sourceKey,
-          asset: Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels }),
+          asset,
           ...(selectionMask ? { selectionMask: Object.freeze({ id: 'selection', name: selectionMode === 'protected' ? 'Protected selection complement' : 'Current selection', role: 'mask' as const, ...selectionMask }) } : {}),
           scaledPhoto: scalePlan,
         }));
@@ -1076,10 +1080,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         selectionMask = encodeGeneralImagePixels(source.width, source.height, mask);
         if (!selectionMask) return null;
       }
+      const asset = Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels });
+      copyGeneralImagePreviewMemo(pixels, asset);
       return rememberCapture(Object.freeze({
         binding,
         sourceKey,
-        asset: Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels }),
+        asset,
         ...(selectionMask ? { selectionMask: Object.freeze({ id: 'selection', name: selectionMode === 'protected' ? 'Protected selection complement' : 'Current selection', role: 'mask' as const, ...selectionMask }) } : {}),
       }));
     },
