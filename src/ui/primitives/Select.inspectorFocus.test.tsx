@@ -69,6 +69,23 @@ afterEach(() => {
 });
 
 describe('Select inside the narrow Inspector', () => {
+  it('notifies after the exit animation releases modal visibility', async () => {
+    retainSelectExitAnimation();
+    const user = userEvent.setup();
+    const closed = vi.fn();
+    render(<Select label="Blend mode" onClosed={closed} options={choices} value="normal" />);
+    screen.getByRole('combobox', { name: 'Blend mode' }).focus();
+    await user.keyboard('{ArrowDown}');
+    const listbox = await screen.findByRole('listbox');
+    await user.keyboard('{Escape}');
+    expect(listbox.getAttribute('data-state')).toBe('closed');
+    expect(listbox.isConnected).toBe(true);
+    expect(closed).not.toHaveBeenCalled();
+    finishSelectExit(listbox);
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    expect(listbox.isConnected).toBe(false);
+  });
+
   it('does not use listbox ownership as proof that ArrowDown focused the next option', async () => {
     const user = userEvent.setup();
     render(<NarrowInspectorSelect />);

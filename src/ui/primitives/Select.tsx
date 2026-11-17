@@ -43,6 +43,8 @@ interface SelectProps {
   disabled?: boolean;
   disabledTooltip?: ReactNode;
   onChange?: (value: string) => void;
+  /** Runs after the closing popup releases its modal visibility and focus ownership. */
+  onClosed?: () => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   preview?: SelectPreviewConfig;
@@ -68,6 +70,7 @@ export function Select({
   disabled = false,
   disabledTooltip,
   onChange,
+  onClosed,
   open,
   onOpenChange,
   preview,
@@ -304,6 +307,7 @@ export function Select({
               ) {
                 event.preventDefault();
               }
+              onClosed?.();
             }}
             className="z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] flex-col overflow-hidden floating-material rounded-floating border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
             data-gimpshop-focus-layer="true"
