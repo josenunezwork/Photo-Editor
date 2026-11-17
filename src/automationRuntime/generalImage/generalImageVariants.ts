@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageImageReceipt, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, type GeneralImageImageVariantCount, type GeneralImageImageVariantsCapacity, type GeneralImageImageVariantsRequest, type GeneralImageImageVariantsResult, type GeneralImageImageVariantsSelectResult } from '@/lib/automation/generalImage/imageVariantTypes';
 import { parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsRevokeResult } from '@/lib/automation/generalImage/imageVariantProtocol';
 import { imageVariantsFitBounds } from '@/lib/automation/generalImage/imageVariantBounds';
@@ -72,14 +72,17 @@ export function createGeneralImageVariantsRevocation(state: GeneralImageVariants
   return { state, direction: null, control: null, done, resolve, resumeIdle };
 }
 
-/** Exact drain acknowledgment releases only conclusively unsent own image reservations; null keeps the barrier. */
-export function generalImageVariantsRevokeRelease(batch: Pick<GeneralImageVariantsBatchState, 'identity' | 'count' | 'ceiling'>, value: unknown): Readonly<{ admitted: boolean; assignmentMicros: number; ceilingMicros: number; calls: number }> | null {
+/** A drained acknowledgment settles own usage-bearing receipts or conclusively unsent holds; null keeps the barrier. */
+export function generalImageVariantsRevokeRelease(batch: Pick<GeneralImageVariantsBatchState, 'identity' | 'count' | 'ceiling'>, value: unknown): Readonly<{ admitted: boolean; assignmentMicros: number; ceilingMicros: number; calls: number; actualReceipts?: readonly GeneralImageImageReceipt[] }> | null {
   const ack = parseGeneralImageImageVariantsRevokeResult(value), { identity, count, ceiling } = batch;
   if (!ack || ack.taskId !== identity.taskId || ack.intentEpoch !== identity.intentEpoch || ack.requestId !== identity.requestId) return null;
   if (!ack.generationAdmitted) return ack.imageReceipts.length === 0 ? Object.freeze({ admitted: false, assignmentMicros: count * ceiling, ceilingMicros: count * ceiling, calls: count }) : null;
-  if (ack.imageReceipts.length !== count || ack.imageReceipts.some(receipt => receipt.reservedMicros > ceiling || receipt.retainedMicros < 0 || receipt.retainedMicros > ceiling)) return null;
+  if (ack.imageReceipts.length !== count || ack.imageReceipts.some(receipt => receipt.reservedMicros > ceiling || receipt.retainedMicros < 0 || receipt.retainedMicros > ceiling && !receipt.actual)) return null;
   const unsent = ack.imageReceipts.filter(receipt => receipt.dispatch === 'notSent');
-  return Object.freeze({ admitted: true, assignmentMicros: unsent.reduce((sum, receipt) => sum + ceiling - receipt.retainedMicros, 0), ceilingMicros: unsent.length * ceiling, calls: unsent.length });
+  const settled = ack.imageReceipts.filter(receipt => receipt.dispatch === 'notSent' || receipt.actual);
+  const released = settled.reduce((sum, receipt) => sum + ceiling - receipt.retainedMicros, 0);
+  const actualReceipts = ack.imageReceipts.flatMap(receipt => receipt.actual ? [receipt.actual] : []);
+  return Object.freeze({ admitted: true, assignmentMicros: released, ceilingMicros: released, calls: unsent.length, ...(actualReceipts.length ? {actualReceipts} : {}) });
 }
 
 export type GeneralImageVariantsOperation = 'image-edit' | 'image-variants-select' | 'image-variants-finish';

@@ -1,4 +1,5 @@
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
+import { generalImageReceiptFromResult, parseGeneralImageImageReceipt } from '@/lib/automation/generalImage/imageReceipt';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageImageReceipt, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageImageVariantOutcome, GeneralImageImageVariantReceipt, GeneralImageImageVariantsRequest } from '@/lib/automation/generalImage/imageVariantTypes';
 import { ImageServiceFailure } from './imageServiceFailure';
@@ -19,6 +20,7 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
   variantId: (ordinal: number) => string;
   current: () => boolean;
   register: (ordinal: number, result: GeneralImageServiceResult, signal: AbortSignal) => Promise<GeneralImageServiceResult | null>;
+  settled?: (result: GeneralImageImageReceipt) => void;
   failed: (ordinal: number, failure: ImageServiceFailure) => void;
 }>): Promise<readonly GeneralImageImageVariantOutcome[]> {
   const { signal } = ports;
@@ -40,6 +42,7 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
   })() : null;
   return await Promise.all(request.variants.map(async (_, ordinal): Promise<GeneralImageImageVariantOutcome> => {
     let release: (() => void) | null = null, dispatchedAt: number | null = null;
+    let spend: GeneralImageImageReceipt | null = null;
     let result: GeneralImageServiceResult | null = null, failure: ImageServiceFailure | null = null;
     try {
       let raw: unknown;
@@ -50,19 +53,26 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
         dispatchedAt = Date.now();
         raw = ordinal === 0 && forwardPartial ? await ports.imageEdit(outbound(ordinal), signal, forwardPartial) : await ports.imageEdit(outbound(ordinal), signal);
       }
+      if (raw && typeof raw === 'object') {
+        spend = parseGeneralImageImageReceipt(generalImageReceiptFromResult(raw as GeneralImageServiceResult));
+        if (spend && (spend.costStatus === 'actual' || spend.chargedMicros <= request.maxCostMicrosPerCall)) host.settled?.(spend);
+        else spend = null;
+      }
       result = parseGeneralImageServiceResult(raw);
-      if (!result || result.method || result.workingOutput || result.chargedMicros > request.maxCostMicrosPerCall) throw new ImageServiceFailure('invalid', 'sent');
+      if (!result || result.method || result.workingOutput || result.chargedMicros > request.maxCostMicrosPerCall && result.costStatus !== 'actual') throw new ImageServiceFailure('invalid', 'sent');
       result = await host.register(ordinal, result, signal);
       if (!result) throw new ImageServiceFailure('invalid', 'sent');
     } catch (error) {
       dispatchedAt ??= nativeDispatchedAt;
-      failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', dispatchedAt === null ? 'notSent' : 'unknown');
+      failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure(spend ? 'invalid' : 'unknown', spend ? 'sent' : dispatchedAt === null ? 'notSent' : 'unknown');
+      const failedReceipt = failure.receipts?.[ordinal] ?? failure.receipt;
+      if (!spend && failedReceipt) { spend = failedReceipt; host.settled?.(spend); }
       host.failed(ordinal, failure); result = null;
       if (failure.dispatch === 'notSent') dispatchedAt = null;
     } finally { release?.(); }
     const dispatch = failure?.dispatch ?? 'sent';
-    const reservedMicros = result?.costStatus === 'upper-bound' ? Math.max(1, result.chargedMicros) : request.maxCostMicrosPerCall;
-    const receipt: GeneralImageImageVariantReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: host.batchId, variantId: host.variantId(ordinal), ordinal, reservedMicros, retainedMicros: dispatch === 'notSent' ? 0 : reservedMicros, dispatch, dispatchedAt, settledAt: Date.now() };
+    const reservedMicros = spend?.costStatus === 'upper-bound' ? Math.max(1, spend.chargedMicros) : request.maxCostMicrosPerCall;
+    const receipt: GeneralImageImageVariantReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: host.batchId, variantId: host.variantId(ordinal), ordinal, ...(spend?.costStatus === 'actual' ? {actual:{chargedMicros:spend.chargedMicros,costStatus:spend.costStatus,reservedMicros,usage:spend.usage}} : {}), reservedMicros, retainedMicros: dispatch === 'notSent' ? 0 : spend?.costStatus === 'actual' ? spend.chargedMicros : reservedMicros, dispatch, dispatchedAt, settledAt: Date.now() };
     const outcome: GeneralImageImageVariantOutcome = result ? { kind: 'candidate', receipt, result } : { kind: 'failed', receipt, failure: { code: 'image-service-failed', kind: failure!.kind, dispatch, ...(failure!.reason ? { reason: failure!.reason } : {}) } };
     outcomeSettled = true;
     if (host.current() && !signal.aborted) ports.onOutcome?.(outcome);

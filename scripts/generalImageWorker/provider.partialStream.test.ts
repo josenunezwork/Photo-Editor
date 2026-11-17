@@ -4,7 +4,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreview, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createGeneralImageProviderBackend } from './provider';
-// Stream tests supply a synthetic input bound; provider.spending.test.ts covers the real pricing refusal.
+// Fix the input estimate so stream tests isolate event parsing and partial-frame handling.
 vi.mock('./imagePrices', async original => ({ ...await original<typeof import('./imagePrices')>(), openAIImageInputTokenBound: () => 100 }));
 
 function carrierPng(width: number, height: number, pixel: readonly [number, number, number, number], innerWidth = 1, innerHeight = 1): Uint8Array {
@@ -44,7 +44,7 @@ describe('OpenAI imageEdit SSE partial image streaming', () => {
     const fetcher = vi.fn<typeof fetch>(async () => sseResponse([
       { type: 'image_edit.partial_image', partial_image_index: 0, b64_json: partialFrame0 },
       { type: 'image_edit.partial_image', partial_image_index: 1, b64_json: partialFrame1 },
-      { type: 'image_edit.completed', b64_json: finalFrame },
+      { type: 'image_edit.completed', b64_json: finalFrame, usage: { input_tokens: 1500, output_tokens: 1000, input_tokens_details: { text_tokens: 500, image_tokens: 1000 } } },
     ]));
     const backend = createGeneralImageProviderBackend({
       environment: { OPENAI_API_KEY: 'sk-test' },
@@ -65,6 +65,7 @@ describe('OpenAI imageEdit SSE partial image streaming', () => {
 
     const result = await backend.imageEdit(request, new AbortController().signal, partial => partials.push(partial));
     const form = fetcher.mock.calls[0]?.[1]?.body as FormData;
+    expect(result).toMatchObject({costStatus:'actual',chargedMicros:46500,reservedMicros:250000,usage:{textInputTokens:500,imageInputTokens:1000,imageOutputTokens:1200}});
     expect(form.get('stream')).toBe('true');
     expect(form.get('partial_images')).toBe('2');
     expect(partials).toHaveLength(2);
@@ -110,4 +111,14 @@ describe('OpenAI imageEdit SSE partial image streaming', () => {
     expect(partials).toEqual([]);
     expect(results).toHaveLength(3);
   });
+});
+
+it('retains the completed stream receipt and partial fees before validating final pixels',async()=>{
+ const fetcher=vi.fn<typeof fetch>(async()=>sseResponse([{type:'image_edit.completed',b64_json:'invalid',usage:{input_tokens:1500,output_tokens:10000,input_tokens_details:{text_tokens:500,image_tokens:1000}}}]));
+ const backend=createGeneralImageProviderBackend({workerId:'worker',environment:{OPENAI_API_KEY:'fixture'},fetcher,imageService:{maxCostMicrosPerCall:250000}});
+ const source={id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'ChQe/w=='};
+ const request:GeneralImageServiceRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint',source,mask:null,maxCostMicros:250000};
+ await expect(backend.imageEdit(request,new AbortController().signal,()=>{})).rejects.toMatchObject({kind:'invalid',receipt:{chargedMicros:316500,reservedMicros:250000,costStatus:'actual',usage:{imageOutputTokens:10200}}});
+ await expect(backend.imageEdit(request,new AbortController().signal)).rejects.toMatchObject({kind:'billing',dispatch:'notSent'});
+ expect(fetcher).toHaveBeenCalledOnce();
 });

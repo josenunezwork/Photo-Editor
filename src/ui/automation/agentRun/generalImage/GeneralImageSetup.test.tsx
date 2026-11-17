@@ -168,7 +168,7 @@ describe('GeneralImageSetup', () => {
       expect(share.contains(consent)).toBe(true);
       expect(consent.checked).toBe(false);
       expect(within(share).getByText(COPY.imageServiceConsentMeaning('gemini / image-model'))).toBeTruthy();
-      expect(COPY.imageServiceConsentMeaning('gemini / image-model')).toBe('The photo itself is sent to the image service gemini / image-model, and image charges apply up to the limit below.');
+      expect(COPY.imageServiceConsentMeaning('gemini / image-model')).toBe('The photo itself is sent to the image service gemini / image-model, and image requests reserve part of the limit below. The provider’s final charge could exceed the reservation; you’ll be told.');
       // One control, one state: the older checkbox is gone, its long text is not.
       expect(screen.getAllByRole('checkbox').filter(box => box.getAttribute('aria-label') === COPY.imageServices)).toHaveLength(0);
       const shared = rendered.container.querySelector<HTMLDetailsElement>('details[data-general-image-shared="true"]')!;

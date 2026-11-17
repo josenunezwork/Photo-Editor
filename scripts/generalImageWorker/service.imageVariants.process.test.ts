@@ -308,3 +308,38 @@ describe('human image choices over authenticated loopback', () => {
     }
   });
 });
+
+it.each([40,120])('reconciles actual variant usage at %i per image and blocks the budget after an over-cap result',async chargedMicros=>{
+ const f=await fixture();
+ vi.mocked(f.backend.imageEdit).mockImplementation(async()=>({pixels:px(100),summary:'Tint',measurements:{},chargedMicros,costStatus:'actual',reservedMicros:100,usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}}));
+ const admitted:ImageVariantsBatch[]=[],generate=ImageVariantsBatch.prototype.generate;
+ vi.spyOn(ImageVariantsBatch.prototype,'generate').mockImplementation(function(this:ImageVariantsBatch,ports){admitted.push(this);return generate.call(this,ports);});
+ const batch=await f.generate();
+ expect(batch.outcomes.every(arm=>arm.kind==='candidate'&&arm.result.costStatus==='actual'&&arm.receipt.reservedMicros===100&&arm.receipt.retainedMicros===chargedMicros)).toBe(true);
+ expect(admitted[0]!.budget.cost).toBe(chargedMicros*2);
+ expect(admitted[0]!.budget.imageBlocked).toBe(chargedMicros>100);
+});
+
+it.each([false,true])('retains failed actual variant receipts across the HTTP wire (human=%s)',async humanSelection=>{
+ const f=await fixture(),receipt={chargedMicros:120,reservedMicros:100,costStatus:'actual' as const,usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:4}};
+ vi.mocked(f.backend.imageEdit).mockRejectedValue(new ImageServiceFailure('invalid','sent','PRIVATE',undefined,undefined,receipt));
+ const batches:ImageVariantsBatch[]=[],generate=ImageVariantsBatch.prototype.generate;
+ vi.spyOn(ImageVariantsBatch.prototype,'generate').mockImplementation(function(this:ImageVariantsBatch,ports){batches.push(this);return generate.call(this,ports);});
+ const response=await f.call('image-variants',humanSelection?{...request,humanSelection:true,variants:[request.variants[0]!]}:request);
+ expect(response.status).toBe(200);
+ const body=await response.text();
+ const result=parseGeneralImageImageVariantsResult(humanSelection?(JSON.parse(body.trim().split('\n').at(-1)!) as {result:unknown}).result:JSON.parse(body));
+ expect(result?.outcomes.some(arm=>arm.kind==='failed'&&arm.receipt.actual?.chargedMicros===120)).toBe(true);
+ expect(batches[0]!.budget.imageBlocked).toBe(true);
+ expect(batches[0]!.budget.cost).toBeGreaterThanOrEqual(120);
+});
+
+it('keeps a reported-only human option at its full reservation without usage-backed settlement',async()=>{
+ const f=await fixture(),batches:ImageVariantsBatch[]=[],generate=ImageVariantsBatch.prototype.generate;
+ vi.mocked(f.backend.imageEdit).mockResolvedValue({pixels:px(100),summary:'Tint',measurements:{},chargedMicros:40,costStatus:'reported'});
+ vi.spyOn(ImageVariantsBatch.prototype,'generate').mockImplementation(function(this:ImageVariantsBatch,ports){batches.push(this);return generate.call(this,ports);});
+ const response=await f.call('image-variants',{...request,humanSelection:true,variants:[request.variants[0]!]});
+ expect(response.status).toBe(200);await response.text();
+ expect(batches[0]!.budget.cost).toBe(100);
+ expect(batches[0]!.imageReceipts[0]).toMatchObject({retainedMicros:100,reservedMicros:100});
+});

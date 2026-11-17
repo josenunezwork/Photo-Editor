@@ -10,7 +10,7 @@
  *     --planner-provider codex-cli [--mask mask.png] [--toolkit-image <tag>] [--sam31-python ... --sam31-checkpoint ... --sam31-code-root ...]
  *     [--image-provider gemini --image-cost-micros <per call> --max-image-cost-micros <per task>]
  *
- * The receipt says what the task reserved against each limit (upper bounds: the provider decides the final charge)
+ * The receipt retains reservations and actual image charges with their reported provider usage
  * and when each step happened, in seconds since the task started. `timeline.json` beside it times every model call
  * (role, route, model, tokens), provider request, worker route, segmentation call and Docker command, and the idle
  * gaps between them, in milliseconds since the task started.
@@ -94,8 +94,8 @@ export function liveTaskSeconds(startedAt: number | null, now: number): number {
 }
 
 /** What the task reserved against each limit. Reservations are upper bounds; the provider decides the final charge. */
-export function liveTaskSpend(view: Pick<GeneralImageTaskView, 'modelCostMicros' | 'imageCostMicros'>, options: Pick<LiveTaskOptions, 'maxModelCostMicros' | 'maxImageCostMicros'>) {
-  return { modelCostMicros: view.modelCostMicros, maxModelCostMicros: options.maxModelCostMicros, imageCostMicros: view.imageCostMicros, maxImageCostMicros: options.maxImageCostMicros };
+export function liveTaskSpend(view: Pick<GeneralImageTaskView, 'modelCostMicros' | 'imageCostMicros' | 'imageReceipts'>, options: Pick<LiveTaskOptions, 'maxModelCostMicros' | 'maxImageCostMicros'>) {
+  return { modelCostMicros: view.modelCostMicros, maxModelCostMicros: options.maxModelCostMicros, imageCostMicros: view.imageCostMicros, maxImageCostMicros: options.maxImageCostMicros, imageReceipts: view.imageReceipts ?? [] };
 }
 
 /** What a refused request asked for, without its pixels or program text. */

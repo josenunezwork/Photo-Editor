@@ -1,3 +1,4 @@
+import { parseGeneralImageImageVariantOutcome } from '@/lib/automation/generalImage/imageVariantProtocol';
 import { expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { GeneralImageImageVariantsRequest } from '@/lib/automation/generalImage/imageVariantTypes';
@@ -23,4 +24,15 @@ it.each([1, 3])('retains the safe pricing reason for %i human options without th
   for (const outcome of outcomes) expect(outcome).toMatchObject({ kind: 'failed', receipt: { dispatch: 'notSent', retainedMicros: 0 }, failure: { reason: 'token-count-rejected' } });
   expect(JSON.stringify(outcomes)).not.toContain('PRIVATE');
   expect(count === 3 ? imageEditMany : imageEdit).toHaveBeenCalledOnce();
+});
+
+it.each(['null', 'throw', 'provider'] as const)('settles actual spending even when registration fails with %s', async mode => {
+ const spend = {chargedMicros:600000,reservedMicros:500000,costStatus:'actual' as const,usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:10000}};
+ const source={id:'source',name:'Photo',role:'source' as const,width:1,height:1,rgbaBase64:'ChQe/w=='};
+ const request:GeneralImageImageVariantsRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,requestId:'request',humanSelection:true,source,mask:null,variants:[{prompt:'Tint',explanation:'Tint'}],imageService:{provider:'fixture',model:'fixture',executionRevision:'fixture',maxCostMicrosPerCall:500000},maxCostMicrosPerCall:500000,reviewCeilingMicros:0,selectorCeilingMicros:0};
+ const settled=vi.fn(), register=vi.fn(async()=>{expect(settled).toHaveBeenCalledOnce();if(mode==='throw')throw new Error('Registration failed');return null;});
+ const outcomes=await generateHumanImageCandidates(request,{signal:new AbortController().signal,imageEdit:async()=>{if(mode==='provider')throw new ImageServiceFailure('invalid','sent','Unusable pixels',undefined,undefined,spend);return{...spend,pixels:{width:1,height:1,rgbaBase64:source.rgbaBase64},summary:'Tint',measurements:{}};},acquireImage:async()=>()=>{},verifyCurrent:async()=>true},{batchId:'batch',variantId:()=> 'variant',current:()=>true,register,settled,failed:vi.fn()});
+ expect(settled).toHaveBeenCalledExactlyOnceWith(spend);
+ expect(outcomes[0]).toMatchObject({kind:'failed',receipt:{retainedMicros:600000,actual:spend}});
+ expect(parseGeneralImageImageVariantOutcome(outcomes[0])).toEqual(outcomes[0]);
 });

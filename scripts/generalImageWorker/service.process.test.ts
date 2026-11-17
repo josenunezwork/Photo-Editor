@@ -1201,3 +1201,32 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('turn', { ...payload, previews: [preview], previousProgram: 'def edit(images, context): return {}' })).status).toBe(200);
  });
 });
+
+it('settles actual image spend, releases unused reservation, and refuses remaining allowance below a full ceiling', async () => {
+ const {call,backend}=await fixture();
+ expect((await call('turn',{...payload,maxImageCostMicros:300000})).status).toBe(200);
+ const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,maxCostMicros:250000,imageService:payload.imageService};
+ vi.mocked(backend.imageEdit).mockImplementation(async request=>({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'Edited',measurements:{},reservedMicros:250000,chargedMicros:50000,costStatus:'actual',usage:{textInputTokens:10,imageInputTokens:10,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:100}}));
+ for(let i=0;i<2;i++){const response=await call('image-edit',image);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({chargedMicros:50000,costStatus:'actual',usage:{textInputTokens:10}});}
+ expect((await call('image-edit',image)).status).toBe(409);
+ expect(backend.imageEdit).toHaveBeenCalledTimes(2);
+});
+
+it('retains a full ceiling without usage and blocks another dispatch when the remainder is too small', async () => {
+ const {call,backend}=await fixture();
+ expect((await call('turn',{...payload,maxImageCostMicros:300000})).status).toBe(200);
+ const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,maxCostMicros:250000,imageService:payload.imageService};
+ expect((await call('image-edit',image)).status).toBe(200);
+ expect((await call('image-edit',image)).status).toBe(409);
+ expect(backend.imageEdit).toHaveBeenCalledOnce();
+});
+
+it('returns the true over-cap charge and fences further paid images despite a large run allowance', async () => {
+ const {call,backend}=await fixture();
+ expect((await call('turn',{...payload,maxImageCostMicros:1000000})).status).toBe(200);
+ const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Warm',source:{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='},mask:null,maxCostMicros:250000,imageService:payload.imageService};
+ vi.mocked(backend.imageEdit).mockImplementation(async request=>({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'Edited',measurements:{},reservedMicros:250000,chargedMicros:308925,costStatus:'actual',usage:{textInputTokens:500,imageInputTokens:1000,cachedTextInputTokens:100,cachedImageInputTokens:200,imageOutputTokens:10000}}));
+ const response=await call('image-edit',image);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({chargedMicros:308925,costStatus:'actual'});
+ expect((await call('image-edit',image)).status).toBe(409);
+ expect(backend.imageEdit).toHaveBeenCalledOnce();
+});

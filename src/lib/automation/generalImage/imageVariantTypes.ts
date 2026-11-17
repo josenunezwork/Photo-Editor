@@ -1,6 +1,6 @@
 /** Closed same-task ORIGINAL image alternatives; broker proof remains private. */
 import type {
-  GENERAL_IMAGE_PROTOCOL, GeneralImageAsset, GeneralImageImageServiceDescriptor,
+  GENERAL_IMAGE_PROTOCOL, GeneralImageImageReceipt, GeneralImageAsset, GeneralImageImageServiceDescriptor,
   GeneralImageModelRequest, GeneralImageModelReceipt, GeneralImageServiceResult,
   GeneralImagePreview, GeneralImageRequirementInfo,
   GeneralImagePartialPreviewListener,
@@ -71,6 +71,7 @@ export interface GeneralImageImageVariantsRequest {
 
 /** Worker call accounting, not a fabricated provider invoice or provider-usage receipt. */
 export interface GeneralImageImageVariantReceipt {
+  readonly actual?: GeneralImageImageReceipt;
   readonly taskId: string;
   readonly intentEpoch: number;
   readonly batchId: string;

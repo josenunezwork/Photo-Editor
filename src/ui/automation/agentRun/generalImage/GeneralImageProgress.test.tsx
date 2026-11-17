@@ -1,3 +1,4 @@
+import { generalImageSpendCopy as imageReceiptCopy } from '@/lib/automation/generalImage/imageSpend';
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +40,7 @@ describe('what a task reserved (GIA-ASK decision 4)', () => {
     const rendered = render(<GeneralImageProgress view={view({ modelCostMicros: 231_000, imageCostMicros: 400_000 })} worker={null} allowanceMicros={1_000_000} onPaceChange={vi.fn()} now={() => 31_000} />);
     expect(spend(rendered.container)).toBe(generalImageQuietSpend(231_000, 5_000_000, 400_000, 1_000_000));
     // Costs round up to the same whole cent in the summary and usage details.
-    expect(spend(rendered.container)).toContain('$0.24 of your $5.00 limit · Up to $0.40 of your $1.00 image limit');
+    expect(spend(rendered.container)).toContain('$0.24 of your $5.00 limit · Reserved or spent: $0.40 of your $1.00 image limit');
     fireEvent.click(screen.getByText(COPY.details));
     expect(screen.getByText(`${COPY.modelUsage}: ${generalImageModelAllowanceCopy(231_000, 5_000_000)}`)).toBeTruthy();
     expect(screen.getByText(/\$0\.40 reserved or used · \$0\.60 remaining/)).toBeTruthy();
@@ -178,4 +179,16 @@ it('surfaces a review deadline below two minutes and hides it above the boundary
   expect(screen.queryByText(GENERAL_IMAGE_COPY.finalMinuteWarning)).toBeNull();
   rendered.rerender(<ProgressLine {...props} view={{ ...ready, deadlineAt: 120_999 }} />);
   expect(screen.getByText(GENERAL_IMAGE_COPY.finalMinuteWarning)).toBeTruthy();
+});
+
+ it('shows actual image spend, provider usage, and the over-cap stop beside a finished result', () => {
+  const receipt = {chargedMicros:308925,reservedMicros:250000,costStatus:'actual' as const,usage:{textInputTokens:500,imageInputTokens:1000,cachedTextInputTokens:100,cachedImageInputTokens:200,imageOutputTokens:10000}};
+  const shown=render(<GeneralImageSpendLine view={view({phase:'stopped',imageCostMicros:308925,imageReceipts:[receipt]})} imageAllowanceMicros={1000000} />);
+  expect(shown.container.textContent).toContain(imageReceiptCopy(receipt));
+ });
+
+it('states that reservations can be exceeded beside the detailed spend',()=>{
+ const rendered=render(<GeneralImageSpendLine view={view()} imageAllowanceMicros={1000000}/>);
+ expect(rendered.container.textContent).toContain('could exceed the image cap');
+ expect(rendered.container.textContent).not.toContain('upper bound');
 });

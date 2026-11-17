@@ -56,7 +56,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     // With the image service allowed, the line names both limits.
     act(() => generalImageSessionSetup.set({ ...setup, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' }));
     expect(screen.getByText(COPY.engineBounds(20, '$0.90', '$1.00'))).toBeTruthy();
-    expect(screen.getByText(/up to \$0\.90 on the model and \$1\.00 on the image service\./)).toBeTruthy();
+    expect(screen.getByText(/image reservation limit, and the provider’s final charge could exceed it/)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.engineOptions })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.engineDisconnect }));
     expect(generalImageSessionSetup.get()).toBeNull();

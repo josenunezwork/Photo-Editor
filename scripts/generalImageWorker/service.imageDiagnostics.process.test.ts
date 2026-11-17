@@ -15,7 +15,7 @@ const diagnostic = { revision, reason: 'image-geometry' as const, expectedWidth:
 const legacy = { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent' };
 let service: GeneralImageWorkerService | null = null;
 afterEach(async () => { await service?.close(); service = null; });
-async function fixture() {
+async function fixture(maxImageCostMicros=100) {
   const port = await new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(new Error('Port unavailable.')); server.close(() => resolve(address.port)); }); });
   const backend: GeneralImageWorkerBackend = {
     status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: descriptor }),
@@ -25,7 +25,7 @@ async function fixture() {
   service = createGeneralImageWorkerService({ backend, runner: { available: async () => true, experiment: async () => ({ kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 }, report: { summary: 'Computed', measurements: {} } }), cancel: async () => {} }, origin, token, port });
   await service.listen();
   const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }) }, body: body === null ? null : JSON.stringify(body) });
-  expect((await call('turn', context)).status).toBe(200);
+  expect((await call('turn', {...context,maxImageCostMicros})).status).toBe(200);
   return { backend, call };
 }
 
@@ -86,4 +86,16 @@ it('sends only the closed pricing failure reason and releases a not-sent reserva
   expect(await response.json()).toEqual({ code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'token-count-rejected' });
   expect((await call(`image-edit?features=${revision}`, edit)).status).toBe(422);
   expect(backend.imageEdit).toHaveBeenCalledTimes(2);
+});
+
+it.each(['throw','invalid-pixels'] as const)('sends the receipt and blocks another image after post-response %s',async mode=>{
+ const {backend,call}=await fixture(1000);
+ const receipt={chargedMicros:120,reservedMicros:100,costStatus:'actual' as const,usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:4}};
+ if(mode==='throw')vi.mocked(backend.imageEdit).mockRejectedValue(new ImageServiceFailure('invalid','sent','PRIVATE',undefined,undefined,receipt));
+ else vi.mocked(backend.imageEdit).mockResolvedValue({ ...receipt,pixels:{width:0,height:1,rgbaBase64:''},summary:'Unusable',measurements:{} });
+ const response=await call('image-edit',edit);
+ expect(response.status).toBe(mode==='throw'?422:502);
+ expect(await response.json()).toMatchObject({code:'image-service-failed',kind:'invalid',dispatch:'sent',receipt});
+ expect((await call('image-edit',edit)).status).toBe(409);
+ expect(backend.imageEdit).toHaveBeenCalledOnce();
 });

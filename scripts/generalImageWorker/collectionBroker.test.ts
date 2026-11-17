@@ -389,3 +389,46 @@ it.each(['witness-digest','effective-mask'] as const)('independently rejects alt
  const preparation=kind==='witness-digest'?{...f.preparation,receipt:{...receipt,referenceWitnessDigest:'f'.repeat(64)}}:{...f.preparation,effectiveMask:{...f.preparation.effectiveMask,...encodeGeneralImagePixels(1,1,new Uint8Array([0,0,0,0]))!}};
  expect(f.broker.prepared(f.child,preparation)).toBe(true);const execution={...f.execution,method:{...f.execution.method,preparation:preparation.receipt}};expect(await f.broker.allowExperiment(f.child,execution)).toBe(false);expect(f.child.executing).toBe(false);expect(f.child.state).toBe('prepared');
 });
+
+async function imageSpendFixture(){
+ const f=await fixture();const definition:GeneralImageMethodDefinition={...f.manifest.method.definition,schema:'general-image-method-v2',artifact:{kind:'image-service',target:'task-allowed-area',promptParts:[{kind:'literal',text:'Tint'}]}};
+ const imageService={provider:'openai',model:'image-model',executionRevision:'fixture',maxCostMicrosPerCall:30};
+ const manifest={...f.manifest,collectionId:'actual-collection',method:{...f.manifest.method,definition,contentDigest:await digestGeneralImageMethodDefinition(definition)},shareImageService:true,imageService,serviceContextDigest:await digestGeneralImageImageServiceContext(imageService),budgets:{modelMicros:100000,imageMicros:100,totalMicros:100100}};
+ const receipt=(await f.broker.admit({version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)},{...f.status,imageService},f.signal))!,parent={version:GENERAL_IMAGE_PROTOCOL,collectionId:receipt.collectionId,manifestDigest:receipt.manifestDigest,ledgerId:receipt.ledgerId,admissionId:receipt.admissionId,executionEpoch:receipt.executionEpoch};
+ const admitted=(await f.broker.admitItem({...f.item(0,parent),taskId:'actual-task',attemptId:'actual-attempt'},f.signal))!;
+ const reservation=(await f.broker.reserve(admitted.child,'image',30,f.signal))!;
+ return {...f,manifest,receipt,parent,admitted,reservation};
+}
+
+it.each([12,35])('settles collection image usage to %i and blocks the collection on a per-image overage',async actual=>{
+ const f=await imageSpendFixture(),{admitted,reservation}=f;
+ await f.broker.settleImage(reservation,{costStatus:'actual',reservedMicros:30,chargedMicros:actual,usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}});
+ expect(f.events).toContainEqual(expect.objectContaining({kind:'image-settlement',receipt:expect.objectContaining({chargedMicros:actual})}));
+ if(actual>30){expect(admitted.child.session.blocked).toBe(true);expect(f.events).toContainEqual(expect.objectContaining({kind:'terminal',retainedImageMicros:actual}));}
+ else expect(admitted.child.session.blocked).toBe(false);
+});
+
+it('keeps a per-image over-cap block across stop and broker restart below the total budget',async()=>{
+ const f=await imageSpendFixture();
+ await f.broker.settleImage(f.reservation,{chargedMicros:35,reservedMicros:30,costStatus:'actual',usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}});
+ await f.broker.stop(f.parent);
+ const replay=new GeneralImageCollectionBroker(f.journal,new GeneralImageChildCapacity());
+ expect(await replay.resume({version:GENERAL_IMAGE_PROTOCOL,manifest:f.manifest,manifestDigest:f.receipt.manifestDigest,ledgerId:f.receipt.ledgerId,expectedExecutionEpoch:1,expectedLedgerRevision:f.receipt.ledgerRevision,memberIds:['member-1']},{...f.status,imageService:f.manifest.imageService},f.signal)).toBeNull();
+ expect(replay.ready).toBe(true);
+});
+it('falls back to conservative settlement on a mismatched reservation receipt and still blocks',async()=>{
+ const f=await imageSpendFixture();
+ await f.broker.settleImage(f.reservation,{chargedMicros:35,reservedMicros:29,costStatus:'actual',usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}});
+ expect(f.admitted.child.session.blocked).toBe(true);
+ expect(f.events.some(event=>event.kind==='image-settlement')).toBe(false);
+ expect(f.events).toContainEqual(expect.objectContaining({kind:'terminal',retainedImageMicros:35}));
+});
+it.each([12,35])('ignores late refunds and records a late overage of %i after terminal without faulting the journal',async actual=>{
+ const f=await imageSpendFixture();
+ await f.broker.close();
+ const before=f.events.length;
+ await f.broker.settleImage(f.reservation,{chargedMicros:actual,reservedMicros:30,costStatus:'actual',usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}});
+ expect(f.events.slice(before).some(event=>event.kind==='image-settlement')).toBe(false);
+ expect(f.events.slice(before).some(event=>event.kind==='image-overage')).toBe(actual>30);
+ expect(f.broker.ready).toBe(true);
+});

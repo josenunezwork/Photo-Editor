@@ -92,7 +92,7 @@ export function generalImageQuietSpend(model: number, modelLimit: number, image:
   const money = generalImageMoney;
   const parts = [];
   if (model > 0) parts.push(`Up to ${money(model)} of your ${money(modelLimit)} limit`);
-  if (image > 0 && imageLimit !== null && imageLimit > 0) parts.push(`Up to ${money(image)} of your ${money(imageLimit)} image limit`);
+  if (image > 0 && imageLimit !== null && imageLimit > 0) parts.push(`Reserved or spent: ${money(image)} of your ${money(imageLimit)} image limit`);
   return parts.join(' · ') || null;
 }
 

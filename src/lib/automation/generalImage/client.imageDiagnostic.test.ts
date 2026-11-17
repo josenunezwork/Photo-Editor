@@ -55,3 +55,10 @@ it('carries the closed pricing failure to the controller without accepting free 
   const client = createGeneralImageWorkerClient(uri);
   await expect(client.imageEdit(input, new AbortController().signal)).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'token-count-rejected' });
 });
+
+it.each([422,502])('retains a receipt on a failed HTTP %i image response',async status=>{
+ vi.stubGlobal('__AGENTIC_PROVIDERS__',true);
+ const receipt={chargedMicros:1200,reservedMicros:1000,costStatus:'actual',usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:40}};
+ vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({...failure,receipt}),{status})));
+ await expect(createGeneralImageWorkerClient(uri).imageEdit(input,new AbortController().signal)).rejects.toMatchObject({kind:'invalid',dispatch:'sent',receipt});
+});

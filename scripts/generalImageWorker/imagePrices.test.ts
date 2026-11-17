@@ -1,14 +1,11 @@
 import { expect, it } from 'vitest';
-import { geminiImageCostBound, openAIImageCostBound, openAIImageInputTokenBound, IMAGE_PRICES } from './imagePrices';
+import { openAIImageUsage, openAIImageActualCost, geminiImageCostBound, openAIImageCostBound, openAIImageInputTokenBound, IMAGE_PRICES } from './imagePrices';
 
 const square = { model: 'gpt-image-2.5-sunburst', width: 1024, height: 1024, quality: 'auto' as const, count: 1, inputTokens: 1000, partialImages: 0 };
-it('does not substitute legacy GPT Image 1 or mainline vision token formulas for Sunburst input pricing', () => {
+it('uses a documented 100 percent margin for the image-input pre-check, never as an exact formula', () => {
   expect(IMAGE_PRICES['gpt-image-2.5-sunburst'].inputTokenFormula).toBeNull();
-  for (const [width, height] of [[1024, 1024], [1536, 1024], [1024, 1536], [3840, 2160]] as const) {
-    for (const images of [[{ width, height }], [{ width, height }, { width, height }]]) {
-      expect(openAIImageInputTokenBound({ model: square.model, images, prompt: 'Warm the light.' })).toBeNull();
-    }
-  }
+  expect(openAIImageInputTokenBound({ model: square.model, images: [{width: 1024, height: 1024}], prompt: '' })).toBe(1162);
+  expect(openAIImageInputTokenBound({ model: square.model, images: [{width: 1024, height: 1024}, {width: 1024, height: 1024}], prompt: '' })).toBe(2324);
   expect(openAIImageInputTokenBound({ model: 'unreviewed', images: [], prompt: '' })).toBeNull();
 });
 it('bounds auto quality at max, counts every image, input and partial output token', () => {
@@ -28,4 +25,37 @@ it('reserves computed Gemini input, output, thinking and per-image bounds', () =
   expect(geminiImageCostBound('gemini-nano-banana-2.1', '2K')).toBe(812256);
   expect(geminiImageCostBound('gemini-3.1-flash-lite-image', '1K')).toBe(287552);
   expect(geminiImageCostBound('gemini-3.1-flash-lite-image', '2K')).toBeNull();
+});
+
+it.each([
+ [{textInputTokens:1,imageInputTokens:0,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:0},5],
+ [{textInputTokens:0,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:0},8],
+ [{textInputTokens:4,imageInputTokens:0,cachedTextInputTokens:4,cachedImageInputTokens:0,imageOutputTokens:0},20],
+ [{textInputTokens:0,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:1,imageOutputTokens:0},8],
+ [{textInputTokens:0,imageInputTokens:0,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1},30],
+])('prices token classes independently at published standard rates', (usage,expected)=>{
+ expect(openAIImageActualCost(square.model,usage)).toBe(expected);
+});
+
+const reported = { input_tokens: 1500, output_tokens: 1000, input_tokens_details: { text_tokens: 500, image_tokens: 1000, cached_tokens: 300 } };
+const context = { width: 1024, height: 1024, count: 1, partialImages: 0 };
+it('accepts an unsplit cache count at full input rates and rejects contradictory cache counts', () => {
+ const usage = openAIImageUsage(reported, context)!;
+ expect(usage).toMatchObject({cachedTextInputTokens:0,cachedImageInputTokens:0});
+ expect(openAIImageActualCost(square.model, usage)).toBe(40500);
+ expect(openAIImageUsage({...reported,input_tokens_details:{...reported.input_tokens_details,cached_tokens:1501}},context)).toBeNull();
+ expect(IMAGE_PRICES[square.model as keyof typeof IMAGE_PRICES]).toBeDefined();
+ expect(IMAGE_PRICES['gpt-image-2.5-sunburst'].cachedSource).toContain('#cached-input-pricing');
+});
+it.each([0, 1, 195])('retains the reservation below the low-quality output floor (%i tokens)', output_tokens => {
+ expect(openAIImageUsage({...reported,output_tokens},context)).toBeNull();
+});
+it('requires image input usage and applies the output floor to every native image', () => {
+ expect(openAIImageUsage({...reported,input_tokens:500,input_tokens_details:{text_tokens:500,image_tokens:0}},context)).toBeNull();
+ expect(openAIImageUsage({...reported,output_tokens:500},{...context,count:3})).toBeNull();
+});
+it('adds the published partial token fee unless a consistent breakdown proves inclusion', () => {
+ expect(openAIImageUsage(reported,{...context,partialImages:2})?.imageOutputTokens).toBe(1200);
+ expect(openAIImageUsage({...reported,output_tokens:1200,output_tokens_details:{image_tokens:1000,partial_image_tokens:200}},{...context,partialImages:2})?.imageOutputTokens).toBe(1200);
+ expect(openAIImageUsage({...reported,output_tokens_details:{image_tokens:999,partial_image_tokens:200}},{...context,partialImages:2})?.imageOutputTokens).toBe(1200);
 });

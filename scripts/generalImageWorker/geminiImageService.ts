@@ -527,7 +527,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
         providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
         ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
-      return { pixels, summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.', measurements, chargedMicros: reservedMicros, costStatus: 'upper-bound' };
+      return { pixels, summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.', measurements, chargedMicros: reservedMicros, costStatus: 'upper-bound', usageStatus: 'unavailable' };
   }
   return Object.freeze({
     status,

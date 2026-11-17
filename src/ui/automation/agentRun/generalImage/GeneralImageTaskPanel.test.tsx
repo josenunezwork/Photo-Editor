@@ -1,3 +1,4 @@
+import { generalImageSpendCopy } from './generalImageSetupCopy';
 // @vitest-environment jsdom
 import { GENERAL_IMAGE_CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -1420,7 +1421,7 @@ describe('GeneralImageTaskPanel', () => {
       expect(screen.getByLabelText(PROGRESS_COPY.progress).contains(line()[0]!)).toBe(true);
       act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'stopped', modelCostMicros: 210_000, imageCostMicros: 250_000 }));
       expect(line()).toHaveLength(1);
-      expect(line()[0]!.textContent).toBe('Reserved so far, as upper bounds: $0.21 of $5.00 on the model and $0.25 of $1.00 on the image service. Your provider determines the final charge.');
+      expect(line()[0]!.textContent).toBe(generalImageSpendCopy(210000,5000000,250000,1000000));
       // Once activity ends the status line is gone and the spend is inside Details.
       expect(screen.queryByLabelText(PROGRESS_COPY.progress)).toBeNull();
       expect(document.querySelector('details[data-general-image-details="true"]')!.contains(line()[0]!)).toBe(true);

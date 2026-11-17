@@ -3,7 +3,7 @@ export const GENERAL_IMAGE_CANDIDATE_COPY = {
   options: 'Options:',
   optionsLabel: 'Number of image engine options',
   unknownCost: 'Costs about three times as much; allow about three times the time.',
-  cost: (micros: number) => `Up to ${generalImageMoney(micros * 3)} for three images; allow about three times the time.`,
+  cost: (micros: number) => `${generalImageMoney(micros * 3)} reserved for three images; the provider’s final charge could be higher. Allow about three times the time.`,
   filmstrip: 'Image options',
   option: (number: number) => `Option ${String(number)}`,
   keys: 'Hover to compare. Use ← / → or 1–3 to choose.',
@@ -14,7 +14,7 @@ export const GENERAL_IMAGE_CANDIDATE_COPY = {
     return missing === 0 ? `${words(ready)} options ready` : `${words(ready)} of ${words(requested).toLowerCase()} ready — ${words(missing).toLowerCase()} could not be made`;
   },
   retryOption: (option: number) => `Retry Option ${String(option)}`,
-  retryCost: (micros: number) => `Retry costs up to ${generalImageMoney(micros)} for this option.`,
+  retryCost: (micros: number) => `Retry reserves ${generalImageMoney(micros)} for this option; the provider’s final charge could be higher.`,
   retryCostUnknown: 'The retry price is unavailable. Reconnect the image engine to check its price.',
   retryOverLimit: 'This retry exceeds the remaining image spending limit.',
   failedOption: (option: number, kind: string, dispatch: string) => {
