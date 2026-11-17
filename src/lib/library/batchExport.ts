@@ -263,7 +263,7 @@ async function executeProjectExport(
       if (!file) {
         failed.push({ id: ref.id, title: ref.title, reason: 'The document’s pixels could not be read.' });
       } else {
-        const fileName = ref.source.kind === 'handle'
+        const fileName = ref.source.kind === 'handle' || ref.originalHandle
           ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
           : entry.fileName;
         if (!current()) { stopped = true; break; }

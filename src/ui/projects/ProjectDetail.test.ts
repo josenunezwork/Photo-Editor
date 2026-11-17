@@ -9,7 +9,6 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   AUTOMATE_PROJECT_INGEST_BUSY_REASON,
   canAutomateProject,
-  cullControlsVisibilityClass,
   EMPTY_PROJECT_PRIMARY_MESSAGE,
   EMPTY_PROJECT_SECONDARY_MESSAGE,
   PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME,
@@ -211,14 +210,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);
   });
 
-  it('keeps unrated cull controls visible on coarse pointers and hover-revealed on fine pointers', () => {
-    expect(cullControlsVisibilityClass(null)).toContain('group-hover:opacity-100');
-    expect(cullControlsVisibilityClass(null)).toContain('group-focus-within:opacity-100');
-    expect(cullControlsVisibilityClass(null)).toContain('[@media(pointer:coarse)]:opacity-100');
-    expect(cullControlsVisibilityClass(3)).toBe('');
-  });
-
-  it('links a Hub-opened snapshot only after its tab hydrated, never for failed or handle opens', () => {
+  it('links both snapshots and linked files only after their tabs publish', () => {
     const links: Array<{ documentId: string; projectId: string; refId: string }> = [];
     const remember = (documentId: string, link: { projectId: string; refId: string }) => links.push({ documentId, ...link });
     const snapshot = { id: 'snapshot-ref', source: { kind: 'snapshot', tileDocumentId: 'tile-1' } } as unknown as LibraryDocumentRef;
@@ -228,7 +220,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     rememberHubSnapshotOpenLink('project-1', snapshot, undefined, remember);
     rememberHubSnapshotOpenLink('project-1', handle, 'editor-document-2', remember);
 
-    expect(links).toEqual([{ documentId: 'editor-document-1', projectId: 'project-1', refId: 'snapshot-ref' }]);
+    expect(links).toEqual([{ documentId: 'editor-document-1', projectId: 'project-1', refId: 'snapshot-ref' }, { documentId: 'editor-document-2', projectId: 'project-1', refId: 'handle-ref' }]);
   });
 
   it('only records linked-file opens after the canvas reports a published tab', () => {
@@ -236,7 +228,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
       PROJECT_DETAIL_SOURCE.indexOf('const handleOpenDocument'),
       PROJECT_DETAIL_SOURCE.indexOf('const handleOpenVersionCopy'),
     );
-    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\', { preserveHubOnOpen: true, interactiveOpenFromHub: true });');
+    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, ref.source.handle);');
     expect(linkedOpen).toContain('if (!opened.opened) {');
     expect(linkedOpen.indexOf('if (!opened.opened) {')).toBeLessThan(linkedOpen.indexOf('void touchProjectOpened'));
   });
@@ -290,12 +282,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectRenameOutcome id="project-detail-rename-outcome" workflow={rename} />');
   });
 
-  it('shares the typed-first account-bound cloud deletion retry projection', () => {
-    expect(PROJECT_DETAIL_SOURCE).toContain(
-      'retainedCloudCopyState(project, accountBoundDisabled)',
-    );
-    expect(PROJECT_DETAIL_SOURCE).not.toContain(
-      "project.sync?.lastError?.startsWith('Cloud copy deletion failed:')",
-    );
+  it('moves local projects to trash without deleting their Cloud backup', () => {
+    const confirmation = PROJECT_DETAIL_SOURCE.slice(PROJECT_DETAIL_SOURCE.indexOf('  const confirmDelete ='), PROJECT_DETAIL_SOURCE.indexOf('  const confirmRemoveDocument ='));
+    expect(confirmation).toContain('await deleteProject(project.id)');
+    expect(confirmation).not.toContain('deleteLocalAndCloudProject');
+    expect(PROJECT_DETAIL_SOURCE).not.toContain('data-project-delete-cloud');
   });
 });

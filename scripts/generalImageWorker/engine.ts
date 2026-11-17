@@ -18,6 +18,12 @@ import {
 } from './engineSettings';
 
 const given = process.argv.slice(2);
+if (given.includes('--provider')) {
+  if (given[given.indexOf('--provider') + 1] !== 'replay') throw new Error('--provider only accepts replay; real providers use --planner-provider.');
+  const { runGeneralImageReplay } = await import('./replayService');
+  if (given.includes('--doctor')) process.stdout.write('Replay engine — no real generation. No credentials or container runtime required.\n');
+  else await runGeneralImageReplay(given);
+} else {
 const path = engineSettingsPath(process.env);
 if (given.includes('--save-settings')) {
   const settings = engineSettingsFromArgs(given);
@@ -48,3 +54,5 @@ if (tools) {
 }
 process.argv = [process.argv[0]!, process.argv[1]!, ...args];
 await import('../general-image-worker');
+
+}

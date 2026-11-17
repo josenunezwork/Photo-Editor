@@ -174,7 +174,14 @@ describe('paired image worker transport', () => {
     const unsendable = { modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true }, role: 'planner', shareEvidence: false, nativeAdjustmentStep: { version: 'general-image-native-adjustment-step-v1', bases: ['ORIGINAL'], remainingOperations: 16 } } as unknown as GeneralImageModelRequest;
     const error = await createGeneralImageWorkerClient(uri).propose(unsendable, new AbortController().signal).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(Error);
+    expect((error as Error).name).toBe('GeneralImageUnsentModelRequestError');
     expect((error as Error).message).toBe(GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('identifies a local serialization refusal before transport', async () => {
+    const fetcher = vi.fn<typeof fetch>(); vi.stubGlobal('fetch', fetcher);
+    const request = { goal: 1n } as unknown as GeneralImageModelRequest;
+    await expect(createGeneralImageWorkerClient(uri).propose(request, new AbortController().signal)).rejects.toMatchObject({ name: 'GeneralImageUnsentModelRequestError' });
     expect(fetcher).not.toHaveBeenCalled();
   });
   it('applies the streaming NDJSON byte bound to Content-Length for 3-candidate variant batches while keeping non-streamed caps fail-closed', async () => {
@@ -226,4 +233,18 @@ describe('paired image worker transport', () => {
     })));
     await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toThrow('The image worker response exceeds the limit.');
   });
+});
+
+it('reports a transport failure immediately, excluding cancellation and HTTP refusal', async () => {
+  const failed = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+  await expect(createGeneralImageWorkerClient(uri, failed).status(new AbortController().signal)).rejects.toThrow();
+  expect(failed).toHaveBeenCalled();
+  failed.mockClear();
+  const cancelled = new AbortController(); cancelled.abort();
+  await expect(createGeneralImageWorkerClient(uri, failed).status(cancelled.signal)).rejects.toThrow();
+  expect(failed).not.toHaveBeenCalled();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'unavailable' }), { status: 503 })));
+  await expect(createGeneralImageWorkerClient(uri, failed).status(new AbortController().signal)).rejects.toThrow();
+  expect(failed).not.toHaveBeenCalled();
 });

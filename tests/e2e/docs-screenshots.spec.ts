@@ -12,7 +12,8 @@ import { ASK_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partne
 
 import { canonicalScreenshotNames, type CanonicalScreenshotName } from '../../scripts/docs-screenshot-manifest';
 
-import { assertNoViewportOverflow, canvasArtifact, collectBrowserErrors, expectCanvasArtifactsEqual, getStatus, libraryApi, openFreshEditor, openLayeredSample, settleRender } from './helpers';
+import {
+  openProjectPhotoDetails, assertNoViewportOverflow, canvasArtifact, collectBrowserErrors, expectCanvasArtifactsEqual, getStatus, libraryApi, openFreshEditor, openLayeredSample, settleRender } from './helpers';
 
 const screenshotDirectory = resolve('docs/screenshots');
 const moreActionsLabelPattern = new RegExp(
@@ -507,12 +508,12 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   const firstTile = projectDetail.locator(`[data-project-doc-tile="${populatedProject.documents[0].id}"]`);
   const secondTile = projectDetail.locator(`[data-project-doc-tile="${populatedProject.documents[1].id}"]`);
   const thirdTile = projectDetail.locator(`[data-project-doc-tile="${populatedProject.documents[2].id}"]`);
-  await firstTile.locator('[data-project-doc-rating-star="4"]').click();
+  await (await openProjectPhotoDetails(page, firstTile)).locator('[data-project-doc-rating-star="4"]').click();
   await expect(firstTile).toHaveAttribute('data-project-doc-rating', '4');
-  await secondTile.locator('[data-project-doc-flag-toggle]').click();
+  await (await openProjectPhotoDetails(page, secondTile)).locator('[data-project-doc-flag-toggle]').click();
   await expect(secondTile).toHaveAttribute('data-project-doc-flag', 'pick');
-  await thirdTile.locator('[data-project-doc-flag-toggle]').click();
-  await thirdTile.locator('[data-project-doc-flag-toggle]').click();
+  await (await openProjectPhotoDetails(page, thirdTile)).locator('[data-project-doc-flag-toggle]').click();
+  await (await openProjectPhotoDetails(page, thirdTile)).locator('[data-project-doc-flag-toggle]').click();
   await expect(thirdTile).toHaveAttribute('data-project-doc-flag', 'reject');
   const notes = projectDetail.getByRole('textbox', { name: 'Project notes', exact: true });
   await expect(notes).toHaveValue('Review contrast, color balance, and overlay options before delivery.');

@@ -34,6 +34,8 @@ export interface LibraryDocumentRef {
    */
   thumbnail: string | null;
   source: LibraryDocumentSource;
+  /** Local-only original file retained when a linked photo gets its first saved edit. */
+  originalHandle?: FileSystemFileHandle;
   addedAt: number;
   /**
    * Epoch ms this document was last opened from the Library. Bumped by
@@ -241,6 +243,10 @@ export interface LibraryProject {
   createdAt: number;
   updatedAt: number;
   documents: LibraryDocumentRef[];
+  /** Local lifecycle states retain every source and saved version. */
+  editingSession?: { documentIds: string[]; activeDocumentId?: string };
+  archivedAt?: number;
+  deletedAt?: number;
   /**
    * Free-form user notes, hard-capped at 10,000 chars
    * (`MAX_LIBRARY_PROJECT_NOTES_CHARS`). Undefined for notes-less/v1 records.

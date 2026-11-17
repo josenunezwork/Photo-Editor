@@ -103,7 +103,7 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandDesignerTeamAssetPath(normalized)) continue;
     if (isOnDemandAgentLookAssetPath(normalized)) continue;
     if (isOnDemandEditorCoachAssetPath(normalized)) continue;
-    if (['content-aware-scale-lazy/', 'export-dialog-lazy/', 'wand-select-host-lazy/', 'photoshop-lazy/', 'photoshop-vendor-lazy/', 'gpu-paint-lazy/'].some(root => normalized.startsWith(root))) continue;
+    if (['content-aware-scale-lazy/', 'native-selection-lazy/', 'photo-action-preview-lazy/', 'image-codecs-lazy/', 'export-dialog-lazy/', 'wand-select-host-lazy/', 'photoshop-lazy/', 'photoshop-vendor-lazy/', 'gpu-paint-lazy/'].some(root => normalized.startsWith(root))) continue;
     if (isOnDemandTextFormatAssetPath(normalized)) continue;
     if (isOnDemandColorComparisonAssetPath(normalized)) continue;
     if (isOnDemandLibraryOrganizationAssetPath(normalized)) continue;
@@ -437,7 +437,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ contentAwareScale?: readonly string[]; exportDialog?: readonly string[]; wandSelectHost?: readonly string[]; photoshop?: readonly string[]; photoshopVendor?: readonly string[]; gpuPaint?: readonly string[]; lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; selectionRefinement?: readonly string[]; maskReuse?: readonly string[]; gradientRamp?: readonly string[]; librarySourceRecovery?: readonly string[]; exportComparison?: readonly string[]; targetReview?: readonly string[]; guideWorkflow?: readonly string[]; layerClipping?: readonly string[]; blendIfReview?: readonly string[]; librarySnapshotOpen?: readonly string[]; exportSizeSet?: readonly string[]; jobHistory?: readonly string[]; savedSelectionReuse?: readonly string[]; layerGrouping?: readonly string[]; layerNaming?: readonly string[]; effectColorReview?: readonly string[]; vectorAnchorGeometry?: readonly string[]; shapeSelection?: readonly string[]; layerStyleSelection?: readonly string[]; paletteExtraction?: readonly string[]; cullPreview?: readonly string[]; imageSizePack?: readonly string[]; marketplaceBatch?: readonly string[]; documentCloseReview?: readonly string[]; layerPhotographicMerge?: readonly string[]; effectSettingsReuse?: readonly string[]; exportDeliveryReview?: readonly string[]; historyReturn?: readonly string[]; layerAlignment?: readonly string[]; channelMixerReview?: readonly string[]; libraryVersionReview?: readonly string[]; savedSelectionManagement?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ contentAwareScale?: readonly string[]; nativeSelection?: readonly string[]; photoActionPreview?: readonly string[]; imageCodecs?: readonly string[]; exportDialog?: readonly string[]; wandSelectHost?: readonly string[]; photoshop?: readonly string[]; photoshopVendor?: readonly string[]; gpuPaint?: readonly string[]; lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; selectionRefinement?: readonly string[]; maskReuse?: readonly string[]; gradientRamp?: readonly string[]; librarySourceRecovery?: readonly string[]; exportComparison?: readonly string[]; targetReview?: readonly string[]; guideWorkflow?: readonly string[]; layerClipping?: readonly string[]; blendIfReview?: readonly string[]; librarySnapshotOpen?: readonly string[]; exportSizeSet?: readonly string[]; jobHistory?: readonly string[]; savedSelectionReuse?: readonly string[]; layerGrouping?: readonly string[]; layerNaming?: readonly string[]; effectColorReview?: readonly string[]; vectorAnchorGeometry?: readonly string[]; shapeSelection?: readonly string[]; layerStyleSelection?: readonly string[]; paletteExtraction?: readonly string[]; cullPreview?: readonly string[]; imageSizePack?: readonly string[]; marketplaceBatch?: readonly string[]; documentCloseReview?: readonly string[]; layerPhotographicMerge?: readonly string[]; effectSettingsReuse?: readonly string[]; exportDeliveryReview?: readonly string[]; historyReturn?: readonly string[]; layerAlignment?: readonly string[]; channelMixerReview?: readonly string[]; libraryVersionReview?: readonly string[]; savedSelectionManagement?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -458,6 +458,9 @@ export function standalonePrecachePaths(
     ...(optionalRoots.agentLook ?? []).map((path) => `agent-look-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.editorCoach ?? []).map((path) => `editor-coach-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.contentAwareScale ?? []).map((path) => `content-aware-scale-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.nativeSelection ?? []).map((path) => `native-selection-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.photoActionPreview ?? []).map((path) => `photo-action-preview-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.imageCodecs ?? []).map((path) => `image-codecs-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.exportDialog ?? []).map((path) => `export-dialog-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.wandSelectHost ?? []).map((path) => `wand-select-host-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.photoshop ?? []).map((path) => `photoshop-lazy/${path.replace(/^\.?\/+/, '')}`),
@@ -616,9 +619,9 @@ export function offlinePreloadPlugin(): Plugin {
         code: `import { loadWithCachedPreload } from ${JSON.stringify(resolve(import.meta.dirname, '../src/lib/platform/swPreload.ts'))};\n`
           + source.replace(declaration, 'const vitePreload =')
           + `;export const __vitePreload = (load, deps, importer) => {
-  return loadWithCachedPreload(() => vitePreload(load, deps, importer),
-    (deps || []).map(dep => new URL(assetsURL(dep, importer), document.baseURI).href),
-    error => vitePreload(() => Promise.reject(error), [], importer));
+  return loadWithCachedPreload(() => typeof document === 'undefined' ? load() : vitePreload(load, deps, importer),
+    (deps || []).map(dep => new URL(assetsURL(dep, importer), typeof document === 'undefined' ? importer : document.baseURI).href),
+    error => typeof document === 'undefined' ? Promise.reject(error) : vitePreload(() => Promise.reject(error), [], importer));
 };`,
         map: null,
       };

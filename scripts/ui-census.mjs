@@ -297,7 +297,8 @@ function censusProbe() {
     const cx = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2));
     const cy = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2));
     const top = document.elementFromPoint(cx, cy);
-    return Boolean(top) && (top === el || el.contains(top) || top.contains(el));
+    // A clipped descendant can hit its scroll host; only the target or its contents count.
+    return Boolean(top) && (top === el || el.contains(top));
   };
   const effBg = (el) => {
     let node = el;

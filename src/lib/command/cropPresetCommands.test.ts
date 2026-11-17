@@ -72,4 +72,11 @@ describe('crop preset commands', () => {
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history).toBe(history);
   });
+
+  it('takes Straighten search words from the caller-loaded alias lookup, so the alias tables stay out of boot', () => {
+    const lookup = vi.fn((title: string) => (title === STRAIGHTEN_TOOL_COMMAND_TITLE ? 'level horizon' : undefined));
+    const withAliases = cropPresetCommands(vi.fn(() => true), true, lookup).find(entry => entry.id === 'tool-options:crop:straighten')!;
+    expect(withAliases.keywords).toBe('level horizon');
+    expect(cropPresetCommands(vi.fn(() => true), true).find(entry => entry.id === 'tool-options:crop:straighten')!.keywords).toBeUndefined();
+  });
 });

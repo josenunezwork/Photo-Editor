@@ -1,3 +1,4 @@
+import { generalImageBase64Alphabet } from '@/lib/automation/generalImage/base64Shape';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -35,7 +36,7 @@ export function digestGeneralImageCollectionSampleSheet(sheet: GeneralImageColle
   return sha256Text(canonicalStableJson(parsed, budget), { domain: SHEET_SCHEMA });
 }
 export function decodeGeneralImageCollectionSamplePng(value: unknown): Uint8Array | null {
-  if (typeof value !== 'string' || value.length < 44 || value.length > Math.ceil(SHEET.maxPngBytes / 3) * 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value) || value.length % 4 !== 0) return null;
+  if (typeof value !== 'string' || value.length < 44 || value.length > Math.ceil(SHEET.maxPngBytes / 3) * 4 || !generalImageBase64Alphabet(value) || value.length % 4 !== 0) return null;
   try {
     const decoded = atob(value);
     if (decoded.length > SHEET.maxPngBytes || decoded.length < 33) return null;

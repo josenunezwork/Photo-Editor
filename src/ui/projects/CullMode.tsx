@@ -4,7 +4,6 @@ import { ChevronLeft, ChevronRight, Flag, ImageIcon, Loader2, Star, X } from 'lu
 
 import { cullActionAdvances, cullKeyAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
-import type { PixelBuffer } from '@/lib/export/encode';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
@@ -12,6 +11,7 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
 import { useCullPreviewWorkflow } from './useCullPreviewWorkflow';
+import { CullPreviewCanvas } from './CullPreviewCanvas';
 import {
   CULL_PREVIEW_LOADING,
   CULL_PREVIEW_LOAD,
@@ -25,9 +25,11 @@ import {
   CULL_PREVIEW_UNAVAILABLE,
   CULL_PREVIEW_SAVED_COMPOSITE,
   CULL_PREVIEW_RASTER,
+  CULL_PREVIEW_ZOOMED,
 } from './cullPreviewCopy';
 import {
   CULL_COMPLETE_BODY,
+  CULL_KEY_LEGEND,
   CULL_COMPLETE_HEADING,
   CULL_REENTER_LABEL,
   cullCompleteStatus,
@@ -89,38 +91,6 @@ function isCullInteractiveTarget(target: EventTarget | null, root: HTMLElement |
 
 function hasOpenModalAboveCull(root: HTMLElement | null): boolean {
   return Array.from(document.querySelectorAll<HTMLElement>(OPEN_MODAL_SELECTOR)).some((modal) => modal !== root);
-}
-
-/**
- * Draws a {@link PixelBuffer} at native resolution into a `<canvas>` via
- * `putImageData`, letting CSS scale the intrinsic bitmap down to fit its box
- * (decode/display IO — never GL compositing). Re-draws whenever the buffer
- * identity changes.
- */
-function PreviewCanvas({ pixels }: { pixels: PixelBuffer }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) {
-      return;
-    }
-    canvas.width = pixels.width;
-    canvas.height = pixels.height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      return;
-    }
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
-  }, [pixels]);
-
-  return (
-    <canvas
-      className="max-h-full max-w-full rounded shadow-2xl shadow-black/50"
-      data-cull-preview-canvas="true"
-      ref={canvasRef}
-    />
-  );
 }
 
 /**
@@ -190,7 +160,12 @@ export function CullMode() {
   const safeIndex = count === 0 ? 0 : Math.min(index, count - 1);
   const current: LibraryDocumentRef | null = count === 0 ? null : documents[safeIndex];
 
-  const preview = useCullPreviewWorkflow(cullRequest, current, documents, safeIndex);
+  const [zoomDocumentId, setZoomDocumentId] = useState<string | null>(null);
+  const zoomed = current !== null && zoomDocumentId === current.id;
+  const toggleZoom = useCallback(() => {
+    setZoomDocumentId((id) => id === current?.id ? null : current?.id ?? null);
+  }, [current?.id]);
+  const preview = useCullPreviewWorkflow(cullRequest, current, documents, safeIndex, zoomed);
   const retirePreview = preview.retire;
   const currentIdRef = useRef<string | null>(current?.id ?? null);
   currentIdRef.current = current?.id ?? null;
@@ -307,7 +282,10 @@ export function CullMode() {
       if (((persistencePendingRef.current || persistenceFailureRef.current) && !allowPending) || completedDocumentId !== null) {
         return;
       }
-      if (Math.min(Math.max(0, safeIndex + delta), count - 1) !== safeIndex) retirePreview();
+      if (Math.min(Math.max(0, safeIndex + delta), count - 1) !== safeIndex) {
+        setZoomDocumentId(null);
+        retirePreview();
+      }
       setCompletedDocumentId(null);
       setIndex((prev) => {
         if (count === 0) {
@@ -324,7 +302,10 @@ export function CullMode() {
     if (persistencePendingRef.current || persistenceFailureRef.current || completedDocumentId !== null) {
       return;
     }
-    if (nextIndex !== safeIndex) retirePreview();
+    if (nextIndex !== safeIndex) {
+      setZoomDocumentId(null);
+      retirePreview();
+    }
     setCompletedDocumentId(null);
     setIndex(nextIndex);
   }, [completedDocumentId, retirePreview, safeIndex]);
@@ -487,6 +468,9 @@ export function CullMode() {
 
       const advance = cullActionAdvances(action);
       switch (action.type) {
+        case 'zoom':
+          toggleZoom();
+          break;
         case 'navigate':
           navigate(action.delta);
           break;
@@ -515,7 +499,7 @@ export function CullMode() {
     // handler (which would otherwise pop back to the grid instead of closing us).
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [navigate, applyRating, applyFlag, isComplete, onClose]);
+  }, [navigate, applyRating, applyFlag, isComplete, onClose, toggleZoom]);
 
   // Capture the trigger (the `data-cull-open` button) that had focus when cull
   // opened, then restore focus to it on unmount so keyboard users land back where
@@ -664,7 +648,7 @@ export function CullMode() {
             controls on narrow widths. */}
         {persistenceFailure || currentPending ? null : (
           <span className="ml-auto hidden shrink-0 whitespace-nowrap text-[10px] text-muted sm:inline">
-            ← → navigate · Space next · 1–5 rate · P pick · X reject · Esc close
+            {CULL_KEY_LEGEND}
           </span>
         )}
 
@@ -806,13 +790,13 @@ export function CullMode() {
 
       {/* Letterboxed preview — object-contain, centered against bg-canvas */}
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden bg-canvas p-6" data-cull-preview="true">
-        <div className="grid min-h-0 w-full flex-1 place-items-center overflow-hidden">
+        <div className="relative min-h-0 w-full flex-1 overflow-auto" data-cull-preview-viewport="true">
           {preview.pixels ? (
-            <PreviewCanvas pixels={preview.pixels} />
+            <CullPreviewCanvas pixels={preview.pixels} zoomed={zoomed} onToggleZoom={toggleZoom} />
           ) : isBoundedLocalLibraryThumbnail(current.thumbnail) ? (
             <img
               alt=""
-              className="max-h-full max-w-full rounded object-contain opacity-90 shadow-2xl shadow-black/50"
+              className="absolute inset-0 h-full w-full rounded object-contain opacity-90 shadow-2xl shadow-black/50"
               data-cull-preview-thumbnail="true"
               src={current.thumbnail}
             />
@@ -826,7 +810,7 @@ export function CullMode() {
           <span aria-live="polite" className="text-[11px] leading-4 text-on-canvas" data-cull-preview-kind="true" role="status">
             {preview.pixels
               ? isSnapshot || preview.pixels.previewKind === 'saved-composite'
-                ? CULL_PREVIEW_SAVED_COMPOSITE : CULL_PREVIEW_RASTER
+                ? CULL_PREVIEW_SAVED_COMPOSITE : zoomed ? CULL_PREVIEW_ZOOMED : CULL_PREVIEW_RASTER
               : isHandle ? isBoundedLocalLibraryThumbnail(current.thumbnail) ? CULL_PREVIEW_THUMBNAIL : CULL_PREVIEW_NOT_LOADED
                 : isSnapshot && isBoundedLocalLibraryThumbnail(current.thumbnail)
                   ? preview.loading ? CULL_PREVIEW_STORED_THUMBNAIL : CULL_PREVIEW_SNAPSHOT_THUMBNAIL
@@ -841,7 +825,7 @@ export function CullMode() {
               </span>
             ) : null}
           </span>
-          {isHandle ? (
+          {isHandle && preview.error ? (
             <button
               aria-disabled={preview.loading || preview.pixels !== null}
               aria-label={CULL_PREVIEW_LOAD_LABEL}

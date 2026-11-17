@@ -1,4 +1,5 @@
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
+import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
@@ -15,7 +16,7 @@ import { engineEstimate } from '@/ui/automation/agentRun/generalImage/generalIma
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
-import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -27,7 +28,7 @@ import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/par
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
-import { isAskUserTyping, noteAskUserInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
+import { isAskUserTyping, noteAskUserInput } from '@/lib/shell/askIdleScheduler';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentRefusalV1, ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';
@@ -311,6 +312,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   useEffect(() => () => setAskWorkspaceComposerOccupied(false), []);
   const [body, setBody] = useState<AskBodyView>('conversation');
   const [generalImageOpen, setGeneralImageOpen] = useState(false);
+  const [engineSetupRequest, setEngineSetupRequest] = useState(0);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   // The words Ask's engine reply carries into the engine's ordinary (non-express) panel; a new id opens it again.
   const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
@@ -543,10 +545,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
   }), []);
 
+  // Native warmup competes for the same GPU while the engine prepares the requested photo.
   useEffect(() => {
-    if (active && preparationEnabled) session?.prepareSource?.();
+    if (active && preparationEnabled && !generalImageOpen) session?.prepareSource?.();
     else session?.pausePreparation?.();
-  }, [active, preparationEnabled, session]);
+  }, [active, preparationEnabled, generalImageOpen, session]);
 
   useEffect(() => {
     if (!session) return;
@@ -589,8 +592,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     refusal: CreativeAssignmentRefusalV1 | null;
     reply: CreativeAssignmentReplyV1 | null;
   }> | null>(null);
+  // Held through admission until the coordinator publishes its own brief for the same words, so the
+  // answer does not blink out between the source binding and that dispatch.
   const activeInstantUnserved = view !== null
-    && !view.source
+    && (!view.source || initialRequest.status === 'pending')
     && view.brief === null
     && currentDocumentRevision !== null
     && instantUnserved?.document === currentDocumentRevision
@@ -866,8 +871,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           })
         : { kind: 'admit-first' as const };
       if (fast.kind === 'instant-unserved' && requestedDocument) {
-        const generation = initialRequest.captureDraftGeneration();
-        retireInitialRequest();
+        const pending = initialRequest.begin(live, input.text);
+        if (!pending) return { code: 'refused' as const, reason: 'busy' as const };
         setFailure(null);
         setInstantUnserved({
           document: requestedDocument,
@@ -876,8 +881,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           refusal: fast.refusal,
           reply: fast.reply,
         });
-        recordSubmission(input, generation);
-        live.prepareSource?.();
+        recordSubmission(input, pending.draftGeneration);
+        // The instant answer is presentation only. The coordinator's brief is the clause ledger: an
+        // unmet clause stays listed until the person withdraws it (CP1 §5), so the request still
+        // enters the coordinator once the photo is admitted. Without this dispatch the next request
+        // starts from an empty brief and the unmet clause is silently forgotten.
+        void admitSource(pending.text).then(admitted => {
+          if (!initialRequest.settle(pending, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) return;
+          const result = live.client.dispatch({ type: 'submit', text: pending.text, context: live.client.getView().inputContext });
+          if (result.code === 'refused') setFailure(ASK_REFUSAL_COPY[result.reason]);
+        });
         return { code: 'accepted' as const };
       }
       const request = initialRequest.begin(live, input.text);
@@ -1147,7 +1160,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    */
   const openEngine = (text: string) => {
     void generalImageConnection.discover();
-    if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) { changeDraft({ text, context: null }); return; }
+    if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) {
+      changeDraft({ text, context: draftRef.current.context ?? sessionRef.current?.client.getView().inputContext ?? null });
+      setEngineSetupRequest(value => value + 1);
+      return;
+    }
     // MAGIC1 addition B: with choices kept for this tab the words go straight through, as Ask's own box sends them.
     if (generalImageSessionSetup.get() !== null) { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); return; }
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
@@ -1277,6 +1294,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         </> : null}
       </div> : null}
       {documentWorkspace.batchControls}
+      <AskProjectSave actions={actions} active={active} />
       <AskExperience subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
@@ -1321,8 +1339,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         photoPreviewUrl={photoPreviewUrl}
         onReply={retainReply}
         onConnectEngine={generalImageTasksAvailable && !generalImageOpen && !engineOffered ? text => {
-          changeDraft({ text, context: null });
-          void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') openEngine(text); });
+          changeDraft({ text, context: draftRef.current.context ?? sessionRef.current?.client.getView().inputContext ?? null });
+          setEngineSetupRequest(value => value + 1);
+          void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') { setEngineSetupRequest(0); openEngine(text); } });
         } : undefined}
         onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? openEngine : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
@@ -1330,9 +1349,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample({ awaitFullHydration: true }).then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={multiplePhotos ? currentDocumentName ?? undefined : undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ engineStatus: generalImageTasksAvailable ? <GeneralImageConnectionStatus active={active} working={connection.working === true} onConnected={() => { if (engineWordsPending) openEngine(draft.text); }} /> : null,
+        slots={{ engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onConnected={() => { setEngineSetupRequest(0); openEngine(draftRef.current.text); }} /> : null,
+          engineStatus: generalImageTasksAvailable && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (engineWordsPending) openEngine(draft.text); }} /> : null,
           engineEstimate: generalImageTasksAvailable && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
-          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+          selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={() => changeDraft({ text: '', context: null })} initialGoal={draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);

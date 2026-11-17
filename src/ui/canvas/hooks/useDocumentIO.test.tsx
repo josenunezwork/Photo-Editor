@@ -132,6 +132,30 @@ function resetTabAndEditorStores(): void {
 }
 
 describe('useDocumentIO', () => {
+  it('waits for renderer preparation before a document operation and unwinds a failed first fetch', async () => {
+    resetTabAndEditorStores();
+    useDocumentTabsStore.getState().publish([createEmptyDocumentTab('source')], 'source');
+    const ports = lifecyclePorts(createBlankDocument(8, 8, 'Source'));
+    const operation = vi.fn().mockRejectedValue(new Error('stop before publication'));
+    let release!: () => void;
+    const prepare = vi.fn().mockRejectedValueOnce(new Error('fetch failed')).mockImplementation(() => new Promise<void>(resolve => { release = resolve; }));
+    const { result } = renderHook(() => useDocumentLifecycle({ ...ports, ensureRendererReady: prepare }));
+    const history = useEditorStore.getState().history;
+    await expect(result.current.runAsNewDocumentTab('Photo', operation)).resolves.toBe(false);
+    expect(operation).not.toHaveBeenCalled();
+    expect(ports.tabOperationBusyRef.current).toBe(false);
+    const retry = result.current.runAsNewDocumentTab('Photo', operation);
+    await waitFor(() => expect(prepare).toHaveBeenCalledTimes(2));
+    expect(operation).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBeNull();
+    release();
+    await expect(retry).resolves.toBe(false);
+    expect(operation).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().document).toBeNull();
+    expect(useEditorStore.getState().history).toEqual(history);
+    expect(ports.tabOperationBusyRef.current).toBe(false);
+  });
+
   it('captures all PSD import warnings before deferred publication', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = { ...createBlankDocument(8, 8, 'Opened'), layers: [], activeLayerId: null };
@@ -435,13 +459,22 @@ describe('useDocumentIO', () => {
       leased.push({ opened: true });
       return callback({ documentId: 'transient', leaseId: 'lease-1' });
     });
-    const runAsNewDocumentTab = vi.fn().mockResolvedValue(true);
+    const snapshots = await import('@/lib/library/projectDocuments');
+    const document = { ...createBlankDocument(8, 8, 'Saved'), layers: [], activeLayerId: null };
+    const header = vi.spyOn(snapshots, 'loadProjectDocumentSnapshotHeader').mockResolvedValue({
+      fidelity: 'editable', document, resourceIds: [], layerSourceResourceIds: new Map(), layerMaskResourceIds: new Map(),
+    });
+    const compositorRef: DocumentLifecyclePorts['compositorRef'] = { current: null };
+    const setLoadedDocument = vi.fn();
+    const runAsNewDocumentTab = vi.fn(async (_title, operation) => {
+      expect(compositorRef.current).toBeNull();
+      compositorRef.current = { caps: { maxTextureSize: 4096 }, resources: { updateSelectionTexture: vi.fn() }, invalidate: vi.fn() } as never;
+      await operation('transition-token');
+      return true;
+    });
     const { result } = renderHook(() => useDocumentIO({
       activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(),
-      // No compositor: hydration refuses BEFORE any tab is opened, which is
-      // exactly what a snapshot target must do — it never falls back to a
-      // flattened raster.
-      compositorRef: { current: null }, documentTabsRef: { current: [] },
+      compositorRef, documentTabsRef: { current: [] },
       documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' },
       importProjectArchiveFile: vi.fn(), isOpenable: () => true, isOpenableName: () => true, isPhotoshop: () => false,
       isProjectArchive: () => false, librarySnapshotIdentityMatches: () => true, openImage: vi.fn(), openOpenRaster: vi.fn(),
@@ -449,22 +482,24 @@ describe('useDocumentIO', () => {
       latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() },
       recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
       remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab,
-      setLoadedDocument: vi.fn(), showToast: vi.fn(), snapshotRgbaToMask: () => new Float32Array(),
+      setLoadedDocument, showToast: vi.fn(), snapshotRgbaToMask: () => new Float32Array(),
       withTransientDocumentLease: withTransientDocumentLease as unknown as never,
     }));
 
-    const callback = vi.fn().mockResolvedValue('never reached');
-    await expect(result.current.withTransientLibrarySnapshotDocument(
-      { tileDocumentId: 'library/tile-1', title: 'Hero' },
-      callback,
-    )).rejects.toThrow(/WebGL editor is not ready/);
-
-    // The hydration's own reason survives, no tab was opened, and the callback
-    // never ran on a substitute document.
-    expect(withTransientDocumentLease).toHaveBeenCalledTimes(1);
-    expect(runAsNewDocumentTab).not.toHaveBeenCalled();
-    expect(callback).not.toHaveBeenCalled();
-    expect(leased).toHaveLength(0);
+    const callback = vi.fn().mockResolvedValue('editable result');
+    try {
+      await expect(result.current.withTransientLibrarySnapshotDocument(
+        { tileDocumentId: 'library/tile-1', title: 'Hero' }, callback,
+      )).resolves.toBe('editable result');
+      expect(withTransientDocumentLease).toHaveBeenCalledOnce();
+      expect(runAsNewDocumentTab).toHaveBeenCalledOnce();
+      expect(setLoadedDocument).toHaveBeenCalledWith(document, expect.objectContaining({ transitionToken: 'transition-token' }));
+      expect(callback).toHaveBeenCalledOnce();
+      expect(leased).toHaveLength(1);
+      compositorRef.current = null;
+      await expect(result.current.openLibrarySnapshotInTab('library/tile-1', 'Hero')).resolves.toMatchObject({ opened: true });
+      expect(runAsNewDocumentTab).toHaveBeenCalledTimes(2);
+    } finally { header.mockRestore(); }
   });
 });
 

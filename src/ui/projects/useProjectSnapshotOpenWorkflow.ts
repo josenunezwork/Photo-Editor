@@ -1,3 +1,5 @@
+import { sameSnapshotOpenTabDocuments } from '@/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity';
+import { projectSelectionCanOpen } from './projectSelectedOpenModel';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
@@ -103,7 +105,7 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
         ...(ref.source.kind === 'snapshot' ? { fidelity: ref.source.fidelity } : {}) }
         : { id, title: id, identity: '', kind: 'missing', tileDocumentId: null };
     }) : [];
-    const admissible = bounded && targets.every(target => target.kind === 'snapshot' && target.tileDocumentId);
+    const admissible = bounded && projectSelectionCanOpen(targets);
     const visit: Visit = { active: true, pending: false, stopped: false, sourcesValid: true, createdAt: project.createdAt,
       reservation, observer: null, resetBaseline: () => {}, dispose: () => {}, run: null,
       view: { projectName: project.name, count: ids.length, hidden, rows: targets.map(target => ({ target, status: 'not-started' })),
@@ -137,9 +139,10 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
     });
     const offTabs = useDocumentTabsStore.subscribe((next, previous) => {
       if (visit.observer) visit.observer.tabs(next, previous);
-      else if (next.tabs !== tabs.deref() || previous.tabs !== tabs.deref() || next.activeTabId !== activeTabId
+      else if (!sameSnapshotOpenTabDocuments(next.tabs, tabs.deref() ?? []) || !sameSnapshotOpenTabDocuments(previous.tabs, tabs.deref() ?? []) || next.activeTabId !== activeTabId
         || previous.activeTabId !== activeTabId || next.busy || next.transitioning
         || next.automationLease !== null || next.automationIsolation !== null) retire(visit);
+      else tabs = new WeakRef(next.tabs);
     });
     const offStudio = useCreativeStudioLayoutStore.subscribe((next, previous) => { if (next.open || previous.open) retire(visit); });
     const leavePage = () => retire(visit);

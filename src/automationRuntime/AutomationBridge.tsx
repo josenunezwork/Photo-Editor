@@ -1,3 +1,6 @@
+import { parseProjectManagementRequest, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
+import type { ProjectManagementResult } from '@/ui/automation/shared/automationProjectManagement';
+import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { TonePolicy } from '@/lib/automation/recipe/tonePolicySchema';
 import type { ToneReport } from '@/lib/automation/agent/creativePartner/tonePolicy';
 import { useEffect, useRef } from 'react';
@@ -164,6 +167,26 @@ export interface GimpshopAutomationApi {
   createAndRunRecipeJsonVariants: (payload: AutomationCreateAndRunRecipeJsonVariantsPayload) => Promise<AutomationVariantRunResult>;
   createBlankDocument: (payload: AutomationCreateBlankDocumentPayload) => Promise<AutomationEditorStatus>;
   /** Create + persist a new empty Library project; returns its serializable summary. */
+  listProjectDocuments: (request: ProjectManagementRequests['list-project-documents']) => Promise<ProjectManagementResult>;
+  addPhotosToProject: (request: ProjectManagementRequests['add-photos-to-project']) => Promise<ProjectManagementResult>;
+  renameDocuments: (request: ProjectManagementRequests['rename-documents']) => Promise<ProjectManagementResult>;
+  saveDocumentVersion: (request: ProjectManagementRequests['save-document-version']) => Promise<ProjectManagementResult>;
+  exportDocuments: (request: ProjectManagementRequests['export-documents']) => Promise<ProjectManagementResult>;
+  deleteProject: (request: ProjectManagementRequests['delete-project']) => Promise<ProjectManagementResult>;
+  setProjectBrief: (request: ProjectManagementRequests['set-project-brief']) => Promise<ProjectManagementResult>;
+  queryProjectDocuments: (request: ProjectManagementRequests['query-project-documents']) => Promise<ProjectManagementResult>;
+  setDocumentRating: (request: ProjectManagementRequests['set-document-rating']) => Promise<ProjectManagementResult>;
+  setDocumentFlag: (request: ProjectManagementRequests['set-document-flag']) => Promise<ProjectManagementResult>;
+  undoRenameDocuments: (request: ProjectManagementRequests['undo-rename-documents']) => Promise<ProjectManagementResult>;
+  listVersions: (request: ProjectManagementRequests['list-versions']) => Promise<ProjectManagementResult>;
+  restoreVersion: (request: ProjectManagementRequests['restore-version']) => Promise<ProjectManagementResult>;
+  archiveProject: (request: ProjectManagementRequests['archive-project']) => Promise<ProjectManagementResult>;
+  unarchiveProject: (request: ProjectManagementRequests['unarchive-project']) => Promise<ProjectManagementResult>;
+  restoreProject: (request: ProjectManagementRequests['restore-project']) => Promise<ProjectManagementResult>;
+  getProjectBrief: (request: ProjectManagementRequests['get-project-brief']) => Promise<ProjectManagementResult>;
+  renameProject: (request: ProjectManagementRequests['rename-project']) => Promise<ProjectManagementResult>;
+  runProjectSelection: (request: ProjectManagementRequests['run-project-selection']) => Promise<ProjectAutomationJobReceipt>;
+  getProjectBatchStatus: (request: ProjectManagementRequests['get-project-batch-status']) => Promise<ProjectManagementResult>;
   createProject: (name: string) => Promise<AutomationLibraryProjectSummary>;
   deleteCustomRecipe: (id: string) => { deleted: boolean; ok: boolean };
   getManifest: () => typeof AUTOMATION_LLM_TOOL_MANIFEST;
@@ -318,8 +341,8 @@ function currentAutomationStatus(): AutomationEditorStatus {
   });
 }
 
-function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload): AutomationEditorStatus {
-  createAutomationBlankDocument(payload);
+async function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload, actions: ReturnType<typeof useCanvasActions>): Promise<AutomationEditorStatus> {
+  await createAutomationBlankDocument(payload, actions?.ensureRendererReady);
 
   return currentAutomationStatus();
 }
@@ -478,7 +501,7 @@ function createAutomationBridgeInstance({
     assertDocumentTransitionIdle: () => {
       useEditorStore.getState().assertDocumentTransitionIdle();
     },
-    createBlankDocument: createAutomationDocument,
+    createBlankDocument: (payload) => createAutomationDocument(payload, actions),
     getEditorCommands: () => editorCommandRegistry.getCommands(),
     getRecipeById: (id) => allRecipes().find((recipe) => recipe.id === id),
     getStatus: currentAutomationStatus,
@@ -491,7 +514,15 @@ function createAutomationBridgeInstance({
       const ref = project.documents.find((candidate) => candidate.id === documentId);
       if (!ref) throw new Error('Document "' + documentId + '" was not found in project "' + project.name + '".');
       if (ref.source.kind === 'placeholder') throw new Error('Cannot open "' + ref.title + '": the document is not on this device. Download its cloud backup first.');
-      const materialization = await materializeProjectDocuments([ref]);
+      if (project.deletedAt !== undefined) throw new Error('Restore the project from Recently deleted before opening its photos.');
+      if (ref.source.kind === 'snapshot') {
+        const outcome = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { executionGateAlreadyOwned: true });
+        requireAutomationImagePublication(outcome.opened);
+        const opened = useEditorStore.getState().document;
+        if (opened) rememberProjectDocumentLink(opened.id, { projectId, refId: ref.id });
+        return currentAutomationStatus();
+      }
+      const materialization = await materializeProjectDocuments([ref], { ensureReadPermission: async handle => !handle.queryPermission || (await handle.queryPermission({ mode: 'read' })) === 'granted' });
       if (materialization.files.length === 0) throw new Error(materialization.errors[0]?.message ?? 'Could not open "' + ref.title + '".');
       const outcome = await actions.openFileByMode(materialization.files[0], 'open', { executionGateAlreadyOwned: true });
       requireAutomationImagePublication(outcome.opened);
@@ -541,7 +572,7 @@ function createAutomationBridgeInstance({
     const { dispatchOpenAiAutomationBrowserRunEvent, runOpenAiAutomationBrowserMockEdit } =
       await loadOpenAiAutomationBrowser();
     const run = await runOpenAiAutomationBrowserMockEdit({
-      createDocument: () => void executor.createBlankDocumentInSession(session, {
+      createDocument: () => executor.createBlankDocumentInSession(session, {
         dpi: 72,
         height: 1080,
         name: 'OpenAI mock instructed edit',
@@ -587,6 +618,12 @@ function createAutomationBridgeInstance({
     };
   };
 
+  const projectManagement = async <K extends keyof ProjectManagementRequests>(command: K, request: ProjectManagementRequests[K]) => {
+    const captured = parseProjectManagementRequest(command, request);
+    const module = await import('@/ui/automation/shared/automationProjectManagement');
+    return module.automationProjectManagement(command, captured, actions);
+  };
+
   const api: GimpshopAutomationApi = {
     version: AUTOMATION_LLM_TOOL_MANIFEST.version,
     get readiness() {
@@ -599,6 +636,30 @@ function createAutomationBridgeInstance({
       return executor.createAndRunRecipeJsonVariants(payload);
     },
     createBlankDocument: (payload) => executor.createBlankDocument(payload),
+    listProjectDocuments: (request) => projectManagement('list-project-documents', request),
+    addPhotosToProject: (request) => projectManagement('add-photos-to-project', request),
+    renameDocuments: (request) => projectManagement('rename-documents', request),
+    saveDocumentVersion: (request) => projectManagement('save-document-version', request),
+    exportDocuments: (request) => projectManagement('export-documents', request),
+    deleteProject: (request) => projectManagement('delete-project', request),
+    setProjectBrief: (request) => projectManagement('set-project-brief', request),
+    queryProjectDocuments: (request) => projectManagement('query-project-documents', request),
+    setDocumentRating: (request) => projectManagement('set-document-rating', request),
+    setDocumentFlag: (request) => projectManagement('set-document-flag', request),
+    undoRenameDocuments: (request) => projectManagement('undo-rename-documents', request),
+    listVersions: (request) => projectManagement('list-versions', request),
+    restoreVersion: (request) => projectManagement('restore-version', request),
+    archiveProject: (request) => projectManagement('archive-project', request),
+    unarchiveProject: (request) => projectManagement('unarchive-project', request),
+    restoreProject: (request) => projectManagement('restore-project', request),
+    getProjectBrief: (request) => projectManagement('get-project-brief', request),
+    renameProject: (request) => projectManagement('rename-project', request),
+    runProjectSelection: async (request) => {
+      const captured = parseProjectManagementRequest('run-project-selection', request);
+      const module = await import('@/ui/automation/shared/automationProjectManagement');
+      return module.automationProjectSelection(captured, submitProjectBatch);
+    },
+    getProjectBatchStatus: (request) => projectManagement('get-project-batch-status', request),
     createProject: (name) => automationCreateProject(name),
     deleteCustomRecipe: (id) => {
       const customRecipes = loadCustomAutomationRecipes();
@@ -696,7 +757,7 @@ function createAutomationBridgeInstance({
         await loadOpenAiAutomationBrowser();
       const instruction = openAiAutomationSmokeInstruction('denoise');
       const run = await runOpenAiAutomationBrowserMockSmoke({
-        createDocument: () => void executor.createBlankDocumentInSession(session, {
+        createDocument: () => executor.createBlankDocumentInSession(session, {
           dpi: 72,
           height: 128,
           name: 'OpenAI mock smoke',
@@ -852,6 +913,26 @@ function createAutomationBridgeInstance({
   // does not compile until it has a handler here, and a handler for a command
   // the manifest does not declare does not compile either.
   const bridgeHandlers: AutomationBridgeCommandHandlers = {
+    'list-project-documents': (command) => api.listProjectDocuments(command.request),
+    'add-photos-to-project': (command) => api.addPhotosToProject(command.request),
+    'rename-documents': (command) => api.renameDocuments(command.request),
+    'save-document-version': (command) => api.saveDocumentVersion(command.request),
+    'export-documents': (command) => api.exportDocuments(command.request),
+    'delete-project': (command) => api.deleteProject(command.request),
+    'set-project-brief': (command) => api.setProjectBrief(command.request),
+    'query-project-documents': (command) => api.queryProjectDocuments(command.request),
+    'set-document-rating': (command) => api.setDocumentRating(command.request),
+    'set-document-flag': (command) => api.setDocumentFlag(command.request),
+    'undo-rename-documents': (command) => api.undoRenameDocuments(command.request),
+    'list-versions': (command) => api.listVersions(command.request),
+    'restore-version': (command) => api.restoreVersion(command.request),
+    'archive-project': (command) => api.archiveProject(command.request),
+    'unarchive-project': (command) => api.unarchiveProject(command.request),
+    'restore-project': (command) => api.restoreProject(command.request),
+    'get-project-brief': (command) => api.getProjectBrief(command.request),
+    'rename-project': (command) => api.renameProject(command.request),
+    'run-project-selection': (command) => api.runProjectSelection(command.request),
+    'get-project-batch-status': (command) => api.getProjectBatchStatus(command.request),
     'create-project': (command) => api.createProject(command.name),
     'delete-custom-recipe': (command) => api.deleteCustomRecipe(command.id),
     'get-project-analytics': (command) => api.getProjectAnalytics(command.projectId),
@@ -962,6 +1043,26 @@ function createAutomationBridgeFacade(
     createAndRunRecipeJson: (payload) => api().createAndRunRecipeJson(payload),
     createAndRunRecipeJsonVariants: (payload) => api().createAndRunRecipeJsonVariants(payload),
     createBlankDocument: (payload) => api().createBlankDocument(payload),
+    listProjectDocuments: (request) => api().listProjectDocuments(request),
+    addPhotosToProject: (request) => api().addPhotosToProject(request),
+    renameDocuments: (request) => api().renameDocuments(request),
+    saveDocumentVersion: (request) => api().saveDocumentVersion(request),
+    exportDocuments: (request) => api().exportDocuments(request),
+    deleteProject: (request) => api().deleteProject(request),
+    setProjectBrief: (request) => api().setProjectBrief(request),
+    queryProjectDocuments: (request) => api().queryProjectDocuments(request),
+    setDocumentRating: (request) => api().setDocumentRating(request),
+    setDocumentFlag: (request) => api().setDocumentFlag(request),
+    undoRenameDocuments: (request) => api().undoRenameDocuments(request),
+    listVersions: (request) => api().listVersions(request),
+    restoreVersion: (request) => api().restoreVersion(request),
+    archiveProject: (request) => api().archiveProject(request),
+    unarchiveProject: (request) => api().unarchiveProject(request),
+    restoreProject: (request) => api().restoreProject(request),
+    getProjectBrief: (request) => api().getProjectBrief(request),
+    renameProject: (request) => api().renameProject(request),
+    runProjectSelection: (request) => api().runProjectSelection(request),
+    getProjectBatchStatus: (request) => api().getProjectBatchStatus(request),
     createProject: (name) => api().createProject(name),
     deleteCustomRecipe: (id) => api().deleteCustomRecipe(id),
     getManifest: () => api().getManifest(),

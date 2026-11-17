@@ -10,7 +10,8 @@ import { initializeBlankDocumentResources, useEditorStore } from '@/state/editor
  * and the resource initialisation a new document carries can never diverge
  * between them. The bridge adds its own status return after calling this.
  */
-export function createAutomationBlankDocument(payload: AutomationCreateBlankDocumentPayload): void {
+export async function createAutomationBlankDocument(payload: AutomationCreateBlankDocumentPayload, prepareRenderer?: () => Promise<void>): Promise<void> {
+  await prepareRenderer?.();
   const document = createBlankDocument(payload.width, payload.height, payload.name ?? 'Untitled', payload.dpi);
   const state = useEditorStore.getState();
 

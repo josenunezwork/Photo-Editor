@@ -116,8 +116,9 @@ test('Pro groups advanced layer operations into discoverable submenus', async ({
     'Transform',
     'Align & Snap',
     'Selection',
-    'Text',
-    'Handoff',
+    'Arrange',
+    'Visibility & Locking',
+    'Specialist Tools',
     'Groups',
     'Labels',
     'Masks',
@@ -168,6 +169,7 @@ test.describe('grouped editor menus at 1280 x 720', () => {
     expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    expect(await menu.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
   }
 
   test('Filter presents one row per op category and reaches Lens Correction through Distort', async ({ page }) => {
@@ -223,6 +225,19 @@ test.describe('grouped editor menus at 1280 x 720', () => {
       .click();
     await expect(page.getByRole('dialog', { name: 'Dehaze' })).toBeVisible();
     browserErrors.assertClean();
+  });
+
+  test('Layer and View keep their last groups above the fold', async ({ page }) => {
+    await openProSampleWithActiveLayer(page);
+    for (const name of ['Layer', 'View']) {
+      await page.getByRole('button', { name, exact: true }).click();
+      await expectInsideViewport(page, name);
+      const submenu = name === 'Layer' ? 'Masks' : 'Guides';
+      await page.getByRole('menu', { name, exact: true }).getByRole('menuitem', { name: submenu, exact: true }).click();
+      await expectInsideViewport(page, submenu);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+    }
   });
 
   test('Edit keeps its editing commands above the fold and files the colour utilities', async ({ page }) => {

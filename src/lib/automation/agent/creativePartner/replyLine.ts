@@ -5,7 +5,7 @@ import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
-import { autoCorrectionKind } from './photoStatistics';
+import { autoCorrectionKind } from './autoCorrectionRequest';
 import {
   findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1,
 } from './geometryAndNoise';

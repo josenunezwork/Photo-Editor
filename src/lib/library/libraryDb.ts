@@ -294,6 +294,7 @@ export function projectMetadataBytes(project: LibraryProject): number {
     documents: project.documents.map((doc) => ({
       ...doc,
       source: doc.source.kind === 'handle' ? { kind: 'handle' } : doc.source,
+      originalHandle: undefined,
     })),
   };
 
@@ -860,6 +861,7 @@ export async function saveProject(project: LibraryProject): Promise<void> {
 export async function mutateProject(
   id: string,
   transform: (project: LibraryProject) => LibraryProject | null,
+  expectedIncarnation?: string,
 ): Promise<ProjectMutationResult> {
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot mutate library project.');
@@ -880,6 +882,10 @@ export async function mutateProject(
     // keeps a corrupt/over-budget row from being normalized accidentally by
     // a partial transform and makes the transform's input contract honest.
     assertProjectStorable(value);
+    if (expectedIncarnation !== undefined) {
+      const identity: unknown = await idbRequestResult(store.get(projectIncarnationKey(id)), 'Failed to read project identity.');
+      if (!isRecord(identity) || identity.incarnation !== expectedIncarnation) return { status: 'no-op', project: value };
+    }
     const next = transform(value);
     if (next === null || next === value) return { status: 'no-op', project: value };
     if (next.id !== id) {
@@ -1769,8 +1775,10 @@ export async function deleteProjectWithTileIntegrity(
   id: string,
   now = Date.now(),
   expectedIncarnation?: string,
+  requireDeleted = false,
+  expectedDeletedAt?: number,
 ): Promise<LibraryProject | null> {
-  return (await loadLibraryMaintenance()).deleteProjectWithTileIntegrity(id, now, expectedIncarnation);
+  return (await loadLibraryMaintenance()).deleteProjectWithTileIntegrity(id, now, expectedIncarnation, requireDeleted, expectedDeletedAt);
 }
 
 /**
@@ -2055,6 +2063,7 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     && typeof ref.addedAt === 'number'
     && Number.isFinite(ref.addedAt)
     && isLibraryDocumentSource(ref.source)
+    && (ref.originalHandle === undefined || isLibraryDocumentSource({ kind: 'handle', handle: ref.originalHandle }))
     // Optional IMP7 analytics fields: absent on v1 records, finite when present.
     && isOptionalFiniteNumber(ref.lastOpenedAt)
     && isOptionalFiniteNumber(ref.openCount)
@@ -2192,6 +2201,12 @@ export function isLibraryProject(value: unknown): value is LibraryProject {
     && projectBriefStorageError(project.brief) === null
     && projectDecisionsStorageError(project.decisions) === null
     && (project.colorTag === undefined || (typeof project.colorTag === 'string' && PROJECT_COLOR_TAG_SET.has(project.colorTag)))
+    && (project.editingSession === undefined || (isRecord(project.editingSession)
+      && Array.isArray(project.editingSession.documentIds) && project.editingSession.documentIds.length <= 24
+      && project.editingSession.documentIds.every(isNonEmptyString)
+      && (project.editingSession.activeDocumentId === undefined || typeof project.editingSession.activeDocumentId === 'string')))
+    && isOptionalFiniteNumber(project.archivedAt)
+    && isOptionalFiniteNumber(project.deletedAt)
     && isOptionalFiniteNumber(project.lastOpenedAt)
     && isOptionalFiniteNumber(project.openCount)
     && isLibraryProjectSyncMeta(project.sync);

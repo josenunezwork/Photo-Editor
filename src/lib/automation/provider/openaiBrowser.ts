@@ -95,7 +95,7 @@ export interface RunOpenAiAutomationBrowserEditOptions
 export interface RunOpenAiAutomationBrowserMockSmokeOptions
   extends Omit<RunOpenAiAutomationBrowserEditOptions, 'instruction' | 'maxRounds'> {
   action?: AutomationPhotoActionId;
-  createDocument?: () => void;
+  createDocument?: () => void | Promise<unknown>;
   fetcher?: typeof fetch;
   instruction?: string;
   maxRounds?: number;
@@ -103,7 +103,7 @@ export interface RunOpenAiAutomationBrowserMockSmokeOptions
 
 export interface RunOpenAiAutomationBrowserMockEditOptions
   extends RunOpenAiAutomationBrowserEditOptions {
-  createDocument?: () => void;
+  createDocument?: () => void | Promise<unknown>;
 }
 
 // Defined in the always-precached `recipe/bridge.ts`, beside the event name it
@@ -261,7 +261,7 @@ export async function runOpenAiAutomationBrowserMockSmoke(
   const hadDocument = openDocumentState(options.hasDocument);
 
   if (hadDocument === false && options.createDocument) {
-    options.createDocument();
+    await options.createDocument();
   }
 
   return runOpenAiAutomationBrowserMock({
@@ -286,7 +286,7 @@ export async function runOpenAiAutomationBrowserMockEdit(
   const hadDocument = openDocumentState(options.hasDocument);
 
   if (hadDocument === false && options.createDocument) {
-    options.createDocument();
+    await options.createDocument();
   }
 
   return runOpenAiAutomationBrowserMock({

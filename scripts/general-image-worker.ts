@@ -24,8 +24,13 @@ function stringArgument(name: string): string | null {
   const index = process.argv.indexOf(name); if (index < 0) return null;
   const value = process.argv[index + 1]; if (!value || value.startsWith('-')) throw new Error('Invalid ' + name + ' value.'); return value;
 }
+if (process.argv.includes('--provider')) {
+  if (stringArgument('--provider') !== 'replay') throw new Error('--provider only accepts replay; real providers use --planner-provider.');
+  const { runGeneralImageReplay } = await import('./generalImageWorker/replayService');
+  await runGeneralImageReplay(process.argv.slice(2));
+} else {
 const port = numberArgument('--port', 48732);
-if (port !== 48732) throw new Error('The General Image worker uses fixed port 48732.');
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid local image engine port.');
 const dockerSocket = stringArgument('--docker-socket') ?? '/var/run/docker.sock';
 const origin = stringArgument('--origin') ?? 'http://127.0.0.1:5173';
 const backendConfiguration = generalImageLauncherBackendConfiguration(process.argv);
@@ -41,11 +46,13 @@ const pythonToolQualification = qualificationPath === null ? undefined : await (
   if (!qualification) throw new Error('Invalid Python tool qualification.');
   return qualification;
 })();
-const runner = new GeneralImageDockerRunner({ dockerSocket, ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
+const runner = new GeneralImageDockerRunner({ dockerSocket, ...(port === 48732 ? {} : { namespace: `engine-${port}` }), ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
 const backendEnvironment = await generalImageLauncherCredentials(credentialSource, backendConfiguration, process.env);
 const backend = createGeneralImageLauncherBackend(backendConfiguration, backendEnvironment, workerId);
 const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot }) : undefined;
-const collectionJournal = await openCollectionJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'collection-journal', 'journal.jsonl')).catch(() => {
+const collectionJournal = await (port === 48732
+  ? openCollectionJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'collection-journal', 'journal.jsonl'))
+  : openCollectionJournal(join(process.cwd(), '.artifacts', 'image-engine', String(port), 'collection-journal.jsonl'))).catch(() => {
   process.stderr.write('Collection journal is unavailable; image collections are disabled.\n');
   return undefined;
 });
@@ -77,3 +84,5 @@ const stop = () => {
   });
 };
 process.once('SIGINT', stop); process.once('SIGTERM', stop);
+
+}

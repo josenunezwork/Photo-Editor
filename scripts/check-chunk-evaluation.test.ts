@@ -18,6 +18,16 @@ describe('chunkEvaluationOrders', () => {
     ]);
   });
 
+  it('evaluates worker entries in worker scope while retaining the one application entry rule', () => {
+    expect(chunkEvaluationOrders({
+      app: { file: 'assets/index.js', isEntry: true },
+      worker: { file: 'worker-lazy/codec-worker-export.js', isEntry: true },
+    })).toEqual([
+      { label: 'cold assets/index.js', files: ['assets/index.js'] },
+      { label: 'worker worker-lazy/codec-worker-export.js', files: ['worker-lazy/codec-worker-export.js'], worker: true },
+    ]);
+  });
+
   it('refuses an empty or ambiguous inventory instead of passing without testing the app', () => {
     expect(() => chunkEvaluationOrders({})).toThrow('production manifest');
     expect(() => chunkEvaluationOrders({ a: { file: 'a.js', isEntry: true }, b: { file: 'b.js', isEntry: true } })).toThrow('production manifest');

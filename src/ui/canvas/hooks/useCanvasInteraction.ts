@@ -199,6 +199,7 @@ import {
   coverageBytesDirtyRect,
   createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
+  drawableMatchesBackup,
   imagePixelsRegion,
   planRegionTileHistoryFromRects,
   regionTileRects,
@@ -818,6 +819,20 @@ interface LayerSessionMachineDefinition<
   ) => LayerSessionFinishPlan;
 }
 
+function discardUnchangedFullDrawable(target: DrawableTarget, backupId: string): boolean {
+  const bridge = useEditorStore.getState().resourceBridge;
+  if (!bridge?.captureDrawableTiles) return false;
+  const options = target.kind === 'layer' ? { preferHalfFloat: true } : undefined;
+  const unchanged = drawableMatchesBackup({
+    captureTiles: (sourceId, rects) => bridge.captureDrawableTiles!(target.layer.id, target.kind, sourceId, rects, options),
+    captureTilePair: bridge.captureDrawableTilePair
+      ? (beforeId, afterId, rects) => bridge.captureDrawableTilePair!(target.layer.id, target.kind, beforeId, afterId, rects, options)
+      : undefined,
+  }, backupId, target.layer.id, target.width, target.height);
+  if (unchanged) bridge.disposeBackup(backupId);
+  return unchanged;
+}
+
 /**
  * The shared synchronous lifecycle for the four layer-backed raster gesture
  * machines. Tool-specific readback, preview, footprint, and labels stay in
@@ -862,6 +877,10 @@ function createLayerSessionMachine<
       return;
     }
 
+    if (discardUnchangedFullDrawable(target, session.backupId)) {
+      sessionRef.current = null;
+      return;
+    }
     const finalId = createId(plan.finalIdPrefix);
     ports.copyTarget(target, finalId);
     const restoreTarget = ports.restoreTarget;
@@ -2730,6 +2749,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
       }
 
+      if (discardUnchangedFullDrawable(target, backupId)) {
+        strokeRef.current = null;
+        straightPaintGesture?.settle(pointerId, null, endpoint);
+        return;
+      }
       const finalId = createId('paint-final');
       copyTarget(target, finalId);
       straightPaintGesture?.publishing(pointerId);
@@ -3447,6 +3471,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      if (discardUnchangedFullDrawable(target, backupId)) return;
       const finalId = createId('bucket-final');
       copyTarget(target, finalId);
       commitCompletedResourceCommand(
@@ -4614,6 +4639,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const finalId = createId('gradient-final');
       copyTarget(target, backupId);
       applyImage(target, pixels, toolOptions.fillOpacity / 100);
+      if (discardUnchangedFullDrawable(target, backupId)) return;
       copyTarget(target, finalId);
       commitCompletedResourceCommand(
         'Gradient fill',
@@ -6949,7 +6975,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               } else if (plan.status === 'tiles') {
                 commitRegionTileCommand(label, target, plan.diff, { consumesFreshCanvas: !isClear && target.kind === 'layer' });
                 useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-              } else {
+              } else if (!discardUnchangedFullDrawable(target, backupId)) {
                 const finalId = createId('keyfill-final');
                 copyTarget(target, finalId);
                 commitCompletedResourceCommand(

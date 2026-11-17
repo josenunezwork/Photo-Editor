@@ -3,7 +3,7 @@ import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
 import { GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 
-const ORIGIN = 'http://127.0.0.1:48732';
+import { GENERAL_IMAGE_WORKER_ORIGIN as ORIGIN } from './workerOrigin';
 const NETWORK_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET']);
 function transientTransport(error: unknown, reading: boolean): boolean {
   if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) return false;
@@ -69,7 +69,7 @@ function retryAfter(response: Response): number {
 }
 
 /** Feature fallbacks share one 90-second deadline and two extra transport attempts; only paired status GETs enter this session. */
-export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: string; token: string }>, callerSignal: AbortSignal): Readonly<{
+export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: string; token: string }>, callerSignal: AbortSignal, onTransportFailure?: () => void, onHeaders?: (response: Response) => void): Readonly<{
   read: (features: string) => Promise<unknown>;
   assertActive: () => void;
   close: () => void;
@@ -106,13 +106,14 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
           reading = true;
           const value = await readJson(response, signal);
           assertActive();
-          if (response.ok) return value;
+          if (response.ok) { onHeaders?.(response); return value; }
           const refusal = readExactDataRecord(value, { required: ['code'] });
           if (response.status === 429 && refusal?.code === 'busy') { busy = true; delay = retryAfter(response); }
           else if (refusal?.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
           else if (refusal?.code === 'routing-policy-changed' || refusal?.code === 'model-provider-unavailable') throw new GeneralImageModelTurnError(refusal.code);
           throw new Error('The local image worker refused the request.');
         } catch (error) {
+          if (!callerSignal.aborted && (transientTransport(error, reading) || error instanceof Error && error.name === 'TimeoutError')) onTransportFailure?.();
           assertActive();
           const retryable = busy || (response === null || response.ok) && transientTransport(error, reading);
           if (!retryable || retries >= 2) throw error;

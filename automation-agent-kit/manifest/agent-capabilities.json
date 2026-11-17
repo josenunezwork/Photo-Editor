@@ -638,5 +638,2113 @@
       "visible-fallback"
     ],
     "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "list-project-documents",
+    "browserMethod": "listProjectDocuments(request)",
+    "description": "Read a page of local photo metadata, edited state, version counts and optional small thumbnails.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "thumbnails": {
+          "type": "boolean"
+        },
+        "query": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "flag": {
+              "enum": [
+                "any",
+                "pick",
+                "reject",
+                "unflagged"
+              ]
+            },
+            "rating": {
+              "enum": [
+                "any",
+                "unrated",
+                1,
+                2,
+                3,
+                4,
+                5
+              ]
+            },
+            "camera": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "capture": {
+              "enum": [
+                "any",
+                "known",
+                "unknown"
+              ]
+            },
+            "from": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "to": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "source": {
+              "enum": [
+                "any",
+                "snapshot",
+                "handle",
+                "remote-pending",
+                "remote-handle"
+              ]
+            },
+            "structure": {
+              "enum": [
+                "any",
+                "editable",
+                "flattened",
+                "unspecified"
+              ]
+            },
+            "versions": {
+              "enum": [
+                "any",
+                "recorded",
+                "none"
+              ]
+            }
+          },
+          "required": []
+        },
+        "sort": {
+          "enum": [
+            "added",
+            "capture",
+            "rating",
+            "title"
+          ]
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "rating": {
+                "enum": [
+                  null,
+                  1,
+                  2,
+                  3,
+                  4,
+                  5
+                ]
+              },
+              "flag": {
+                "enum": [
+                  null,
+                  "pick",
+                  "reject"
+                ]
+              },
+              "edited": {
+                "type": "boolean"
+              },
+              "versionsCount": {
+                "type": "integer"
+              },
+              "source": {
+                "enum": [
+                  "snapshot",
+                  "handle",
+                  "placeholder"
+                ]
+              },
+              "thumbnail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "displayName",
+              "width",
+              "height",
+              "rating",
+              "flag",
+              "edited",
+              "versionsCount",
+              "source"
+            ]
+          }
+        },
+        "total": {
+          "type": "integer"
+        },
+        "nextOffset": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "documents",
+        "total",
+        "nextOffset"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "list-project-documents"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.list_project_documents",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "add-photos-to-project",
+    "browserMethod": "addPhotosToProject(request)",
+    "description": "Add local PNG, JPEG or WebP data URLs (snapshot by default, explicit local-original keeps original bytes in device storage) through the project UI ingestion path; report added IDs and independent skips with reasons.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "photos": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "dataUrl": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100000000
+              },
+              "storage": {
+                "enum": [
+                  "snapshot",
+                  "local-original"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "dataUrl"
+            ]
+          }
+        }
+      },
+      "required": [
+        "projectId",
+        "photos"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "added": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "reason"
+            ]
+          }
+        }
+      },
+      "required": [
+        "projectId",
+        "added",
+        "skipped"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "add-photos-to-project"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.add_photos_to_project",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "rename-documents",
+    "browserMethod": "renameDocuments(request)",
+    "description": "Rename one photo or a selection atomically with a pattern; {n} is a one-based sequence. Returns one guarded Undo token.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "documentIds",
+        "pattern"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "status"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "rename-documents"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.rename_documents",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "save-document-version",
+    "browserMethod": "saveDocumentVersion(request)",
+    "description": "Save the edited open document to its exact linked project photo as an editable version. Refuses mismatched or changed documents.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "documentId"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "status"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "save-document-version"
+    ],
+    "requiresOpenDocument": true,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.save_document_version",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "export-documents",
+    "browserMethod": "exportDocuments(request)",
+    "description": "Render a selection locally with an explicit format, long edge and quality. Returns requested download names; the CLI confirms files written.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "preset": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "format": {
+              "enum": [
+                "jpeg",
+                "png",
+                "webp"
+              ]
+            },
+            "longEdge": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8192
+            },
+            "quality": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "format",
+            "longEdge"
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "documentIds",
+        "preset"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "documentId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "fileName": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "download-requested"
+                ]
+              }
+            },
+            "required": [
+              "documentId",
+              "fileName",
+              "status"
+            ]
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "documentId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "documentId",
+              "reason"
+            ]
+          }
+        }
+      },
+      "required": [
+        "projectId",
+        "files",
+        "failed"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "export-documents"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.export_documents",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "delete-project",
+    "browserMethod": "deleteProject(request)",
+    "description": "Move a project to Recently deleted, retaining its data. Permanent deletion is unavailable.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "status"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "delete-project"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.delete_project",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "set-project-brief",
+    "browserMethod": "setProjectBrief(request)",
+    "description": "Set the validated local standing brief; null clears it. Does not start editing or contact a provider.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "brief": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "objective": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "keep": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "avoid": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "successChecks": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            }
+          },
+          "required": [
+            "objective",
+            "keep",
+            "avoid",
+            "successChecks"
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "brief"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "brief": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "objective": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "keep": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "avoid": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "successChecks": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "updatedAt": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "objective",
+            "keep",
+            "avoid",
+            "successChecks",
+            "updatedAt"
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "brief"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "set-project-brief"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.set_project_brief",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "query-project-documents",
+    "browserMethod": "queryProjectDocuments(request)",
+    "description": "Resolve the same title, rating threshold, flag, capture, camera and source filters as the project UI. Returns an explicit page of IDs, never hidden selection authority.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "thumbnails": {
+          "type": "boolean"
+        },
+        "query": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "flag": {
+              "enum": [
+                "any",
+                "pick",
+                "reject",
+                "unflagged"
+              ]
+            },
+            "rating": {
+              "enum": [
+                "any",
+                "unrated",
+                1,
+                2,
+                3,
+                4,
+                5
+              ]
+            },
+            "camera": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "capture": {
+              "enum": [
+                "any",
+                "known",
+                "unknown"
+              ]
+            },
+            "from": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "to": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "source": {
+              "enum": [
+                "any",
+                "snapshot",
+                "handle",
+                "remote-pending",
+                "remote-handle"
+              ]
+            },
+            "structure": {
+              "enum": [
+                "any",
+                "editable",
+                "flattened",
+                "unspecified"
+              ]
+            },
+            "versions": {
+              "enum": [
+                "any",
+                "recorded",
+                "none"
+              ]
+            }
+          },
+          "required": []
+        },
+        "sort": {
+          "enum": [
+            "added",
+            "capture",
+            "rating",
+            "title"
+          ]
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "rating": {
+                "enum": [
+                  null,
+                  1,
+                  2,
+                  3,
+                  4,
+                  5
+                ]
+              },
+              "flag": {
+                "enum": [
+                  null,
+                  "pick",
+                  "reject"
+                ]
+              },
+              "edited": {
+                "type": "boolean"
+              },
+              "versionsCount": {
+                "type": "integer"
+              },
+              "source": {
+                "enum": [
+                  "snapshot",
+                  "handle",
+                  "placeholder"
+                ]
+              },
+              "thumbnail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "displayName",
+              "width",
+              "height",
+              "rating",
+              "flag",
+              "edited",
+              "versionsCount",
+              "source"
+            ]
+          }
+        },
+        "total": {
+          "type": "integer"
+        },
+        "nextOffset": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "documents",
+        "total",
+        "nextOffset"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "query-project-documents"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.query_project_documents",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "set-document-rating",
+    "browserMethod": "setDocumentRating(request)",
+    "description": "Set or clear the star rating for an explicit selection of project documents.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "rating": {
+          "enum": [
+            null,
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "documentIds",
+        "rating"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "status"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "set-document-rating"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.set_document_rating",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "set-document-flag",
+    "browserMethod": "setDocumentFlag(request)",
+    "description": "Pick, reject or clear the cull flag for an explicit selection of project documents.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "flag": {
+          "enum": [
+            null,
+            "pick",
+            "reject"
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "documentIds",
+        "flag"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "status"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "set-document-flag"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.set_document_flag",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "undo-rename-documents",
+    "browserMethod": "undoRenameDocuments(request)",
+    "description": "Undo one atomic rename if the project incarnation and every renamed title still match.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "undoToken"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "status"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "undo-rename-documents"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.undo_rename_documents",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "list-versions",
+    "browserMethod": "listVersions(request)",
+    "description": "List local saved version metadata without tile IDs or image bytes.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "documentId"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "versions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "savedAt": {
+                "type": "number"
+              },
+              "revision": {
+                "type": "number"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "width": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "height": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "fidelity": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "savedAt",
+              "revision",
+              "title",
+              "width",
+              "height",
+              "fidelity"
+            ]
+          }
+        }
+      },
+      "required": [
+        "projectId",
+        "versions"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "list-versions"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.list_versions",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "restore-version",
+    "browserMethod": "restoreVersion(request)",
+    "description": "Restore one saved head through the Library store, retaining the outgoing head as a version.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "versionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "documentId",
+        "versionId"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "status"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "restore-version"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.restore_version",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "archive-project",
+    "browserMethod": "archiveProject(request)",
+    "description": "Archive a local project while retaining all photos and versions.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "status"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "archive-project"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.archive_project",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "unarchive-project",
+    "browserMethod": "unarchiveProject(request)",
+    "description": "Return an archived project to the active Library.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "status"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "unarchive-project"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.unarchive_project",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "restore-project",
+    "browserMethod": "restoreProject(request)",
+    "description": "Restore a project from Recently deleted.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "status"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "restore-project"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.restore_project",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "get-project-brief",
+    "browserMethod": "getProjectBrief(request)",
+    "description": "Read the local standing project brief.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "brief": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "objective": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "keep": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "avoid": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "successChecks": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "updatedAt": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "objective",
+            "keep",
+            "avoid",
+            "successChecks",
+            "updatedAt"
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "brief"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "get-project-brief"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.get_project_brief",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "rename-project",
+    "browserMethod": "renameProject(request)",
+    "description": "Rename a saved local project through the same Library store action as the UI.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "name"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "status"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "rename-project"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.rename_project",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "run-project-selection",
+    "browserMethod": "runProjectSelection(request)",
+    "description": "Queue the existing durable project batch for explicit document IDs in project order; returns a job receipt, not completion.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "recipe": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000000
+        },
+        "variables": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 10000
+          }
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 96
+        }
+      },
+      "required": [
+        "projectId",
+        "documentIds",
+        "recipe"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "created",
+            "deduped"
+          ]
+        },
+        "jobId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "durableStatus": {
+          "type": "string"
+        },
+        "dedupeKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "jobId",
+        "durableStatus",
+        "dedupeKey"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "organising and reviewing local projects",
+      "run-project-selection"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.run_project_selection",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "parseProjectManagementRequest; current project and document membership"
+  },
+  {
+    "command": "get-project-batch-status",
+    "browserMethod": "getProjectBatchStatus(request)",
+    "description": "Read the durable state and per-document outcomes of a local project batch without replaying it.",
+    "input": "See inputSchema",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "jobId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "jobId"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "job": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "status": {
+              "type": "string"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "documentId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "documentId",
+                  "status"
+                ]
+              }
+            }
+          },
+          "required": [
+            "id",
+            "status",
+            "items"
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "job"
+      ]
+    },
+    "cliRoute": "npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "tracking a queued project batch without scraping Jobs"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "project-library",
+    "toolName": "gimpshop.get_project_batch_status",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "current project and batch target identity"
   }
 ]

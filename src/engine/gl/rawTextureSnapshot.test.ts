@@ -16,6 +16,7 @@ import {
 interface MockGlState {
   activeTexture: number;
   boundFramebuffer: WebGLFramebuffer | null;
+  boundReadFramebuffer: WebGLFramebuffer | null;
   boundTexture: WebGLTexture | null;
   deletedFramebuffers: WebGLFramebuffer[];
   readType: number | null;
@@ -34,6 +35,8 @@ function mockGl(readValues: readonly number[] = []): {
     FLOAT: 0x1406,
     HALF_FLOAT: 0x140b,
     FRAMEBUFFER: 0x8d40,
+    READ_FRAMEBUFFER: 0x8ca8, DRAW_FRAMEBUFFER: 0x8ca9,
+    READ_FRAMEBUFFER_BINDING: 0x8caa, DRAW_FRAMEBUFFER_BINDING: 0x8ca6,
     FRAMEBUFFER_BINDING: 0x8ca6,
     FRAMEBUFFER_COMPLETE: 0x8cd5,
     NO_ERROR: 0,
@@ -56,6 +59,7 @@ function mockGl(readValues: readonly number[] = []): {
   const state: MockGlState = {
     activeTexture: constants.TEXTURE0 + 3,
     boundFramebuffer: previousFramebuffer,
+    boundReadFramebuffer: previousFramebuffer,
     boundTexture: previousTexture,
     deletedFramebuffers: [],
     readType: null,
@@ -68,8 +72,9 @@ function mockGl(readValues: readonly number[] = []): {
     activeTexture: vi.fn((unit: number) => {
       state.activeTexture = unit;
     }),
-    bindFramebuffer: vi.fn((_target: number, framebuffer: WebGLFramebuffer | null) => {
-      state.boundFramebuffer = framebuffer;
+    bindFramebuffer: vi.fn((target: number, framebuffer: WebGLFramebuffer | null) => {
+      if (target !== constants.DRAW_FRAMEBUFFER) state.boundReadFramebuffer = framebuffer;
+      if (target !== constants.READ_FRAMEBUFFER) state.boundFramebuffer = framebuffer;
     }),
     bindTexture: vi.fn((_target: number, texture: WebGLTexture | null) => {
       state.boundTexture = texture;
@@ -84,6 +89,7 @@ function mockGl(readValues: readonly number[] = []): {
     getParameter: vi.fn((parameter: number) => {
       if (parameter === constants.ACTIVE_TEXTURE) return state.activeTexture;
       if (parameter === constants.FRAMEBUFFER_BINDING) return state.boundFramebuffer;
+      if (parameter === constants.READ_FRAMEBUFFER_BINDING) return state.boundReadFramebuffer;
       if (parameter === constants.TEXTURE_BINDING_2D) return state.boundTexture;
       if (parameter === constants.VIEWPORT) return new Int32Array(state.viewport);
       if (parameter === constants.PACK_ALIGNMENT) return state.packAlignment;
@@ -278,6 +284,91 @@ describe('raw GPU texture snapshots', () => {
       1024,
     )).toThrow(/lossy restore/);
     expect(() => assertValidRawTextureSnapshot(bytes, 'resource-mask')).toThrow(/role/);
+  });
+
+  function stripedCapture(witness = true) {
+    const { gl, state } = mockGl();
+    const pboGl = Object.assign(gl, {
+      PIXEL_PACK_BUFFER: 0x88eb, PIXEL_PACK_BUFFER_BINDING: 0x88ef,
+      PACK_ROW_LENGTH: 0x0d02, PACK_SKIP_ROWS: 0x0d03, PACK_SKIP_PIXELS: 0x0d04,
+      STREAM_READ: 0x88e1, SYNC_GPU_COMMANDS_COMPLETE: 0x9117,
+      ALREADY_SIGNALED: 0x911a, CONDITION_SATISFIED: 0x911c, WAIT_FAILED: 0x911d,
+      createBuffer: vi.fn(() => ({} as WebGLBuffer)), bindBuffer: vi.fn(), bufferData: vi.fn(),
+      deleteBuffer: vi.fn(), fenceSync: vi.fn(() => ({} as WebGLSync)),
+      clientWaitSync: vi.fn(() => 0x911a), deleteSync: vi.fn(), flush: vi.fn(),
+      readPixels: vi.fn(), getBufferSubData: vi.fn((_target: number, _offset: number, dst: Uint8Array) => dst.fill(17)),
+    });
+    const source = { handle: {} as WebGLTexture, width: 2048, height: 1025, internalFormat: gl.RGBA8,
+      format: gl.RGBA, type: gl.UNSIGNED_BYTE, ...(witness ? { storageMutationGeneration: 1 } : {}) };
+    return { gl: pboGl, state, source };
+  }
+
+  it('checks each recovery strip before yielding and restores live GL state across submission slices', async () => {
+    vi.useFakeTimers();
+    const clock = vi.spyOn(performance, 'now'); let time = 0; clock.mockImplementation(() => time += 5);
+    try {
+      const { gl, state, source } = stripedCapture();
+      const originalFramebuffer = state.boundFramebuffer;
+      const capture = captureRawTextureSnapshotAsync(gl, source, 'resource-color');
+      expect(gl.readPixels).toHaveBeenCalledTimes(1);
+      expect(gl.getError).toHaveBeenCalledTimes(2);
+      expect(state.boundFramebuffer).toBe(originalFramebuffer);
+      expect(state.packAlignment).toBe(4);
+      expect(state.viewport).toEqual([4, 5, 640, 480]);
+      const otherFramebuffer = {} as WebGLFramebuffer;
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, otherFramebuffer);
+      const otherReadFramebuffer = {} as WebGLFramebuffer;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, otherReadFramebuffer);
+      gl.viewport(7, 8, 9, 10);
+      gl.pixelStorei(gl.PACK_ALIGNMENT, 8);
+      await vi.runAllTimersAsync();
+      const result = await capture;
+      expect(gl.readPixels).toHaveBeenCalledTimes(2);
+      expect(result.data.every(value => value === 17)).toBe(true);
+      expect(state.boundFramebuffer).toBe(otherFramebuffer);
+      expect(state.boundReadFramebuffer).toBe(otherReadFramebuffer);
+      expect(state.packAlignment).toBe(8);
+      expect(state.viewport).toEqual([7, 8, 9, 10]);
+      expect(gl.deleteBuffer).toHaveBeenCalledTimes(2);
+      expect(gl.deleteSync).toHaveBeenCalledTimes(1);
+    } finally { clock.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it.each(['mutation', 'abort', 'context'] as const)('refuses recovery when %s invalidates a submission yield', async invalidation => {
+    vi.useFakeTimers();
+    const clock = vi.spyOn(performance, 'now'); let time = 0; clock.mockImplementation(() => time += 5);
+    try {
+      const { gl, source } = stripedCapture();
+      const abort = new AbortController();
+      const capture = captureRawTextureSnapshotAsync(gl, source, 'resource-color', undefined, abort.signal);
+      const refusal = expect(capture).rejects.toThrow(/invalidated during strip submission/);
+      if (invalidation === 'mutation') source.storageMutationGeneration = 2;
+      if (invalidation === 'abort') abort.abort();
+      if (invalidation === 'context') vi.mocked(gl.isContextLost).mockReturnValue(true);
+      await vi.runAllTimersAsync(); await refusal;
+      expect(gl.readPixels).toHaveBeenCalledTimes(1);
+      expect(gl.deleteBuffer).toHaveBeenCalledTimes(1);
+      expect(gl.fenceSync).not.toHaveBeenCalled();
+    } finally { clock.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it('submits atomically without a texture mutation witness', async () => {
+    const { gl, source } = stripedCapture(false);
+    const capture = captureRawTextureSnapshotAsync(gl, source, 'resource-color');
+    expect(gl.readPixels).toHaveBeenCalledTimes(2);
+    await capture;
+  });
+
+  it('refuses a strip submission error before yielding or copying recovery data', async () => {
+    const { gl, source } = stripedCapture();
+    let failed = false;
+    vi.mocked(gl.readPixels).mockImplementation(() => { failed = true; });
+    vi.mocked(gl.getError).mockImplementation(() => failed ? 0x0502 : gl.NO_ERROR);
+    await expect(captureRawTextureSnapshotAsync(gl, source, 'resource-color')).rejects.toThrow(/Submitting async raw texture capture strip/);
+    expect(gl.readPixels).toHaveBeenCalledTimes(1);
+    expect(gl.fenceSync).not.toHaveBeenCalled();
+    expect(gl.getBufferSubData).not.toHaveBeenCalled();
+    expect(gl.deleteBuffer).toHaveBeenCalledTimes(1);
   });
 
   it('captures RGBA16F asynchronously via PBO + fenceSync and rejects mid-flight texture mutations', async () => {

@@ -41,3 +41,5 @@ export function cullCompleteStatus(title: string): string {
 export const CULL_COMPLETE_HEADING = 'Culling complete';
 export const CULL_COMPLETE_BODY = 'You reached the final photo. Review it again before making another change.';
 export const CULL_REENTER_LABEL = 'Review final photo';
+
+export const CULL_KEY_LEGEND = '← → navigate · Space next · 1–5 rate · P pick · X reject · Z zoom · Esc close';

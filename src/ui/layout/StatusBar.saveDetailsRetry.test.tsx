@@ -33,10 +33,13 @@ import { PROJECT_SAVE_DETAILS_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { StatusBar } from './StatusBar';
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('StatusBar Save Details first-use load', () => {
   it('offers Retry after a failed fetch and opens the details on retry', async () => {
+    // The boundary catches the failed load and offers Retry; React's development build still reports the caught
+    // render error through console.error, as in the sibling lazy-retry tests.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     useEditorStore.setState({ document: createBlankDocument(20, 10, 'Poster', 72), dirty: true, experienceMode: 'essentials' });
     render(<StatusBar />);
     fireEvent.click(screen.getByRole('button', { name: new RegExp(PROJECT_SAVE_DETAILS_COPY.entry + '$') }));

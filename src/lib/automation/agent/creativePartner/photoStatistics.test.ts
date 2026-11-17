@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  analysePhotoStatistics, analysePhotoRegionStatistics, autoCorrection, autoCorrectionKind,
+  analysePhotoStatistics, analysePhotoRegionStatistics, autoCorrection,
   safeNegativeExposureMilliEv, safeTintPermille, solveSafeContrast,
 } from './photoStatistics';
+import { autoCorrectionKind } from './autoCorrectionRequest';
 
 const image = (pixel: (index: number) => readonly number[], count = 1000) => {
   const data = new Uint8Array(count * 4);

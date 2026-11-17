@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { sortDocuments, type DocumentSortOrder } from './browserModel';
 import {
@@ -6,15 +6,19 @@ import {
   projectPhotoCameraOptions, projectPhotoDateError, projectPhotoQueryActive,
   type ProjectPhotoQuery,
 } from './projectPhotoQueryModel';
+import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 
-/** Ephemeral project-scoped discovery; switching projects retires criteria before projecting the new grid. */
+/** Criteria are local project view preferences and survive editor visits. */
 export function useProjectPhotoQuery(projectId: string, documents: readonly LibraryDocumentRef[], sort: DocumentSortOrder) {
-  const [scope, setScope] = useState({ projectId, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, expanded: false, resetVersion: 0 });
+  const [scope, setScope] = useState(() => ({ projectId, ...readProjectGridView(projectId), resetVersion: 0 }));
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   if (scope.projectId !== projectId) {
-    setScope({ projectId, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, expanded: false, resetVersion: 0 });
+    setScope({ projectId, ...readProjectGridView(projectId), resetVersion: 0 });
   }
+  useEffect(() => {
+    if (scope.projectId === projectId) writeProjectGridView(projectId, { query: scope.query, expanded: scope.expanded });
+  }, [projectId, scope]);
   const query = scope.projectId === projectId ? scope.query : EMPTY_PROJECT_PHOTO_QUERY;
   const expanded = scope.projectId === projectId && scope.expanded;
   const change = (patch: Partial<ProjectPhotoQuery>) => setScope(current => current.projectId !== projectId ? current : {

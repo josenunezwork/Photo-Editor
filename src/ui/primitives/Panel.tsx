@@ -100,7 +100,7 @@ export function PanelHeader({ title, badge, collapsed, contentId, onToggle, head
     // and badge stay centred while the control fills the strip.
     // `px-2.5` (10px) plus the dock's 1px left border keeps the toggle's left
     // edge clear of the 4px vertical dock resize handle's 24px spacing box.
-    <header className="sticky top-0 z-10 flex h-9 shrink-0 items-stretch justify-between border-b border-border bg-panel-raised px-2.5">
+    <header className={'sticky top-0 z-10 flex h-9 shrink-0 items-stretch justify-between border-b border-border bg-panel-raised px-2.5' + (title === 'Layers' ? ' [@media(pointer:coarse)]:h-12' : '')}>
       <Tooltip content={toggleMeta.tooltip} side="left">
         {button}
       </Tooltip>

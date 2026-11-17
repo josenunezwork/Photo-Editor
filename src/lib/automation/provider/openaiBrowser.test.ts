@@ -133,6 +133,33 @@ describe('OpenAI browser automation runner', () => {
     });
   });
 
+  it.each(['smoke', 'edit'] as const)('waits for cold document preparation and propagates failure in mock %s', async (kind) => {
+    const run = kind === 'smoke' ? runOpenAiAutomationBrowserMockSmoke : runOpenAiAutomationBrowserMockEdit;
+    const snapshotComposite = vi.fn(async () => ({ dataUrl: 'data:image/png;base64,source', width: 8, height: 8 }));
+    const getStatus = vi.fn(() => ({ hasDocument: true }));
+    const executeToolCall = vi.fn(async (call: Parameters<NonNullable<Parameters<typeof runOpenAiAutomationBrowserMockEdit>[0]['executeToolCall']>>[0]) => ({
+      agentCommand: call.agentCommand, ok: call.validation.ok, validation: call.validation,
+    }));
+    let release!: () => void;
+    const createDocument = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
+    const options = { instruction: 'Remove haze.', hasDocument: false, snapshotComposite, getStatus, executeToolCall, createDocument };
+    const pending = run(options);
+    expect(createDocument).toHaveBeenCalledOnce();
+    await Promise.resolve();
+    expect(snapshotComposite).not.toHaveBeenCalled();
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(executeToolCall).not.toHaveBeenCalled();
+    release();
+    await pending;
+    expect(snapshotComposite).toHaveBeenCalled();
+    expect(executeToolCall).toHaveBeenCalled();
+    snapshotComposite.mockClear(); getStatus.mockClear(); executeToolCall.mockClear();
+    await expect(run({ ...options, createDocument: async () => { throw new Error('renderer fetch failed'); } })).rejects.toThrow('renderer fetch failed');
+    expect(snapshotComposite).not.toHaveBeenCalled();
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(executeToolCall).not.toHaveBeenCalled();
+  });
+
   it('runs the browser mock smoke through the same OpenAI tool-call loop', async () => {
     let hasDocument = false;
     const createDocument = vi.fn(() => {

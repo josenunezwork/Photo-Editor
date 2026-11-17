@@ -2,10 +2,10 @@
 export const PROJECT_VERSION_REVIEW_COPY = {
   launch: 'Review Versions…',
   title: 'Review Saved Versions',
-  description: 'Compare the saved Library head with a saved version on this device. Unsaved editor changes are not shown.',
+  description: 'Compare the current version with an earlier version saved on this device. Unsaved editor changes are not shown.',
   loading: 'Loading version review…',
   unavailable: 'Version review could not load. Close and choose Review Versions again when the optional review is available.',
-  changed: 'The saved head or version inventory changed. Open Versions and start a fresh review.',
+  changed: 'The available versions changed. Open Versions and start a fresh review.',
   busy: 'Finish the current document work before reviewing saved versions.',
   invalid: 'Saved version review is unavailable for this document. Review its current Library source.',
   close: 'Close',

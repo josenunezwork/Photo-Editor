@@ -1,0 +1,34 @@
+Engine guard proof — 2026-11-16
+Base: 5f249a8ae809dbd444ccf0913e9d543bee71b003, cx/engguard, initially clean.
+
+Spending: remove the reservedMicros > configuredCap / remaining-allowance check in provider.ts.
+Command: npx vitest run scripts/generalImageWorker/provider.spending.test.ts -t 'insufficient|whole n=3'
+Expected red: 3 failing tests; paid dispatch becomes observable. Guard restored.
+Gemini spending: remove its computed-bound admission check.
+Command: npx vitest run scripts/generalImageWorker/geminiImageService.test.ts -t 'insufficient computed'
+Expected red: 1 failing test; the notSent billing refusal disappears. Guard restored.
+Consent: remove the sharePreviews / imageServiceCapacity / refusalGuard condition for imageVariants.
+Command: npx vitest run src/automationRuntime/generalImage/generalImageTaskController.humanCandidates.test.ts -t 'omits image variants'
+Expected red: 2 failing tests; disallowed capabilities appear in the planner request. Guard restored.
+Local accounting: remove modelReserved / taskModelReserved subtraction on local validation refusal.
+Command: npx vitest run src/automationRuntime/generalImage/generalImageTaskController.humanCandidates.test.ts -t 'releases the model allowance'
+Expected red: 1 failing test; the unsent request retains its model allowance. Guard restored.
+
+Restored checks: 476 tests passed across the 39 exact files in final-test-files.txt.
+After adding a serialization-refusal test: client.test.ts passed all 26 tests (one more than that run).
+Final npm run typecheck passed. git diff --check passed.
+No lint, build, pins, census, gate or whole test suite was run.
+
+Browser: private Vite 36700, separate replay engine 36701, one browser and one page.
+All browser requests addressed to 48732 were intercepted and forwarded to 36701; the existing worker was untouched.
+PASS: setup, two complete fixture requests, keyboard option selection, Keep as one History entry, Undo.
+Replay label visible at 1440x900 and 1280x720. No page errors. Procedural fixture only; no photo-quality claim.
+Screenshots: replay-result-1440.png, replay-result-1440-1280.png. Own servers and browser stopped.
+
+Existing e2e helper mismatch: engine-candidates-fixtures.ts expects option buttons before opening More Options.
+Scratch script opens More Options before locating the options group and removes its subsequent duplicate click.
+The tracked helper and e2e specs were not changed or run. Integrator should make that exact helper correction.
+
+Limits unchanged. Replay deliberately implements the existing three-option fixture scenario, not arbitrary provider turns.
+OpenAI input counting / generation compatibility was verified with fake transports only, not a live provider.
+If its token count is unavailable or invalid, the paid image request is refused before dispatch.

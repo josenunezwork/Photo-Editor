@@ -50,16 +50,12 @@ import {
   drawMagneticLassoDragOverlay,
   drawMarqueeDragOverlay,
 } from './overlay/selectionDragOverlay';
-import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
+import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
+import { rendererFirstUse } from '@/engine/rendererFirstUse';
 import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
 // Type-only: a value import would pull the inspector's perceptual-analysis code into the boot chunk.
 import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { LayerResourceSnapshot, ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
-import {
-  agentLayerResourceSnapshotByteLength,
-  agentLayerResourceSnapshotsEqual,
-  transformAgentLayerResourceSnapshot,
-} from '@/engine/agentResourceSnapshot';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
 import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
@@ -93,6 +89,7 @@ import {
 } from '@/model/Selection';
 import { errorMessage } from '@/lib/platform/errors';
 import {
+  rendererFirstUseFailure,
   engineContextLostState,
   engineContextValidatingState,
   engineDegradedState,
@@ -138,7 +135,7 @@ import {
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
-import { isAskUserTyping, yieldToAskInput } from '@/lib/automation/agent/creativePartner/askIdleScheduler';
+import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import {
   createEmptyDocumentTab,
@@ -370,9 +367,6 @@ import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObser
 // import in `resolveAgentCheckpointDiffStores` — the same install-precache
 // eviction their CIEDE2000 sampler already uses (ADR 0031).
 import type { AgentCheckpointDeltaESamplerV1, AgentCheckpointDiffBaselineStoreV1, AgentCheckpointDiffCapabilityV1 } from '@/lib/automation/agent/agentCheckpointDiff';
-import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
-import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
-import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/execution/agentExactResourceCommand';
 import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';
 // `./agent/agentImageInspectionSample` is deliberately NOT statically imported: its
 // bounded-readback and selection-masking loops are agent-run traffic only, so
@@ -485,7 +479,7 @@ import {
 //   3. Action and reviewed-output contracts     — Bounded results preserve revision identity, source digests, and byte limits.
 //   4. File routing and project utilities       — Classification, remapping, clipboard reads, and cleanup route inputs without leaking ownership.
 //   5. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
-//   6. Mutation and agent-transform fences      — Cancellation, live-runtime, and snapshot checks fail closed before raster work begins.
+//   6. Mutation fences                          — Cancellation checks fail closed before raster work begins.
 //   7. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX (export and merge families: hooks/useCompositeExport.ts, hooks/useLayerMergeActions.ts).
 // Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, overlay/inlineTextEditorBoundary.test.ts, overlay/notificationCenterMount.test.ts, optionalSurfaceLoader.test.ts, overlayIdleGate.contract.test.ts, overlay/pixelProvenanceBoundary.test.ts, recoverySessionDismissal.test.ts, segmentation-lazy/segmentationLazyBoundary.test.ts, pixelOps/spatialContentAwareFill.test.ts.
 // 2026-09-15 (ADR 0068 §2 addendum): the bottom-right view bar is overlay/CanvasViewBar.tsx and
@@ -1061,7 +1055,7 @@ function isLocalBlobDownloadActivation(event: Event): boolean {
     && event.target.href.startsWith('blob:');
 }
 
-// ── 6. Mutation and agent-transform fences ───────────────────────────────────
+// ── 6. Mutation fences ───────────────────────────────────
 
 /**
  * Canvas photo operations can yield before their GPU readback. Keep the
@@ -1073,62 +1067,6 @@ function assertCanvasMutationActive(options?: CanvasMutationOptions): void {
   options?.assertActive?.();
   options?.mutationAuthority?.assertActive();
   if (options?.signal?.aborted) throw new Error('Canvas mutation was cancelled before it began.');
-}
-
-/** Returns only a healthy live compositor; callers retain its identity locally. */
-export function agentRasterTransformLiveRuntime(compositor: Compositor | null): Compositor | null {
-  return compositor && !compositor.isContextLost() ? compositor : null;
-}
-
-/**
- * The renderer resource must exactly match the local layer model before a
- * resource command can write. This closes hydration/recovery drift without
- * exposing either dimensions or bytes through the provider-facing seam.
- */
-export function agentRasterTransformSnapshotMatchesLayer(snapshot: LayerResourceSnapshot, layer: Layer): boolean {
-  const size = layerSourceSize(layer);
-  return snapshot.id === layer.id
-    && snapshot.source.width === size.w
-    && snapshot.source.height === size.h
-    && (snapshot.mask !== null) === layer.hasMask;
-}
-
-export interface AgentRasterTransformLocalPlan {
-  readonly layerId: string;
-  readonly horizontal: boolean;
-  readonly vertical: boolean;
-  readonly transform: AgentRasterTransformV1['operation'];
-  readonly sourceWidth: number;
-  readonly sourceHeight: number;
-  readonly hasMask: boolean;
-}
-
-/** Live, lock-held target fence for the opaque raster flip binding. */
-export function assessAgentRasterTransformTarget(
-  document: EditorDocument,
-  observed: EditorDocument,
-  binding: AgentLayerBindingV1,
-  plan: AgentRasterTransformLocalPlan,
-): 'ok' | 'locked' | 'incompatible' | 'selection' {
-  if (document !== observed) return 'incompatible';
-  if (document.selection !== null) return 'selection';
-  let resolvedLayerId: string | null = null;
-  try {
-    const resolved = resolveAgentLayerHandleV1(document, binding);
-    if (!resolved.ok || resolved.layerId !== plan.layerId) return 'incompatible';
-    resolvedLayerId = resolved.layerId;
-  } catch {
-    return 'incompatible';
-  }
-  const layer = findLayerById(document.layers, resolvedLayerId) ?? null;
-  if (!layer || layer.type !== 'raster') return 'incompatible';
-  if (document.activeLayerId !== resolvedLayerId || layer.locked) return 'locked';
-  const sourceSize = layerSourceSize(layer);
-  return sourceSize.w === plan.sourceWidth
-    && sourceSize.h === plan.sourceHeight
-    && layer.hasMask === plan.hasMask
-    ? 'ok'
-    : 'incompatible';
 }
 
 // ── 7. Canvas coordinator ────────────────────────────────────────────────────
@@ -1511,6 +1449,18 @@ export function CanvasView() {
   // can trigger recents-card capture without pulling it into their dependency arrays.
   const captureRecentAssetRef = useRef<(name: string, kind: RecentFileKind, token?: object) => void>(() => {});
   const compositorRef = useRef<Compositor | null>(null);
+  const initializeRendererRef = useRef<((module: typeof import('@/engine/Compositor')) => void) | null>(null);
+  const rendererFirstUseRef = useRef<ReturnType<typeof rendererFirstUse<typeof import('@/engine/Compositor')>> | null>(null);
+  rendererFirstUseRef.current ??= rendererFirstUse(
+    () => import('@/engine/Compositor'),
+    module => {
+      initializeRendererRef.current?.(module);
+      if (!compositorRef.current || !useEditorStore.getState().resourceBridge || renderHaltedRef.current) throw new Error(rendererFirstUseFailure);
+    },
+    () => compositorRef.current !== null && !compositorRef.current.isContextLost() && useEditorStore.getState().resourceBridge !== null && !renderHaltedRef.current,
+  );
+  const ensureRendererReady = useCallback(() => rendererFirstUseRef.current!.ensure(), []);
+
   // Prepared bytes never enter Zustand, IndexedDB, or an automation/provider
   // payload. They survive only for this mounted canvas instance until the one
   // browser-download attempt consumes them.
@@ -3347,6 +3297,7 @@ export function CanvasView() {
     canvas.addEventListener('webglcontextlost', handleContextLost);
     canvas.addEventListener('webglcontextrestored', handleContextRestored);
 
+    const initialize = ({ Compositor }: typeof import('@/engine/Compositor')) => {
     try {
       const compositor = new Compositor(canvas);
       compositor.scheduleProgramWarmup(() => dirtyRef.current || renderHaltedRef.current || sourceDocumentEditIsActive() || hasPendingRasterCommit());
@@ -3495,6 +3446,9 @@ export function CanvasView() {
         },
       });
     } catch (error) {
+      compositorRef.current?.dispose();
+      compositorRef.current = null;
+      setResourceBridge(null);
       renderHaltedRef.current = true;
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
@@ -3502,7 +3456,13 @@ export function CanvasView() {
       setEngineError(engineInitFailureState(errorMessage(error, 'Unable to initialize WebGL2.')));
     }
 
+    };
+    initializeRendererRef.current = initialize;
+    const loadedRenderer = rendererFirstUseRef.current?.peek();
+    if (loadedRenderer) initialize(loadedRenderer);
+
     return () => {
+      if (initializeRendererRef.current === initialize) initializeRendererRef.current = null;
       renderHaltedRef.current = true;
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
@@ -5564,6 +5524,7 @@ export function CanvasView() {
     window.requestAnimationFrame(() => globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true }));
   }, []);
   const documentLifecycle = useDocumentLifecycle({
+    ensureRendererReady,
     activeDocumentTabIdRef,
     activeSpatialContentAwareFillLeaseRef,
     activeSpatialDocumentIsolationRef,
@@ -6832,126 +6793,9 @@ export function CanvasView() {
   // command. It translates the provider-safe DTO into a local plan without
   // ever returning renderer identities, layer ids, or captured pixel data.
   const executeAgentRasterTransform = useCallback(
-    async (
-      candidate: AgentRasterTransformV1,
-      options: Readonly<{
-        expectedDocument: EditorDocument;
-        binding: AgentLayerBindingV1;
-        signal?: AbortSignal;
-        assertActive?: () => boolean;
-        onCheckedDocumentSuccessor?: (successor: EditorDocument) => void;
-      }>,
-    ): Promise<ExactAgentResourceCommandResult> => {
-      const request = parseAgentRasterTransformV1(candidate);
-      const observed = useEditorStore.getState().document;
-      if (!request || !observed || observed !== options.expectedDocument) return Object.freeze({ code: 'stale' });
-
-      let resolvedLayerId: string | null = null;
-      try {
-        const resolved = resolveAgentLayerHandleV1(observed, options.binding);
-        if (!resolved.ok || options.binding.handle !== request.layer) return Object.freeze({ code: 'stale' });
-        resolvedLayerId = resolved.layerId;
-      } catch {
-        return Object.freeze({ code: 'stale' });
-      }
-
-      const layer = findLayerById(observed.layers, resolvedLayerId) ?? null;
-      const runtime = compositorRef.current;
-      if (!layer || !runtime || runtime.isContextLost()) return Object.freeze({ code: 'capability' });
-
-      const maxSnapshotBytes = 64 * 1024 * 1024;
-      const sourceSize = layerSourceSize(layer);
-      // Raw float color snapshots take 16 bytes per pixel; a mask is RGBA8.
-      // This is deliberately a conservative pre-readback guard.
-      const estimatedBytes = sourceSize.w * sourceSize.h * (layer.hasMask ? 20 : 16);
-      const localPlan = Object.freeze({
-        layerId: resolvedLayerId,
-        horizontal: request.operation === 'flip-horizontal',
-        vertical: request.operation === 'flip-vertical',
-        transform: request.operation,
-        sourceWidth: sourceSize.w,
-        sourceHeight: sourceSize.h,
-        hasMask: layer.hasMask,
-      });
-      const stableRuntime = (): Compositor | null => {
-        const current = compositorRef.current;
-        return current === runtime && !current.isContextLost() ? current : null;
-      };
-      const liveRuntime = (): Compositor | null => agentRasterTransformLiveRuntime(compositorRef.current);
-      const captureChecked = (compositor: Compositor | null, label: string): LayerResourceSnapshot => {
-        const snapshot = compositor?.captureLayerResourceSnapshot(localPlan.layerId, maxSnapshotBytes) ?? null;
-        if (!snapshot || !agentRasterTransformSnapshotMatchesLayer(snapshot, layer)) {
-          throw new Error(`The raster ${label} snapshot is unavailable or does not match the active layer.`);
-        }
-        return snapshot;
-      };
-
-      const { executeExactAgentResourceCommand } = await import('@/lib/automation/agent/execution/agentExactResourceCommand');
-      return executeExactAgentResourceCommand({
-        expectedDocument: observed,
-        signal: options.signal,
-        assertActive: options.assertActive,
-        onCheckedDocumentSuccessor: options.onCheckedDocumentSuccessor,
-        plan: {
-          operation: request.operation,
-          localPlan,
-          binding: options.binding,
-          runtimeIdentity: runtime,
-          // The store performs the one committed revision bump. No document
-          // fields change for a resource-only flip, so retain a shallow,
-          // revision-neutral draft for its checked completed-command API.
-          after: { ...observed },
-          label: request.operation === 'flip-horizontal' ? 'Agent Flip Horizontal' : 'Agent Flip Vertical',
-          maxSnapshotBytes,
-          selectionPolicy: 'empty',
-        },
-        adapter: {
-          resolveBinding: (document) => {
-            try {
-              const resolved = document === observed ? resolveAgentLayerHandleV1(document, options.binding) : null;
-              return resolved?.ok && resolved.layerId === localPlan.layerId ? options.binding : null;
-            } catch { return null; }
-          },
-          // Before publication the harness compares this against `runtime`, so
-          // a renderer replacement still fails closed. After publication it
-          // must surface the replacement so the harness can re-home captured
-          // final bytes into the current live compositor and re-capture them.
-          currentRuntimeIdentity: () => liveRuntime(),
-          editSessionIsIdle: () => !sourceDocumentEditIsActive(),
-          assessTarget: (currentDocument, currentPlan) => assessAgentRasterTransformTarget(
-            currentDocument,
-            observed,
-            options.binding,
-            currentPlan,
-          ),
-          estimateSnapshotBytes: () => Number.isSafeInteger(estimatedBytes) && estimatedBytes >= 0 ? estimatedBytes : Number.MAX_SAFE_INTEGER,
-          capture: () => {
-            return captureChecked(stableRuntime(), 'source');
-          },
-          snapshotBytes: (snapshot: LayerResourceSnapshot) => agentLayerResourceSnapshotByteLength(snapshot, maxSnapshotBytes),
-          apply: () => {
-            const compositor = stableRuntime();
-            if (!compositor) throw new Error('The raster renderer changed.');
-            compositor.flipLayerResources(localPlan.layerId, localPlan.horizontal, localPlan.vertical);
-          },
-          captureAfter: () => {
-            return captureChecked(liveRuntime(), 'postcondition');
-          },
-          verify: (_plan, before: LayerResourceSnapshot, after: LayerResourceSnapshot) => {
-            const expected = transformAgentLayerResourceSnapshot(before, localPlan.transform, maxSnapshotBytes);
-            return agentLayerResourceSnapshotsEqual(expected, after, maxSnapshotBytes);
-          },
-          // Resolve compositorRef at every history restore; the old WebGL
-          // instance may be retired by undo/redo time.
-          restoreChecked: (_plan, snapshot: LayerResourceSnapshot) => {
-            const compositor = compositorRef.current;
-            if (!compositor || compositor.isContextLost()) throw new Error('The raster renderer is unavailable.');
-            compositor.restoreLayerResourceSnapshotChecked(snapshot, maxSnapshotBytes);
-          },
-          snapshotsEqual: (left: LayerResourceSnapshot, right: LayerResourceSnapshot) => agentLayerResourceSnapshotsEqual(left, right, maxSnapshotBytes),
-          disposeUnowned: () => undefined,
-        },
-      });
+    async (...args: Parameters<NonNullable<AgentCanvasGatewayCommands['executeAgentRasterTransform']>>) => {
+      const { executeCanvasAgentRasterTransform } = await import('./agent/agentRasterTransformExecution');
+      return executeCanvasAgentRasterTransform(...args, { compositorRef, sourceDocumentEditIsActive });
     },
     [sourceDocumentEditIsActive],
   );
@@ -10102,6 +9946,7 @@ export function CanvasView() {
     renderPrecision,
     register: setCanvasActions,
     commands: {
+      ensureRendererReady,
       isCanvasEditActive: guideWorkflowEditIsActive,
       reviewOpenDocumentClose: documentCloseReview.reviewOpenDocumentClose,
       createCreativePartnerSession,

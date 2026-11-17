@@ -6,7 +6,7 @@ export const PROJECT_SELECTION_INSPECTOR_COPY = {
   empty: 'No documents are selected. Keep browsing to add documents to this working set.',
   shown: 'Shown',
   hidden: 'Hidden by filters',
-  snapshot: 'Snapshot',
+  snapshot: 'Saved photo',
   handle: 'Device file',
   placeholder: 'On another device',
   unrated: 'Unrated',

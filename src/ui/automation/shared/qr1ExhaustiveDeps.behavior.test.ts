@@ -96,7 +96,7 @@ describe('QR1a behavior-bearing hook dependencies', () => {
     const effect = sourceRegion(
       panel,
       'const currentEntry = entries.find(',
-      'useEffect(() => () => {\n    actions?.previewHistorySnapshot(null);',
+      'useEffect(() => () => {\n    previewHistorySnapshot?.(null);',
     );
 
     expect(effect).toContain(

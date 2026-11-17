@@ -53,7 +53,7 @@ export const sharedPreviewPrograms: readonly ProgramRecipe[] = [
 /** Use the executor's kernel sizing and pyramid plan; preparation never allocates pixels. */
 export function programsForNode(node: AdjustmentNode, width: number, height: number): ProgramRecipe[] {
   if (node.type === 'color-fill' && node.params.subjectSafeMask === true) {
-    return [recipe('masked-color-fill', maskedColorFillFragmentShader)];
+    return [recipe('masked-color-fill', maskedColorFillFragmentShader())];
   }
   const direct = fixed[node.type];
   if (direct) return [direct];

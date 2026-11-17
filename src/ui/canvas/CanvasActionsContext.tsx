@@ -158,6 +158,8 @@ export interface InteractiveExportRequest extends ExportRequest {
  * `documentId` remains available for legacy callers that only need an ID check.
  */
 export interface LibrarySnapshotCaptureRequest {
+  /** Create-only ownership lets a refused publication discard only its own fresh snapshot. */
+  ownedFresh?: boolean;
   documentId?: string;
   expectedDocument?: Document;
   expectedRevision?: number;
@@ -243,6 +245,8 @@ export type LayerBlendModePreviewRequest =
 export interface CanvasActions extends AutomationCanvasActions {
   /** Human-only activity admission; reads current private edits/previews without granting mutation. */
   isCanvasEditActive?: () => boolean;
+  /** Prepare the local renderer before an asynchronous document-creation trigger. */
+  ensureRendererReady?: () => Promise<void>;
   /** Human-only detached palette capture; the caller revokes queued readback when its visit ends. */
   captureImagePalette?: (options: Readonly<{ isCurrent: () => boolean }>) => Promise<CapturedImagePalette | null>;
   /** Actual render-target precision negotiated with this browser's WebGL2 context. */
@@ -328,7 +332,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   openLibrarySnapshotInTab: (
     tileDocumentId: string,
     title: string,
-    options?: { preserveHubOnOpen?: boolean },
+    options?: { preserveHubOnOpen?: boolean; executionGateAlreadyOwned?: boolean },
   ) => Promise<OpenLibrarySnapshotResult>;
   // ── CR9 § 3A — exact editable transient lease ──────────────────────────────
   /**

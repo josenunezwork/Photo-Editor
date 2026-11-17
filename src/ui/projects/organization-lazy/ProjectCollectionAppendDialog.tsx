@@ -78,7 +78,6 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
             <span className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
               <span className="block">{choice.name}</span>
               <span className="block text-secondary">{COPY.documents(choice.count)} · {choice.eligible ? COPY.local : COPY.cloud}</span>
-              <span className="block text-[11px] text-secondary">{COPY.identity(choice.id)}</span>
             </span>
           </label>)}
         </div>
@@ -94,10 +93,10 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
     </> : null}
     {shown.destination ? <div className="space-y-1 rounded border border-accent bg-accent-surface p-2 text-[12px] text-primary [overflow-wrap:anywhere]">
       <p>{COPY.review(shown.destination.name, shown.count, shown.destination.count)}</p>
-      <p className="text-secondary">{COPY.identity(shown.destination.id)}</p>
+      <details className="text-secondary"><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.identity(shown.destination.id)}</p></details>
     </div> : shown.target ? <div className="space-y-1 rounded border border-border bg-input p-2 text-[12px] text-primary [overflow-wrap:anywhere]">
       <p>{COPY.reviewedDestination(shown.target.name)}</p>
-      <p className="text-secondary">{COPY.identity(shown.target.id)}</p>
+      <details className="text-secondary"><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.identity(shown.target.id)}</p></details>
     </div> : null}
     {drafting || shown.phase === 'pending' ? <p className="text-[12px] leading-5 text-secondary">{COPY.metadata}</p> : null}
     <div className="flex justify-end gap-2">

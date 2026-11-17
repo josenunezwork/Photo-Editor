@@ -1,3 +1,4 @@
+import { PROJECT_MANAGEMENT_SCHEMAS, isProjectManagementCommand } from '@/lib/automation/recipe/projectManagement';
 /**
  * The MCP tool list, generated — never authored.
  *
@@ -155,6 +156,27 @@ const MUTATING_ANNOTATIONS: McpToolAnnotationsV1 = Object.freeze({
  * `import-recipe-json` (it persists a custom recipe) and every Library write.
  */
 const COMMAND_EFFECTS: Readonly<Record<McpToolCommandName, McpToolEffectClass>> = Object.freeze({
+  'list-project-documents': 'read-only',
+  'query-project-documents': 'read-only',
+  'add-photos-to-project': 'mutating',
+  'set-document-rating': 'mutating',
+  'set-document-flag': 'mutating',
+  'rename-documents': 'mutating',
+  'undo-rename-documents': 'mutating',
+  'save-document-version': 'mutating',
+  'list-versions': 'read-only',
+  'restore-version': 'mutating',
+  'export-documents': 'mutating',
+  'archive-project': 'mutating',
+  'unarchive-project': 'mutating',
+  'delete-project': 'mutating',
+  'restore-project': 'mutating',
+  'get-project-brief': 'read-only',
+  'get-project-batch-status': 'read-only',
+  'set-project-brief': 'mutating',
+  'rename-project': 'mutating',
+  'run-project-selection': 'mutating',
+
   'correct-photo-tone': 'mutating',
   'create-and-run-recipe-json': 'mutating',
   'create-and-run-recipe-json-variants': 'mutating',
@@ -275,6 +297,7 @@ const OPENAI_EDIT_SCHEMA: McpJsonSchemaObjectV1 = objectSchema(
  * `oneOf`, which real MCP clients handle badly; the object form always works.
  */
 const PAYLOAD_SCHEMAS: Readonly<Record<AutomationCommandPayloadBinding, McpJsonSchemaObjectV1>> = Object.freeze({
+  'project-management': EMPTY_SCHEMA,
   'tone-policy': objectSchema({
     allowed: { type: 'object', properties: {}, additionalProperties: true },
     caps: { type: 'object', properties: {}, additionalProperties: true },
@@ -420,7 +443,9 @@ function commandTools(): McpToolV1[] {
       annotations: annotationsFor(effectClass(descriptor.command)),
       command: descriptor.command,
       description: commandDescription(descriptor),
-      inputSchema: PAYLOAD_SCHEMAS[descriptor.payload],
+      inputSchema: isProjectManagementCommand(descriptor.command)
+        ? PROJECT_MANAGEMENT_SCHEMAS[descriptor.command] as unknown as McpJsonSchemaObjectV1
+        : PAYLOAD_SCHEMAS[descriptor.payload],
       name: descriptor.command,
     });
   }

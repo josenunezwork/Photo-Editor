@@ -148,6 +148,39 @@ gray, so saturated colours may cross a different stop. The model carries one sel
 combined gray/per-channel bands import lossy. Styles are not attenuated; on a clipping base, This
 Layer tests the flattened run.
 
+### Local Project Management By Agents
+
+**Status:** shipped: closed browser API, event commands, visible Agent Command, function tools and local CLI
+
+All commands below use `project-library` side-effect classification. Their input/output schemas,
+`recommendedFor`, browser methods and CLI route are published in the generated agent capability manifest.
+The CLI route is `npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR`.
+
+| Command | Local result |
+| --- | --- |
+| `list-project-documents` | Paged IDs, display names, dimensions, ratings, flags, edited state and version counts; small thumbnails only on request. |
+| `query-project-documents` | The project UI's title, rating threshold, flag, camera, capture dates, source, structure and version filters; returns explicit IDs with pagination. |
+| `add-photos-to-project` | Browser data URLs or CLI file paths through the UI ingestion path, with added IDs and independent skipped reasons. Snapshot is default; explicit `local-original` retains original camera bytes on-device through a native file handle. |
+| `set-document-rating`, `set-document-flag` | Batch star and pick/reject updates through the Library store. |
+| `rename-documents`, `undo-rename-documents` | Single or `{n}` pattern names in one atomic metadata transaction, with one conflict-checked Undo token. |
+| `save-document-version`, `list-versions`, `restore-version` | Editable capture of the exact linked open snapshot, bounded non-evicting version saves that preserve photo display names, version metadata, and guarded head restoration retaining the outgoing head. |
+| `export-documents` | Explicit IDs and a JPEG/PNG/WebP preset with long-edge ceiling and quality; native renderer, no enlargement. Browser receipts distinguish requested downloads; the CLI records actual files written. |
+| `archive-project`, `unarchive-project` | Archive and return while retaining documents and versions. |
+| `delete-project`, `restore-project` | Recently deleted and restoration; no permanent-deletion command. |
+| `get-project-brief`, `set-project-brief` | Read, set or clear the local brief within the same storage validator's limits. No execution or provider request. |
+| `rename-project` | Existing project-store rename action. |
+| `get-project-batch-status` | Durable job and per-document status without scraping Jobs or replaying work. |
+| `run-project-selection` | Existing durable batch machinery for explicit project-order document IDs; returns a job receipt rather than completion. `run-project-batch` keeps its original whole-project schema. |
+
+**Boundary:** No upload, provider, arbitrary path, filesystem, shell or script authority is added to the
+browser. CLI paths exist only in the explicitly invoked Node adapter. Unavailable originals, invalid
+inputs and missing project members refuse. Query results are captured IDs, not hidden UI selection.
+Version saves require snapshot sources, as in the UI; linked originals must first be saved into the
+Library as snapshots. Local-original bytes are retained independently of project deletion, like linked
+original files; clearing browser site storage removes them. Undo tokens last for this app session.
+Project compare/cull presentation, grid view preferences, collection/subset construction, portable
+project archives and Cloud backup controls are not exposed by these commands.
+
 ### Project Automation
 
 **Status:** shipped

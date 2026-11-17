@@ -1,3 +1,4 @@
+import { saveProjectEdit } from './saveProjectEdit';
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -28,7 +29,7 @@ interface VersionOwner {
   active: boolean; reserved: boolean; running: boolean; dispatched: boolean;
   document: WeakRef<Document>;
   history: WeakRef<ReturnType<typeof useEditorStore.getState>['history']>;
-  epoch: number; actions: WeakRef<CanvasActions>; opener: WeakRef<HTMLButtonElement>;
+  epoch: number; captureSnapshot: WeakRef<CanvasActions['captureLibrarySnapshot']>; opener: WeakRef<HTMLButtonElement>;
   view: ProjectVersionSaveView;
   releaseWork: (() => void) | null;
   focus: VersionFocusClaim | null;
@@ -89,12 +90,13 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       if (owner.current) retire(owner.current);
     };
   }, [retire]);
+  const captureSnapshot = actions?.captureLibrarySnapshot;
   useLayoutEffect(() => {
     const attempt = owner.current;
-    if (attempt && attempt.actions.deref() !== actions) {
+    if (attempt && attempt.captureSnapshot.deref() !== captureSnapshot) {
       retire(attempt);
     }
-  }, [actions, retire]);
+  }, [captureSnapshot, retire]);
 
   // Settlement waits for the rendered result and enabled opener; a newer claim wins permanently.
   useLayoutEffect(() => {
@@ -126,18 +128,25 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
   const capture = async (attempt: VersionOwner, fidelity: 'editable' | 'flattened') => {
     if (!attempt.current()) return;
     const document = attempt.document.deref();
-    const sourceActions = attempt.actions.deref();
-    if (!document || !sourceActions) return;
+    const captureSnapshot = attempt.captureSnapshot.deref();
+    if (!document || !captureSnapshot) return;
     publish(attempt, { ...attempt.view, fidelity, phase: 'capturing', message: COPY.capturing });
-    const saved = await sourceActions.captureLibrarySnapshot(fidelity, {
+    const linkedRef = useLibraryStore.getState().projects.find(project => project.id === attempt.view.projectId)?.documents.find(ref => ref.id === attempt.view.refId);
+    if (linkedRef?.source.kind === 'handle' && ports.current.actions) {
+      const ref = await saveProjectEdit(attempt.view.projectId, linkedRef, document, ports.current.actions, fidelity);
+      publish(attempt, { ...attempt.view, phase: 'saved', message: COPY.saved(ref.versions?.length ?? 0) });
+      return;
+    }
+    const saved = await captureSnapshot(fidelity, {
       documentId: document.id, expectedDocument: document, expectedRevision: attempt.view.revision,
     });
     if (!attempt.current()) return;
     publish(attempt, { ...attempt.view, phase: 'attaching', message: COPY.attaching, tileDocumentId: saved.tileDocumentId });
     if (!attempt.current()) return;
     attempt.dispatched = true;
-    const result = await useLibraryStore.getState().pushDocumentVersion(attempt.view.projectId, attempt.view.refId, {
-      ...saved, title: document.name.trim() || 'Untitled', width: document.width, height: document.height,
+    // The photo keeps its Library display name; a version save never renames it to the document name.
+    const result = await useLibraryStore.getState().pushDocumentVersionIfCapacity(attempt.view.projectId, attempt.view.refId, {
+      ...saved, width: document.width, height: document.height,
       layerCount: document.layers.length, revision: attempt.view.revision,
     });
     const ref = result.status === 'changed' && result.project.id === attempt.view.projectId ? result.project.documents.find(candidate => candidate.id === attempt.view.refId) : null;
@@ -180,16 +189,16 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     if (!mounted.current || owner.current?.reserved || !document || !sourceActions || !dockVisible(state)
       || useCreativeStudioLayoutStore.getState().open || library.cullRequest || library.projectAutomationProjectId
       || (sheet && sheet.getAttribute('data-narrow-panel-sheet') !== 'open')
-      || link?.projectId !== project.id || link.refId !== ref.id || ref.source.kind !== 'snapshot'
+      || link?.projectId !== project.id || link.refId !== ref.id || ref.source.kind === 'placeholder'
       || library.projects.find(candidate => candidate.id === project.id)?.documents.find(candidate => candidate.id === ref.id) !== ref) return;
     const releaseWork = ports.current.work.claim();
     if (!releaseWork) return;
     if (owner.current) retire(owner.current);
     const attempt: VersionOwner = { active: true, reserved: true, running: false, dispatched: false,
       document: new WeakRef(document), history: new WeakRef(state.history), epoch: state.documentReplacementEpoch,
-      actions: new WeakRef(sourceActions), opener: new WeakRef(opener), unsubscribe: () => {}, current: () => false,
+      captureSnapshot: new WeakRef(sourceActions.captureLibrarySnapshot), opener: new WeakRef(opener), unsubscribe: () => {}, current: () => false,
       releaseWork, focus: null,
-      view: { projectId: project.id, refId: ref.id, projectName: project.name.slice(0, 256), title: document.name.slice(0, 256),
+      view: { projectId: project.id, refId: ref.id, projectName: project.name.slice(0, 256), title: ref.title.slice(0, 256),
         revision: document.revision, fidelity: 'editable', phase: 'assessing', message: COPY.assessing } };
     owner.current = attempt;
     const observer = sheet ? new MutationObserver(records => {
@@ -205,7 +214,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
         || currentLibrary.cullRequest || currentLibrary.projectAutomationProjectId
         || live.document !== attempt.document.deref() || live.document?.revision !== attempt.view.revision
         || live.history !== attempt.history.deref() || live.documentReplacementEpoch !== attempt.epoch
-        || ports.current.actions !== attempt.actions.deref()
+        || ports.current.actions?.captureLibrarySnapshot !== attempt.captureSnapshot.deref()
         || linked?.projectId !== attempt.view.projectId || linked.refId !== attempt.view.refId
         || (sheet && sheet.getAttribute('data-narrow-panel-sheet') !== 'open')
         || observer?.takeRecords().some(record => record.oldValue !== 'open')) { retire(attempt); return false; }

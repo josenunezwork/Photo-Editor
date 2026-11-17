@@ -1,7 +1,8 @@
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
-export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; working?: boolean }>;
+/** `interrupted` = a live transport failed (polling confirms recovery); `capacity` = the engine refused a new pairing. */
+export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean }>;
 let current: EngineConnection = { phase: 'checking', worker: null };
 let challenge: string | null = null;
 let pending: Promise<void> | null = null;
@@ -37,6 +38,7 @@ async function probe(): Promise<void> {
 
 export const generalImageConnection = {
   get: () => current,
+  transportFailed() { publish({ phase: 'interrupted', worker: null, working: false }); },
   paired(worker: GeneralImageWorkerStatus) { publish({ phase: 'connected', worker }); },
   setWorking(working: boolean) { if (current.working !== working) publish({ ...current, working }); },
   subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -53,7 +55,8 @@ export const generalImageConnection = {
     try {
       const { GENERAL_IMAGE_WORKER_ORIGIN } = await import('@/lib/automation/generalImage/client');
       const response = await request(GENERAL_IMAGE_WORKER_ORIGIN, 'connect', { challenge });
-      const value = await response.json() as { version?: unknown; token?: unknown };
+      const value = await response.json() as { version?: unknown; token?: unknown; code?: unknown };
+      if ((response.status === 409 && value.code === 'pairing-capacity') || response.status === 403) { publish({ phase: 'capacity', worker: null }); return; }
       if (!response.ok || value.version !== 'engine-connect-v1' || !validSecret(value.token)) throw Error();
       generalImageSessionSetup.offer(value.token);
       await this.discover();

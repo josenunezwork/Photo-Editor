@@ -59,5 +59,5 @@ export class PackSession {
   dispose() { this.active = false; this.revoke(); }
 }
 
-export const createPackWorker = (): PackWorker => new Worker(new URL('./sizePack.worker.ts', import.meta.url), { type: 'module', name: 'process' });
-export const createZipWorker = (): Worker => new Worker(new URL('./sizePack.worker.ts', import.meta.url), { type: 'module', name: 'zip' });
+export const createPackWorker = (): PackWorker => new Worker(new URL('../exportEncode.worker.ts', import.meta.url), { type: 'module', name: 'process' });
+export const createZipWorker = (): Worker => new Worker(new URL('../exportEncode.worker.ts', import.meta.url), { type: 'module', name: 'zip' });

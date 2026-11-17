@@ -50,7 +50,7 @@ describe('Gemini image service', () => {
     const result = await adapter.imageEdit(request, signal());
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([10, 20, 30, 42, 200, 200, 200, 255, 0, 0, 0, 0, 200, 200, 200, 4]));
-    expect(result).toMatchObject({ chargedMicros: cap, costStatus: 'upper-bound' });
+    expect(result).toMatchObject({ chargedMicros: 795_456, costStatus: 'upper-bound' });
     expect(result.measurements).toEqual({ sourceWidth: 2, sourceHeight: 2, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 511, carrierSourceY: 511, carrierSourceAreaFraction: 4 / (1024 * 1024), providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 });
     expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
     expect(headers).toEqual({ 'x-goog-api-key': 'local-test-key', 'Content-Type': 'application/json' });
@@ -81,7 +81,7 @@ describe('Gemini image service', () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ models: [{ name: `models/${model}` }, { name: 'models/gemini-nano-banana-3.0-preview' }] })));
     await expect(service(fetcher).status(signal())).rejects.toThrow('Latest Gemini image model or price');
     expect(() => createGeminiImageService({ apiKey: 'key', maxCostMicrosPerCall: cap - 1 })).toThrow();
-    await expect(service(fetcher).imageEdit({ ...request, maxCostMicros: cap - 1 }, signal())).rejects.toThrow('not admitted');
+    await expect(service(fetcher).imageEdit({ ...request, maxCostMicros: 795_455 }, signal())).rejects.toMatchObject({ kind: 'billing', dispatch: 'notSent' });
   });
   it('rejects unsupported source geometry before sending data', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => catalog());
@@ -170,7 +170,7 @@ it('uses the isolated 2K identity, centered carrier and exact protected source c
   expect(Array.from(actual.slice(0, 12))).toEqual([33, 33, 33, 33, 180, 180, 180, 33, 33, 33, 33, 33]);
   const expected = Uint8Array.from(rgba); expected.set([180, 180, 180, 33], 4);
   expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
-  expect(result.chargedMicros).toBe(cap);
+  expect(result.chargedMicros).toBe(812_256);
   expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth: 2528, carrierHeight: 1696, carrierSourceX: 64, carrierSourceY: 48, carrierSourceAreaFraction: width * height / (2528 * 1696), providerOutputWidth: 2528, providerOutputHeight: 1696, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 }, 20000);
@@ -250,7 +250,7 @@ it.each([
   const expected = Uint8Array.from(rgba); expected.set([180, 180, 180, 99], 4);
   expect(Buffer.from(decodeGeneralImagePixels(result.pixels)!).equals(Buffer.from(expected))).toBe(true);
   expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth, carrierHeight, carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (carrierWidth * carrierHeight), providerOutputWidth: carrierWidth, providerOutputHeight: carrierHeight, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 });
-  expect(result).toMatchObject({ chargedMicros: cap, costStatus: 'upper-bound' });
+  expect(result).toMatchObject({ chargedMicros: 795_456, costStatus: 'upper-bound' });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
   const wrong = jpeg.encode({ width: otherWidth, height: otherHeight, data: new Uint8Array(otherWidth * otherHeight * 4) }, 80).data;
   expect(hasExpectedGeminiJpegGeometry(wrong, carrierWidth, carrierHeight)).toBe(false);
@@ -344,4 +344,10 @@ describe('Gemini drift correction on the paste-back', () => {
     expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(28);
     expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
   }, 20000);
+});
+
+it('refuses an insufficient computed image allowance before any provider request', async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  await expect(service(fetcher).imageEdit({ ...request, maxCostMicros: 795_455 }, signal())).rejects.toMatchObject({ kind: 'billing', dispatch: 'notSent' });
+  expect(fetcher).not.toHaveBeenCalled();
 });

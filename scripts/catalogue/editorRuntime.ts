@@ -205,7 +205,7 @@ async function fetchSourceDocument(
   if (!response.ok) throw new Error(`Source fetch failed (${response.status})`);
   const blob = await response.blob();
   const file = new File([blob], fileName, { type: blob.type || 'application/octet-stream' });
-  const maxTex = compositor.maxTextureSize;
+  const maxTex = compositor.caps.maxTextureSize;
   const opened = await openImageFile(file, { maxTextureSize: maxTex });
   const layer = createRasterLayer({ id: 'catalogue-source', name: 'Source', width: opened.width, height: opened.height });
   const doc = createDocument({
@@ -673,7 +673,8 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
           path: `candidates/${target.name}`,
           format: 'png',
           presetHash,
-          canvasChoice: targetSize,
+          // The catalogue size is exact, so the canvas is fixed and the full-canvas scale is the scale used.
+          canvasChoice: { ...targetSize, reason: 'fixed', fullScale: framed.transform.scale, scale: framed.transform.scale },
           metrics: checked.metrics,
           verdict: checked.verdicts[0]!,
         },

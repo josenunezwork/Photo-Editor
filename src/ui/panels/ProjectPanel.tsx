@@ -1,3 +1,4 @@
+import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
@@ -82,7 +83,8 @@ interface AddCurrentOwner {
  */
 export function ProjectPanel() {
   const hydrated = useLibraryStore((state) => state.hydrated);
-  const projects = useLibraryStore((state) => state.projects);
+  const allProjects = useLibraryStore((state) => state.projects);
+  const projects = allProjects.filter(project => project.deletedAt === undefined && project.archivedAt === undefined);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
@@ -300,20 +302,15 @@ export function ProjectPanel() {
           return;
         }
 
-        const opened = await actions.openFileByMode(file, 'open');
+        const opened = await actions.openFileByMode(file, 'open', {}, ref.source.handle);
         if (!opened.opened) {
           return;
         }
       }
       // Record the in-memory linkage so "Save version" can archive THIS ref's
-      // head instead of minting a sibling. Only snapshot refs can hold versions,
-      // so handle/placeholder opens deliberately record nothing (button hidden).
-      if (ref.source.kind === 'snapshot') {
-        const openedId = useEditorStore.getState().document?.id;
-        if (openedId) {
-          rememberProjectDocumentLink(openedId, { projectId: project.id, refId: ref.id });
-        }
-      }
+      // head instead of minting a sibling. Linked files retain their original handle.
+      const openedId = useEditorStore.getState().document?.id;
+      if (openedId) rememberProjectDocumentLink(openedId, { projectId: project.id, refId: ref.id, revisionAtOpen: useEditorStore.getState().document?.revision });
       // Best-effort open-tracking analytics (never blocks or fails the open).
       void touchProjectOpened(project.id, ref.id);
     } catch (error) {
@@ -349,6 +346,7 @@ export function ProjectPanel() {
 
   return (
     <div className="flex min-h-0 flex-col gap-3 p-3" data-project-panel="true" id="project-panel" ref={batchExport.hostRef}>
+      <ProjectDeletionNotice />
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] leading-4 text-secondary">
           {LIBRARY_STORAGE_COPY.bestEffort}
@@ -382,12 +380,11 @@ export function ProjectPanel() {
       ) : (
         <ul className="space-y-2" data-project-list="true">
           {projects.map((project) => {
-            // The snapshot ref (in THIS project) the active document was opened
-            // from, if any — gates the per-project "Save version" button.
+            // The associated item in this project enables Save Version for the active document.
             const linkedRef =
               activeLink && activeLink.projectId === project.id
                 ? project.documents.find(
-                    (candidate) => candidate.id === activeLink.refId && candidate.source.kind === 'snapshot',
+                    (candidate) => candidate.id === activeLink.refId && candidate.source.kind !== 'placeholder',
                   )
                 : undefined;
 

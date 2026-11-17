@@ -87,6 +87,7 @@ export class ImageVariantsBatch {
           if (failure.dispatch === 'notSent') { this.budget.imageCalls--; this.budget.cost -= request.maxCostMicrosPerCall; }
         },
       });
+      for (const outcome of outcomes) if (outcome.kind === 'candidate') this.budget.cost -= request.maxCostMicrosPerCall - outcome.receipt.retainedMicros;
       this.#imageReceipts = outcomes.map(arm => arm.receipt);
       return { version: VERSION, humanSelection: true, taskId: request.taskId, intentEpoch: request.intentEpoch, requestId: request.requestId, batchId: this.batchId, selection: SELECTION, outcomes,
         reviewHolds: this.#arms.flatMap(arm => arm.output && arm.reviewHeld ? [{ variantId: arm.id, outputId: arm.output.outputId, candidatePixelDigest: arm.output.candidatePixelDigest, ceilingMicros: request.reviewCeilingMicros }] : []), selectorHoldMicros: this.#selectorHeld ? request.selectorCeilingMicros : 0 };
@@ -111,7 +112,9 @@ export class ImageVariantsBatch {
     }));
     this.#imageReceipts = Object.freeze(settled.map((settledArm, ordinal) => {
       const arm=this.#arms[ordinal]!,record=settledArm.status==='fulfilled'?settledArm.value:null,dispatch=record?.failure?.dispatch??(record?.result?'sent':'unknown');
-      return Object.freeze({taskId:request.taskId,intentEpoch:request.intentEpoch,batchId:this.batchId,variantId:arm.id,ordinal,reservedMicros:request.maxCostMicrosPerCall,retainedMicros:dispatch==='notSent'?0:request.maxCostMicrosPerCall,dispatch,dispatchedAt:record?.dispatchedAt??null,settledAt:Date.now()});
+      const reservedMicros = record?.result?.costStatus === 'upper-bound' ? Math.max(1, record.result.chargedMicros) : request.maxCostMicrosPerCall;
+      if (record?.result) this.budget.cost -= request.maxCostMicrosPerCall - reservedMicros;
+      return Object.freeze({taskId:request.taskId,intentEpoch:request.intentEpoch,batchId:this.batchId,variantId:arm.id,ordinal,reservedMicros,retainedMicros:dispatch==='notSent'?0:reservedMicros,dispatch,dispatchedAt:record?.dispatchedAt??null,settledAt:Date.now()});
     }));
     const outcomes: GeneralImageImageVariantOutcome[] = [];
     for (let ordinal = 0; ordinal < settled.length; ordinal++) {

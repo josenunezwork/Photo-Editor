@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  openProjectPhotoDetails,
   assertNoViewportOverflow,
   collectBrowserErrors,
   dropImagePngsOnto,
@@ -53,15 +54,15 @@ async function seedMixedProjectMetadata(
     page.locator('[data-project-doc-tile]').filter({ hasText: title });
   // Two picks qualify; the reject is deliberately rated highly as a regression
   // guard that local rules, not rating alone, determine the frozen match set.
-  await tile('alpha').locator('[data-project-doc-rating-star="4"]').click();
-  await tile('alpha').locator('[data-project-doc-flag-toggle]').click();
+  await (await openProjectPhotoDetails(page, tile('alpha'))).locator('[data-project-doc-rating-star="4"]').click();
+  await (await openProjectPhotoDetails(page, tile('alpha'))).locator('[data-project-doc-flag-toggle]').click();
   await expect(tile('alpha')).toHaveAttribute('data-project-doc-flag', 'pick');
-  await tile('bravo').locator('[data-project-doc-rating-star="5"]').click();
-  await tile('bravo').locator('[data-project-doc-flag-toggle]').click();
+  await (await openProjectPhotoDetails(page, tile('bravo'))).locator('[data-project-doc-rating-star="5"]').click();
+  await (await openProjectPhotoDetails(page, tile('bravo'))).locator('[data-project-doc-flag-toggle]').click();
   await expect(tile('bravo')).toHaveAttribute('data-project-doc-flag', 'pick');
-  await tile('charlie').locator('[data-project-doc-rating-star="5"]').click();
-  await tile('charlie').locator('[data-project-doc-flag-toggle]').click();
-  await tile('charlie').locator('[data-project-doc-flag-toggle]').click();
+  await (await openProjectPhotoDetails(page, tile('charlie'))).locator('[data-project-doc-rating-star="5"]').click();
+  await (await openProjectPhotoDetails(page, tile('charlie'))).locator('[data-project-doc-flag-toggle]').click();
+  await (await openProjectPhotoDetails(page, tile('charlie'))).locator('[data-project-doc-flag-toggle]').click();
   await expect(tile('charlie')).toHaveAttribute(
     'data-project-doc-flag',
     'reject',
