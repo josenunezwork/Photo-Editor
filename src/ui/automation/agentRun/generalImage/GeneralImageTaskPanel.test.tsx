@@ -1542,3 +1542,21 @@ it('keeps failed checks and spending stops outside Details without inventing the
   act(() => live.setView(ready));
   expect(document.querySelector('[data-general-image-attention]')).toBeNull();
 });
+
+it('attaches a reference beside the question, and sends it only with Answer', async () => {
+  const task = controller({ ...idle, taskId: 'task', phase: 'needs-input', source, question: { text: 'Could you upload a reference photo?', options: [] } });
+  const reference = { ...source, id: 'reference', role: 'reference' as const };
+  const pairWorker = vi.fn(async () => ({ controller: task, status: worker }));
+  render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => reference)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+  fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+  fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+  await waitFor(() => expect(pairWorker).toHaveBeenCalled());
+  const question = screen.getByText('Could you upload a reference photo?').closest('section')!;
+  const input = within(question).getByLabelText(SETUP_COPY.addReference);
+  fireEvent.change(input, { target: { files: [new File(['reference'], 'reference.png', { type: 'image/png' })] } });
+  await waitFor(() => expect(within(question).getByText(source.name)).toBeTruthy());
+  expect(task.answer).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText(COPY.answer), { target: { value: 'Use this reference' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.answer }));
+  expect(task.answer).toHaveBeenCalledWith('Use this reference', [reference]);
+});

@@ -38,7 +38,7 @@ export function preparePixelsInWorker<T extends PixelPreparation>(
   transfer?: Transferable[],
 ): Promise<PixelPreparationResults[T['kind']]> {
   if (unavailable) return fallback(input);
-  const lane = input.kind === 'scaled' ? scaledLane : primaryLane;
+  const lane = (input.kind === 'scaled' || input.kind === 'nativeScaled') ? scaledLane : primaryLane;
   clearTimeout(lane.idle);
   if (!lane.worker) {
     try { lane.worker = new Worker(new URL('./pixelPreparation.worker.ts', import.meta.url), { type: 'module' }); }

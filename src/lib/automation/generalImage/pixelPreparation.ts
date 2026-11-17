@@ -3,7 +3,7 @@ import {
   measurePartialApplicationDiagnostics,
   type PartialApplicationDiagnostics,
 } from './partialApplicationDiagnostics';
-import { downsampleWholePhotoRgba, renderScaledPreviewWithPlan, type WholePhotoChangePlan } from './wholePhotoScale';
+import { buildWholePhotoChangePlan, createWholePhotoStripCompositor, downsampleWholePhotoRgba, renderScaledPreviewWithPlan, type WholePhotoChangePlan } from './wholePhotoScale';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import {
   decodeImagePacket,
@@ -143,7 +143,8 @@ function encodeQuickPreviewPngBytes(raster: DecodedPacketRaster, entry: RecentWo
 
 export type PixelPreparation =
   | { readonly kind: 'partial'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly protectionMask: GeneralImagePixels | null }
-  | { readonly kind: 'scaled'; readonly base: Uint8Array | null; readonly width: number; readonly height: number; readonly source: Uint8Array; readonly candidate: Uint8Array | GeneralImagePixels; readonly requestWidth: number; readonly requestHeight: number; readonly encodePng?: boolean }
+  | { readonly kind: 'scaled'; readonly base: Uint8Array | null; readonly width: number; readonly height: number; readonly source: Uint8Array; readonly candidate: Uint8Array | GeneralImagePixels; readonly requestWidth: number; readonly requestHeight: number; readonly encodePng?: boolean; readonly overlay?: boolean }
+  | { readonly kind: 'nativeScaled'; readonly original: Uint8Array; readonly source: Uint8Array; readonly candidate: GeneralImagePixels; readonly documentWidth: number; readonly documentHeight: number; readonly rect: Readonly<{ x: number; y: number; width: number; height: number }> }
   | { readonly kind: 'packet'; readonly body: unknown; readonly known: readonly string[] }
   | { readonly kind: 'decodePacket'; readonly bytes: Uint8Array }
   | { readonly kind: 'png'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
@@ -190,11 +191,19 @@ export async function preparePixels(input: PixelPreparation) {
           : resolvePreparedRasterBytes(input.candidate);
         if (!candidateBytes) return null;
         const base = input.base ?? downsampleWholePhotoRgba(input.source, input.requestWidth, input.requestHeight, input.width, input.height);
-        const rendered = renderScaledPreviewWithPlan(base, input.width, input.height, input.source, candidateBytes, input.requestWidth, input.requestHeight);
+        const rendered = renderScaledPreviewWithPlan(base, input.width, input.height, input.source, candidateBytes, input.requestWidth, input.requestHeight, input.overlay);
         if (!rendered) return null;
         if (!input.encodePng) return rendered;
         const pngBytes = encodeRgba8PngFastBytes({ width: input.width, height: input.height, data: rendered.previewRgba });
         return { ...rendered, pngBytes };
+      }
+      case 'nativeScaled': {
+        const candidate = resolvePreparedRasterBytes(input.candidate);
+        if (!candidate) return null;
+        const plan = buildWholePhotoChangePlan(input.source, candidate, input.candidate.width, input.candidate.height, input.documentWidth, input.documentHeight);
+        const compositor = createWholePhotoStripCompositor(plan, input.source, candidate, input.rect);
+        const strip = compositor.compositeStrip(input.original, 0, input.rect.height);
+        return encodeRgba8PngFastBytes({ width: input.rect.width, height: input.rect.height, data: strip.compositedStripRgba });
       }
       case 'packet': {
         const cached = new Map<string, PreparedPacketRaster>();
@@ -352,6 +361,7 @@ export async function preparePixels(input: PixelPreparation) {
 }
 
 export interface PixelPreparationResults {
+  readonly nativeScaled: Uint8Array | null;
   readonly partial: PartialApplicationDiagnostics | null;
   readonly scaled: ScaledPreviewPreparation | null;
   readonly packet: ImagePacket;

@@ -1,6 +1,6 @@
 import { generalImagePartialMask } from './generalImagePartialMask';
 import { generalImageResultPlacement } from './generalImageResultPlacement';
-import { useCandidateImageUrl, useCandidatePreviewUrl } from './useCandidateImageUrl';
+import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -10,6 +10,7 @@ import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import {
   generalImageAreaClipPath,
+  generalImageAreaCropFrame,
   generalImageAreaRegionFrame,
   generalImageResultMatchesAreaDocument,
   generalImageResultMatchesScaledDocument,
@@ -17,6 +18,7 @@ import {
   useGeneralImageAreaPreview,
   useGeneralImageKeepProgress,
   useGeneralImageScaledPreview,
+  useGeneralImageNativePreview,
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 
@@ -161,13 +163,12 @@ export function GeneralImageCanvasProgress({
   const openDocument = useEditorStore(state => state.document);
   const reducedMotion = useReducedMotion();
   const [host, setHost] = useState<HTMLElement | null>(null);
-  const quickPreview = useCandidatePreviewUrl(!suppressWaitTreatment && sourceCapture?.scaledPhoto?.downscaled ? latest?.pixels ?? null : null);
   const areaPreview = useGeneralImageAreaPreview(sourceCapture, !suppressWaitTreatment ? latest?.pixels ?? null : null);
+  const nativePreview = useGeneralImageNativePreview(sourceCapture, !suppressWaitTreatment ? latest?.pixels ?? null : null, viewport, { width: host?.clientWidth ?? 0, height: host?.clientHeight ?? 0 });
   const partialAreaPreview = useGeneralImageAreaPreview(sourceCapture, !suppressWaitTreatment && partialPreview ? partialPreview.pixels : null);
   const scaledProgressPreview = useGeneralImageScaledPreview(sourceCapture, !suppressWaitTreatment && !areaPreview.areaEdit ? latest?.pixels ?? null : null);
-  const fullUrl = useResultUrl(!suppressWaitTreatment && !areaPreview.areaEdit && (!sourceCapture?.scaledPhoto?.downscaled || scaledProgressPreview.unavailable) && !scaledProgressPreview.previewUrl ? latest?.pixels ?? null : null);
-  const fallbackAreaUrl = useResultUrl(!suppressWaitTreatment && areaPreview.areaEdit && !areaPreview.patchUrl ? latest?.pixels ?? null : null);
-  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : (scaledProgressPreview.previewUrl ?? quickPreview ?? fullUrl);
+  const fullUrl = useResultUrl(!suppressWaitTreatment && !areaPreview.areaEdit && !sourceCapture?.scaledPhoto?.downscaled ? latest?.pixels ?? null : null);
+  const url = areaPreview.areaEdit ? areaPreview.patchUrl : sourceCapture?.scaledPhoto?.downscaled ? scaledProgressPreview.previewUrl : fullUrl;
   const fullPartialUrl = useResultUrl(!suppressWaitTreatment && !partialAreaPreview.areaEdit && partialPreview ? partialPreview.pixels : null);
   const fallbackAreaPartialUrl = useResultUrl(!suppressWaitTreatment && partialAreaPreview.areaEdit && !partialAreaPreview.patchUrl && partialPreview ? partialPreview.pixels : null);
   const partialUrl = partialAreaPreview.areaEdit ? (partialAreaPreview.patchUrl ?? fallbackAreaPartialUrl) : fullPartialUrl;
@@ -221,7 +222,8 @@ export function GeneralImageCanvasProgress({
         }) : [];
   return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     {drawn ? <div className="absolute" style={photoFrame}>
-      <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : 'absolute inset-0 h-full w-full select-none checkerboard'} style={areaPreview.areaEdit ? areaPreview.frameStyle ?? undefined : undefined} />
+      <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${sourceCapture?.scaledPhoto?.downscaled ? '' : ' checkerboard'}`} style={areaPreview.areaEdit ? areaPreview.frameStyle ?? undefined : undefined} />
+      {nativePreview.url && nativePreview.rect ? <img data-general-image-native-detail="true" alt="" src={nativePreview.url} draggable={false} className="absolute select-none" style={generalImageAreaCropFrame(nativePreview.rect, openDocument!) ?? undefined} /> : null}
       <span aria-hidden="true" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{step === 'checking' ? COPY.checkingDraft : COPY.attemptLabel(latest.number)}</span>
     </div> : null}
     {partialDrawn ? <div data-general-image-partial-preview={String(partialPreview.index)} className="absolute overflow-hidden" style={photoFrame}>
@@ -278,12 +280,11 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [showKeepProgress, setShowKeepProgress] = useState(false);
   const keepProgress = useGeneralImageKeepProgress(showKeepProgress);
-  const quickPreview = useCandidatePreviewUrl(sourceCapture?.scaledPhoto?.downscaled ? pixels : null);
   const areaPreview = useGeneralImageAreaPreview(sourceCapture, pixels);
+  const nativePreview = useGeneralImageNativePreview(sourceCapture, pixels, viewport, bounds);
   const scaledPreview = useGeneralImageScaledPreview(sourceCapture, areaPreview.areaEdit ? null : pixels);
-  const fullUrl = useResultUrl(areaPreview.areaEdit || scaledPreview.previewUrl || sourceCapture?.scaledPhoto?.downscaled && pixels.width * pixels.height > 65_536 && !scaledPreview.unavailable ? null : pixels);
-  const fallbackAreaUrl = useResultUrl(areaPreview.areaEdit && !areaPreview.patchUrl ? pixels : null);
-  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : (scaledPreview.previewUrl ?? quickPreview ?? fullUrl);
+  const fullUrl = useResultUrl(areaPreview.areaEdit || sourceCapture?.scaledPhoto?.downscaled ? null : pixels);
+  const url = areaPreview.areaEdit ? areaPreview.patchUrl : sourceCapture?.scaledPhoto?.downscaled ? scaledPreview.previewUrl : fullUrl;
   const [split, setSplit] = useState(0);
   const [comparing, setComparing] = useState(false);
   const [before, setBefore] = useState(false);
@@ -372,7 +373,8 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
   // Placement follows the projected photo and measured chrome, including pan, zoom and option arrivals.
   return createPortal(<section aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div data-general-image-reveal={activeReveal} className={activeReveal === 'wiping' ? 'absolute z-[8] engine-result-reveal' : 'absolute z-[8]'} style={activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : frame} onAnimationEnd={() => setRevealState('settled')}>
-      <img alt={COPY.resultAlt} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : 'absolute inset-0 h-full w-full select-none checkerboard'} style={{ ...(areaPreview.areaEdit ? areaPreview.frameStyle : {}), clipPath: imageClipPath }} />
+      <img alt={COPY.resultAlt} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${sourceCapture?.scaledPhoto?.downscaled ? '' : ' checkerboard'}`} style={{ ...(areaPreview.areaEdit ? areaPreview.frameStyle : {}), clipPath: imageClipPath }} />
+      {nativePreview.url && nativePreview.rect ? <img data-general-image-native-detail="true" alt="" src={nativePreview.url} draggable={false} className="absolute select-none" style={{ ...generalImageAreaCropFrame(nativePreview.rect, openDocument!), clipPath: generalImageAreaClipPath(nativePreview.rect, openDocument!.width, activeSplit, before) }} /> : null}
       {showKeepProgress && !reducedMotion ? <div aria-hidden="true" data-general-image-keep-sheen="true" className={areaPreview.areaEdit && areaPreview.frameStyle ? 'engine-photo-sheen pointer-events-none absolute overflow-hidden' : 'engine-photo-sheen pointer-events-none absolute inset-0 overflow-hidden'} style={areaPreview.areaEdit && areaPreview.frameStyle ? areaPreview.frameStyle : undefined}><div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" /></div> : null}
       {comparing && controlsOnPhoto ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>

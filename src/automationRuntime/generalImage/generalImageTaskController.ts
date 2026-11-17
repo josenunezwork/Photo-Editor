@@ -3178,12 +3178,19 @@ export function createGeneralImageTaskController(
       await begin('Start from the submitted goal.');
       } finally { if (transition === starting) { transition = null; set({ transitionPending: false }); } }
     },
-    async answer(answer) {
+    async answer(answer, references = []) {
       if (stopTeardown || taskRetired()) return;
       if (disposed || running || view.phase !== 'needs-input' || input === null || answer.trim().length === 0 || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
+      const assets = [...input.assets, ...references];
+      const ids = new Set(assets.map(asset => asset.id));
+      const source = sourceAsset(assets)!;
+      if (references.some(asset => asset.role !== 'reference' || !isValidAsset(asset) || [PREVIOUS_CANDIDATE_ID, GENERAL_IMAGE_CURRENT_ASSET_ID, GENERAL_IMAGE_REPAIR_ASSET_ID, GENERAL_IMAGE_CONTINUATION_PARENT_ID].includes(asset.id))
+        || ids.size !== assets.length || assets.length > GENERAL_IMAGE_LIMITS.maxAssets - 1
+        || assets.reduce((sum, asset) => sum + asset.width * asset.height, source.width * source.height) > GENERAL_IMAGE_LIMITS.maxTotalPixels) return;
       const intentEpoch = epoch;
       if (advanceIntent() === null) return;
+      input = { ...input, assets: Object.freeze(assets) };
       userDirections = Object.freeze([...userDirections, `Regarding “${view.question?.text ?? 'the task'}”, the user answered “${answer.trim()}”.`].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
       journal('plan', `Clarification received: ${answer.trim()}`);
       if (disposed || epoch !== intentEpoch) return;
@@ -3390,7 +3397,7 @@ export function createGeneralImageTaskController(
             if (!stopReview) abortWorker();
           }
         } else if (result.status === 'uncertain') { publicationUncertain = true; epoch += 1; releaseHeld(); set({ phase: 'failed', terminalReason: 'internal', holdPoint: null, error: 'Publication is uncertain and cannot be retried automatically.', notice: { kind: 'publication-uncertain', text: 'Publication is uncertain and cannot be retried automatically.' } }); journal('failure', 'Publication is uncertain.'); }
-        else if (result.status === 'stale') { epoch += 1; releaseHeld(); set({ phase: 'failed', terminalReason: 'internal', holdPoint: null, error: 'The source changed before publication. Capture a new source before retrying.' }); }
+        else if (result.status === 'stale') { epoch += 1; releaseHeld(); set({ phase: 'failed', terminalReason: 'source-changed', holdPoint: null, error: 'The source changed before publication. Capture a new source before retrying.' }); }
         else if (keepEpoch === epoch && !disposed && !signal.aborted) {
           const waiter = held;
           set(waiter !== null && waiter.epoch === keepEpoch ? { phase: 'held', holdPoint: waiter.point } : { phase: 'ready' });

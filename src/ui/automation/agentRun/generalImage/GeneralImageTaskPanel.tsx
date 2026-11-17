@@ -224,6 +224,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [allowance, setAllowance] = useState<number | null>(null);
   const [loadingAsset, setLoadingAsset] = useState(false);
   const [direction, setDirection] = useState('');
+  const [questionReferences, setQuestionReferences] = useState<Readonly<{ taskId: string; revision: number; assets: readonly GeneralImageAsset[] }> | null>(null);
   const [confirmNew, setConfirmNew] = useState(false);
   // Once a person starts over, the words are theirs to edit: the request box opens instead of quoting Ask's words.
   const [requestFromAskShown, setRequestFromAskShown] = useState(true);
@@ -391,6 +392,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     const file = event.currentTarget.files?.[0] ?? null;
     event.currentTarget.value = '';
     if (!file || loadingAsset || assets.length >= MAX_ASSETS) return;
+    const controller = state.controller;
+    const question = controller?.getSnapshot();
+    const answering = role === 'reference' && question?.phase === 'needs-input';
     setLoadingAsset(true);
     try {
       const asset = await readAsset(file, role);
@@ -411,7 +415,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           return;
         }
       }
-      setAssets(previous => [...previous.filter(item => item.role !== role || role === 'reference'), asset]);
+      if (answering && question.taskId) {
+        const current = controller?.getSnapshot();
+        if (currentController.current !== controller || current?.taskId !== question.taskId || current.intentRevision !== question.intentRevision || current.phase !== 'needs-input') return;
+        setDirection(previous => previous.trim() ? previous : RECOVERY_COPY.referenceAnswer);
+        setQuestionReferences(previous => ({ taskId: question.taskId!, revision: question.intentRevision, assets: [...(previous?.taskId === question.taskId && previous.revision === question.intentRevision ? previous.assets : []), asset] }));
+      } else setAssets(previous => [...previous.filter(item => item.role !== role || role === 'reference'), asset]);
       if (role === 'source') { setSourceCapture(null); setSelectionNeedsRecapture(false); }
       setError(null);
     } catch {
@@ -712,12 +721,15 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     const controller = state.controller;
     if (!controller || !text.trim() || state.view?.transitionPending) return;
     const before = controller.getSnapshot();
-    const completion = controller.answer(text.trim());
+    const references = questionReferences?.taskId === before.taskId && questionReferences.revision === before.intentRevision ? questionReferences.assets : [];
+    const completion = references.length ? controller.answer(text.trim(), references) : controller.answer(text.trim());
     const admitted = controller.getSnapshot();
     if (admitted.intentRevision !== before.intentRevision || admitted.phase !== before.phase) {
       setDirection(previous => previous.trim() === text.trim() ? '' : previous);
+      if (references.length) { setAssets(previous => [...previous, ...references]); setQuestionReferences(null); }
     }
     await completion;
+    if (references.length && controller.getSnapshot().phase === 'needs-input' && controller.getSnapshot().intentRevision === before.intentRevision) setError(COPY.taskAssetLimit);
   }
   async function continueAssignment(remainingOnly: boolean) {
     const controller = state.controller;
@@ -974,6 +986,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                   <h4 id={`${questionId}-heading`} className="text-[12px] font-medium text-primary">{COPY.question}</h4>
                   <p id={questionId} className="break-words text-[13px] leading-5 text-primary">{question.text}</p>
+                  <label className={`${ASK_CONTROL_CLASS} focus-ring-within w-fit`}><span>{SETUP_COPY.addReference}</span><input type="file" accept="image/*" className="sr-only" disabled={view.transitionPending || starting || pairing || loadingAsset} onChange={event => void addFile('reference', event)} /></label>
+                  {questionReferences?.taskId === view.taskId && questionReferences.revision === view.intentRevision && questionReferences.assets.length ? <div className="grid gap-1">
+                    <p className="text-[11px] leading-4 text-secondary">{RECOVERY_COPY.referenceSharing}</p>
+                    {questionReferences.assets.map(asset => <div key={asset.id} className="flex items-center gap-2"><span className="min-w-0 flex-1 break-words text-[12px]">{asset.name}</span><button type="button" className={ASK_CONTROL_CLASS} disabled={loadingAsset || view.transitionPending} onClick={() => setQuestionReferences(previous => previous ? { ...previous, assets: previous.assets.filter(item => item.id !== asset.id) } : null)}>{SETUP_COPY.remove}</button></div>)}
+                  </div> : null}
                   <p className="text-[12px] leading-5 text-secondary">{RECOVERY_COPY.draftMeaning}</p>
                   <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || starting || pairing || loadingAsset || !view.goal.trim()} onClick={() => {
                     const current = state.controller?.getSnapshot();

@@ -93,6 +93,7 @@ type AreaCaptureRecord = Readonly<{
 }>;
 
 type ScaledCaptureRecord = {
+  readonly readOriginal: (rect: AreaEditRect) => Promise<Uint8Array | null>;
   readonly plan: WholePhotoScalePlan;
   readonly requestSourceRgba: Uint8Array;
   previewBaseRgba: Uint8Array | null;
@@ -230,6 +231,7 @@ export function renderGeneralImageAreaPreviewPatch(
   binding: GeneralImageSourceBinding | null | undefined,
   pixels: GeneralImagePixels,
   form: GeneralImagePublicationForm = 'replacement',
+  overlay = false,
 ): Readonly<{ plan: AreaEditCropPlan; compositedCropRgba: Uint8Array }> | null {
   if (!binding || !generalImagePixelsAreAdmissible(pixels)) return null;
   const area = areaCaptures.get(binding) ?? null;
@@ -247,7 +249,21 @@ export function renderGeneralImageAreaPreviewPatch(
     pixels.height,
   );
   if (composite.outsideFeatherMaxDelta !== 0) return null;
-  return Object.freeze({ plan: area.plan, compositedCropRgba: composite.compositedCropRgba });
+  const rgba = composite.compositedCropRgba;
+  if (overlay) {
+    let eligible = true;
+    for (let index = 0; index < rgba.length; index += 4) {
+      const same = rgba[index] === area.cropOriginalRgba[index] && rgba[index + 1] === area.cropOriginalRgba[index + 1]
+        && rgba[index + 2] === area.cropOriginalRgba[index + 2] && rgba[index + 3] === area.cropOriginalRgba[index + 3];
+      if (!same && (rgba[index + 3] !== 255 || area.cropOriginalRgba[index + 3] !== 255)) { eligible = false; break; }
+    }
+    // An overlay cannot erase alpha; those edits retain the replacement preview.
+    if (eligible) for (let index = 0; index < rgba.length; index += 4) {
+      if (rgba[index] === area.cropOriginalRgba[index] && rgba[index + 1] === area.cropOriginalRgba[index + 1]
+        && rgba[index + 2] === area.cropOriginalRgba[index + 2] && rgba[index + 3] === area.cropOriginalRgba[index + 3]) rgba.fill(0, index, index + 4);
+    }
+  }
+  return Object.freeze({ plan: area.plan, compositedCropRgba: rgba });
 }
 
 /**
@@ -291,6 +307,7 @@ export function renderGeneralImageScaledPreview(
     dense,
     pixels.width,
     pixels.height,
+    true,
   );
   if (!rendered) return null;
   scaledChangePlans.set(
@@ -311,6 +328,22 @@ export function renderGeneralImageScaledPreview(
     width: scaled.previewWidth,
     height: scaled.previewHeight,
   });
+}
+
+/** A bounded native-detail patch uses Keep's source and compositor without publishing or reading the full photo. */
+export async function renderGeneralImageNativePreviewPngAsync(
+  binding: GeneralImageSourceBinding,
+  pixels: GeneralImagePixels,
+  rect: AreaEditRect,
+): Promise<Uint8Array | null> {
+  const scaled = scaledCaptures.get(binding);
+  if (!scaled || pixels.width !== scaled.plan.requestWidth || pixels.height !== scaled.plan.requestHeight || !isValidGeneralImagePixels(pixels)
+    || ![rect.x, rect.y, rect.width, rect.height].every(Number.isSafeInteger) || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1
+    || rect.width > MAX_SCALED_PREVIEW_EDGE || rect.height > MAX_SCALED_PREVIEW_EDGE || rect.x + rect.width > scaled.plan.documentWidth || rect.y + rect.height > scaled.plan.documentHeight) return null;
+  const original = await scaled.readOriginal(rect);
+  if (!original) return null;
+  const { preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
+  return preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels, documentWidth: scaled.plan.documentWidth, documentHeight: scaled.plan.documentHeight, rect });
 }
 
 const pendingScaledPreviews = new WeakMap<GeneralImageSourceBinding, {
@@ -344,6 +377,7 @@ export async function renderGeneralImageScaledPreviewAsync(
       encodePng: false,
       result: preparePixelsInWorker({
         kind: 'scaled',
+        overlay: true,
         base: scaled.previewBaseRgba,
         width: scaled.previewWidth,
         height: scaled.previewHeight,
@@ -401,6 +435,7 @@ export async function renderGeneralImageScaledPreviewPngAsync(
       encodePng: true,
       result: preparePixelsInWorker({
         kind: 'scaled',
+        overlay: true,
         base: scaled.previewBaseRgba,
         width: scaled.previewWidth,
         height: scaled.previewHeight,
@@ -1125,6 +1160,14 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         captures.set(binding, captureRecord);
         scaledCaptures.set(binding, {
           plan: scalePlan,
+          readOriginal: async rect => {
+            const current = () => environment.compositor() === compositor
+              && sourceIsCurrent(captureRecord, useEditorStore.getState(), compositor, environment.generation())
+              && generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation());
+            if (!current()) return null;
+            const bytes = await createDocumentRectReaderAsync(compositor, source, new AbortController().signal)(rect);
+            return current() ? bytes : null;
+          },
           requestSourceRgba,
           previewBaseRgba,
           previewWidth,

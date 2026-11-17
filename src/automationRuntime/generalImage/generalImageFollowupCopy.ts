@@ -4,7 +4,7 @@ export const GENERAL_IMAGE_FOLLOWUP_COPY = {
   stepArrow: arrowText('', '').trim(), steps: 'Your steps', original: 'Original', step: (step: number) => `Step ${String(step)}`,
   strength: 'Result strength', followup: 'Refine this result',
   less: 'A bit less', smaller: 'Smaller', red: 'More red', left: 'Move it left', retry: 'Try again', undo: 'Undo that',
-  cost: (remaining: string) => `Engine allowance · ${remaining} left`,
+  cost: (model: string, image: string) => `Model budget · ${model} left · Image budget · ${image} left`,
   unsupported: 'I couldn’t make that change; your current result is still here.',
   limit: 'There isn’t enough of your remaining limit for another pass; your current result is still here.',
   full: 'This result is already at full strength.',

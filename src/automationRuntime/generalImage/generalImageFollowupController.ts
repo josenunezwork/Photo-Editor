@@ -5,7 +5,7 @@ import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFoll
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 
 interface Step { candidate: GeneralImageCandidate; request: string; source: GeneralImageAsset; strength: number; pixels: GeneralImagePixels; full?: GeneralImagePixels; owner: GeneralImageTaskController; mask: GeneralImageAsset | null; }
-export interface GeneralImageFollowupState { readonly count: number; readonly selected: number; readonly strength: number; readonly busy: boolean; readonly notice: string | null; readonly goal: string; readonly remainingCostMicros: number; }
+export interface GeneralImageFollowupState { readonly count: number; readonly selected: number; readonly strength: number; readonly busy: boolean; readonly notice: string | null; readonly goal: string; readonly remainingModelCostMicros: number; readonly remainingImageCostMicros: number; }
 export interface GeneralImageFollowups {
   snapshot(): GeneralImageFollowupState;
   preview(): GeneralImagePixels | null;
@@ -96,6 +96,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const count = countGeneralImageChangedPixels(publicationBase, pixels) ?? 0;
     changedCounts.set(pixels, count); return count;
   }
+  let sourceChanged = false;
   function snapshot(): GeneralImageTaskView {
     const view = active.getSnapshot();
     if (disposed) return { ...view, source: null, candidates: [], selectedCandidateId: null, steps: [] };
@@ -118,17 +119,18 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       transitionPending: pending || publishing || view.transitionPending, imageCostMicros: spentImage + view.imageCostMicros, modelCostMicros: spentModel + view.modelCostMicros,
       modelAllowanceMicros: original?.maxModelCostMicros ?? view.modelAllowanceMicros, goal: original?.goal ?? view.goal,
       ...(notice ? { summary: notice } : {}),
+      ...(sourceChanged ? { phase: 'failed' as const, terminalReason: 'source-changed' as const, canContinue: false } : {}),
       ...(invalidReceipt ? { phase: 'failed' as const, terminalReason: 'invalid-receipt' as const, canContinue: false } : {}),
       ...(uncertain ? { phase: 'failed' as const, canContinue: false, notice: { kind: 'publication-uncertain' as const, text: COPY.uncertain } } : {}) };
   }
   function clear() {
     generation += 1; publishAbort?.abort(); publishAbort = null;
     unsubscribe(); for (const owner of owners) owner.dispose(); owners.clear();
-    original = null; publicationBase = null; changedCounts = new WeakMap(); retrySource = null; steps = []; selected = 0; pending = false; kept = false; stoppedByKeep = false; uncertain = false; invalidReceipt = false; keptPixels = null; keptSourceKey = null; notice = null;
+    sourceChanged = false; original = null; publicationBase = null; changedCounts = new WeakMap(); retrySource = null; steps = []; selected = 0; pending = false; kept = false; stoppedByKeep = false; uncertain = false; invalidReceipt = false; keptPixels = null; keptSourceKey = null; notice = null;
   }
   async function send(text: string) {
     const words = text.trim();
-    if (disposed || uncertain || invalidReceipt || pending || publishing || !original || !words || words.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
+    if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || !original || !words || words.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
     const action = classifyGeneralImageFollowup(words);
     if (action.kind === 'undo') { if (kept && isNative(steps[selected - 2])) { notice = COPY.nativeUnavailable; emit(); return; } if (await prepareKept()) { selected = Math.max(0, selected - 1); notice = null; emit(); } return; }
     const step = chosen();
@@ -214,7 +216,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     async keep(review): Promise<GeneralImagePublication> {
       const step = chosen() ?? (selected === 0 && steps[0] && original ? { ...steps[0], candidate: { ...steps[0].candidate, composition: undefined, nativeAdjustmentStep: undefined, stagedCompositionId: undefined }, pixels: original.assets.find(asset => asset.role === 'source')!, full: original.assets.find(asset => asset.role === 'source')!, strength: 0 } : null);
       const activeView = active.getSnapshot();
-      if (disposed || uncertain || invalidReceipt || pending || publishing || kept || !step || !original?.binding || step.candidate.hardChecks !== 'passed' || (activeView.imageVariantsPending && !activeView.humanCandidates)) return { status: 'invalid' };
+      if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || kept || !step || !original?.binding || step.candidate.hardChecks !== 'passed' || (activeView.imageVariantsPending && !activeView.humanCandidates)) return { status: 'invalid' };
       if (step.candidate.composition || step.candidate.nativeAdjustmentStep || (step.owner === active && step.strength === 1 && steps.length === 1 && activeView.phase !== 'published')) {
         publishing = true; const ticket = ++generation; emit();
         try {
@@ -226,6 +228,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
           if (!disposed && ticket === generation) {
             if (result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = step.candidate.pixels; notice = COPY.kept; }
             if (result.status === 'uncertain') { uncertain = true; notice = COPY.uncertain; }
+            if (result.status === 'stale') { sourceChanged = true; notice = COPY.closed; }
           }
           return result;
         } catch {
@@ -243,6 +246,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         const result = await canvas.publish({ binding: original.binding, pixels: overlay ?? output, form: overlay ? 'overlay' : 'replacement', name: request, signal: publishAbort.signal });
         if (!disposed && ticket === generation && result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = output; notice = COPY.kept; }
         if (result.status === 'uncertain') { uncertain = true; notice = COPY.uncertain; }
+        if (result.status === 'stale') { sourceChanged = true; notice = COPY.closed; }
         return result;
       } catch {
         if (!disposed && ticket === generation) { uncertain = true; notice = COPY.uncertain; }
@@ -251,11 +255,16 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     },
     retryFailedOption: option => active.retryFailedOption?.(option) ?? Promise.resolve(),
     tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
-    answer: text => active.answer(text), correct: text => active.correct(text), steer: text => active.steer(text), withdrawDirection: () => active.withdrawDirection(),
+    answer: (text, references) => {
+      const before = active.getSnapshot().intentRevision;
+      const completion = active.answer(text, references);
+      if (original && references?.length && active.getSnapshot().intentRevision !== before) original = { ...original, assets: [...original.assets, ...references] };
+      return completion;
+    }, correct: text => active.correct(text), steer: text => active.steer(text), withdrawDirection: () => active.withdrawDirection(),
     hold: () => active.hold(), resume: () => active.resume(), setPace: pace => { currentPace = pace; active.setPace(pace); }, selectCandidate: id => active.selectCandidate(id),
     proceed: () => active.proceed(),
     async continueAssignment(text) {
-      if (disposed || uncertain || invalidReceipt || pending || publishing) return;
+      if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing) return;
       const view = active.getSnapshot();
       if (view.canContinue && ['published', 'stopped', 'expired'].includes(view.phase)) {
         steps = []; selected = 0; kept = false; stoppedByKeep = false; notice = null; passes += 1;
@@ -278,7 +287,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     exportMethod: (id, digest) => active.exportMethod?.(id, digest) ?? Promise.resolve(null),
     dispose() { if (disposed) return; disposed = true; clear(); active = create(); active.dispose(); listeners.clear(); },
   };
-  sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: chosen()?.strength ?? 1, busy: pending || publishing || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) + (original?.maxModelCostMicros ?? 0) - spentImage - spentModel - active.getSnapshot().imageCostMicros - active.getSnapshot().modelCostMicros) }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
+  sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: chosen()?.strength ?? 1, busy: pending || publishing || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - spentImage - active.getSnapshot().imageCostMicros) }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
     select(index) { if (uncertain || invalidReceipt || pending || publishing || !Number.isInteger(index) || index < 0 || index > steps.length) return;
       if (kept && isNative(steps[index - 1])) { notice = COPY.nativeUnavailable; emit(); return; }
       void prepareKept().then(ready => { if (ready) { selected = index; notice = null; emit(); } });

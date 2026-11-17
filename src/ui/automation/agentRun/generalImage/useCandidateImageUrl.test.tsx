@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useCandidateImageUrl, useCandidatePreviewUrl } from './useCandidateImageUrl';
+import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
 const encoding = vi.hoisted(() => ({ finish: null as null | ((bytes: Uint8Array) => void) }));
@@ -19,12 +19,5 @@ describe('asynchronous result images', () => {
     expect(hook.result.current).toBeNull(); hook.unmount();
     await act(async () => encoding.finish?.(new Uint8Array([1])));
     expect(create).not.toHaveBeenCalled(); expect(revoke).not.toHaveBeenCalled();
-  });
-  it('draws a bounded first look without starting the full-size PNG encoder', async () => {
-    const pixels = encodeGeneralImagePixels(1024, 2, new Uint8Array(8192))!;
-    const hook = renderHook(() => useCandidatePreviewUrl(pixels));
-    await act(async () => {});
-    expect(hook.result.current).toMatch(/^data:image\/png;base64,/);
-    expect(encoding.finish).toBeNull();
   });
 });

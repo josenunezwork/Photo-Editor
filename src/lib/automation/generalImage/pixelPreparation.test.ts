@@ -1,3 +1,4 @@
+import { compositeWholePhotoFullBuffer, downsampleWholePhotoRgba } from './wholePhotoScale';
 import { measureGeneralImagePartialApplication } from './partialApplicationDiagnostics';
 import { describe, expect, it } from 'vitest';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
@@ -74,4 +75,25 @@ describe('off-thread pixel preparation math', () => {
     expect(decodedScaledPng.height).toBe(48);
     expect(decodedScaledPng.data).toEqual(scaled!.previewRgba);
   });
+});
+
+it('renders a bounded native-detail lighting preview with the same pixels as Keep', async () => {
+  const width = 32, height = 24;
+  const original = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4, fine = (x + y) % 2 ? 20 : -20;
+    original.set([100 + fine, 120 - fine, 140 + fine, 255], i);
+  }
+  const source = downsampleWholePhotoRgba(original, width, height, 8, 6);
+  const after = source.slice();
+  for (let i = 0; i < after.length; i += 4) after[i] = after[i]! + 20;
+  const candidate = encodeGeneralImagePixels(8, 6, after)!;
+  const rect = { x: 3, y: 4, width: 8, height: 6 };
+  const local = new Uint8Array(rect.width * rect.height * 4);
+  for (let y = 0; y < rect.height; y++) local.set(original.subarray(((rect.y + y) * width + rect.x) * 4, ((rect.y + y) * width + rect.x + rect.width) * 4), y * rect.width * 4);
+  const png = await preparePixels({ kind: 'nativeScaled', original: local, source, candidate, documentWidth: width, documentHeight: height, rect });
+  const preview = await decodeRgba8Png(png!);
+  const kept = compositeWholePhotoFullBuffer(original, source, after, width, height, 8, 6)!;
+  expect(kept.bounds).toEqual({ x: 0, y: 0, width, height });
+  for (let y = 0; y < rect.height; y++) expect(preview.data.subarray(y * rect.width * 4, (y + 1) * rect.width * 4)).toEqual(kept.rgba.subarray(((rect.y + y) * width + rect.x) * 4, ((rect.y + y) * width + rect.x + rect.width) * 4));
 });

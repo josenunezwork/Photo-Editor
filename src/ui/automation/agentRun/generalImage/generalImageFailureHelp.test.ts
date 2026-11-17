@@ -155,3 +155,7 @@ it('asks for a changed request after deterministic image input failure even when
   const view = makeView({ imageServiceFailure: 'token-count-rejected', terminalReason: 'provider-unavailable' });
   expect(generalImageFailureHelp(view, { selected: null, canRetry: true, canRetryExpired: false, canTryOnDevice: false })?.action).toBe('change-request');
 });
+
+it('explains a changed source with the recapture action instead of a generic internal failure', () => {
+  expect(generalImageAttentionSentence(makeView({ terminalReason: 'source-changed' }), null)).toBe(GENERAL_IMAGE_FAILURE_CAUSE_COPY['source-changed']);
+});
