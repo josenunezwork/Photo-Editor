@@ -353,4 +353,58 @@ describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', ()
     expect(describeCreativeAssignmentGraphSummaryV1(multiGraph, { maxItems: 4, capitalise: true }))
       .toBe('White background, blurred background, brighter, warmer, +3 more');
   });
+
+  it('describes background replacement cleanly when superseding an earlier background blur region', () => {
+    const baseRegion = creativeAssignmentRegionFixtureV1();
+    const blurRegion = { ...baseRegion, regionId: 'bg-blur-1', provenance: 'local-match' as const, source: { ...baseRegion.source } };
+    const fillRegion = { ...baseRegion, regionId: 'bg-fill-2', provenance: 'local-match' as const, source: { ...baseRegion.source } };
+    const beforeGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      regions: [blurRegion],
+      operations: [
+        { kind: 'gaussian-blur', instanceId: 'op-blur', scope: { kind: 'region', regionId: blurRegion.regionId }, stdDevMilliPixels: 5800 },
+      ],
+    };
+    const afterGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      regions: [fillRegion],
+      operations: [
+        { kind: 'color-fill', instanceId: 'op-fill', scope: { kind: 'region', regionId: fillRegion.regionId }, redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 },
+      ],
+    };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'make the background white', before: beforeGraph, after: afterGraph })?.text)
+      .toBe('Made the background white.');
+  });
+
+  it('reports the cast step delta rather than total draft warmth on a named cast correction', () => {
+    const beforeGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      operations: [
+        { kind: 'temperature', instanceId: 'temp-1', scope: { kind: 'whole-photo' }, temperaturePermille: 560, tintPermille: 0 },
+      ],
+    };
+    const afterGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      operations: [
+        { kind: 'temperature', instanceId: 'temp-1', scope: { kind: 'whole-photo' }, temperaturePermille: 610, tintPermille: 0 },
+      ],
+    };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'remove the blue cast', before: beforeGraph, after: afterGraph })?.text)
+      .toBe('I couldn’t measure a strong blue cast; here’s a small correction: warmer +5 %');
+  });
+
+  it('summarizes regional bright+desaturated studio background whitening as whitened background', () => {
+    const baseRegion = creativeAssignmentRegionFixtureV1();
+    const bgRegion = { ...baseRegion, regionId: 'bg-whiten', provenance: 'local-match' as const, source: { ...baseRegion.source } };
+    const studioGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      regions: [bgRegion],
+      operations: [
+        { kind: 'exposure', instanceId: 'exp-bg', scope: { kind: 'region', regionId: bgRegion.regionId }, exposureMilliEv: 400 },
+        { kind: 'vibrance', instanceId: 'vib-bg', scope: { kind: 'region', regionId: bgRegion.regionId }, vibrancePermille: 0, saturationPermille: -900 },
+        { kind: 'temperature', instanceId: 'temp-1', scope: { kind: 'whole-photo' }, temperaturePermille: 180, tintPermille: 0 },
+      ],
+    };
+    expect(creativeAssignmentHistoryLabelV1(studioGraph)).toBe('Ask: whitened background, warmer');
+  });
 });

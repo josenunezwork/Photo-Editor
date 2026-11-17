@@ -327,7 +327,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const cast = readColourCastRequest(repairedInput.text);
   if (cast) {
     const colourChanges = changes.filter(change => change.kind === 'temperature');
-    const details = singleIntentListed.map(item => `${item.words} ${amount(item.change)}`).join(', ');
+    const details = singleIntentListed
+      .map(item => `${item.words} ${amount({ ...item.change, to: item.change.to - item.change.from })}`)
+      .join(', ');
     const small = colourChanges.every(change => Math.abs(change.to - change.from)
       <= (change.field === 'temperaturePermille' ? CAST_SMALL_TEMPERATURE : CAST_SMALL_TINT));
     return reply(small ? copy.smallCastCorrection(cast, details) : copy.correctedColour(details));
@@ -344,7 +346,13 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (target && changes.length === 1 && changes[0]!.field === 'saturationPermille' && changes[0]!.to === -1000) {
     return reply(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label!);
   }
-  if (target === 'background' && changes.some(change => change.kind === 'color-fill')) {
+  const backgroundFillReplaced = (
+    target === 'background'
+    || (requests?.length === 1 && requests[0]!.target === 'background')
+  )
+    && changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region')
+    && changes.every(change => change.scope.kind === 'region');
+  if (backgroundFillReplaced) {
     const fillOp = after.operations.find(op => op.kind === 'color-fill' && op.scope.kind === 'region');
     if (fillOp && fillOp.kind === 'color-fill') {
       const label = describeColorFillLabelV1(fillOp.redByte, fillOp.greenByte, fillOp.blueByte, fillOp.transparentPermille);
@@ -669,8 +677,25 @@ export function describeCreativeAssignmentGraphSummaryV1(
     }
     existing.impact = Math.max(existing.impact, impact) + Math.min(existing.impact, impact) * 0.35;
   };
+  const whitenedLocalRegionIds = new Set<string>();
+  for (const region of parsed.regions) {
+    if (region.provenance !== 'local-match') continue;
+    const hasBrighten = parsed.operations.some(
+      op => op.scope.kind === 'region' && op.scope.regionId === region.regionId && op.kind === 'exposure' && op.exposureMilliEv > 0,
+    );
+    const hasDesat = parsed.operations.some(
+      op => op.scope.kind === 'region' && op.scope.regionId === region.regionId && op.kind === 'vibrance' && op.saturationPermille < 0,
+    );
+    if (hasBrighten && hasDesat) {
+      whitenedLocalRegionIds.add(region.regionId);
+      record('whitened background', 820);
+    }
+  }
   for (const op of parsed.operations) {
     const regional = op.scope.kind === 'region';
+    if (regional && whitenedLocalRegionIds.has(op.scope.regionId) && (op.kind === 'exposure' || op.kind === 'vibrance')) {
+      continue;
+    }
     const region = regional ? parsed.regions.find(item => item.regionId === op.scope.regionId) : undefined;
     const localRegion = region?.provenance === 'local-match';
     switch (op.kind) {
