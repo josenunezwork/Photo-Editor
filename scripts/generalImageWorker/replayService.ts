@@ -90,7 +90,7 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
                       requirementId: reqIds[0],
                       viewIds: [sourceFull, candFull],
                       bbox: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
-                      category: 'color',
+                      category: 'lighting',
                       sourceObservation: 'Original tones.',
                       candidateObservation: 'Replay warm tones.',
                       origin: 'intentional-or-valid',
