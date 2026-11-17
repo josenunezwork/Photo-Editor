@@ -16,7 +16,7 @@ import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import type { NotificationAction } from '@/lib/platform/notifications';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import {
   browserStoragePersisted,
   LIBRARY_STORAGE_COPY,
@@ -508,9 +508,6 @@ export function ProjectsSection() {
    */
   const startDropProject = async (drop: DropProjectRequest) => {
     void ProjectDetailLazy.preload();
-    const askBefore = useAgentWorkspaceStore.getState();
-    const hadAskOpen = askBefore.open;
-    const hadShowAskOnPhotoOpen = askBefore.showAskOnPhotoOpen;
     const library = useLibraryStore.getState();
     const name = dropProjectName({ folderName: drop.folderName, now: new Date(), existingNames: library.projects.map((project) => project.name) });
     let project: Readonly<{ id: string; name: string }>;
@@ -523,14 +520,8 @@ export function ProjectsSection() {
     // The project and any photos already in it stay; the person removes it from its menu if they want to.
     const openInTabs = () => {
       stopIngest(project.id);
-      const workspace = useAgentWorkspaceStore.getState();
-      if (workspace.projectScopeId === project.id) {
-        if (!hadAskOpen) {
-          workspace.setShowAskOnPhotoOpen(hadShowAskOnPhotoOpen);
-          useAgentWorkspaceStore.setState({ open: false, projectScopeId: null });
-        } else {
-          useAgentWorkspaceStore.setState({ projectScopeId: null });
-        }
+      if (useAgentWorkspaceStore.getState().hubAskProjectId === project.id) {
+        useAgentWorkspaceStore.getState().retireHubProjectAsk();
       }
       setDropLanding((current) => (current?.projectId === project.id ? null : current));
       drop.openInTabs();
@@ -587,7 +578,7 @@ export function ProjectsSection() {
     const ids = project.documents.map((document) => document.id);
     writeProjectGridView(project.id, { selected: ids, selectionMode: true });
     selectProjectReviewPhotos(project.id, ids);
-    openAskEntry(__AGENT_RUNS__);
+    openHubAskEntry(__AGENT_RUNS__, project.id);
   }, [allProjects, dropLanding]);
   useEffect(() => {
     if (dropLanding?.phase === 'landed' && hubProjectId !== dropLanding.projectId) setDropLanding(null);

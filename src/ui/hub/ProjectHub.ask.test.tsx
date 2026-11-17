@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -22,9 +23,9 @@ function props(): ProjectHubProps {
 }
 
 beforeEach(() => {
-  useLibraryStore.setState({ hydrated: true, projects: [], hubSection: 'start' });
+  useLibraryStore.setState({ hydrated: true, projects: [], hubSection: 'start', hubProjectId: null });
   useEditorStore.setState({ hubOpen: true, document: null });
-  useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false });
+  useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false, projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null });
 });
 afterEach(cleanup);
 
@@ -100,5 +101,27 @@ describe('Project Hub search', () => {
     fireEvent.keyDown(search, { key: 'ArrowDown' });
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(input.onOpenRecent).toHaveBeenCalledExactlyOnceWith(entry);
+  });
+});
+
+describe('Project Hub Ask lifetime on Escape', () => {
+  it('retires Hub Ask when backing out of a project grid and restores closed editor Ask on returning to the editor', () => {
+    useEditorStore.setState({ hubOpen: true, document: createBlankDocument(8, 8, 'Open tab') });
+    useLibraryStore.setState({ hydrated: true, hubSection: 'projects', hubProjectId: 'dropped-project' });
+    useAgentWorkspaceStore.setState({ open: false, surface: 'ask', showAskOnPhotoOpen: false, projectScopeId: null, liveRunGuard: false });
+
+    render(<TooltipProvider><ProjectHub {...props()} hasLiveDocument /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: ASK_ENTRY_COPY.open }));
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, projectScopeId: 'dropped-project' });
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, showAskOnPhotoOpen: false, projectScopeId: null });
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useEditorStore.getState().hubOpen).toBe(false);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, showAskOnPhotoOpen: false, projectScopeId: null });
   });
 });

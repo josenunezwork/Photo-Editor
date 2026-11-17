@@ -1,7 +1,8 @@
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
+import { readEffectiveAskProjectScopeId } from './host/askProjectContext';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -390,7 +391,7 @@ export function useAskSetController(options: {
       const openDoc = useEditorStore.getState().document;
       const linkedProjectId = openDoc ? getProjectDocumentLink(openDoc.id)?.projectId ?? null : null;
       const library = useLibraryStore.getState();
-      const projectScopeId = useAgentWorkspaceStore.getState().projectScopeId;
+      const projectScopeId = readEffectiveAskProjectScopeId();
       const referenceDocument = projectScopeId ? null : openDoc;
       const activeProjectId = projectScopeId ?? linkedProjectId ?? library.hubProjectId;
       const project = activeProjectId
@@ -1021,6 +1022,7 @@ export function useAskSetController(options: {
 
       const originTabId = useDocumentTabsStore.getState().activeTabId;
       const wasHubOpen = useEditorStore.getState().hubOpen;
+      const releaseHubLease = wasHubOpen ? acquireHubAskTransientLease() : null;
       const applyRequest = {
         label: activeIntent.summaryLabel,
         operations: internal.operations,
@@ -1201,6 +1203,7 @@ export function useAskSetController(options: {
             // Original tab remains accessible in the tab bar.
           }
         }
+        releaseHubLease?.();
       }
     },
     [commitTiles],
@@ -1455,6 +1458,7 @@ export function useAskSetController(options: {
       };
 
       const wasHubOpen = useEditorStore.getState().hubOpen;
+      const releaseHubLease = wasHubOpen ? acquireHubAskTransientLease() : null;
       try {
         let pair: { width: number; height: number; beforeWidth?: number; beforeHeight?: number; beforePng: Uint8Array; afterPng: Uint8Array };
         const tabsState = useDocumentTabsStore.getState();
@@ -1534,6 +1538,7 @@ export function useAskSetController(options: {
         } else if (wasHubOpen && !useEditorStore.getState().hubOpen) {
           useEditorStore.getState().setHubOpen(true);
         }
+        releaseHubLease?.();
       }
     },
     [intent, makePngUrl],

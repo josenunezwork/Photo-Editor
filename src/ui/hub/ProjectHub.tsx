@@ -25,7 +25,7 @@ import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { openAskEntry, openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
@@ -536,11 +536,13 @@ export function ProjectHub(props: ProjectHubProps) {
       }
       if (useLibraryStore.getState().hubProjectId !== null) {
         event.preventDefault();
+        useAgentWorkspaceStore.getState().retireHubProjectAsk();
         selectHubProject(null);
         return;
       }
       if (hasLiveDocument) {
         event.preventDefault();
+        useAgentWorkspaceStore.getState().retireHubProjectAsk();
         setHubOpen(false);
       }
     };
@@ -645,12 +647,15 @@ export function ProjectHub(props: ProjectHubProps) {
   const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center rounded bg-ask-muted px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
   const openHubAsk = () => {
     const library = useLibraryStore.getState();
-    const keepProjectVisible = library.hubSection === 'projects'
-      && library.hubProjectId !== null
-      && useAgentWorkspaceStore.getState().projectScopeId === library.hubProjectId;
+    if (library.hubSection === 'projects' && library.hubProjectId !== null) {
+      if (openHubAskEntry(__AGENT_RUNS__, library.hubProjectId)) {
+        rememberAskTriageProject(library.hubProjectId, useEditorStore.getState().document?.id ?? null);
+      }
+      return;
+    }
     if (openAskEntry(__AGENT_RUNS__)) {
       rememberAskTriageProject(library.hubProjectId, useEditorStore.getState().document?.id ?? null);
-      if (!keepProjectVisible) useEditorStore.getState().leaveHubForAsk();
+      useEditorStore.getState().leaveHubForAsk();
     }
   };
 

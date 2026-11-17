@@ -99,8 +99,8 @@ afterEach(() => {
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
   vi.clearAllMocks();
   engineConnection.state = { phase: 'found', worker: null };
-  useEditorStore.setState({ document: null });
-  useAgentWorkspaceStore.setState({ projectScopeId: null, automatic: false, surface: 'legacy', editorPanelsVisible: false, open: false });
+  useEditorStore.setState({ document: null, hubOpen: false });
+  useAgentWorkspaceStore.setState({ projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null, hubAskTransientLeaseCount: 0, automatic: false, surface: 'legacy', editorPanelsVisible: false, open: false });
   useLibraryStore.setState({ projects: [] });
   seriesHost.get.mockReset(); seriesHost.get.mockReturnValue(seriesHost.runtime);
   savedRecords.list.mockReset(); savedRecords.list.mockResolvedValue({ status: 'unavailable' });
@@ -2017,4 +2017,49 @@ it('updates Ask’s selection label live when the grid selection shrinks without
     scope: 'selection',
     projectId: project.id,
   });
+});
+
+it('restores document Ask on an unrelated editor tab when leaving Hub Ask', async () => {
+  const { admitSource } = sessionFixture();
+  const editorPhoto = createBlankDocument(12, 12, 'Unrelated tab photo');
+  const droppedProject = {
+    id: 'dropped-hub-project',
+    name: 'Dropped set',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: [1, 2].map(n => ({
+      id: `drop-${n}`,
+      title: `Drop ${n}`,
+      width: 4000,
+      height: 3000,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `drop-tile-${n}` },
+    })),
+  };
+  useEditorStore.setState({ document: editorPhoto, hubOpen: true });
+  useLibraryStore.setState({ projects: [droppedProject], hubSection: 'projects', hubProjectId: droppedProject.id });
+  useAgentWorkspaceStore.setState({ open: true, surface: 'ask', projectScopeId: null });
+  // Simulate Hub Ask opened on the dropped project while the unrelated editor tab stays open behind the Hub.
+  const store = useAgentWorkspaceStore.getState() as unknown as { openHubProjectAsk?: (id: string) => boolean };
+  if (store.openHubProjectAsk) store.openHubProjectAsk(droppedProject.id);
+  else useAgentWorkspaceStore.setState({ projectScopeId: droppedProject.id });
+
+  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  const header = () => rendered.container.querySelector('[data-ask-header]') as HTMLElement;
+  expect(within(header()).getByText(ASK_SET_REVIEW_COPY.projectScopeHint(droppedProject.name, 2))).toBeTruthy();
+  expect(admitSource).not.toHaveBeenCalled();
+
+  // Back out of the project grid and press Escape to return to the editor tab.
+  act(() => {
+    useLibraryStore.setState({ hubProjectId: null });
+    useEditorStore.setState({ hubOpen: false });
+  });
+
+  await waitFor(() => expect(within(header()).queryByText(ASK_SET_REVIEW_COPY.projectScopeHint(droppedProject.name, 2))).toBeNull());
+  expect(within(header()).getByText(ASK_COPY.wholePhoto)).toBeTruthy();
+  expect(rendered.container.querySelector('[data-ask-project-set-hint]')).toBeNull();
+  expect(actions.createCreativePartnerSession).toHaveBeenCalled();
 });

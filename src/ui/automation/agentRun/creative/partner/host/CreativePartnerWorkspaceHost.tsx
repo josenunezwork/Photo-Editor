@@ -7,7 +7,7 @@ import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageConte
 import { PHOTO_TRIAGE_COPY, parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { ReactNode } from 'react';
-import { currentAskProject } from './askProjectContext';
+import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectContext';
 import { askProjectConversationKey, useAskProjectConversation } from './askProjectConversations';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
@@ -253,7 +253,14 @@ function activeProjectExport(props: CreativePartnerWorkspaceHostProps): boolean 
 }
 
 export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHostProps) {
-  const projectScopeId = useAgentWorkspaceStore(state => state.projectScopeId);
+  const projectScopeId = useEffectiveAskProjectScopeId();
+  const hubAskProjectId = useAgentWorkspaceStore(state => state.hubAskProjectId);
+  const hubAskTransientLeaseCount = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount);
+  useLayoutEffect(() => {
+    if (hubAskProjectId !== null && hubAskTransientLeaseCount === 0 && projectScopeId !== hubAskProjectId) {
+      useAgentWorkspaceStore.getState().retireHubProjectAsk();
+    }
+  }, [hubAskProjectId, hubAskTransientLeaseCount, projectScopeId]);
   const stableDocIdRef = useRef('');
   const documentId = useEditorStore(state => {
     if (state.automationDocumentIsolationActive) return stableDocIdRef.current;
@@ -261,7 +268,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     stableDocIdRef.current = next;
     return next;
   });
-  const hubOpen = useEditorStore(state => (state.automationDocumentIsolationActive ? false : state.hubOpen));
+  const hubOpen = useEditorStore(state => (hubAskTransientLeaseCount > 0 ? true : state.automationDocumentIsolationActive ? false : state.hubOpen));
   const actions = useCanvasActions();
   useLibraryStore(state => state.projects);
   useLibraryStore(state => state.hubProjectId);
@@ -349,8 +356,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const actions = useCanvasActions();
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
-  const projectScopeId = useAgentWorkspaceStore(state => state.projectScopeId);
-  const hubOpen = useEditorStore(state => (state.automationDocumentIsolationActive ? false : state.hubOpen));
+  const projectScopeId = useEffectiveAskProjectScopeId();
+  const hubAskTransientLeaseCount = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount);
+  const hubOpen = useEditorStore(state => (state.automationDocumentIsolationActive ? false : state.hubOpen || hubAskTransientLeaseCount > 0));
   const currentDocumentName = useEditorStore(state => projectScopeId ? null : state.document?.name ?? null);
   const currentDocumentId = useEditorStore(state => projectScopeId ? null : state.document?.id ?? null);
   const preparationEnabled = !projectScopeId && (!automatic || currentDocumentId !== null && interactedPhoto === currentDocumentId);

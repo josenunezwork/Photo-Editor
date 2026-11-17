@@ -1,9 +1,9 @@
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { readEffectiveAskProjectScopeId } from './host/askProjectContext';
 import type { AskSetResolvedScope } from './useAskSetController';
 
 export function detectAvailableAskSetContext(): {
@@ -15,7 +15,7 @@ export function detectAvailableAskSetContext(): {
   const openDoc = useEditorStore.getState().document;
   const linkedProjectId = openDoc ? getProjectDocumentLink(openDoc.id)?.projectId ?? null : null;
   const library = useLibraryStore.getState();
-  const projectId = useAgentWorkspaceStore.getState().projectScopeId ?? linkedProjectId ?? library.hubProjectId;
+  const projectId = readEffectiveAskProjectScopeId() ?? linkedProjectId ?? library.hubProjectId;
   const project = projectId ? library.projects.find(item => item.id === projectId) ?? null : null;
   if (project) {
     const selectedIds = projectPhotoSelection(project.id);

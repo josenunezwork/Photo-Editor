@@ -70,7 +70,7 @@ beforeEach(() => {
   takeDropProjectRequest();
   created = [];
   useEditorStore.getState().setHubOpen(true);
-  useAgentWorkspaceStore.setState({ projectScopeId: null, liveRunGuard: false, open: false });
+  useAgentWorkspaceStore.setState({ projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null, liveRunGuard: false, open: false });
   useLibraryStore.setState({
     hydrated: true,
     hydrationStatus: 'ready',
