@@ -1,3 +1,5 @@
+import { createId } from '@/model/Layer';
+import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
 import { PHOTO_TRIAGE_COPY, parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
@@ -294,7 +296,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     requestExport: requestProjectExport, photoId: documentId ? getProjectDocumentLink(documentId)?.refId ?? null : null } : null;
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
   const [setSheetOpen, setSetSheetOpen] = useState(false);
-  const setReplyBridgeRef = useRef<((reply: string, drafted: boolean) => void) | null>(null);
+  const setReplyBridgeRef = useRef<AskSetReplyHandler | null>(null);
   const openEngineRef = useRef<((words: string) => void) | undefined>(undefined);
   const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
   const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
@@ -305,7 +307,8 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     onOpenEngine: generalImageTasksAvailable ? (words: string) => openEngineRef.current?.(words) : undefined,
   }), [engineSetup, setEstimate.costMicros]);
   const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && !hubOpen,
-    onReply: (reply, drafted) => { setReplyBridgeRef.current?.(reply, drafted); }, engineCost: setEngineCost });
+    onReply: (reply, drafted, actionId) => { setReplyBridgeRef.current?.(reply, drafted, actionId); },
+    getReplyHandler: () => setReplyBridgeRef.current ?? undefined, engineCost: setEngineCost });
   const askSetLook = useMemo<AskSetLookBinding>(() => ({
     ...kept,
     // A Keep that captured no look withdraws the offer beside "Kept." and leaves the last look in More Options.
@@ -327,7 +330,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
 
 /** Presentation owns unsent words; the Canvas session owns all native work. */
 function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, projectWorkspace, askSet, setReplyBridgeRef, openEngineRef }: CreativePartnerWorkspaceHostProps
-  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useDeferredAskSet>['askSet']; setReplyBridgeRef: React.MutableRefObject<((reply: string, drafted: boolean) => void) | null>; openEngineRef: React.MutableRefObject<((words: string) => void) | undefined> }>) {
+  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useDeferredAskSet>['askSet']; setReplyBridgeRef: React.MutableRefObject<AskSetReplyHandler | null>; openEngineRef: React.MutableRefObject<((words: string) => void) | undefined> }>) {
   const workspaceRef = useRef(documentWorkspace);
   workspaceRef.current = documentWorkspace;
   const conversation = documentWorkspace.conversation;
@@ -504,14 +507,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return next;
     });
   }, [conversation, setMessages]);
-  const retainSetReply = useCallback((reply: string, drafted: boolean) => {
-    setMessages(current => {
-      const latest = current.map(message => message.role).lastIndexOf('user');
-      if (latest < 0 || current[latest]!.discarded) return current;
-      return current.map((message, index) =>
-        index === latest ? { ...message, reply, replyDrafted: drafted, unkept: drafted } : message,
-      );
-    });
+  const retainSetReply = useCallback<AskSetReplyHandler>((reply, _drafted, actionId) => {
+    const id = actionId ?? createId('ask-set');
+    setMessages(current => retainAskSetActionReply(current, id, reply));
   }, [setMessages]);
   useLayoutEffect(() => {
     setReplyBridgeRef.current = retainSetReply;
@@ -973,9 +971,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     changePeek(false);
     returnToWorkspace();
   };
-  const recordMessage = (text: string) => {
+  const recordMessage = (text: string, requestId?: string) => {
     setUndone(false);
-    setMessages(current => [...current, { id: nextAskMessageId(current), role: 'user', text, ...(projectWorkspace?.thread && projectWorkspace.photoId ? { photoIds: [projectWorkspace.photoId] } : {}),
+    setMessages(current => [...current, { id: requestId ?? nextAskMessageId(current), role: 'user', text, ...(projectWorkspace?.thread && projectWorkspace.photoId ? { photoIds: [projectWorkspace.photoId] } : {}),
       requestOrdinal: current.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1 }]);
   };
   const recordSubmission = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>, generation: number) => {
@@ -1216,14 +1214,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // Refs and store getters read live session state when the gesture completes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const recordSetSubmission = (text: string) => {
+  const recordSetSubmission = (text: string): AskSetReplyHandler => {
     conversation.generation++;
     conversation.strength = null;
-    recordMessage(text);
+    const requestId = createId('ask-set');
+    recordMessage(text, requestId);
     const next = { text: '', context: null };
     publishDraft(next);
     setAskWorkspaceComposerOccupied(false);
     setFailure(null);
+    return (reply, drafted) => setMessages(current => retainAskSetRequestReply(current, requestId, reply, drafted));
   };
   // ── 4. Request Routing ───────────────────────────────────────────────────────
   const projectForTriage = () => askTriageProjectForDocument(currentDocumentId || null)
@@ -1277,8 +1277,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             ),
         );
         if (isStructuralNewSet && explicitCompiled) {
-          recordSetSubmission(input.text);
-          void askSet.startSetDraft(explicitCompiled);
+          void askSet.startSetDraft(explicitCompiled, recordSetSubmission(input.text));
           return { code: 'accepted' as const };
         }
         void askSet.handleFollowUp(input.text, () => recordSetSubmission(input.text)).then(handled => {
@@ -1288,8 +1287,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             availableSetCount: Math.max(1, effectiveSetCount),
           });
           if (fallbackCompiled) {
-            recordSetSubmission(input.text);
-            void askSet.startSetDraft(fallbackCompiled);
+            void askSet.startSetDraft(fallbackCompiled, recordSetSubmission(input.text));
           }
         });
         return { code: 'accepted' as const };
@@ -1300,8 +1298,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           availableSetCount: effectiveSetCount,
         });
         if (compiled) {
-          recordSetSubmission(input.text);
-          void askSet.startSetDraft(compiled);
+          void askSet.startSetDraft(compiled, recordSetSubmission(input.text));
           return { code: 'accepted' as const };
         }
       }
@@ -1567,7 +1564,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
         canAdmitProjectSet={availableSet.availableCount > 0}
         projectSetLabel={availableSet.label}
-        projectScopeLabel={projectScopeId ? availableSet.label : null}
+        projectScopeLabel={askSet.view.open ? askSet.scopeLabel : projectScopeId ? availableSet.label : null}
         setReviewOpen={askSet.view.open}
         setReviewStatus={askSet.status}
         subjectBackgroundEligible={subjectBackgroundEligible}

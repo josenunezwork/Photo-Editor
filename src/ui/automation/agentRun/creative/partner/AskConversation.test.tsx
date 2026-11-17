@@ -168,3 +168,16 @@ it('keeps an unserved request card hidden when an older draft changes strength',
   render(<AskConversation view={view} messages={[{ id: 'hint', role: 'user', text: 'Add a balloon', reply: 'Needs the engine', replyDrafted: false }]} />);
   expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
 });
+
+it('keeps a request reply inside its exchange when button outcomes follow it', () => {
+  render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
+    { id: 'skip', role: 'user', text: 'Skip #9', reply: 'Skipped #9.' },
+    { id: 'keep', role: 'assistant', text: 'Kept 1 photo.' },
+    { id: 'undo', role: 'assistant', text: 'Reverted #1 only.' },
+  ]} reply="Skipped #9." />);
+  const entries = screen.getAllByRole('listitem');
+  expect(within(entries[0]!).getByText('Skipped #9.')).toBeTruthy();
+  expect(within(entries[1]!).getByText('Kept 1 photo.')).toBeTruthy();
+  expect(within(entries[2]!).getByText('Reverted #1 only.')).toBeTruthy();
+  expect(screen.getAllByText('Skipped #9.')).toHaveLength(1);
+});

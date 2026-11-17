@@ -3,32 +3,35 @@ import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartne
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import type { AskSetReviewSurfaceProps } from './AskSetReviewSurface';
+import type { AskSetReplyHandler } from './askSetReplies';
 import type { useAskSetController } from './useAskSetController';
 
 const AskSetRuntime = retryableSurface(async () => ({ default: (await import('./AskSetRuntime')).AskSetRuntime }), 'Set Review', 'inline');
 type Controller = ReturnType<typeof useAskSetController>;
-export interface AskSetRequest { readonly id: number; readonly intent: AskSetCompiledIntent }
+export interface AskSetRequest { readonly id: number; readonly intent: AskSetCompiledIntent; readonly onReply?: AskSetReplyHandler }
 
 /** Ordinary Ask owns only an inert door; the controller and photo pipeline mount on a set request. */
 export function useDeferredAskSet(options: {
   readonly actions: CanvasActions | null;
   readonly visible: boolean;
-  readonly onReply: (reply: string, drafted: boolean) => void;
+  readonly onReply: AskSetReplyHandler;
+  readonly getReplyHandler?: () => AskSetReplyHandler | undefined;
   readonly engineCost: AskSetReviewSurfaceProps['engineCost'];
 }) {
   const controllerRef = useRef<Controller | null>(null);
   const [request, setRequest] = useState<AskSetRequest | null>(null);
   const [open, setOpen] = useState(false);
+  const [scopeLabel, setScopeLabel] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const startSetDraft = useCallback((intent: AskSetCompiledIntent) => {
+  const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler) => {
     setOpen(true);
-    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent }));
+    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply }));
   }, []);
-  const handleFollowUp = useCallback(async (text: string, onAccepted?: () => void) =>
+  const handleFollowUp = useCallback(async (text: string, onAccepted?: () => AskSetReplyHandler | void) =>
     controllerRef.current?.handleFollowUp(text, onAccepted) ?? false, []);
   const bind = useCallback((controller: Controller | null) => { controllerRef.current = controller; }, []);
   return {
-    askSet: { view: { open }, status, startSetDraft, handleFollowUp },
-    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={setOpen} onStatusChange={setStatus} /></Suspense> : null,
+    askSet: { view: { open }, status, scopeLabel, startSetDraft, handleFollowUp },
+    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={setOpen} onStatusChange={setStatus} onScopeLabelChange={setScopeLabel} /></Suspense> : null,
   };
 }
