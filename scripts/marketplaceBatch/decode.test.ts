@@ -46,7 +46,7 @@ describe('offline browser colour pixel transfer', () => {
     vi.stubGlobal('fetch', async (url: string, options?: RequestInit) => {
       const body = options?.body;
       return originalFetch(new URL(url, browser.origin), body instanceof Uint8Array
-        ? { ...options, body: body.subarray(0, body.length - 1) } : options);
+        ? { ...options, body: body.slice(0, body.length - 1) as Uint8Array<ArrayBuffer> } : options);
     });
     vi.stubGlobal('createImageBitmap', async () => ({ width: 8, height: 8, close: vi.fn() }));
     vi.stubGlobal('OffscreenCanvas', class {
