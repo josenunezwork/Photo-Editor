@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 
 import { BriefcaseBusiness, Loader2 } from 'lucide-react';
 
+import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -118,6 +120,7 @@ type JobsFocusReturn =
   | { readonly kind: 'launcher' }
   | { readonly kind: 'workspace'; readonly element: HTMLElement }
   | { readonly kind: 'review'; readonly opener: HTMLElement | null }
+  | { readonly kind: 'project'; readonly projectId: string }
   | { readonly kind: 'project-l'; readonly token: string };
 
 export type AutomationJobsOpenRequest =
@@ -220,6 +223,7 @@ export function AutomationWorkspaceHost() {
   });
   const launcherSummary = automationJobsLauncherSummary(jobs, health);
   const hasHistory = jobs.length > 0;
+  const [submittedJobId, setSubmittedJobId] = useState<string | null>(null);
   const [jobsOpen, setJobsOpen] = useState(false);
   const [focusJobsAttention, setFocusJobsAttention] = useState(false);
   const [jobsExactTarget, setJobsExactTarget] = useState<AutomationJobsExactTarget | null>(null);
@@ -242,6 +246,25 @@ export function AutomationWorkspaceHost() {
     }
   }, [closeProjectAutomation, projectId]);
 
+  const submitAndReviewProjectBatch = useCallback(async (submission: Parameters<typeof submitProjectBatch>[0]) => {
+    const receipt = await submitProjectBatch(submission);
+    setSubmittedJobId(receipt.jobId);
+    return receipt;
+  }, [submitProjectBatch]);
+  useEffect(() => {
+    const job = jobs.find(entry => entry.id === submittedJobId);
+    if (!job || !['succeeded', 'failed', 'cancelled'].includes(job.status)) return;
+    setSubmittedJobId(null);
+    if (job.status !== 'succeeded' || job.plan.kind !== 'project-batch-v1' || job.plan.target.kind !== 'project') return;
+    const returnTarget = jobsFocusReturnRef.current;
+    if (projectId !== job.plan.target.projectId && !(jobsOpen && returnTarget?.kind === 'project'
+      && returnTarget.projectId === job.plan.target.projectId)) return;
+    closeProjectAutomation();
+    replaceJobsExactTarget({ jobId: job.id, requestToken: crypto.randomUUID(), source: 'job-results' });
+    setFocusJobsAttention(false);
+    setJobsOpen(true);
+  }, [closeProjectAutomation, jobs, jobsOpen, projectId, replaceJobsExactTarget, submittedJobId]);
+
   const openLauncherJobs = useCallback(() => {
     replaceJobsExactTarget(null);
     jobsFocusReturnRef.current = { kind: 'launcher' };
@@ -250,13 +273,11 @@ export function AutomationWorkspaceHost() {
   }, [health.issues.length, launcherSummary.attentionCount, replaceJobsExactTarget]);
   const openWorkspaceJobs = useCallback(() => {
     replaceJobsExactTarget(null);
-    const activeElement = document.activeElement;
-    jobsFocusReturnRef.current = activeElement instanceof HTMLElement
-      ? { kind: 'workspace', element: activeElement }
-      : null;
+    jobsFocusReturnRef.current = projectId ? { kind: 'project', projectId } : null;
+    closeProjectAutomation();
     setFocusJobsAttention(automationJobsFocusAttentionForSource('workspace', health.issues.length > 0, launcherSummary.attentionCount));
     setJobsOpen(true);
-  }, [health.issues.length, launcherSummary.attentionCount, replaceJobsExactTarget]);
+  }, [closeProjectAutomation, projectId, health.issues.length, launcherSummary.attentionCount, replaceJobsExactTarget]);
   const onJobsOpenChange = useCallback((nextOpen: boolean) => {
     setJobsOpen(nextOpen);
     if (!nextOpen) {
@@ -265,6 +286,11 @@ export function AutomationWorkspaceHost() {
       const returnTarget = jobsFocusReturnRef.current;
       jobsFocusReturnRef.current = null;
       window.requestAnimationFrame(() => {
+        if (returnTarget?.kind === 'project') {
+          openProjectHub({ section: 'projects', projectId: returnTarget.projectId });
+          focusProjectAutomationTrigger();
+          return;
+        }
         if (returnTarget?.kind === 'project-l') {
           window.dispatchEvent(new CustomEvent('gimpshop:automation-jobs-closed', {
             detail: { opener: 'project-l', token: returnTarget.token },
@@ -312,12 +338,13 @@ export function AutomationWorkspaceHost() {
       replaceJobsExactTarget(request.kind === 'job-attention' || request.kind === 'job-critic' || request.kind === 'job-results'
         ? { jobId: request.jobId, requestToken: crypto.randomUUID(), source: request.kind }
         : null);
+      closeProjectAutomation();
       setFocusJobsAttention(false);
       setJobsOpen(true);
     };
     window.addEventListener('gimpshop:open-automation-jobs', openFromReviewedSurface);
     return () => window.removeEventListener('gimpshop:open-automation-jobs', openFromReviewedSurface);
-  }, [replaceJobsExactTarget]);
+  }, [closeProjectAutomation, replaceJobsExactTarget]);
   const openJobProject = useCallback((projectId: string) => {
     openJobProjectDestination(
       projectId,
@@ -327,6 +354,16 @@ export function AutomationWorkspaceHost() {
       focusProjectDestination,
     );
   }, [closeProjectAutomation]);
+  const returnFromTargetResults = useCallback((jobId: string) => {
+    const job = useAutomationJobsStore.getState().jobs.find(entry => entry.id === jobId);
+    const target = job?.plan.target;
+    if (!job || target?.kind !== 'project') { onJobsOpenChange(false); return; }
+    const ids = job.plan.attachments.flatMap(attachment => attachment.kind === 'project-document'
+      && attachment.projectId === target.projectId ? [attachment.documentRefId] : []);
+    writeProjectGridView(target.projectId, { selected: ids, selectionMode: true });
+    openJobProject(target.projectId);
+    selectProjectReviewPhotos(target.projectId, ids);
+  }, [onJobsOpenChange, openJobProject]);
   const openProjects = useCallback(() => {
     setJobsOpen(false);
     closeProjectAutomation();
@@ -356,7 +393,7 @@ export function AutomationWorkspaceHost() {
             }}
             onOpenJobs={openWorkspaceJobs}
             onRunCanary={runAiTreatmentCanary}
-            onSubmit={submitProjectBatch}
+            onSubmit={submitAndReviewProjectBatch}
             projectId={projectId}
           />
         </Suspense>
@@ -386,7 +423,7 @@ export function AutomationWorkspaceHost() {
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>
-          <AutomationJobsDialog exactTarget={jobsExactTarget} focusAttention={focusJobsAttention} onExactTargetResolved={onJobsExactTargetResolved} onOpenChange={onJobsOpenChange} onOpenProject={openJobProject} onOpenProjects={openProjects} open runner={runner} />
+          <AutomationJobsDialog exactTarget={jobsExactTarget} focusAttention={focusJobsAttention} onExactTargetResolved={onJobsExactTargetResolved} onOpenChange={onJobsOpenChange} onOpenProject={openJobProject} onOpenProjects={openProjects} onReturnFromTargetResults={returnFromTargetResults} open runner={runner} />
         </Suspense>
       ) : null}
     </div>

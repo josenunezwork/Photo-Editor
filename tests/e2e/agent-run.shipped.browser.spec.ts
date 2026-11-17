@@ -1116,7 +1116,7 @@ function watchShippedRemoteTraffic(page: Page): { foreign: () => readonly string
   return { companion: () => companion, foreign: () => foreign };
 }
 
-test('ships pause, resume and stop for a real Batch Treatment, and returns to the workspace with the job state truthfully shown', async ({
+test('ships pause, resume and stop for a real Batch Treatment, and returns to the project with the job state truthfully shown', async ({
   page,
 }) => {
   // CP3 §12 row "Jobs launcher / review inbox", control half. The dev cases for
@@ -1251,15 +1251,9 @@ test('ships pause, resume and stop for a real Batch Treatment, and returns to th
   );
 
   // ── Return ──────────────────────────────────────────────────────────────
-  // Escape hands the planner back; the planner's own close returns to the
-  // project it was opened from; and the global launcher shows the same job in
-  // the same terminal state it really has. (The inbox header's own Close
-  // control is a known defect on this deep link — R74 — so the return is taken
-  // with Escape, exactly as the R57 cases above do.)
+  // Jobs replaces the planner, so one Escape returns directly to the project.
   await page.keyboard.press('Escape');
   await expect(jobs).toHaveCount(0);
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
-  await planner.getByRole('button', { name: 'Close project automation' }).click();
   await expect(planner).toHaveCount(0);
   await expect(page.locator(`[data-project-detail="${project.id}"]`)).toBeVisible();
 
@@ -1363,6 +1357,11 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
     row,
     observed,
     async () => {
+      const results = page.getByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title, exact: true });
+      if (await results.isVisible()) {
+        await page.keyboard.press('Escape');
+        await page.locator('[data-automation-jobs-launcher]').click();
+      }
       const status = await shippedJobStatus(row);
       return status === 'Cancelled' || status === 'Done';
     },
@@ -1439,8 +1438,14 @@ test('reports an opaque stamp as needing a check without exporting it, then expo
   await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
   await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
   await planner.getByRole('button', { name: 'Queue Automation' }).click();
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
-  await planner.getByRole('button', { name: 'View Jobs' }).click();
+  const results = page.getByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title, exact: true });
+  await expect(results).toBeVisible({ timeout: 90_000 });
+  await expect(planner).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await results.getByRole('button', { name: TARGET_RESULTS_REVIEW_COPY.close, exact: true }).click();
+  await expect(detail).toBeVisible();
+  await expect(detail.locator('[data-project-photo-target][aria-pressed="true"]')).toHaveCount(2);
+  await page.locator('[data-automation-jobs-launcher]').click();
   const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
   const row = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
   await expect.poll(() => shippedJobStatus(row), { timeout: 90_000 }).toBe('Done');
@@ -1456,7 +1461,8 @@ test('reports an opaque stamp as needing a check without exporting it, then expo
 
   // Target Results reads the durable per-target ledger, including execution order and export receipts.
   await row.getByRole('button', { name: JOB_OUTCOME_COPY.reviewSkipped, exact: true }).click();
-  const results = page.getByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title, exact: true });
+  await expect(jobs).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
   await results.getByRole('button', { name: TARGET_RESULTS_REVIEW_COPY.all, exact: true }).click();
   await results.getByRole('button', { name: TARGET_RESULTS_REVIEW_COPY.tableView, exact: true }).click();
   const targets = results.locator('tbody tr');
@@ -1467,6 +1473,14 @@ test('reports an opaque stamp as needing a check without exporting it, then expo
   await expect(targets.nth(1).locator('th, td')).toHaveText([
     '2', 'cutout-product', 'Succeeded', '2', AUTOMATION_JOB_TARGET_RESULTS_COPY.noReason,
   ]);
+  await results.getByRole('button', { name: TARGET_RESULTS_REVIEW_COPY.gridView, exact: true }).click();
+  await results.getByRole('button', { name: TARGET_RESULTS_REVIEW_COPY.compareCardAction('cutout-product') }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(results.locator('[data-batch-target-compare-dialog]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(detail).toBeVisible();
+  await expect(detail.locator('[data-project-photo-target][aria-pressed="true"]')).toHaveCount(2);
   expect(traffic.companion(), 'the shipped artifact has no companion route').toEqual([]);
   expect(traffic.foreign(), 'subject isolation and batch exports stay on this device').toEqual([]);
   errors.assertClean();

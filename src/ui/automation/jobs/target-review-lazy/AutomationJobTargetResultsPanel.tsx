@@ -13,7 +13,7 @@ import {
   automationJobTargetResultReason,
   automationJobTargetResultsUnavailable,
 } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
-import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultStatus, automationJobTargetResultsPageSummary, automationJobTargetResultsCapturedAt } from './targetResultsLabels';
+import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultStatus, automationJobTargetResultsPageSummary } from './targetResultsLabels';
 import { automationJobTargetResultNeedsReview, automationJobTargetResultsPage } from '@/ui/automation/jobs/automationJobTargetResults';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
@@ -30,7 +30,7 @@ interface AutomationJobTargetResultsProps {
   readonly onRestoreFocus: () => void;
 }
 
-const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const CONTROL_CLASS = 'focus-ring inline-flex min-h-8 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /** Readonly, paged presentation of the captured durable ledger metadata. */
 export function AutomationJobTargetResults({
@@ -46,7 +46,7 @@ export function AutomationJobTargetResults({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55" />
         <Dialog.Content
-          className="fixed inset-0 z-50 flex max-h-[100dvh] flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[calc(100dvh-32px)] sm:w-[min(1180px,calc(100vw-32px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
+          className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none"
           data-gimpshop-focus-layer="true"
           data-automation-job-target-results="true"
           onCompositionStart={() => { composingRef.current = true; }}
@@ -58,15 +58,7 @@ export function AutomationJobTargetResults({
         >
           <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-4 py-2">
             <Dialog.Title className="text-[14px] font-medium">{copy.title}</Dialog.Title>
-            <Dialog.Close asChild>
-              <button aria-label={copy.close} className={CONTROL_CLASS} type="button"><X aria-hidden="true" className="h-4 w-4" /></button>
-            </Dialog.Close>
-          </header>
-          <div className="min-h-0 space-y-3 overflow-y-auto p-4 text-[12px]">
-            <Dialog.Description className="leading-5 text-secondary">{copy.description}</Dialog.Description>
-            {snapshot ? <p className="text-[11px] text-secondary">{automationJobTargetResultsCapturedAt(snapshot.updatedAt)}</p> : null}
-            {stale ? <p className="rounded border border-warn-border bg-warn-surface p-3 text-primary" role="status">{copy.stale}</p> : null}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="ml-auto flex items-center gap-2">
               <button className={CONTROL_CLASS} disabled={review?.loading} onClick={onRefresh} type="button">
                 {review?.loading ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
                 {copy.refresh}
@@ -75,6 +67,13 @@ export function AutomationJobTargetResults({
                 <Download aria-hidden="true" className="h-4 w-4" />{copy.downloadCaptured}
               </button> : null}
             </div>
+            <Dialog.Close asChild>
+              <button aria-label={copy.close} className={CONTROL_CLASS} type="button"><X aria-hidden="true" className="h-4 w-4" /></button>
+            </Dialog.Close>
+          </header>
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-[12px]">
+            <Dialog.Description className="sr-only">{copy.description}</Dialog.Description>
+            {stale ? <p className="rounded border border-warn-border bg-warn-surface p-3 text-primary" role="status">{copy.stale}</p> : null}
             {review?.loading ? <p className="text-secondary" role="status">{snapshot ? copy.refreshing : copy.loading}</p> : null}
             {review?.error ? <p className="rounded border border-warn-border p-3 text-primary" role="status">{review.error}</p> : null}
             {review?.result && review.result.status !== 'available' ? <p className="text-secondary" role="status">{automationJobTargetResultsUnavailable(review.result)}</p> : null}
@@ -82,24 +81,22 @@ export function AutomationJobTargetResults({
             {snapshot ? <CapturedTargetResults key={review?.jobId} snapshot={snapshot}
               initialNeedsReview={review?.attentionOnly ?? false} previews={review?.previews} fallbackBeforeUrls={review?.fallbackBeforeUrls}
               targetSources={review?.targetSources}
-              loading={review?.loading ?? false} onDownloadMatching={onDownloadMatching} /> : null}
+              loading={review?.loading ?? false} onCloseReview={onClose} onDownloadMatching={onDownloadMatching} /> : null}
           </div>
-          <footer className="flex shrink-0 justify-end border-t border-border bg-panel-raised p-3">
-            <Dialog.Close asChild><button className={CONTROL_CLASS} type="button">{copy.close}</button></Dialog.Close>
-          </footer>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbackBeforeUrls, targetSources, loading, onDownloadMatching }: {
+function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbackBeforeUrls, targetSources, loading, onCloseReview, onDownloadMatching }: {
   readonly snapshot: AutomationJobTargetResultsSnapshot;
   readonly initialNeedsReview: boolean;
   readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
   readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
   readonly targetSources?: ReadonlyMap<number, BatchTargetNativeSource>;
   readonly loading: boolean;
+  readonly onCloseReview: () => void;
   readonly onDownloadMatching: AutomationJobTargetResultsProps['onDownloadMatching'];
 }) {
   const copy = TARGET_RESULTS_REVIEW_COPY;
@@ -180,8 +177,8 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
     </button>
     {loadState === 'failed' ? <p className="text-secondary" role="status">{copy.investigationFailed}</p> : null}
     {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring rounded" key="workspace" ref={workspaceRef} role="group" tabIndex={-1}>
-      <Workspace initialFilter={needsReview ? 'needs-review' : 'all'} snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onDownloadMatching={onDownloadMatching} />
-    </div> : page ? <div className="space-y-3" key="basic" ref={bindBasicReview}>
+      <Workspace initialFilter={needsReview ? 'needs-review' : 'all'} snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onCloseReview={onCloseReview} onDownloadMatching={onDownloadMatching} />
+    </div> : page ? <div className="space-y-2" key="basic" ref={bindBasicReview}>
               {attentionRows.length > 0 ? (
                 <div
                   className={`flex items-center gap-2 rounded border px-3 py-2 text-[12px] text-primary ${
@@ -232,7 +229,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                   </button>
                 </div>
               </div>
-              <p className="text-[11px] leading-4 text-secondary">{copy.filterHelp}</p>
+              <p className="sr-only">{copy.filterHelp}</p>
               {position.announcement ? <p role="status">{position.announcement}</p> : null}
               <p aria-live="polite" className="text-secondary">{automationJobTargetResultsPageSummary(page.page, page.pageCount, page.rowCount)}</p>
               {page.rows.length === 0 ? <p className="rounded border border-dashed border-border p-3 text-secondary">{needsReview ? copy.noReview : copy.empty}</p>
@@ -242,6 +239,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                     previews={previews}
                     rows={page.rows}
                     targetSources={targetSources}
+                    onCloseReview={onCloseReview}
                   />
                 ) : <div aria-label={copy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
                   <table className="w-full min-w-[640px] border-collapse text-left text-[11px]">
