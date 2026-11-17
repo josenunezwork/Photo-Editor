@@ -666,7 +666,7 @@ describe('evaluateBundleBudget', () => {
   it('pins the measured aggregate limits and the tightened entry and boot policy', () => {
     expect(ENTRY_GZIP_BUDGET_BYTES).toBe(320 * KB);
     expect(BOOT_GZIP_BUDGET_BYTES).toBe(695 * KB);
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1520 * KB);
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1525 * KB);
     expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(450 * KB);
     expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(730 * KB);
     expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(805 * KB);
@@ -933,7 +933,7 @@ describe('optionalAggregateBudgetForMode', () => {
       bootChunks: ['index-abc.js'],
     });
     expect(evaluateBundleBudget(report, selected, 'hosted')).toEqual([]);
-    expect(formatBundleBudgetLimits(selected)).toContain('install-precached <= 1520.00 kB');
+    expect(formatBundleBudgetLimits(selected)).toContain('install-precached <= 1525.00 kB');
   });
 
   it('uses the selected values in the evaluator and CLI diagnostics', () => {

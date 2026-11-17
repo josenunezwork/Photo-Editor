@@ -143,7 +143,9 @@ export const BOOT_GZIP_BUDGET_BYTES = 695 * KB;
 // offline — selection-scoped recipes, recipe results kept as project versions, quick filters and rename.
 // ADR 0149: 1520 kB (measured 1517.3 kB) for core project-grid interaction that must work offline:
 // Shift/Cmd range selection, keyboard Quick Look browsing and the stored-original check behind Edited badges.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1520 * KB;
+// ADR 0149 amendment: 1525 kB (measured 1521.4 kB) for the sticky selection bar, visible Add Photos, queued Cull keys,
+// truthful job outcomes and the read-only Original in Versions.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1525 * KB;
 // Ask is fetched on first open, so its aggregate does not add startup or
 // install-precache bytes. At the planning session's measured 374.7 kB gzip,
 // the 375 kB ceiling encourages shorter code instead of better on-device work.
