@@ -1,7 +1,19 @@
 import type { ProjectBatchExportView } from './useProjectBatchExportWorkflow';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
 
-export function ProjectBatchExportStatus({ view, onStop, detailsElsewhere = false, compact = false }: { compact?: boolean; detailsElsewhere?: boolean; view: ProjectBatchExportView | null; onStop: () => void }) {
+export function ProjectBatchExportStatus({
+  view,
+  onStop,
+  onDismiss,
+  detailsElsewhere = false,
+  compact = false,
+}: {
+  compact?: boolean;
+  detailsElsewhere?: boolean;
+  view: ProjectBatchExportView | null;
+  onStop: () => void;
+  onDismiss?: () => void;
+}) {
   if (!view) return null;
   const pending = view.phase === 'running' || view.phase === 'stopping';
   if (compact && pending) return <section aria-label={COPY.status} className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] text-secondary">
@@ -9,13 +21,23 @@ export function ProjectBatchExportStatus({ view, onStop, detailsElsewhere = fals
     <button type="button" className="focus-ring min-h-8 rounded border border-border px-2" disabled={view.phase === 'stopping'} onClick={onStop}>{COPY[view.phase]}</button>
   </section>;
   const succeeded = view.phase === 'completed' && view.failed === 0 && view.unrequested === 0;
-  if (succeeded) return <section aria-label={COPY.status} className="mt-2 rounded border border-border bg-panel px-3 py-2 text-[11px] text-secondary">
-    <p aria-live="polite" aria-atomic="true" className="font-medium text-primary">{COPY.requestedPhotos(view.requested)}</p>
-    {!detailsElsewhere ? <details className="mt-1"><summary className="focus-ring cursor-pointer rounded">{COPY.details}</summary>
-      <p className="mt-2">{COPY.scope(view.projectName, view.scope, view.total)}</p>
-      <p>{COPY.result(view.requested, view.failed, view.unrequested)}</p><p>{COPY.downloadsNotice}</p>
-    </details> : null}
-  </section>;
+  if (succeeded) {
+    if (detailsElsewhere) return null;
+    return <section aria-label={COPY.status} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px] text-secondary">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p aria-live="polite" aria-atomic="true" className="font-medium text-primary">{COPY.requestedPhotos(view.requested)}</p>
+        <details className="min-w-0 flex-1">
+          <summary className="focus-ring inline-flex cursor-pointer rounded text-secondary hover:text-primary">{COPY.details}</summary>
+          <div className="mt-1.5 space-y-0.5 text-secondary">
+            <p>{COPY.scope(view.projectName, view.scope, view.total)}</p>
+            <p>{COPY.result(view.requested, view.failed, view.unrequested)}</p>
+            <p>{COPY.downloadsNotice}</p>
+          </div>
+        </details>
+        {onDismiss ? <button className="focus-ring inline-flex h-6 items-center rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={onDismiss} type="button">{COPY.dismiss}</button> : null}
+      </div>
+    </section>;
+  }
   return <section aria-label={COPY.status} className="mt-2 min-w-0 max-w-full space-y-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="min-w-0 break-words font-medium text-primary">{COPY.scope(view.projectName, view.scope, view.total)}</p>

@@ -181,5 +181,13 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     attempt.view = { ...attempt.view, phase: 'stopping' };
     setView(attempt.view);
   };
-  return { run, stop, hostRef, view };
+  const dismiss = () => {
+    const attempt = owner.current;
+    if (!attempt || attempt.pending) return;
+    attempt.presentation = false;
+    attempt.unsubscribe();
+    owner.current = null;
+    if (mounted.current) setView(null);
+  };
+  return { run, stop, dismiss, hostRef, view };
 }
