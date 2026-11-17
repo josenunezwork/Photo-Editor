@@ -124,10 +124,12 @@ export function planProjectDocumentVersionV1(
   const unpinned = combined.filter((version) => !version.pinned);
   const evictCount = Math.max(0, unpinned.length - maxVersions);
   const evictedIds = new Set(unpinned.slice(0, evictCount).map((version) => version.id));
-  if (options?.allowEvictVersionId !== undefined) {
-    if (evictedIds.size !== 1 || !evictedIds.has(options.allowEvictVersionId)) {
-      return null;
-    }
+  // A version is only ever removed by name: no confirmed id, no eviction.
+  // A named version that would not be the one to go is a stale choice: refuse it too.
+  const named = options?.allowEvictVersionId;
+  if ((evictedIds.size > 0 || named !== undefined)
+    && (named === undefined || evictedIds.size !== 1 || !evictedIds.has(named))) {
+    return null;
   }
   const retainedVersions = evictedIds.size === 0
     ? combined

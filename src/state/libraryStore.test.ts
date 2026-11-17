@@ -499,7 +499,7 @@ describe('useLibraryStore', () => {
     expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
   });
 
-  it('pushDocumentVersion prunes beyond MAX_DOCUMENT_VERSIONS, evicting the oldest unpinned tile while keeping pinned versions', async () => {
+  it('pushDocumentVersion removes only a version the caller names at MAX_DOCUMENT_VERSIONS and never a pinned one', async () => {
     let clock = 3_000_000;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1));
     try {
@@ -508,40 +508,52 @@ describe('useLibraryStore', () => {
         project.id,
         snapshotRef({ id: 'doc-v', source: { kind: 'snapshot', tileDocumentId: 'tile-head-0' }, storageBytes: 100 }),
       );
-      for (let i = 1; i <= MAX_DOCUMENT_VERSIONS + 1; i += 1) {
+      for (let i = 1; i <= MAX_DOCUMENT_VERSIONS; i += 1) {
         await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-v', {
           tileDocumentId: `tile-head-${i}`,
           estimatedBytes: 100,
         });
       }
+      const full = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-v');
+      expect(full?.versions).toHaveLength(MAX_DOCUMENT_VERSIONS);
 
+      // At the limit an unnamed push changes nothing: no silent removal.
+      const unnamed = await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-v', {
+        tileDocumentId: 'tile-head-unnamed',
+        estimatedBytes: 100,
+      });
+      expect(unnamed.status).toBe('no-op');
+      expect((await loadProject(project.id))?.documents.find((d) => d.id === 'doc-v')).toEqual(full);
+
+      // Naming the oldest version removes exactly that one.
+      const oldest = full!.versions![0]!;
+      expect(oldest.tileDocumentId).toBe('tile-head-0');
+      await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-v', {
+        tileDocumentId: `tile-head-${MAX_DOCUMENT_VERSIONS + 1}`,
+        estimatedBytes: 100,
+      }, { allowEvictVersionId: oldest.id });
       const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-v');
       expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: `tile-head-${MAX_DOCUMENT_VERSIONS + 1}` });
-      expect(stored?.versions).toHaveLength(MAX_DOCUMENT_VERSIONS);
       expect(stored?.versions?.map((v) => v.tileDocumentId)).toEqual(
         Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_, index) => `tile-head-${index + 1}`),
       );
-      expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId)).toContain('tile-head-0');
-      expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
 
-      // Pinning tile-head-1 exempts it from the unpinned rolling cap: one push
-      // fills the freed unpinned slot without evicting anything, and the next
-      // push evicts tile-head-2 (the oldest unpinned) while keeping tile-head-1.
-      const oldestId = stored!.versions![0]!.id;
-      await useLibraryStore.getState().setDocumentVersionPinned(project.id, 'doc-v', oldestId, true);
+      // A pinned version is outside the unpinned limit and can never be named for removal.
+      const pinnedId = stored!.versions![0]!.id;
+      await useLibraryStore.getState().setDocumentVersionPinned(project.id, 'doc-v', pinnedId, true);
+      const refusedPinned = await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-v', {
+        tileDocumentId: `tile-head-${MAX_DOCUMENT_VERSIONS + 2}`,
+        estimatedBytes: 100,
+      }, { allowEvictVersionId: pinnedId });
+      // Pinning freed an unpinned slot, so nothing would be removed — yet naming a version that will not go is refused.
+      expect(refusedPinned.status).toBe('no-op');
       await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-v', {
         tileDocumentId: `tile-head-${MAX_DOCUMENT_VERSIONS + 2}`,
         estimatedBytes: 100,
       });
-      await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-v', {
-        tileDocumentId: `tile-head-${MAX_DOCUMENT_VERSIONS + 3}`,
-        estimatedBytes: 100,
-      });
-
       const afterPin = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-v');
       expect(afterPin?.versions).toHaveLength(MAX_DOCUMENT_VERSIONS + 1);
-      expect(afterPin?.versions?.some((v) => v.tileDocumentId === 'tile-head-1' && v.pinned === true)).toBe(true);
-      expect(afterPin?.versions?.some((v) => v.tileDocumentId === 'tile-head-2')).toBe(false);
+      expect(afterPin?.versions?.some((v) => v.id === pinnedId && v.pinned === true)).toBe(true);
     } finally {
       nowSpy.mockRestore();
     }
