@@ -1,7 +1,7 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { assessCutout, chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
-import { refineSubjectCutout, subjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { assessSubjectMatteConfidenceV1, refineSubjectCutout, subjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
@@ -134,6 +134,10 @@ export async function computeSubjectCutout(
       if (assessCutout(refined, pixels.width, pixels.height).valid) return withFace({ alpha: refined, method: 'portrait' });
       const plain = chooseMarketplaceCutout(source, null);
       return plain ? withFace(plain) : recoverContrast();
+    }
+    if (!faceGrid && assessSubjectMatteConfidenceV1({ ...pixels, subjectAlpha: detailed, method: 'portrait', hasFace: false }) === 'low') {
+      const recovered = await recoverContrast();
+      if (recovered) return recovered;
     }
     const details = cutoutDetailMask(pixels.width, pixels.height, refined, detailed);
     if (!details) return withFace({ alpha: detailed, method: 'portrait' });

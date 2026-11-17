@@ -1,4 +1,5 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+import { reviewCatalogueSegmentation } from './segmentationReview';
 import { Compositor } from '@/engine/Compositor';
 import { isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { openImageFile } from '@/lib/image/open';
@@ -388,28 +389,14 @@ async function computeWorkingAnalysisForDocument(
     workingRgba,
   );
 
-  let segmentationStatus: 'ok' | 'uncertain' = 'ok';
-  let segmentationReason: string | null = null;
-  if (cutoutMethod === 'contrast') {
-    segmentationStatus = 'uncertain';
-    segmentationReason = 'contrast-subject-needs-check';
-  } else if (!sanity.sane) {
-    segmentationStatus = 'uncertain';
-    segmentationReason = sanity.reason ?? 'mask-sanity-failed';
-  } else if (sourceBorderContact > 0.025) {
-    segmentationStatus = 'uncertain';
-    segmentationReason = `cropped-at-source-frame:${sourceBorderContact.toFixed(3)}`;
-  } else if (
-    cutoutMethod === 'portrait'
-    && !featureless
-    && !sweep
-    && subjectEv.contrast?.measured
-    && subjectEv.contrast.ringGradient >= 12
-    && subjectEv.contrast.colourOverlap >= 0.45
-  ) {
-    segmentationStatus = 'uncertain';
-    segmentationReason = `cluttered-surroundings:grad=${subjectEv.contrast.ringGradient.toFixed(1)},overlap=${subjectEv.contrast.colourOverlap.toFixed(2)}`;
-  }
+  const { segmentationStatus, segmentationReason } = reviewCatalogueSegmentation({
+    method: cutoutMethod,
+    sanity,
+    sourceBorderContact,
+    featureless,
+    hasSweep: sweep !== null,
+    contrast: subjectEv.contrast,
+  });
 
   const toneSample = measureProductToneSample({
     id: cacheKey,

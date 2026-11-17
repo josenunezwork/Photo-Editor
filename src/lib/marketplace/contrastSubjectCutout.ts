@@ -62,6 +62,40 @@ function fillInterior(mask: Uint8Array, evidence: Uint8Array, width: number, hei
   return filled;
 }
 
+/** The chromatic outline also supports neutral parts between coloured pieces, such as laces and tags. */
+function chromaticSupport(mask: Uint8Array, width: number, height: number): Uint8Array {
+  const { labels, components } = labelComponents(mask, width, height);
+  const largest = components.reduce((max, part) => Math.max(max, part.pixels), 0);
+  const keep = new Uint8Array(components.length + 1);
+  for (const part of components) if (part.pixels >= Math.max(mask.length * 0.0005, largest * 0.025)) keep[part.id] = 1;
+  const seeds = Uint8Array.from(labels, id => keep[id]!);
+  const points: { x: number; y: number }[] = [];
+  for (let y = 0; y < height; y += 1) {
+    let left = width, right = -1;
+    for (let x = 0; x < width; x += 1) if (seeds[y * width + x]) { left = Math.min(left, x); right = x; }
+    if (right >= 0) { points.push({ x: left, y }); if (right !== left) points.push({ x: right, y }); }
+  }
+  points.sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (a: typeof points[number], b: typeof a, c: typeof a) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const hull: typeof points = [];
+  for (const p of points) { while (hull.length >= 2 && cross(hull[hull.length - 2]!, hull[hull.length - 1]!, p) <= 0) hull.pop(); hull.push(p); }
+  const lower = hull.length;
+  for (let i = points.length - 2; i >= 0; i -= 1) { const p = points[i]!; while (hull.length > lower && cross(hull[hull.length - 2]!, hull[hull.length - 1]!, p) <= 0) hull.pop(); hull.push(p); }
+  if (hull.length > 1) hull.pop();
+  const filled = seeds.slice();
+  for (let y = 0; y < height; y += 1) {
+    let left = width, right = -1;
+    for (let i = 0; i < hull.length; i += 1) {
+      const a = hull[i]!, b = hull[(i + 1) % hull.length]!;
+      if (a.y === b.y || y < Math.min(a.y, b.y) || y > Math.max(a.y, b.y)) continue;
+      const x = a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y);
+      left = Math.min(left, x); right = Math.max(right, x);
+    }
+    if (right >= left) filled.fill(1, y * width + Math.ceil(left), y * width + Math.floor(right) + 1);
+  }
+  return dilate(filled, width, height, Math.max(3, Math.round(Math.min(width, height) * 0.035)));
+}
+
 /**
  * Recover image-supported candidates when the uniform-border and selfie paths both fail. The bundled
  * selfie model has no general object class: its rejected estimate is only a weak spatial prior here.
@@ -106,7 +140,7 @@ export function contrastSubjectCutout(source: PixelBuffer, modelAlpha: Uint8Arra
   const chromaticCount = chromatic.reduce((sum, v) => sum + v, 0);
   // A coloured object on a dark printed surface supplies a stronger prior than the surface's white ink.
   const useChromatic = dominantDark && chromaticCount >= n * 0.02 && chromaticCount < n * 0.35;
-  const support = useChromatic ? dilate(chromatic, width, height, Math.max(3, Math.round(Math.min(width, height) * 0.035))) : null;
+  const support = useChromatic ? chromaticSupport(chromatic, width, height) : null;
   for (const threshold of [16, 28, 44]) {
     const raw = Uint8Array.from(contrast, (v, i) => v >= threshold && (!support || support[i]) ? 1 : 0);
     const radius = Math.max(1, Math.round(Math.min(width, height) * 0.003));

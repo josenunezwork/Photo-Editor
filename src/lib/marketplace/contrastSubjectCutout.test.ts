@@ -105,3 +105,27 @@ it('retains a shallow backdrop gap in a metal loop while keeping deep label lett
   expect(cutout.alpha[45 * source.width + 120]).toBe(0);
   expect(cutout.alpha[105 * source.width + 111]).toBe(255);
 });
+
+
+it('supports neutral tags between coloured parts instead of cropping them to a fixed dilation radius', () => {
+  const source = photo(300, 240);
+  source.box(65, 35, 110, 180, [170, 20, 20]);
+  source.box(200, 35, 245, 180, [170, 20, 20]);
+  source.box(110, 100, 200, 175, [210, 210, 210]);
+  source.box(135, 115, 150, 155, [0, 0, 0]);
+  const cutout = contrastSubjectCutout(source)!;
+  expect(cutout.alpha[120 * source.width + 160]).toBe(255);
+  expect(cutout.alpha[130 * source.width + 140]).toBe(255);
+  expect(cutout.alpha[220 * source.width + 160]).toBe(0);
+});
+
+
+it('does not let isolated colour flecks pull neutral printed cloth into the subject outline', () => {
+  const source = photo(300, 240);
+  source.box(80, 35, 200, 125, [170, 20, 20]);
+  source.box(20, 170, 280, 220, [180, 160, 175]);
+  for (let x = 30; x < 280; x += 13) source.box(x, 200, x + 2, 202, [160, 40, 90]);
+  const cutout = contrastSubjectCutout(source)!;
+  expect(cutout.alpha[80 * source.width + 130]).toBe(255);
+  expect(cutout.alpha[190 * source.width + 130]).toBe(0);
+});
