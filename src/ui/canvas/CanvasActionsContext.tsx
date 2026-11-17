@@ -284,6 +284,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   captureAskSetReference?: (document: Document) => Promise<AskSetReferenceStatistics>;
   sampleAskSetDocument?: (document: Document, maxEdge?: number) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array }>;
   applyAskSetFullSize?: (request: AskSetFullSizeApplyRequest) => Promise<Document | null>;
+  /** Human Keep of a staged project-method result; the Job adapter applies its own guarded History command. */
+  projectMethodRenderer?: () => import('@/lib/automation/project/jobs/projectMethodLibrary').ProjectMethodPhotoContext['renderer'] | null;
   inspectAskSetFullSize?: (
     document: Document,
     request: Omit<AskSetFullSizeApplyRequest, 'expectedDocument'>,

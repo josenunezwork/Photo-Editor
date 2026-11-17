@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { LibraryProject } from '@/lib/library/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+
+const items = vi.hoisted(() => ({ value: [] as unknown[] }));
+const keep = vi.hoisted(() => vi.fn(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept')));
+const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn() }));
+vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
+  listItems: async () => ({ items: items.value, corruptCount: 0 }),
+  readMethodCandidate: async () => null,
+} }));
+vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: vi.fn() }));
+vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports }));
+const { ProjectMethodReview } = await import('./ProjectMethodReview');
+
+const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: ['a', 'b', 'c'].map(id => ({ id, title: `Photo ${id}`, width: 10, height: 10,
+  layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `t-${id}` } })) } as LibraryProject;
+const item = (ordinal: number, status: string, extra: object = {}) => ({ jobId: 'job', ordinal, attachmentId: `m:${ordinal}`, documentRefId: ['a', 'b', 'c'][ordinal],
+  status, startedAt: 1, endedAt: 2, exportCount: 0, skipReason: null, ...extra });
+
+beforeEach(() => {
+  items.value = [item(0, 'succeeded'), item(1, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }), item(2, 'succeeded')];
+  useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'succeeded', lease: null, updatedAt: 1, plan: { projectMethod: { targets: [] } } } as unknown as AutomationJobRecord] });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); keep.mockClear(); useAutomationJobsStore.setState({ jobs: [] }); });
+
+it('opening a photo that needs a check sends nothing and keeps nothing; Keep All Passing names only passing results', async () => {
+  const fetchSpy = vi.fn();
+  vi.stubGlobal('fetch', fetchSpy);
+  const onOpenInAsk = vi.fn();
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" onOpenInAsk={onOpenInAsk} project={project} />);
+  const exception = await waitFor(() => { const row = document.querySelector('[data-project-method-result="b"]'); if (!row) throw new Error('missing'); return row as HTMLElement; });
+  expect(exception.getAttribute('data-project-method-result-state')).toBe('needs-check');
+  expect(within(exception).getByText(`${COPY.needsCheck}: The product touches the edge of the photo.`)).toBeTruthy();
+  expect(within(exception).queryByRole('checkbox')).toBeNull();
+  fireEvent.click(within(exception).getByRole('button', { name: COPY.openInAsk }));
+  expect(onOpenInAsk).toHaveBeenCalledWith('b');
+  expect(fetchSpy).not.toHaveBeenCalled();
+  expect(keep).not.toHaveBeenCalled();
+  expect(ports.publish).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.keepPassing(2) }));
+  await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+  expect(keep.mock.calls[0]![1]).toEqual([0, 2]);
+  expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+it('keeps only the photos the person selected', async () => {
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" project={project} />);
+  const box = await screen.findByRole('checkbox', { name: COPY.select('Photo c') });
+  expect(screen.getByRole('button', { name: COPY.keepSelected(0) })).toHaveProperty('disabled', true);
+  fireEvent.click(box);
+  fireEvent.click(screen.getByRole('button', { name: COPY.keepSelected(1) }));
+  await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+  expect(keep.mock.calls[0]![1]).toEqual([2]);
+});

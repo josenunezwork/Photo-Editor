@@ -1,0 +1,74 @@
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { createProjectMethodLibraryPorts, type ProjectMethodPhotoContext } from '@/lib/automation/project/jobs/projectMethodLibrary';
+import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { loadProjectStrict } from '@/lib/library/libraryDb';
+import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import type { Document } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { projectEditorSession } from '@/ui/projects/projectEditorSession';
+import type { LibraryProject } from '@/lib/library/types';
+
+let ports: ReturnType<typeof createProjectMethodLibraryPorts> | null = null;
+let liveActions: CanvasActions | null = null;
+function actions(): CanvasActions {
+  if (!liveActions) throw new Error('The renderer is unavailable.');
+  return liveActions;
+}
+
+/**
+ * One adapter for the tab: its live History receipts must survive between a Keep and its Undo, even when a rerender
+ * replaces the canvas actions object. A photo that is not open is borrowed in a transient tab and returned; an open
+ * photo is edited in its own tab.
+ */
+export function projectMethodKeepPorts(current: CanvasActions) {
+  liveActions = current;
+  if (ports) return ports;
+  const capture = (document: Document) => actions().captureLibrarySnapshot('editable', { documentId: document.id, expectedDocument: document, expectedRevision: document.revision });
+  const thumbnail = (document: Document) => captureFittingLibraryThumbnail(async () => (await actions().snapshotComposite({ maxEdge: 192, documentId: document.id,
+    expectedDocument: document, expectedRevision: document.revision }))?.dataUrl ?? null);
+  const context = (assertActive: () => boolean): ProjectMethodPhotoContext => {
+    const renderer = actions().projectMethodRenderer?.();
+    const document = useEditorStore.getState().document;
+    if (!renderer || !document) throw new Error('The renderer is unavailable.');
+    return { document, renderer, assertActive, captureSnapshot: capture, captureThumbnail: thumbnail };
+  };
+  const leaseActive = (lease: { assertActive: () => void }) => () => { try { lease.assertActive(); return true; } catch { return false; } };
+  ports = createProjectMethodLibraryPorts({
+    database: automationJobsDatabase,
+    readSource: (project, id) => readProjectMethodSource(project, id, { ensureReadPermission }),
+    getProject: loadProjectStrict,
+    async withPhoto(projectId, documentRefId, run) {
+      const project = await loadProjectStrict(projectId);
+      const ref = project?.documents.find(row => row.id === documentRefId);
+      if (!project || !ref || ref.source.kind === 'placeholder') throw new Error('The photo is no longer in this project.');
+      const tabs = useDocumentTabsStore.getState();
+      const open = projectEditorSession(projectId, documentRefId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
+      if (open) {
+        await actions().switchDocumentTab(open.tabId);
+        if (useEditorStore.getState().document !== open.document) throw new Error('The photo changed before Keep finished.');
+        return run(context(() => useDocumentTabsStore.getState().activeTabId === open.tabId));
+      }
+      if (ref.source.kind === 'snapshot') {
+        return actions().withTransientLibrarySnapshotDocument({ tileDocumentId: ref.source.tileDocumentId, title: ref.title }, async lease => run(context(leaseActive(lease))));
+      }
+      if (!await ensureReadPermission(ref.source.handle)) throw new Error('This photo could not be read on the device.');
+      const file = await ref.source.handle.getFile();
+      const borrow = actions().withTransientImageDocument;
+      if (!borrow) throw new Error('This photo could not be opened on the device.');
+      return borrow(file, async lease => run(context(leaseActive(lease))));
+    },
+    isPhotoOpen(projectId, documentRefId) {
+      const tabs = useDocumentTabsStore.getState();
+      return projectEditorSession(projectId, documentRefId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document) !== null;
+    },
+    onProjectChanged(project: LibraryProject) {
+      useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === project.id && item.updatedAt <= project.updatedAt ? project : item) }));
+    },
+    cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
+  });
+  return ports;
+}

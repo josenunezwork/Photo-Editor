@@ -9,13 +9,15 @@ export function projectJobOutcome(jobs: readonly AutomationJobRecord[], projectI
 }
 
 /** Project exports stay beside the latest recorded recipe outcome, including after a reload. */
-export function ProjectJobOutcome({ projectId }: { readonly projectId: string }) {
+export function ProjectJobOutcome({ projectId, onReviewMethod }: { readonly projectId: string; readonly onReviewMethod?: (jobId: string) => void }) {
   const jobs = useAutomationJobsStore(state => state.jobs);
   const job = projectJobOutcome(jobs, projectId);
   if (!job) return null;
   return <div className="mb-3 flex flex-wrap items-center gap-3 rounded border border-border bg-panel-raised p-3" data-project-job-outcome>
     <p className="min-w-0 flex-1 break-words text-[12px] text-primary">{job.plan.recipeSnapshot.name} · {automationJobOutcomeLabel(job)}</p>
-    {automationJobHasSkippedPhotos(job) ? <button type="button"
+    {job.plan.kind === 'project-method-v1' && onReviewMethod ? <button type="button" data-project-method-review-open="true"
+      className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+      onClick={() => onReviewMethod(job.id)}>{JOB_OUTCOME_COPY.reviewMethodResults}</button> : automationJobHasSkippedPhotos(job) ? <button type="button"
       className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
       onClick={() => openAutomationJobSkippedPhotos(job.id)}>{JOB_OUTCOME_COPY.reviewSkipped}</button> : null}
   </div>;

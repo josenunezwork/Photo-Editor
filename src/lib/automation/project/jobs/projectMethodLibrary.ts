@@ -33,6 +33,8 @@ export interface ProjectMethodPhotoContext {
   readonly commandOptions?: CompletedDocumentResourceCommandOptions;
   readonly assertActive: () => boolean;
   readonly captureSnapshot: (document: Document) => Promise<{ tileDocumentId: string; estimatedBytes: number; fidelity?: 'editable' | 'flattened' }>;
+  /** The grid shows the kept result; Undo restores the prior thumbnail with the prior row. */
+  readonly captureThumbnail?: (document: Document) => Promise<string | null>;
 }
 /** The canvas owner supplies the existing named-photo lease; the Job owns publication and resources. */
 export interface ProjectMethodLibraryHost extends ProjectMethodExecutionPorts {
@@ -71,6 +73,8 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         try {
           const saved = await context.captureSnapshot(applied.after);
           if (saved.fidelity !== 'editable' || !context.assertActive() || useEditorStore.getState().document !== applied.after) throw new Error(COPY.captureRefused);
+          const thumbnail = await context.captureThumbnail?.(applied.after) ?? null;
+          if (!context.assertActive() || useEditorStore.getState().document !== applied.after) throw new Error(COPY.captureRefused);
           const sourceProject = await host.getProject(request.projectId);
           if (!sourceProject || !request.assertCurrent(sourceProject)) throw new Error(COPY.changedDuringKeep);
           const currentSource = await host.readSource(sourceProject, ref.id);
@@ -88,7 +92,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               || !request.assertCurrent(fresh)) return null;
             const currentRef = fresh.documents.find(row => row.id === ref.id);
             if (currentRef?.source.kind === 'handle' && originalSnapshot) {
-              const nextRef: LibraryDocumentRef = { ...currentRef, originalHandle: currentRef.source.handle,
+              const nextRef: LibraryDocumentRef = { ...currentRef, ...(thumbnail ? { thumbnail } : {}), originalHandle: currentRef.source.handle,
                 source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: 'editable' },
                 storageBytes: saved.estimatedBytes, width: applied.after.width, height: applied.after.height,
                 layerCount: applied.after.layers.length, revisionAtAdd: applied.after.revision,
@@ -97,10 +101,11 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
                   title: currentRef.title, width: currentRef.width, height: currentRef.height, layerCount: currentRef.layerCount }] };
               return { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(row => row.id === ref.id ? nextRef : row) };
             }
-            return planCapacitySafeProjectDocumentVersionV1(fresh, ref.id, { ...saved, title: ref.title, width: applied.after.width,
+            const planned = planCapacitySafeProjectDocumentVersionV1(fresh, ref.id, { ...saved, title: ref.title, width: applied.after.width,
               height: applied.after.height, layerCount: applied.after.layers.length, revision: applied.after.revision }, request.operationId, now,
             MAX_DOCUMENT_VERSIONS, { mode: 'archive-head', expectedHeadTileDocumentId: priorHeadTileDocumentId,
               expectedHeadRevisionAtAdd: request.target.revisionAtAdd, expectedVersionCount: request.target.versionCount }).project;
+            return planned && thumbnail ? { ...planned, documents: planned.documents.map(row => row.id === ref.id ? { ...row, thumbnail } : row) } : planned;
           }, 'version-eviction', now);
           if (changed.status !== 'changed') { publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
           host.onProjectChanged(changed.project);
@@ -139,7 +144,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         if (live && host.isPhotoOpen(request.projectId, request.documentRefId)
           && (useEditorStore.getState().document?.id !== live.documentId || useEditorStore.getState().history.undoStack.at(-1) !== live.command)) return null;
         // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
-        const expectedCurrent = { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}), source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
+        const expectedCurrent = { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
           storageBytes: ref.storageBytes, revisionAtAdd: ref.revisionAtAdd, versions: ref.versions };
         if (methodJobJson(JSON.parse(JSON.stringify(ref))) !== methodJobJson(JSON.parse(JSON.stringify(expectedCurrent)))) return null;
         if (data.priorSourceKind === 'handle' && !ref.originalHandle) return null;

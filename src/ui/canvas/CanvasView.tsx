@@ -10017,6 +10017,16 @@ export function CanvasView() {
           finally { try { await refreshPagedTabBytes(); } finally { release(); } }
         }
       },
+      projectMethodRenderer: () => {
+        const renderer = compositorRef.current;
+        return renderer ? {
+          uploadAndVerifyPixelsToLayerChecked: (...args) => renderer.uploadAndVerifyPixelsToLayerChecked(...args),
+          disposeLayerResource: id => renderer.disposeLayerResource(id),
+          invalidate: () => renderer.invalidate(),
+          uploadMaskDataTopDown: (id, width, height, data) => renderer.uploadMaskDataTopDown(id, width, height, data),
+          readCompositePixelsSrgb: document => renderer.readCompositePixelsSrgb(document),
+        } : null;
+      },
       applyAskSetFullSize: async request => {
         const renderer = compositorRef.current;
         if (!renderer) throw new Error('Renderer unavailable');

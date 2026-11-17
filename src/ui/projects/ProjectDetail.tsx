@@ -1,5 +1,6 @@
 import { ProjectJobOutcome } from './ProjectJobOutcome';
-import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { projectPhotoSelection, rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, subscribeProjectMethodsRequest, takeProjectMethodsRequest } from './projectMethodsRequest';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
@@ -187,6 +188,9 @@ const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui
 
 const ProjectContextReturnMount = retryableSurface(async () => (await import('@/ui/projects/projectContextReturnMountLazyEntry')).loadProjectContextReturnMountV1(), 'Project Context', 'inline');
 
+// Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
+const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
+
 
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
 
@@ -310,6 +314,11 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const editorTabs = useDocumentTabsStore(state => state.tabs);
   const editorActiveTabId = useDocumentTabsStore(state => state.activeTabId);
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
+  const [methodsOpen, setMethodsOpen] = useState<{ readonly reviewJobId: string | null } | null>(null);
+  useEffect(() => {
+    if (takeProjectMethodsRequest(project.id)) setMethodsOpen({ reviewJobId: null });
+    return subscribeProjectMethodsRequest(() => { if (takeProjectMethodsRequest(project.id)) setMethodsOpen({ reviewJobId: null }); });
+  }, [project.id]);
   const exportChoice = useProjectExportChoice(project.id);
   const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
   const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => projectDocumentHasEdits(ref, editSession(ref)));
@@ -1382,7 +1391,15 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       }}
       onDrop={handleIngestDrop}
     >
-      <ProjectJobOutcome projectId={project.id} />
+      <ProjectJobOutcome projectId={project.id} onReviewMethod={jobId => setMethodsOpen({ reviewJobId: jobId })} />
+      {methodsOpen ? <ProjectMethodsDialog actions={actions} onClose={() => setMethodsOpen(null)} project={project} reviewJobId={methodsOpen.reviewJobId}
+        selectedIds={selection.ids.size ? [...selection.ids] : projectPhotoSelection(project.id)}
+        onOpenInAsk={__AGENT_RUNS__ ? refId => {
+          // Opening sends nothing; Ask shows its own sharing choice before a photo leaves the device.
+          rememberProjectPhotoSelection(project.id, [refId]);
+          setMethodsOpen(null);
+          if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk();
+        } : undefined} /> : null}
       {/* Hidden multi-file input — Safari/Firefox fallback for "Add files…". */}
       <input
         accept=".png,.jpg,.jpeg,.webp,.psd,.psb,.ora,.gimpshop"
@@ -1495,6 +1512,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             </button>
           </Tooltip>
         ) : null}
+        {project.documents.length >= 3 ? <Tooltip content={PROJECT_METHODS_LAUNCH_HINT} side="bottom">
+          <button className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary"
+            data-project-methods-open="true" onClick={() => setMethodsOpen({ reviewJobId: null })} type="button">{PROJECT_METHODS_LAUNCH}</button>
+        </Tooltip> : null}
         <button type="button" data-project-continue="true"
           aria-disabled={openSessionBlocked || project.documents.length === 0}
           title={project.documents.length === 0 ? PROJECT_CONTEXT_RETURN_COPY.noPhotos : undefined}
@@ -1724,6 +1745,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
+        onMakeConsistent={() => setMethodsOpen({ reviewJobId: null })}
         onAskSet={__AGENT_RUNS__ ? () => {
           const ids = captureSelectedDocuments().map(ref => ref.id);
           const captured = new Set(ids);

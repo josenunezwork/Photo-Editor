@@ -67,6 +67,8 @@ export interface AutomationJobCoordinatorContextValue {
   setJobPinned: (jobId: string, pinned: boolean) => Promise<AutomationJobMutationResult>;
   setJobNotBefore: (jobId: string, notBeforeAt: number | null) => Promise<AutomationJobMutationResult>;
   markJobReviewed: (jobId: string) => Promise<AutomationJobMutationResult>;
+  /** Queues a frozen saved-method run. Results stay detached until the person keeps them. */
+  submitProjectMethod: (submission: AutomationJobSubmission) => Promise<AutomationJobSubmitResult>;
   runner: AutomationJobRunnerState;
 }
 
@@ -527,6 +529,11 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       // Explicit writer rollout: this host supplies transient isolation,
       // local measurement, native mutation, and browser export plumbing.
       adaptiveExecutionCapability: true,
+      // Saved local methods read each photo on this device without a permission prompt and stage results detached.
+      projectMethod: {
+        readSource: async (project, documentRefId) => (await import('@/lib/automation/project/jobs/projectMethodSourceReader'))
+          .readProjectMethodSource(project, documentRefId, { ensureReadPermission: queryOnlyReadPermission }),
+      },
       // CR9 — the session grant gate. Every dependency is read LIVE at call
       // time rather than captured here, because this coordinator is built once
       // and the canvas actions, the projects, and the open document all change
@@ -686,8 +693,18 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     }
   }, [announceMutation]);
 
+  const submitProjectMethod = useCallback(async (submission: AutomationJobSubmission) => {
+    const result = await useAutomationJobsStore.getState().submit(submission);
+    if (result.status !== 'conflict') {
+      schedulePump();
+      notificationsRef.current?.publish(result.job.id);
+    }
+    return result;
+  }, [schedulePump]);
+
   const value = useMemo<AutomationJobCoordinatorContextValue>(() => ({
     submitProjectBatch,
+    submitProjectMethod,
     runAiTreatmentCanary: runProjectAiTreatmentCanary,
     requestJobControl,
     setJobPinned: (jobId, pinned) =>
@@ -697,7 +714,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     markJobReviewed: (jobId) =>
       announceUpdated(jobId, useAutomationJobsStore.getState().markReviewed(jobId)),
     runner,
-  }), [announceUpdated, requestJobControl, runProjectAiTreatmentCanary, runner, submitProjectBatch]);
+  }), [announceUpdated, requestJobControl, runProjectAiTreatmentCanary, runner, submitProjectBatch, submitProjectMethod]);
 
   // The provider no longer wraps the application tree — it mounts inside the
   // lazily-loaded `AutomationRoot` — so consumers outside this subtree read the
