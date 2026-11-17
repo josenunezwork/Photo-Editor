@@ -1,11 +1,21 @@
 import { isRecord } from '@/lib/guards';
 
-/** Only words are stored: the fields below are everything a saved photo conversation keeps. */
+export interface StoredAskSavedPhoto { readonly projectId: string; readonly photoId: string }
+export function isStoredAskSavedPhotos(value: unknown): value is readonly StoredAskSavedPhoto[] {
+  return Array.isArray(value) && value.length <= 1000 && value.every(entry => isRecord(entry)
+    && typeof entry.projectId === 'string' && typeof entry.photoId === 'string');
+}
+export function storedAskSavedPhotos(photos: readonly StoredAskSavedPhoto[]): readonly StoredAskSavedPhoto[] {
+  return photos.slice(0, 1000).map(({ projectId, photoId }) => ({ projectId: projectId.slice(0, 160), photoId: photoId.slice(0, 160) }));
+}
+
+/** Only words and saved-photo navigation references are stored: the fields below are everything a saved photo conversation keeps. */
 export interface StoredAskPhotoMessage {
   readonly id: string;
   readonly role: 'user' | 'assistant';
   readonly text: string;
   readonly reply?: string;
+  readonly savedPhotos?: readonly StoredAskSavedPhoto[];
 }
 
 // The project thread also uses localStorage. This separate key bounds photo words without evicting any other data.
@@ -18,6 +28,7 @@ export const askPhotoConversationKey = (projectId: string, createdAt: number, ph
 function words(messages: readonly StoredAskPhotoMessage[]): readonly StoredAskPhotoMessage[] {
   return messages.slice(-ASK_PHOTO_MESSAGE_LIMIT).map(message => ({
     id: message.id.slice(0, 160), role: message.role, text: message.text.slice(0, 8000),
+    ...(message.savedPhotos ? { savedPhotos: storedAskSavedPhotos(message.savedPhotos) } : {}),
     ...(message.reply === undefined ? {} : { reply: message.reply.slice(0, 8000) }),
   }));
 }
@@ -30,7 +41,7 @@ function readTranscripts(): PhotoTranscript[] {
     if (!isRecord(entry) || typeof entry.key !== 'string' || !Array.isArray(entry.messages)
       || entry.messages.length > ASK_PHOTO_MESSAGE_LIMIT || !entry.messages.every(message => isRecord(message)
         && typeof message.id === 'string' && (message.role === 'user' || message.role === 'assistant')
-        && typeof message.text === 'string' && (message.reply === undefined || typeof message.reply === 'string'))) return [];
+        && typeof message.text === 'string' && (message.savedPhotos === undefined || isStoredAskSavedPhotos(message.savedPhotos)) && (message.reply === undefined || typeof message.reply === 'string'))) return [];
     return [{ key: entry.key, messages: words(entry.messages as readonly StoredAskPhotoMessage[]) }];
   });
 }

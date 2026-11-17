@@ -1,6 +1,7 @@
+import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import type { AskMessage } from './askPresentationTypes';
 
-export type AskSetReplyHandler = (reply: string, drafted: boolean, actionId?: string) => void;
+export type AskSetReplyHandler = (reply: string, drafted: boolean, actionId?: string, savedPhotos?: readonly StoredAskSavedPhoto[]) => void;
 
 /** Preparation and follow-ups keep the request that started them, even after another request arrives. */
 export function retainAskSetRequestReply(messages: readonly AskMessage[], requestId: string, reply: string, drafted: boolean): readonly AskMessage[] {
@@ -9,8 +10,8 @@ export function retainAskSetRequestReply(messages: readonly AskMessage[], reques
 }
 
 /** Button actions have their own entry; progress replaces only that action's words. */
-export function retainAskSetActionReply(messages: readonly AskMessage[], actionId: string, reply: string): readonly AskMessage[] {
+export function retainAskSetActionReply(messages: readonly AskMessage[], actionId: string, reply: string, savedPhotos?: readonly StoredAskSavedPhoto[]): readonly AskMessage[] {
   const existing = messages.find(message => message.id === actionId && message.role === 'assistant');
-  return existing ? messages.map(message => message === existing ? { ...message, text: reply } : message)
-    : [...messages, { id: actionId, role: 'assistant', text: reply }];
+  return existing ? messages.map(message => message === existing ? { ...message, text: reply, ...(savedPhotos ? { savedPhotos } : {}) } : message)
+    : [...messages, { id: actionId, role: 'assistant', text: reply, ...(savedPhotos ? { savedPhotos } : {}) }];
 }

@@ -1,3 +1,5 @@
+import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
+import { ASK_SET_REVIEW_COPY } from './askSetCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -81,6 +83,7 @@ export function askReplyLineV1(view: CreativeAssignmentViewV1): string | null {
 }
 
 export interface AskConversationProps {
+  readonly onReviewSavedPhoto?: (photo: StoredAskSavedPhoto) => void;
   readonly view: CreativeAssignmentViewV1;
   readonly messages?: readonly AskMessage[];
   /** Absent where no runtime is bound; the control is then not rendered rather than inert. */
@@ -99,7 +102,7 @@ export interface AskConversationProps {
   readonly followUps?: ReactNode;
 }
 
-export function AskConversation({ view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null }: AskConversationProps) {
   const projects = useLibraryStore(state => state.projects);
   const photoNames = new Map(projects.flatMap(project => project.documents.map(ref => [ref.id, ref.title] as const)));
   // Unmet clauses belong to the live unkept draft only and clear on Keep, Discard, and photo switch.
@@ -126,6 +129,16 @@ export function AskConversation({ view, messages = [], onWithdrawClause, latestR
       {ordinal === null ? <p className="mb-1 text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
       <p title={message.text} className={message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}>{message.text}</p>
       {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring cursor-pointer">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
+      {message.savedPhotos?.length && onReviewSavedPhoto ? <details className="text-[11px] text-secondary">
+        <summary className="focus-ring cursor-pointer">{ASK_SET_REVIEW_COPY.savedPhotos(message.savedPhotos.length)}</summary>
+        <p>{ASK_SET_REVIEW_COPY.savedPhotosMeaning}</p>
+        <ul className="grid gap-1">{message.savedPhotos.map(photo => {
+          const ref = projects.find(project => project.id === photo.projectId)?.documents.find(ref => ref.id === photo.photoId);
+          return <li key={`${photo.projectId}:${photo.photoId}`}><button type="button" className={ASK_CONTROL_CLASS}
+            disabled={ref?.source.kind !== 'snapshot'} onClick={() => onReviewSavedPhoto(photo)}>
+            {ref ? ASK_SET_REVIEW_COPY.savedPhotoVersions(ref.title) : ASK_SET_REVIEW_COPY.savedPhotoUnavailable}</button></li>;
+        })}</ul>
+      </details> : null}
       {message.discarded ? <p className="truncate text-[11px] text-muted">{ASK_COPY.discarded}</p>
         : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <p title={formatAskReplySentence(message.reply) ?? message.reply} className="truncate text-[11px] text-muted">{formatAskReplySentence(message.reply)}</p> : null}
     </li>; })}</ol> : view.brief ? <p className="ml-6 whitespace-pre-wrap break-words rounded border border-border bg-input p-3">{view.brief.originalText}</p> : null}

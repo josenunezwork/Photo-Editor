@@ -1,3 +1,4 @@
+import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -1279,6 +1280,10 @@ export function useAskSetController(options: {
     }
   }, [commitTiles]);
 
+  const savedPhotosForTiles = useCallback((ids: readonly string[]): readonly StoredAskSavedPhoto[] =>
+    tilesRef.current.flatMap(tile => ids.includes(tile.id) && tile.status === 'kept' && tile.projectId && tile.projectRefId
+      ? [{ projectId: tile.projectId, photoId: tile.projectRefId }] : []), []);
+
   const keepTile = useCallback(
     async (tileId: string) => {
       if (!intent || keepingAll) return;
@@ -1291,10 +1296,10 @@ export function useAskSetController(options: {
       }
       const actionReply = captureReply();
       if (await keepSingleTileInternal(tileId, intent, fidelity, Boolean(tile?.smallerVersionAvailable))) {
-        actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'));
+        actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
       }
     },
-    [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll],
+    [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles],
   );
 
   const keepAll = useCallback(async () => {
@@ -1339,13 +1344,13 @@ export function useAskSetController(options: {
         reply(COPY.keepingAll(i + 1, eligible.length), false);
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
-      reply(COPY.replyKeptSet(keptCount, eligible.length), false);
+      actionReply?.(COPY.replyKeptSet(keptCount, eligible.length), false, actionId, savedPhotosForTiles(eligible.map(tile => tile.id)));
     } finally {
       keepAbortRef.current = null;
       setKeepingAll(false);
       setKeepProgress(null);
     }
-  }, [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, preparing]);
+  }, [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, preparing, savedPhotosForTiles]);
 
   const undoTile = useCallback(
     async (tileId: string) => {

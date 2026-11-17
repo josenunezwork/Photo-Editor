@@ -383,6 +383,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const filePickerIntentRef = useRef<{ projectEpoch: number; projectId: string } | null>(null);
   const detailTitleRef = useRef<HTMLInputElement | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<ProjectVersionRestoreTarget | null>(null);
+  const [photoDetailsRefId, setPhotoDetailsRefId] = useState<string | null>(null);
   const [versionsPopover, setVersionsPopover] = useState<{ projectId: string; refId: string } | null>(null);
   const versionsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreVisitRef = useRef<{ target: ProjectVersionRestoreTarget; trigger: HTMLButtonElement | null;
@@ -464,13 +465,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     const projectId = project.id;
     restoreVisitRef.current = null;
     versionsTriggerRef.current = null;
-    setRestoreTarget(null); setVersionsPopover(null); setVersionInspectionNotice(null);
+    setRestoreTarget(null); setPhotoDetailsRefId(null); setVersionsPopover(null); setVersionInspectionNotice(null);
     const unsubscribe = useLibraryStore.subscribe((next, previous) => {
       if (next.hubSection === 'projects' && next.hubProjectId === projectId && next.cullRequest === null && next.projectAutomationProjectId === null
         && previous.hubSection === 'projects' && previous.hubProjectId === projectId && previous.cullRequest === null && previous.projectAutomationProjectId === null) return;
       restoreVisitRef.current = null;
       versionsTriggerRef.current = null;
-      setRestoreTarget(null); setVersionsPopover(null); setVersionInspectionNotice(null);
+      setRestoreTarget(null); setPhotoDetailsRefId(null); setVersionsPopover(null); setVersionInspectionNotice(null);
     });
     return () => { restoreVisitRef.current = null; versionsTriggerRef.current = null; unsubscribe(); };
   }, [project.id]);
@@ -517,19 +518,24 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const clearPhotoQuery = photoQuery.clear;
   useLayoutEffect(() => {
     if (!inspectionRequest || inspectionRequest.projectId !== project.id) return;
-    if (!consumeProjectVersionInspectionRequest(inspectionRequest)) return;
-    if (!isCurrentSelectionView()) return;
-    if (documentWorkRef.current || restoreVisitRef.current?.active || versionInspectionBlocked) {
-      setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.busy); return;
-    }
-    const currentProject = useLibraryStore.getState().projects.find(candidate => candidate.id === project.id);
-    const currentRef = currentProject?.documents.find(candidate => candidate.id === inspectionRequest.refId);
-    if (currentProject !== project || currentRef?.source.kind !== 'snapshot') {
-      setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.unavailable); return;
-    }
-    clearPhotoQuery();
-    setVersionsPopover({ projectId: project.id, refId: inspectionRequest.refId });
-    setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.shown);
+    // Consume after the detail has mounted: Strict Mode replays mount effects and resets popovers.
+    const frame = window.requestAnimationFrame(() => {
+      if (!isCurrentSelectionView()) return;
+      if (!consumeProjectVersionInspectionRequest(inspectionRequest)) return;
+      if (documentWorkRef.current || restoreVisitRef.current?.active || versionInspectionBlocked) {
+        setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.busy); return;
+      }
+      const currentProject = useLibraryStore.getState().projects.find(candidate => candidate.id === project.id);
+      const currentRef = currentProject?.documents.find(candidate => candidate.id === inspectionRequest.refId);
+      if (currentProject !== project || currentRef?.source.kind !== 'snapshot') {
+        setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.unavailable); return;
+      }
+      clearPhotoQuery();
+      setPhotoDetailsRefId(inspectionRequest.refId);
+      setVersionsPopover({ projectId: project.id, refId: inspectionRequest.refId });
+      setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.shown);
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [inspectionRequest, project, isCurrentSelectionView, clearPhotoQuery, versionInspectionBlocked]);
 
   // A Hub hit clears obstructing discovery criteria before the existing next-frame reveal.
@@ -1905,10 +1911,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                     title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) photoRename.begin([ref]); }}
                     onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); photoRename.begin([ref]); } }}>{ref.title}</button>
                   {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={ref.id}>{cardMeta}</span> : null}
-                  <Popover.Root>
+                  <Popover.Root open={photoDetailsRefId === ref.id} onOpenChange={open => {
+                    setPhotoDetailsRefId(open ? ref.id : null);
+                    if (!open) setVersionsPopover(current => current?.refId === ref.id ? null : current);
+                  }}>
                     <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} type="button"
                       className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"><MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" /></button></Popover.Trigger>
-                    <Popover.Portal container={tileCull.paneRef.current}><Popover.Content data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)} className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded border border-border bg-panel-raised p-3 shadow-xl">
+                    <Popover.Portal container={tileCull.paneRef.current}><Popover.Content onOpenAutoFocus={event => { if (versionsOpen) event.preventDefault(); }} data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)} className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded border border-border bg-panel-raised p-3 shadow-xl">
                     <div className="flex min-w-0 flex-col gap-1">
                       {shouldShowSourceBadge(ref) ? <span className="text-[10px] text-muted">{documentSourceBadge(ref)}</span> : null}
                       <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"

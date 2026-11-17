@@ -63,3 +63,10 @@ it('reports unavailable storage without removing any other data', () => {
   try { expect(writeAskPhotoConversation(key('photo'), [message('r')])).toBe(false); }
   finally { set.mockRestore(); }
 });
+
+it('retains only bounded saved-photo navigation references for set results in a photo thread', () => {
+  const savedPhotos = [{ projectId: 'project', photoId: 'photo-1', receipt: 'not authority' }];
+  writeAskPhotoConversation(key('photo'), [{ ...message('keep'), savedPhotos }]);
+  expect(readAskPhotoConversation(key('photo'))[0]?.savedPhotos).toEqual([{ projectId: 'project', photoId: 'photo-1' }]);
+  expect(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY)).not.toContain('receipt');
+});

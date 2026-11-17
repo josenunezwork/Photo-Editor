@@ -31,7 +31,7 @@ export function useDeferredAskSet(options: {
     controllerRef.current?.handleFollowUp(text, onAccepted) ?? false, []);
   const bind = useCallback((controller: Controller | null) => { controllerRef.current = controller; }, []);
   return {
-    askSet: { view: { open }, status, scopeLabel, startSetDraft, handleFollowUp },
+    askSet: { view: { open }, status, scopeLabel, startSetDraft, handleFollowUp, close: () => controllerRef.current?.close() },
     surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={setOpen} onStatusChange={setStatus} onScopeLabelChange={setScopeLabel} /></Suspense> : null,
   };
 }

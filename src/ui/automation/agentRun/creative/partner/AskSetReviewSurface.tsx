@@ -85,6 +85,13 @@ function InspectionOverlay({
       aria-labelledby={headingId}
       data-ask-set-inspection="true"
       data-ask-set-inspection-ordinal={inspection.ordinal}
+      onKeyDown={event => {
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          event.preventDefault(); event.stopPropagation();
+          const adjacent = event.key === 'ArrowLeft' ? previous : next;
+          if (!inspection.loading && adjacent) onInspect(adjacent.id);
+        } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
+      }}
       className="absolute inset-0 z-40 flex flex-col bg-app"
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2">
@@ -133,13 +140,6 @@ function InspectionOverlay({
         aria-label={COPY.inspectViewport}
         onPointerDown={pan.onPointerDown} onPointerMove={pan.onPointerMove}
         onPointerUp={pan.onPointerUp} onPointerCancel={pan.onPointerCancel}
-        onKeyDown={event => {
-          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-            event.preventDefault(); event.stopPropagation();
-            const adjacent = event.key === 'ArrowLeft' ? previous : next;
-            if (!inspection.loading && adjacent) onInspect(adjacent.id);
-          } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
-        }}
         data-ask-set-inspection-viewport="true"
       >
         {inspection.loading ? (

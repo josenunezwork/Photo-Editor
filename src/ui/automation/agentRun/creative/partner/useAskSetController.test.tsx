@@ -112,7 +112,8 @@ describe('whole-set controller', () => {
     await act(() => result.current.keepAll());
     expect(result.current.view.storageNotice).toBeNull();
     expect(result.current.view.tiles.every(tile => tile.status === 'kept')).toBe(true);
-    expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptSet(3, 3), false, expect.any(String));
+    expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptSet(3, 3), false, expect.any(String),
+      project.documents.map(ref => ({ projectId: project.id, photoId: ref.id })));
   });
 });
 

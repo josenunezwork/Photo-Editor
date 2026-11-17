@@ -102,8 +102,13 @@ export const ASK_SET_REVIEW_COPY = {
       : `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: connect the image engine to estimate cost before sending.`,
   engineOverBudget: 'Estimated set cost exceeds your engine spending limit. Adjust Engine Options before sending.',
   openEngineButton: 'Review in Image Engine…',
+  legacyUndoHint: ' Undo is beside each kept photo.',
+  savedPhotos: (count: number) => `Review ${countNoun(count, 'saved photo')}`,
+  savedPhotoVersions: (name: string) => `View versions of ${name}`,
+  savedPhotoUnavailable: 'Saved photo unavailable',
+  savedPhotosMeaning: 'Open a saved photo to review its versions. Restore a version there to change it.',
   replyPreparationStopped: 'Draft preparation stopped.',
-  replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}. Undo is beside each kept photo.`,
+  replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}.`,
   replyDraftedSet: (summary: string, total: number, needsCheck: number) =>
     needsCheck > 0
       ? `Prepared ${summary} across ${countNoun(total, 'photo')}. ${countNoun(needsCheck, 'photo')} need${needsCheck === 1 ? 's' : ''} an edge check and stay${needsCheck === 1 ? 's' : ''} unticked for Keep All.`
