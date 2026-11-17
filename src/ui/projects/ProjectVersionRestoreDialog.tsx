@@ -26,7 +26,7 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
   target: ProjectVersionRestoreTarget;
   restore: (target: ProjectVersionRestoreTarget) => Promise<ProjectVersionRestoreOutcome>;
   close: (target: ProjectVersionRestoreTarget, focusOwner?: Element | null) => void;
-  viewVersions: (target: ProjectVersionRestoreTarget) => ProjectVersionViewOutcome;
+  viewVersions: (target: ProjectVersionRestoreTarget) => ProjectVersionViewOutcome | Promise<ProjectVersionViewOutcome>;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const mounted = useRef(false);
@@ -80,8 +80,9 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
         disabled={pending} onClick={event => {
           if (review) void confirm(event.currentTarget.ownerDocument.activeElement);
           else {
-            const outcome = viewVersions(target);
-            if (outcome !== 'shown') setPresentation(current => ({ ...current, view: outcome }));
+            void Promise.resolve(viewVersions(target)).then(outcome => {
+              if (mounted.current && outcome !== 'shown') setPresentation(current => ({ ...current, view: outcome }));
+            });
           }
         }} type="button">{pending ? COPY.restoreVersionWorking : review ? COPY.restoreVersionTitle : COPY.restoreVersionView}</button>
     </div>

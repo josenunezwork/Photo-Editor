@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
-import { gridArrowIndex, readProjectGridView, writeProjectGridView } from './projectGridViewState';
+import {
+  PROJECT_GRID_REASON_HEIGHT, estimatedProjectGridTileHeight, gridArrowIndex, projectGridColumns, projectGridLayout, projectGridRange,
+  projectGridVisibleRange, readProjectGridView, writeProjectGridView,
+} from './projectGridViewState';
 
 describe('project grid view preferences', () => {
   beforeEach(() => localStorage.clear());
@@ -23,5 +26,43 @@ describe('project grid view preferences', () => {
     expect(gridArrowIndex(4, 'ArrowUp', 6, 20)).toBe(0);
     expect(gridArrowIndex(19, 'ArrowRight', 6, 20)).toBe(19);
     expect(gridArrowIndex(0, 'ArrowLeft', 6, 20)).toBe(0);
+  });
+});
+
+describe('project grid row windowing', () => {
+  const photos = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `p${index.toString()}` }));
+  it('counts columns the way CSS auto-fill does, with the 8px gap', () => {
+    expect(projectGridColumns(1200, 172)).toBe(6);
+    expect(projectGridColumns(1072, 172)).toBe(6);
+    expect(projectGridColumns(1071, 172)).toBe(5);
+    expect(projectGridColumns(40, 236)).toBe(1);
+  });
+  it('estimates a fixed or square tile from the thumbnail box plus its title row', () => {
+    expect(estimatedProjectGridTileHeight(140, false, 1200, 6)).toBe(170);
+    expect(estimatedProjectGridTileHeight(140, true, 1200, 6)).toBeCloseTo((1200 - 40) / 6 + 28);
+  });
+  it('makes a row taller only when one of its photos carries a triage reason', () => {
+    const shown = photos(13);
+    const layout = projectGridLayout(shown, new Map([['p7', 'Soft']]), 6, 170, PROJECT_GRID_REASON_HEIGHT);
+    expect(layout.rows).toBe(3);
+    expect([...layout.offsets]).toEqual([0, 178, 178 + 218, 178 + 218 + 178]);
+  });
+  it('mounts the rows under the viewport plus two rows of overscan on each side', () => {
+    const layout = projectGridLayout(photos(2000), new Map(), 6, 170, PROJECT_GRID_REASON_HEIGHT);
+    expect(projectGridRange(layout, 0, 800)).toEqual({ startRow: 0, endRow: 7 });
+    expect(projectGridRange(layout, 178 * 100, 800)).toEqual({ startRow: 98, endRow: 107 });
+    // A viewport still above the grid mounts its first rows; one past its end mounts its last rows.
+    expect(projectGridRange(layout, -2000, 800)).toEqual({ startRow: 0, endRow: 3 });
+    expect(projectGridRange(layout, 1e9, 800)).toEqual({ startRow: layout.rows - 3, endRow: layout.rows });
+    expect(projectGridRange(projectGridLayout([], new Map(), 6, 170, 40), 0, 800)).toEqual({ startRow: 0, endRow: 0 });
+  });
+  it('picks fully visible rows inside the viewport before falling back to clipped edge rows', () => {
+    const layout = projectGridLayout(photos(2000), new Map(), 6, 170, PROJECT_GRID_REASON_HEIGHT);
+    expect(projectGridVisibleRange(layout, 178 * 200, 800)).toEqual({ startRow: 200, endRow: 204 });
+    expect(projectGridVisibleRange(layout, 178 * 200 + 60, 800)).toEqual({ startRow: 201, endRow: 204 });
+    expect(projectGridVisibleRange(layout, 120, 100)).toEqual({ startRow: 0, endRow: 2 });
+    expect(projectGridVisibleRange(layout, -2000, 800)).toEqual({ startRow: 0, endRow: 1 });
+    expect(projectGridVisibleRange(layout, 1e9, 800)).toEqual({ startRow: layout.rows - 1, endRow: layout.rows });
+    expect(projectGridVisibleRange(projectGridLayout([], new Map(), 6, 170, 40), 0, 800)).toEqual({ startRow: 0, endRow: 0 });
   });
 });

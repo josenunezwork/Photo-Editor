@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { sortDocuments, type DocumentSortOrder } from './browserModel';
 import {
@@ -25,9 +25,9 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
     ...current, query: { ...current.query, ...patch,
       ...(patch.title !== undefined ? { title: patch.title.slice(0, PROJECT_PHOTO_TITLE_LIMIT) } : {}) },
   });
-  const clear = () => setScope(current => current.projectId !== projectId ? current : {
+  const clear = useCallback(() => setScope(current => current.projectId !== projectId ? current : {
     ...current, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, resetVersion: current.resetVersion + 1,
-  });
+  }), [projectId]);
   const setExpanded = (value: boolean) => setScope(current => current.projectId !== projectId ? current : { ...current, expanded: value });
   const visibleDocuments = useMemo(() => sortDocuments(filterProjectPhotos(documents, query), sort), [documents, query, sort]);
   const cameraOptions = useMemo(() => projectPhotoCameraOptions(documents, query.camera), [documents, query.camera]);

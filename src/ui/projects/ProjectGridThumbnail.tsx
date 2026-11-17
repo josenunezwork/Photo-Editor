@@ -10,6 +10,39 @@ import {
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useLibraryStore } from '@/state/libraryStore';
 
+interface ThumbnailWatch { visible: (visible: boolean) => void; resized: () => void }
+
+// Every thumbnail on screen shares one IntersectionObserver and one ResizeObserver instead of building a pair per
+// tile. Both are created on first use and released when the last thumbnail stops watching, so a test or page that
+// replaces the observer globals gets fresh instances.
+const watches = new Map<Element, ThumbnailWatch>();
+let sharedVisibility: IntersectionObserver | null = null;
+let sharedResize: ResizeObserver | null = null;
+
+function watchThumbnail(element: Element, watch: ThumbnailWatch): () => void {
+  sharedVisibility ??= new IntersectionObserver(entries => {
+    for (const entry of entries) watches.get(entry.target)?.visible(entry.isIntersecting);
+  });
+  sharedResize ??= new ResizeObserver(entries => {
+    for (const entry of entries) watches.get(entry.target)?.resized();
+  });
+  watches.set(element, watch);
+  sharedVisibility.observe(element);
+  sharedResize.observe(element);
+  return () => {
+    if (watches.get(element) !== watch) return;
+    watches.delete(element);
+    sharedVisibility?.unobserve(element);
+    sharedResize?.unobserve(element);
+    if (watches.size === 0) {
+      sharedVisibility?.disconnect();
+      sharedResize?.disconnect();
+      sharedVisibility = null;
+      sharedResize = null;
+    }
+  };
+}
+
 /** `preview` is the live editor-tab appearance when the photo is open with edits; it wins over the stored thumbnail. */
 export function ProjectGridThumbnail({
   projectId,
@@ -70,17 +103,13 @@ export function ProjectGridThumbnail({
         }
       }).catch(() => undefined);
     };
-    const visibility = new IntersectionObserver(entries => {
-      visible = entries[0]?.isIntersecting ?? false;
-      void refresh();
+    const unwatch = watchThumbnail(element, {
+      visible: isVisible => { visible = isVisible; void refresh(); },
+      resized: () => { void refresh(); },
     });
-    const resize = new ResizeObserver(() => { void refresh(); });
-    visibility.observe(element);
-    resize.observe(element);
     return () => {
       active = false;
-      visibility.disconnect();
-      resize.disconnect();
+      unwatch();
     };
   }, [projectId, photo, square, preview, cacheKey, cached, activeSharp, durable, loaded]);
 

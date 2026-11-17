@@ -21,7 +21,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, MoreHorizontal, Pin, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, Pin, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -42,14 +42,12 @@ import {
   summarizeProjectExport,
 } from '@/lib/library/batchExport';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
-import { ProjectGridThumbnail } from './ProjectGridThumbnail';
+import { ProjectGridTile, type ProjectGridTileHost } from './ProjectGridTile';
 import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
-import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
-import { projectPhotoCardMetaLine, projectPhotoCardTooltip } from './projectPhotoCardMeta';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import {
@@ -162,9 +160,7 @@ import {
   captureLine,
   photoQueryCullTooltip,
   documentSourceBadge,
-  flagBadge,
   notesDefaultOpen,
-  ratingLabel,
   shouldShowNotesCounter,
   shouldShowSourceBadge,
 } from './detailModel';
@@ -398,8 +394,16 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const detailTitleRef = useRef<HTMLInputElement | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<ProjectVersionRestoreTarget | null>(null);
   const [photoDetailsRefId, setPhotoDetailsRefId] = useState<string | null>(null);
+  const mountedDetailsRef = useRef<string | null>(null);
   const [versionsPopover, setVersionsPopover] = useState<{ projectId: string; refId: string } | null>(null);
   const versionsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [pendingVersionOpen, setPendingVersionOpen] = useState<
+    | { kind: 'inspection'; refId: string }
+    | { kind: 'restore'; refId: string; target: ProjectVersionRestoreTarget; resolve: (outcome: ProjectVersionViewOutcome) => void }
+    | null
+  >(null);
+  const pendingVersionOpenRef = useRef(pendingVersionOpen);
+  pendingVersionOpenRef.current = pendingVersionOpen;
   const restoreVisitRef = useRef<{ target: ProjectVersionRestoreTarget; trigger: HTMLButtonElement | null;
     active: boolean; focusOwner?: Element | null; reviewTarget?: VersionReviewTarget } | null>(null);
   const [flattenedAddPending, setFlattenedAddPending] = useState<{
@@ -414,10 +418,14 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
 
   const triageView = useProjectTriageStore(state => state.view);
   const triageResult = triageView?.projectId === project.id && triageView.createdAt === project.createdAt && triageView.phase === 'ready' ? triageView.result : null;
-  const triageReasons = new Map(triageResult?.photos.map(photo => [photo.id, photo.reason]) ?? []);
-  const visibleDocuments = triageResult && triageResult.request.kind !== 'eyes'
-    ? triageResult.photos.flatMap(pick => { const ref = photoQuery.visibleDocuments.find(photo => photo.id === pick.id); return ref ? [ref] : []; })
-    : photoQuery.visibleDocuments;
+  const triageReasons = useMemo(() => new Map(triageResult?.photos.map(photo => [photo.id, photo.reason]) ?? []), [triageResult]);
+  // A triage result lists picks in its own order; one id index keeps the projection linear for a 5,000-photo project.
+  const visibleDocuments = useMemo(() => {
+    if (!triageResult || triageResult.request.kind === 'eyes') return photoQuery.visibleDocuments;
+    const shownById = new Map<string, LibraryDocumentRef>();
+    for (const photo of photoQuery.visibleDocuments) if (!shownById.has(photo.id)) shownById.set(photo.id, photo);
+    return triageResult.photos.flatMap(pick => { const ref = shownById.get(pick.id); return ref ? [ref] : []; });
+  }, [triageResult, photoQuery.visibleDocuments]);
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
   const batchExportReview = useProjectBatchExportReview(project.id, project.name);
   const lastBatchExportSettingsRef = useRef<BatchExportSettings | null>(null);
@@ -475,19 +483,28 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const [versionInspectionNotice, setVersionInspectionNotice] = useState<string | null>(null);
   const isCurrentSelectionView = selection.isCurrentView;
   const visibleSelectedCount = visibleDocuments.filter(ref => selection.ids.has(ref.id)).length;
+  const retirePendingVersionOpen = (outcome: Exclude<ProjectVersionViewOutcome, 'shown'> = 'unavailable') => {
+    const pending = pendingVersionOpenRef.current;
+    if (!pending) return;
+    pendingVersionOpenRef.current = null;
+    setPendingVersionOpen(null);
+    if (pending.kind === 'restore') pending.resolve(outcome);
+  };
   useLayoutEffect(() => {
     const projectId = project.id;
+    retirePendingVersionOpen();
     restoreVisitRef.current = null;
     versionsTriggerRef.current = null;
     setRestoreTarget(null); setPhotoDetailsRefId(null); setVersionsPopover(null); setVersionInspectionNotice(null);
     const unsubscribe = useLibraryStore.subscribe((next, previous) => {
       if (next.hubSection === 'projects' && next.hubProjectId === projectId && next.cullRequest === null && next.projectAutomationProjectId === null
         && previous.hubSection === 'projects' && previous.hubProjectId === projectId && previous.cullRequest === null && previous.projectAutomationProjectId === null) return;
+      retirePendingVersionOpen();
       restoreVisitRef.current = null;
       versionsTriggerRef.current = null;
       setRestoreTarget(null); setPhotoDetailsRefId(null); setVersionsPopover(null); setVersionInspectionNotice(null);
     });
-    return () => { restoreVisitRef.current = null; versionsTriggerRef.current = null; unsubscribe(); };
+    return () => { retirePendingVersionOpen(); restoreVisitRef.current = null; versionsTriggerRef.current = null; unsubscribe(); };
   }, [project.id]);
   useLayoutEffect(() => {
     const visit = restoreVisitRef.current;
@@ -514,7 +531,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const photoRename = useProjectPhotoRename(project, selection.reserveWork);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const grid = useProjectGridInteraction({
-    projectId: project.id, shown: visibleDocuments, selected: selection.ids, pane: tileCull.paneRef,
+    projectId: project.id, shown: visibleDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
+    reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: ref => { if (ref.source.kind !== 'placeholder') void handleOpenDocument(ref); },
@@ -522,6 +540,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     rate: (ref, value) => gridMetadata.rate(ref.id, value),
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
   });
+  const revealGridPhoto = grid.revealPhoto;
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
   const openSession = useProjectOpenSessionWorkflow({
@@ -530,6 +549,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   });
   useProjectEditingSession(project, openSession.sessions);
   const clearPhotoQuery = photoQuery.clear;
+  const photoQueryResetRef = useRef(photoQuery.resetVersion);
+  photoQueryResetRef.current = photoQuery.resetVersion;
   useLayoutEffect(() => {
     if (!inspectionRequest || inspectionRequest.projectId !== project.id) return;
     // Consume after the detail has mounted: Strict Mode replays mount effects and resets popovers.
@@ -544,13 +565,68 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       if (currentProject !== project || currentRef?.source.kind !== 'snapshot') {
         setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.unavailable); return;
       }
+      retirePendingVersionOpen();
+      const minReset = photoQueryResetRef.current + 1;
       clearPhotoQuery();
+      if (useProjectTriageStore.getState().view) clearProjectTriage();
+      mountedDetailsRef.current = null;
+      const nextPending = { kind: 'inspection' as const, refId: inspectionRequest.refId };
+      pendingVersionOpenRef.current = nextPending;
+      setPendingVersionOpen(nextPending);
+      setVersionInspectionNotice(null);
       setPhotoDetailsRefId(inspectionRequest.refId);
       setVersionsPopover({ projectId: project.id, refId: inspectionRequest.refId });
-      setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.shown);
+      revealGridPhoto(inspectionRequest.refId, 'nearest', { afterCommit: true, minReset });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [inspectionRequest, project, isCurrentSelectionView, clearPhotoQuery, versionInspectionBlocked]);
+  }, [inspectionRequest, project, isCurrentSelectionView, clearPhotoQuery, versionInspectionBlocked, revealGridPhoto]);
+
+  const settlePendingVersionOpen = (refId: string) => {
+    const pending = pendingVersionOpenRef.current;
+    if (!pending || pending.refId !== refId) return;
+    pendingVersionOpenRef.current = null;
+    setPendingVersionOpen(null);
+    mountedDetailsRef.current = refId;
+    if (pending.kind === 'inspection') {
+      setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.shown);
+    } else {
+      closeRestoreVersion(pending.target);
+      pending.resolve('shown');
+    }
+  };
+
+  useLayoutEffect(() => {
+    if (pendingVersionOpen && pendingVersionOpenRef.current === pendingVersionOpen) {
+      const targeted = photoDetailsRefId === pendingVersionOpen.refId
+        && versionsPopover?.projectId === project.id
+        && versionsPopover.refId === pendingVersionOpen.refId;
+      const mountedSnapshot = targeted && grid.window.items.some(ref => ref.id === pendingVersionOpen.refId && ref.source.kind === 'snapshot');
+      if (!mountedSnapshot && !(targeted && grid.isRevealing(pendingVersionOpen.refId))) {
+        pendingVersionOpenRef.current = null;
+        setPendingVersionOpen(null);
+        mountedDetailsRef.current = null;
+        setPhotoDetailsRefId(current => current === pendingVersionOpen.refId ? null : current);
+        setVersionsPopover(current => current?.refId === pendingVersionOpen.refId ? null : current);
+        if (pendingVersionOpen.kind === 'inspection') setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.unavailable);
+        else pendingVersionOpen.resolve('unavailable');
+        return;
+      }
+    }
+    if (photoDetailsRefId === null) {
+      mountedDetailsRef.current = null;
+      return;
+    }
+    if (grid.window.items.some(ref => ref.id === photoDetailsRefId)) {
+      mountedDetailsRef.current = photoDetailsRefId;
+      return;
+    }
+    // Once an open details panel leaves the mounted window, close it so scrolling back does not reopen and steal focus.
+    if (mountedDetailsRef.current === photoDetailsRefId) {
+      mountedDetailsRef.current = null;
+      setPhotoDetailsRefId(null);
+      setVersionsPopover(current => current?.refId === photoDetailsRefId ? null : current);
+    }
+  }, [pendingVersionOpen, photoDetailsRefId, versionsPopover, project.id, grid]);
 
   // A Hub hit clears obstructing discovery criteria before the existing next-frame reveal.
   useEffect(() => {
@@ -558,9 +634,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       return undefined;
     }
     const scrollToHit = () => {
-      window.document
-        .querySelector(`[data-project-doc-tile="${searchHitRefId}"]`)
-        ?.scrollIntoView({ block: 'center' });
+      // The grid mounts only rows near the viewport, so a hit further down is reached through the grid's own reveal.
+      const tile = window.document.querySelector(`[data-project-doc-tile="${searchHitRefId}"]`);
+      if (tile) tile.scrollIntoView({ block: 'center' });
+      else grid.revealPhoto(searchHitRefId, 'center');
     };
     if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId)) {
       scrollToHit();
@@ -950,16 +1027,25 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       return { status: 'unconfirmed', ...(error instanceof Error ? { reason: error.message.slice(0, 1024) } : {}) };
     } finally { request.finish(); }
   };
-  const viewRestoreVersions = (target: ProjectVersionRestoreTarget): ProjectVersionViewOutcome => {
+  const viewRestoreVersions = (target: ProjectVersionRestoreTarget): ProjectVersionViewOutcome | Promise<ProjectVersionViewOutcome> => {
     const visit = restoreVisitRef.current;
     if (!visit?.active || visit.target !== target || target.projectId !== project.id || !selection.isCurrentView()) return 'unavailable';
     if (documentWorkRef.current) return 'busy';
     const ref = useLibraryStore.getState().projects.find(entry => entry.id === target.projectId)?.documents.find(entry => entry.id === target.ref.id);
     if (ref?.source.kind !== 'snapshot') return 'unavailable';
+    retirePendingVersionOpen();
+    const minReset = photoQueryResetRef.current + 1;
     photoQuery.clear();
+    if (triageResult) clearProjectTriage();
+    mountedDetailsRef.current = null;
+    setPhotoDetailsRefId(target.ref.id);
     setVersionsPopover({ projectId: target.projectId, refId: target.ref.id });
-    closeRestoreVersion(target);
-    return 'shown';
+    revealGridPhoto(target.ref.id, 'nearest', { afterCommit: true, minReset });
+    return new Promise<ProjectVersionViewOutcome>(resolve => {
+      const nextPending = { kind: 'restore' as const, refId: target.ref.id, target, resolve };
+      pendingVersionOpenRef.current = nextPending;
+      setPendingVersionOpen(nextPending);
+    });
   };
 
   const handleExportDocument = async (ref: LibraryDocumentRef) => {
@@ -1372,6 +1458,38 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       onSelect: () => { if (archiveExportTriggerRef.current) handleExportProject(archiveExportTriggerRef.current); },
     },
   ];
+
+  // Grid tiles are memoized and call back through this host, refreshed after every commit, so a tile re-renders
+  // only when its own photo, selection or chrome changes.
+  const gridTileHost = useRef<ProjectGridTileHost | null>(null);
+  useLayoutEffect(() => {
+    gridTileHost.current = {
+      activate: (ref, event) => {
+        if (working) return;
+        if (event.shiftKey) selection.selectRange(ref.id, visibleDocuments, event.ctrlKey || event.metaKey || selection.enabled);
+        else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
+        else selection.selectOnly(ref.id);
+      },
+      open: ref => { void handleOpenDocument(ref); },
+      keyDown: grid.keyDown,
+      focus: grid.focus,
+      blur: grid.blur,
+      check: (ref, extendRange) => {
+        if (extendRange) selection.selectRange(ref.id, visibleDocuments, true);
+        else selection.toggle(ref.id);
+      },
+      renameFromMenu: ref => grid.beginRename(ref, selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref]),
+      rename: ref => grid.beginRename(ref, [ref]),
+      detailsChange: (ref, open) => {
+        // A closing panel clears only itself, and does not pull focus back when another photo's panel just
+        // opened (that focus move would dismiss the new panel).
+        setPhotoDetailsRefId(current => open ? ref.id : current === ref.id ? null : current);
+        if (!open) setVersionsPopover(current => current?.refId === ref.id ? null : current);
+      },
+      versionsOpen: ref => versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id,
+      otherDetailsOpen: ref => photoDetailsRefId !== null && photoDetailsRefId !== ref.id,
+    };
+  });
 
   return (
     <div
@@ -1842,134 +1960,43 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         <div
           className="mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}
-          style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${grid.size.width}px,1fr))` }}
+          style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${grid.size.width}px,1fr))`, paddingTop: grid.window.paddingTop, paddingBottom: grid.window.paddingBottom, overflowAnchor: 'none' }}
           data-project-doc-grid="true"
         >
-          {visibleDocuments.map((ref) => {
+          {/* Only the rows near the viewport are mounted; padding stands in for the rest, and overflow-anchor: none stops browser scroll anchoring from jumping scrollTop when rows swap. */}
+          {grid.window.items.map((ref) => {
             const session = editSession(ref);
             const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
             const edited = projectDocumentHasEdits(ref, session);
             const tileThumbnail = projectUnsavedSessionPreview(ref, session);
-            const cardMeta = projectPhotoCardMetaLine(ref);
             const isPlaceholder = ref.source.kind === 'placeholder';
             // Revision counts belong only to the exact project/ref captured by this live document.
             const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
             const matchesActive = activeLink?.projectId === project.id && activeLink.refId === ref.id;
             const edits = editsSinceAdded(ref, matchesActive ? activeDocument?.revision : undefined);
+            const detailsOpen = photoDetailsRefId === ref.id;
             const rating = documentRating(ref);
             const flag = documentFlag(ref);
-            const flagLabel = flagBadge(ref);
             // EXIF capture facts, read locally at ingest; null for non-photos and
             // every record written before the parser existed.
-            const captured = captureLine(ref);
+            const captured = detailsOpen ? captureLine(ref) : null;
             // Versions require a snapshot-backed head (handle/placeholder refs have
-            // no tile to copy). Rendered newest-first in the popover.
+            // no tile to copy). Sorted newest-first only for the open details panel.
             const isSnapshot = ref.source.kind === 'snapshot';
-            const versions = [...(ref.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt);
-            const reviewSourceCount = versions.length + (ref.originalHandle ? 1 : 0);
+            const versions = detailsOpen ? [...(ref.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt) : [];
+            const reviewSourceCount = (ref.versions?.length ?? 0) + (ref.originalHandle ? 1 : 0);
             const versionsOpen = versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id;
 
             return (
-              <ProjectPhotoContextMenu key={ref.id} disabled={working}
-                onRename={() => photoRename.begin(selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref])}>
-              <div
-                className={
-                  'group relative flex min-w-0 flex-col rounded border bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
-                  + (selection.ids.has(ref.id) ? 'border-accent ring-2 ring-accent ' : '')
-                  + (searchHitRefId === ref.id
-                    ? 'border-accent ring-2 ring-accent'
-                    : selection.ids.has(ref.id) ? '' : 'border-border')
-                }
-                data-doc-search-hit={searchHitRefId === ref.id ? 'true' : undefined}
-                data-project-doc-tile={ref.id}
-                data-project-doc-rating={(rating ?? 0).toString()}
-                data-project-doc-flag={flag ?? 'none'}
-                key={ref.id}
-              >
-                <div className={'relative w-full overflow-hidden rounded-t border-b border-border bg-inset ' + (grid.scope.square ? '' : 'p-1')} style={{ height: grid.scope.square ? undefined : grid.size.height, aspectRatio: grid.scope.square ? '1 / 1' : undefined }}>
-                  <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selection.ids.has(ref.id)}
-                    className={'focus-ring absolute h-full w-full ' + (grid.scope.square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
-                    tabIndex={grid.tabIndex(ref.id)} aria-disabled={working || undefined}
-                    onFocus={() => grid.focus(ref.id)} onKeyDown={event => grid.keyDown(event, ref)}
-                    onClick={event => {
-                      if (working) return;
-                      if (event.shiftKey) selection.selectRange(ref.id, visibleDocuments, event.ctrlKey || event.metaKey || selection.enabled);
-                      else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
-                      else selection.selectOnly(ref.id);
-                    }}
-                    onDoubleClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref); }}>
-                    <ProjectGridThumbnail projectId={project.id} photo={ref} square={grid.scope.square} preview={tileThumbnail} />
-                  </button>
-                  {selection.enabled ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selection.ids.has(ref.id)}
-                    className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent" disabled={working}
-                    onChange={event => {
-                      if ((event.nativeEvent as MouseEvent).shiftKey) selection.selectRange(ref.id, visibleDocuments, true);
-                      else selection.toggle(ref.id);
-                    }} type="checkbox" /> : null}
-                  {/* Only unavailable sources need a warning over the photo itself. */}
-                  {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
-                    <span
-                      className="pointer-events-none absolute left-1.5 top-1.5 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-primary"
-                      data-project-doc-badge={ref.source.kind}
-                    >
-                      {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
-                    </span>
-                  ) : null}
-                  {edited || (edits !== null && edits > 0) ? <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-secondary"
-                    data-project-edited={edited ? ref.id : undefined} data-project-doc-edits-badge={edits !== null && edits > 0 ? ref.id : undefined}>
-                    {[edited ? PROJECT_LINKED_COPY.edited : null, edits !== null && edits > 0 ? countNoun(edits, 'edit') : null].filter(Boolean).join(' · ')}</span> : null}
-                  {/* ARIA 1.2 prohibits aria-label on a roleless span (role=generic),
-                      so Chromium discarded the "Flagged …" name these badges carried.
-                      The word itself stays in the accessible tree, and the flag toggle
-                      below already announces the state as its own name. */}
-                  {flagLabel ? (
-                    <span
-                      className={
-                        'pointer-events-none absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[9px] font-semibold text-primary ' +
-                        (flag === 'pick'
-                          ? 'border-accent bg-accent-surface'
-                          : 'border-danger bg-danger-surface')
-                      }
-                      data-project-doc-flag-badge={flag ?? 'none'}
-                    >
-                      {flagLabel}
-                    </span>
-                  ) : null}
-                  {/* Same prohibition: the curated "N stars" name never reached the
-                      tree, while the run of ★ glyphs it was meant to replace did.
-                      Text content is exposed on any host, so the sentence moves to
-                      an sr-only sibling and the glyphs become decoration — the
-                      shipped idiom, and the first time this name actually speaks. */}
-                  {rating !== null ? (
-                    <span
-                      className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[9px] font-semibold text-primary"
-                      data-project-doc-rating-badge={rating.toString()}
-                    >
-                      <span aria-hidden="true">{'★'.repeat(rating)}</span>
-                      <span className="sr-only">{ratingLabel(ref)}</span>
-                    </span>
-                  ) : null}
-                </div>
-                {triageReasons.has(ref.id) ? <p data-project-triage-reason={ref.id} className="px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReasons.get(ref.id)}</p> : null}
-                <div className="flex h-7 min-w-0 items-center gap-1.5 px-2" data-project-doc-footer={ref.id}>
-                  <button className="focus-ring min-w-0 flex-1 truncate rounded text-left text-[11px] font-medium text-primary" data-project-doc-title={ref.id}
-                    title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) photoRename.begin([ref]); }}
-                    onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); photoRename.begin([ref]); } }}>{ref.title}</button>
-                  {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={ref.id}>{cardMeta}</span> : null}
-                  <Popover.Root open={photoDetailsRefId === ref.id} onOpenChange={open => {
-                    // A closing panel clears only itself, and does not pull focus back when another photo's panel just
-                    // opened (that focus move would dismiss the new panel).
-                    setPhotoDetailsRefId(current => open ? ref.id : current === ref.id ? null : current);
-                    if (!open) setVersionsPopover(current => current?.refId === ref.id ? null : current);
-                  }}>
-                    <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} type="button"
-                      className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"><MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" /></button></Popover.Trigger>
-                    <Popover.Portal container={tileCull.paneRef.current}><Popover.Content onOpenAutoFocus={event => { if (versionsOpen) event.preventDefault(); }}
-                      onCloseAutoFocus={event => { if (photoDetailsRefId !== null && photoDetailsRefId !== ref.id) event.preventDefault(); }} data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)} className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded border border-border bg-panel-raised p-3 shadow-xl">
+              <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
+                selected={selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={grid.tabStopId === ref.id}
+                working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
+                triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={edited} edits={edits} detailsOpen={detailsOpen}
+                details={detailsOpen ? (
                     <div className="flex min-w-0 flex-col gap-1">
                       {shouldShowSourceBadge(ref) ? <span className="text-[10px] text-muted">{documentSourceBadge(ref)}</span> : null}
                       <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
-                        onClick={() => photoRename.begin([ref])}>{PROJECT_GRID_COPY.rename}</button>
+                        onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.rename}</button>
                       {isSnapshot ? <span className="text-[10px] text-muted" data-project-doc-fidelity={ref.source.kind === 'snapshot' ? ref.source.fidelity ?? 'legacy' : undefined}>
                         {ref.source.kind === 'snapshot' && ref.source.fidelity === 'editable' ? 'Editable' : ref.source.kind === 'snapshot' && ref.source.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
                       </span> : null}
@@ -2113,6 +2140,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                             data-doc-versions-popover={ref.id}
                             onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
                             onPointerDown={(event) => event.stopPropagation()}
+                            ref={element => {
+                              if (element) settlePendingVersionOpen(ref.id);
+                            }}
                             sideOffset={6}
                           >
                             <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold text-secondary">
@@ -2242,11 +2272,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                     </Tooltip>
                   </div>
                     </div>
-                    </Popover.Content></Popover.Portal>
-                  </Popover.Root>
-                </div>
-              </div>
-              </ProjectPhotoContextMenu>
+                ) : null} />
             );
           })}
         </div>

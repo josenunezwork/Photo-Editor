@@ -57,3 +57,110 @@ export function gridArrowIndex(index: number, key: string, columns: number, coun
   const delta = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : key === 'ArrowDown' ? columns : key === 'ArrowUp' ? -columns : 0;
   return Math.max(0, Math.min(count - 1, index + delta));
 }
+
+// ── Row windowing ────────────────────────────────────────────────────────────
+// A project can hold thousands of photos, so the grid mounts only the rows near the scroll pane's viewport and
+// stands the rest in with padding. Rows are whole: the first mounted tile always starts a row, so CSS grid places
+// every mounted tile in the same column it would occupy if all were mounted.
+
+/** Matches the grid's `gap-2`; the column count and row offsets depend on it. */
+export const PROJECT_GRID_GAP = 8;
+/** Rows mounted beyond each edge of the viewport, so arrow keys and short scrolls land on mounted tiles. */
+export const PROJECT_GRID_OVERSCAN_ROWS = 2;
+/** Tiles mounted before the grid has a measured width (its first frame, or a DOM without layout). */
+export const PROJECT_GRID_UNMEASURED_TILES = 96;
+/** A tile is its thumbnail box, a 1px border on each side and the 28px title row. */
+const TILE_CHROME = 30;
+/** The triage reason under a thumbnail is a fixed two-line box (`h-10`), so a reasoned row grows by a known height. */
+export const PROJECT_GRID_REASON_HEIGHT = 40;
+
+export interface ProjectGridLayout {
+  readonly columns: number;
+  readonly rows: number;
+  /** `offsets[row]` is the row's top from the grid's top edge; `offsets[rows]` is the full height plus one gap. */
+  readonly offsets: Float64Array;
+}
+
+export interface ProjectGridRange { readonly startRow: number; readonly endRow: number }
+
+/** The count CSS `repeat(auto-fill, minmax(min, 1fr))` produces for this content width. */
+export function projectGridColumns(width: number, minTileWidth: number, gap = PROJECT_GRID_GAP): number {
+  return Math.max(1, Math.floor((width + gap) / (minTileWidth + gap)));
+}
+
+/** The tile height before one has been measured: the thumbnail box is fixed, or square to the column width. */
+export function estimatedProjectGridTileHeight(thumbnailHeight: number, square: boolean, width: number, columns: number, gap = PROJECT_GRID_GAP): number {
+  const columnWidth = (width - gap * (columns - 1)) / columns;
+  return (square ? columnWidth - 2 : thumbnailHeight) + TILE_CHROME;
+}
+
+export function projectGridLayout(
+  shown: readonly { readonly id: string }[],
+  reasons: ReadonlyMap<string, unknown>,
+  columns: number,
+  tileHeight: number,
+  reasonHeight: number,
+  gap = PROJECT_GRID_GAP,
+): ProjectGridLayout {
+  const rows = Math.ceil(shown.length / columns);
+  const offsets = new Float64Array(rows + 1);
+  for (let row = 0; row < rows; row += 1) {
+    let reasoned = false;
+    if (reasons.size > 0) {
+      const end = Math.min(shown.length, (row + 1) * columns);
+      for (let index = row * columns; index < end && !reasoned; index += 1) reasoned = reasons.has(shown[index].id);
+    }
+    offsets[row + 1] = offsets[row] + tileHeight + (reasoned ? reasonHeight : 0) + gap;
+  }
+  return { columns, rows, offsets };
+}
+
+/** First row whose offset is greater than `y`, by binary search over the ascending offsets. */
+function rowAfter(offsets: Float64Array, rows: number, y: number): number {
+  let low = 0;
+  let high = rows + 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (offsets[middle] > y) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
+/** Rows to mount for a viewport `[top, top + height)` given in the grid's own coordinates. */
+export function projectGridRange(layout: ProjectGridLayout, top: number, height: number, overscan = PROJECT_GRID_OVERSCAN_ROWS): ProjectGridRange {
+  if (layout.rows === 0) return { startRow: 0, endRow: 0 };
+  const first = Math.min(layout.rows - 1, Math.max(0, rowAfter(layout.offsets, layout.rows, top) - 1));
+  const last = Math.max(first + 1, Math.min(layout.rows, rowAfter(layout.offsets, layout.rows, top + height - 1)));
+  return { startRow: Math.max(0, first - overscan), endRow: Math.min(layout.rows, last + overscan) };
+}
+
+/**
+ * Rows visible inside `[top, top + height)`. Prefers rows whose full tile box fits inside the viewport so Tab
+ * re-entry and scroll focus handoff never land on an overscan or clipped row that would scroll the pane backward.
+ */
+export function projectGridVisibleRange(layout: ProjectGridLayout, top: number, height: number, gap = PROJECT_GRID_GAP): ProjectGridRange {
+  if (layout.rows === 0) return { startRow: 0, endRow: 0 };
+  const first = Math.min(layout.rows - 1, Math.max(0, rowAfter(layout.offsets, layout.rows, top) - 1));
+  const last = Math.max(first + 1, Math.min(layout.rows, rowAfter(layout.offsets, layout.rows, top + height - 1)));
+  const bottom = top + height;
+  let fullStart = -1;
+  let fullEnd = -1;
+  let overlapStart = -1;
+  let overlapEnd = -1;
+  for (let row = first; row < last; row += 1) {
+    const rowTop = layout.offsets[row];
+    const rowBottom = layout.offsets[row + 1] - gap;
+    if (rowBottom > top && rowTop < bottom) {
+      if (overlapStart < 0) overlapStart = row;
+      overlapEnd = row + 1;
+    }
+    if (rowTop >= top && rowBottom <= bottom) {
+      if (fullStart < 0) fullStart = row;
+      fullEnd = row + 1;
+    }
+  }
+  if (fullStart >= 0) return { startRow: fullStart, endRow: fullEnd };
+  if (overlapStart >= 0) return { startRow: overlapStart, endRow: overlapEnd };
+  return { startRow: first, endRow: first + 1 };
+}

@@ -1,10 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { PROJECT_GRID_SIZES, gridArrowIndex, readProjectGridView, writeProjectGridView } from './projectGridViewState';
+import {
+  PROJECT_GRID_REASON_HEIGHT, PROJECT_GRID_SIZES, PROJECT_GRID_UNMEASURED_TILES, estimatedProjectGridTileHeight, gridArrowIndex,
+  projectGridColumns, projectGridLayout, projectGridRange, projectGridVisibleRange, readProjectGridView, writeProjectGridView,
+  type ProjectGridLayout, type ProjectGridRange,
+} from './projectGridViewState';
 
 interface GridPorts {
   projectId: string;
   shown: readonly LibraryDocumentRef[];
+  reset?: number;
+  renameOpen: boolean;
+  /** Triage reasons by photo id; a row holding one is taller by the reason box. */
+  reasons: ReadonlyMap<string, string>;
   selected: ReadonlySet<string>;
   selectedPhotos: () => readonly LibraryDocumentRef[];
   pane: RefObject<HTMLDivElement>;
@@ -17,21 +25,131 @@ interface GridPorts {
   flag: (photo: LibraryDocumentRef, value: 'pick' | 'reject') => void;
   undo: () => void;
 }
+
+/** The grid's content width and the pane's viewport in the grid's own coordinates. */
+interface GridViewport { width: number; top: number; height: number }
+interface Reveal { id: string; focus: boolean; block: ScrollLogicalPosition; attempts: number; minReset?: number }
+
+const EMPTY_RANGE: ProjectGridRange = { startRow: 0, endRow: 0 };
+
+function photoTarget(grid: HTMLElement | null, id: string): HTMLButtonElement | null {
+  if (!grid) return null;
+  for (const button of grid.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]')) {
+    if (button.dataset.projectPhotoTarget === id) return button;
+  }
+  return null;
+}
+
 export function useProjectGridInteraction(ports: GridPorts) {
   const [scope, setScope] = useState(() => ({ projectId: ports.projectId, ...readProjectGridView(ports.projectId) }));
   const [quickLookId, setQuickLookId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [gridFocused, setGridFocused] = useState(false);
+  const [viewport, setViewport] = useState<GridViewport | null>(null);
+  const [measured, setMeasured] = useState<{ key: string; tile: number; reason: number } | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const focusedId = useRef<string | null>(null);
   const focusedIndex = useRef(0);
+  const focusedTargetRef = useRef<HTMLButtonElement | null>(null);
+  const prevShownRef = useRef(ports.shown);
+  const scrolledRef = useRef(false);
   const wasQuickLookId = useRef<string | null>(null);
+  const wasRenameOpen = useRef(ports.renameOpen);
+  const renameOrigin = useRef<{ id: string; index: number; opener: HTMLElement | null } | null>(null);
   if (scope.projectId !== ports.projectId) {
     setScope({ projectId: ports.projectId, ...readProjectGridView(ports.projectId) });
     setQuickLookId(null);
     setActiveId(null);
+    setGridFocused(false);
     focusedId.current = null;
     focusedIndex.current = 0;
+    focusedTargetRef.current = null;
+    prevShownRef.current = ports.shown;
+    scrolledRef.current = false;
+    wasRenameOpen.current = ports.renameOpen;
+    renameOrigin.current = null;
   }
+  const size = PROJECT_GRID_SIZES[scope.size];
+
+  // ── Window over the shown photos ──
+  const columns = viewport ? projectGridColumns(viewport.width, size.width) : 1;
+  const metricsKey = `${scope.size}:${scope.square ? Math.round(viewport?.width ?? 0) : 'fixed'}:${columns}`;
+  const tileHeight = measured?.key === metricsKey && measured.tile > 0
+    ? measured.tile
+    : estimatedProjectGridTileHeight(size.height, scope.square, viewport?.width ?? 0, columns);
+  const reasonHeight = measured?.key === metricsKey && measured.reason > 0 ? measured.reason : PROJECT_GRID_REASON_HEIGHT;
+  const windowed = viewport !== null;
+  const layout = useMemo<ProjectGridLayout | null>(
+    () => (windowed ? projectGridLayout(ports.shown, ports.reasons, columns, tileHeight, reasonHeight) : null),
+    [windowed, ports.shown, ports.reasons, columns, tileHeight, reasonHeight],
+  );
+  const range = layout && viewport ? projectGridRange(layout, viewport.top, viewport.height) : EMPTY_RANGE;
+  const visibleRange = layout && viewport ? projectGridVisibleRange(layout, viewport.top, viewport.height) : EMPTY_RANGE;
+  const start = layout ? range.startRow * layout.columns : 0;
+  const end = layout ? Math.min(ports.shown.length, range.endRow * layout.columns) : Math.min(ports.shown.length, PROJECT_GRID_UNMEASURED_TILES);
+  const visibleStart = layout ? visibleRange.startRow * layout.columns : 0;
+  const visibleEnd = layout ? Math.min(ports.shown.length, visibleRange.endRow * layout.columns) : end;
+  const items = useMemo(() => ports.shown.slice(start, end), [ports.shown, start, end]);
+  const indexById = useMemo(() => new Map(ports.shown.map((photo, index) => [photo.id, index])), [ports.shown]);
+  const paddingTop = layout ? layout.offsets[range.startRow] : 0;
+  const paddingBottom = layout ? layout.offsets[layout.rows] - layout.offsets[range.endRow] : 0;
+  let visibleSelectedId: string | null = null;
+  for (let index = visibleStart; index < visibleEnd; index += 1) {
+    const candidate = ports.shown[index];
+    if (candidate && ports.selected.has(candidate.id)) {
+      visibleSelectedId = candidate.id;
+      break;
+    }
+  }
+  const visibleFallbackId = visibleSelectedId ?? ports.shown[visibleStart]?.id ?? items[0]?.id ?? null;
+
+  // Event handlers and deferred reveals read the latest window through refs, never a stale render's closure.
+  const latest = useRef({ shown: ports.shown, indexById, layout, range, start, end, viewport });
+  const pendingReveal = useRef<Reveal | null>(null);
+  const pendingRestore = useRef<number | null>(null);
+  const persistTimer = useRef<number | null>(null);
+  const revealer = useRef<(index: number, focus: boolean, block: ScrollLogicalPosition) => void>(() => undefined);
+  /**
+   * Stable across renders so effects can depend on it; a photo that is not shown yet, or whose projection is
+   * resetting in the same turn (`afterCommit`), is revealed once the new projection commits.
+   */
+  const revealPhoto = useCallback((id: string, block: ScrollLogicalPosition, options?: { afterCommit?: boolean; minReset?: number }) => {
+    if (options?.afterCommit || options?.minReset !== undefined) {
+      pendingReveal.current = { id, focus: false, block, attempts: 0, minReset: options.minReset };
+      return;
+    }
+    const index = latest.current.indexById.get(id);
+    if (index !== undefined) revealer.current(index, false, block);
+    else pendingReveal.current = { id, focus: false, block, attempts: 0 };
+  }, []);
+
+  const readViewport = (): GridViewport | null => {
+    const pane = ports.pane.current;
+    const grid = gridRef.current;
+    if (!pane || !grid || grid.clientWidth <= 0 || pane.clientHeight <= 0) return null;
+    const paneRect = pane.getBoundingClientRect();
+    const sticky = pane.querySelector<HTMLElement>('[data-project-selection-sticky="true"]');
+    const insetTop = sticky ? Math.max(0, Math.round(sticky.getBoundingClientRect().bottom - paneRect.top - pane.clientTop)) : 0;
+    const gridTop = grid.getBoundingClientRect().top - paneRect.top - pane.clientTop + pane.scrollTop;
+    return { width: grid.clientWidth, top: Math.round(pane.scrollTop + insetTop - gridTop), height: Math.max(1, pane.clientHeight - insetTop) };
+  };
+  /**
+   * Re-renders only when the measured width or the rows that should be mounted change, not on every scroll event.
+   * The decision is taken here rather than in a state updater, so an unchanged window never calls the detail view.
+   */
+  const syncViewport = (): boolean => {
+    const next = readViewport();
+    if (!next) return false;
+    const { viewport: current, layout: currentLayout, range: currentRange } = latest.current;
+    if (current && currentLayout && current.width === next.width && current.height === next.height) {
+      const nextRange = projectGridRange(currentLayout, next.top, next.height);
+      if (nextRange.startRow === currentRange.startRow && nextRange.endRow === currentRange.endRow) return false;
+    }
+    latest.current = { ...latest.current, viewport: next };
+    setViewport(next);
+    return true;
+  };
+
   const setFocusedPhoto = (id: string | null, index: number) => {
     focusedId.current = id;
     focusedIndex.current = index;
@@ -39,17 +157,110 @@ export function useProjectGridInteraction(ports: GridPorts) {
   };
   const scrollTop = useRef(readProjectGridView(ports.projectId).scrollTop);
   const gridColumns = () => {
+    if (latest.current.layout) return latest.current.layout.columns;
     const grid = gridRef.current;
     const first = grid?.querySelector<HTMLElement>('[data-project-doc-tile]');
     const gap = grid ? parseFloat(getComputedStyle(grid).columnGap) || 0 : 0;
     return grid && first ? Math.max(1, Math.floor((grid.clientWidth + gap) / (first.getBoundingClientRect().width + gap))) : 1;
   };
+  /**
+   * Brings a shown photo into view, then optionally focuses it. An unmounted photo is reached by scrolling the pane
+   * to its row first; the focus waits for the commit that mounts it.
+   */
+  const reveal = (index: number, focus: boolean, block: ScrollLogicalPosition) => {
+    const photo = latest.current.shown[index];
+    if (!photo) return;
+    const target = photoTarget(gridRef.current, photo.id);
+    if (target) {
+      pendingReveal.current = null;
+      target.scrollIntoView({ block });
+      if (focus) target.focus({ preventScroll: true });
+      return;
+    }
+    pendingReveal.current = { id: photo.id, focus, block, attempts: 0 };
+    scrollToRow(index, block);
+  };
+  /** Scrolls the pane to a row from the estimated layout; the photo's own scrollIntoView corrects it once mounted. */
+  const scrollToRow = (index: number, block: ScrollLogicalPosition): boolean => {
+    const pane = ports.pane.current;
+    const grid = gridRef.current;
+    const currentLayout = latest.current.layout;
+    if (!pane || !grid || !currentLayout) return false;
+    const row = Math.floor(index / currentLayout.columns);
+    const gridTop = grid.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop + pane.scrollTop;
+    const rowTop = gridTop + currentLayout.offsets[row];
+    const rowBottom = gridTop + currentLayout.offsets[row + 1];
+    if (block === 'center') pane.scrollTop = (rowTop + rowBottom - pane.clientHeight) / 2;
+    else if (rowTop < pane.scrollTop || block === 'start') pane.scrollTop = rowTop;
+    else pane.scrollTop = rowBottom - pane.clientHeight;
+    return syncViewport();
+  };
+
   useLayoutEffect(() => {
     scrollTop.current = readProjectGridView(ports.projectId).scrollTop;
+    pendingRestore.current = scrollTop.current > 0 ? scrollTop.current : null;
+    pendingReveal.current = null;
     const pane = ports.pane.current;
     if (pane) pane.scrollTop = scrollTop.current;
-    return () => { if (pane) writeProjectGridView(ports.projectId, { scrollTop: scrollTop.current }); };
+    return () => {
+      if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
+      persistTimer.current = null;
+      if (pane) writeProjectGridView(ports.projectId, { scrollTop: scrollTop.current });
+    };
   }, [ports.projectId, ports.pane]);
+  // Every commit: refresh the refs, measure one tile, restore a saved scroll once the full height stands, follow
+  // layout moves above the grid, and finish a reveal whose photo is now mounted.
+  useLayoutEffect(() => {
+    latest.current = { shown: ports.shown, indexById, layout, range, start, end, viewport };
+    revealer.current = reveal;
+    const grid = gridRef.current;
+    const pane = ports.pane.current;
+    let scheduled = false;
+    if (grid && layout) {
+      const tile = grid.querySelector<HTMLElement>('[data-project-doc-tile]');
+      const reason = grid.querySelector<HTMLElement>('[data-project-triage-reason]');
+      const reasonHeightNow = reason?.offsetHeight ?? 0;
+      const tileHeightNow = tile ? tile.offsetHeight - (tile.contains(reason) ? reasonHeightNow : 0) : 0;
+      if (tileHeightNow > 0 && (measured?.key !== metricsKey || Math.abs(measured.tile - tileHeightNow) > 0.5
+        || (reasonHeightNow > 0 && Math.abs(measured.reason - reasonHeightNow) > 0.5))) {
+        setMeasured({ key: metricsKey, tile: tileHeightNow, reason: reasonHeightNow || (measured?.key === metricsKey ? measured.reason : 0) });
+        scheduled = true;
+      }
+      if (pane && pendingRestore.current !== null) {
+        if (Math.abs(pane.scrollTop - pendingRestore.current) > 1) pane.scrollTop = pendingRestore.current;
+        pendingRestore.current = null;
+      }
+    }
+    if (syncViewport()) scheduled = true;
+    const wanted = pendingReveal.current;
+    if (wanted && (wanted.minReset === undefined || (ports.reset ?? 0) >= wanted.minReset)) {
+      if (!indexById.has(wanted.id)) pendingReveal.current = null;
+      else {
+        const target = photoTarget(grid, wanted.id);
+        if (target) {
+          pendingReveal.current = null;
+          target.scrollIntoView({ block: wanted.block });
+          if (wanted.focus) target.focus({ preventScroll: true });
+        } else if (layout && wanted.attempts < 3) {
+          // The first measured commit, or a corrected row estimate, can leave the photo just outside the window.
+          wanted.attempts += 1;
+          if (scrollToRow(indexById.get(wanted.id) ?? 0, wanted.block)) scheduled = true;
+          if (!scheduled) pendingReveal.current = null;
+        } else if (!scheduled) {
+          pendingReveal.current = null;
+        }
+      }
+    }
+  });
+  // The pane's content box narrows when its scrollbar appears, so observing the pane also catches grid width changes.
+  useEffect(() => {
+    const pane = ports.pane.current;
+    if (!pane || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => syncViewport());
+    observer.observe(pane);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- syncViewport reads only refs and functional state updates, so the first render's copy stays correct for the pane's lifetime.
+  }, [ports.pane]);
   useEffect(() => {
     if (scope.projectId === ports.projectId) writeProjectGridView(ports.projectId, { size: scope.size, square: scope.square, sort: scope.sort });
   }, [ports.projectId, scope]);
@@ -59,31 +270,110 @@ export function useProjectGridInteraction(ports: GridPorts) {
     if (extendRange) ports.selectRange(photo.id, ports.shown);
     else ports.select(photo.id);
     setFocusedPhoto(photo.id, index);
-    const buttons = gridRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]');
-    const target = buttons ? [...buttons].find(button => button.dataset.projectPhotoTarget === photo.id) : null;
-    target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'nearest' });
+    reveal(index, true, 'nearest');
   };
-  const quickLookIndex = quickLookId ? ports.shown.findIndex(ref => ref.id === quickLookId) : -1;
+  const quickLookIndex = quickLookId ? indexById.get(quickLookId) ?? -1 : -1;
   const quickLook = quickLookIndex >= 0 ? ports.shown[quickLookIndex] ?? null : null;
+  const beginRename = (photo: LibraryDocumentRef, targets: readonly LibraryDocumentRef[]) => {
+    const active = document.activeElement instanceof HTMLElement && !document.activeElement.closest('[role="menu"], [data-radix-menu-content]')
+      ? document.activeElement
+      : null;
+    renameOrigin.current = { id: photo.id, index: indexById.get(photo.id) ?? -1, opener: active };
+    ports.rename(targets);
+  };
   useLayoutEffect(() => {
+    const shownChanged = prevShownRef.current !== ports.shown;
+    prevShownRef.current = ports.shown;
+    const didScroll = scrolledRef.current;
+    scrolledRef.current = false;
+
     const previousId = wasQuickLookId.current;
     wasQuickLookId.current = quickLook ? quickLook.id : null;
+    const renameJustClosed = wasRenameOpen.current && !ports.renameOpen;
+    wasRenameOpen.current = ports.renameOpen;
+
     if (previousId !== null && !quickLook) {
-      const index = ports.shown.findIndex(ref => ref.id === previousId);
+      const index = indexById.get(previousId) ?? -1;
       const targetIndex = index >= 0 ? index : Math.min(focusedIndex.current, ports.shown.length - 1);
       const photo = ports.shown[targetIndex];
       if (photo) {
         setFocusedPhoto(photo.id, targetIndex);
-        const buttons = gridRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]');
-        const target = buttons ? [...buttons].find(button => button.dataset.projectPhotoTarget === photo.id) : null;
-        target?.focus({ preventScroll: true });
-        target?.scrollIntoView({ block: 'nearest' });
+        reveal(targetIndex, true, 'nearest');
       }
       return;
     }
-    if (focusedId.current && !ports.shown.some(photo => photo.id === focusedId.current)) {
-      setFocusedPhoto(null, focusedIndex.current);
-      if (document.activeElement === document.body) focusPhoto(Math.min(focusedIndex.current, ports.shown.length - 1));
+
+    if (renameJustClosed) {
+      const origin = renameOrigin.current;
+      renameOrigin.current = null;
+      if (origin) {
+        const nextIndex = indexById.get(origin.id) ?? -1;
+        if (nextIndex >= 0) {
+          if (origin.opener?.isConnected && nextIndex === origin.index && nextIndex >= visibleStart && nextIndex < visibleEnd) {
+            origin.opener.focus({ preventScroll: true });
+          } else {
+            setFocusedPhoto(origin.id, nextIndex);
+            reveal(nextIndex, true, 'nearest');
+          }
+          return;
+        }
+      }
+    }
+
+    const priorTarget = focusedTargetRef.current;
+    if (!priorTarget) {
+      if (focusedId.current && !indexById.has(focusedId.current)) setFocusedPhoto(null, focusedIndex.current);
+      return;
+    }
+    if (priorTarget.isConnected) {
+      const id = focusedId.current;
+      const nextIndex = id !== null ? indexById.get(id) ?? -1 : -1;
+      if (shownChanged && nextIndex >= 0 && nextIndex !== focusedIndex.current && document.activeElement === priorTarget) {
+        focusedIndex.current = nextIndex;
+        if (nextIndex < visibleStart || nextIndex >= visibleEnd) priorTarget.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    }
+
+    focusedTargetRef.current = null;
+    const active = document.activeElement;
+    const unclaimed = !active || active === document.body || active === document.documentElement;
+    const id = focusedId.current;
+    if (!unclaimed || quickLook !== null || ports.renameOpen || id === null) {
+      setGridFocused(false);
+      if (id !== null && !indexById.has(id)) setFocusedPhoto(null, focusedIndex.current);
+      return;
+    }
+
+    const nextIndex = indexById.get(id) ?? -1;
+    if (nextIndex >= 0) {
+      if (shownChanged && !didScroll) {
+        // A sort-changing edit moved the focused photo outside the window; follow its ID without altering selection.
+        setFocusedPhoto(id, nextIndex);
+        reveal(nextIndex, true, 'nearest');
+        return;
+      }
+      // Deliberate scrolling moved the window past the focused row; hand focus to a visible tile and keep selection.
+      if (visibleFallbackId) {
+        const handoff = photoTarget(gridRef.current, visibleFallbackId);
+        if (handoff) {
+          setFocusedPhoto(visibleFallbackId, indexById.get(visibleFallbackId) ?? 0);
+          handoff.focus({ preventScroll: true });
+          return;
+        }
+      }
+      setGridFocused(false);
+      return;
+    }
+
+    const neighborIndex = Math.min(focusedIndex.current, ports.shown.length - 1);
+    const neighbor = neighborIndex >= 0 ? ports.shown[neighborIndex] : undefined;
+    if (neighbor) {
+      setFocusedPhoto(neighbor.id, neighborIndex);
+      reveal(neighborIndex, true, 'nearest');
+    } else {
+      setFocusedPhoto(null, 0);
+      setGridFocused(false);
     }
   });
   // Quick Look previews shown photos and moves roving focus without changing selection membership.
@@ -94,9 +384,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     if (!nextPhoto || nextPhoto.id === quickLookId) return;
     setFocusedPhoto(nextPhoto.id, nextIndex);
     setQuickLookId(nextPhoto.id);
-    const buttons = gridRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]');
-    const target = buttons ? [...buttons].find(button => button.dataset.projectPhotoTarget === nextPhoto.id) : null;
-    target?.scrollIntoView({ block: 'nearest' });
+    reveal(nextIndex, false, 'nearest');
   };
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
     if (ports.busy || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
@@ -106,29 +394,67 @@ export function useProjectGridInteraction(ports: GridPorts) {
     const key = event.key;
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Enter', 'F2', '1', '2', '3', '4', '5', 'p', 'P', 'x', 'X'].includes(key)) return;
     event.preventDefault(); event.stopPropagation();
+    const index = indexById.get(photo.id) ?? -1;
     if (key.startsWith('Arrow')) {
-      focusPhoto(gridArrowIndex(ports.shown.findIndex(ref => ref.id === photo.id), key, gridColumns(), ports.shown.length), event.shiftKey);
+      focusPhoto(gridArrowIndex(index, key, gridColumns(), ports.shown.length), event.shiftKey);
     } else if (key === ' ') {
-      setFocusedPhoto(photo.id, ports.shown.findIndex(ref => ref.id === photo.id));
+      setFocusedPhoto(photo.id, index);
       setQuickLookId(photo.id);
     }
     else if (key === 'Enter') ports.open(photo);
-    else if (key === 'F2') ports.rename(ports.selected.has(photo.id) ? ports.selectedPhotos() : [photo]);
+    else if (key === 'F2') beginRename(photo, ports.selected.has(photo.id) ? ports.selectedPhotos() : [photo]);
     else if (/^[1-5]$/u.test(key)) ports.rate(photo, Number(key));
     else ports.flag(photo, key.toLowerCase() === 'p' ? 'pick' : 'reject');
   };
+  // One tile carries tabIndex 0. When focus is outside the grid and the roving target sits outside the visible
+  // viewport (in overscan or unmounted), a visible tile takes the stop so Tab re-entry never scrolls backward.
+  const roving = activeId ?? focusedId.current;
+  const rovingIndex = roving !== null ? indexById.get(roving) ?? -1 : -1;
+  const keepMountedRoving = gridFocused && rovingIndex >= start && rovingIndex < end;
+  const keepVisibleRoving = rovingIndex >= visibleStart && rovingIndex < visibleEnd;
+  const tabStopId = keepMountedRoving || keepVisibleRoving ? roving : visibleFallbackId;
   return {
-    gridRef, scope, size: PROJECT_GRID_SIZES[scope.size],
-    setSize: (size: number) => setScope(current => ({ ...current, size })),
+    gridRef, scope, size,
+    setSize: (next: number) => setScope(current => ({ ...current, size: next })),
     setSquare: (square: boolean) => setScope(current => ({ ...current, square })),
     setSort: (sort: typeof scope.sort) => setScope(current => ({ ...current, sort })),
-    onScroll: () => { if (ports.pane.current) { scrollTop.current = ports.pane.current.scrollTop; writeProjectGridView(ports.projectId, { scrollTop: scrollTop.current }); } },
+    onScroll: () => {
+      const pane = ports.pane.current;
+      if (!pane) return;
+      scrollTop.current = pane.scrollTop;
+      if (syncViewport()) scrolledRef.current = true;
+      // Persisting reads and rewrites the whole saved view, so it waits for the scroll to settle.
+      if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
+      const projectId = ports.projectId;
+      persistTimer.current = window.setTimeout(() => {
+        persistTimer.current = null;
+        writeProjectGridView(projectId, { scrollTop: scrollTop.current });
+      }, 150);
+    },
+    /** The mounted slice of the shown photos, with the padding that stands in for the rows above and below it. */
+    window: { items, start, paddingTop, paddingBottom },
+    tabStopId,
+    /** Scrolls a shown photo into view even when its row is not mounted yet. */
+    revealPhoto,
+    isRevealing: (id: string) => pendingReveal.current?.id === id,
+    beginRename,
     quickLook,
     quickLookIndex,
     stepQuickLook,
     closeQuickLook: () => setQuickLookId(null),
     keyDown,
-    tabIndex: (id: string) => id === (ports.shown.find(ref => ref.id === (activeId ?? focusedId.current))?.id ?? ports.shown.find(ref => ports.selected.has(ref.id))?.id ?? ports.shown[0]?.id) ? 0 : -1,
-    focus: (id: string) => setFocusedPhoto(id, ports.shown.findIndex(photo => photo.id === id)),
+    focus: (id: string, target: HTMLButtonElement) => {
+      focusedTargetRef.current = target;
+      scrolledRef.current = false;
+      setGridFocused(current => (current ? current : true));
+      setFocusedPhoto(id, indexById.get(id) ?? -1);
+    },
+    blur: (event: FocusEvent<HTMLButtonElement>) => {
+      if (!event.currentTarget.isConnected) return;
+      const next = event.relatedTarget;
+      if (next instanceof HTMLElement && next.hasAttribute('data-project-photo-target')) return;
+      focusedTargetRef.current = null;
+      setGridFocused(current => (current ? false : current));
+    },
   };
 }
