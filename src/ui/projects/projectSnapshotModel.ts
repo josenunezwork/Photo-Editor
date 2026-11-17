@@ -18,7 +18,11 @@ export function editableSnapshotDecision(assessment: ProjectSnapshotCapacityAsse
     case 'storage-unavailable':
       return { kind: 'blocked', message: 'Library storage is unavailable. Enable browser storage and try again.' };
     case 'blocked':
-      return { kind: 'blocked', message: 'This document exceeds the available Library snapshot storage budget. Free Library space or reduce the document size and try again.' };
+      return {
+        kind: 'blocked',
+        message: assessment.blockedMessage
+          ?? 'This document exceeds the available Library snapshot storage budget. Free Library space or reduce the document size and try again.',
+      };
   }
 }
 

@@ -47,6 +47,7 @@ import type {
   SavedProjectDocumentSnapshot,
 } from '@/lib/library/projectDocuments';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
+import { pixelsToLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type {
   LibraryDocumentRef,
   LibraryProject,
@@ -379,7 +380,13 @@ export async function importProjectArchive(
         addedDocuments.push({ title: entry.title, reason: 'Added to the Local project.' });
       } else {
         const summary = await deps.ingestFiles(
-          [{ file: new File([toArrayBuffer(bytes)], basePath(entry.entry)) }],
+          [{
+            file: new File([toArrayBuffer(bytes)], basePath(entry.entry)),
+            title: entry.title,
+            addedAt: entry.addedAt,
+            ...(entry.rating !== undefined ? { rating: entry.rating } : {}),
+            ...(entry.flag !== undefined ? { flag: entry.flag } : {}),
+          }],
           project.id,
         );
         added += summary.added;
@@ -423,9 +430,13 @@ async function importSnapshotDocument(
     width: entry.width,
     height: entry.height,
     layerCount: entry.layerCount,
-    thumbnail: null,
-    source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId },
-    addedAt: Date.now(),
+    thumbnail: pixelsToLibraryThumbnail(snapshot.composite),
+    source: {
+      kind: 'snapshot',
+      tileDocumentId: saved.tileDocumentId,
+      ...(saved.fidelity !== undefined ? { fidelity: saved.fidelity } : {}),
+    },
+    addedAt: entry.addedAt,
     revisionAtAdd: snapshot.document.revision,
     storageBytes: saved.estimatedBytes,
     ...(entry.rating !== undefined ? { rating: entry.rating } : {}),

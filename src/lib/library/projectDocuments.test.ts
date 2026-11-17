@@ -33,7 +33,10 @@ import {
   assembleSnapshotPixelBuffer,
   assessProjectSnapshotCapacity,
   deleteProjectDocumentSnapshot,
+  downsamplePixelBuffer,
   estimateProjectSnapshotBytes,
+  loadProjectDocumentComposite,
+  loadProjectDocumentFittedComposite,
   loadProjectDocumentSnapshotHeader,
   loadProjectDocumentSnapshotResource,
   loadProjectDocumentSnapshot,
@@ -193,15 +196,46 @@ describe('snapshot estimation and capacity', () => {
       .toBeGreaterThanOrEqual(profile.byteLength + selection.data.byteLength);
   });
 
-  it('offers rather than silently selecting flattened when editable exceeds the transient ceiling', async () => {
-    const layer = createRasterLayer({ name: 'Large', width: 6_000, height: 6_000 });
-    const document = createDocument({ name: 'Large', width: 6_000, height: 6_000, layers: [layer] });
-    const result = await assessProjectSnapshotCapacity(document, 'editable');
+  it('admits 24 MP and 50 MP single-layer adjustment edits as editable, while offering flattened for huge multi-layer stacks', async () => {
+    // 24 MP (6016×4016) single-layer photo with non-destructive adjustment layers.
+    const base24 = createRasterLayer({ name: 'Photo 24MP', width: 6_016, height: 4_016 });
+    const adjExposure = {
+      ...createRasterLayer({ name: 'Exposure', width: 6_016, height: 4_016 }),
+      type: 'adjustment' as const,
+      adjustment: { type: 'exposure' as const, params: { exposure: 0.5, offset: 0, gammaCorrection: 1 } },
+    };
+    const doc24 = createDocument({
+      name: '24MP Edit',
+      width: 6_016,
+      height: 4_016,
+      layers: [base24, adjExposure as unknown as typeof base24],
+    });
+    const res24 = await assessProjectSnapshotCapacity(doc24, 'editable');
+    expect(res24.requested.transientLimitExceeded).toBe(false);
+    expect(res24.decision).toBe('save-requested');
 
-    expect(result.requested.estimatedBytes).toBeGreaterThan(MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
-    expect(result.requested.transientLimitExceeded).toBe(true);
-    expect(result.flattenedAlternative?.canSave).toBe(true);
-    expect(result.decision).toBe('offer-flattened');
+    // 50.3 MP (5792×8688) single-layer photo with non-destructive adjustment layers.
+    const base50 = createRasterLayer({ name: 'Photo 50MP', width: 5_792, height: 8_688 });
+    const doc50 = createDocument({
+      name: '50MP Edit',
+      width: 5_792,
+      height: 8_688,
+      layers: [base50, { ...adjExposure, width: 5_792, height: 8_688 } as unknown as typeof base50],
+    });
+    const res50 = await assessProjectSnapshotCapacity(doc50, 'editable');
+    expect(res50.requested.transientLimitExceeded).toBe(false);
+    expect(res50.decision).toBe('save-requested');
+
+    // Multi-layer stack exceeding the editable transient ceiling still offers flattened rather than silently downgrading.
+    const multiLayers = Array.from({ length: 4 }, (_, index) =>
+      createRasterLayer({ name: `Layer ${index}`, width: 5_792, height: 8_688 }),
+    );
+    const hugeMulti = createDocument({ name: 'Huge Stack', width: 5_792, height: 8_688, layers: multiLayers });
+    const multiRes = await assessProjectSnapshotCapacity(hugeMulti, 'editable');
+    expect(multiRes.requested.estimatedBytes).toBeGreaterThan(MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
+    expect(multiRes.requested.transientLimitExceeded).toBe(true);
+    expect(multiRes.flattenedAlternative?.canSave).toBe(true);
+    expect(multiRes.decision).toBe('offer-flattened');
   });
 
   it('includes current aggregate tile residency in the capacity result', async () => {
@@ -1307,5 +1341,340 @@ describe('preallocated fresh project snapshots', () => {
       layerCount: 2, thumbnail: '', addedAt: 1, source: { kind: 'snapshot', tileDocumentId: output.tileDocumentId } }] });
     expect(await discardFreshProjectDocumentSnapshotV1(output)).toEqual({ status: 'retained', reason: 'referenced-or-moved' });
     expect(await loadProjectDocumentSnapshot(output.tileDocumentId)).not.toBeNull();
+  });
+
+  it('reclaims physical snapshot bytes immediately when removeDocumentFromProject removes a snapshot', async () => {
+    const { useLibraryStore } = await import('@/state/libraryStore');
+    const source = input();
+    const saved = await saveProjectDocumentSnapshotDetailed(source);
+    const project = await useLibraryStore.getState().createProject('Immediate reclaim');
+    const ref: LibraryDocumentRef = {
+      id: 'doc-reclaim',
+      title: 'Large photo',
+      width: source.document.width,
+      height: source.document.height,
+      layerCount: source.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+      storageBytes: saved.estimatedBytes,
+      addedAt: 10,
+    };
+    await useLibraryStore.getState().addDocumentToProject(project.id, ref);
+
+    const before = await assessProjectSnapshotCapacity(source.document, 'editable');
+    expect(before.aggregateBytes).toBeGreaterThan(0);
+
+    // Remove the snapshot from the project WITHOUT reloading or running hydration reconciliation.
+    await useLibraryStore.getState().removeDocumentFromProject(project.id, ref.id);
+
+    expect(await loadProjectDocumentSnapshot(saved.tileDocumentId)).toBeNull();
+    const after = await assessProjectSnapshotCapacity(source.document, 'editable');
+    expect(after.aggregateBytes).toBe(0);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('keeps shared snapshot bytes when removing from one project and reclaims immediately on the final removal', async () => {
+    const { useLibraryStore } = await import('@/state/libraryStore');
+    const source = input();
+    const saved = await saveProjectDocumentSnapshotDetailed(source);
+    const first = await useLibraryStore.getState().createProject('First');
+    const ref: LibraryDocumentRef = {
+      id: 'doc-shared',
+      title: 'Shared photo',
+      width: source.document.width,
+      height: source.document.height,
+      layerCount: source.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+      storageBytes: saved.estimatedBytes,
+      addedAt: 10,
+    };
+    await useLibraryStore.getState().addDocumentToProject(first.id, ref);
+    const duplicate = await useLibraryStore.getState().duplicateProject(first.id);
+    expect(duplicate).not.toBeNull();
+
+    // Removing from the first project keeps the shared physical snapshot alive.
+    await useLibraryStore.getState().removeDocumentFromProject(first.id, ref.id);
+    expect(await loadProjectDocumentSnapshot(saved.tileDocumentId)).not.toBeNull();
+
+    // Removing from the duplicate project reclaims physical bytes immediately.
+    await useLibraryStore.getState().removeDocumentFromProject(duplicate!.id, duplicate!.documents[0]!.id);
+    expect(await loadProjectDocumentSnapshot(saved.tileDocumentId)).toBeNull();
+    expect((await assessProjectSnapshotCapacity(source.document, 'editable')).aggregateBytes).toBe(0);
+  });
+
+  it('downsamples saved composites to fitted display resolution without upscaling smaller snapshots', async () => {
+    const width = 600;
+    const height = 400;
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = 180;
+      data[i + 1] = 120;
+      data[i + 2] = 60;
+      data[i + 3] = 255;
+    }
+    const layer = createRasterLayer({ id: 'layer-fit', name: 'Landscape', width, height });
+    const doc = createDocument({ name: 'Landscape', width, height, layers: [layer], activeLayerId: layer.id });
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: doc,
+      fidelity: 'flattened',
+      composite: { width, height, data },
+      readLayerPixels: () => null,
+    });
+
+    const fitted = await loadProjectDocumentFittedComposite(saved.tileDocumentId, 256);
+    expect(fitted).not.toBeNull();
+    expect(fitted!.sourceWidth).toBe(width);
+    expect(fitted!.sourceHeight).toBe(height);
+    expect(fitted!.pixels.width).toBe(256);
+    expect(fitted!.pixels.height).toBe(171);
+    expect(fitted!.pixels.data[0]).toBe(180);
+    expect(fitted!.pixels.data[1]).toBe(120);
+    expect(fitted!.pixels.data[2]).toBe(60);
+    expect(fitted!.pixels.data[3]).toBe(255);
+
+    // Smaller than maxEdge: returns exact dimensions without upscaling.
+    const unscaled = downsamplePixelBuffer({ width: 120, height: 80, data: data.subarray(0, 120 * 80 * 4) }, 1024);
+    expect(unscaled.width).toBe(120);
+    expect(unscaled.height).toBe(80);
+  });
+
+  it('stores the base raster source once across unadjusted and adjusted editable snapshots while persisting adjustments as data', async () => {
+    const width = 64;
+    const height = 48;
+    const sourceData = new Uint8Array(width * height * 4);
+    for (let i = 0; i < sourceData.length; i += 4) {
+      sourceData[i] = (i * 13) & 255;
+      sourceData[i + 1] = (i * 29) & 255;
+      sourceData[i + 2] = (i * 53) & 255;
+      sourceData[i + 3] = 255;
+    }
+    const basePixels: PixelBuffer = { width, height, data: sourceData };
+    const baseLayer = createRasterLayer({ id: 'photo-base', name: 'Photo', width, height });
+    const uneditedDoc = createDocument({
+      name: 'Camera Shot',
+      width,
+      height,
+      layers: [baseLayer],
+      activeLayerId: baseLayer.id,
+    });
+
+    // Initial unedited snapshot: composite and layer source are identical and must share a single physical CAS entry.
+    const initialSaved = await saveProjectDocumentSnapshotDetailed({
+      document: uneditedDoc,
+      fidelity: 'editable',
+      composite: basePixels,
+      readLayerPixels: (layer) => (layer.id === baseLayer.id ? basePixels : null),
+    });
+
+    const countCasEntries = async (): Promise<string[]> => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open('gimpshop-library-tiles', 2);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+        const req = db.transaction('tiles', 'readonly').objectStore('tiles').getAllKeys();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      return keys.filter((k): k is string => typeof k === 'string' && k.startsWith('__cas__:'));
+    };
+
+    const casAfterInitial = await countCasEntries();
+    expect(casAfterInitial).toHaveLength(1);
+
+    // Apply non-destructive adjustment: composite changes, base source pixels stay identical.
+    const adjustedData = new Uint8Array(sourceData.length);
+    for (let i = 0; i < sourceData.length; i += 4) {
+      adjustedData[i] = Math.min(255, sourceData[i]! + 30);
+      adjustedData[i + 1] = Math.min(255, sourceData[i + 1]! + 20);
+      adjustedData[i + 2] = Math.max(0, sourceData[i + 2]! - 10);
+      adjustedData[i + 3] = 255;
+    }
+    const adjustedLayer = {
+      ...baseLayer,
+      adjustments: [{ id: 'adj-1', type: 'brightness-contrast' as const, enabled: true, params: { brightness: 18, contrast: 12 } }],
+    };
+    const editedDoc = {
+      ...uneditedDoc,
+      revision: 2,
+      layers: [adjustedLayer as unknown as typeof baseLayer],
+    };
+
+    const editedSaved = await saveProjectDocumentSnapshotDetailed({
+      document: editedDoc,
+      fidelity: 'editable',
+      composite: { width, height, data: adjustedData },
+      readLayerPixels: (layer) => (layer.id === baseLayer.id ? basePixels : null),
+    });
+
+    // Only ONE new CAS entry (for the new composite) was added; the base source was reused!
+    const casAfterEdit = await countCasEntries();
+    expect(casAfterEdit).toHaveLength(2);
+
+    // Deleting the initial snapshot keeps the shared base source intact for the edited snapshot.
+    await deleteProjectDocumentSnapshot(initialSaved.tileDocumentId);
+    const loadedEdited = await loadProjectDocumentSnapshot(editedSaved.tileDocumentId);
+    expect(loadedEdited?.fidelity).toBe('editable');
+    expect(loadedEdited?.layerPixels.get(baseLayer.id)?.data).toEqual(sourceData);
+    expect(loadedEdited?.composite.data).toEqual(adjustedData);
+    expect((loadedEdited?.document.layers[0] as unknown as { adjustments?: unknown[] })?.adjustments).toEqual([
+      { id: 'adj-1', type: 'brightness-contrast', enabled: true, params: { brightness: 18, contrast: 12 } },
+    ]);
+  });
+
+  it('enforces real origin quota with headroom and reports both needed space and reclaimable Library bytes when full', async () => {
+    const existing = twoLayerDocument();
+    const savedHead = await saveProjectDocumentSnapshotDetailed({
+      document: existing.document,
+      composite: existing.composite,
+      readLayerPixels: (layer) => existing.sources.get(layer.id) ?? null,
+    });
+    const savedOldVersion = await saveProjectDocumentSnapshotDetailed({
+      document: existing.document,
+      composite: existing.composite,
+      readLayerPixels: (layer) => existing.sources.get(layer.id) ?? null,
+    });
+    await saveProject({
+      id: 'proj-quota',
+      name: 'Quota Test',
+      createdAt: 1,
+      updatedAt: 1,
+      documents: [{
+        id: 'doc-quota',
+        title: 'Existing',
+        width: existing.document.width,
+        height: existing.document.height,
+        layerCount: existing.document.layers.length,
+        thumbnail: null,
+        source: { kind: 'snapshot', tileDocumentId: savedHead.tileDocumentId, fidelity: 'editable' },
+        storageBytes: savedHead.estimatedBytes,
+        versions: [{
+          id: 'ver-quota-1',
+          tileDocumentId: savedOldVersion.tileDocumentId,
+          savedAt: 1,
+          estimatedBytes: savedOldVersion.estimatedBytes,
+          revisionAtSave: 1,
+          fidelity: 'editable',
+        }],
+        addedAt: 1,
+      }],
+    });
+
+    // Plenty of origin quota (12 GiB total, 200 MiB used): 24 MP editable capture is admitted.
+    vi.stubGlobal('navigator', {
+      storage: {
+        estimate: vi.fn(async () => ({
+          usage: 200 * 1024 * 1024,
+          quota: 12 * 1024 * 1024 * 1024,
+        })),
+      },
+    });
+    try {
+      const layer24 = createRasterLayer({ name: 'Photo', width: 6_016, height: 4_016 });
+      const doc24 = createDocument({ name: 'Photo', width: 6_016, height: 4_016, layers: [layer24] });
+      const ample = await assessProjectSnapshotCapacity(doc24, 'editable');
+      expect(ample.decision).toBe('save-requested');
+
+      // Exhausted origin quota (500 MiB quota, 495 MiB used -> 0 B available after headroom).
+      vi.stubGlobal('navigator', {
+        storage: {
+          estimate: vi.fn(async () => ({
+            usage: 495 * 1024 * 1024,
+            quota: 500 * 1024 * 1024,
+          })),
+        },
+      });
+
+      const tight = await assessProjectSnapshotCapacity(doc24, 'editable');
+      expect(tight.decision).toBe('blocked');
+      expect(tight.reclaimableBytes).toBeGreaterThan(0);
+      // The version shares every raster with the current photo: removing it frees
+      // nothing, and shared rasters are counted once in the total.
+      expect(tight.versionReclaimableBytes).toBe(0);
+      expect(tight.reclaimableBytes).toBeLessThanOrEqual(savedHead.estimatedBytes);
+
+      // Attempting a physical snapshot save when origin quota is exhausted names both needed and reclaimable bytes.
+      const nextPixels = new Uint8Array(existing.composite.data.length);
+      for (let i = 0; i < nextPixels.length; i += 4) {
+        nextPixels[i] = (i * 73) & 255;
+        nextPixels[i + 1] = (i * 41) & 255;
+        nextPixels[i + 2] = (i * 19) & 255;
+        nextPixels[i + 3] = 255;
+      }
+      await expect(saveProjectDocumentSnapshotDetailed({
+        document: existing.document,
+        fidelity: 'flattened',
+        composite: { width: existing.document.width, height: existing.document.height, data: nextPixels },
+        readLayerPixels: () => null,
+      })).rejects.toThrow(/needs .*can be freed/i);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('snapshot format compatibility (legacy tiles beside shared resources)', () => {
+  beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('IDBKeyRange', IDBKeyRange); });
+
+  async function libraryTileKeys(): Promise<string[]> {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(PROJECT_SNAPSHOT_TILE_DATABASE);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const request = db.transaction('tiles', 'readonly').objectStore('tiles').getAllKeys();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return keys.filter((key): key is string => typeof key === 'string');
+  }
+
+  it('opens a snapshot written by an older build identically after newer snapshots share the database', async () => {
+    const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
+    await storeRawSnapshot('legacy-head', document, new Map([
+      [PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite],
+      [projectSnapshotLayerSourceResourceId(background.id), sources.get(background.id)!],
+      [projectSnapshotLayerSourceResourceId(overlay.id), sources.get(overlay.id)!],
+      [projectSnapshotLayerMaskResourceId(overlay.id), masks.get(overlay.id)!],
+    ]), 'editable');
+    const before = await loadProjectDocumentSnapshot('legacy-head');
+    const fittedBefore = await loadProjectDocumentFittedComposite('legacy-head', 3);
+
+    // A newer build saves a version whose base raster equals the legacy one.
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: { ...document, revision: document.revision + 1 },
+      fidelity: 'editable',
+      composite: solidBuffer(6, 4, 7),
+      readLayerPixels: (layer) => sources.get(layer.id) ?? null,
+      readMaskPixels: (layer) => masks.get(layer.id) ?? null,
+    });
+    expect((await libraryTileKeys()).some((key) => key.startsWith('__cas__:'))).toBe(true);
+
+    const after = await loadProjectDocumentSnapshot('legacy-head');
+    expect(after?.fidelity).toBe('editable');
+    expect(after?.document).toEqual(before?.document);
+    expect(after?.composite.data).toEqual(composite.data);
+    expect(after?.layerPixels.get(background.id)?.data).toEqual(sources.get(background.id)?.data);
+    expect(after?.layerPixels.get(overlay.id)?.data).toEqual(sources.get(overlay.id)?.data);
+    expect(after?.maskPixels.get(overlay.id)?.data).toEqual(masks.get(overlay.id)?.data);
+    expect(await loadProjectDocumentFittedComposite('legacy-head', 3)).toEqual(fittedBefore);
+
+    // Removing either format leaves the other intact, and integrity repair keeps shared rasters.
+    await deleteProjectDocumentSnapshot('legacy-head');
+    await reconcileProjectDocumentTileIntegrity();
+    const newer = await loadProjectDocumentSnapshot(saved.tileDocumentId);
+    expect(newer?.layerPixels.get(overlay.id)?.data).toEqual(sources.get(overlay.id)?.data);
+    expect(newer?.maskPixels.get(overlay.id)?.data).toEqual(masks.get(overlay.id)?.data);
+    expect(newer?.composite.data).toEqual(solidBuffer(6, 4, 7).data);
+
+    await storeRawSnapshot('legacy-second', document, new Map([[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite]]), 'flattened');
+    await deleteProjectDocumentSnapshot(saved.tileDocumentId);
+    expect((await libraryTileKeys()).some((key) => key.startsWith('__cas__:'))).toBe(false);
+    expect((await loadProjectDocumentComposite('legacy-second'))?.data).toEqual(composite.data);
   });
 });

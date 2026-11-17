@@ -56,6 +56,7 @@ export interface ProjectDocumentVersionNextV1 {
   tileDocumentId: string;
   estimatedBytes: number;
   fidelity?: SnapshotFidelity;
+  thumbnail?: string | null;
   title?: string;
   width?: number;
   height?: number;
@@ -63,9 +64,30 @@ export interface ProjectDocumentVersionNextV1 {
   revision?: number;
 }
 
-interface CapacitySafeVersionPlanV1 {
-  readonly project: LibraryProject | null;
-  readonly refusal: CapacitySafeVersionRefusalV1 | null;
+export interface VersionSaveEvictionOptionsV1 {
+  /** Pin this existing version (“keep forever”) in the same transaction so it is never auto-removed. */
+  readonly pinVersionId?: string;
+  /** Exact unpinned version id confirmed by the user for replacement; mismatches refuse to evict. */
+  readonly allowEvictVersionId?: string;
+}
+
+function sortVersionsChronological(versions: readonly LibraryDocumentVersion[]): LibraryDocumentVersion[] {
+  return [...versions].sort(
+    (left, right) => (left.savedAt - right.savedAt) || left.id.localeCompare(right.id),
+  );
+}
+
+/**
+ * Returns the oldest unpinned version that saving one new version would evict
+ * once unpinned versions exceed `maxVersions`, or `null` when nothing drops.
+ * Pinned versions are never eligible for automatic removal.
+ */
+export function findVersionToEvictOnSave(
+  ref: Pick<LibraryDocumentRef, 'versions'>,
+  maxVersions: number,
+): LibraryDocumentVersion | null {
+  const unpinned = sortVersionsChronological(ref.versions ?? []).filter((version) => !version.pinned);
+  return unpinned.length + 1 > maxVersions ? (unpinned[0] ?? null) : null;
 }
 
 export function planProjectDocumentVersionV1(
@@ -75,9 +97,17 @@ export function planProjectDocumentVersionV1(
   versionId: string,
   savedAt: number,
   maxVersions: number,
+  options?: VersionSaveEvictionOptionsV1,
 ): LibraryProject | null {
   const ref = project.documents.find((document) => document.id === refId);
   if (!ref || ref.source.kind !== 'snapshot') return null;
+  const priorVersions = options?.pinVersionId
+    ? (ref.versions ?? []).map((version) =>
+        version.id === options.pinVersionId ? { ...version, pinned: true } : version)
+    : [...(ref.versions ?? [])];
+  if (options?.pinVersionId && !priorVersions.some((version) => version.id === options.pinVersionId && version.pinned)) {
+    return null;
+  }
   const archivedHead: LibraryDocumentVersion = {
     id: versionId,
     tileDocumentId: ref.source.tileDocumentId,
@@ -90,10 +120,20 @@ export function planProjectDocumentVersionV1(
     height: ref.height,
     layerCount: ref.layerCount,
   };
-  const combined = [...(ref.versions ?? []), archivedHead].sort(
-    (left, right) => (left.savedAt - right.savedAt) || left.id.localeCompare(right.id),
-  );
-  const retainedVersions = combined.slice(Math.max(0, combined.length - maxVersions));
+  const combined = sortVersionsChronological([...priorVersions, archivedHead]);
+  const unpinned = combined.filter((version) => !version.pinned);
+  const evictCount = Math.max(0, unpinned.length - maxVersions);
+  const evictedIds = new Set(unpinned.slice(0, evictCount).map((version) => version.id));
+  // A version is only ever removed by name: no confirmed id, no eviction.
+  // A named version that would not be the one to go is a stale choice: refuse it too.
+  const named = options?.allowEvictVersionId;
+  if ((evictedIds.size > 0 || named !== undefined)
+    && (named === undefined || evictedIds.size !== 1 || !evictedIds.has(named))) {
+    return null;
+  }
+  const retainedVersions = evictedIds.size === 0
+    ? combined
+    : combined.filter((version) => version.pinned || !evictedIds.has(version.id));
   const updatedRef: LibraryDocumentRef = {
     ...ref,
     source: {
@@ -102,6 +142,7 @@ export function planProjectDocumentVersionV1(
       fidelity: next.fidelity ?? ref.source.fidelity,
     },
     storageBytes: next.estimatedBytes,
+    ...(next.thumbnail !== undefined ? { thumbnail: next.thumbnail } : {}),
     title: next.title ?? ref.title,
     width: next.width ?? ref.width,
     height: next.height ?? ref.height,
@@ -114,6 +155,11 @@ export function planProjectDocumentVersionV1(
     updatedAt: Math.max(savedAt, project.updatedAt + 1),
     documents: project.documents.map((document) => document.id === refId ? updatedRef : document),
   };
+}
+
+interface CapacitySafeVersionPlanV1 {
+  readonly project: LibraryProject | null;
+  readonly refusal: CapacitySafeVersionRefusalV1 | null;
 }
 
 export function planCapacitySafeProjectDocumentVersionV1(
@@ -175,6 +221,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
         fidelity: next.fidelity ?? ref.source.fidelity,
       },
       storageBytes: next.estimatedBytes,
+      ...(next.thumbnail !== undefined ? { thumbnail: next.thumbnail } : {}),
       title: next.title ?? ref.title,
       width: next.width ?? ref.width,
       height: next.height ?? ref.height,
@@ -207,10 +254,9 @@ export function planCapacitySafeProjectDocumentVersionV1(
   if (mode === 'preserve-head' && retained.some((version) => version.id === versionId)) {
     return { project: null, refusal: 'version-already-reserved' };
   }
-  const combined = [...retained, archivedHead].sort(
-    (left, right) => (left.savedAt - right.savedAt) || left.id.localeCompare(right.id),
-  );
-  if (combined.length > maxVersions) return { project: null, refusal: 'version-slots-full' };
+  const combined = sortVersionsChronological([...retained, archivedHead]);
+  const unpinnedCount = combined.filter((version) => !version.pinned).length;
+  if (unpinnedCount > maxVersions) return { project: null, refusal: 'version-slots-full' };
 
   if (mode === 'preserve-head') {
     if (next.tileDocumentId !== ref.source.tileDocumentId) {
@@ -235,6 +281,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
       fidelity: next.fidelity ?? ref.source.fidelity,
     },
     storageBytes: next.estimatedBytes,
+    ...(next.thumbnail !== undefined ? { thumbnail: next.thumbnail } : {}),
     title: next.title ?? ref.title,
     width: next.width ?? ref.width,
     height: next.height ?? ref.height,
@@ -286,6 +333,7 @@ export function planRestoreProjectDocumentVersionV1(
   savedAt: number,
   expected?: RestoreProjectDocumentVersionExpectationV1,
   assertMayRestore?: () => boolean,
+  restoredThumbnail?: string | null,
 ): RestoreProjectDocumentVersionPlanV1 {
   const ref = project.documents.find((document) => document.id === refId);
   if (expected) {
@@ -331,6 +379,7 @@ export function planRestoreProjectDocumentVersionV1(
   const versions = (ref.versions ?? []).map((version) => version.id === versionId ? archivedHead : version);
   const updatedRef: LibraryDocumentRef = {
     ...ref,
+    ...(restoredThumbnail !== undefined ? { thumbnail: restoredThumbnail } : {}),
     title: target.title ?? ref.title,
     width: target.width ?? ref.width,
     height: target.height ?? ref.height,

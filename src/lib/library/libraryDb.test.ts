@@ -1537,11 +1537,24 @@ describe('pushProjectDocumentVersionIfCapacityV1 (CR4 — a restore point never 
     expect(after?.documents[0]?.versions?.[0]?.id).toBe('version-0');
   });
 
-  it('is the difference from the ordinary push, which evicts the oldest', async () => {
+  it('differs from the ordinary push, which evicts only the version the caller names', async () => {
     await saveProject(projectWithVersions(MAX_DOCUMENT_VERSIONS));
 
+    // No named version: the ordinary push refuses rather than drop anything.
+    const unnamed = await pushProjectDocumentVersion(
+      'project-1', 'doc-1', nextHead, 'version-unnamed', 6_000,
+    );
+    expect(unnamed.status).toBe('no-op');
+    expect((await loadProject('project-1'))?.documents[0]?.versions).toHaveLength(MAX_DOCUMENT_VERSIONS);
+
+    // A name that is not the oldest unpinned version is refused too.
+    const misnamed = await pushProjectDocumentVersion(
+      'project-1', 'doc-1', nextHead, 'version-misnamed', 6_001, { allowEvictVersionId: 'version-1' },
+    );
+    expect(misnamed.status).toBe('no-op');
+
     const evicting = await pushProjectDocumentVersion(
-      'project-1', 'doc-1', nextHead, 'version-evicting', 6_000,
+      'project-1', 'doc-1', nextHead, 'version-evicting', 6_002, { allowEvictVersionId: 'version-0' },
     );
     expect(evicting.status).toBe('changed');
     const stored = await loadProject('project-1');

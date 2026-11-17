@@ -160,7 +160,7 @@ export function createProjectLookRolloutGateV1(
             return {
               isSnapshot: ref.source.kind === 'snapshot',
               headTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : '',
-              versionCount: ref.versions?.length ?? 0,
+              versionCount: (ref.versions ?? []).filter((version) => !version.pinned).length,
             };
           }
           return null;

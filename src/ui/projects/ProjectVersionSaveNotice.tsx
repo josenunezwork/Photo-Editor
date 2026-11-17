@@ -3,9 +3,10 @@ import type { ProjectVersionSaveView } from './useProjectVersionSaveWorkflow';
 import { PROJECT_VERSION_SAVE_COPY as COPY } from './projectVersionSaveCopy';
 
 const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary hover:bg-hover';
-export function ProjectVersionSaveNotice({ view, resultRef, onDismiss, onViewVersions }: {
+export function ProjectVersionSaveNotice({ view, resultRef, onRetry, onDismiss, onViewVersions }: {
   view: ProjectVersionSaveView | null;
   resultRef: RefObject<HTMLElement>;
+  onRetry?: (view: ProjectVersionSaveView) => void;
   onDismiss: (view: ProjectVersionSaveView, focusOwner?: HTMLElement) => void;
   onViewVersions: (view: ProjectVersionSaveView) => void;
 }) {
@@ -17,6 +18,9 @@ export function ProjectVersionSaveNotice({ view, resultRef, onDismiss, onViewVer
     {terminal ? <>
       <p className="text-[11px] leading-4 text-secondary">{COPY.viewNotice}</p>
       <div className="flex flex-wrap gap-2">
+        {view.phase === 'blocked' && onRetry ? (
+          <button className={BUTTON} onClick={() => onRetry(view)} type="button">{COPY.retry}</button>
+        ) : null}
         <button className={BUTTON} onClick={() => onViewVersions(view)} type="button">{COPY.view}</button>
         <button className={BUTTON} onClick={event => onDismiss(view, event.currentTarget)} type="button">{COPY.dismiss}</button>
       </div>

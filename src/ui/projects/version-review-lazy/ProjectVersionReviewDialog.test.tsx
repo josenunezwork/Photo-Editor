@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+import { render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createBlankDocument } from '@/model/Document';
+import type { PixelBuffer } from '@/lib/export/encode';
+import { ProjectVersionReviewDialog } from './ProjectVersionReviewDialog';
+import { VERSION_REVIEW_COPY } from './versionReviewCopy';
+import { VERSION_REVIEW_PREVIEW_EDGE, fittedVersionReviewSize, type VersionReviewTarget } from './versionReviewModel';
+
+const mocks = vi.hoisted(() => ({
+  loadHeader: vi.fn(),
+  loadFitted: vi.fn(),
+}));
+
+vi.mock('@/lib/library/projectDocuments', () => ({
+  loadProjectDocumentSnapshotHeader: (...args: unknown[]) => mocks.loadHeader(...args),
+  loadProjectDocumentFittedComposite: (...args: unknown[]) => mocks.loadFitted(...args),
+}));
+
+function solidPreview(width: number, height: number, r: number, g: number, b: number): PixelBuffer {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = r;
+    data[i + 1] = g;
+    data[i + 2] = b;
+    data[i + 3] = 255;
+  }
+  return { width, height, data };
+}
+
+describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
+  const putImageData = vi.fn();
+
+  beforeEach(() => {
+    mocks.loadHeader.mockReset();
+    mocks.loadFitted.mockReset();
+    putImageData.mockReset();
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      ((contextId: string) => (contextId === '2d' ? ({ putImageData } as unknown as CanvasRenderingContext2D) : null)) as typeof HTMLCanvasElement.prototype.getContext,
+    );
+  });
+
+  it('renders fitted display previews for 24 MP (6016×4016) head and saved version without oversize refusal', async () => {
+    const width = 6016;
+    const height = 4016;
+    const fitted = fittedVersionReviewSize(width, height);
+    const doc = createBlankDocument(width, height, 'watch-0');
+
+    mocks.loadHeader.mockImplementation(async (id: string) => ({
+      document: doc,
+      fidelity: id === 'tile-head-24mp' ? ('editable' as const) : ('flattened' as const),
+      resourceIds: ['__composite__'],
+      layerSourceResourceIds: new Map(),
+      layerMaskResourceIds: new Map(),
+    }));
+    mocks.loadFitted.mockImplementation(async (id: string, maxEdge: number) => ({
+      sourceWidth: width,
+      sourceHeight: height,
+      pixels: id === 'tile-head-24mp'
+        ? solidPreview(fitted.width, fitted.height, 40, 90, 160)
+        : solidPreview(Math.min(maxEdge, fitted.width), fitted.height, 200, 160, 120),
+    }));
+
+    const target: VersionReviewTarget = {
+      projectId: 'proj-1',
+      createdAt: 1_000,
+      refId: 'ref-1',
+      identity: 'visit-1',
+      addedAt: 2_000,
+      head: {
+        tileDocumentId: 'tile-head-24mp',
+        title: 'watch-0',
+        width,
+        height,
+        fidelity: 'editable',
+      },
+      versions: [
+        {
+          id: 'ver-1',
+          tileDocumentId: 'tile-ver-24mp',
+          title: 'watch-0',
+          width,
+          height,
+          fidelity: 'flattened',
+          savedAt: 3_000,
+          description: 'Version 1 of 1 · “watch-0”',
+        },
+      ],
+    };
+
+    render(
+      <ProjectVersionReviewDialog
+        current={() => true}
+        openCopy={vi.fn()}
+        prepare={(task) => { void task(); }}
+        restore={vi.fn()}
+        target={target}
+      />,
+    );
+
+    await waitFor(() => expect(putImageData).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(VERSION_REVIEW_COPY.oversize)).toBeNull();
+    expect(mocks.loadFitted).toHaveBeenCalledWith('tile-head-24mp', VERSION_REVIEW_PREVIEW_EDGE);
+    expect(mocks.loadFitted).toHaveBeenCalledWith('tile-ver-24mp', VERSION_REVIEW_PREVIEW_EDGE);
+
+    const canvases = screen.getAllByRole('img') as HTMLCanvasElement[];
+    expect(canvases).toHaveLength(2);
+    expect(canvases[0]?.hidden).toBe(false);
+    expect(canvases[1]?.hidden).toBe(false);
+    expect(canvases[0]?.width).toBe(fitted.width);
+    expect(canvases[0]?.height).toBe(fitted.height);
+  });
+});

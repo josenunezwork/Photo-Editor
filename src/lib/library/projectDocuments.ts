@@ -20,23 +20,32 @@ import type { Document } from '@/model/Document';
 import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } from '@/model/LutAsset';
 import { createId, createRasterLayer, layerSourceSize, normalizeLayerTextStyles, type Layer } from '@/model/Layer';
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
+import { formatBytes } from '@/lib/document/documentStats';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 
+import {
+  decodeRecoveryPixelResource,
+  encodeRecoveryPixelResource,
+  expandMask8ToRgba8,
+  type RecoveryPixelEncodeInputKind,
+  type RecoveryPixelResourceFormat,
+} from '@/lib/platform/recoveryResourceCodec';
 import {
   DEFAULT_TILE_SIZE,
   IndexedDbTileStore,
   blitRgbaTiles,
-  extractRgbaTiles,
   type RasterTile,
+  type StoredRecoveryResourceRecord,
   type TileDocumentRecord,
-  type TileDocumentResourceSave,
 } from '@/lib/platform/tileStore';
 
 import type { LibraryDocumentRef, SnapshotFidelity } from './types';
+import { estimateBrowserStorage } from './storageUsage';
 import {
   claimTileDeletion,
   completeTileDeletion,
   failTileDeletion,
+  loadProjects,
   reconcileTileIntegrity,
   reserveTileProvisioning,
   reserveFreshTileProvisioningV1,
@@ -49,11 +58,16 @@ import { collectDocumentTileIds } from './tileIntegrity';
 /** The second, durable tile database — never purged by crash recovery. */
 export const PROJECT_SNAPSHOT_TILE_DATABASE = 'gimpshop-library-tiles';
 
-/** Copied from `sessionRecovery.ts`: per-snapshot and aggregate pixel budgets. */
-export const MAX_PROJECT_SNAPSHOT_RECORD_BYTES = 256 * 1024 * 1024;
-export const MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES = 512 * 1024 * 1024;
-/** Conservative in-memory capture ceiling for editable snapshots. */
-export const MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES = 128 * 1024 * 1024;
+/** Per-snapshot logical ceiling (supports 50–100+ MP editable captures) and fallback aggregate ceiling. */
+export const MAX_PROJECT_SNAPSHOT_RECORD_BYTES = 1024 * 1024 * 1024;
+export const MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES = 4 * 1024 * 1024 * 1024;
+/**
+ * Editable-capture logical budget before offering a flattened snapshot.
+ * Streaming content-addressed encoding processes one layer readback at a time,
+ * allowing 24–50+ MP camera photos with adjustment layers and masks to save
+ * as editable while still gating multi-layer stacks that exceed 640 MiB.
+ */
+export const MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES = 640 * 1024 * 1024;
 
 /** Reserved resource id for the flattened full-document raster. */
 export const PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID = '__composite__';
@@ -109,12 +123,23 @@ type StoredProjectSnapshotDocument =
   Omit<Document, SnapshotDefaultedDocumentField>
   & Partial<Pick<Document, SnapshotDefaultedDocumentField>>;
 
+export interface ProjectDocumentSnapshotResourceRef {
+  readonly contentHash: string;
+  readonly format: RecoveryPixelResourceFormat;
+  readonly width: number;
+  readonly height: number;
+  /** Stored (compressed) bytes of the shared raster, so space reports count it once. */
+  readonly byteLength?: number;
+}
+
 export interface ProjectDocumentSnapshotPayload {
   version: 1;
   /** Additive fields may be absent from snapshots written by older builds. */
   document: StoredProjectSnapshotDocument;
   /** Undefined only on snapshots written before fidelity classification existed. */
   fidelity?: SnapshotFidelity;
+  /** Content-addressed resource table; absent on legacy tile-manifest snapshots. */
+  resourceRefs?: Record<string, ProjectDocumentSnapshotResourceRef>;
 }
 
 export interface ProjectDocumentSnapshotInput {
@@ -184,33 +209,6 @@ function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, l
   if (pixels.width !== width || pixels.height !== height || pixels.data.byteLength !== width * height * 4) {
     throw new Error(`Snapshot ${label} pixels do not match the expected ${width}×${height} dimensions.`);
   }
-}
-
-function createResourceSave(
-  documentId: string,
-  resourceId: string,
-  revision: number,
-  savedAt: number,
-  pixels: PixelBuffer,
-): TileDocumentResourceSave {
-  return {
-    checkpoint: {
-      documentId,
-      height: pixels.height,
-      layerId: resourceId,
-      revision,
-      savedAt,
-      tileSize: DEFAULT_TILE_SIZE,
-      width: pixels.width,
-    },
-    mode: 'replace',
-    tiles: extractRgbaTiles(pixels.data, pixels.width, pixels.height, undefined, DEFAULT_TILE_SIZE),
-  };
-}
-
-function resourcePixelBytes(resource: TileDocumentResourceSave): number {
-  const { width, height } = resource.checkpoint;
-  return width * height * 4;
 }
 
 /**
@@ -335,6 +333,85 @@ async function aggregateSnapshotBytes(excludeId: string): Promise<number> {
   }, 0);
 }
 
+/**
+ * Safety headroom kept free on the origin so project metadata, recovery
+ * checkpoints, and browser IndexedDB bookkeeping never starve at the quota edge.
+ */
+function originHeadroomBytes(quotaBytes: number): number {
+  return Math.min(64 * 1024 * 1024, Math.floor(quotaBytes * 0.05));
+}
+
+async function inspectReclaimableLibraryBytes(): Promise<{ totalBytes: number; versionBytes: number }> {
+  try {
+    const [records, projects] = await Promise.all([
+      snapshotStore.loadDocuments(),
+      loadProjects(),
+    ]);
+    // Snapshots share identical rasters, so space is counted per stored raster,
+    // never per snapshot: a raster a current photo still uses frees nothing.
+    const bytesByKey = new Map<string, number>();
+    const keysById = new Map<string, string[]>();
+    for (const record of records) {
+      const refs = (record.payload as Partial<ProjectDocumentSnapshotPayload> | undefined)?.resourceRefs;
+      const keys: string[] = [];
+      const shared = refs && typeof refs === 'object' ? Object.values(refs).filter(isValidSnapshotResourceRef) : null;
+      if (shared && shared.every((ref) => Number.isSafeInteger(ref.byteLength) && (ref.byteLength ?? -1) >= 0)) {
+        for (const ref of shared) {
+          const key = `cas:${ref.contentHash}`;
+          bytesByKey.set(key, Math.max(bytesByKey.get(key) ?? 0, ref.byteLength ?? 0));
+          keys.push(key);
+        }
+      } else {
+        // Older snapshots (and shared ones saved before sizes were recorded) count whole.
+        const key = `doc:${record.documentId}`;
+        bytesByKey.set(key, Number.isFinite(record.estimatedBytes) && record.estimatedBytes >= 0 ? record.estimatedBytes : 0);
+        keys.push(key);
+      }
+      keysById.set(record.documentId, keys);
+    }
+
+    const headKeys = new Set<string>();
+    const versionKeys = new Set<string>();
+    for (const project of projects) {
+      for (const ref of project.documents) {
+        if (ref.source.kind === 'snapshot') {
+          for (const key of keysById.get(ref.source.tileDocumentId) ?? []) headKeys.add(key);
+        }
+        for (const version of ref.versions ?? []) {
+          for (const key of keysById.get(version.tileDocumentId) ?? []) versionKeys.add(key);
+        }
+      }
+    }
+
+    let totalBytes = 0;
+    for (const bytes of bytesByKey.values()) totalBytes += bytes;
+    let versionBytes = 0;
+    for (const key of versionKeys) {
+      if (!headKeys.has(key)) versionBytes += bytesByKey.get(key) ?? 0;
+    }
+    return { totalBytes, versionBytes };
+  } catch {
+    return { totalBytes: 0, versionBytes: 0 };
+  }
+}
+
+export function formatSnapshotSpaceExhaustedMessage(
+  requiredBytes: number,
+  availableBytes: number,
+  reclaimableBytes: number,
+  versionReclaimableBytes = 0,
+): string {
+  const shortfallBytes = Math.max(1, requiredBytes - availableBytes);
+  const neededPart = `Not enough browser storage: needs ${formatBytes(requiredBytes)} (${formatBytes(shortfallBytes)} more than the ${formatBytes(availableBytes)} available after safety headroom)`;
+  if (reclaimableBytes <= 0) {
+    return `${neededPart}; Projects currently holds 0 B of removable snapshots on this device.`;
+  }
+  if (versionReclaimableBytes > 0) {
+    return `${neededPart}; up to ${formatBytes(versionReclaimableBytes)} in saved versions (${formatBytes(reclaimableBytes)} total across saved snapshots) can be freed in Projects.`;
+  }
+  return `${neededPart}; up to ${formatBytes(reclaimableBytes)} can be freed by removing saved snapshots in Projects.`;
+}
+
 export interface ProjectSnapshotFidelityCapacity {
   fidelity: SnapshotFidelity;
   estimatedBytes: number;
@@ -351,6 +428,10 @@ export interface ProjectSnapshotFidelityCapacity {
 export interface ProjectSnapshotCapacityAssessment {
   decision: 'save-requested' | 'offer-flattened' | 'blocked' | 'storage-unavailable';
   aggregateBytes: number | null;
+  availableBytes?: number | null;
+  reclaimableBytes?: number;
+  versionReclaimableBytes?: number;
+  blockedMessage?: string;
   requested: ProjectSnapshotFidelityCapacity;
   flattenedAlternative: ProjectSnapshotFidelityCapacity | null;
 }
@@ -359,14 +440,17 @@ function assessFidelityCapacity(
   document: Document,
   fidelity: SnapshotFidelity,
   aggregateBytes: number,
+  originAvailableBytes: number | null = null,
 ): ProjectSnapshotFidelityCapacity {
   const estimatedBytes = estimateProjectSnapshotBytes(document, fidelity);
   const transientLimitExceeded = fidelity === 'editable' && estimatedBytes > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES;
   const recordLimitExceeded = !Number.isSafeInteger(estimatedBytes)
     || estimatedBytes < 0
     || estimatedBytes > MAX_PROJECT_SNAPSHOT_RECORD_BYTES;
-  const aggregateLimitExceeded = !recordLimitExceeded
-    && aggregateBytes + estimatedBytes > MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES;
+  const availableBytes = originAvailableBytes !== null
+    ? originAvailableBytes
+    : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);
+  const aggregateLimitExceeded = !recordLimitExceeded && estimatedBytes > availableBytes;
   return {
     fidelity,
     estimatedBytes,
@@ -377,7 +461,7 @@ function assessFidelityCapacity(
   };
 }
 
-/** Reads aggregate tile residency and returns an explicit save/offer/block decision. */
+/** Reads origin storage quota + tile residency and returns an explicit save/offer/block decision. */
 export async function assessProjectSnapshotCapacity(
   document: Document,
   fidelity: SnapshotFidelity,
@@ -390,33 +474,68 @@ export async function assessProjectSnapshotCapacity(
     return {
       decision: 'storage-unavailable',
       aggregateBytes: null,
+      availableBytes: null,
       requested: { ...unavailableRequested, canSave: false },
       flattenedAlternative: unavailableAlternative ? { ...unavailableAlternative, canSave: false } : null,
     };
   }
 
   let aggregateBytes: number;
+  let originAvailableBytes: number | null = null;
   try {
     await snapshotMutationQueue;
-    aggregateBytes = await aggregateSnapshotBytes('');
+    const [measuredAggregate, originEstimate] = await Promise.all([
+      aggregateSnapshotBytes(''),
+      estimateBrowserStorage(),
+    ]);
+    aggregateBytes = measuredAggregate;
+    if (originEstimate && originEstimate.quotaBytes > 0) {
+      const usableQuota = Math.max(0, originEstimate.quotaBytes - originHeadroomBytes(originEstimate.quotaBytes));
+      originAvailableBytes = Math.max(0, usableQuota - originEstimate.usageBytes);
+    }
   } catch {
     return {
       decision: 'storage-unavailable',
       aggregateBytes: null,
+      availableBytes: null,
       requested: { ...unavailableRequested, canSave: false },
       flattenedAlternative: unavailableAlternative ? { ...unavailableAlternative, canSave: false } : null,
     };
   }
-  const requested = assessFidelityCapacity(document, fidelity, aggregateBytes);
+  const availableBytes = originAvailableBytes !== null
+    ? originAvailableBytes
+    : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);
+  const requested = assessFidelityCapacity(document, fidelity, aggregateBytes, originAvailableBytes);
   const flattenedAlternative = fidelity === 'editable'
-    ? assessFidelityCapacity(document, 'flattened', aggregateBytes)
+    ? assessFidelityCapacity(document, 'flattened', aggregateBytes, originAvailableBytes)
     : null;
   const decision = requested.canSave
     ? 'save-requested'
     : flattenedAlternative?.canSave
       ? 'offer-flattened'
       : 'blocked';
-  return { decision, aggregateBytes, requested, flattenedAlternative };
+  if (decision !== 'blocked') {
+    return { decision, aggregateBytes, availableBytes, requested, flattenedAlternative };
+  }
+  const reclaimable = await inspectReclaimableLibraryBytes();
+  const blockedMessage = requested.recordLimitExceeded
+    ? 'This document exceeds the maximum single-snapshot storage limit.'
+    : formatSnapshotSpaceExhaustedMessage(
+      requested.estimatedBytes,
+      availableBytes,
+      reclaimable.totalBytes,
+      reclaimable.versionBytes,
+    );
+  return {
+    decision,
+    aggregateBytes,
+    availableBytes,
+    reclaimableBytes: reclaimable.totalBytes,
+    versionReclaimableBytes: reclaimable.versionBytes,
+    blockedMessage,
+    requested,
+    flattenedAlternative,
+  };
 }
 
 /**
@@ -488,9 +607,56 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
   assertPixelBuffer(composite, document.width, document.height, 'composite');
 
   const savedAt = Date.now();
-  const resources: TileDocumentResourceSave[] = [
-    createResourceSave(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, document.revision, savedAt, composite),
-  ];
+  // Keys only: reading every stored raster to learn its size made each save
+  // cost the whole library in reads.
+  const knownHashes = await snapshotStore.listCasResourceHashes();
+  const byteLengthByHash = new Map<string, number>();
+  const casWrites = new Map<string, StoredRecoveryResourceRecord>();
+  const resourceRefs: Record<string, ProjectDocumentSnapshotResourceRef> = {};
+  const orderedResourceIds: string[] = [];
+  let logicalPixelBytes = 0;
+
+  const encodeAndRegister = (
+    resourceId: string,
+    kind: RecoveryPixelEncodeInputKind,
+    pixels: PixelBuffer,
+  ): ProjectDocumentSnapshotResourceRef => {
+    logicalPixelBytes += pixels.width * pixels.height * 4;
+    const encoded = encodeRecoveryPixelResource({
+      kind,
+      width: pixels.width,
+      height: pixels.height,
+      pixels: pixels.data,
+      knownHashes,
+    });
+    if (!encoded.alreadyStored && encoded.compressed) {
+      knownHashes.add(encoded.contentHash);
+      byteLengthByHash.set(encoded.contentHash, encoded.byteLength);
+      casWrites.set(encoded.contentHash, {
+        contentHash: encoded.contentHash,
+        format: encoded.format,
+        width: encoded.width,
+        height: encoded.height,
+        rawByteLength: encoded.rawByteLength,
+        byteLength: encoded.byteLength,
+        compression: encoded.compression,
+        compressedChecksum: encoded.compressedChecksum,
+        data: encoded.compressed,
+        savedAt,
+      });
+    }
+    const ref: ProjectDocumentSnapshotResourceRef = {
+      contentHash: encoded.contentHash,
+      format: encoded.format,
+      width: encoded.width,
+      height: encoded.height,
+    };
+    resourceRefs[resourceId] = ref;
+    orderedResourceIds.push(resourceId);
+    return ref;
+  };
+
+  const compositeRef = encodeAndRegister(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, 'rgba8', composite);
 
   if (input.fidelity !== 'flattened') {
     for (const layer of document.layers) {
@@ -499,13 +665,19 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
 
       if (sourcePixels) {
         assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
-        resources.push(createResourceSave(
-          tileDocumentId,
-          projectSnapshotLayerSourceResourceId(layer.id),
-          document.revision,
-          savedAt,
-          sourcePixels,
-        ));
+        const sourceResourceId = projectSnapshotLayerSourceResourceId(layer.id);
+        if (
+          sourcePixels === composite
+          || (sourcePixels.width === composite.width
+            && sourcePixels.height === composite.height
+            && sourcePixels.data === composite.data)
+        ) {
+          logicalPixelBytes += sourcePixels.width * sourcePixels.height * 4;
+          resourceRefs[sourceResourceId] = compositeRef;
+          orderedResourceIds.push(sourceResourceId);
+        } else {
+          encodeAndRegister(sourceResourceId, 'rgba8', sourcePixels);
+        }
       }
 
       if (layer.hasMask && readMaskPixels) {
@@ -513,68 +685,115 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
 
         if (maskPixels) {
           assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
-          resources.push(createResourceSave(
-            tileDocumentId,
-            projectSnapshotLayerMaskResourceId(layer.id),
-            document.revision,
-            savedAt,
-            maskPixels,
-          ));
+          encodeAndRegister(projectSnapshotLayerMaskResourceId(layer.id), 'mask-rgba8', maskPixels);
         }
       }
     }
   }
 
-  const resourceIds = new Set(resources.map((resource) => resource.checkpoint.layerId));
+  const resourceIds = new Set(orderedResourceIds);
   const completeEditable = hasCompleteEditableResources(document, resourceIds);
   if (input.fidelity === 'editable' && !completeEditable) {
     throw new Error('Editable project snapshot capture is incomplete; every raster source and declared mask is required.');
   }
   const fidelity: SnapshotFidelity = input.fidelity ?? (completeEditable ? 'editable' : 'flattened');
 
-  const pixelBytes = resources.reduce((total, resource) => total + resourcePixelBytes(resource), 0);
-  const estimatedBytes = pixelBytes + metadataBytes(document);
-  const recordError = projectSnapshotBudgetError(estimatedBytes, 0);
+  const metaBytes = metadataBytes(document);
+  const logicalEstimatedBytes = logicalPixelBytes + metaBytes;
+  const recordError = projectSnapshotBudgetError(logicalEstimatedBytes, 0);
 
   if (recordError) {
     throw new Error(recordError);
   }
 
-  // Cross-database write-ahead reservation: if the browser crashes after the
-  // tile write but before a project ref is attached, repair can reclaim the
-  // leaked tile after the provisioning grace. Attaching the ref clears this row
-  // atomically with metadata via the integrity-aware libraryDb operations.
-  const reservation = createOnly ? await reserveFreshTileProvisioningV1(tileDocumentId, savedAt) : null;
-  if (!createOnly) await reserveTileProvisioning(tileDocumentId, savedAt);
+  const uniqueHashes = [...new Set(Object.values(resourceRefs).map((ref) => ref.contentHash))];
+  const reused = uniqueHashes.filter((hash) => !byteLengthByHash.has(hash));
+  for (const [hash, bytes] of await snapshotStore.casResourceByteLengths(reused)) byteLengthByHash.set(hash, bytes);
+  for (const [resourceId, ref] of Object.entries(resourceRefs)) {
+    const byteLength = byteLengthByHash.get(ref.contentHash);
+    if (byteLength !== undefined) resourceRefs[resourceId] = { ...ref, byteLength };
+  }
+  const compressedPixelBytes = uniqueHashes.reduce((sum, hash) => sum + (byteLengthByHash.get(hash) ?? 0), 0);
+  const estimatedBytes = compressedPixelBytes + metaBytes;
+  const releasePin = snapshotStore.pinInFlightResources(uniqueHashes);
 
-  try { return await enqueueSnapshotMutation(async () => {
-    const aggregate = await aggregateSnapshotBytes(tileDocumentId);
-    const budgetError = projectSnapshotBudgetError(estimatedBytes, aggregate);
+  let reservation: number | null = null;
+  try {
+    // Cross-database write-ahead reservation: if the browser crashes after the
+    // tile write but before a project ref is attached, repair can reclaim the
+    // leaked tile after the provisioning grace. Attaching the ref clears this row
+    // atomically with metadata via the integrity-aware libraryDb operations.
+    reservation = createOnly ? await reserveFreshTileProvisioningV1(tileDocumentId, savedAt) : null;
+    if (!createOnly) await reserveTileProvisioning(tileDocumentId, savedAt);
 
-    if (budgetError) {
-      throw new Error(budgetError);
-    }
+    return await enqueueSnapshotMutation(async () => {
+      const incrementalWriteBytes = [...casWrites.values()].reduce((sum, entry) => sum + entry.byteLength, 0) + metaBytes;
+      const [aggregate, originEstimate] = await Promise.all([
+        aggregateSnapshotBytes(tileDocumentId),
+        estimateBrowserStorage(),
+      ]);
 
-    const record: TileDocumentRecord<ProjectDocumentSnapshotPayload> = {
-      documentId: tileDocumentId,
-      estimatedBytes,
-      payload: { version: 1, document, fidelity },
-      resourceIds: resources.map((resource) => resource.checkpoint.layerId),
-      savedAt,
-      sessionKey: tileDocumentId,
-      version: 1,
-    };
+      const hasOriginQuota = Boolean(originEstimate && originEstimate.quotaBytes > 0);
+      if (hasOriginQuota && originEstimate) {
+        const usableQuota = Math.max(0, originEstimate.quotaBytes - originHeadroomBytes(originEstimate.quotaBytes));
+        const availableBytes = Math.max(0, usableQuota - originEstimate.usageBytes);
+        if (incrementalWriteBytes > availableBytes) {
+          const reclaimable = await inspectReclaimableLibraryBytes();
+          throw new Error(formatSnapshotSpaceExhaustedMessage(
+            incrementalWriteBytes,
+            availableBytes,
+            reclaimable.totalBytes,
+            reclaimable.versionBytes,
+          ));
+        }
+      } else {
+        const budgetError = projectSnapshotBudgetError(estimatedBytes, aggregate);
+        if (budgetError) {
+          const availableBytes = Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregate);
+          const reclaimable = await inspectReclaimableLibraryBytes();
+          throw new Error(formatSnapshotSpaceExhaustedMessage(
+            estimatedBytes,
+            availableBytes,
+            reclaimable.totalBytes,
+            reclaimable.versionBytes,
+          ));
+        }
+      }
 
-    await snapshotStore.saveDocument(record, resources, createOnly ? { mode: 'create-only', maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES } : undefined);
-    const receipt = { tileDocumentId, estimatedBytes, fidelity };
-    if (reservation !== null) { Object.freeze(receipt); freshSnapshotReceipts.set(receipt, reservation); }
-    return receipt;
-  }); } catch (error) {
+      const record: TileDocumentRecord<ProjectDocumentSnapshotPayload> = {
+        documentId: tileDocumentId,
+        estimatedBytes,
+        payload: { version: 1, document, fidelity, resourceRefs },
+        resourceIds: orderedResourceIds,
+        resourceHashes: uniqueHashes,
+        savedAt,
+        sessionKey: tileDocumentId,
+        version: 1,
+      };
+
+      await snapshotStore.saveCasDocument(
+        record,
+        [...casWrites.values()],
+        uniqueHashes,
+        createOnly
+          ? {
+              mode: 'create-only',
+              ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
+            }
+          : undefined,
+      );
+      const receipt = { tileDocumentId, estimatedBytes, fidelity };
+      if (reservation !== null) { Object.freeze(receipt); freshSnapshotReceipts.set(receipt, reservation); }
+      return receipt;
+    });
+  } catch (error) {
     if (reservation !== null) {
       try { await cancelFreshTileProvisioningV1(tileDocumentId, reservation); }
       catch (cleanupCause) { throw Object.assign(new Error('Snapshot creation failed and its provisioning cleanup needs a retry.'), { creationCause: error, cleanupCause }); }
     }
     throw error;
+  } finally {
+    releasePin();
   }
 }
 
@@ -633,7 +852,46 @@ export async function snapshotBytesForRefs(refs: readonly LibraryDocumentRef[]):
   return total;
 }
 
-async function loadResourceBuffer(tileDocumentId: string, resourceId: string): Promise<PixelBuffer | null> {
+function isValidSnapshotResourceRef(value: unknown): value is ProjectDocumentSnapshotResourceRef {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<ProjectDocumentSnapshotResourceRef>;
+  return typeof candidate.contentHash === 'string'
+    && candidate.contentHash.length > 0
+    && (candidate.format === 'rgba8' || candidate.format === 'mask8')
+    && typeof candidate.width === 'number'
+    && Number.isSafeInteger(candidate.width)
+    && candidate.width > 0
+    && typeof candidate.height === 'number'
+    && Number.isSafeInteger(candidate.height)
+    && candidate.height > 0;
+}
+
+async function loadResourceBuffer(
+  tileDocumentId: string,
+  resourceId: string,
+  knownRecord?: TileDocumentRecord<ProjectDocumentSnapshotPayload> | null,
+): Promise<PixelBuffer | null> {
+  const record = knownRecord === undefined
+    ? await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId)
+    : knownRecord;
+  const resourceRefs = record?.payload?.resourceRefs;
+  if (resourceRefs !== undefined) {
+    const ref = resourceRefs[resourceId];
+    if (!isValidSnapshotResourceRef(ref)) {
+      return null;
+    }
+    const loaded = await snapshotStore.loadCasResource(ref.contentHash);
+    if (!loaded || loaded.format !== ref.format || loaded.width !== ref.width || loaded.height !== ref.height) {
+      return null;
+    }
+    const decoded = decodeRecoveryPixelResource(loaded);
+    if (!decoded) {
+      return null;
+    }
+    const rgba = decoded.format === 'mask8' ? expandMask8ToRgba8(decoded.data) : decoded.data;
+    return { width: decoded.width, height: decoded.height, data: rgba };
+  }
+
   const loaded = await snapshotStore.loadLayer(tileDocumentId, resourceId);
 
   if (!loaded) {
@@ -676,6 +934,17 @@ export async function loadProjectDocumentSnapshotHeader(
 
   if (payload.fidelity !== undefined && !isSnapshotFidelity(payload.fidelity)) {
     throw new Error(`Project snapshot "${tileDocumentId}" has an invalid fidelity marker.`);
+  }
+
+  if (payload.resourceRefs !== undefined) {
+    if (!payload.resourceRefs || typeof payload.resourceRefs !== 'object' || Array.isArray(payload.resourceRefs)) {
+      throw new Error(`Project snapshot "${tileDocumentId}" has an invalid resource table.`);
+    }
+    for (const id of record.resourceIds) {
+      if (!isValidSnapshotResourceRef(payload.resourceRefs[id])) {
+        throw new Error(`Project snapshot "${tileDocumentId}" is corrupt: resource reference "${id}" is invalid.`);
+      }
+    }
   }
 
   const resourceIds = new Set(record.resourceIds);
@@ -804,6 +1073,205 @@ export async function loadProjectDocumentComposite(tileDocumentId: string): Prom
   try {
     await snapshotMutationQueue;
     return await loadResourceBuffer(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+  } catch {
+    return null;
+  }
+}
+
+export interface FittedCompositeResult {
+  readonly pixels: PixelBuffer;
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
+}
+
+function fittedDimensionsForEdge(width: number, height: number, maxEdge: number): { width: number; height: number } {
+  const safeEdge = Math.max(1, Math.floor(maxEdge));
+  const scale = Math.min(1, safeEdge / width, safeEdge / height);
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+/**
+ * Downsamples a packed straight-alpha RGBA8 buffer to fit within `maxEdge` on
+ * its longer side without upscaling smaller inputs. RGB samples are weighted by
+ * alpha so transparent pixels never darken semi-transparent or opaque edges.
+ */
+export function downsamplePixelBuffer(source: PixelBuffer, maxEdge: number): PixelBuffer {
+  const target = fittedDimensionsForEdge(source.width, source.height, maxEdge);
+  if (target.width === source.width && target.height === source.height) {
+    return { width: source.width, height: source.height, data: source.data.slice() };
+  }
+  const dstW = target.width;
+  const dstH = target.height;
+  const dstCount = dstW * dstH;
+  const accR = new Uint32Array(dstCount);
+  const accG = new Uint32Array(dstCount);
+  const accB = new Uint32Array(dstCount);
+  const accA = new Uint32Array(dstCount);
+  const accSamples = new Uint32Array(dstCount);
+  const xMap = new Uint16Array(source.width);
+  for (let sx = 0; sx < source.width; sx += 1) {
+    xMap[sx] = Math.min(dstW - 1, Math.floor((sx * dstW) / source.width));
+  }
+  const srcData = source.data;
+  for (let sy = 0; sy < source.height; sy += 1) {
+    const dyOffset = Math.min(dstH - 1, Math.floor((sy * dstH) / source.height)) * dstW;
+    let srcOffset = sy * source.width * 4;
+    for (let sx = 0; sx < source.width; sx += 1) {
+      const dstIdx = dyOffset + xMap[sx]!;
+      const a = srcData[srcOffset + 3]!;
+      if (a > 0) {
+        accR[dstIdx] = accR[dstIdx]! + srcData[srcOffset]! * a;
+        accG[dstIdx] = accG[dstIdx]! + srcData[srcOffset + 1]! * a;
+        accB[dstIdx] = accB[dstIdx]! + srcData[srcOffset + 2]! * a;
+        accA[dstIdx] = accA[dstIdx]! + a;
+      }
+      accSamples[dstIdx] = accSamples[dstIdx]! + 1;
+      srcOffset += 4;
+    }
+  }
+  const out = new Uint8Array(dstCount * 4);
+  for (let index = 0; index < dstCount; index += 1) {
+    const totalA = accA[index]!;
+    const samples = accSamples[index]!;
+    if (totalA === 0 || samples === 0) continue;
+    const outOffset = index * 4;
+    out[outOffset] = Math.round(accR[index]! / totalA);
+    out[outOffset + 1] = Math.round(accG[index]! / totalA);
+    out[outOffset + 2] = Math.round(accB[index]! / totalA);
+    out[outOffset + 3] = Math.round(totalA / samples);
+  }
+  return { width: dstW, height: dstH, data: out };
+}
+
+/**
+ * Streams a snapshot's saved composite into a display-resolution buffer (`<= maxEdge`
+ * on the long side) without allocating a full-resolution RGBA8 buffer for large
+ * 24–50+ MP photographs.
+ */
+export async function loadProjectDocumentFittedComposite(
+  tileDocumentId: string,
+  maxEdge: number,
+): Promise<FittedCompositeResult | null> {
+  if (!idbAvailable()) {
+    return null;
+  }
+
+  try {
+    await snapshotMutationQueue;
+    const record = await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId);
+    if (record?.payload?.resourceRefs !== undefined) {
+      const composite = await loadResourceBuffer(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, record);
+      if (!composite) return null;
+      return {
+        pixels: downsamplePixelBuffer(composite, maxEdge),
+        sourceWidth: composite.width,
+        sourceHeight: composite.height,
+      };
+    }
+
+    let output: PixelBuffer | null = null;
+    let accR: Uint32Array | null = null;
+    let accG: Uint32Array | null = null;
+    let accB: Uint32Array | null = null;
+    let accA: Uint32Array | null = null;
+    let accSamples: Uint32Array | null = null;
+    let xMap: Uint16Array | null = null;
+    let dstW = 0;
+    let dstH = 0;
+    let directPixels: Uint8Array | null = null;
+
+    const meta = await snapshotStore.scanLayerTiles(
+      tileDocumentId,
+      PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID,
+      ({ width, height, tileSize }) => {
+        const safeTileSize = Math.max(1, Math.floor(tileSize));
+        const target = fittedDimensionsForEdge(width, height, maxEdge);
+        dstW = target.width;
+        dstH = target.height;
+        if (dstW === width && dstH === height) {
+          directPixels = new Uint8Array(width * height * 4);
+          return (tile) => {
+            const originX = tile.column * safeTileSize;
+            const originY = tile.row * safeTileSize;
+            for (let row = 0; row < tile.height && originY + row < height; row += 1) {
+              const copyWidth = Math.min(tile.width, width - originX);
+              if (copyWidth <= 0) continue;
+              const srcStart = row * tile.width * 4;
+              const dstStart = ((originY + row) * width + originX) * 4;
+              directPixels!.set(tile.data.subarray(srcStart, srcStart + copyWidth * 4), dstStart);
+            }
+          };
+        }
+
+        const dstCount = dstW * dstH;
+        accR = new Uint32Array(dstCount);
+        accG = new Uint32Array(dstCount);
+        accB = new Uint32Array(dstCount);
+        accA = new Uint32Array(dstCount);
+        accSamples = new Uint32Array(dstCount);
+        xMap = new Uint16Array(width);
+        for (let sx = 0; sx < width; sx += 1) {
+          xMap[sx] = Math.min(dstW - 1, Math.floor((sx * dstW) / width));
+        }
+        return (tile) => {
+          const originX = tile.column * safeTileSize;
+          const originY = tile.row * safeTileSize;
+          const tileData = tile.data;
+          for (let row = 0; row < tile.height && originY + row < height; row += 1) {
+            const sy = originY + row;
+            const dyOffset = Math.min(dstH - 1, Math.floor((sy * dstH) / height)) * dstW;
+            const copyWidth = Math.min(tile.width, width - originX);
+            let srcOffset = row * tile.width * 4;
+            for (let col = 0; col < copyWidth; col += 1) {
+              const dstIdx = dyOffset + xMap![originX + col]!;
+              const a = tileData[srcOffset + 3]!;
+              if (a > 0) {
+                accR![dstIdx] = accR![dstIdx]! + tileData[srcOffset]! * a;
+                accG![dstIdx] = accG![dstIdx]! + tileData[srcOffset + 1]! * a;
+                accB![dstIdx] = accB![dstIdx]! + tileData[srcOffset + 2]! * a;
+                accA![dstIdx] = accA![dstIdx]! + a;
+              }
+              accSamples![dstIdx] = accSamples![dstIdx]! + 1;
+              srcOffset += 4;
+            }
+          }
+        };
+      },
+    );
+
+    if (!meta) {
+      return null;
+    }
+
+    if (directPixels) {
+      output = { width: dstW, height: dstH, data: directPixels };
+    } else if (accR && accG && accB && accA && accSamples) {
+      const rArr = accR as Uint32Array;
+      const gArr = accG as Uint32Array;
+      const bArr = accB as Uint32Array;
+      const aArr = accA as Uint32Array;
+      const sArr = accSamples as Uint32Array;
+      const dstCount = dstW * dstH;
+      const out = new Uint8Array(dstCount * 4);
+      for (let index = 0; index < dstCount; index += 1) {
+        const totalA = aArr[index]!;
+        const samples = sArr[index]!;
+        if (totalA === 0 || samples === 0) continue;
+        const outOffset = index * 4;
+        out[outOffset] = Math.round(rArr[index]! / totalA);
+        out[outOffset + 1] = Math.round(gArr[index]! / totalA);
+        out[outOffset + 2] = Math.round(bArr[index]! / totalA);
+        out[outOffset + 3] = Math.round(totalA / samples);
+      }
+      output = { width: dstW, height: dstH, data: out };
+    }
+
+    return output
+      ? { pixels: output, sourceWidth: meta.width, sourceHeight: meta.height }
+      : null;
   } catch {
     return null;
   }

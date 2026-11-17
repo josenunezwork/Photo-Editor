@@ -1,6 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { saveProject, loadProject, loadTileMaintenanceRecords } from '@/lib/library/libraryDb';
+import { MAX_DOCUMENT_VERSIONS, saveProject, loadProject, loadTileMaintenanceRecords } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { makeSingleLayerDocument } from '@/test/factories';
 import { useEditorStore } from '@/state/editorStore';
@@ -56,7 +56,7 @@ describe('save a project photo edit', () => {
   });
   it('keeps every existing version when capacity is full', async () => {
     ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' };
-    ref.versions = Array.from({ length: 5 }, (_, index) => ({ id: `v${index}`, tileDocumentId: `old-${index}`, savedAt: index, estimatedBytes: 16, revisionAtSave: 0 }));
+    ref.versions = Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_, index) => ({ id: `v${index}`, tileDocumentId: `old-${index}`, savedAt: index, estimatedBytes: 16, revisionAtSave: 0 }));
     await saveProject(project);
     await expect(saveProjectEdit(project.id, ref, document, actions)).rejects.toThrow(COPY.full);
     expect((await loadProject(project.id))?.documents[0]).toEqual(ref);
