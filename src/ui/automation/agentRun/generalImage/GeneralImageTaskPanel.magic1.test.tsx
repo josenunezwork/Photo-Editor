@@ -457,14 +457,14 @@ it('reports an unconfigured provider without claiming a connection failure or se
 it.each([2, 3])('states how many of three options are ready (%s)', async count => {
   offer();
   const live = liveController();
-  panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })) });
+  const pricedWorker = { ...worker, imageService: { provider: 'fixture', model: 'fixture', executionRevision: 'fixture-v1', maxCostMicrosPerCall: 100_000 } };
+  panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: pricedWorker })) });
   await screen.findByText(CARD.recipient('openai / terra', '$1.50'));
   const candidates: GeneralImageCandidate[] = Array.from({ length: count }, (_, index) => ({ id: `candidate-${index}`, pixels: source, summary: '', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'unreviewed', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] }));
-  live.setView({ ...idle, taskId: 'task', phase: count === 3 ? 'ready' : 'partial', source, candidates, selectedCandidateId: candidates[0]!.id, humanCandidates: true, humanCandidateBatch: { requested: 3, ready: count, imageBoundMicros: 40_000 } });
+  live.setView({ ...idle, taskId: 'task', phase: count === 3 ? 'ready' : 'partial', source, candidates, selectedCandidateId: candidates[0]!.id, humanCandidates: true, humanCandidateBatch: { requested: 3, ready: count, failures: count < 3 ? [{ option: 3, kind: 'rate', dispatch: 'notSent' }] : [], imageBoundMicros: 40_000 } });
   expect(screen.getAllByText(GENERAL_IMAGE_CANDIDATE_COPY.ready(count, 3)).length).toBeGreaterThan(0);
-  // The retry is priced from the batch's computed per-image bound, not a configured ceiling.
-  expect(screen.queryByRole('button', { name: GENERAL_IMAGE_CANDIDATE_COPY.retry }) !== null).toBe(count < 3);
-  expect(screen.queryByText(GENERAL_IMAGE_CANDIDATE_COPY.cost(40_000)) !== null).toBe(count < 3);
+  expect(screen.queryByRole('button', { name: GENERAL_IMAGE_CANDIDATE_COPY.retryOption(3) }) !== null).toBe(count < 3);
+  expect(screen.queryByText(GENERAL_IMAGE_CANDIDATE_COPY.retryCost(pricedWorker.imageService.maxCostMicrosPerCall)) !== null).toBe(count < 3);
 });
 
 it('rechecks idle setup when polling confirms a configured model', async () => {

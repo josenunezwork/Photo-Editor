@@ -13,7 +13,7 @@ export const GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA = 'general-image-image-variants
 export const GENERAL_IMAGE_IMAGE_VARIANTS_REVISION = 'original-variants-reviewed-v1' as const;
 export const GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION = 'accepted-restricted-selector-v1' as const;
 export const GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION = 'task-intent-request-drain-v1' as const;
-export type GeneralImageImageVariantCount = 2 | 3;
+export type GeneralImageImageVariantCount = 1 | 2 | 3;
 
 export interface GeneralImageImageVariantsCapability {
   readonly version: typeof GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA;
@@ -28,7 +28,7 @@ export interface GeneralImageImageVariantsCapability {
 /** Worker-reconstructed advisory capacity; no field grants execution or spending. */
 export interface GeneralImageImageVariantsCapacity {
   readonly version: typeof GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA;
-  readonly maxVariantsNow: 0 | 2 | 3;
+  readonly maxVariantsNow: 0 | 1 | 2 | 3;
   readonly remainingImageCalls: number;
   readonly imageCeilingMicros: number;
   readonly remainingImageMicros: number;

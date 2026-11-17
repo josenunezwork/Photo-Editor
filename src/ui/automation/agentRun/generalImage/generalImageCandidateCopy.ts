@@ -13,7 +13,14 @@ export const GENERAL_IMAGE_CANDIDATE_COPY = {
     const missing = requested - ready;
     return missing === 0 ? `${words(ready)} options ready` : `${words(ready)} of ${words(requested).toLowerCase()} ready — ${words(missing).toLowerCase()} could not be made`;
   },
-  retry: 'Retry Three Options',
+  retryOption: (option: number) => `Retry Option ${String(option)}`,
+  retryCost: (micros: number) => `Retry costs up to ${generalImageMoney(micros)} for this option.`,
+  retryCostUnknown: 'The retry price is unavailable. Reconnect the image engine to check its price.',
+  retryOverLimit: 'This retry exceeds the remaining image spending limit.',
+  failedOption: (option: number, kind: string, dispatch: string) => {
+    const reason = kind === 'rate' ? 'the image service was busy' : kind === 'billing' ? 'the spending allowance was insufficient' : kind === 'auth' ? 'the image service needs sign-in' : kind === 'model-unavailable' ? 'the image model was unavailable' : kind === 'content' ? 'the image service declined the request' : kind === 'input' ? 'the image service could not accept the request' : kind === 'invalid' ? 'the returned image could not be used' : 'the image service did not return a usable result';
+    return `Option ${String(option)} could not be made: ${reason}. ${dispatch === 'notSent' ? 'Nothing was sent; its image reservation was released.' : 'Its image reservation remains counted; retrying adds another image request.'}`;
+  },
   choose: 'Choose the option you like, then Keep.',
   insufficient: 'Three options exceed the remaining image spending limit. Choose one option or change the limit.',
   unavailable: 'Three options are unavailable with this worker or request. Choose one option to continue.',

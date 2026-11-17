@@ -21,12 +21,12 @@ export function GeneralImageCandidateFilmstrip({ compact = false, candidates, se
     <div ref={strip} role="group" aria-label={COPY.filmstrip} className="flex items-center gap-1" onKeyDown={event => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const index = candidates.findIndex(candidate => candidate.id === selectedId);
-      const next = event.key === 'ArrowLeft' ? (index + candidates.length - 1) % candidates.length : event.key === 'ArrowRight' ? (index + 1) % candidates.length : /^[1-3]$/.test(event.key) ? Number(event.key) - 1 : -1;
+      const next = event.key === 'ArrowLeft' ? (index + candidates.length - 1) % candidates.length : event.key === 'ArrowRight' ? (index + 1) % candidates.length : /^[1-3]$/.test(event.key) ? candidates.findIndex(candidate => (candidate.humanOptionNumber ?? candidates.indexOf(candidate) + 1) === Number(event.key)) : -1;
       if (next < 0 || next >= candidates.length) return;
       event.preventDefault(); event.stopPropagation();
       if (!busy) { onSelect(candidates[next]!.id); strip.current?.querySelectorAll('button')[next]?.focus(); }
     }}>
-      {candidates.map((candidate, index) => <Thumbnail key={candidate.id} candidate={candidate} number={index + 1} selected={selectedId === candidate.id} disabled={busy} onSelect={() => { if (!busy) onSelect(candidate.id); }} />)}
+      {candidates.map((candidate, index) => <Thumbnail key={candidate.id} candidate={candidate} number={candidate.humanOptionNumber ?? index + 1} selected={selectedId === candidate.id} disabled={busy} onSelect={() => { if (!busy) onSelect(candidate.id); }} />)}
       {onTryMore ? <button type="button" className="focus-ring h-8 whitespace-nowrap rounded px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50" disabled={busy || !canTryMore} onClick={onTryMore}>{COPY.tryMore}</button> : null}
     </div>
     {!compact ? <GeneralImageCandidateNotes cost={onTryMore ? cost : undefined} /> : null}
