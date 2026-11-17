@@ -212,7 +212,7 @@ function stripSetFramingWords(clause: string): string {
     .replace(/^(?:and|also|then|with|plus)\s+/iu, '')
     .replace(
       /^(?:make|keep|turn|get|set|give|bring|put|place|match|even out|balance|equalize|equalise|normalize|normalise)\s+(?:all of (?:these|them)|(?:all )?(?:the )?(?:open |selected )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|these(?: (?:photos|images|products|portraits|items))?|them(?:\s+all)?|(?:the )?whole (?:project|set)|this (?:project|set))\s+/iu,
-      match => `${match.startsWith('even out ') ? 'even out' : match.split(' ')[0]} it `,
+      match => `${/^(?:put|place|set|match|even out|balance|equalize|equalise|normalize|normalise)/iu.exec(match)?.[0] ?? 'make'} it `,
     )
     .replace(
       /\b(?:in|across|on|for)\s+(?:all of (?:these|them)|all (?:the )?(?:open |selected )?photos|(?:the )?whole (?:project|set)|this (?:project|set)|every (?:photo|product|portrait))\b/giu,
