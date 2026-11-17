@@ -45,6 +45,7 @@ test('wand hover preview stays presentation-only and real click keeps the select
   await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
   await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('wand-preview-bands');
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
   await settleRender(page);
 
   await page.keyboard.press('w');
@@ -419,6 +420,8 @@ test('tonal and effect brushes dispatch from real shortcuts, change pixels, and 
   await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
   await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('tonal-brush-bands');
+  // Import publishes the document before the Hub closes and releases tool shortcuts.
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
 
   await page.keyboard.press('m');
   await expect.poll(async () => (await getStatus(page)).activeTool).toBe('marquee');
@@ -494,6 +497,7 @@ test('overlapping smudge and pencil strokes undo and redo bit-exact through tile
   await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
   await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('smudge-pencil-overlap');
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
   await expect.poll(async () => {
     const box = await page.locator('#canvas-workspace').boundingBox();
     return Boolean(box && box.width > 200 && box.height > 200);
@@ -628,6 +632,7 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
   await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
   await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('perspective-bands');
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
 
   // The tiny fixture opens beyond 1300% zoom, which shrinks the corner hit
   // radius (9 screen px ÷ zoom) below a document pixel. Wait for the real
