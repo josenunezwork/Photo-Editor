@@ -1712,6 +1712,22 @@ it('explains and retains a standing-brief refusal without offering the engine', 
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
 });
 
+it('retains an open photo’s active Ask body when its project becomes available', async () => {
+  const fixture = sessionFixture();
+  useLibraryStore.setState({ projects: [], hubProjectId: null });
+  useEditorStore.setState({ document: createBlankDocument(12, 12, 'Portrait') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await screen.findByRole('textbox', { name: ASK_COPY.initialLabel, hidden: true });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
+  expect(screen.getByRole('heading', { name: ACTIVITY_COPY.title, level: 2 })).toBeTruthy();
+  const sessionCount = actions.createCreativePartnerSession.mock.calls.length;
+  const project = { id: 'late-photo-project', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] };
+  act(() => useLibraryStore.setState({ projects: [project], hubProjectId: project.id }));
+  expect(screen.getByRole('heading', { name: ACTIVITY_COPY.title, level: 2 })).toBeTruthy();
+  expect(actions.createCreativePartnerSession).toHaveBeenCalledTimes(sessionCount);
+  expect(fixture.session.dispose).not.toHaveBeenCalled();
+});
+
 it('keeps an open photo’s conversation per document and shows the project thread only with no photo open', async () => {
   sessionFixture();
   const project = { id: 'ask-thread-split-test', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [],
