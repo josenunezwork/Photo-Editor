@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { engineSetupCommand } from './generalImageConnectionCopy';
 
 it('names the repository folder and quotes spaces and apostrophes for the terminal', () => {
@@ -18,4 +18,13 @@ it.each(['http://127.0.0.1:43500', 'http://localhost:43100', 'https://editor.exa
 });
 it.each(['*', 'null', 'file:///tmp/editor', 'https://editor.example/path', 'http://localhost:43100;touch /tmp/x'])('refuses a non-origin command argument %s', origin => {
   expect(() => engineSetupCommand(null, 'engine', origin)).toThrow();
+});
+
+it('also retains an explicitly configured loopback engine port', async () => {
+  vi.stubEnv('VITE_GENERAL_IMAGE_WORKER_PORT', '48735');
+  vi.resetModules();
+  try {
+    const { engineSetupCommand: command } = await import('./generalImageConnectionCopy');
+    expect(command(null, 'engine', 'http://127.0.0.1:43500')).toContain("--origin 'http://127.0.0.1:43500' --port 48735");
+  } finally { vi.unstubAllEnvs(); vi.resetModules(); }
 });

@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
 import type { EngineConnection } from './generalImageConnection';
 import { generalImageMoney } from './generalImageMoney';
 
@@ -7,7 +8,8 @@ export function engineSetupCommand(folder: string | null, script: 'engine' | 'en
   const quotedFolder = (folder ?? '/path/to/gimpshop-web').replace(/'/g, "'\\''");
   const page = origin === null ? null : new URL(origin);
   if (page && (!['http:', 'https:'].includes(page.protocol) || page.origin !== origin)) throw Error('Invalid editor origin.');
-  return `cd '${quotedFolder}' && npm run ${script}${page ? ` -- --origin '${page.origin.replace(/'/g, "'\\''")}'` : ''}`;
+  const port = new URL(GENERAL_IMAGE_WORKER_ORIGIN).port;
+  return `cd '${quotedFolder}' && npm run ${script}${page ? ` -- --origin '${page.origin.replace(/'/g, "'\\''")}'${port === '48732' ? '' : ` --port ${port}`}` : ''}`;
 }
 
 export const ENGINE_CONNECTION_COPY = Object.freeze({
