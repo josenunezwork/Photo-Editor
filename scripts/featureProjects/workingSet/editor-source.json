@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "68c63c969efaa6922bb2bf750e022a1468c2c4c3",
-  "editorRevision": "68c63c969efaa6922bb2bf750e022a1468c2c4c3",
+  "qualifiedBase": "e4924b9926daed57af3eda4eff3f59fad735185a",
+  "editorRevision": "e4924b9926daed57af3eda4eff3f59fad735185a",
   "files": [
     {
       "path": "index.html",
@@ -51,8 +51,8 @@
     },
     {
       "path": "public/litert-wasm/NOTICE.txt",
-      "sha256": "bef2e981426cc57227b35f19faf93170a071b01956ee25b7d061bfc12bb028a4",
-      "bytes": 844
+      "sha256": "204fb1354dabdb1f327868f26d6fb977c69476524de37cf82db41840f0e10ba5",
+      "bytes": 1045
     },
     {
       "path": "public/litert-wasm/litert_wasm_compat_internal.js",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "bb82fa7b1087922a8a56cd44c66fe5ddbdbf5dd705ef0459758984c776e91d65",
-      "bytes": 116116
+      "sha256": "f307576f210d650b1e4df7da879c21510af91a9324a5552c60e3d9ed02cdbe87",
+      "bytes": 116129
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -15316,8 +15316,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "deb5d30e95af2515e07e3fb8066e889134c6026675f71207c09c4ddbbf571b07",
-      "bytes": 117791
+      "sha256": "8f8f2d753f8ca9efb6ae753826add2835f9f46a3e4ac557269459f675ec6d4f4",
+      "bytes": 117926
     }
   ]
 }
