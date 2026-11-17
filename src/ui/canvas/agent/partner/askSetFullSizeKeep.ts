@@ -83,7 +83,6 @@ async function computeFullSizeBackgroundFillRgba(
   cutout: AskSetWorkingCutoutSeed,
   toneAdjustment: ImageToneAdjustment | null,
 ): Promise<{ width: number; height: number; rgba: Uint8Array }> {
-  if (bgFill.frameToShorterSide && cutout.matteConfidence !== 'high') throw new Error(SET_FRAMING_COPY.incompleteSubject);
   const { width, height } = before;
   const fullComposite = renderer.readCompositePixelsSrgb(before);
   const fullRgba = fullComposite.data;
@@ -225,6 +224,9 @@ export async function applyAskSetFullSizeToActiveDocument(
 
   // No matte means no clean separation: like single-photo Ask, refuse instead of keeping a tone-only result.
   if (request.backgroundFill && !request.cutout) throw new Error(ASK_SET_SUBJECT_NOT_SEPARATED);
+  if (request.backgroundFill?.frameToShorterSide && request.cutout?.matteConfidence !== 'high') {
+    throw new Error(SET_FRAMING_COPY.incompleteSubject);
+  }
   const label = request.label.trim() || 'Set edit';
   if (!request.backgroundFill || !request.cutout) {
     const adjustmentLayer = buildAdjustmentLayerForDocument(before, label, request.operations);
@@ -345,11 +347,12 @@ export async function renderAskSetInspectionPair(
       beforePng: await encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba), afterPng: rendered.afterPng };
   }
 
-  const filled = request.backgroundFill && request.cutout
+  const unframed = request.backgroundFill?.frameToShorterSide && request.cutout?.matteConfidence !== 'high';
+  const filled = request.backgroundFill && request.cutout && !unframed
     ? await computeFullSizeBackgroundFillRgba(renderer, document, request.backgroundFill, request.cutout, request.toneAdjustment ?? null)
     : { width: beforeWidth, height: beforeHeight, rgba: beforeRgba.slice() };
   const { width, height } = filled;
-  const afterRgba = request.operations.length > 0
+  const afterRgba = !unframed && request.operations.length > 0
     ? applyOperationsPreviewRgba(filled.rgba, width, height, request.operations)
     : filled.rgba;
   const [beforePng, afterPng] = await Promise.all([

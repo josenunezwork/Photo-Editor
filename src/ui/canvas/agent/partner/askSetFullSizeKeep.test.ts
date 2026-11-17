@@ -83,3 +83,36 @@ describe('square catalogue publication', () => {
     expect(uploads).toHaveLength(0);
   });
 });
+
+it('refuses uncertain framing at Keep while leaving its original available for inspection', async () => {
+  const initial = useEditorStore.getState();
+  try {
+    const width = 120, height = 80;
+    const layer = createRasterLayer({ name: 'Photo', width, height });
+    const document = createDocument({ name: 'Photo', width, height, layers: [layer] });
+    const data = new Uint8Array(width * height * 4).fill(255);
+    const workingAlpha = new Uint8Array(width * height);
+    for (let y = 12; y < 52; y += 1) for (let x = 10; x < 30; x += 1) {
+      data.set([100, 40, 30, 255], (y * width + x) * 4);
+      workingAlpha[y * width + x] = 255;
+    }
+    useEditorStore.getState().setDocument(document);
+    const renderer = {
+      readCompositePixelsSrgb: () => ({ width, height, data }),
+      captureCompositeSample: () => ({ width, height, data }),
+      uploadPixelsToLayer: () => undefined,
+      invalidate: () => undefined,
+    } as unknown as Compositor;
+    const request = { label: 'Square catalogue', operations: [], backgroundFill: {
+      ...white, frameShape: 'square' as const, frameToShorterSide: true, margin: 0.1,
+    }, cutout: { workingWidth: width, workingHeight: height, workingAlpha, seed: null, seedGrid: null,
+      details: null, hasFace: false, matteConfidence: 'low' as const, sourceBorderContact: 0 } };
+    const { renderAskSetInspectionPair } = await import('./askSetFullSizeKeep');
+    const pair = await renderAskSetInspectionPair(renderer, document, request);
+    expect([pair.width, pair.height]).toEqual([120, 80]);
+    expect(pair.afterPng).toEqual(pair.beforePng);
+    await expect(applyAskSetFullSizeToActiveDocument(renderer, request)).rejects.toThrow();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  } finally { useEditorStore.setState(initial, true); }
+});
