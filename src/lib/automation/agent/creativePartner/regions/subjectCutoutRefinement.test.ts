@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { srgbToLinearChannel, linearToSrgbChannel } from '@/lib/color/color';
-import { featherSubjectCutout, isBackgroundFeaturelessV1, refineSubjectCutout, subjectCutoutGrid } from './subjectCutoutRefinement';
+import { assessSubjectMatteConfidenceV1, featherSubjectCutout, isBackgroundFeaturelessV1, refineSubjectCutout, subjectCutoutGrid } from './subjectCutoutRefinement';
 
 function edge(aligned: boolean, boundary = 43) {
   const width = 96, height = 64;
@@ -178,5 +178,50 @@ describe('portrait grid refinement', () => {
     }
     expect(isBackgroundFeaturelessV1(width, height, busyRgba, subjectAlpha)).toBe(false);
     expect(isBackgroundFeaturelessV1(width, height, smoothRgba, subjectAlpha)).toBe(true);
+  });
+  it('erodes 1-cell concave coloured-wall pockets inside smooth=255 boundary cells without notching the subject', () => {
+    const width = 120, height = 80, gw = 12, gh = 8;
+    const rgba = new Uint8Array(width * height * 4);
+    const coarse = new Uint8Array(gw * gh);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        // True subject occupies x < 42; coarse model over-predicted up to cell x = 5 (x < 60) over a teal wall.
+        const isSubject = x < 42;
+        const o = (y * width + x) * 4;
+        rgba.set(isSubject ? [210, 175, 148, 255] : [65, 208, 190, 255], o);
+      }
+    }
+    for (let cy = 0; cy < gh; cy += 1) {
+      for (let cx = 0; cx < gw; cx += 1) {
+        coarse[cy * gw + cx] = cx <= 5 ? 255 : 0;
+      }
+    }
+    const refined = refineSubjectCutout({ width, height, rgba }, coarse, { width: gw, height: gh });
+    // Pixel x = 50 sits inside coarse cells 4 and 5 (both 255 -> smooth == 255), adjacent to cell 6 (0), on pure teal wall.
+    expect(refined[40 * width + 50]).toBeLessThanOrEqual(8);
+    // True interior subject remains 255.
+    expect(refined[40 * width + 25]).toBe(255);
+  });
+  it('flags off-center side-border bystander cutouts without a face as low confidence while keeping portraits high', () => {
+    const width = 100, height = 80;
+    const rgba = new Uint8Array(width * height * 4);
+    const bystanderAlpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const o = (y * width + x) * 4;
+        const leftBystander = x < 16 && y >= 6 && y < 74;
+        rgba.set(leftBystander ? [220, 224, 232, 255] : [95, 78, 60, 255], o);
+        bystanderAlpha[y * width + x] = leftBystander ? 255 : 0;
+      }
+    }
+    expect(assessSubjectMatteConfidenceV1({
+      width, height, rgba, subjectAlpha: bystanderAlpha, method: 'portrait', hasFace: false,
+    })).toBe('low');
+    expect(assessSubjectMatteConfidenceV1({
+      width, height, rgba, subjectAlpha: bystanderAlpha, method: 'portrait', hasFace: true,
+    })).toBe('high');
+    expect(assessSubjectMatteConfidenceV1({
+      width, height, rgba, subjectAlpha: bystanderAlpha, method: 'plain-background', hasFace: false,
+    })).toBe('high');
   });
 });

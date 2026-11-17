@@ -3,6 +3,7 @@ import { CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1 } from './assignmentVali
 import {
   creativeAssignmentAttemptFixtureV1,
   creativeAssignmentBriefFixtureV1,
+  creativeAssignmentRegionFixtureV1,
 } from './assignmentFixtures';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
@@ -218,5 +219,86 @@ describe('clauseLedger and indefinite steering conversations', () => {
       reason: 'already-there',
       text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingNewApplied,
     });
+  });
+
+  it('folds compatible carried adjustments and superseded background blurs so "make it cinematic" and "sharpen the eyes" never hit misleading refusals', () => {
+    const attempt = creativeAssignmentAttemptFixtureV1();
+    const bgBlurRegion = {
+      ...creativeAssignmentRegionFixtureV1(),
+      regionId: 'bg-blur-1',
+      acceptanceId: 'acc-bg-blur-1',
+      source: { ...attempt.source },
+      width: attempt.source.width,
+      height: attempt.source.height,
+      maskDigest: `a8:${attempt.source.width}x${attempt.source.height}:${attempt.source.width * attempt.source.height}:11:22`,
+      provenance: 'local-match' as const,
+      polarity: 'edit-inside' as const,
+    };
+    const bgWhiteRegion = {
+      ...bgBlurRegion,
+      source: { ...attempt.source },
+      regionId: 'bg-white-2',
+      acceptanceId: 'acc-bg-white-2',
+      maskDigest: `a8:${attempt.source.width}x${attempt.source.height}:${attempt.source.width * attempt.source.height}:33:44`,
+    };
+    const crowdedGraph: CreativeAssignmentGraphV1 = {
+      version: 'creative-assignment-graph-v1',
+      sourceDigest: attempt.source.sourceDigest,
+      regions: [bgBlurRegion, bgWhiteRegion],
+      protection: null,
+      operations: [
+        { kind: 'exposure', instanceId: 'op-exp', scope: { kind: 'whole-photo' }, exposureMilliEv: 450 },
+        { kind: 'curves', instanceId: 'op-cu', scope: { kind: 'whole-photo' }, blackPermille: 0, toePermille: -24, midPermille: 18, shoulderPermille: -18, whitePermille: 0 },
+        { kind: 'brightness-contrast', instanceId: 'op-bc', scope: { kind: 'whole-photo' }, brightnessPermille: 80, contrastPermille: 90 },
+        { kind: 'temperature', instanceId: 'op-te', scope: { kind: 'whole-photo' }, temperaturePermille: 200, tintPermille: 0 },
+        { kind: 'clarity', instanceId: 'op-cl', scope: { kind: 'whole-photo' }, amountPermille: 120, radiusPixels: 10 },
+        { kind: 'shadows-highlights', instanceId: 'op-sh', scope: { kind: 'whole-photo' }, shadowsPermille: 100, highlightsPermille: -60 },
+        { kind: 'gaussian-blur', instanceId: 'op-bg-blur', scope: { kind: 'region', regionId: 'bg-blur-1' }, stdDevMilliPixels: 6000 },
+        { kind: 'color-fill', instanceId: 'op-bg-white', scope: { kind: 'region', regionId: 'bg-white-2' }, redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 },
+      ],
+    };
+    const crowdedBrief: CreativeAssignmentBriefV1 = {
+      ...creativeAssignmentBriefFixtureV1(),
+      intentRevision: 9,
+      clauses: Array.from({ length: 16 }, (_, idx) => ({
+        clauseId: `carried-${idx}`,
+        wording: `prior request ${idx}`,
+        required: true,
+        acceptanceMethod: 'mechanical' as const,
+        operation: null,
+        scope: { kind: 'whole-photo' as const },
+        support: 'unsupported' as const,
+        assessment: 'unserved' as const,
+        dependsOn: [],
+        conflictsWith: [],
+      })),
+    };
+
+    const eyes = interpretCreativeAssignmentLocallyV1(
+      buildRequest('sharpen the eyes', crowdedGraph, crowdedBrief, 10, null),
+    );
+    expect(eyes.code).toBe('interpreted');
+    if (eyes.code !== 'interpreted') return;
+    expect(eyes.brief.clauses.at(-1)).toMatchObject({ wording: 'sharpen the eyes', support: 'needs-target' });
+
+    const cinematic = interpretCreativeAssignmentLocallyV1(
+      buildRequest('make it cinematic', crowdedGraph, eyes.brief, 11, null),
+    );
+    expect(cinematic.code).toBe('interpreted');
+    if (cinematic.code !== 'interpreted') return;
+    expect(cinematic.graph.operations.length).toBeLessThanOrEqual(8);
+    expect(cinematic.graph.operations.some(op => op.kind === 'split-tone')).toBe(true);
+    expect(cinematic.graph.operations.some(op => op.kind === 'vignette')).toBe(true);
+    // Every executable clause in the folded brief must match the exact merged operation in the graph
+    // so completeness checking never stalls on a pre-fold curve or clarity value.
+    for (const clause of cinematic.brief.clauses) {
+      if (clause.support !== 'executable' || !clause.operation) continue;
+      const match = cinematic.graph.operations.find(op => {
+        const { instanceId: _id, scope, ...value } = op;
+        return JSON.stringify(scope) === JSON.stringify(clause.scope)
+          && JSON.stringify(value) === JSON.stringify(clause.operation);
+      });
+      expect(match, `missing exact graph match for folded clause ${clause.clauseId} (${clause.operation.kind})`).toBeDefined();
+    }
   });
 });

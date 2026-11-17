@@ -14,6 +14,7 @@ import {
   cancelAskAreaPendingRequest,
   completeAskAreaMarkedGesture,
   getAskAreaRawState,
+  refuseAskAreaPointConfirm,
   setAskAreaFinding,
   setAskAreaToolMode,
   setAskMarkedArea,
@@ -219,6 +220,12 @@ export function AskAreaCanvasOverlay({
         width: openDocument.width,
         height: openDocument.height,
       };
+      // A one-click subject confirmation (subject or background replacement) never applies the rough disc.
+      const confirmingSubject = getAskAreaRawState().pendingRequest?.mode === 'point';
+      if (!sample && confirmingSubject) {
+        refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
+        return;
+      }
       if (!sample) {
         const fallbackSpot = rasterizeRoughBrushStroke(
           [pt],
@@ -239,6 +246,7 @@ export function AskAreaCanvasOverlay({
       const abort = new AbortController();
       pickAbortRef.current = abort;
       setAskAreaFinding(true);
+      let refused = false;
       void pickObjectAtPoint({
         sample,
         docWidth: openDocument.width,
@@ -248,6 +256,7 @@ export function AskAreaCanvasOverlay({
         documentId: openDocument.id,
         signal: abort.signal,
         ...(computeCutout ? { computeCutout } : {}),
+        ...(confirmingSubject ? { onFallbackRefused: () => { refused = true; } } : {}),
       })
         .then((mask) => {
           if (abort.signal.aborted) return;
@@ -264,6 +273,8 @@ export function AskAreaCanvasOverlay({
               setAskMarkedArea(binding, mask);
               setAskAreaToolMode('idle');
             }
+          } else if (refused) {
+            refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
           } else {
             setAskAreaToolMode('idle');
           }

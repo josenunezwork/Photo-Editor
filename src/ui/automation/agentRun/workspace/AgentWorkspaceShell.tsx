@@ -13,6 +13,7 @@ import {
   isActiveRadixFocusGuard,
   isInsideOpenGimpshopFocusLayer,
 } from '@/lib/shell/focusLayer';
+import { useEditorStore } from '@/state/editorStore';
 import { CreativePartnerWorkspaceHost } from '@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import {
@@ -46,9 +47,18 @@ function useAgentWorkspaceOpeningFocus(
   rootRef: RefObject<HTMLDivElement>,
   enabled: boolean,
   focusRequest: number,
+  documentId: string | null,
   focusSelector = AGENT_RUN_FOCUS_SELECTOR,
 ): void {
+  const previousTriggerRef = useRef<{ enabled: boolean; focusRequest: number }>({
+    enabled: false,
+    focusRequest: -1,
+  });
   useEffect(() => {
+    const documentOnlyTrigger =
+      previousTriggerRef.current.enabled === enabled &&
+      previousTriggerRef.current.focusRequest === focusRequest;
+    previousTriggerRef.current = { enabled, focusRequest };
     if (!enabled) return;
     const body = bodyRef.current;
     const root = rootRef.current;
@@ -58,7 +68,8 @@ function useAgentWorkspaceOpeningFocus(
       openingActive instanceof Element &&
       ((root.contains(openingActive) && openingActive !== root) ||
         isInsideOpenGimpshopFocusLayer(openingActive) ||
-        isActiveRadixFocusGuard(openingActive))
+        isActiveRadixFocusGuard(openingActive) ||
+        (documentOnlyTrigger && openingActive.closest('[role="tab"]') !== null))
     ) return;
 
     let frame = 0;
@@ -120,7 +131,7 @@ function useAgentWorkspaceOpeningFocus(
     window.addEventListener('blur', stop);
     frame = window.requestAnimationFrame(claimFocus);
     return stop;
-  }, [bodyRef, enabled, focusRequest, focusSelector, rootRef]);
+  }, [bodyRef, documentId, enabled, focusRequest, focusSelector, rootRef]);
 }
 
 function agentWorkspacePreferredTarget(root: HTMLElement, selector: string): HTMLElement | null {
@@ -195,6 +206,7 @@ export function AgentWorkspaceShell({
 }: AgentWorkspaceShellProps) {
   const focusRequest = useAgentWorkspaceStore((state) => state.focusRequest);
   const showEditorPanels = useAgentWorkspaceStore((state) => state.showEditorPanels);
+  const documentId = useEditorStore((state) => state.document?.id ?? null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
@@ -321,6 +333,7 @@ export function AgentWorkspaceShell({
     rootRef,
     active && !editorPanelsVisible && !peekActive,
     focusRequest,
+    documentId,
     modalActive ? AGENT_RUN_SHEET_FOCUS_SELECTOR : AGENT_RUN_FOCUS_SELECTOR,
   );
 

@@ -1,9 +1,11 @@
+// @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { useEditorStore } from '@/state/editorStore';
-import { createCanvasSubjectSelection } from './subjectSelectionCanvas';
+import { createCanvasSubjectSelection, createCanvasSubjectSelectionController } from './subjectSelectionCanvas';
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
+  warmSubjectCutoutRuntime: async () => undefined,
   computeSubjectCutout: async () => {
     const alpha = new Uint8Array(60_000); alpha.fill(255, 10_000, 30_000);
     return { alpha, method: 'portrait' as const };
@@ -63,4 +65,65 @@ it('prepares only a working mask during idle, leaving synchronous full-size shad
   expect(useEditorStore.getState().document).toBe(before);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   service.dispose();
+});
+
+it('completes idle photo warming once without marking the canvas dirty or self-cancelling on the watch frame', async () => {
+  vi.useFakeTimers();
+  let nextIdle = 0;
+  const idleCallbacks = new Map<number, IdleRequestCallback>();
+  const rafCallbacks: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestIdleCallback', vi.fn((cb: IdleRequestCallback) => { idleCallbacks.set(++nextIdle, cb); return nextIdle; }));
+  vi.stubGlobal('cancelIdleCallback', vi.fn((id: number) => idleCallbacks.delete(id)));
+  vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => { rafCallbacks.push(cb); return rafCallbacks.length; }));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+  Object.defineProperty(navigator, 'deviceMemory', { value: 8, configurable: true });
+
+  useEditorStore.getState().newDocument(2400, 1600, 'white');
+  useEditorStore.getState().clearHistory();
+  let dirty = false;
+  const captureCompositeSampleAsync = vi.fn(async () => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }));
+  const renderer = {
+    getSourceRevision: () => 1,
+    resources: { getTexture: () => true, getMaskGeneration: () => 0 },
+    captureCompositeSample: () => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }),
+    captureCompositeSampleAsync,
+    warmSubjectCutoutGpuRefiner: vi.fn(),
+  } as unknown as Compositor;
+
+  const controller = createCanvasSubjectSelectionController(() => renderer, () => ({
+    editIsActive: () => false,
+    canWarm: () => !dirty,
+    notify: vi.fn(),
+    markDirty: () => { dirty = true; },
+  }));
+
+  try {
+    const runIdlePass = async () => {
+      await vi.advanceTimersByTimeAsync(600);
+      const pending = [...idleCallbacks.values()];
+      idleCallbacks.clear();
+      for (const cb of pending) cb({ didTimeout: false, timeRemaining: () => 30 });
+      await Promise.resolve();
+      await Promise.resolve();
+      const frames = rafCallbacks.splice(0, rafCallbacks.length);
+      for (const frame of frames) frame(16);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    // Pass 1 warms the model; pass 2 warms the photo; pass 3 must do zero additional captures.
+    await runIdlePass();
+    await runIdlePass();
+    await runIdlePass();
+    await runIdlePass();
+
+    expect(dirty).toBe(false);
+    expect(captureCompositeSampleAsync).toHaveBeenCalledTimes(1);
+  } finally {
+    controller.dispose();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

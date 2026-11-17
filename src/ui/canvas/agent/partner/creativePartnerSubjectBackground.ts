@@ -45,6 +45,9 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     if (!admitted() || !source || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
       failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
     }
+    if ((target === 'subject' || target === 'background') && cache.isSubjectLowConfidence()) {
+      return null;
+    }
     if (!mask) {
       const status = cache.getStatus();
       // When no face is found on an otherwise valid photo, leave `failure` clear so Ask's conversation
@@ -76,6 +79,9 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       }
       if (!working) {
         recordMissingMaskFailure(source.sourceTier);
+        return null;
+      }
+      if (cache.isSubjectLowConfidence()) {
         return null;
       }
       const expanded = await askPreparationWorkerClient.expandAndDigestMask({
@@ -143,13 +149,14 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       if (!admitted() || !source || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
         failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
       }
-      if (!mask) recordMissingMaskFailure(source.sourceTier);
+      if (!mask && !cache.isSubjectLowConfidence()) recordMissingMaskFailure(source.sourceTier);
       return mask;
     },
     peekWorking: () => (!disposed && ports.isLocal() ? cache.peekWorking() : null),
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
     getStatus: () => cache.getStatus(),
     hasFace: () => cache.hasFace(),
+    isSubjectLowConfidence: () => cache.isSubjectLowConfidence(),
     isBackgroundFeatureless: () => cache.isBackgroundFeatureless(),
     forKeep: (target: SubjectBackgroundTarget, signal: AbortSignal) => cache.forKeep(target, 'local', signal),
     clearFailure: () => { failure = null; },

@@ -204,13 +204,33 @@ describe('MAGIC1 L1: follow-ups resolve to the last change (CP1 § 5)', () => {
     expect(undo.graph).toEqual(graph); expect(undo.brief.clauses.map(clause => clause.support)).toEqual(['unsupported']);
     expect(temperature(interpret(request('a bit less', graph, undefined, 2, conversation)).graph)).toBe(400);
   });
-  it('asks which quality when the last change named more than one, and scales a recipe as one', () => {
+  it('scales compound changes and recipes together on "more", "less", and "not that much", and serves shop clean-up on-device', () => {
     const both = after('More contrast and warmer');
-    expect(supports('less', both.conversation, both.graph)).toEqual(['needs-clarification']);
-    expect(interpret(request('less', both.graph, undefined, 2, both.conversation)).graph).toEqual(both.graph);
-    // "Undo that" needs no choice: it steps the whole change back.
+    expect(supports('less', both.conversation, both.graph)).toEqual(['executable', 'executable']);
+    const scaledDown = ops('less', both.graph, both.conversation);
+    expect(scaledDown).toEqual([
+      { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 100 },
+      { kind: 'temperature', temperaturePermille: 320, tintPermille: 0 },
+    ]);
+    // "Undo that" steps the whole change back.
     expect(ops('undo that', both.graph, both.conversation)).toEqual([{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 0 },
       { kind: 'temperature', temperaturePermille: 0, tintPermille: 0 }]);
+
+    // "make it brighter and warmer" -> "more" -> "not that much" scales up then pulls back on-device.
+    const initial = after('make it brighter and warmer');
+    const moreRes = interpret(request('more', initial.graph, initial.result.brief, 2, initial.conversation));
+    const moreConv: CreativeAssignmentConversationV1 = {
+      lastChange: initial.conversation.lastChange,
+      lastStep: { before: initial.graph, after: moreRes.graph },
+    };
+    const notThatMuchRes = interpret(request('not that much', moreRes.graph, moreRes.brief, 3, moreConv));
+    expect(temperature(moreRes.graph)!).toBeGreaterThan(temperature(initial.graph)!);
+    expect(temperature(notThatMuchRes.graph)!).toBeLessThan(temperature(moreRes.graph)!);
+    expect(temperature(notThatMuchRes.graph)!).toBeGreaterThan(0);
+
+    // "clean it up for my shop" maps to the same on-device clean-up as "clean it up".
+    expect(ops('clean it up for my shop')).toEqual(ops('clean it up'));
+
     const pop = after('make it pop');
     expect(ops('less', pop.graph, pop.conversation)).toEqual([{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 80 },
       { kind: 'vibrance', vibrancePermille: 167, saturationPermille: 0 }]);

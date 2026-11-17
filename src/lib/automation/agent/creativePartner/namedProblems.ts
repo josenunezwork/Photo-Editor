@@ -26,26 +26,54 @@ export function readColourCastRequest(text: string): ColourCast | null {
 }
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
-export const CAST_SMALL_TEMPERATURE = 100;
-export const CAST_SMALL_TINT = 100;
+export const CAST_SMALL_TEMPERATURE = 50;
+export const CAST_SMALL_TINT = 50;
+export const CAST_MAX_TEMPERATURE = 180;
+export const CAST_MAX_TINT = 140;
 
-/** Neutral samples size the correction; the named problem supplies its direction even without evidence. */
-export function measuredColourCastCorrection(stats: PhotoStatistics, cast: ColourCast): CreativeAssignmentOperationValueV1 {
+export interface ExistingWhiteBalance {
+  readonly temperaturePermille?: number;
+  readonly tintPermille?: number;
+}
+
+/**
+ * Neutral samples size the correction up to the exact balance that brings measured neutrals to neutral,
+ * bounded by a moderate white-balance step (`CAST_MAX_TEMPERATURE` / `CAST_MAX_TINT`) and subtracting any
+ * same-direction shift already present in the active draft so cool backgrounds never push skin yellow.
+ */
+export function measuredColourCastCorrection(
+  stats: PhotoStatistics,
+  cast: ColourCast,
+  existing?: ExistingWhiteBalance,
+): CreativeAssignmentOperationValueV1 {
   const [r, g, b] = stats.neutralMean;
   const rb = (r + b) / 2;
   const hasReference = stats.neutralCount >= 8;
-  const temperature = hasReference && r + b > 0 ? (b - r) / (0.3 * (r + b)) * 500 : 0;
-  const tint = hasReference && g + rb > 0 ? (g - rb) / (0.12 * g + 0.06 * rb) * 500 : 0;
-  const directed = (measured: number, sign: number, floor: number, cap: number) => Math.round(sign * clamp(measured * sign, floor, cap));
+  const referenceWeight = stats.hasCleanNeutralReference === true ? 0.85 : 0.45;
+  const temperature = hasReference && r + b > 0 ? ((b - r) / (0.3 * (r + b))) * 1000 * referenceWeight : 0;
+  const tint = hasReference && g + rb > 0 ? ((g - rb) / (0.12 * g + 0.06 * rb)) * 1000 * referenceWeight : 0;
+  const curTemp = existing?.temperaturePermille ?? 0;
+  const curTint = existing?.tintPermille ?? 0;
+  const directed = (measured: number, current: number, sign: number, floor: number, cap: number) => {
+    const biasInDirection = Math.max(0, measured * sign);
+    const targetTotal = Math.min(cap, biasInDirection);
+    const alreadyApplied = Math.max(0, current * sign);
+    const remaining = Math.max(0, targetTotal - alreadyApplied);
+    return Math.round(sign * clamp(remaining, floor, cap));
+  };
   let t = 0, ti = 0;
   if (cast === 'neutral') {
-    t = Math.round(clamp(temperature, -360, 360));
-    ti = Math.round(clamp(tint, -240, 240));
+    t = Math.round(clamp(temperature - curTemp, -CAST_MAX_TEMPERATURE, CAST_MAX_TEMPERATURE));
+    ti = Math.round(clamp(tint - curTint, -CAST_MAX_TINT, CAST_MAX_TINT));
     // A direct white-balance request still offers a reversible small step when the neutral estimate is balanced.
     if (Math.hypot(t, ti) < CAST_SMALL_TEMPERATURE) { t = temperature < 0 ? -CAST_SMALL_TEMPERATURE : CAST_SMALL_TEMPERATURE; ti = 0; }
   } else {
-    if (cast === 'blue' || cast === 'yellow' || cast === 'orange' || cast === 'red') t = directed(temperature, cast === 'blue' ? 1 : -1, CAST_SMALL_TEMPERATURE, 360);
-    if (cast === 'green' || cast === 'magenta' || cast === 'red') ti = directed(tint, cast === 'green' ? 1 : -1, CAST_SMALL_TINT, 240);
+    if (cast === 'blue' || cast === 'yellow' || cast === 'orange' || cast === 'red') {
+      t = directed(temperature, curTemp, cast === 'blue' ? 1 : -1, CAST_SMALL_TEMPERATURE, CAST_MAX_TEMPERATURE);
+    }
+    if (cast === 'green' || cast === 'magenta' || cast === 'red') {
+      ti = directed(tint, curTint, cast === 'green' ? 1 : -1, CAST_SMALL_TINT, CAST_MAX_TINT);
+    }
   }
   return { kind: 'temperature', temperaturePermille: t, tintPermille: ti };
 }
@@ -62,8 +90,12 @@ export function readMeasuredWish(text: string): MeasuredWish | null {
 }
 
 /** A small highlight pre-pull makes room for the chosen colour step instead of clipping a channel. */
-export function colourCastOperations(stats: PhotoStatistics, cast: ColourCast): readonly CreativeAssignmentOperationValueV1[] {
-  const correction = measuredColourCastCorrection(stats, cast);
+export function colourCastOperations(
+  stats: PhotoStatistics,
+  cast: ColourCast,
+  existing?: ExistingWhiteBalance,
+): readonly CreativeAssignmentOperationValueV1[] {
+  const correction = measuredColourCastCorrection(stats, cast, existing);
   if (correction.kind !== 'temperature') return [];
   const t = correction.temperaturePermille / 1000, ti = correction.tintPermille / 1000;
   const gains = [1 + 0.3 * t + 0.06 * ti, 1 - 0.12 * ti, 1 - 0.3 * t + 0.06 * ti];
