@@ -152,3 +152,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0143 | [Decisions Taken While Landing the MAGIC9 Lanes](0143-magic9-working-decisions.md) |
 | 0144 | [Layer Mask Gestures Are Commands](0144-mask-commands-and-parameters.md) |
 | 0145 | [Boot and Install Budgets Carry the Fast Stroke Path](0145-stroke-path-boot-budget.md) |
+| 0146 | [Install Precache Carries the Offline Save Path](0146-offline-save-path-precache.md) |

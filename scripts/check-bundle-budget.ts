@@ -136,7 +136,10 @@ export const BOOT_GZIP_BUDGET_BYTES = 695 * KB;
 // Entry and boot ceilings stay fixed; PSD bytes are charged to first use below.
 // ADR 0145: install precache moves to 1495 kB (measured 1485.33 kB): the same stroke code,
 // look photo analysis that menu looks need with Ask closed, and small first-use dialogs.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1495 * KB;
+// ADR 0146: install precache moves to 1505 kB (measured 1503.5 kB). The growth is the offline save path —
+// shared-picture snapshot storage, transactional tile writes, integrity scans and reclaim — which must be
+// installed so saving works offline and never half-writes a project. Optional UI was checked and is under 1 kB.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1505 * KB;
 // Ask is fetched on first open, so its aggregate does not add startup or
 // install-precache bytes. At the planning session's measured 374.7 kB gzip,
 // the 375 kB ceiling encourages shorter code instead of better on-device work.

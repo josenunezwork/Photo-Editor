@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "928162abefcc8413408420217eda540e133d09f3",
-  "editorRevision": "928162abefcc8413408420217eda540e133d09f3",
+  "qualifiedBase": "2ce1d124b2dee08bad5012683bb9b98955c4ff30",
+  "editorRevision": "2ce1d124b2dee08bad5012683bb9b98955c4ff30",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "1c39f029158725f930131d778705dd9f9f5f8d7068e2e2e3fe434e0477227134",
-      "bytes": 114865
+      "sha256": "6880880ffd2d023e7a832c01ac33217274c88b2a53632b2084c933ff24b230b3",
+      "bytes": 115196
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -14346,8 +14346,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "a5a3398ffe21dc50238b63ce25894f645037bd5f0cc3e1f419c50a0be972b557",
-      "bytes": 144702
+      "sha256": "b3034a9590f33b066e9d894fc5e42a3b971d0ceb6ed907f884742d85122da7a8",
+      "bytes": 144717
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
