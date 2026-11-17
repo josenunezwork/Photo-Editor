@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageConnection } from './generalImageConnection';
-import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineImageServiceOff } from './generalImageConnectionCopy';
 
 export function GeneralImageConnectionStatus({ working, onConnected, active = true, setupRequest = 0 }: Readonly<{ working: boolean; onConnected: () => void; active?: boolean; setupRequest?: number }>) {
   const state = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
@@ -22,6 +22,8 @@ export function GeneralImageConnectionStatus({ working, onConnected, active = tr
   useEffect(() => { if (setupRequest > 0) setSetupOpen(true); }, [setupRequest]);
   const phase = engineConnectionState(state, working);
   const { sentence, next, live } = ENGINE_CONNECTION_STATES[phase];
+  const imageServiceOff = engineImageServiceOff(state);
+  const showSetup = next === 'setup' || imageServiceOff;
   return <div data-engine-connection={phase} className="grid gap-1 px-3 py-1 text-[11px] leading-4 text-secondary">
     <p role="status" className="flex items-center gap-1.5"><span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${live ? 'bg-ask' : 'bg-muted'}`} />
       {sentence}</p>
@@ -29,16 +31,18 @@ export function GeneralImageConnectionStatus({ working, onConnected, active = tr
       setConnecting(true);
       void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') onConnected(); }).finally(() => setConnecting(false));
     }}>{COPY.connect}</button> : null}
-    {next === 'setup' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-expanded={setupOpen} onClick={() => { if (!setupOpen) void generalImageConnection.discover(); setSetupOpen(open => !open); }}>{COPY.showSetup}</button> : null}
+    {showSetup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-expanded={setupOpen} onClick={() => { if (!setupOpen) void generalImageConnection.discover(); setSetupOpen(open => !open); }}>{COPY.showSetup}</button> : null}
+    {imageServiceOff ? <p>{COPY.imageServiceOff}</p> : null}
     {phase === 'model-missing' ? <p>{COPY.providerSetup}</p> : null}
-    {next === 'setup' && setupOpen ? <div className="grid gap-2 rounded border border-border bg-panel-raised p-2" data-engine-setup="true">
+    {showSetup && setupOpen ? <div className="grid gap-2 rounded border border-border bg-panel-raised p-2" data-engine-setup="true">
       <p>{COPY.setup}</p><p>{COPY.prerequisites}</p>{COPY.repositoryLocation ? <p>{COPY.repositoryLocation}</p> : null}
       <CopyCommand command={COPY.command} label={COPY.copy} onOutcome={setCopyOutcome} />
+      <p>{COPY.imageServiceSetup}</p>
       <p>{COPY.doctor}</p><CopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={setCopyOutcome} />
       {copyOutcome === 'copied' ? <p role="status">{COPY.copied}</p> : null}
       {copyOutcome === 'failed' ? <p role="status">{COPY.copyFailed}</p> : null}
     </div> : null}
-    {(next === 'setup' && setupOpen) || phase === 'model-missing' || next === 'check' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void generalImageConnection.discover()}>{COPY.checkAgain}</button> : null}
+    {(showSetup && setupOpen) || phase === 'model-missing' || next === 'check' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void generalImageConnection.discover()}>{COPY.checkAgain}</button> : null}
   </div>;
 }
 

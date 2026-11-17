@@ -5,7 +5,7 @@ import { generalImageConnection } from './generalImageConnection';
 import type { EngineConnection } from './generalImageConnection';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageConnectionStatus } from './GeneralImageConnectionStatus';
-import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, type EngineConnectionState } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineSetupCommand, type EngineConnectionState } from './generalImageConnectionCopy';
 
 const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: EngineConnection['phase']; worker: EngineConnection['worker'] }));
 vi.mock('./generalImageConnection', () => ({ generalImageConnection: {
@@ -70,6 +70,7 @@ it('keeps the replay label visible while working', () => {
 const STATES: readonly (readonly [EngineConnectionState, EngineConnection, boolean, readonly string[]])[] = [
   ['checking', { phase: 'checking', worker: null }, false, []],
   ['absent', { phase: 'absent', worker: null }, false, [COPY.showSetup]],
+  ['origin-refused', { phase: 'origin-refused', worker: null }, false, [COPY.showSetup]],
   ['found', { phase: 'found', worker: null }, false, [COPY.connect]],
   ['model-missing', { phase: 'connected', worker: { ...candidateFixtureStatus, providerReady: false } }, true, [COPY.showSetup, COPY.checkAgain]],
   ['connected', { phase: 'connected', worker: candidateFixtureStatus }, false, []],
@@ -137,4 +138,37 @@ it('monitors a connected engine while its panel or task is active and stops when
   fireEvent.focus(window);
   act(() => vi.advanceTimersByTime(60_000));
   expect(generalImageConnection.discover).toHaveBeenCalledTimes(5);
+});
+
+it('copies the command shown with the current page origin and explains how to fix a refusal', async () => {
+  absent.phase = 'origin-refused';
+  const writeText = vi.fn(async (_text: string) => undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  render(<GeneralImageConnectionStatus working={false} onConnected={() => {}} />);
+  expect(screen.getByRole('status').textContent).toBe(COPY.originRefused);
+  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.copy }));
+  expect(writeText).toHaveBeenCalledWith(engineSetupCommand(null, 'engine', window.location.origin));
+  expect(writeText.mock.calls[0]?.[0]).toContain(`--origin '${window.location.origin}'`);
+  expect(writeText.mock.calls[0]?.[0]).not.toContain('--image-cost-micros');
+  await screen.findByText(COPY.copied);
+});
+
+it('names a disabled image service while keeping planner connection usable and offers opt-in setup', () => {
+  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, imageService: null };
+  render(<GeneralImageConnectionStatus working={false} onConnected={() => {}} />);
+  expect(screen.getByText(COPY.imageServiceOff)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  expect(screen.getByText(COPY.imageServiceSetup)).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe(COPY.connected);
+});
+
+it('does not call a replay or an available image service disabled', () => {
+  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, workerId: 'replay-engine', imageService: null };
+  const view = render(<GeneralImageConnectionStatus working={false} onConnected={() => {}} />);
+  expect(screen.queryByText(COPY.imageServiceOff)).toBeNull();
+  view.unmount();
+  absent.worker = candidateFixtureStatus;
+  render(<GeneralImageConnectionStatus working={false} onConnected={() => {}} />);
+  expect(screen.queryByText(COPY.imageServiceOff)).toBeNull();
 });

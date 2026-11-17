@@ -49,3 +49,16 @@ it.each([403, 409])('maps HTTP %s pairing exhaustion to a present engine with to
   await connection.connect();
   expect(connection.get().phase).toBe('capacity');
 });
+
+it('distinguishes a discovery refusal from an absent engine without acquiring connection authority', async () => {
+  const fetcher = vi.fn(async () => new Response(JSON.stringify({ code: 'origin-refused' }), { status: 403 }));
+  vi.stubGlobal('fetch', fetcher);
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  await connection.connect();
+  expect(connection.get()).toMatchObject({ phase: 'origin-refused', worker: null });
+  expect(setup.getOffer()).toBeNull();
+  expect(setup.get()).toBeNull();
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect(fetcher.mock.calls[0]).toEqual([expect.stringContaining('/v1/discover'), expect.objectContaining({ method: 'GET' })]);
+});

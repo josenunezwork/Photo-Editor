@@ -3,6 +3,7 @@ import { commandAliasKeywords, commandPhraseRank, commandWordsWithoutArticles } 
 import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
+import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
 const normalized = (words: string): string => words.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -26,6 +27,10 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
   const spoken = stripConversationalEdgesV1(words);
   // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, with or without their articles.
   if (!spoken || ASK_OWNED_WHOLE_REQUEST_RE.test(spoken)) return [];
+  // Extending the canvas preserves the photo; a square crop would remove the content the person wants to keep.
+  const engineFallback = imageEngineFallbackKind(spoken);
+  if (engineFallback === 'extension') return matchAskEditorCommands(commands, 'canvas size');
+  if (engineFallback) return [];
   const withoutArticles = commandWordsWithoutArticles(spoken);
   if (commands.some(command => normalized(command.title) === withoutArticles)) return matchAskEditorCommands(commands, withoutArticles);
   const offered = matchAskEditorCommands(commands, spoken);

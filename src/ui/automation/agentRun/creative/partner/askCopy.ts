@@ -1,6 +1,7 @@
 import type { CreativePartnerSourceRefusalDetailV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { CreativeAssignmentAssessmentV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
@@ -18,6 +19,8 @@ export const ASK_COPY = Object.freeze({
   discarded: 'Discarded',
   engineDisconnected: 'Connect the optional image engine to try this change.',
   enginePromptForRequest: (request: string) => {
+    const fallback = describeImageEngineFallback(request);
+    if (fallback) return `${fallback} Nothing is sent until you choose.`;
     const snippet = formatEngineSnippet(request);
     return snippet
       ? `The optional image engine can try “${snippet}”, and nothing is sent until you choose.`

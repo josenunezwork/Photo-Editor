@@ -1902,8 +1902,8 @@ it('opens and focuses Ask without discovery, then checks when More Options opens
   expect(engineConnection.discover).toHaveBeenCalledOnce();
 });
 
-it('checks an unmet submitted request once and withholds the engine offer when absent', async () => {
-  engineConnection.state = { phase: 'absent', worker: null };
+it.each(['absent', 'origin-refused'] as const)('checks an unmet request once and offers setup without pairing when %s', async phase => {
+  engineConnection.state = { phase, worker: null };
   sessionFixture();
   useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
@@ -1912,8 +1912,11 @@ it('checks an unmet submitted request once and withholds the engine offer when a
   expect(engineConnection.discover).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
   await waitFor(() => expect(engineConnection.discover).toHaveBeenCalledOnce());
-  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
   fireEvent.focus(window);
   fireEvent.change(composer, { target: { value: 'Add a hat' } });
   expect(engineConnection.discover).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
+  expect(engineConnection.connect).not.toHaveBeenCalled();
+  expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
 });

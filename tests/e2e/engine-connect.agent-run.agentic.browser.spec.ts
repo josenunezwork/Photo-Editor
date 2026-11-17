@@ -87,8 +87,11 @@ test('reveals the command on setup and retains engine starting points and a type
   // Optional engine setup sits under More Options while Ask works on the device.
   await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await host.getByRole('button', { name: COPY.showSetup, exact: true }).click();
-  await expect(host.locator('[data-engine-setup] code').nth(0)).toHaveText(/^cd '.+' && npm run engine$/);
-  await expect(host.locator('[data-engine-setup] code').nth(1)).toHaveText(/^cd '.+' && npm run engine:doctor$/);
+  for (const [index, script] of ['engine', 'engine:doctor'].entries()) {
+    const command = host.locator('[data-engine-setup] code').nth(index);
+    await expect(command).toContainText(`npm run ${script} -- --origin '${new URL(page.url()).origin}'`);
+    await expect(command).not.toContainText('--image-cost-micros');
+  }
   await host.getByRole('button', { name: ASK_ENGINE_STARTERS[1]!.label, exact: true }).click();
   const composer = host.locator('[data-ask-composer]');
   await expect(composer).toHaveValue(ASK_ENGINE_STARTERS[1]!.text);

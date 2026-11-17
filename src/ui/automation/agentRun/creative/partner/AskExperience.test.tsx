@@ -1,3 +1,4 @@
+import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { ASK_SET_REVIEW_COPY } from './askSetCopy';
 import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
@@ -1648,4 +1649,39 @@ it.each(['make these consistent', 'put every product on white'])('keeps the engi
   await act(async () => {});
   expect(onOpenEngine).not.toHaveBeenCalled();
   expect(onConnectEngine).not.toHaveBeenCalled();
+});
+
+it('keeps natural extension visible beside the Canvas Size alternative and offers engine setup', () => {
+  const words = 'Extend to square and fill naturally';
+  const onConnectEngine = vi.fn();
+  const canvas = { id: 'editor.image.canvas-size', title: 'Canvas Size', group: 'Image', enabled: true, run: vi.fn() };
+  const view = creativeAssignmentViewFixtureV1();
+  render(<AskExperience {...props({
+    view: { ...view, currentDraft: null, refusal: 'unsupported', execution: 'idle',
+      reply: { kind: 'hint', reason: 'not-understood', text: describeImageEngineFallback(words)! } },
+    messages: [{ id: 'extend', role: 'user', text: words, replyDrafted: false }],
+    editorCommands: [canvas], getEditorCommands: () => [canvas], onConnectEngine,
+  })} />);
+  expect(screen.getByText(describeImageEngineFallback(words)!, { selector: '[data-ask-reply]' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Canvas Size' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
+  expect(onConnectEngine).toHaveBeenCalledWith(words);
+  expect(canvas.run).not.toHaveBeenCalled();
+});
+
+it('does not carry a canvas tool offer from an earlier extension into a lighting request', () => {
+  const earlier = 'Extend to square and fill naturally';
+  const words = 'Add soft morning light from left and realistic cast shadow';
+  const base = creativeAssignmentViewFixtureV1();
+  const clause = base.brief!.clauses[0]!;
+  const canvas = { id: 'editor.image.canvas-size', title: 'Canvas Size', group: 'Image', enabled: true, run: vi.fn() };
+  render(<AskExperience {...props({
+    view: { ...base, currentDraft: null, refusal: 'unsupported', execution: 'idle',
+      brief: { ...base.brief!, clauses: [{ ...clause, wording: earlier, support: 'unsupported' }, { ...clause, clauseId: 'lighting', wording: words, support: 'unsupported' }] },
+      reply: { kind: 'hint', reason: 'not-understood', text: describeImageEngineFallback(words)! } },
+    messages: [{ id: 'extend', role: 'user', text: earlier, replyDrafted: false }, { id: 'light', role: 'user', text: words, replyDrafted: false }],
+    editorCommands: [canvas], getEditorCommands: () => [canvas], onConnectEngine: vi.fn(),
+  })} />);
+  expect(screen.queryByRole('button', { name: 'Canvas Size' })).toBeNull();
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(describeImageEngineFallback(words));
 });
