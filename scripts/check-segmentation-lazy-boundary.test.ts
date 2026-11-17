@@ -34,6 +34,8 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/projects/marketplace-batch-lazy/subjectCutout.ts',
   '../../src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts',
   '../../src/lib/marketplace/plainBackgroundCutout.ts',
+  '../../src/lib/marketplace/contrastSubjectCutout.ts',
+  '../../src/lib/marketplace/busySceneCutout.ts',
   '../../src/lib/marketplace/morphology.ts',
   '../../src/lib/marketplace/cutoutDetails.ts',
   '../../src/lib/marketplace/maskSanity.ts',
@@ -49,7 +51,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
 
 const WORKER_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => [
   '/subjectCutoutRefinement.ts', '/subjectCutoutGrid.ts', '/faceRegionMask.ts', '/subjectCutoutQuality.ts', '/subjectMask.ts',
-  '/subjectCutoutLocal.ts', '/plainBackgroundCutout.ts', '/morphology.ts', '/cutoutDetails.ts',
+  '/subjectCutoutLocal.ts', '/plainBackgroundCutout.ts', '/contrastSubjectCutout.ts', '/busySceneCutout.ts', '/morphology.ts', '/cutoutDetails.ts',
   '/maskSanity.ts', '/subjectMattePreparation.ts', '/localSegmentationRuntime.ts', '/localSegmentation.ts',
 ].some(suffix => source.endsWith(suffix)));
 const LOCAL_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => !WORKER_SOURCES.includes(source));

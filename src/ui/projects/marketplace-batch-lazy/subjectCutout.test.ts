@@ -143,3 +143,41 @@ it('tries image evidence when the person model selects an off-centre bystander i
   expect(cutout?.alpha[90 * width + 130]).toBe(255);
   expect(cutout?.alpha[90 * width + 10]).toBe(0);
 });
+
+it('refuses a multi-product shelf with more-than-one-product and isolates the chosen product when hinted', async () => {
+  const width = 300, height = 200, rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const rail = (y >= 88 && y < 98) || (y >= 170 && y < 182);
+      const rgb = rail ? [162, 145, 118] : y < 24 ? [84, 66, 46] : [42, 36, 32];
+      rgba.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * width + x) * 4);
+    }
+  }
+  for (let y = 38; y < 166; y += 1) {
+    for (let x = 44; x < 96; x += 1) rgba.set([212, 46, 40, 255], (y * width + x) * 4);
+    for (let x = 124; x < 176; x += 1) rgba.set([36, 140, 218, 255], (y * width + x) * 4);
+    for (let x = 204; x < 256; x += 1) rgba.set([228, 174, 28, 255], (y * width + x) * 4);
+  }
+  let refusal: string | null = null;
+  const unseeded = await computeSubjectCutout(
+    { width, height, rgba, documentId: 'shelf' },
+    new AbortController().signal,
+    undefined,
+    { onRefusalReason: reason => { refusal = reason; } },
+  );
+  expect(unseeded).toBeNull();
+  expect(refusal).toBe('more-than-one-product');
+
+  let clickRefusal: string | null = 'stale';
+  const clicked = await computeSubjectCutout(
+    { width, height, rgba, documentId: 'shelf', hint: { point: { x: 150 / width, y: 100 / height } } },
+    new AbortController().signal,
+    undefined,
+    { onRefusalReason: reason => { clickRefusal = reason; } },
+  );
+  expect(clickRefusal).toBeNull();
+  expect(clicked?.method).toBe('contrast');
+  expect(clicked?.alpha[100 * width + 150]).toBe(255);
+  expect(clicked?.alpha[100 * width + 70]).toBe(0);
+  expect(clicked?.alpha[100 * width + 230]).toBe(0);
+});

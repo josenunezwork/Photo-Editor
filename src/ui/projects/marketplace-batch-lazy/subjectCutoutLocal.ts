@@ -1,20 +1,38 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { assessCutout, chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
-import { assessSubjectMattePlacementV1, refineSubjectCutout, subjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
+import {
+  isBusySceneOrMultiObject,
+  segmentBusySceneSubject,
+  type SubjectCutoutHint,
+  type SubjectCutoutRefusalReason,
+} from '@/lib/marketplace/busySceneCutout';
+import { cutoutBorderStatistics, cutoutDetailMask, preserveAttachedCutoutParts, removeEnclosedBackground } from '@/lib/marketplace/cutoutDetails';
+import { maskSanity } from '@/lib/marketplace/maskSanity';
+import { dilate, labelComponents } from '@/lib/marketplace/morphology';
+import {
+  assessSubjectMattePlacementV1,
+  refineSubjectCutout,
+  subjectCutoutGrid,
+} from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
+
+export type { SubjectCutoutHint, SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 
 export interface SubjectCutoutSource {
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8Array;
   readonly documentId: string;
+  readonly hint?: SubjectCutoutHint;
 }
 
 export interface ComputeSubjectCutoutOptions {
   readonly retainRuntime?: boolean;
   readonly onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void;
+  readonly onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void;
 }
 
 let retainedRuntime: LocalSegmentationRuntime | null = null;
@@ -33,9 +51,10 @@ export async function configureSubjectCutoutRuntime(wasmUrl: string): Promise<vo
 export async function warmSubjectCutoutRuntime(signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
   const { LocalSegmentationRuntime } = await import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime');
-  const runtime = retainedRuntime ??= new LocalSegmentationRuntime();
-  try { await runtime.initialize(signal); }
-  catch (error) {
+  const runtime = (retainedRuntime ??= new LocalSegmentationRuntime());
+  try {
+    await runtime.initialize(signal);
+  } catch (error) {
     if (!signal.aborted && retainedRuntime === runtime) resetRetainedSubjectCutoutRuntime();
     throw error;
   }
@@ -45,6 +64,90 @@ export type SubjectCutoutOutcome = (Omit<NonNullable<ReturnType<typeof chooseMar
   readonly method: SubjectCutoutMethod;
   readonly faceGrid?: FaceConfidenceGridV1;
 }) | null;
+
+function hasHint(hint: SubjectCutoutHint | undefined): boolean {
+  if (!hint) return false;
+  if (hint.point && Number.isFinite(hint.point.x) && Number.isFinite(hint.point.y)) return true;
+  if (hint.regionMask && hint.regionMask.length > 0) return true;
+  return false;
+}
+
+/**
+ * Restricts an existing clean matte to the pointed component or selected region when the matte already
+ * separates that object cleanly; returns `null` when guided segmentation should re-solve from image edges.
+ */
+function constrainAlphaWithHint(
+  alpha: Uint8Array,
+  width: number,
+  height: number,
+  hint: SubjectCutoutHint,
+): Uint8Array | null {
+  const n = width * height;
+  if (alpha.length !== n) return null;
+
+  if (hint.point && Number.isFinite(hint.point.x) && Number.isFinite(hint.point.y)) {
+    const px = Math.max(0, Math.min(width - 1, Math.round(hint.point.x * (width - 1))));
+    const py = Math.max(0, Math.min(height - 1, Math.round(hint.point.y * (height - 1))));
+    if (alpha[py * width + px]! < 96) return null;
+    const solid = Uint8Array.from(alpha, v => (v >= 96 ? 1 : 0));
+    const { labels, components } = labelComponents(solid, width, height, 8);
+    const targetId = labels[py * width + px]!;
+    if (!targetId) return null;
+    if (components.length <= 1) return alpha;
+    const keep = dilate(Uint8Array.from(labels, id => (id === targetId ? 1 : 0)), width, height, 2);
+    const out = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) out[i] = keep[i] ? alpha[i]! : 0;
+    return out;
+  }
+
+  if (hint.regionMask && hint.regionMask.length > 0) {
+    const rw = hint.regionWidth ?? width;
+    const rh = hint.regionHeight ?? height;
+    if (rw <= 0 || rh <= 0 || hint.regionMask.length !== rw * rh) return alpha;
+    let maxVal = 0;
+    for (let i = 0; i < hint.regionMask.length; i += 1) {
+      if (hint.regionMask[i]! > maxVal) maxVal = hint.regionMask[i]!;
+    }
+    const thr = maxVal > 1 ? 32 : 1;
+    const regionAt = (x: number, y: number): boolean => {
+      const sx = Math.min(rw - 1, Math.floor(((x + 0.5) * rw) / width));
+      const sy = Math.min(rh - 1, Math.floor(((y + 0.5) * rh) / height));
+      return hint.regionMask![sy * rw + sx]! >= thr;
+    };
+    const solid = Uint8Array.from(alpha, v => (v >= 128 ? 1 : 0));
+    const { labels, components } = labelComponents(solid, width, height, 8);
+    const keepIds = new Uint8Array(components.length + 1);
+    let keptPixels = 0;
+    let crossedBoundary = false;
+    for (const part of components) {
+      let inside = 0;
+      for (let y = part.box.y; y < part.box.y + part.box.height; y += 1) {
+        for (let x = part.box.x; x < part.box.x + part.box.width; x += 1) {
+          if (labels[y * width + x] === part.id && regionAt(x, y)) inside += 1;
+        }
+      }
+      const insideShare = inside / Math.max(1, part.pixels);
+      if (insideShare >= 0.80) {
+        keepIds[part.id] = 1;
+        keptPixels += inside;
+      } else if (insideShare >= 0.15) {
+        crossedBoundary = true;
+      }
+    }
+    if (keptPixels < Math.max(16, n * 0.002) || crossedBoundary) return null;
+    const keep = dilate(Uint8Array.from(labels, id => keepIds[id]!), width, height, 2);
+    const out = new Uint8Array(n);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x;
+        out[i] = keep[i] && regionAt(x, y) ? alpha[i]! : 0;
+      }
+    }
+    return out;
+  }
+
+  return alpha;
+}
 
 /** Shared inference and fallback; callers own source admission and publication. */
 export async function computeSubjectCutout(
@@ -57,6 +160,7 @@ export async function computeSubjectCutout(
   let alpha: Uint8Array | null = null;
   let faceGrid: FaceConfidenceGridV1 | null = null;
   let unavailable = false;
+  let refusalReason: SubjectCutoutRefusalReason | null = null;
   const retain = options?.retainRuntime === true;
   try {
     const [{ LocalSegmentationRuntime }, { readLocalSegmentationSelectionCandidateAlpha8 }] = await Promise.all([
@@ -68,8 +172,16 @@ export async function computeSubjectCutout(
       await runtime.initialize(signal);
       signal.throwIfAborted();
       const source = Object.freeze({});
-      const binding = { source, document: source, documentId: pixels.documentId, revision: 0, generation: 0,
-        sourceDigest: await sha256Bytes(pixels.rgba), width: pixels.width, height: pixels.height };
+      const binding = {
+        source,
+        document: source,
+        documentId: pixels.documentId,
+        revision: 0,
+        generation: 0,
+        sourceDigest: await sha256Bytes(pixels.rgba),
+        width: pixels.width,
+        height: pixels.height,
+      };
       signal.throwIfAborted();
       onInference();
       if (typeof runtime.segmentSubjectAndFace === 'function') {
@@ -90,64 +202,147 @@ export async function computeSubjectCutout(
     } finally {
       if (!retain) runtime.dispose();
     }
-  } catch { signal.throwIfAborted(); unavailable = true; }
+  } catch {
+    signal.throwIfAborted();
+    unavailable = true;
+  }
   signal.throwIfAborted();
   options?.onFaceGrid?.(faceGrid);
+
+  const finish = (outcome: SubjectCutoutOutcome): SubjectCutoutOutcome => {
+    options?.onRefusalReason?.(outcome ? null : refusalReason);
+    return outcome;
+  };
   const withFace = (value: SubjectCutoutOutcome): SubjectCutoutOutcome =>
     value ? (faceGrid ? { ...value, faceGrid } : value) : null;
-  const chosen = chooseMarketplaceCutout(
-    { width: pixels.width, height: pixels.height, data: pixels.rgba },
-    alpha,
-    { hasFace: faceGrid !== null },
-  );
-  const recoverContrast = async (): Promise<SubjectCutoutOutcome> => {
-    const [{ contrastSubjectCutout }, { maskSanity }] = await Promise.all([
-      import('@/lib/marketplace/contrastSubjectCutout'),
-      import('@/lib/marketplace/maskSanity'),
-    ]);
+
+  // Warm food or packaging can trigger tiny raw face-skin logits (`portraitEvidence === false`); only
+  // genuine portrait evidence suppresses single-object placement checks.
+  const hasPortraitFace = faceGrid !== null && faceGrid.portraitEvidence !== false;
+  const sourceBuffer = { width: pixels.width, height: pixels.height, data: pixels.rgba };
+  const guided = hasHint(pixels.hint);
+
+  const chosen = chooseMarketplaceCutout(sourceBuffer, alpha, { hasFace: hasPortraitFace });
+
+  const recoverContrast = (): SubjectCutoutOutcome => {
     signal.throwIfAborted();
-    const candidate = contrastSubjectCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, alpha);
-    if (candidate) {
+    if (guided) {
+      const hinted = segmentBusySceneSubject(sourceBuffer, alpha, pixels.hint);
+      signal.throwIfAborted();
+      if (hinted?.status === 'cutout' && maskSanity(hinted.alpha, pixels).sane) {
+        return withFace({ alpha: hinted.alpha, seedAlpha: hinted.alpha, method: 'contrast' });
+      }
+      if (hinted?.status === 'ambiguous') {
+        refusalReason = hinted.reason;
+        return null;
+      }
+      if (unavailable) throw new Error('subject-cutout-unavailable');
+      return null;
+    }
+
+    const candidate = contrastSubjectCutout(sourceBuffer, alpha);
+    if (candidate && !isBusySceneOrMultiObject(sourceBuffer, candidate)) {
       const refined = refineSubjectCutout(pixels, candidate.alpha, candidate);
       signal.throwIfAborted();
-      if (maskSanity(refined, pixels).sane) return withFace({ alpha: refined, seedAlpha: refined, method: 'contrast' });
+      if (maskSanity(refined, pixels).sane) {
+        return withFace({ alpha: refined, seedAlpha: refined, method: 'contrast' });
+      }
+    }
+
+    const busy = segmentBusySceneSubject(sourceBuffer, alpha);
+    signal.throwIfAborted();
+    if (busy?.status === 'ambiguous') {
+      refusalReason = busy.reason;
+      return null;
+    }
+    if (busy?.status === 'cutout' && maskSanity(busy.alpha, pixels).sane) {
+      return withFace({ alpha: busy.alpha, seedAlpha: busy.alpha, method: 'contrast' });
     }
     if (unavailable) throw new Error('subject-cutout-unavailable');
     return null;
   };
-  if (!chosen) return recoverContrast();
+
+  if (!chosen) return finish(recoverContrast());
+
   if (chosen.method === 'portrait') {
-    const { cutoutBorderStatistics, cutoutDetailMask, preserveAttachedCutoutParts, removeEnclosedBackground } = await import('@/lib/marketplace/cutoutDetails');
-    const source = { width: pixels.width, height: pixels.height, data: pixels.rgba };
     const refined = refineSubjectCutout(pixels, chosen.alpha);
-    let detailed = preserveAttachedCutoutParts(source, refined);
-    const statistics = cutoutBorderStatistics(source);
+    let detailed = preserveAttachedCutoutParts(sourceBuffer, refined);
+    const statistics = cutoutBorderStatistics(sourceBuffer);
     if (statistics) {
       const normalized = new Float32Array(detailed.length);
       for (let i = 0; i < detailed.length; i += 1) normalized[i] = detailed[i]! / 255;
-      if (removeEnclosedBackground(source, normalized, statistics)) {
+      if (removeEnclosedBackground(sourceBuffer, normalized, statistics)) {
         detailed = new Uint8Array(detailed.length);
         for (let i = 0; i < detailed.length; i += 1) detailed[i] = Math.round(normalized[i]! * 255);
       }
     }
     if (!assessCutout(detailed, pixels.width, pixels.height).valid) {
-      if (assessCutout(refined, pixels.width, pixels.height).valid) return withFace({ alpha: refined, method: 'portrait' });
-      const plain = chooseMarketplaceCutout(source, null);
-      return plain ? withFace(plain) : recoverContrast();
+      if (!guided && assessCutout(refined, pixels.width, pixels.height).valid) {
+        return finish(withFace({ alpha: refined, method: 'portrait' }));
+      }
+      const plain = chooseMarketplaceCutout(sourceBuffer, null);
+      if (plain && !guided) return finish(withFace(plain));
+      return finish(recoverContrast());
     }
-    if (!faceGrid && assessSubjectMattePlacementV1({ ...pixels, subjectAlpha: detailed, method: 'portrait', hasFace: false }) === 'low') {
-      const recovered = await recoverContrast();
-      if (recovered) return recovered;
+
+    if (guided && pixels.hint) {
+      const constrained = constrainAlphaWithHint(detailed, pixels.width, pixels.height, pixels.hint);
+      if (!constrained) return finish(recoverContrast());
+      detailed = constrained;
+    } else if (
+      !hasPortraitFace
+      && assessSubjectMattePlacementV1({ ...pixels, subjectAlpha: detailed, method: 'portrait', hasFace: false }) === 'low'
+    ) {
+      if (faceGrid === null) {
+        const recovered = recoverContrast();
+        if (recovered || refusalReason) return finish(recovered);
+      } else {
+        // Non-portrait face-skin activations occur on both pets and warm food/plates: upgrade only when
+        // busy-scene recovery finds a substantially larger enclosing object (such as the whole plate around food).
+        let modelOn = 0;
+        for (let i = 0; i < detailed.length; i += 1) {
+          if (detailed[i]! >= 128) modelOn += 1;
+        }
+        const modelCov = modelOn / Math.max(1, detailed.length);
+        if (modelCov < 0.36) {
+          const recovered = recoverContrast();
+          refusalReason = null;
+          if (recovered) {
+            let recOn = 0;
+            let overlap = 0;
+            for (let i = 0; i < recovered.alpha.length; i += 1) {
+              if (recovered.alpha[i]! >= 128) {
+                recOn += 1;
+                if (detailed[i]! >= 128) overlap += 1;
+              }
+            }
+            if (recOn >= modelOn * 1.25 && overlap >= modelOn * 0.75) {
+              return finish(recovered);
+            }
+          }
+        }
+      }
     }
+
     const details = cutoutDetailMask(pixels.width, pixels.height, refined, detailed);
-    if (!details) return withFace({ alpha: detailed, method: 'portrait' });
-    const grid = subjectCutoutGrid(pixels.width, pixels.height), seedAlpha = new Uint8Array(grid.width * grid.height);
-    for (let y = 0; y < grid.height; y += 1) for (let x = 0; x < grid.width; x += 1) {
-      const px = Math.min(pixels.width - 1, Math.floor((x + 0.5) * pixels.width / grid.width));
-      const py = Math.min(pixels.height - 1, Math.floor((y + 0.5) * pixels.height / grid.height));
-      seedAlpha[y * grid.width + x] = refined[py * pixels.width + px]!;
+    if (!details) return finish(withFace({ alpha: detailed, method: 'portrait' }));
+    const grid = subjectCutoutGrid(pixels.width, pixels.height);
+    const seedAlpha = new Uint8Array(grid.width * grid.height);
+    for (let y = 0; y < grid.height; y += 1) {
+      for (let x = 0; x < grid.width; x += 1) {
+        const px = Math.min(pixels.width - 1, Math.floor(((x + 0.5) * pixels.width) / grid.width));
+        const py = Math.min(pixels.height - 1, Math.floor(((y + 0.5) * pixels.height) / grid.height));
+        seedAlpha[y * grid.width + x] = detailed[py * pixels.width + px]! > 0 ? refined[py * pixels.width + px]! : 0;
+      }
     }
-    return withFace({ alpha: detailed, method: 'portrait', seedAlpha, details });
+    return finish(withFace({ alpha: detailed, method: 'portrait', seedAlpha, details }));
   }
-  return withFace(chosen);
+
+  if (guided && pixels.hint) {
+    const constrained = constrainAlphaWithHint(chosen.alpha, pixels.width, pixels.height, pixels.hint);
+    if (!constrained) return finish(recoverContrast());
+    return finish(withFace({ ...chosen, alpha: constrained, seedAlpha: constrained }));
+  }
+
+  return finish(withFace(chosen));
 }
