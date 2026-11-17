@@ -79,7 +79,7 @@ describe('LiteRT production loader formatting', () => {
       expect(plugin.apply).toBe('build');
       const hook = plugin.writeBundle;
       if (typeof hook !== 'function') throw new Error('Expected writeBundle hook');
-      await hook.call({} as ThisParameterType<typeof hook>, {}, {});
+      await hook.call({} as ThisParameterType<typeof hook>, {} as Parameters<typeof hook>[0], {});
       for (const name of names) {
         expect(digest(await readFile(resolve(directory, name), 'utf8')))
           .toBe(APPROVED_LITERT_RUNTIME_ARTIFACTS[`litert-wasm/${name}`]);
