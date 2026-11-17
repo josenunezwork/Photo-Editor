@@ -39,3 +39,12 @@ describe('candidate filmstrip', () => {
   });
   it('adds no chooser to the single-result flow', () => { const { container } = render(<GeneralImageCandidateFilmstrip candidates={candidates.slice(0, 1)} selectedId="candidate-1" busy={false} onSelect={vi.fn()} canTryMore={false} />); expect(container.childElementCount).toBe(0); });
 });
+
+it('preserves option numbers and number-key selection when the middle option failed', () => {
+  const select = vi.fn();
+  render(<GeneralImageCandidateFilmstrip candidates={[{ ...candidates[0]!, humanOptionNumber: 1 }, { ...candidates[2]!, humanOptionNumber: 3 }]} selectedId="candidate-1" busy={false} onSelect={select} canTryMore={false} />);
+  expect(screen.queryByRole('button', { name: COPY.option(2) })).toBeNull();
+  expect(screen.getByRole('button', { name: COPY.option(3) })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('group', { name: COPY.filmstrip }), { key: '3' });
+  expect(select).toHaveBeenCalledWith('candidate-3');
+});
