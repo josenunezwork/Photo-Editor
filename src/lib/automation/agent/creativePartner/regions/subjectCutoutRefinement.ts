@@ -597,12 +597,7 @@ export function subjectMatteInteriorHoleFraction(width: number, height: number, 
 
 export type SubjectMatteConfidenceV1 = 'high' | 'low';
 
-/**
- * Flags automatic portrait-model cutouts on non-face, non-plain-background scenes where the mask
- * hugs a side border (such as a cropped passerby beside a product display), misses the central
- * frame, or lacks local colour separation across its contour so Ask can request one-click subject
- * confirmation instead of keeping the wrong area.
- */
+/** Source-supported contours and intact interiors are required even for a plain backdrop or a face. */
 export function assessSubjectMatteConfidenceV1(input: {
   readonly width: number;
   readonly height: number;
