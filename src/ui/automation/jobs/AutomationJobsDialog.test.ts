@@ -216,7 +216,7 @@ describe('retired recovery entry', () => {
     expect(source).toContain('onOpenCheckpointReview');
     expect(source).not.toContain('Open Recovery in Agent Run');
     expect(source).not.toContain('enqueueInteractiveAgentRunRecovery');
-    const panel = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/InteractiveRunCheckpointReviewPanel.tsx'), 'utf8');
+    const panel = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/job-history-lazy/InteractiveRunCheckpointReviewPanel.tsx'), 'utf8');
     expect(panel).toContain('onRefresh');
     expect(panel).not.toContain('onOpenRecovery');
   });

@@ -2,13 +2,11 @@ import { useId, useState } from 'react';
 import { LayoutGrid, Table as TableIcon } from 'lucide-react';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
-import { BatchTargetResultsGrid } from '@/ui/automation/jobs/BatchTargetResultsGrid';
+import { BatchTargetResultsGrid } from './BatchTargetResultsGrid';
 import {
-  AUTOMATION_JOB_TARGET_RESULTS_COPY,
   automationJobTargetResultReason,
-  automationJobTargetResultStatus,
-  automationJobTargetResultsPageSummary,
 } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultStatus, automationJobTargetResultsPageSummary } from './targetResultsLabels';
 import { automationJobTargetResultNeedsReview } from '@/ui/automation/jobs/automationJobTargetResults';
 import {
   TARGET_REVIEW_FILTERS,
@@ -37,7 +35,7 @@ const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-cent
 /** Investigation retains one snapshot witness and scalar criteria, never a second target collection. */
 export function TargetReviewWorkspace({ snapshot, previews, fallbackBeforeUrls, loading, onDownloadMatching }: TargetReviewWorkspaceProps) {
   const copy = TARGET_REVIEW_COPY;
-  const basicCopy = AUTOMATION_JOB_TARGET_RESULTS_COPY;
+  const basicCopy = TARGET_RESULTS_REVIEW_COPY;
   const id = useId();
   const [criteria, setCriteria] = useState<TargetReviewCriteria>({ query: '', filter: 'all' });
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');

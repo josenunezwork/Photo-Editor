@@ -61,6 +61,7 @@ import {
   channelMixerReviewOnDemandChunkRoot,
   libraryVersionReviewOnDemandChunkRoot,
   savedSelectionManagementOnDemandChunkRoot,
+  batchExportReviewOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
@@ -288,6 +289,7 @@ function hostedArtifactPostBuild() {
         channelMixerReview: emittedFiles(resolve(dist, 'channel-mixer-review-lazy')),
         libraryVersionReview: emittedFiles(resolve(dist, 'library-version-review-lazy')),
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
+        batchExportReview: emittedFiles(resolve(dist, 'batch-export-review-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
         // with more at stake than the reservations above: this directory is
         // non-empty from the day it is created, so an un-enumerated root would
@@ -423,6 +425,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/wholePhotoScale.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/binaryTransport.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/pixelPreparation.ts' },
+  // Pure helpers the pixel worker reaches; left on the generalImage/ prefix they join agent-image-task and its UI graph.
+  { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/pixelStringCache.ts' },
+  { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/candidateChangeRects.ts' },
+  { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/criticCoverageKernel.ts' },
+  { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/collateralFacts.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetController.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx' },
@@ -759,6 +766,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
+  // Export Selected's settings review, its settings model and the per-photo conversion load when an export starts.
+  { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
   { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/properties/lutImport.ts' },
@@ -1301,6 +1311,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (libraryVersionReviewRoot) return `${libraryVersionReviewRoot}/[name]-[hash].js`;
   const savedSelectionManagementRoot = savedSelectionManagementOnDemandChunkRoot(chunkName);
   if (savedSelectionManagementRoot) return `${savedSelectionManagementRoot}/[name]-[hash].js`;
+  const batchExportReviewRoot = batchExportReviewOnDemandChunkRoot(chunkName);
+  if (batchExportReviewRoot) return `${batchExportReviewRoot}/[name]-[hash].js`;
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
   // arm here and keeps falling through to `assets/`: it still carries the
   // Layer > Merge float-pyramid trio, which must stay install-precached so a

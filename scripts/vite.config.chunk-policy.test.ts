@@ -121,6 +121,7 @@ const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'channel-mixer-review',
   'library-version-review',
   'saved-selection-management',
+  'batch-export-review',
 ] as const;
 
 const RESERVED_CHUNK_NAMES: readonly string[] = [
@@ -901,10 +902,14 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/areaEdit.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/base64Shape.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/binaryTransport.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/candidateChangeRects.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/collateralFacts.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/criticCoverageKernel.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/detailRetention.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelPreparation.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelPreparation.worker.ts': ['pixelPreparation.worker', 'agent-image-task'],
+  'src/lib/automation/generalImage/pixelStringCache.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixels.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/types.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/wholePhotoScale.ts': ['agent-pixel-math', 'agent-image-task'],
@@ -1280,6 +1285,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
+  { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
 ] as const;
 

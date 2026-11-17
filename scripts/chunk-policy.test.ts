@@ -639,6 +639,7 @@ const REVIEWED_WORKFLOW_FAMILIES = [
   ['channel-mixer-review', chunkPolicy.CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.channelMixerReviewOnDemandChunkRoot],
   ['library-version-review', chunkPolicy.LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.libraryVersionReviewOnDemandChunkRoot],
   ['saved-selection-management', chunkPolicy.SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.savedSelectionManagementOnDemandChunkRoot],
+  ['batch-export-review', chunkPolicy.BATCH_EXPORT_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.batchExportReviewOnDemandChunkRoot],
 ] as const;
 
 describe('reviewed workflow on-demand families', () => {

@@ -5,8 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import { AutomationJobTargetResults } from './AutomationJobTargetResultsPanel';
-import { AUTOMATION_JOB_TARGET_RESULTS_COPY as COPY } from './automationJobTargetResultsCopy';
-import { TARGET_REVIEW_COPY } from './target-review-lazy/targetReviewCopy';
+import { TARGET_RESULTS_REVIEW_COPY as COPY } from './targetResultsLabels';
+import { TARGET_REVIEW_COPY } from './targetReviewCopy';
 
 afterEach(() => {
   cleanup();

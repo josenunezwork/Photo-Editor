@@ -14,11 +14,10 @@ import {
 import type { AutomationJobTargetResult } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 
 import {
-  AUTOMATION_JOB_TARGET_RESULTS_COPY as COPY,
   automationJobTargetResultReason,
-  automationJobTargetResultStatus,
-} from './automationJobTargetResultsCopy';
-import { automationJobTargetResultNeedsReview } from './automationJobTargetResults';
+} from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { TARGET_RESULTS_REVIEW_COPY as COPY, automationJobTargetResultStatus } from './targetResultsLabels';
+import { automationJobTargetResultNeedsReview } from '@/ui/automation/jobs/automationJobTargetResults';
 
 export type BatchCompareMode = 'split' | 'side-by-side' | 'before' | 'after';
 

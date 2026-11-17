@@ -174,12 +174,15 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 730 * KB;
 // non-Agent aggregate after moving the roughly 90 kB PSD codec to first use.
 // It measured 616.75 -> 706.75 kB then, and 730 kB after export preview, curves and mask work landed; this bounds download on first use, not start-up.
 // ADR 0147: 785 kB (measured 780.23 kB) for whole-set Ask's set pipeline in the marketplace first-use group.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 785 * KB;
+// ADR 0148: 800 kB (measured 797.70 kB). Optional review and export dialogs moved out of install precache
+// load on first use and are charged here; the install, boot and entry ceilings did not move.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 800 * KB;
 // The same rule independently prices agentic's measured 543,103 bytes at
 // 565,000, leaving 21,897 (4.03%); keeping 549 kB leaves only 5,897 bytes.
 // Mode selection, first-use routing, privacy and source-shape checks stay binding.
 // Agentic receives the same 80 kB increase, preserving its 5 kB mode allowance.
-export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 790 * KB;
+// ADR 0148 raises it with the standalone aggregate to 805 kB, keeping that 5 kB allowance.
+export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 805 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.
@@ -377,6 +380,8 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/automation/jobs/start-review/',
   'src/ui/projects/version-review-lazy/',
   'src/ui/dialogs/saved-selection-management-lazy/',
+  'src/ui/projects/batch-export-review-lazy/',
+  'src/lib/library/batchExportSettings.',
   // Install-precached, but parsed only when actual Library maintenance is due.
   'src/lib/library/libraryMaintenance.',
   // Install-precached project tiles parse only through the fixed first-use facade.
@@ -593,6 +598,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'channel-mixer-review-',
   'library-version-review-',
   'saved-selection-management-',
+  'batch-export-review-',
   // The whole-layer CPU filters. This one is not hygiene: the registry is
   // ALREADY banned from the boot set by source prefix
   // (BOOT_FORBIDDEN_SOURCE_PREFIXES, below), and this chunk-name ban is the
@@ -720,6 +726,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'channel-mixer-review-lazy/',
   'library-version-review-lazy/',
   'saved-selection-management-lazy/',
+  'batch-export-review-lazy/',
   // The 22 whole-layer CPU filters (Image > Filters), reserved 2026-09-03 with
   // the non-Agent reprice below. The one root here whose bytes already shipped:
   // CS3a-1's first-use `await import()` moved parse time, and with no on-demand
@@ -844,6 +851,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'channel-mixer-review-lazy',
   'library-version-review-lazy',
   'saved-selection-management-lazy',
+  'batch-export-review-lazy',
   // The 22 whole-layer CPU filters. Unlike every root above, this one arrives
   // carrying weight rather than reserving space for it: ~12 kB gzip moves OUT
   // of install-precache and INTO this aggregate on the day it is pinned, which

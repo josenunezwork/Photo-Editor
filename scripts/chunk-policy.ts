@@ -680,6 +680,7 @@ export const LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-align
 export const CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['channel-mixer-review'] as const);
 export const LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-version-review'] as const);
 export const SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['saved-selection-management'] as const);
+export const BATCH_EXPORT_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['batch-export-review'] as const);
 
 /**
  * The 22 whole-layer CPU filters (CLAHE, non-local means, SLIC, low-poly,
@@ -1194,4 +1195,8 @@ export function libraryVersionReviewOnDemandChunkRoot(name: string): string | nu
 
 export function savedSelectionManagementOnDemandChunkRoot(name: string): string | null {
   return (SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function batchExportReviewOnDemandChunkRoot(name: string): string | null {
+  return (BATCH_EXPORT_REVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
