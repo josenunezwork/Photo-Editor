@@ -312,3 +312,12 @@ it('flags small connected holes without adding isolated sampling specks to their
   expect(fraction).toBeLessThan(0.0015);
   expect(assessSubjectMatteConfidenceV1({ width, height, subjectAlpha, rgba: new Uint8Array(width * height * 4), method: 'portrait', hasFace: true })).toBe('low');
 });
+
+
+it('requires review of a contrast recovery even when its geometry, colour separation and face estimate look convincing', () => {
+  const width = 100, height = 80, rgba = new Uint8Array(width * height * 4).fill(255), subjectAlpha = new Uint8Array(width * height);
+  for (let y = 15; y < 65; y += 1) for (let x = 25; x < 75; x += 1) {
+    subjectAlpha[y * width + x] = 255; rgba.set([20, 20, 20, 255], (y * width + x) * 4);
+  }
+  for (const hasFace of [false, true]) expect(assessSubjectMatteConfidenceV1({ width, height, rgba, subjectAlpha, method: 'contrast', hasFace })).toBe('low');
+});

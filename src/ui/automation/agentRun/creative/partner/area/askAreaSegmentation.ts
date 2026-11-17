@@ -1,3 +1,4 @@
+import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 
@@ -8,7 +9,7 @@ export interface AskAreaPoint {
 
 export interface CutoutResult {
   readonly alpha: Uint8Array;
-  readonly method: 'portrait' | 'plain-background';
+  readonly method: SubjectCutoutMethod;
 }
 
 export interface PickObjectAtPointOptions {

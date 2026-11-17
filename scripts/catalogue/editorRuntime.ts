@@ -1,3 +1,4 @@
+import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { Compositor } from '@/engine/Compositor';
 import { isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { openImageFile } from '@/lib/image/open';
@@ -45,7 +46,7 @@ export interface AnalyzeSourceResponse {
   readonly colorProfile: ColorProfileSummary;
   readonly segmentationStatus: 'ok' | 'uncertain';
   readonly segmentationReason: string | null;
-  readonly cutoutMethod: 'portrait' | 'plain-background' | 'alpha-input' | 'none';
+  readonly cutoutMethod: SubjectCutoutMethod | 'alpha-input' | 'none';
   readonly sourceBorderContact: number;
   readonly sourceEnvelope: SourceObjectEnvelope | null;
   readonly toneSample: ProductToneSample;
@@ -88,7 +89,7 @@ export interface RenderCandidateResponse {
   readonly colorProfile: ColorProfileSummary;
   readonly segmentationStatus: 'ok' | 'uncertain';
   readonly segmentationReason: string | null;
-  readonly cutoutMethod: 'portrait' | 'plain-background' | 'alpha-input' | 'none';
+  readonly cutoutMethod: SubjectCutoutMethod | 'alpha-input' | 'none';
   readonly sourceBorderContact: number;
   readonly sourceCutoutCoverage: number | null;
   readonly sourceCutoutNormBbox: Rect | null;
@@ -112,7 +113,7 @@ interface CachedWorkingAnalysis {
   readonly workingWidth: number;
   readonly workingHeight: number;
   readonly workingAlpha: Uint8Array | null;
-  readonly cutoutMethod: 'portrait' | 'plain-background' | 'alpha-input' | 'none';
+  readonly cutoutMethod: SubjectCutoutMethod | 'alpha-input' | 'none';
   readonly seed: Uint8Array | null;
   readonly seedGrid: SubjectCutoutGrid | null;
   readonly details: CutoutDetailMask | null;
@@ -389,7 +390,10 @@ async function computeWorkingAnalysisForDocument(
 
   let segmentationStatus: 'ok' | 'uncertain' = 'ok';
   let segmentationReason: string | null = null;
-  if (!sanity.sane) {
+  if (cutoutMethod === 'contrast') {
+    segmentationStatus = 'uncertain';
+    segmentationReason = 'contrast-subject-needs-check';
+  } else if (!sanity.sane) {
     segmentationStatus = 'uncertain';
     segmentationReason = sanity.reason ?? 'mask-sanity-failed';
   } else if (sourceBorderContact > 0.025) {

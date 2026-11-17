@@ -1,3 +1,4 @@
+import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { assessCutout, chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { refineSubjectCutout, subjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -40,7 +41,8 @@ export async function warmSubjectCutoutRuntime(signal: AbortSignal): Promise<voi
   }
 }
 
-export type SubjectCutoutOutcome = (NonNullable<ReturnType<typeof chooseMarketplaceCutout>> & {
+export type SubjectCutoutOutcome = (Omit<NonNullable<ReturnType<typeof chooseMarketplaceCutout>>, 'method'> & {
+  readonly method: SubjectCutoutMethod;
   readonly faceGrid?: FaceConfidenceGridV1;
 }) | null;
 
@@ -91,15 +93,30 @@ export async function computeSubjectCutout(
   } catch { signal.throwIfAborted(); unavailable = true; }
   signal.throwIfAborted();
   options?.onFaceGrid?.(faceGrid);
-  const withFace = <T extends NonNullable<ReturnType<typeof chooseMarketplaceCutout>>>(value: T | null): SubjectCutoutOutcome =>
+  const withFace = (value: SubjectCutoutOutcome): SubjectCutoutOutcome =>
     value ? (faceGrid ? { ...value, faceGrid } : value) : null;
   const chosen = chooseMarketplaceCutout(
     { width: pixels.width, height: pixels.height, data: pixels.rgba },
     alpha,
     { hasFace: faceGrid !== null },
   );
-  if (!chosen && unavailable) throw new Error('subject-cutout-unavailable');
-  if (chosen?.method === 'portrait') {
+  const recoverContrast = async (): Promise<SubjectCutoutOutcome> => {
+    const [{ contrastSubjectCutout }, { maskSanity }] = await Promise.all([
+      import('@/lib/marketplace/contrastSubjectCutout'),
+      import('@/lib/marketplace/maskSanity'),
+    ]);
+    signal.throwIfAborted();
+    const candidate = contrastSubjectCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, alpha);
+    if (candidate) {
+      const refined = refineSubjectCutout(pixels, candidate.alpha, candidate);
+      signal.throwIfAborted();
+      if (maskSanity(refined, pixels).sane) return withFace({ alpha: refined, seedAlpha: refined, method: 'contrast' });
+    }
+    if (unavailable) throw new Error('subject-cutout-unavailable');
+    return null;
+  };
+  if (!chosen) return recoverContrast();
+  if (chosen.method === 'portrait') {
     const { cutoutBorderStatistics, cutoutDetailMask, preserveAttachedCutoutParts, removeEnclosedBackground } = await import('@/lib/marketplace/cutoutDetails');
     const source = { width: pixels.width, height: pixels.height, data: pixels.rgba };
     const refined = refineSubjectCutout(pixels, chosen.alpha);
@@ -114,8 +131,9 @@ export async function computeSubjectCutout(
       }
     }
     if (!assessCutout(detailed, pixels.width, pixels.height).valid) {
-      return withFace(assessCutout(refined, pixels.width, pixels.height).valid
-        ? { alpha: refined, method: 'portrait' } : chooseMarketplaceCutout(source, null));
+      if (assessCutout(refined, pixels.width, pixels.height).valid) return withFace({ alpha: refined, method: 'portrait' });
+      const plain = chooseMarketplaceCutout(source, null);
+      return plain ? withFace(plain) : recoverContrast();
     }
     const details = cutoutDetailMask(pixels.width, pixels.height, refined, detailed);
     if (!details) return withFace({ alpha: detailed, method: 'portrait' });

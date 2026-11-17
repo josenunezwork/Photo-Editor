@@ -185,3 +185,13 @@ it('excludes a face matte with an enclosed cheek hole from automatic high-confid
   for (let y = 48; y < 56; y += 1) scene.alpha.fill(0, y * 128 + 60, y * 128 + 68);
   expect((await analyzeSetTileInWorker(input)).matteConfidence).toBe('low');
 });
+
+
+it('keeps whole-set contrast recoveries low confidence instead of promoting a clean silhouette', async () => {
+  const scene = createProductScene(96, 96, false);
+  const result = await analyzeSetTileInWorker({ tileId: 'review', width: 96, height: 96, rgba: scene.rgba,
+    cutoutAlpha: scene.alpha, cutoutWidth: 96, cutoutHeight: 96, cutoutMethod: 'contrast', hasFace: false,
+    needsCutout: true, frameSubjectRequested: true, previewMaxEdge: 96 });
+  expect(result.matteConfidence).toBe('low');
+  expect(result.beforePng.byteLength).toBeGreaterThan(64);
+});

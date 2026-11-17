@@ -1,3 +1,6 @@
+/** How an on-device subject draft is estimated; contrast recovery always needs review. */
+export type SubjectCutoutMethod = 'portrait' | 'plain-background' | 'contrast';
+
 /** Shared working-grid ceiling; full-size refinement uses resident source textures. */
 export const SUBJECT_WORKING_MAX_PIXELS = 3_000_000;
 

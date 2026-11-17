@@ -22,6 +22,7 @@ export const COPY = {
   cutoutDetails: `Uses the same on-device model as ${arrowText('Select', 'Subject')}. First use downloads about 26 MB. It works best on people. If it misses, a plain-background cutout is tried on this device.`,
   cutoutFailed: 'The cutout could not be prepared. Try again or cancel and use a manually cut-out image.',
   cutoutEmpty: 'Could not find the subject on this photo.',
+  cutoutNeedsCheck: 'This cutout needs a check. Select the subject before running.',
   keepBackground: 'Continue Without Background Removal',
   keptBackground: 'Kept background',
   downloadKept: (name: string) => `Download “${name}” With Background`,

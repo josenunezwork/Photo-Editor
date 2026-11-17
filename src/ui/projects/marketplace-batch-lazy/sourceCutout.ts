@@ -56,7 +56,7 @@ export function applySubjectAlpha(rgba: Uint8Array, alpha: Uint8Array): Uint8Arr
 }
 
 export class MarketplaceSubjectNotFound extends Error {
-  constructor(readonly item: MarketplaceInputItem, readonly preview: Blob) { super(COPY.cutoutEmpty); }
+  constructor(readonly item: MarketplaceInputItem, readonly preview: Blob, reason: string = COPY.cutoutEmpty) { super(reason); }
 }
 
 export async function keepMarketplaceBackground(item: MarketplaceInputItem, signal: AbortSignal) {
@@ -82,10 +82,10 @@ export async function cutoutMarketplaceInput(item: MarketplaceInputItem, signal:
   let chosen: Awaited<ReturnType<typeof computeSubjectCutout>> = null;
   try { chosen = await computeSubjectCutout({ ...pixels, documentId: item.id }, signal, () => progress(COPY.cutoutWorking(item.name))); }
   catch { checkCancelled(signal); }
-  if (!chosen) {
+  if (!chosen || chosen.method === 'contrast') {
     const bytes = await encodeRgba8Png({ width: pixels.width, height: pixels.height, data: pixels.rgba });
     checkCancelled(signal);
-    throw new MarketplaceSubjectNotFound(retainMarketplaceInput(item, loaded), new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+    throw new MarketplaceSubjectNotFound(retainMarketplaceInput(item, loaded), new Blob([new Uint8Array(bytes)], { type: 'image/png' }), chosen ? COPY.cutoutNeedsCheck : COPY.cutoutEmpty);
   }
   const rgba = applySubjectAlpha(pixels.rgba, chosen.alpha);
   const bytes = await encodeRgba8Png({ width: pixels.width, height: pixels.height, data: rgba });

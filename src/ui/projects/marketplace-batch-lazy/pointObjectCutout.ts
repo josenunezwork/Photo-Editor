@@ -1,3 +1,4 @@
+import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { createSelectionFromNormalizedMask, growSelection, shrinkSelection } from '@/model/Selection';
 import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
 import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -5,7 +6,7 @@ import { computeSubjectCutout } from './subjectCutout';
 
 export interface PointObjectCutoutResult {
   readonly alpha: Uint8Array;
-  readonly method: 'portrait' | 'plain-background';
+  readonly method: SubjectCutoutMethod;
 }
 
 export interface IsolatePointedObjectOptions {
