@@ -8,6 +8,7 @@ import { RECOVERY_REVIEW_COPY } from '@/ui/canvas/recoverySessionCopy';
 import { ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/askWorkspaceLoadCopy';
 import { AUTOMATION_JOB_LATE_CANCEL_COPY } from '@/ui/automation/jobs/automationJobsViewModel';
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { TARGET_RESULTS_REVIEW_COPY } from '@/ui/automation/jobs/target-review-lazy/targetResultsLabels';
 import { RECIPE_SUBJECT_CUTOUT_COPY } from '@/ui/canvas/pixelOps/recipeSubjectCutoutCopy';
 import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
 
@@ -1454,6 +1455,7 @@ test('reports an opaque stamp as needing a check without exporting it, then expo
   // Target Results reads the durable per-target ledger, including execution order and export receipts.
   await row.getByRole('button', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.review, exact: true }).click();
   const results = page.getByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title, exact: true });
+  await results.getByRole('button', { name: TARGET_RESULTS_REVIEW_COPY.tableView, exact: true }).click();
   const targets = results.locator('tbody tr');
   await expect(targets).toHaveCount(2);
   await expect(targets.nth(0).locator('th, td')).toHaveText([
