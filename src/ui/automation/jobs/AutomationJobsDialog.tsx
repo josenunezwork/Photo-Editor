@@ -1151,7 +1151,7 @@ function JobRow({
         <span
           className={
             'shrink-0 rounded border px-2 py-1 text-[10px] font-medium ' +
-            automationJobHasSkippedPhotos(job) ? 'border-warn-border bg-warn-surface text-primary' : statusClass(job.status)
+            (automationJobHasSkippedPhotos(job) ? 'border-warn-border bg-warn-surface text-primary' : statusClass(job.status))
           }
         >
           {automationJobOutcomeLabel(job)}
