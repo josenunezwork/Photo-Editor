@@ -1007,8 +1007,9 @@ export class AutomationJobCoordinator {
             // whether this owner may continue, never the local wall clock.
             await renewAndObserve('target-boundary');
             // A per-target run may produce no materialized file without being a fatal project error.
-            const unavailableReason = adaptive ? 'Adaptive Batch Treatment produced no durable output.' : run.materialization.errors[0]?.message ?? 'Project source was unavailable.';
-            if (run.result.processedFileCount === 0) {
+            const needsCheck = run.result.files[0]?.result.needsCheck;
+            const unavailableReason = needsCheck ?? (adaptive ? 'Adaptive Batch Treatment produced no durable output.' : run.materialization.errors[0]?.message ?? 'Project source was unavailable.');
+            if (run.result.processedFileCount === 0 || needsCheck) {
               requireMutation(
                 await this.options.database.skipItem(
                   job.id,

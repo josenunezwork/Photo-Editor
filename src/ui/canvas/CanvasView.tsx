@@ -10076,6 +10076,10 @@ export function CanvasView() {
       smoothFill,
       redEyeRemoval,
       ...wholeLayerFilterActions,
+      isolateSubject: async (options, executionAuthority) => {
+        const { isolateRecipeSubject } = await import('./pixelOps/recipeSubjectCutout');
+        return isolateRecipeSubject(() => compositorRef.current, options, executionAuthority);
+      },
       matchColorToBelow,
       extractImagePalette,
       captureImagePalette,

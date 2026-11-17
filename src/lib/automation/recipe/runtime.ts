@@ -14,7 +14,7 @@ import type { OpPreset } from '@/engine/ops/presets';
 import { automationRecipeStepLabel } from './recipeStats';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId, type AutomationPhotoActionMethod, type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariables, type AutomationTextLayerStep, type AutomationVariantJob } from './recipeTypes';
 import { bindAutomationRecipeParameters } from './recipeVariables';
-import { automationExecutionGate } from './executionGate';
+import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate } from './executionGate';
 import { assertMintedStepReplayAuthority, executeMintedRecipeStep } from './mintedSteps';
 import { historyRecipeDigestV1 } from './historyRecipeDigest';
 import { isAutomationMintedRecipeStep } from './recipeValidation';
@@ -117,6 +117,7 @@ export interface AutomationTransientLeaseObserverV1 {
 }
 
 export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
+  isolateSubject?: AutomationCanvasActions['isolateSubject'];
   exportComposite: (request: ExportRequest) => Promise<void>;
   fitToWindow: () => void;
   /** @deprecated Batch execution uses withTransientImageDocument. */
@@ -154,6 +155,7 @@ export interface AutomationExportArtifact {
 }
 
 export interface AutomationStepRunResult {
+  needsCheck?: string;
   documentWitnessAfter?: AutomationDocumentWitness | null;
   documentWitnessBefore?: AutomationDocumentWitness | null;
   artifact?: AutomationExportArtifact;
@@ -171,6 +173,7 @@ export interface AutomationDocumentWitness {
 }
 
 export interface AutomationRunResult {
+  needsCheck?: string;
   documentName: string | null;
   exportFiles: string[];
   notes: string[];
@@ -490,14 +493,21 @@ async function runAutomationStep(
   mutationAuthority?: AutomationDocumentMutationAuthority,
 ): Promise<AutomationStepRunResult> {
   let outcome: CanvasActionOutcome | undefined;
-  const mutationStep = step.type === 'apply-look-preset' || step.type === 'apply-photo-action' || step.type === 'add-text-layer' || step.type === 'resize-canvas' || isAutomationMintedRecipeStep(step);
+  const mutationStep = step.type === 'isolate-subject' || step.type === 'apply-look-preset' || step.type === 'apply-photo-action' || step.type === 'add-text-layer' || step.type === 'resize-canvas' || isAutomationMintedRecipeStep(step);
   const documentWitnessBefore = mutationStep ? runtime.editor.getDocumentWitness?.() : undefined;
   if (step.type !== 'operator-note' && step.type !== 'fit-to-window'
     && step.type !== 'set-foreground-color' && step.type !== 'set-background-color') {
     assertFullResolutionReady(runtime.editor.getDocumentWitness?.()?.documentId);
   }
 
-  if (step.type === 'apply-look-preset') {
+  if (step.type === 'isolate-subject') {
+    const result = await runtime.actions?.isolateSubject?.({ mutationAuthority, assertActive: guard?.assertActive, signal: guard?.signal, onCheckedDocumentSuccessor: guard?.onCheckedDocumentSuccessor }, AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE);
+    if (!result || result.status === 'needs-check') {
+      const reason = result?.reason ?? 'Needs a check: subject cutout is unavailable on this device.';
+      return { index, type: step.type, label: automationRecipeStepLabel(step), status: 'noted', note: reason, needsCheck: reason };
+    }
+    outcome = result.outcome;
+  } else if (step.type === 'apply-look-preset') {
     const historySnapshot = step.snapshot ? materializeLookPresetSnapshotV1(step.snapshot) : undefined;
     if (historySnapshot && (historySnapshot.id !== step.presetId || !step.snapshotDigest || await digestLookPresetSnapshotV1(historySnapshot) !== step.snapshotDigest)) {
       throw new Error('Recorded look snapshot no longer matches its semantic digest.');
@@ -714,13 +724,16 @@ async function runAutomationRecipeUnlocked(
     await guard?.checkpoint?.(step.type === 'export' ? { afterExternalSideEffect: true } : undefined);
     await stepObserver?.(completed);
     guard?.assertActive();
+    if (completed.needsCheck) break;
   }
 
-  if (failClosedOnWitnessedMutationNoop) {
+  if (failClosedOnWitnessedMutationNoop && !steps.some((step) => step.needsCheck)) {
     assertChangedMutation();
   }
 
+  const needsCheck = steps.find((step) => step.needsCheck)?.needsCheck;
   return {
+    ...(needsCheck ? { needsCheck } : {}),
     documentName,
     exportFiles: steps.flatMap((step) => step.artifact ? [step.artifact.fileName] : []),
     notes: steps.flatMap((step) => step.note ? [step.note] : []),
@@ -1221,6 +1234,7 @@ export function automationRunReportMarkdown(result: AutomationRunResult): string
     '',
     '- Recipe id: ' + result.recipeId,
     '- Document: ' + (result.documentName ?? 'Untitled'),
+    ...(result.needsCheck ? ['- Result: ' + result.needsCheck] : []),
     '- Steps: ' + result.steps.length.toString(),
     '- Exports: ' + result.exportFiles.length.toString(),
     '- Notes: ' + result.notes.length.toString(),
@@ -1266,7 +1280,7 @@ export function automationBatchReportMarkdown(result: AutomationBatchRunResult):
   ];
 
   result.files.forEach((file) => {
-    lines.push('- ' + file.name + ': ' + countNoun(file.result.steps.length, 'step') + ', ' + countNoun(file.result.exportFiles.length, 'export'));
+    lines.push('- ' + file.name + ': ' + (file.result.needsCheck ? file.result.needsCheck + ' · ' : '') + countNoun(file.result.steps.length, 'step') + ', ' + countNoun(file.result.exportFiles.length, 'export'));
   });
 
   if (parameters.length > 0) {

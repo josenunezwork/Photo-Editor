@@ -157,6 +157,7 @@ export type AutomationRecipeStep =
   | { type: 'set-foreground-color'; color: string }
   | { type: 'set-background-color'; color: string }
   | { type: 'resize-canvas'; width: number; height: number; anchor?: AutomationCanvasAnchor }
+  | { type: 'isolate-subject' }
   | { type: 'fit-to-window' }
   | { type: 'export'; export: AutomationExportStep }
   | { type: 'operator-note'; note: string }

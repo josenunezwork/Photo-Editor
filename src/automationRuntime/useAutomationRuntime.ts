@@ -40,7 +40,7 @@ const OPTIONAL_AUTOMATION_ACTION_KEYS = [
   'retinexImage', 'stippleImage', 'surfaceBlur', 'superpixelMosaic', 'tvDenoise',
   'openImageFile', 'showToast', 'withRevertedDocumentState',
   'withTransientImageDocument', 'withTransientLibrarySnapshotDocument',
-  'snapshotComposite',
+  'snapshotComposite', 'isolateSubject',
 ] as const satisfies readonly (keyof AutomationActionsAdapter)[];
 
 const REQUIRED_AUTOMATION_ACTION_KEYS = [

@@ -495,6 +495,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   superpixelMosaic: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   lowPolyImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   inkSketch: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
+  isolateSubject?: import('@/lib/automation/agent/canvasPort').AutomationCanvasActions['isolateSubject'];
   denoiseImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   retinexImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   anisotropicSmooth: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
