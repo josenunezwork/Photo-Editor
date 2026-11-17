@@ -653,7 +653,8 @@ describe('photo manager grid', () => {
     expect(document.querySelector('[data-quick-look-counter]')?.textContent).toBe(
       PROJECT_GRID_COPY.quickLookPosition(2, 3),
     );
-    expect(tile('ref-2').getAttribute('aria-pressed')).toBe('true');
+    expect(tile('ref-1').getAttribute('aria-pressed')).toBe('false');
+    expect(tile('ref-2').getAttribute('aria-pressed')).toBe('false');
 
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     expect(dialog.textContent).toContain('Catalogue Photo 3');
@@ -663,6 +664,8 @@ describe('photo manager grid', () => {
     fireEvent.keyDown(window, { key: ' ' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeNull());
     expect(document.activeElement).toBe(tile('ref-2'));
+    expect(tile('ref-2').tabIndex).toBe(0);
+    expect(tile('ref-2').getAttribute('aria-pressed')).toBe('false');
 
     fireEvent.keyDown(tile('ref-2'), { key: ' ' });
     expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeTruthy();
@@ -673,5 +676,46 @@ describe('photo manager grid', () => {
     fireEvent.keyDown(document.activeElement ?? window, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeNull());
     expect(document.activeElement).toBe(tile('ref-3'));
+    expect(tile('ref-3').tabIndex).toBe(0);
+    expect(tile('ref-3').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('preserves a 10-photo range selection when opening, browsing, and closing Quick Look', async () => {
+    const docs = Array.from({ length: 20 }, (_, index) => ({
+      ...versionedDocument(),
+      id: `ref-${(index + 1).toString()}`,
+      title: `Product ${(index + 1).toString()}`,
+      addedAt: 200 - index,
+    }));
+    const shown = project('project-1', docs);
+    useLibraryStore.setState({ projects: [shown] });
+    renderDetail(shown);
+
+    const tile = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`)!;
+    const pressedIds = () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-photo-target][aria-pressed="true"]')).map(
+        button => button.dataset.projectPhotoTarget,
+      );
+    const expectedRange = Array.from({ length: 10 }, (_, index) => `ref-${(index + 11).toString()}`);
+
+    fireEvent.click(tile('ref-11'));
+    fireEvent.click(tile('ref-20'), { shiftKey: true });
+    expect(pressedIds()).toEqual(expectedRange);
+
+    tile('ref-20').focus();
+    fireEvent.keyDown(tile('ref-20'), { key: ' ' });
+    const dialog = await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.quickLook });
+    expect(dialog.textContent).toContain('Product 20');
+    expect(pressedIds()).toEqual(expectedRange);
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(dialog.textContent).toContain('Product 19');
+    expect(pressedIds()).toEqual(expectedRange);
+
+    fireEvent.keyDown(document.activeElement ?? window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeNull());
+    expect(pressedIds()).toEqual(expectedRange);
+    expect(document.activeElement).toBe(tile('ref-19'));
+    expect(tile('ref-19').tabIndex).toBe(0);
   });
 });
