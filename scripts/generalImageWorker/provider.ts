@@ -1,4 +1,4 @@
-import { openAIImageCostBound } from './imagePrices';
+import { openAIImageCostBound, openAIImageInputTokenBound } from './imagePrices';
 import { createImageVariantSelectorProvider } from './imageVariantSelectorProvider';
 import type { GeneralImageImageVariantSelectionBackend } from '@/lib/automation/generalImage/imageVariantTypes';
 import { requestProviderPreflight } from './providerPreflight';
@@ -322,16 +322,9 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     form.append('image[]', pngBlob(geometry.width, geometry.height, paddedSource), 'source.png');
     if (localMask !== null) form.set('mask', pngBlob(geometry.width, geometry.height, externalMask(localMask, request.source.width, request.source.height, geometry)), 'mask.png');
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
-    let counted: unknown;
-    let countStatus: number | null = null;
-    try {
-      counted = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: form.get('model'), input: [{ role: 'user', content: [
-        { type: 'input_text', text: form.get('prompt') },
-        ...await Promise.all([...form.getAll('image[]'), ...(form.has('mask') ? [form.get('mask')!] : [])].map(async image => ({ type: 'input_image', image_url: 'data:image/png;base64,' + Buffer.from(await (image as Blob).arrayBuffer()).toString('base64'), detail: 'high' }))),
-      ] }] }) }, fetcher, signal, maximumResponseBytes: 65_536, observe: attempt => { if (attempt.httpStatus !== null) countStatus = attempt.httpStatus; } });
-    } catch { throw new ImageServiceFailure(countStatus === 400 || countStatus === 404 || countStatus === 422 ? 'input' : countStatus === 429 ? 'rate' : 'unknown', 'notSent', 'The image request cannot be priced because its input token count is unavailable.', undefined, countStatus === 400 || countStatus === 404 || countStatus === 422 ? 'token-count-rejected' : 'token-count-unavailable'); }
-    const totalBound = isRecord(counted) && finiteInteger(counted.input_tokens, 0, 10_000_000)
-      ? openAIImageCostBound({ model: String(form.get('model')), width: geometry.width, height: geometry.height, quality: 'auto', count, inputTokens: counted.input_tokens, partialImages: streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0 }) : null;
+    const inputTokens = openAIImageInputTokenBound({ model: String(form.get('model')), prompt: String(form.get('prompt')), images: localMask === null ? [geometry] : [geometry, geometry] });
+    if (inputTokens === null) throw new ImageServiceFailure('input', 'notSent', 'This image model has no confirmed input-token formula for source and mask images. No image was sent and no generation was charged.', undefined, 'price-unavailable');
+    const totalBound = openAIImageCostBound({ model: String(form.get('model')), width: geometry.width, height: geometry.height, quality: 'auto', count, inputTokens, partialImages: streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0 });
     if (totalBound === null) throw new ImageServiceFailure('input', 'notSent', 'This image model or request has no reviewed price bound.', undefined, 'price-unavailable');
     const reservedMicros = Math.ceil(totalBound / count);
     if (reservedMicros > configuredCap || reservedMicros > request.maxCostMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs ${String(reservedMicros)} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`, undefined, 'allowance-insufficient');

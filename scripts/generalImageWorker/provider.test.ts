@@ -15,6 +15,8 @@ import { digestImageVariantSelectionRequest } from './imageVariantSelectionModel
 import { createGeneralImageProviderBackend, generalImagePromptCacheField, generalImagePromptCacheKey, GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED } from './provider';
 import { createRoutingPolicy } from './providerRouting';
 import { GENERAL_IMAGE_TURN_GUIDANCE_HEADER, prepareGeneralImageModelContract } from './modelContract';
+// Pixel transport tests supply a synthetic input bound; provider.spending.test.ts covers the real pricing refusal.
+vi.mock('./imagePrices', async original => ({ ...await original<typeof import('./imagePrices')>(), openAIImageInputTokenBound: () => 100 }));
 const policy = createRoutingPolicy('gpt-6-luna', 'gpt-6.1-sol');
 
 const source = { id: 'source', name: 'source', role: 'source' as const, width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };
