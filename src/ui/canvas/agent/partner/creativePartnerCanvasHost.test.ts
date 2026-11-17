@@ -1,3 +1,4 @@
+import { useLibraryStore } from '@/state/libraryStore';
 import { issueSubjectBackgroundCapabilityV1, type SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
@@ -1189,6 +1190,20 @@ describe('Ask follow-ups on an automatically protected light background', () => 
   const inRegion = (graph: CreativeAssignmentGraphV1, regionId: string) =>
     graph.operations.length > 0 && graph.operations.every(op => op.scope.kind === 'region' && op.scope.regionId === regionId);
 
+  it('keeps a standing white-background rule through an explicit mood and a whole-frame request', async () => {
+    const previous = useLibraryStore.getState();
+    useLibraryStore.setState({ hubProjectId: 'white-brief', projects: [{ id: 'white-brief', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [],
+      brief: { objective: '', keep: ['Keep backgrounds pure white'], avoid: [], successChecks: [], updatedAt: 1 } }] });
+    try {
+      const { f, original } = await protectedDraft('cinematic');
+      expect(inRegion(original, 'area-0')).toBe(true);
+      expect(f.session.client.dispatch({ type: 'steer', text: 'the whole photo instead', context: f.session.client.getView().inputContext! }).code).toBe('accepted');
+      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+      expect(inRegion(f.session.client.getView().currentDraft!.graph, 'area-0')).toBe(true);
+      expect(f.adapter.keep).not.toHaveBeenCalled();
+    } finally { useLibraryStore.setState({ hubProjectId: previous.hubProjectId, projects: previous.projects }); }
+  });
+
   it.each(['convert to black and white', 'warmer', 'matte fade'])('keeps "%s" off the light background, through a strength follow-up too', async look => {
     const { f, adopted, original } = await protectedDraft(look);
     expect(inRegion(original, 'area-0')).toBe(true);
@@ -1476,4 +1491,21 @@ it('drafts an explicit studio mood on the whole photograph with matching subject
   expect(graph.operations.find(op => op.kind === 'vignette')).toMatchObject({ centerXPermille: 292, centerYPermille: 500, radiusXPermille: 375, radiusYPermille: 750 });
   expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
   expect(f.adapter.keep).not.toHaveBeenCalled();
+});
+
+
+it('refuses label-colour treatments before rendering and rechecks a new project protection at Keep', async () => {
+  const f = fixture();
+  const review = await f.ready();
+  const previous = useLibraryStore.getState();
+  useLibraryStore.setState({ hubProjectId: 'brief-protected', projects: [{ id: 'brief-protected', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [],
+    brief: { objective: '', keep: ['Never change label colours'], avoid: [], successChecks: [], updatedAt: 1 } }] });
+  try {
+    expect(await f.session.keep(review)).toMatchObject({ code: 'refused', reason: 'unsupported' });
+    expect(f.adapter.keep).not.toHaveBeenCalled();
+    vi.mocked(f.adapter.native.prepare).mockClear();
+    f.session.client.dispatch({ type: 'steer', text: 'Make it cooler', context: f.session.client.getView().inputContext! });
+    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('unsupported'));
+    expect(f.adapter.native.prepare).not.toHaveBeenCalled();
+  } finally { useLibraryStore.setState({ hubProjectId: previous.hubProjectId, projects: previous.projects }); }
 });

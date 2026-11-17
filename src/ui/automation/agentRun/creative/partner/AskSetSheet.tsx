@@ -1,3 +1,5 @@
+import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
+import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { Document } from '@/model/Document';
 import { useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -74,6 +76,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           try {
             const item = entry.document ? { ...entry, document: entry.document } : await openAskSetProjectPhoto(projectSnapshot!, entry.id, actionsRef.current);
             if (abort.signal.aborted) return;
+            const briefRules = mapProjectBriefRules(projectSnapshot?.brief);
+            if (briefRules.protectLabelColours || briefRules.protectWhiteBackground) throw new Error(briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked : ASK_PROJECT_COPY.whiteBlocked);
             const preview = await actionsRef.current.previewAskSetLook?.(item.document, look, mode);
             target = { id: item.id, name: item.name, ...(item.projectRefId ? { projectRefId: item.projectRefId } : {}), preview: preview ?? null, ...(preview ? {} : { reason: COPY.previewFailed }) };
           } catch (error) { target = { id: entry.id, name: entry.name, preview: null, reason: error instanceof Error ? error.message : COPY.previewFailed }; }
@@ -109,7 +113,11 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           if (useDocumentTabsStore.getState().activeTabId !== id) throw new Error(COPY.loadFailed);
         },
         current: () => useEditorStore.getState().document,
-        commit: (name, before, after) => !!useEditorStore.getState().commitDocumentChange(name, before, after),
+        commit: (name, before, after) => {
+          const liveRules = mapProjectBriefRules(useLibraryStore.getState().projects.find(item => item.id === projectId)?.brief);
+          if (liveRules.protectLabelColours || liveRules.protectWhiteBackground) return false;
+          return !!useEditorStore.getState().commitDocumentChange(name, before, after);
+        },
         save: async (target, document) => {
           const ref = useLibraryStore.getState().projects.find(item => item.id === projectId)?.documents.find(item => item.id === target.projectRefId);
           if (!projectId || !ref) throw new Error(COPY.saveFailed);
