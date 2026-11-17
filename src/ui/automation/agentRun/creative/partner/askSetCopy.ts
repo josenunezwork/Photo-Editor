@@ -81,6 +81,8 @@ export const ASK_SET_REVIEW_COPY = {
   noteKeptProject: 'Saved as new project version',
   noteKeptTab: 'Kept in open tab (1 History step)',
   noteUndone: 'Reverted to previous state',
+  noteUndoRefused: 'Not undone: this photo changed after it was kept. Its versions are in the project.',
+  noteUndoNoSlot: 'Not undone: this photo has no free version slot. Remove a version in the project first.',
   noteCapacityFull: 'Version limit reached — existing versions preserved',
   noteSaveFailed: 'Could not save version on this device',
   engineNotice: (words: string) => `“${words}” needs the optional image engine. Nothing leaves this device unless you send it.`,

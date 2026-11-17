@@ -16,6 +16,7 @@ import {
   type AskSetCompiledIntent,
 } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
+import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
@@ -42,31 +43,10 @@ export type AskSetTileStatus = 'preparing' | 'ready' | 'kept' | 'undone' | 'erro
 interface AskSetUndoReceipt {
   readonly tabUndo?: {
     readonly tabId: string;
-    readonly expectedDocumentId: string;
+    /** The History command the Keep added; Undo refuses once another command sits above it. */
+    readonly command: unknown;
   };
-  readonly projectRestore?:
-    | {
-        readonly kind: 'version';
-        readonly projectId: string;
-        readonly refId: string;
-        readonly archivedVersionId: string;
-      }
-    | {
-        readonly kind: 'handle';
-        readonly projectId: string;
-        readonly refId: string;
-        readonly handle: FileSystemFileHandle;
-        readonly keptTileDocumentId: string;
-        readonly keptFidelity?: SnapshotFidelity;
-        readonly keptStorageBytes?: number;
-        readonly keptRevision: number;
-        readonly beforeThumbnail: string | null;
-        readonly beforeWidth: number;
-        readonly beforeHeight: number;
-        readonly beforeLayerCount: number;
-        readonly beforeRevisionAtAdd?: number;
-        readonly beforeStorageBytes?: number;
-      };
+  readonly projectRestore?: AskSetProjectRevertReceipt;
 }
 
 export interface AskSetTileView {
@@ -1027,7 +1007,7 @@ export function useAskSetController(options: {
           const published = await actions.applyAskSetFullSize(applyRequest);
           if (!published) throw new Error(COPY.noteSaveFailed);
           internal.undoReceipt = {
-            tabUndo: { tabId: internal.tabId, expectedDocumentId: published.id },
+            tabUndo: { tabId: internal.tabId, command: useEditorStore.getState().history.undoStack.at(-1) ?? null },
           };
           setTiles(current =>
             current.map(item =>
@@ -1069,7 +1049,7 @@ export function useAskSetController(options: {
           const published = await actions.applyAskSetFullSize(applyRequest);
           if (!published) throw new Error(COPY.noteSaveFailed);
           savedRef = await saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity);
-          tabUndoReceipt = { tabId: existingOpen.tabId, expectedDocumentId: published.id };
+          tabUndoReceipt = { tabId: existingOpen.tabId, command: useEditorStore.getState().history.undoStack.at(-1) ?? null };
         } else if (beforeRef.source.kind === 'snapshot') {
           const snapshotSource = beforeRef.source;
           savedRef = await actions.withTransientLibrarySnapshotDocument(
@@ -1097,13 +1077,16 @@ export function useAskSetController(options: {
         }
 
         let projectRestore: AskSetUndoReceipt['projectRestore'];
-        if (beforeRef.source.kind === 'snapshot') {
-          const archived = savedRef.versions?.[0];
+        if (beforeRef.source.kind === 'snapshot' && savedRef.source.kind === 'snapshot') {
+          // Versions are kept oldest first: find the one holding the previous head, never assume an index.
+          const { findArchivedHeadVersion } = await import('./askSetProjectRevert');
+          const archived = findArchivedHeadVersion(beforeRef, savedRef);
           if (archived) {
             projectRestore = {
               kind: 'version',
               projectId: project.id,
               refId: beforeRef.id,
+              keptTileDocumentId: savedRef.source.tileDocumentId,
               archivedVersionId: archived.id,
             };
           }
@@ -1192,86 +1175,39 @@ export function useAskSetController(options: {
 
     const originTabId = useDocumentTabsStore.getState().activeTabId;
     try {
-      if (receipt.tabUndo && actions) {
-        if (useDocumentTabsStore.getState().tabs.some(t => t.id === receipt.tabUndo!.tabId)) {
-          await actions.switchDocumentTab(receipt.tabUndo.tabId);
-          if (useEditorStore.getState().document?.id === receipt.tabUndo.expectedDocumentId) {
-            useEditorStore.getState().undo();
-          }
-        }
+      if (receipt.tabUndo) {
+        // Undo only the Keep's own command; a later edit on that photo makes this Undo refuse.
+        const tabUndo = receipt.tabUndo;
+        if (!actions || !useDocumentTabsStore.getState().tabs.some(t => t.id === tabUndo.tabId)) throw new Error(COPY.noteUndoRefused);
+        await actions.switchDocumentTab(tabUndo.tabId);
+        const state = useEditorStore.getState();
+        if (tabUndo.command === null || state.history.undoStack.at(-1) !== tabUndo.command) throw new Error(COPY.noteUndoRefused);
+        state.undo();
       }
 
       if (receipt.projectRestore) {
         const pr = receipt.projectRestore;
-        if (pr.kind === 'version') {
-          const result = await useLibraryStore.getState().restoreDocumentVersion(
-            pr.projectId,
-            pr.refId,
-            pr.archivedVersionId,
-          );
-          if (result.status !== 'changed') throw new Error(COPY.noteSaveFailed);
-        } else {
-          const now = Date.now();
-          const result = await mutateProjectTileReferences(
-            pr.projectId,
-            fresh => {
-              const target = fresh.documents.find(item => item.id === pr.refId);
-              if (
-                !target
-                || target.source.kind !== 'snapshot'
-                || target.source.tileDocumentId !== pr.keptTileDocumentId
-              ) {
-                return null;
-              }
-              const existingVersions = target.versions ?? [];
-              const archivedVersions: LibraryDocumentVersion[] = existingVersions.length < MAX_DOCUMENT_VERSIONS
-                ? [
-                    {
-                      id: createId('library-doc-version'),
-                      savedAt: now,
-                      tileDocumentId: pr.keptTileDocumentId,
-                      estimatedBytes: pr.keptStorageBytes ?? target.storageBytes ?? 0,
-                      ...(pr.keptFidelity ? { fidelity: pr.keptFidelity } : {}),
-                      revisionAtSave: pr.keptRevision,
-                      title: target.title,
-                      width: target.width,
-                      height: target.height,
-                      layerCount: target.layerCount,
-                    },
-                    ...existingVersions,
-                  ]
-                : [...existingVersions];
-              return {
-                ...fresh,
-                updatedAt: Math.max(now, fresh.updatedAt + 1),
-                documents: fresh.documents.map(item =>
-                  item.id === pr.refId
-                    ? {
-                        ...target,
-                        source: { kind: 'handle' as const, handle: pr.handle },
-                        originalHandle: undefined,
-                        thumbnail: pr.beforeThumbnail,
-                        width: pr.beforeWidth,
-                        height: pr.beforeHeight,
-                        layerCount: pr.beforeLayerCount,
-                        revisionAtAdd: pr.beforeRevisionAtAdd,
-                        storageBytes: pr.beforeStorageBytes,
-                        versions: archivedVersions,
-                      }
-                    : item,
-                ),
-              };
-            },
-            'version-eviction',
-            now,
-          );
-          if (result.status !== 'changed') throw new Error(COPY.noteSaveFailed);
-          useLibraryStore.setState(state => ({
-            projects: state.projects.map(item =>
-              item.id === pr.projectId && item.updatedAt <= result.project.updatedAt ? result.project : item,
-            ),
-          }));
-        }
+        const { planAskSetProjectRevert } = await import('./askSetProjectRevert');
+        const now = Date.now();
+        const archivedHeadId = createId('library-doc-version');
+        let refusal: string | null = null;
+        const result = await mutateProjectTileReferences(
+          pr.projectId,
+          fresh => {
+            const plan = planAskSetProjectRevert(fresh, pr, archivedHeadId, now, MAX_DOCUMENT_VERSIONS);
+            refusal = plan.refusal;
+            return plan.project;
+          },
+          'version-eviction',
+          now,
+        );
+        if (refusal === 'version-slots-full') throw new Error(COPY.noteUndoNoSlot);
+        if (refusal !== null || result.status !== 'changed') throw new Error(COPY.noteUndoRefused);
+        useLibraryStore.setState(state => ({
+          projects: state.projects.map(item =>
+            item.id === pr.projectId && item.updatedAt <= result.project.updatedAt ? result.project : item,
+          ),
+        }));
       }
 
       internal.undoReceipt = null;
@@ -1290,9 +1226,10 @@ export function useAskSetController(options: {
         ),
       );
       return true;
-    } catch {
+    } catch (error) {
+      const note = error instanceof Error && error.message ? error.message : COPY.noteUndoRefused;
       commitTiles(current =>
-        current.map(item => (item.id === tileId ? { ...item, busyAction: null } : item)),
+        current.map(item => (item.id === tileId ? { ...item, busyAction: null, note } : item)),
       );
       return false;
     } finally {
