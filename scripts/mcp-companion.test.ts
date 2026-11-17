@@ -216,7 +216,7 @@ describe('JSON-RPC lifecycle', () => {
     );
     const tools = (list.json().result as { tools: { name: string }[] }).tools;
     // 33 agent capabilities plus the 21 project-management capabilities added with project triage.
-    expect(tools).toHaveLength(54);
+    expect(tools).toHaveLength(55);
     expect(tools.map((tool) => tool.name)).toContain('get-status');
 
     const call = await post(

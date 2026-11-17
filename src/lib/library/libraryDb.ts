@@ -23,6 +23,7 @@
  */
 
 import { isRecord } from '@/lib/guards';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { SHARED_IMAGE_QUOTA_STORE, deleteProjectImageSetRows } from './sharedImageQuota';
 import { IMAGE_COLLECTION_STORE_NAMES, deleteProjectImageCollectionRows, type ImageCollectionRows, type ImageCollectionStores } from './imageCollectionSchema';
 import { collectionRows, collectionStores, type ImageCollectionTransaction } from './imageCollectionTransactions';
@@ -136,7 +137,7 @@ export const MAX_LIBRARY_PROJECT_BYTES = 16 * 1024 * 1024;
 export const MAX_LIBRARY_PROJECT_DOCUMENTS = 5_000;
 /** The refusal a person sees when a project is full. */
 export const LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE =
-  `This project already holds ${MAX_LIBRARY_PROJECT_DOCUMENTS.toLocaleString('en-US')} photos, the most one project supports. Start another project for the rest.`;
+  `This project already holds ${countNoun(MAX_LIBRARY_PROJECT_DOCUMENTS, 'photo')}, the most one project supports. Start another project for the rest.`;
 /** Name of the error an add rejects with when its project no longer exists. */
 export const LIBRARY_PROJECT_MISSING_ERROR = 'LibraryProjectMissingError';
 /** Thrown by add facades whose project was removed, so nothing reports a write that did not happen. */
