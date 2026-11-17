@@ -241,6 +241,31 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await expect(overlay).toBeVisible();
   await expect(page.locator('[data-cull-counter]')).toContainText('1 of 3');
 
+  // The "rate & next" key legend stays visible and whole at both target desktop
+  // sizes, and the header keeps the photo name untruncated beside the controls.
+  for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(size);
+    const legend = page.locator('[data-cull-key-legend]');
+    await expect(legend).toBeVisible();
+    const fit = await page.evaluate(() => {
+      const measure = (selector: string) => {
+        const node = document.querySelector<HTMLElement>(selector);
+        return node ? { overflow: node.scrollWidth - node.clientWidth, width: node.getBoundingClientRect().width } : null;
+      };
+      const header = document.querySelector<HTMLElement>('[data-cull-mode] header');
+      return {
+        legend: measure('[data-cull-key-legend]'),
+        title: measure('[data-cull-photo-title]'),
+        headerOverflow: header ? header.scrollWidth - header.clientWidth : null,
+      };
+    });
+    expect(fit.legend?.overflow, `legend truncated at ${size.width.toString()}`).toBeLessThanOrEqual(0);
+    expect(fit.legend?.width ?? 0).toBeGreaterThan(0);
+    expect(fit.title?.overflow, `photo name truncated at ${size.width.toString()}`).toBeLessThanOrEqual(0);
+    expect(fit.headerOverflow).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
   // FULL-BLEED regression guard (IMP10): the overlay is now an `absolute inset-0`
   // sibling of ProjectHub directly under #canvas-workspace, NOT a child of
   // ProjectDetail's scroll pane. Assert its box covers the workspace on every edge

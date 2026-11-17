@@ -11,7 +11,7 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
 import { useCullPreviewWorkflow } from './useCullPreviewWorkflow';
-import { CullPreviewCanvas } from './CullPreviewCanvas';
+import { CullPreviewCanvas, type CullZoomPointerState } from './CullPreviewCanvas';
 import { useCullArrivalHighlight } from './useCullArrivalHighlight';
 import {
   CULL_PREVIEW_LOADING,
@@ -143,6 +143,8 @@ export function CullMode() {
   const count = documents.length;
   const rootRef = useRef<HTMLDivElement>(null);
   const filmRef = useRef<HTMLDivElement>(null);
+  const previewViewportRef = useRef<HTMLDivElement>(null);
+  const zoomPointerRef = useRef<CullZoomPointerState>({ hover: null, click: null });
   const continueWithoutSavingRef = useRef<HTMLButtonElement>(null);
   const retrySaveRef = useRef<HTMLButtonElement>(null);
   // The element focused when cull opened (the `data-cull-open` trigger), captured
@@ -635,25 +637,29 @@ export function CullMode() {
       {/* Control bar: Close, project + counter, live rating / flag readout, controls */}
       <header className={`flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:px-4 ${persistenceFailure || currentPending ? 'sm:flex-wrap sm:py-2' : 'sm:h-12 sm:flex-nowrap sm:py-0'}`}>
         <div className="flex min-w-0 flex-1 items-baseline gap-2 max-[479px]:order-1">
-          {project ? <span className="shrink-0 truncate text-[13px] font-semibold text-primary">{project.name}</span> : null}
+          {project ? (
+            <span
+              className="min-w-0 max-w-[9rem] shrink truncate text-[12px] font-medium text-secondary sm:max-w-[13rem]"
+              title={project.name}
+            >
+              {project.name}
+            </span>
+          ) : null}
           <span className="numeric shrink-0 text-[12px] text-secondary" data-cull-counter="true">
             {counterLabel}
           </span>
-          <span className="min-w-0 truncate text-[12px] text-muted">{current.title}</span>
-          <span className="shrink-0 text-[12px] text-muted" data-cull-readout="true">
+          <span
+            className="min-w-0 flex-1 truncate text-[13px] font-semibold text-primary sm:min-w-[8rem]"
+            data-cull-photo-title="true"
+            title={current.title}
+          >
+            {current.title}
+          </span>
+          <span className="shrink-0 text-[12px] text-secondary" data-cull-readout="true">
             {ratingFlagReadout}
           </span>
         </div>
         <span aria-atomic="true" className="sr-only" data-cull-current-status="true" data-cull-status-generation={liveStatusGeneration.toString()} role="status">{liveStatus}</span>
-
-        {/* Compact key legend (mirrors PanelDock's "Arrow keys switch panels"
-            idiom): keyboard-first hint, hidden below sm so it never crowds the
-            controls on narrow widths. */}
-        {persistenceFailure || currentPending ? null : (
-          <span className="ml-auto hidden shrink-0 whitespace-nowrap text-[10px] text-muted sm:inline">
-            {CULL_KEY_LEGEND}
-          </span>
-        )}
 
         <div aria-busy={persistencePending ? true : undefined} className="flex items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label="Rate this document" data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
@@ -791,11 +797,43 @@ export function CullMode() {
         </button>
       </header>
 
+      {/* Key legend on its own row from sm up: the header keeps the photo name at
+          1280 and 1440 widths, and the "& next" keys stay visible at every desktop size. */}
+      {persistenceFailure || currentPending ? null : (
+        <div className="hidden h-6 shrink-0 items-center border-b border-border bg-panel px-4 sm:flex">
+          <span
+            className="min-w-0 truncate text-[10px] text-muted"
+            data-cull-key-legend="true"
+            title={CULL_KEY_LEGEND}
+          >
+            {CULL_KEY_LEGEND}
+          </span>
+        </div>
+      )}
+
       {/* Letterboxed preview — object-contain, centered against bg-canvas */}
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden bg-canvas p-6" data-cull-preview="true">
-        <div className={`relative min-h-0 w-full flex-1 overflow-auto rounded ${arrivalHighlighted ? 'ring-2 ring-accent' : ''}`} data-cull-arrival-highlight={arrivalHighlighted ? 'true' : undefined} data-cull-preview-viewport="true">
+        <div
+          className={`relative min-h-0 w-full flex-1 overflow-auto rounded ${arrivalHighlighted ? 'ring-2 ring-accent' : ''}`}
+          data-cull-arrival-highlight={arrivalHighlighted ? 'true' : undefined}
+          data-cull-preview-viewport="true"
+          onPointerLeave={() => {
+            zoomPointerRef.current.hover = null;
+          }}
+          onPointerMove={(event) => {
+            zoomPointerRef.current.hover = { clientX: event.clientX, clientY: event.clientY };
+          }}
+          ref={previewViewportRef}
+        >
           {preview.pixels ? (
-            <CullPreviewCanvas pixels={preview.pixels} zoomed={zoomed} onToggleZoom={toggleZoom} />
+            <CullPreviewCanvas
+              documentId={current.id}
+              onToggleZoom={toggleZoom}
+              pixels={preview.pixels}
+              pointerRef={zoomPointerRef}
+              viewportRef={previewViewportRef}
+              zoomed={zoomed}
+            />
           ) : isBoundedLocalLibraryThumbnail(current.thumbnail) ? (
             <img
               alt=""
@@ -812,8 +850,10 @@ export function CullMode() {
         <div className="flex max-w-full shrink-0 flex-col items-center gap-2 text-center">
           <span aria-live="polite" className="text-[11px] leading-4 text-on-canvas" data-cull-preview-kind="true" role="status">
             {preview.pixels
-              ? isSnapshot || preview.pixels.previewKind === 'saved-composite'
-                ? CULL_PREVIEW_SAVED_COMPOSITE : zoomed ? CULL_PREVIEW_ZOOMED : CULL_PREVIEW_RASTER
+              ? zoomed
+                ? CULL_PREVIEW_ZOOMED
+                : isSnapshot || preview.pixels.previewKind === 'saved-composite'
+                  ? CULL_PREVIEW_SAVED_COMPOSITE : CULL_PREVIEW_RASTER
               : isHandle ? isBoundedLocalLibraryThumbnail(current.thumbnail) ? CULL_PREVIEW_THUMBNAIL : CULL_PREVIEW_NOT_LOADED
                 : isSnapshot && isBoundedLocalLibraryThumbnail(current.thumbnail)
                   ? preview.loading ? CULL_PREVIEW_STORED_THUMBNAIL : CULL_PREVIEW_SNAPSHOT_THUMBNAIL

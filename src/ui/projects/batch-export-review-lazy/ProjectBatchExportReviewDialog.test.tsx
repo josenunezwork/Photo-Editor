@@ -99,5 +99,32 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect((screen.getByLabelText(COPY.formatLabel) as HTMLSelectElement).value).toBe('webp');
     expect((screen.getByLabelText(COPY.longEdgeLabel) as HTMLSelectElement).value).toBe('2048');
     expect((screen.getByLabelText(COPY.namingLabel) as HTMLSelectElement).value).toBe('prefix-seq');
+    expect(screen.queryByLabelText(COPY.sourceLabel)).toBeNull();
+  });
+
+  it('presents edited vs original photo source choice when snapshot-backed photos have saved edits', () => {
+    const onConfirm = vi.fn();
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectBatchExportReviewDialog
+          documents={docs}
+          hasEdits={true}
+          onCancel={vi.fn()}
+          onConfirm={onConfirm}
+          open={true}
+          projectName="Autumn Catalogue"
+        />
+      </TooltipPrimitive.Provider>,
+    );
+
+    const sourceSelect = screen.getByLabelText(COPY.sourceLabel) as HTMLSelectElement;
+    expect(sourceSelect.value).toBe('edited');
+    expect(screen.getByText(COPY.sourceHelp)).toBeTruthy();
+
+    fireEvent.change(sourceSelect, { target: { value: 'originals' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceChoice: 'originals' }),
+    );
   });
 });

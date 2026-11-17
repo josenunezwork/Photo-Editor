@@ -23,6 +23,13 @@ import {
 import { serializeAutomationJobTargetResultsSnapshotCsv } from './automationJobTargetResults';
 import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
 
+export interface BatchTargetNativeSource {
+  readonly width: number;
+  readonly height: number;
+  readonly beforeTileId?: string;
+  readonly afterTileId?: string;
+}
+
 export interface AutomationJobTargetResultsReview {
   readonly jobId: string;
   readonly loading: boolean;
@@ -30,6 +37,7 @@ export interface AutomationJobTargetResultsReview {
   readonly error: string | null;
   readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
   readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
+  readonly targetSources?: ReadonlyMap<number, BatchTargetNativeSource>;
 }
 
 interface TargetResultsRequest {
@@ -258,23 +266,67 @@ export function useAutomationJobTargetResults(
 
   const snapshot = review?.result?.status === 'available' ? review.result.snapshot : null;
   const durableJob = snapshot ? jobs.find((job) => job.id === snapshot.jobId) : null;
-  const fallbackBeforeUrls = (() => {
-    if (!durableJob) return undefined;
+  const { fallbackBeforeUrls, targetSources } = (() => {
+    if (!durableJob) {
+      return {
+        fallbackBeforeUrls: undefined,
+        targetSources: undefined,
+      };
+    }
     const projects = useLibraryStore.getState().projects;
     const urls = new Map<number, string>();
+    const sources = new Map<number, BatchTargetNativeSource>();
     durableJob.plan.attachments.forEach((attachment, ordinal) => {
       if (attachment.kind !== 'project-document') return;
       const project = projects.find((entry) => entry.id === attachment.projectId);
       const ref = project?.documents.find((entry) => entry.id === attachment.documentRefId);
-      if (ref && isBoundedLocalLibraryThumbnail(ref.thumbnail)) {
+      if (!ref) return;
+      if (isBoundedLocalLibraryThumbnail(ref.thumbnail)) {
         urls.set(ordinal, ref.thumbnail);
       }
+      const row = snapshot?.rows[ordinal];
+      const superseded = (ref.versions ?? []).some(
+        (version) => version.savedAt > durableJob.updatedAt + 5_000,
+      );
+      let beforeTileId: string | undefined;
+      let afterTileId: string | undefined;
+      if (
+        !superseded
+        && row?.status === 'succeeded'
+        && ref.source.kind === 'snapshot'
+        && ((ref.versions?.length ?? 0) > 0 || Boolean(ref.originalHandle))
+      ) {
+        afterTileId = ref.source.tileDocumentId;
+        if ((ref.versions?.length ?? 0) > 0) {
+          const prior = [...(ref.versions ?? [])].sort(
+            (left, right) => (right.savedAt - left.savedAt) || right.id.localeCompare(left.id),
+          )[0];
+          beforeTileId = prior?.tileDocumentId;
+        }
+      } else if (!superseded && row?.status === 'skipped' && ref.source.kind === 'snapshot') {
+        beforeTileId = ref.source.tileDocumentId;
+      }
+      if (ref.width > 0 && ref.height > 0) {
+        sources.set(ordinal, {
+          width: ref.width,
+          height: ref.height,
+          ...(beforeTileId ? { beforeTileId } : {}),
+          ...(afterTileId ? { afterTileId } : {}),
+        });
+      }
     });
-    return urls.size > 0 ? urls : undefined;
+    return {
+      fallbackBeforeUrls: urls.size > 0 ? urls : undefined,
+      targetSources: sources.size > 0 ? sources : undefined,
+    };
   })();
   const enrichedReview: AutomationJobTargetResultsReview | null =
-    review && fallbackBeforeUrls && !review.fallbackBeforeUrls
-      ? { ...review, fallbackBeforeUrls }
+    review && ((fallbackBeforeUrls && !review.fallbackBeforeUrls) || (targetSources && !review.targetSources))
+      ? {
+          ...review,
+          ...(fallbackBeforeUrls && !review.fallbackBeforeUrls ? { fallbackBeforeUrls } : {}),
+          ...(targetSources && !review.targetSources ? { targetSources } : {}),
+        }
       : review;
   const stale = snapshot !== null && (!durableJob || durableJob.updatedAt !== snapshot.updatedAt);
   return { review: enrichedReview, stale, feedback, reviewFeedback, downloadJobId, openReview, closeReview,

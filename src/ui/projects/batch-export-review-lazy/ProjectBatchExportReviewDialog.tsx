@@ -126,6 +126,7 @@ export function ProjectBatchExportReviewDialog({
               <option value="edited">{COPY.sourceEdited}</option>
               <option value="originals">{COPY.sourceOriginals}</option>
             </select>
+            <p className="text-[11px] text-secondary">{COPY.sourceHelp}</p>
           </div>
         ) : null}
 

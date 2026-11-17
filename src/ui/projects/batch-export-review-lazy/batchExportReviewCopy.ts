@@ -12,6 +12,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   sourceLabel: 'Photo source',
   sourceEdited: 'Edited versions (current appearance)',
   sourceOriginals: 'Original files where available',
+  sourceHelp: 'Only photos imported from a linked file keep their original. Photos stored in the project have no stored original and export as currently kept; earlier saved versions stay in each photo’s details.',
   formatLabel: 'Format',
   formats: {
     jpeg: 'JPEG (.jpg)',

@@ -104,6 +104,7 @@ export function useVersionReviewViewport(input: {
   readonly versionPreview: VersionReviewPreview;
   readonly current: () => boolean;
   readonly prepare: (task: () => Promise<void>) => void;
+  readonly layoutKey?: string;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const headPatchCanvas = useRef<HTMLCanvasElement>(null);
@@ -150,7 +151,7 @@ export function useVersionReviewViewport(input: {
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [mode]);
+  }, [input.layoutKey, mode]);
 
   const fitScale = useMemo(
     () =>
@@ -243,7 +244,11 @@ export function useVersionReviewViewport(input: {
   const handlePanPointerDown = useCallback(
     (event: PointerEvent<HTMLElement>) => {
       if (event.button !== 0 || zoomMode === 'fit') return;
-      event.currentTarget.setPointerCapture?.(event.pointerId);
+      try {
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Synthetic pointer events have no browser-registered pointer id to capture.
+      }
       dragRef.current = {
         pointerId: event.pointerId,
         startX: event.clientX,
@@ -297,7 +302,11 @@ export function useVersionReviewViewport(input: {
     if (event.button !== 0) return;
     event.stopPropagation();
     const host = stageRef.current;
-    host?.setPointerCapture?.(event.pointerId);
+    try {
+      host?.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Synthetic pointer events have no browser-registered pointer id to capture.
+    }
     if (host) {
       const rect = host.getBoundingClientRect();
       if (rect.width > 0) {
@@ -352,8 +361,8 @@ export function useVersionReviewViewport(input: {
       return effectiveScale > previewScale * 1.05;
     };
 
-    const headNeeds = input.headPreview.status === 'ready' && needsDetail(headMeta);
-    const versionNeeds = input.versionPreview.status === 'ready' && needsDetail(versionMeta);
+    const headNeeds = Boolean(input.headTileId) && input.headPreview.status === 'ready' && needsDetail(headMeta);
+    const versionNeeds = Boolean(input.versionTileId) && input.versionPreview.status === 'ready' && needsDetail(versionMeta);
 
     if (!headNeeds && !versionNeeds) {
       headPatchImageRef.current = null;

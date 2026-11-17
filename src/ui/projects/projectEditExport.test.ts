@@ -6,7 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { rememberProjectDocumentLink, clearProjectDocumentLinks } from './projectDocumentLinkage';
-import { projectEditExportFile } from './projectEditExport';
+import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 const editor = useEditorStore.getState(), tabs = useDocumentTabsStore.getState();
 afterEach(() => { useEditorStore.setState(editor, true); useDocumentTabsStore.setState(tabs, true); clearProjectDocumentLinks(); });
 describe('project edited export', () => {
@@ -32,5 +32,33 @@ describe('project edited export', () => {
     const original = vi.fn();
     await expect(projectEditExportFile('p', { id: 'r', title: 'photo.jpg' } as LibraryDocumentRef, 'edited', { switchDocumentTab: vi.fn(), snapshotComposite: vi.fn(async () => ({ width: 768, height: 576 })) } as unknown as CanvasActions, original)).rejects.toThrow();
     expect(original).not.toHaveBeenCalled();
+  });
+
+  it('never exports an earlier snapshot version as the original: no stored marker proves it is the import', async () => {
+    const base: LibraryDocumentRef = {
+      id: 'r1', title: 'shoe.png', width: 2048, height: 1365, layerCount: 1, thumbnail: null, addedAt: 1, revisionAtAdd: 0,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-head' },
+    };
+    // The import was evicted at the version cap; the earliest kept version is itself an edit.
+    const evictedHistory: LibraryDocumentRef = {
+      ...base,
+      revisionAtAdd: 70,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-head', fidelity: 'editable' },
+      versions: [
+        { id: 'v2', tileDocumentId: 'tile-edit-2', savedAt: 200, estimatedBytes: 64, revisionAtSave: 50 },
+        { id: 'v3', tileDocumentId: 'tile-edit-3', savedAt: 300, estimatedBytes: 64, revisionAtSave: 60 },
+      ],
+    };
+    expect(projectDocumentHasEdits(base, null)).toBe(false);
+    expect(projectDocumentHasEdits(evictedHistory, null)).toBe(false);
+    expect(projectDocumentHasEdits({ ...evictedHistory, originalHandle: {} as FileSystemFileHandle }, null)).toBe(true);
+
+    const resolveSnapshot = vi.fn(async (candidate: LibraryDocumentRef) =>
+      new File([candidate.source.kind === 'snapshot' ? candidate.source.tileDocumentId : 'other'], 'out.png', { type: 'image/png' }),
+    );
+    const actions = { switchDocumentTab: vi.fn(), snapshotComposite: vi.fn() } as unknown as CanvasActions;
+    const exported = await projectEditExportFile('p', evictedHistory, 'originals', actions, resolveSnapshot);
+    expect(await exported?.text()).toBe('tile-head');
+    expect(resolveSnapshot).toHaveBeenCalledExactlyOnceWith(evictedHistory);
   });
 });

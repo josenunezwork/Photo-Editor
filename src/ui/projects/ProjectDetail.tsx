@@ -5,7 +5,7 @@ import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
-import { projectEditExportFile } from './projectEditExport';
+import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
@@ -311,7 +311,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
   const exportChoice = useProjectExportChoice(project.id);
   const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
-  const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => { const session = editSession(ref); return !!ref.originalHandle || projectSessionHasUnsavedEdit(ref, session); });
+  const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => projectDocumentHasEdits(ref, editSession(ref)));
   const activeTabTitle = useDocumentTabsStore((state) => (
     state.activeTabId === null ? null : state.tabs.find((tab) => tab.id === state.activeTabId)?.title ?? null
   ));
@@ -500,7 +500,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const grid = useProjectGridInteraction({
     projectId: project.id, shown: visibleDocuments, selected: selection.ids, pane: tileCull.paneRef,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
-    select: selection.selectOnly, selectedPhotos: () => captureSelectedDocuments(),
+    select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: ref => { if (ref.source.kind !== 'placeholder') void handleOpenDocument(ref); },
     rename: photoRename.begin, undo: photoRename.undo,
     rate: (ref, value) => gridMetadata.rate(ref.id, value),
@@ -1755,7 +1755,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}
       {photoRename.notice}
       {photoRename.dialog}
-      {grid.quickLook ? <ProjectQuickLook key={grid.quickLook.id} photo={grid.quickLook} onClose={grid.closeQuickLook} /> : null}
+      {grid.quickLook ? <ProjectQuickLook count={visibleDocuments.length} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} /> : null}
       <ProjectDocumentOpenStatus
         busy={working}
         onDismiss={documentOpenWorkflow.dismiss}
@@ -1796,7 +1796,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           {visibleDocuments.map((ref) => {
             const session = editSession(ref);
             const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
-            const edited = unsavedEdit || !!ref.originalHandle;
+            const edited = projectDocumentHasEdits(ref, session);
             const tileThumbnail = projectUnsavedSessionPreview(ref, session);
             const cardMeta = projectPhotoCardMetaLine(ref);
             const isPlaceholder = ref.source.kind === 'placeholder';
@@ -1838,13 +1838,21 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                     className={'focus-ring absolute h-full w-full ' + (grid.scope.square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
                     tabIndex={grid.tabIndex(ref.id)} aria-disabled={working || undefined}
                     onFocus={() => grid.focus(ref.id)} onKeyDown={event => grid.keyDown(event, ref)}
-                    onClick={event => { if (working) return; if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id); else selection.selectOnly(ref.id); }}
+                    onClick={event => {
+                      if (working) return;
+                      if (event.shiftKey) selection.selectRange(ref.id, visibleDocuments, event.ctrlKey || event.metaKey || selection.enabled);
+                      else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
+                      else selection.selectOnly(ref.id);
+                    }}
                     onDoubleClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref); }}>
                     <ProjectGridThumbnail projectId={project.id} photo={ref} square={grid.scope.square} preview={tileThumbnail} />
                   </button>
                   {selection.enabled ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selection.ids.has(ref.id)}
                     className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent" disabled={working}
-                    onChange={() => selection.toggle(ref.id)} type="checkbox" /> : null}
+                    onChange={event => {
+                      if ((event.nativeEvent as MouseEvent).shiftKey) selection.selectRange(ref.id, visibleDocuments, true);
+                      else selection.toggle(ref.id);
+                    }} type="checkbox" /> : null}
                   {/* Only unavailable sources need a warning over the photo itself. */}
                   {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
                     <span

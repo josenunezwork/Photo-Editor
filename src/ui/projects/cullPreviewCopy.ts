@@ -15,4 +15,4 @@ export const CULL_PREVIEW_DECODE_FAILED = 'Could not decode a saved preview from
 export const CULL_PREVIEW_LOAD_FAILED = 'Could not load the file.';
 export const CULL_PREVIEW_ZOOM_IN = 'View photo at 100%';
 export const CULL_PREVIEW_ZOOM_OUT = 'Fit whole photo';
-export const CULL_PREVIEW_ZOOMED = '100% preview. Click or press Z to fit.';
+export const CULL_PREVIEW_ZOOMED = '100% preview. Drag to pan · Click or press Z to fit.';

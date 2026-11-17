@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { LayoutGrid, Table as TableIcon } from 'lucide-react';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
+import type { BatchTargetNativeSource } from '@/ui/automation/jobs/useAutomationJobTargetResults';
 import { BatchTargetResultsGrid } from './BatchTargetResultsGrid';
 import {
   automationJobTargetResultReason,
@@ -26,6 +27,7 @@ interface TargetReviewWorkspaceProps {
   readonly snapshot: AutomationJobTargetResultsSnapshot;
   readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
   readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
+  readonly targetSources?: ReadonlyMap<number, BatchTargetNativeSource>;
   readonly loading: boolean;
   readonly onDownloadMatching: (snapshot: AutomationJobTargetResultsSnapshot, criteria: TargetReviewCriteria) => Promise<void>;
 }
@@ -33,7 +35,7 @@ interface TargetReviewWorkspaceProps {
 const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 
 /** Investigation retains one snapshot witness and scalar criteria, never a second target collection. */
-export function TargetReviewWorkspace({ snapshot, previews, fallbackBeforeUrls, loading, onDownloadMatching }: TargetReviewWorkspaceProps) {
+export function TargetReviewWorkspace({ snapshot, previews, fallbackBeforeUrls, targetSources, loading, onDownloadMatching }: TargetReviewWorkspaceProps) {
   const copy = TARGET_REVIEW_COPY;
   const basicCopy = TARGET_RESULTS_REVIEW_COPY;
   const id = useId();
@@ -140,6 +142,7 @@ export function TargetReviewWorkspace({ snapshot, previews, fallbackBeforeUrls, 
           fallbackBeforeUrls={fallbackBeforeUrls}
           previews={previews}
           rows={page.rows}
+          targetSources={targetSources}
         />
       ) : <div aria-label={basicCopy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
         <table className="w-full min-w-[640px] border-collapse text-left text-[11px]">
