@@ -51,7 +51,7 @@ export async function renderSharpGridThumbnail(
   return rendered;
 }
 
-/** Writes a sharper stored thumbnail for one photo; only the thumbnail record changes, never the project row. */
+/** Writes a sharper stored thumbnail for one photo, unless the stored thumbnail has changed since `ref` was read. */
 export function replaceGridThumbnail(projectId: string, ref: LibraryDocumentRef, thumbnail: string) {
   return replaceProjectDocumentThumbnail(projectId, ref.id, current => current.thumbnail === ref.thumbnail
     && current.addedAt === ref.addedAt && current.source.kind === ref.source.kind

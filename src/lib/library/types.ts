@@ -33,6 +33,12 @@ export interface LibraryDocumentRef {
    * `null` when no thumbnail was captured.
    */
   thumbnail: string | null;
+  /**
+   * Storage only: names the record in the thumbnail store that holds this
+   * ref's thumbnail. Present on stored rows, never on refs handed to callers;
+   * anything a caller sets here is replaced when the row is written.
+   */
+  thumbnailRev?: string;
   source: LibraryDocumentSource;
   /** Local-only original file retained when a linked photo gets its first saved edit. */
   originalHandle?: FileSystemFileHandle;

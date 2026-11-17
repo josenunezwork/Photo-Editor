@@ -1,9 +1,12 @@
-import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { IDBFactory, IDBObjectStore as FakeObjectStore } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetDocumentThumbnailCacheForTests } from './documentThumbnailStore';
+import { DUPLICATE_DOCUMENT_ID_MESSAGE } from './documentThumbnailStore';
 import {
+  LIBRARY_PROJECT_BYTES_MESSAGE,
   LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE,
+  MAX_LIBRARY_PROJECT_BYTES,
   MAX_LIBRARY_PROJECT_DOCUMENTS,
   appendProjectDocuments,
   deleteProjectWithTileIntegrity,
@@ -64,6 +67,34 @@ function rawRead<T>(store: string, key?: IDBValidKey): Promise<T> {
   });
 }
 
+/** Puts records straight into stores, the way another tab's committed transaction would leave them. */
+function rawPut(entries: readonly { store: string; value: unknown }[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('gimpshop-library');
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction([...new Set(entries.map((entry) => entry.store))], 'readwrite');
+      for (const entry of entries) tx.objectStore(entry.store).put(entry.value as never);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error ?? new Error('raw put failed')); };
+    };
+    open.onerror = () => reject(open.error ?? new Error('raw open failed'));
+  });
+}
+
+/** Another tab replaces one thumbnail: a new record and the row naming its revision, in one transaction. */
+async function otherTabReplacesThumbnail(projectId: string, refId: string, dataUrl: string): Promise<void> {
+  const row = await rawRead<LibraryProject>('projects', projectId);
+  const rev = 'other-tab-rev';
+  const comma = dataUrl.indexOf(',');
+  const binary = atob(dataUrl.slice(comma + 1));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  await rawPut([
+    { store: 'documentThumbnails', value: { id: JSON.stringify(['document-thumbnail', projectId, refId]), projectId, refId, rev, header: dataUrl.slice(0, comma), bytes: bytes.buffer } },
+    { store: 'projects', value: { ...row, documents: row.documents.map((doc) => (doc.id === refId ? { ...doc, thumbnailRev: rev } : doc)) } },
+  ]);
+}
+
 /** Writes a project row exactly as a version-8 build stored it, thumbnails inline. */
 function putLegacyRow(project: LibraryProject): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -97,6 +128,10 @@ function freshTab(): void {
 describe('project thumbnails in their own store', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('stores a 500-photo project with realistic thumbnails and reads every thumbnail back', async () => {
@@ -179,9 +214,9 @@ describe('project thumbnails in their own store', () => {
     expect(JSON.stringify(await rawRead<LibraryProject>('projects', 'big')).length).toBeLessThan(30 * 1_024);
   });
 
-  it('replaces a grid thumbnail in its record only, and only when the ref still matches', async () => {
+  it('replaces a grid thumbnail only when the ref still matches, writing that one record', async () => {
     await saveProject({ ...emptyProject(), documents: [photo(1), photo(2)] });
-    const rowBefore = await rawRead<LibraryProject>('projects', 'big');
+    const recordsBefore = await rawRead<{ id: string; rev: string }[]>('documentThumbnails');
     const sharper = realisticThumbnail(99, 1_000);
 
     const stale = await replaceProjectDocumentThumbnail('big', 'ref-1', (current) => current.thumbnail === 'something else', sharper);
@@ -189,7 +224,8 @@ describe('project thumbnails in their own store', () => {
     const replaced = await replaceProjectDocumentThumbnail('big', 'ref-1', (current) => current.thumbnail === photo(1).thumbnail, sharper);
 
     expect(replaced.status === 'changed' && replaced.project.documents[0]?.thumbnail).toBe(sharper);
-    expect(await rawRead<LibraryProject>('projects', 'big')).toEqual(rowBefore);
+    const recordsAfter = await rawRead<{ id: string; rev: string }[]>('documentThumbnails');
+    expect(recordsAfter.find((record) => record.id.includes('ref-2'))).toEqual(recordsBefore.find((record) => record.id.includes('ref-2')));
     freshTab();
     expect((await loadProject('big'))?.documents.map((doc) => doc.thumbnail)).toEqual([sharper, photo(2).thumbnail]);
   });
@@ -223,5 +259,79 @@ describe('project thumbnails in their own store', () => {
 
     expect((await loadProject('big'))?.documents.map((doc) => doc.thumbnail)).toEqual([null, photo(2).thumbnail]);
     expect(await rawRead<unknown[]>('documentThumbnails')).toHaveLength(1);
+  });
+
+  it('never replaces a thumbnail another tab committed with an older render this tab started from', async () => {
+    await saveProject({ ...emptyProject(), documents: [photo(1)] });
+    const seenHere = (await loadProject('big'))!.documents[0]!;
+    const newer = realisticThumbnail(500, 900);
+
+    await otherTabReplacesThumbnail('big', 'ref-1', newer);
+
+    // What Cloud backup and every reader get is the committed thumbnail, not the one this tab remembers.
+    expect((await loadProject('big'))?.documents[0]?.thumbnail).toBe(newer);
+    const stale = await replaceProjectDocumentThumbnail('big', 'ref-1', (current) => current.thumbnail === seenHere.thumbnail, realisticThumbnail(501, 900));
+    expect(stale.status).toBe('no-op');
+    freshTab();
+    expect((await loadProject('big'))?.documents[0]?.thumbnail).toBe(newer);
+  });
+
+  it('keeps the original row and thumbnail when the transaction aborts after the thumbnail was written', async () => {
+    const legacy = { ...emptyProject('legacy'), documents: [photo(1, realisticThumbnail(1, 700))] };
+    await putLegacyRow(legacy);
+    await saveProject({ ...emptyProject(), documents: [photo(2)] });
+    const put = FakeObjectStore.prototype.put;
+    // Fail only the project row write, which happens after its thumbnail records were put.
+    vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      if (value && typeof value === 'object' && 'documents' in value) throw new DOMException('Injected failure.', 'UnknownError');
+      return put.call(this, value, key);
+    });
+
+    await expect(mutateProject('legacy', (project) => ({ ...project, name: 'Renamed' }))).rejects.toThrow('Injected failure.');
+    await expect(replaceProjectDocumentThumbnail('big', 'ref-2', () => true, realisticThumbnail(77, 700))).rejects.toThrow('Injected failure.');
+    vi.restoreAllMocks();
+    freshTab();
+
+    expect(await rawRead<LibraryProject>('projects', 'legacy')).toEqual(legacy);
+    expect((await rawRead<{ projectId: string }[]>('documentThumbnails')).map((record) => record.projectId)).toEqual(['big']);
+    expect((await loadProject('big'))?.documents[0]?.thumbnail).toBe(photo(2).thumbnail);
+  });
+
+  it('lets a project already above the photo limit be edited and reduced, but not grown', async () => {
+    const over = { ...emptyProject('over'), documents: Array.from({ length: MAX_LIBRARY_PROJECT_DOCUMENTS + 2 }, (_, index) => photo(index, null)) };
+    await putLegacyRow(over);
+
+    expect((await mutateProject('over', (project) => ({ ...project, name: 'Renamed' }))).status).toBe('changed');
+    expect((await removeProjectDocument('over', 'ref-0', 50)).status).toBe('changed');
+    await expect(appendProjectDocuments('over', [photo(90_000, null)], 60)).rejects.toThrow(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
+    expect((await loadProject('over'))?.documents).toHaveLength(MAX_LIBRARY_PROJECT_DOCUMENTS + 1);
+  }, 60_000);
+
+  it('measures the row as written, so thumbnails that stay inline still count against the byte cap', async () => {
+    // Whitespace makes each thumbnail impossible to reproduce byte for byte, so each stays inline.
+    const body = 'A'.repeat(44 * 1024);
+    const inline = (index: number) => `data:image/png;base64,${index.toString(36)} ${body}`;
+    const count = Math.ceil(MAX_LIBRARY_PROJECT_BYTES / (44 * 1024)) + 4;
+    await saveProject(emptyProject('wide'));
+
+    await expect(appendProjectDocuments('wide', Array.from({ length: count }, (_, index) => photo(index, inline(index))), 10))
+      .rejects.toThrow(LIBRARY_PROJECT_BYTES_MESSAGE);
+    expect((await loadProject('wide'))?.documents).toHaveLength(0);
+    expect(await rawRead<unknown[]>('documentThumbnails')).toHaveLength(0);
+  }, 60_000);
+
+  it('keeps the inline thumbnails of refs that already share an id, and refuses a new shared id', async () => {
+    const first = realisticThumbnail(1, 500);
+    const second = realisticThumbnail(2, 500);
+    const legacy = { ...emptyProject('twins'), documents: [photo(1, first), { ...photo(1, second), title: 'Second' }, photo(3, realisticThumbnail(3, 500))] };
+    await putLegacyRow(legacy);
+
+    await mutateProject('twins', (project) => ({ ...project, name: 'Renamed' }));
+    freshTab();
+    expect((await loadProject('twins'))?.documents.map((doc) => doc.thumbnail)).toEqual([first, second, legacy.documents[2]!.thumbnail]);
+    const row = await rawRead<LibraryProject>('projects', 'twins');
+    expect(row.documents.map((doc) => doc.thumbnail)).toEqual([first, second, null]);
+
+    await expect(appendProjectDocuments('twins', [photo(3)], 70)).rejects.toThrow(DUPLICATE_DOCUMENT_ID_MESSAGE);
   });
 });
