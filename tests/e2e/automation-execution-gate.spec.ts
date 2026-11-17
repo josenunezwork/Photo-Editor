@@ -536,7 +536,7 @@ test('mounted Adaptive Batch Treatment stays local through inspect, canary, appr
   await page.getByRole('button', { name: 'View Jobs' }).click();
   const jobsDialog = page.getByRole('dialog', { name: /Automation Jobs/ });
   await expect(jobsDialog).toBeVisible();
-  await expect.poll(async () => jobsDialog.getByText(automationJobPhotoCountsLabel({ processed: 2, skipped: 0 }, true), { exact: true }).count(), { timeout: 60_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => jobsDialog.getByText(automationJobPhotoCountsLabel({ processed: 2, skipped: 0 }, false), { exact: true }).count(), { timeout: 60_000 }).toBeGreaterThan(0);
   await expect(jobsDialog).toContainText(/2 processed/);
   await expect(page.getByText(/2 export|Exports.*2/i).first()).toBeVisible();
   expect(await page.evaluate(() => (window as Window & { __adaptiveNetworkCalls?: number }).__adaptiveNetworkCalls ?? 0)).toBe(0);
