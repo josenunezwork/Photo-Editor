@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e4924b9926daed57af3eda4eff3f59fad735185a",
-  "editorRevision": "e4924b9926daed57af3eda4eff3f59fad735185a",
+  "qualifiedBase": "5a46d5761ef3e7da76c8f7cab01d2cb9eef61e42",
+  "editorRevision": "5a46d5761ef3e7da76c8f7cab01d2cb9eef61e42",
   "files": [
     {
       "path": "index.html",
@@ -1886,8 +1886,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "c43a2aa4f68d0ccfa8e8327c72a373bd4ab75b9619e8159060d1524ba62f151c",
-      "bytes": 188340
+      "sha256": "4acdced95cf07eae274af2c70ea674fbad14fc0f719ac63f3a2547c602fe0eb2",
+      "bytes": 188489
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -2666,8 +2666,8 @@
     },
     {
       "path": "src/automationRuntime/creativePartner/assignmentCoordinator.ts",
-      "sha256": "8bd44a3b3e188734075f2818f4b972822697385a901e80b173fda90be40865d6",
-      "bytes": 133890
+      "sha256": "207d5bec6e88c9ae5f2d8f34d22134dc9f0dc78266cb5723068b73987e54b23c",
+      "bytes": 133915
     },
     {
       "path": "src/automationRuntime/creativePartner/assignmentInterruption.ts",
@@ -3840,6 +3840,11 @@
       "bytes": 25759
     },
     {
+      "path": "src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts",
+      "sha256": "8cf5d46b5aa67f1d08bebaa74723ba4c50134ab3eb234ff1f53ab7a539071bb2",
+      "bytes": 1859
+    },
+    {
       "path": "src/lib/automation/agent/creativePartner/intentCompiler.ts",
       "sha256": "3f1055ae8c5c2efe8d8c7779326467818fe92d1e234f54ad37d6a7440b73303d",
       "bytes": 129510
@@ -4011,8 +4016,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
-      "sha256": "24fa9bc42e1d7b9b0761475ea491b6dbca89e8c7b491680a63d91b4b099c0c96",
-      "bytes": 56891
+      "sha256": "e3e542d31583f0026871a7e6b0cf671b5209df38996d2470df233f09ff794264",
+      "bytes": 57357
     },
     {
       "path": "src/lib/automation/agent/creativePartner/resources/captureCache.ts",
@@ -5546,8 +5551,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/workerOrigin.ts",
-      "sha256": "31657397f618712327dfe507bd2b45644dc735fd8b8492333a3d8e3b6fe41df1",
-      "bytes": 535
+      "sha256": "a45eee46d2febf511e5223ad6a7dada1161e73e8ec40bb3dfd1b17ad2c74b32e",
+      "bytes": 536
     },
     {
       "path": "src/lib/automation/generalImage/workingInputProtocol.ts",
@@ -6791,8 +6796,8 @@
     },
     {
       "path": "src/lib/command/askEditorCommands.ts",
-      "sha256": "cc58176c02796da8971cbdaa7f7ab64dad54ae9c9279224a78dde6ff131593a7",
-      "bytes": 4228
+      "sha256": "27a912677f0031957c302cceda50ee3ee47dea13b3e207ca057f6c6dfc7fc350",
+      "bytes": 4631
     },
     {
       "path": "src/lib/command/askProjectExport.ts",
@@ -9321,8 +9326,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "75435cb7a3f63091f07bc132fd9888a9d113a14173ada6b22138df423fbf3297",
-      "bytes": 78458
+      "sha256": "a1e1c6ecd63326e97bb1cb6d08ecd112c63801a292b8745694a450f6ba27be64",
+      "bytes": 78871
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -9446,13 +9451,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "f07d22e6baa93dbd55409fe17c493a15ef6a010367877c7d0819520c3aed080b",
-      "bytes": 23805
+      "sha256": "b6f50de13af5460a9968ec575a6045a65eb72ca06fdb249344b3164a3fc4ed62",
+      "bytes": 24048
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askEnginePrompt.ts",
-      "sha256": "03065ccf682ff19e8a84f351d8b79b63377dc66a3a4afeac4928b6e6f7ac0cdc",
-      "bytes": 3431
+      "sha256": "6dfcb82c8d6fbc0e5bf45038463f9b24e5932f1ad5b7b8fe33dd874d51e3a0a3",
+      "bytes": 3734
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askFastPath.ts",
@@ -9731,8 +9736,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "f41d9f73b4cf0b2096d4a4402605febafba18f3ad5677e8b6af7e73d36b49510",
-      "bytes": 111725
+      "sha256": "b2558d9da37af26362445d71f45e98b10a1d31c2bb27de7c576dca36bc9e5b6e",
+      "bytes": 111853
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDocumentConversations.ts",
@@ -10041,8 +10046,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx",
-      "sha256": "f622c82a82857fe257a906c1402d0d131c5513ab988336e87dc4036376430b30",
-      "bytes": 4040
+      "sha256": "2e62e0ef49de6fddd0abce6991345ab0df3be5d8944347999d40f2954c6f2bd6",
+      "bytes": 4254
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageDiagnosticCandidateObservation.tsx",
@@ -10466,8 +10471,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnection.ts",
-      "sha256": "4581c28be41dc22f1fe667a71e57291c8b83d8adfc612669d6a9b1f9e2b22845",
-      "bytes": 3981
+      "sha256": "c8651f6e6c2ec629603b30c7368c8f8c3681346b3f67080378bd565e32dcd701",
+      "bytes": 4115
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnection.worker.ts",
@@ -10476,8 +10481,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts",
-      "sha256": "7a3ae71de0e94f8967780becc3f06fdc557a2b8dd0acfd9837e930a5f7ef64a1",
-      "bytes": 4207
+      "sha256": "10416aa92581e35d2d385f2e486093b212476b95031b93dbc391dbb5408fd6ad",
+      "bytes": 5870
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnectionProbe.ts",
@@ -10626,8 +10631,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/runEngineHandshakeProbe.ts",
-      "sha256": "85a6e043de1fd5deba0a4d3b818fbd717ee1b8b005478e6a6ba1965b2fd5f01b",
-      "bytes": 2163
+      "sha256": "a50f93acae2623d840237fa6dd71c4b16c4cc024d0fb62c9cde88aa79ca4be2a",
+      "bytes": 2342
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/runEngineProbe.ts",

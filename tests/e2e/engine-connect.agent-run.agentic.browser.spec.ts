@@ -82,10 +82,11 @@ test('discovers a fake worker, connects once, confirms the first send and sends 
 test('reveals the command on setup and retains engine starting points and a typed request', async ({ page }) => {
   await page.route(`${origin}/**`, route => route.abort());
   const host = await open(page);
+  // Opening Ask makes no engine request; engine setup sits under More Options while Ask works on the device.
+  await expect(host.locator('[data-engine-connection]')).toHaveCount(0);
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
   await expect(host.getByRole('button', { name: COPY.copy })).toHaveCount(0);
-  // Optional engine setup sits under More Options while Ask works on the device.
-  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await host.getByRole('button', { name: COPY.showSetup, exact: true }).click();
   for (const [index, script] of ['engine', 'engine:doctor'].entries()) {
     const command = host.locator('[data-engine-setup] code').nth(index);
