@@ -339,7 +339,7 @@ export async function computeSubjectCutout(
                 if (detailed[i]! >= 128) overlap += 1;
               }
             }
-            if (recOn >= modelOn * 1.25 && overlap >= modelOn * 0.75) {
+            if (recOn >= modelOn * 1.25 && overlap >= modelOn * 0.68) {
               return finish(recovered);
             }
           }

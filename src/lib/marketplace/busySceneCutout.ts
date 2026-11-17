@@ -786,7 +786,9 @@ export function isBusySceneOrMultiObject(
   const binSum = new Float64Array(bins ** 3 * 3);
   const labTmp = new Float32Array(3);
   const borderLabs: number[] = [];
+  const borderUnmasked: number[] = [];
   let borderCount = 0;
+  let unmaskedBorderCount = 0;
   const step = Math.max(1, Math.floor(Math.min(source.width, source.height) / 240));
   for (let y = 0; y < source.height; y += step) {
     for (let x = 0; x < source.width; x += step) {
@@ -796,15 +798,22 @@ export function isBusySceneOrMultiObject(
       const l = labTmp[0]!;
       const a = labTmp[1]!;
       const b = labTmp[2]!;
+      const cx = Math.min(cw - 1, Math.floor(((x + 0.5) * cw) / source.width));
+      const cy = Math.min(ch - 1, Math.floor(((y + 0.5) * ch) / source.height));
+      const unmasked = contrastCandidate.alpha[cy * cw + cx]! < 128 ? 1 : 0;
       borderLabs.push(l, a, b);
-      const ql = Math.max(0, Math.min(bins - 1, Math.floor((l / 100) * bins)));
-      const qa = Math.max(0, Math.min(bins - 1, Math.floor(((a + 88) / 176) * bins)));
-      const qb = Math.max(0, Math.min(bins - 1, Math.floor(((b + 88) / 176) * bins)));
-      const bin = (ql * bins + qa) * bins + qb;
-      binCounts[bin] += 1;
-      binSum[bin * 3] += l;
-      binSum[bin * 3 + 1] += a;
-      binSum[bin * 3 + 2] += b;
+      borderUnmasked.push(unmasked);
+      unmaskedBorderCount += unmasked;
+      if (unmasked) {
+        const ql = Math.max(0, Math.min(bins - 1, Math.floor((l / 100) * bins)));
+        const qa = Math.max(0, Math.min(bins - 1, Math.floor(((a + 88) / 176) * bins)));
+        const qb = Math.max(0, Math.min(bins - 1, Math.floor(((b + 88) / 176) * bins)));
+        const bin = (ql * bins + qa) * bins + qb;
+        binCounts[bin] += 1;
+        binSum[bin * 3] += l;
+        binSum[bin * 3 + 1] += a;
+        binSum[bin * 3 + 2] += b;
+      }
       borderCount += 1;
     }
   }
@@ -817,15 +826,21 @@ export function isBusySceneOrMultiObject(
   const domA = binSum[domBin * 3 + 1]! / domCount;
   const domB = binSum[domBin * 3 + 2]! / domCount;
   let nearDom = 0;
-  for (let i = 0; i < borderLabs.length; i += 3) {
+  let nearDomUnmasked = 0;
+  for (let i = 0, idx = 0; i < borderLabs.length; i += 3, idx += 1) {
     const dl = borderLabs[i]! - domL;
     const da = borderLabs[i + 1]! - domA;
     const db = borderLabs[i + 2]! - domB;
-    if (dl * dl + da * da + db * db <= 22 * 22) nearDom += 1;
+    if (dl * dl + da * da + db * db <= 22 * 22) {
+      nearDom += 1;
+      if (borderUnmasked[idx]) nearDomUnmasked += 1;
+    }
   }
-  const uniformLabBorderShare = nearDom / Math.max(1, borderCount);
+  const uniformLabBorderShare = unmaskedBorderCount >= 16
+    ? nearDomUnmasked / unmaskedBorderCount
+    : nearDom / Math.max(1, borderCount);
 
-  if (uniformLabBorderShare < 0.72 || (contrastCandidate.paletteShare < 0.82 && uniformLabBorderShare < 0.86)) {
+  if (uniformLabBorderShare < 0.72) {
     return true;
   }
 
@@ -846,10 +861,22 @@ export function isBusySceneOrMultiObject(
   }
   for (let i = 0; i < cn; i += 1) totalOn += binary[i]!;
   const maxSide = Math.max(topT / cw, botT / cw, leftT / ch, rightT / ch);
-  if (maxSide > 0.36) return true;
+  const touchedSides = (topT > 2 ? 1 : 0) + (botT > 2 ? 1 : 0) + (leftT > 2 ? 1 : 0) + (rightT > 2 ? 1 : 0);
 
   const { labels, components } = labelComponents(binary, cw, ch, 8);
   const significant = components.filter(part => part.pixels >= Math.max(16, cn * 0.005));
+  if (significant.length === 1 && touchedSides <= 1 && maxSide <= 0.55) {
+    const only = significant[0]!;
+    const fillRatio = only.pixels / Math.max(1, only.box.width * only.box.height);
+    if (fillRatio >= 0.78 && computeConvexSolidity(binary, cw, ch, totalOn) >= 0.90) {
+      return false;
+    }
+  }
+
+  if (contrastCandidate.paletteShare < 0.82 && uniformLabBorderShare < 0.86) {
+    return true;
+  }
+  if (maxSide > (uniformLabBorderShare >= 0.88 ? 0.62 : 0.36)) return true;
   if (significant.length >= 3) return true;
   if (significant.length === 2) {
     // Allow a matched 2-piece studio set (such as a pair of shoes of the same colour on a clean studio sweep);
