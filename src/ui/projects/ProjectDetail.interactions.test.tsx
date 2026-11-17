@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { useEffect } from 'react';
+import { Fragment, StrictMode, useEffect } from 'react';
+import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -105,16 +106,17 @@ function InstallActions({ actions }: { actions: CanvasActions }) {
   return null;
 }
 
-function renderDetail(shown: LibraryProject, actions?: CanvasActions) {
+function renderDetail(shown: LibraryProject, actions?: CanvasActions, strict = false) {
+  const Mode = strict ? StrictMode : Fragment;
   return render(
-    <CanvasActionsProvider>
+    <Mode><CanvasActionsProvider>
       {actions ? <InstallActions actions={actions} /> : null}
       <HostedAccessGate>
         <TooltipProvider>
           <ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined} project={shown} />
         </TooltipProvider>
       </HostedAccessGate>
-    </CanvasActionsProvider>,
+    </CanvasActionsProvider></Mode>,
   );
 }
 
@@ -687,4 +689,15 @@ describe('photo manager grid', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeNull());
     expect(document.activeElement).toBe(tile('ref-3'));
   });
+});
+
+it('opens the requested photo versions after a project Ask navigation, including Strict Mode mount replay', async () => {
+  const shown = project();
+  useLibraryStore.setState({ projects: [shown] });
+  useEditorStore.setState({ hubOpen: false, document: null });
+  expect(requestProjectVersionInspection(shown.id, shown.documents[0]!.id)).toBe(true);
+  renderDetail(shown, undefined, true);
+  await waitFor(() => expect(document.querySelector('[data-doc-versions-popover="ref-1"]')).not.toBeNull());
+  await act(async () => { await new Promise(resolve => window.requestAnimationFrame(resolve)); });
+  expect(document.querySelector('[data-doc-versions-popover="ref-1"]')).not.toBeNull();
 });

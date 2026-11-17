@@ -1,3 +1,4 @@
+import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
 import { createId } from '@/model/Layer';
 import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
@@ -307,7 +308,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     onOpenEngine: generalImageTasksAvailable ? (words: string) => openEngineRef.current?.(words) : undefined,
   }), [engineSetup, setEstimate.costMicros]);
   const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && !hubOpen,
-    onReply: (reply, drafted, actionId) => { setReplyBridgeRef.current?.(reply, drafted, actionId); },
+    onReply: (reply, drafted, actionId, savedPhotos) => { setReplyBridgeRef.current?.(reply, drafted, actionId, savedPhotos); },
     getReplyHandler: () => setReplyBridgeRef.current ?? undefined, engineCost: setEngineCost });
   const askSetLook = useMemo<AskSetLookBinding>(() => ({
     ...kept,
@@ -508,9 +509,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return next;
     });
   }, [conversation, setMessages]);
-  const retainSetReply = useCallback<AskSetReplyHandler>((reply, _drafted, actionId) => {
+  const retainSetReply = useCallback<AskSetReplyHandler>((reply, _drafted, actionId, savedPhotos) => {
     const id = actionId ?? createId('ask-set');
-    setMessages(current => retainAskSetActionReply(current, id, reply));
+    setMessages(current => retainAskSetActionReply(current, id, reply, savedPhotos));
   }, [setMessages]);
   useLayoutEffect(() => {
     setReplyBridgeRef.current = retainSetReply;
@@ -1615,6 +1616,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample({ awaitFullHydration: true }).then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={multiplePhotos ? currentDocumentName ?? undefined : undefined}
+        onReviewSavedPhoto={photo => {
+          if (requestProjectVersionInspection(photo.projectId, photo.photoId)) { askSet.close(); onClose?.(); }
+          else setFailure(ASK_SET_REVIEW_COPY.savedPhotoUnavailable);
+        }}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
         slots={{ project: <>{currentDocumentId && !projectWorkspace?.thread && (messages.length > 0 || photoStorageFailed) ? <p className="mb-3 text-[11px] text-secondary">{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}{projectWorkspace?.controls}</>, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: generalImageTasksAvailable && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text); }} /> : null,

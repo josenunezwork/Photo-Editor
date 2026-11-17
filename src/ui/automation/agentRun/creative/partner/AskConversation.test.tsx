@@ -1,3 +1,5 @@
+import { useLibraryStore } from '@/state/libraryStore';
+import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetCopy';
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -180,4 +182,20 @@ it('keeps a request reply inside its exchange when button outcomes follow it', (
   expect(within(entries[1]!).getByText('Kept 1 photo.')).toBeTruthy();
   expect(within(entries[2]!).getByText('Reverted #1 only.')).toBeTruthy();
   expect(screen.getAllByText('Skipped #9.')).toHaveLength(1);
+});
+
+it('offers an explicit saved-version route on a kept-result message, including after a transcript remount', () => {
+  const before = useLibraryStore.getState().projects;
+  useLibraryStore.setState({ projects: [{ id: 'project', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+    documents: [{ id: 'photo', title: 'Saved product', addedAt: 1, thumbnail: null, width: 4000, height: 3000, layerCount: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'saved' } }] }] });
+  const onReviewSavedPhoto = vi.fn();
+  const savedPhotos = [{ projectId: 'project', photoId: 'photo' }];
+  const mounted = render(<AskConversation view={creativeAssignmentViewFixtureV1()} onReviewSavedPhoto={onReviewSavedPhoto}
+    messages={[{ id: 'kept', role: 'assistant', text: SET_COPY.replyKeptSet(1, 1), savedPhotos }]} />);
+  fireEvent.click(screen.getByText(SET_COPY.savedPhotos(1)));
+  fireEvent.click(screen.getByRole('button', { name: SET_COPY.savedPhotoVersions('Saved product') }));
+  expect(onReviewSavedPhoto).toHaveBeenCalledExactlyOnceWith(savedPhotos[0]);
+  mounted.unmount();
+  useLibraryStore.setState({ projects: before });
 });

@@ -1,3 +1,4 @@
+import { ASK_SET_REVIEW_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
 import { askProjectConversationKey, clearAskProjectConversation, projectConversationWords, readAskProjectConversation, writeAskProjectConversation } from './askProjectConversations';
@@ -25,4 +26,20 @@ it('bounds persisted words and ignores corrupt storage', () => {
   const key = askProjectConversationKey('invalid', 1);
   localStorage.setItem(key, JSON.stringify([{ role: 'user', text: 4 }]));
   expect(readAskProjectConversation(key)).toEqual([]);
+});
+
+it('restores saved-photo navigation references and removes the old transient Undo promise', async () => {
+  const key = askProjectConversationKey('kept-results', 1);
+  const savedPhotos = [{ projectId: 'project', photoId: 'photo-1' }];
+  localStorage.setItem(key, JSON.stringify([{ id: 'keep', role: 'assistant',
+    text: COPY.replyKeptSet(1, 1) + COPY.legacyUndoHint, savedPhotos,
+    undoReceipt: { nativeFrame: 'must not survive' } }]));
+  vi.resetModules();
+  const reloaded = await import('./askProjectConversations');
+  expect(reloaded.readAskProjectConversation(key)).toEqual([{ id: 'keep', role: 'assistant', text: COPY.replyKeptSet(1, 1), savedPhotos }]);
+});
+
+it('preserves the person’s own words when migrating an old Undo sentence', () => {
+  const text = 'Please explain this:' + COPY.legacyUndoHint;
+  expect(projectConversationWords([{ id: 'words', role: 'user', text }])[0]?.text).toBe(text);
 });

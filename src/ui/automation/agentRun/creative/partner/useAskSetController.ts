@@ -1,3 +1,5 @@
+import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
+import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -90,6 +92,8 @@ export interface AskSetTileView {
 }
 
 export interface AskSetInspectionView {
+  readonly beforeRegion?: AskSetInspectionRegion;
+  readonly afterRegion?: AskSetInspectionRegion;
   readonly tileId: string;
   readonly ordinal: number;
   readonly name: string;
@@ -260,7 +264,7 @@ export function useAskSetController(options: {
   const [scope, setScope] = useState<AskSetResolvedScope>('project');
   const chosenScopeRef = useRef<{ projectId: string | null; scope: AskSetResolvedScope } | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
-  const [fidelity, setFidelity] = useState<SnapshotFidelity>('flattened');
+  const [fidelity, setFidelity] = useState<SnapshotFidelity>('editable');
   const [preparing, setPreparing] = useState(false);
   const [preparedCount, setPreparedCount] = useState(0);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
@@ -1277,6 +1281,10 @@ export function useAskSetController(options: {
     }
   }, [commitTiles]);
 
+  const savedPhotosForTiles = useCallback((ids: readonly string[]): readonly StoredAskSavedPhoto[] =>
+    tilesRef.current.flatMap(tile => ids.includes(tile.id) && tile.status === 'kept' && tile.projectId && tile.projectRefId
+      ? [{ projectId: tile.projectId, photoId: tile.projectRefId }] : []), []);
+
   const keepTile = useCallback(
     async (tileId: string) => {
       if (!intent || keepingAll) return;
@@ -1289,10 +1297,10 @@ export function useAskSetController(options: {
       }
       const actionReply = captureReply();
       if (await keepSingleTileInternal(tileId, intent, fidelity, Boolean(tile?.smallerVersionAvailable))) {
-        actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'));
+        actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
       }
     },
-    [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll],
+    [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles],
   );
 
   const keepAll = useCallback(async () => {
@@ -1337,13 +1345,13 @@ export function useAskSetController(options: {
         reply(COPY.keepingAll(i + 1, eligible.length), false);
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
-      reply(COPY.replyKeptSet(keptCount, eligible.length), false);
+      actionReply?.(COPY.replyKeptSet(keptCount, eligible.length), false, actionId, savedPhotosForTiles(eligible.map(tile => tile.id)));
     } finally {
       keepAbortRef.current = null;
       setKeepingAll(false);
       setKeepProgress(null);
     }
-  }, [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, preparing]);
+  }, [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, preparing, savedPhotosForTiles]);
 
   const undoTile = useCallback(
     async (tileId: string) => {
@@ -1481,6 +1489,8 @@ export function useAskSetController(options: {
           throw new Error('Photo unavailable.');
         }
 
+        const { askSetInspectionRegions } = await import('./askSetInspectionRegions');
+        const regions = askSetInspectionRegions(internal.cutout, intent.backgroundFill);
         const beforeUrl = makePngUrl(pair.beforePng);
         const afterUrl = makePngUrl(pair.afterPng);
         setInspection(current =>
@@ -1488,6 +1498,7 @@ export function useAskSetController(options: {
             ? {
                 ...current,
                 loading: false,
+                ...regions,
                 width: pair.width,
                 height: pair.height,
                 beforeUrl,

@@ -40,7 +40,7 @@ export function requestProjectVersionInspection(projectId: string, refId: string
   const retire = () => clear(request);
   const offEditor = useEditorStore.subscribe((next, previous) => {
     if (!next.hubOpen || (previous.hubOpen && !next.hubOpen)
-      || next.document !== source?.deref() || previous.document !== source?.deref()
+      || next.document !== (source?.deref() ?? null) || previous.document !== (source?.deref() ?? null)
       || next.history !== history.deref() || previous.history !== history.deref()
       || next.documentReplacementEpoch !== epoch || previous.documentReplacementEpoch !== epoch) retire();
   });

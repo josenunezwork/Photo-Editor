@@ -20,7 +20,7 @@ export const ASK_SET_COPY = {
   targets: 'Photos to preview', tabs: 'Open photos', project: 'This project', selection: 'Selected photos',
   projectMeaning: 'Keep saves each changed photo as a version of its project item. Original files and existing versions stay available.',
   fidelity: 'Save project results as', editable: 'Editable versions', rendered: 'Rendered versions (one layer)',
-  renderedMeaning: 'Rendered versions keep the appearance in one layer; effects are no longer separately editable in the saved version.',
+  renderedMeaning: 'One-layer versions bake layers, masks and effects into the pixels; they are no longer separately editable.',
   saveFailed: 'The look is kept in its tab, but its project version could not be saved. Use Save edit to project to retry.',
   savedSummary: (saved: number, changed: number, skipped: number) => `${countNoun(saved, 'version')} saved; ${countNoun(changed, 'photo')} kept in tabs; ${countNoun(skipped, 'photo')} skipped.`,
   preparing: 'Preparing previews…',
@@ -54,6 +54,9 @@ export const ASK_SET_REVIEW_COPY = {
   undoOne: 'Undo',
   undoingOne: 'Undoing…',
   inspect100: '100%',
+  inspectPrevious: 'Previous Photo', inspectNext: 'Next Photo',
+  inspectTop: 'Top Edge', inspectCenter: 'Center', inspectBottom: 'Bottom / Shadow',
+  inspectViewport: '100% photo view. Drag to pan; Left and Right browse photos.',
   inspectClose: 'Close 100% View',
   inspectLoading: 'Rendering full-resolution 100% view…',
   inspectDimensions: (width: number, height: number) => `${dimensionText(width, height)} at 100%`,
@@ -99,8 +102,13 @@ export const ASK_SET_REVIEW_COPY = {
       : `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: connect the image engine to estimate cost before sending.`,
   engineOverBudget: 'Estimated set cost exceeds your engine spending limit. Adjust Engine Options before sending.',
   openEngineButton: 'Review in Image Engine…',
+  legacyUndoHint: ' Undo is beside each kept photo.',
+  savedPhotos: (count: number) => `Review ${countNoun(count, 'saved photo')}`,
+  savedPhotoVersions: (name: string) => `View versions of ${name}`,
+  savedPhotoUnavailable: 'Saved photo unavailable',
+  savedPhotosMeaning: 'Open a saved photo to review its versions. Restore a version there to change it.',
   replyPreparationStopped: 'Draft preparation stopped.',
-  replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}. Undo is beside each kept photo.`,
+  replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}.`,
   replyDraftedSet: (summary: string, total: number, needsCheck: number) =>
     needsCheck > 0
       ? `Prepared ${summary} across ${countNoun(total, 'photo')}. ${countNoun(needsCheck, 'photo')} need${needsCheck === 1 ? 's' : ''} an edge check and stay${needsCheck === 1 ? 's' : ''} unticked for Keep All.`

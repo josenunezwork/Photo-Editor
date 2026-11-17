@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 
+import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import type { PixelBuffer } from '@/lib/export/encode';
 
 import { CULL_PREVIEW_ZOOM_IN, CULL_PREVIEW_ZOOM_OUT } from './cullPreviewCopy';
@@ -101,21 +102,13 @@ export function CullPreviewCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const anchorRef = useRef<CullZoomAnchor | null>(null);
   const userPannedRef = useRef(false);
-  const suppressClickRef = useRef(false);
   const prevStateRef = useRef<{ documentId: string; zoomed: boolean; width: number; height: number }>({
     documentId,
     zoomed: false,
     width: pixels.width,
     height: pixels.height,
   });
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    startScrollLeft: number;
-    startScrollTop: number;
-    moved: boolean;
-  } | null>(null);
+  const pan = useScrollViewportPan(viewportRef, zoomed, () => { userPannedRef.current = true; });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -186,56 +179,13 @@ export function CullPreviewCanvas({
     }
   }, [documentId, pixels.height, pixels.width, pointerRef, viewportRef, zoomed]);
 
-  const handlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
-    if (!zoomed || event.button !== 0) return;
-    const viewport = viewportRef.current;
-    if (!viewport) return;
-    try {
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-    } catch {
-      // Synthetic pointer events have no browser-registered pointer id to capture.
-    }
-    dragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      startScrollLeft: viewport.scrollLeft,
-      startScrollTop: viewport.scrollTop,
-      moved: false,
-    };
-  };
-
   const handlePointerMove = (event: PointerEvent<HTMLButtonElement>) => {
-    if (pointerRef.current) {
-      pointerRef.current.hover = { clientX: event.clientX, clientY: event.clientY };
-    }
-    const drag = dragRef.current;
-    const viewport = viewportRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !viewport) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
-    if (!drag.moved && Math.hypot(dx, dy) > 4) {
-      drag.moved = true;
-      userPannedRef.current = true;
-    }
-    if (drag.moved) {
-      viewport.scrollLeft = drag.startScrollLeft - dx;
-      viewport.scrollTop = drag.startScrollTop - dy;
-    }
-  };
-
-  const handlePointerEnd = (event: PointerEvent<HTMLButtonElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    if (drag.moved) {
-      suppressClickRef.current = true;
-    }
-    dragRef.current = null;
+    if (pointerRef.current) pointerRef.current.hover = { clientX: event.clientX, clientY: event.clientY };
+    pan.onPointerMove(event);
   };
 
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
-    if (suppressClickRef.current) {
-      suppressClickRef.current = false;
+    if (pan.consumeClick()) {
       event.preventDefault();
       return;
     }
@@ -252,10 +202,10 @@ export function CullPreviewCanvas({
         aria-pressed={zoomed}
         className={`focus-ring relative block select-none ${zoomed ? 'cursor-grab active:cursor-grabbing' : 'h-full w-full cursor-zoom-in'}`}
         onClick={handleClick}
-        onPointerCancel={handlePointerEnd}
-        onPointerDown={handlePointerDown}
+        onPointerCancel={pan.onPointerCancel}
+        onPointerDown={pan.onPointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerEnd}
+        onPointerUp={pan.onPointerUp}
         style={zoomed ? { width: pixels.width, height: pixels.height } : undefined}
         type="button"
       >

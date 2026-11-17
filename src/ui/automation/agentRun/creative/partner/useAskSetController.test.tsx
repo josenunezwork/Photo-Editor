@@ -75,6 +75,12 @@ function compile(text: string) {
 }
 
 describe('whole-set controller', () => {
+  it('starts with editable project results and retains an explicit one-layer choice', () => {
+    const { result } = renderHook(() => useAskSetController({ actions: null }));
+    expect(result.current.view.fidelity).toBe('editable');
+    act(() => result.current.setFidelity('flattened'));
+    expect(result.current.view.fidelity).toBe('flattened');
+  });
   it('asks once which numbered reference “this one” means without an open photo or selection, then uses the answer', async () => {
     const reply = vi.fn();
     const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
@@ -106,7 +112,8 @@ describe('whole-set controller', () => {
     await act(() => result.current.keepAll());
     expect(result.current.view.storageNotice).toBeNull();
     expect(result.current.view.tiles.every(tile => tile.status === 'kept')).toBe(true);
-    expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptSet(3, 3), false, expect.any(String));
+    expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptSet(3, 3), false, expect.any(String),
+      project.documents.map(ref => ({ projectId: project.id, photoId: ref.id })));
   });
 });
 

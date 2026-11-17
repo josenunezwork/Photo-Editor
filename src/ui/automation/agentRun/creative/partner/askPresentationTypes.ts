@@ -1,3 +1,4 @@
+import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import type { CreativePartnerSelectedAreaControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { MutableRefObject, ReactNode, Ref } from 'react';
@@ -25,6 +26,7 @@ export interface AskMessage {
   readonly text: string;
   readonly requestOrdinal?: number;
   readonly photoIds?: readonly string[];
+  readonly savedPhotos?: readonly StoredAskSavedPhoto[];
   readonly reply?: string;
   readonly replyDrafted?: boolean;
   readonly discarded?: boolean;
@@ -138,6 +140,7 @@ export interface AskSlots {
 }
 
 export interface AskExperienceProps {
+  readonly onReviewSavedPhoto?: (photo: StoredAskSavedPhoto) => void;
   readonly projectReplyOverride?: string | null;
   readonly projectRequest?: Readonly<{ matches: (text: string) => boolean; submit: (text: string) => void }>;
   readonly editorCommands?: readonly PaletteCommand[];

@@ -1,3 +1,4 @@
+import type { AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import type { AskSetRequest } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -65,10 +66,10 @@ vi.mock('@/ui/automation/agentRun/creative/partner/AskSetSheet', () => ({
 }));
 
 vi.mock('@/ui/automation/agentRun/creative/partner/AskSetRuntime', () => ({
-  AskSetRuntime: ({ request, onReply }: { request: AskSetRequest; onReply: (reply: string, drafted: boolean, id?: string) => void }) => <>
+  AskSetRuntime: ({ request, onReply }: { request: AskSetRequest; onReply: AskSetReplyHandler }) => <>
     <output data-testid="set-draft">{JSON.stringify(request.intent)}</output>
     <button onClick={() => request.onReply?.('Set drafts ready', true)}>Finish set request</button>
-    <button onClick={() => onReply('Set kept', false, 'set-keep-action')}>Report set Keep</button>
+    <button onClick={() => onReply('Set kept', false, 'set-keep-action', [{ projectId: 'set-reply-owner', photoId: 'reply-photo-1' }])}>Report set Keep</button>
   </>,
 }));
 
@@ -1943,7 +1944,9 @@ it('keeps a set request reply after a later button action, including in the proj
   fireEvent.click(screen.getByRole('button', { name: 'Report set Keep' }));
   await waitFor(() => expect(readAskProjectConversation(key)).toHaveLength(2));
   expect(readAskProjectConversation(key)[0]?.reply).toBe('Set drafts ready');
-  expect(readAskProjectConversation(key)[1]).toMatchObject({ role: 'assistant', text: 'Set kept' });
+  expect(readAskProjectConversation(key)[1]).toMatchObject({ role: 'assistant', text: 'Set kept', savedPhotos: [{ projectId: project.id, photoId: 'reply-photo-1' }] });
+  fireEvent.click(screen.getByText(ASK_SET_REVIEW_COPY.savedPhotos(1)));
+  expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.savedPhotoVersions('Photo 1') })).toBeTruthy();
   localStorage.removeItem(key);
 });
 
