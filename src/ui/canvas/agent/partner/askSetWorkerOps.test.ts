@@ -213,3 +213,31 @@ it('preserves more-than-one-product refusal reason on whole-set tiles so review 
   expect(result.matteConfidence).toBe('low');
   expect(result.matteReason).toBe('more-than-one-product');
 });
+
+it('promotes a point-guided contrast cutout only when it covers the clicked point and passes edge and hole checks', async () => {
+  const scene = createProductScene(96, 96, false);
+  const base = {
+    tileId: 'pointed',
+    width: 96,
+    height: 96,
+    rgba: scene.rgba,
+    cutoutAlpha: scene.alpha,
+    cutoutWidth: 96,
+    cutoutHeight: 96,
+    cutoutMethod: 'contrast' as const,
+    hasFace: false,
+    needsCutout: true,
+    frameSubjectRequested: false,
+    previewMaxEdge: 96,
+  };
+  expect((await analyzeSetTileInWorker({ ...base, cutoutPoint: { x: 0.5, y: 0.5 } })).matteConfidence).toBe('high');
+
+  const missed = await analyzeSetTileInWorker({ ...base, cutoutPoint: { x: 0.1, y: 0.1 } });
+  expect(missed.matteConfidence).toBe('low');
+  expect(missed.matteReason).toBe('no-subject');
+
+  for (let y = 44; y < 52; y += 1) scene.alpha.fill(0, y * 96 + 44, y * 96 + 52);
+  const holed = await analyzeSetTileInWorker({ ...base, cutoutPoint: { x: 0.35, y: 0.35 } });
+  expect(holed.matteConfidence).toBe('low');
+  expect(holed.matteReason).toBe('not-separated');
+});

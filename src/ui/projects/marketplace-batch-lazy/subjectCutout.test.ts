@@ -264,3 +264,28 @@ it('does not claim guidance when the busy solver discards the region at its work
   expect(cutout?.method).toBe('contrast');
   expect(Boolean(cutout?.guidedByRegion)).toBe(false);
 });
+
+it('falls through to point-guided busy-scene isolation when the person model bridges multiple products into one weak blob', async () => {
+  const width = 300, height = 200, rgba = new Uint8Array(width * height * 4), bridged = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const rail = (y >= 88 && y < 98) || (y >= 170 && y < 182);
+      const rgb = rail ? [162, 145, 118] : y < 24 ? [84, 66, 46] : [42, 36, 32];
+      rgba.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * width + x) * 4);
+    }
+  }
+  for (let y = 38; y < 166; y += 1) {
+    for (let x = 44; x < 96; x += 1) rgba.set([212, 46, 40, 255], (y * width + x) * 4);
+    for (let x = 124; x < 176; x += 1) rgba.set([36, 140, 218, 255], (y * width + x) * 4);
+    for (let x = 36; x < 184; x += 1) bridged[y * width + x] = 255;
+  }
+  runtime.alpha = bridged;
+  runtime.segmentSelectionSet.mockResolvedValueOnce([{ candidate: {} }]);
+  const clicked = await computeSubjectCutout(
+    { width, height, rgba, documentId: 'bridged-shelf', hint: { point: { x: 150 / width, y: 100 / height } } },
+    new AbortController().signal,
+  );
+  expect(clicked?.method).toBe('contrast');
+  expect(clicked?.alpha[100 * width + 150]).toBe(255);
+  expect(clicked?.alpha[100 * width + 70]).toBe(0);
+});

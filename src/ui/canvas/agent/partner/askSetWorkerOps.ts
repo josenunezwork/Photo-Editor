@@ -27,6 +27,7 @@ export interface AskSetTileAnalyzeInput {
   readonly cutoutWidth?: number;
   readonly cutoutHeight?: number;
   readonly cutoutMethod?: SubjectCutoutMethod | null;
+  readonly cutoutPoint?: { readonly x: number; readonly y: number } | null;
   readonly cutoutRefusalReason?: 'more-than-one-product' | null;
   readonly hasFace?: boolean;
   readonly needsCutout?: boolean;
@@ -285,7 +286,13 @@ export async function analyzeSetTileInWorker(
         rgba,
       );
 
-      if (!regionMaskIsAdmittedV1(workingAlpha, width, height)) {
+      const point = input.cutoutPoint && Number.isFinite(input.cutoutPoint.x) && Number.isFinite(input.cutoutPoint.y)
+        ? input.cutoutPoint
+        : null;
+      const pointPx = point ? Math.max(0, Math.min(width - 1, Math.round(point.x * (width - 1)))) : 0;
+      const pointPy = point ? Math.max(0, Math.min(height - 1, Math.round(point.y * (height - 1)))) : 0;
+
+      if (!regionMaskIsAdmittedV1(workingAlpha, width, height) || (point !== null && workingAlpha[pointPy * width + pointPx]! < 96)) {
         matteConfidence = 'low';
         matteReason = 'no-subject';
       } else if (!sanity.sane) {
@@ -299,14 +306,16 @@ export async function analyzeSetTileInWorker(
         height,
         rgba,
         subjectAlpha: workingAlpha,
-        ...(input.cutoutMethod ? { method: input.cutoutMethod } : {}),
+        // A pointed product confirms placement; interior integrity and contour contrast still apply.
+        ...(point ? { method: 'plain-background' } : input.cutoutMethod ? { method: input.cutoutMethod } : {}),
         hasFace: Boolean(input.hasFace),
       }) === 'low') {
         // The same test single-photo Ask uses before it refuses and asks for Brush.
         matteConfidence = 'low';
         matteReason = 'not-separated';
       } else if (
-        input.cutoutMethod === 'portrait'
+        !point
+        && input.cutoutMethod === 'portrait'
         && !featureless
         && !sweep
         && subjectEv.contrast?.measured

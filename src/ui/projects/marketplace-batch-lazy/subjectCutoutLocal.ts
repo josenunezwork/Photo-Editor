@@ -12,6 +12,7 @@ import { cutoutBorderStatistics, cutoutDetailMask, preserveAttachedCutoutParts, 
 import { maskSanity } from '@/lib/marketplace/maskSanity';
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import {
+  assessSubjectMatteConfidenceV1,
   assessSubjectMattePlacementV1,
   refineSubjectCutout,
   subjectCutoutGrid,
@@ -254,6 +255,14 @@ export async function computeSubjectCutout(
         refusalReason = hinted.reason;
         return null;
       }
+      const fallback = pixels.hint?.point ? contrastSubjectCutout(sourceBuffer, alpha) : null;
+      if (fallback) {
+        const refined = refineSubjectCutout(pixels, fallback.alpha, fallback);
+        const constrained = constrainAlphaWithHint(refined, pixels.width, pixels.height, pixels.hint!);
+        if (constrained && maskSanity(constrained, pixels).sane) {
+          return withFace({ alpha: constrained, seedAlpha: constrained, method: 'contrast' });
+        }
+      }
       if (unavailable) throw new Error('subject-cutout-unavailable');
       return null;
     }
@@ -311,6 +320,16 @@ export async function computeSubjectCutout(
     if (guided && pixels.hint) {
       const constrained = constrainAlphaWithHint(detailed, pixels.width, pixels.height, pixels.hint);
       if (!constrained) return finish(recoverContrast());
+      // When the person model bridged products or background into one weak blob, let the pointed
+      // busy-scene solver separate the clicked product from image edges instead.
+      if (
+        !hasFace
+        && pixels.hint.point
+        && assessSubjectMatteConfidenceV1({ ...pixels, subjectAlpha: constrained, method: 'plain-background', hasFace: false }) === 'low'
+      ) {
+        const recovered = recoverContrast();
+        if (recovered || refusalReason) return finish(recovered);
+      }
       detailed = constrained;
       usedRegion = validRegion && !pixels.hint.point;
     } else if (
