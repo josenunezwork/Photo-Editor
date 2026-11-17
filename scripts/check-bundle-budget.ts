@@ -208,10 +208,10 @@ export const APPROVED_WASM_ARTIFACTS = {
 
 /** Exact same-origin LiteRT distribution; extra loader variants fail closed. */
 export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
-  'litert-wasm/NOTICE.txt': 'bef2e981426cc57227b35f19faf93170a071b01956ee25b7d061bfc12bb028a4',
-  'litert-wasm/litert_wasm_compat_internal.js': '4d8f894b7883654fd6e8439730aa41e79ceaab7d19184fc4f1f0b0f1a2a2c8a5',
+  'litert-wasm/NOTICE.txt': '204fb1354dabdb1f327868f26d6fb977c69476524de37cf82db41840f0e10ba5',
+  'litert-wasm/litert_wasm_compat_internal.js': 'e8c5f6cc6e559bcf543053e906b99756d0c025bfeff68c5af933764f571f7a55',
   'litert-wasm/litert_wasm_compat_internal.wasm': '5255c8ad06eabdbd2522cdebf6b22fc10faf74625c23a49b9e072570cd1fa41c',
-  'litert-wasm/litert_wasm_internal.js': '68efb69f770e3f76aff36a377de629ca496c131b86ac0f0f4b592a1543a898eb',
+  'litert-wasm/litert_wasm_internal.js': '4a2f5563316d8ee156605e54aa6e0be842eef3b849a766d8df346c960d7f3c98',
   'litert-wasm/litert_wasm_internal.wasm': '7280cf4471774867e385e6c3cd53e2b45e2975b80fea338fff4ef359b0865614',
 } as const satisfies Readonly<Record<string, string>>;
 // NOT the whole of src/lib/automation: canvas pixel ops and the command
@@ -1235,7 +1235,7 @@ export function evaluateWasmBudget(report: WasmReport, budget: WasmBudget): stri
   return errors;
 }
 
-/** The LiteRT directory is an exact reviewed set, including loader JavaScript. */
+/** The LiteRT directory is an exact reviewed set, including the minified loader JavaScript. */
 export function evaluateLiteRtRuntimeArtifacts(
   report: HashedArtifactReport,
   approved: Readonly<Record<string, string>> = APPROVED_LITERT_RUNTIME_ARTIFACTS,
