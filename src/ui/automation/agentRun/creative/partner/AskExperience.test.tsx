@@ -4,7 +4,7 @@ import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalIm
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -16,6 +16,9 @@ import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, A
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
+
+const canvasExtension = vi.hoisted(() => ({ extendAskCanvas: vi.fn((): 'extended' | 'unavailable' => 'extended') }));
+vi.mock('./askCanvasExtension', () => canvasExtension);
 
 afterEach(() => {
   cleanup();
@@ -1658,7 +1661,7 @@ it.each(['make these consistent', 'put every product on white'])('keeps the engi
 
 it('answers an extension with a one-click on-device extension and never an engine prompt', async () => {
   const words = 'Extend to square and fill naturally';
-  const onConnectEngine = vi.fn(), onOpenEngine = vi.fn();
+  const onConnectEngine = vi.fn(), onOpenEngine = vi.fn(), onReconcileSource = vi.fn();
   const canvas = { id: 'editor.image.canvas-size', title: 'Canvas Size', group: 'Image', enabled: true, run: vi.fn() };
   const base = creativeAssignmentViewFixtureV1();
   const hint = { ...base, viewRevision: 2, currentDraft: null, refusal: 'unsupported' as const, execution: 'idle' as const,
@@ -1667,7 +1670,7 @@ it('answers an extension with a one-click on-device extension and never an engin
     const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
     const [draft, setDraft] = useState<AskDraft>({ text: words, context: base.inputContext });
     const [messages, setMessages] = useState<readonly AskMessage[]>([]);
-    return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onConnectEngine, onOpenEngine,
+    return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onConnectEngine, onOpenEngine, onReconcileSource,
       editorCommands: [canvas], getEditorCommands: () => [canvas],
       onInput: input => {
         if (input.type !== 'submit' && input.type !== 'steer') return;
@@ -1688,6 +1691,11 @@ it('answers an extension with a one-click on-device extension and never an engin
   expect(onOpenEngine).not.toHaveBeenCalled();
   expect(onConnectEngine).not.toHaveBeenCalled();
   expect(canvas.run).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Extend to Square' }));
+  await waitFor(() => expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.extended));
+  expect(canvasExtension.extendAskCanvas).toHaveBeenCalledWith({ aspect: [1, 1], side: 'auto' });
+  expect(onReconcileSource).toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Extend to Square' })).toBeNull();
 });
 
 describe('an engine-only request with no engine drafts its on-device version', () => {
@@ -1699,7 +1707,13 @@ describe('an engine-only request with no engine drafts its on-device version', (
     const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
     const [draft, setDraft] = useState<AskDraft>({ text: words, context: base.inputContext });
     const [messages, setMessages] = useState<readonly AskMessage[]>([]);
-    return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onConnectEngine, onKeep,
+    // As the host does: a reply is stored on the newest request at the moment Ask reports it.
+    const onReply = useCallback((text: string, drafted: boolean) => setMessages(current => {
+      const index = current.map(message => message.role).lastIndexOf('user');
+      return index < 0 || current[index]!.reply === text && current[index]!.replyDrafted === drafted ? current
+        : current.map((message, at) => at === index ? { ...message, reply: text, replyDrafted: drafted } : message);
+    }), []);
+    return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onConnectEngine, onKeep, onReply,
       onInput: input => {
         if (input.type !== 'submit' && input.type !== 'steer') return;
         sent.push(`${input.type}:${input.text}`);

@@ -526,7 +526,7 @@ export function AskExperience(props: AskExperienceProps) {
     && (view.decision === null || view.decision.kind === 'partial')) && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
   const keptActionFailure = kept ? currentLocalFailure : null;
-  const replySettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
+  const viewSettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   // An engine-only request with no engine to send it to is answered on the device: Ask sends the on-device version
   // through this box once per request, falls back to its next version if that one cannot be drafted, and labels the
   // draft that comes back. It is an ordinary draft: nothing changes the document until the person chooses Keep.
@@ -534,9 +534,44 @@ export function AskExperience(props: AskExperienceProps) {
   if (substitute.current && substitute.current.sessionId !== view.sessionId) substitute.current = null;
   const substituteFor = substitute.current !== null && latestMessage !== undefined && latestMessage.id !== substitute.current.requestId
     && latestMessage.text === substitute.current.sent ? substitute.current : null;
+  // Until the view answers the words Ask sent, it still shows the answer to the request before them; that answer must
+  // not be read, or recorded, as the answer to the new words.
+  const replySettled = viewSettled && !(substituteFor !== null && view.viewRevision === substituteFor.revision);
   const fallbackPlan = latestMessage && !substituteFor ? describeImageEngineFallbackPlan(latestMessage.text) : null;
   const substituteReady = replySettled && sendCount > 0 && !setReviewOpen && !taskWorkspaceActive && view.inputContext !== null
     && !composing && draft.text.trim().length === 0 && view.publication !== 'committing' && view.publication !== 'uncertain';
+  const substituteDrafted = substituteFor !== null && currentRequestDrafted;
+  // The request a one-click extension answered: its reply says what happened and its button is gone.
+  const [extendedFor, setExtendedFor] = useState<string | null>(null);
+  const extendedLine = extendedFor !== null && extendedFor === latestMessage?.id ? ASK_COPY.extended : null;
+  const substituteReply = substituteDrafted ? ASK_COPY.onDeviceVersion(askReplyLineV1(view)) : null;
+  // The request itself is answered with what the engine would do and what the device does instead.
+  const fallbackLine = fallbackPlan && fallbackPlan.kind !== 'extension' && !currentRequestDrafted && view.reply?.kind === 'hint' && !engineReply
+    ? fallbackPlan.sentence : null;
+  // A retained draft and its tools describe earlier work; the newest request still owns its answer. A hint is already
+  // Ask's own sentence about the draft in view ("already at maximum"), so it is said verbatim, never as a request that
+  // was not applied; a refusal or failure with no hint, or one the engine offer answers instead, is wrapped.
+  const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
+    : view.reply?.kind === 'hint' ? null : currentFailure);
+  const unservedReply = replySettled && !currentRequestDrafted
+    && view.currentDraft !== null && unservedReason
+    ? ASK_COPY.requestNotApplied(unservedReason) : null;
+  const engineFallbackReply = !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
+  const toolOnlyReply = !engineFallbackReply && !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
+  // Source admission can fail before a conversation exists; the visible status owns that refusal.
+  const setReplyLine = setReviewOpen ? (latestMessage?.reply ?? null) : null;
+  const replyLine = setReviewOpen ? setReplyLine : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
+    : !replySettled ? null : substituteReply ?? fallbackLine ?? unservedReply ?? (currentFailure && hasTools && !noStraightenLineHint ? engineFallbackReply ?? currentFailure : null)
+    ?? (toolOnlyReply ? null
+    : enginePrompt.kind === 'full' ? enginePrompt.message
+    : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
+    : latestMessage?.replyDrafted === false ? latestMessage.reply ?? null
+    : askReplyLineV1(view)));
+  const retainedReplyLine = replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? ASK_COPY.editorTools : null);
+  const requestDrafted = !setReviewOpen && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
+  useEffect(() => { if (!setReviewOpen && replySettled && retainedReplyLine && !kept && !undone && (view.reply || currentFailure)) onReply?.(retainedReplyLine, requestDrafted); }, [setReviewOpen, onReply, retainedReplyLine, requestDrafted, latestMessage?.id, kept, undone, view.reply, currentFailure, replySettled]);
+  // Declared after the reply is recorded, so the request's answer is stored on the request before the words Ask sends
+  // for it join the conversation.
   useEffect(() => {
     const context = view.inputContext;
     if (!substituteReady || !latestMessage || !context) return;
@@ -565,30 +600,6 @@ export function AskExperience(props: AskExperienceProps) {
       send(current, 'submit', next.words);
     } else current.step = 'done';
   });
-  const substituteDrafted = substituteFor !== null && currentRequestDrafted;
-  const substituteReply = substituteDrafted ? ASK_COPY.onDeviceVersion(askReplyLineV1(view)) : null;
-  // A retained draft and its tools describe earlier work; the newest request still owns its answer. A hint is already
-  // Ask's own sentence about the draft in view ("already at maximum"), so it is said verbatim, never as a request that
-  // was not applied; a refusal or failure with no hint, or one the engine offer answers instead, is wrapped.
-  const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
-    : view.reply?.kind === 'hint' ? null : currentFailure);
-  const unservedReply = replySettled && !currentRequestDrafted
-    && view.currentDraft !== null && unservedReason
-    ? ASK_COPY.requestNotApplied(unservedReason) : null;
-  const engineFallbackReply = !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
-  const toolOnlyReply = !engineFallbackReply && !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
-  // Source admission can fail before a conversation exists; the visible status owns that refusal.
-  const setReplyLine = setReviewOpen ? (latestMessage?.reply ?? null) : null;
-  const replyLine = setReviewOpen ? setReplyLine : props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
-    : !replySettled ? null : substituteReply ?? unservedReply ?? (currentFailure && hasTools && !noStraightenLineHint ? engineFallbackReply ?? currentFailure : null)
-    ?? (toolOnlyReply ? null
-    : enginePrompt.kind === 'full' ? enginePrompt.message
-    : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
-    : latestMessage?.replyDrafted === false ? latestMessage.reply ?? null
-    : askReplyLineV1(view)));
-  const retainedReplyLine = replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? ASK_COPY.editorTools : null);
-  const requestDrafted = !setReviewOpen && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
-  useEffect(() => { if (!setReviewOpen && replySettled && retainedReplyLine && !kept && !undone && (view.reply || currentFailure)) onReply?.(retainedReplyLine, requestDrafted); }, [setReviewOpen, onReply, retainedReplyLine, requestDrafted, latestMessage?.id, kept, undone, view.reply, currentFailure, replySettled]);
   const replyKind = setReviewOpen ? (latestMessage?.replyDrafted === false ? 'hint' : 'reply') : undone ? 'undone' : kept ? 'kept' : view.reply?.kind === 'hint' ? 'hint' : 'reply';
   // MAGIC1 A2 item 4: beside the canvas the bar's Keep is the one primary Keep in view. The panel's Keep (the same
   // `useAskKeep`, so the same action and enablement) is a compact control on Ask's reply row: reached in reading and
@@ -633,15 +644,15 @@ export function AskExperience(props: AskExperienceProps) {
       : onOpenEngine ? <button key="engine-open-secondary" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine(substituteFor.request)}>{ASK_COPY.openInEngine}</button> : null
     : null;
   const extensionPlan = !setReviewOpen && !taskWorkspaceActive && replySettled && fallbackPlan?.kind === 'extension' && fallbackPlan.canvas
-    && !currentRequestDrafted && !kept && !undone && view.source !== null ? fallbackPlan : null;
+    && !currentRequestDrafted && !kept && !undone && view.source !== null && extendedFor !== latestMessage?.id ? fallbackPlan : null;
   const [extending, setExtending] = useState(false);
   const extendCanvas = (plan: ImageEngineFallbackPlan) => {
     if (extending || !plan.canvas) return;
-    const canvas = plan.canvas;
+    const canvas = plan.canvas, requestId = latestMessage?.id ?? null;
     setExtending(true);
     // Loaded on the click: the canvas work is not part of Ask's first paint.
     void import('./askCanvasExtension').then(({ extendAskCanvas }) => {
-      if (extendAskCanvas(canvas) === 'extended') { setFailure(null); onReconcileSource?.(); } else publishFailure(ASK_COPY.extendUnavailable);
+      if (extendAskCanvas(canvas) === 'extended') { setFailure(null); setExtendedFor(requestId); onReconcileSource?.(); } else publishFailure(ASK_COPY.extendUnavailable);
     }, () => publishFailure(ASK_COPY.extendUnavailable)).finally(() => setExtending(false));
   };
   const extensionAction = extensionPlan?.alternatives[0] ? <button key="extend-canvas" type="button" data-ask-extend-canvas="true"
