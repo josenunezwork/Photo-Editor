@@ -20,7 +20,7 @@ import {
 } from '@/lib/automation/recipe/recipes';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { projectAutomationSelection } from './projectAutomationSelection';
-import { PROJECT_AUTOMATION_SCOPE_COPY } from './projectAutomationWorkspaceCopy';
+import { PROJECT_AUTOMATION_LOCAL_COPY, PROJECT_AUTOMATION_SCOPE_COPY } from './projectAutomationWorkspaceCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from '@/lib/automation/recipe/status';
@@ -153,7 +153,7 @@ export function projectAutomationWorkspaceSurface(
 export const PROJECT_AUTOMATION_FULL_PROJECT_BACK_ANNOUNCEMENT =
   'Full Project draft and review remain local and retained.';
 export const PROJECT_AUTOMATION_INITIAL_DESCRIPTION =
-  'Start a guided Batch Treatment or choose another planning, local-region, or reusable-recipe workflow. Nothing is edited or queued from this screen.';
+  PROJECT_AUTOMATION_LOCAL_COPY.description;
 
 /**
  * Agent Run opens the existing local-region workflow directly. Keep its dialog
@@ -175,7 +175,7 @@ export function projectAutomationEntryCopy(agentLocalRegionHandoff: boolean): {
         title: 'Automate Project',
         closeLabel: 'Close project automation',
         openingAnnouncement:
-          'Batch Treatment is the primary guided workflow. Freeze a local scope, review a plan, test one photo, then approve new copies.',
+          PROJECT_AUTOMATION_LOCAL_COPY.opening,
       };
 }
 
@@ -290,7 +290,7 @@ export function ProjectAutomationWorkspace({
   ]);
   const [recipeId, setRecipeId] = useState(() => recipes[0]?.id ?? '');
   const [variables, setVariables] = useState<Record<string, string>>({});
-  const [stage, setStage] = useState<WorkspaceStage>('ai');
+  const [stage, setStage] = useState<WorkspaceStage>(initialAgentLocalRegionHandoff ? 'ai' : 'plan');
   const [receipt, setReceipt] = useState<ProjectAutomationJobReceipt | null>(
     null,
   );
@@ -810,10 +810,10 @@ export function ProjectAutomationWorkspace({
                   : stage === 'queued' && receipt
                     ? `${project ? project.name : 'Project unavailable'} · Adaptive or Batch Treatment submitted. Jobs shows its durable local progress, verification, and export results.`
                   : stage === 'plan'
-                    ? `${project ? project.name : 'Project unavailable'} · Review a reusable recipe, or open Adaptive Batch Treatment for a separate local canary workflow.`
+                    ? `${project ? project.name : 'Project unavailable'} · ${PROJECT_AUTOMATION_LOCAL_COPY.description}`
                   : stage === 'intent'
                     ? `${project ? project.name : 'Project unavailable'} · Planning-only review. Nothing is edited or queued here.`
-                    : `${project ? project.name : 'Project unavailable'} · ${PROJECT_AUTOMATION_INITIAL_DESCRIPTION}`}
+                    : `${project ? project.name : 'Project unavailable'} · ${PROJECT_AUTOMATION_LOCAL_COPY.providerDescription}`}
               </Dialog.Description>
             </div>
             <button
@@ -990,9 +990,9 @@ export function ProjectAutomationWorkspace({
                       </span>
                     ) : null}
                   </div>
-                  <ul className="mt-3 divide-y divide-border rounded border border-border bg-input">
-                    <p className="mb-3 text-[12px] text-secondary" role="status">{PROJECT_AUTOMATION_SCOPE_COPY.scope(selectedPhotoIds.length, sourceSummary.length)}</p>
-                    <p className="mb-3 text-[12px] text-secondary">{PROJECT_AUTOMATION_SCOPE_COPY.retained}</p>
+                  <p className="mb-3 text-[12px] text-secondary" role="status">{PROJECT_AUTOMATION_SCOPE_COPY.scope(selectedPhotoIds.length, sourceSummary.length)}</p>
+                  <p className="mb-3 text-[12px] text-secondary">{PROJECT_AUTOMATION_SCOPE_COPY.retained}</p>
+                  <ul className="mt-3 max-h-40 overflow-y-auto divide-y divide-border rounded border border-border bg-input">
                     {sourceSummary.map((source) => (
                       <li
                         className="flex items-start justify-between gap-3 px-3 py-3"
@@ -1249,6 +1249,7 @@ export function ProjectAutomationWorkspace({
               >
                 Close
               </button>
+              {stage === 'plan' ? <button className="focus-ring inline-flex h-11 items-center justify-center rounded border border-border px-4 text-[12px] hover:bg-hover" onClick={() => setStage('ai')} type="button">{PROJECT_AUTOMATION_LOCAL_COPY.providerPlanning}</button> : null}
               {stage === 'plan' ? (
                 <button className="focus-ring inline-flex h-11 items-center justify-center rounded border border-accent-muted px-4 text-[12px] text-primary transition-colors hover:bg-accent-surface" onClick={() => setStage('adaptive')} type="button">Adaptive Batch Treatment…</button>
               ) : null}
@@ -1280,14 +1281,14 @@ export function ProjectAutomationWorkspace({
                   <button
                     className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded border border-border px-4 text-[12px] transition-colors hover:bg-hover"
                     onClick={() => {
-                      setStage('ai');
+                      setStage('plan');
                       setReceipt(null);
                       setEnqueueInvocationId(null);
                     }}
                     type="button"
                   >
                     <Sparkles aria-hidden="true" className="h-4 w-4" />
-                    Plan Another Treatment
+                    {PROJECT_AUTOMATION_LOCAL_COPY.another}
                   </button>
                   {onOpenJobs ? (
                     <button

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createElement, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PROJECT_AUTOMATION_LOCAL_COPY } from './projectAutomationWorkspaceCopy';
 import type { AiTreatmentCanaryResult } from '@/lib/automation/project/aiTreatmentCanary';
 import {
   createAiTreatmentPlanArtifact,
@@ -267,6 +268,7 @@ function renderWorkspace(onSubmit: (submission: ProjectAutomationSubmission) => 
   childMocks.projects = [project];
   const onClose = vi.fn();
   render(createElement(ProjectAutomationWorkspace, { onClose, onSubmit, projectId: project.id }));
+  fireEvent.click(screen.getByRole('button', { name: PROJECT_AUTOMATION_LOCAL_COPY.providerPlanning }));
   return { onClose };
 }
 
@@ -436,4 +438,16 @@ describe('ProjectAutomationWorkspace mounted lifecycle', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(onSubmit).not.toHaveBeenCalled();
   });
+});
+
+it('opens on local recipes and selected scope before mounting provider planning', () => {
+  childMocks.projects = [project];
+  childMocks.aiProps = null;
+  const onSubmit = vi.fn(async () => receipt);
+  render(createElement(ProjectAutomationWorkspace, { onClose: vi.fn(), onSubmit, projectId: project.id }));
+  expect(screen.getByRole('heading', { name: '2. Recipe' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: PROJECT_AUTOMATION_LOCAL_COPY.providerPlanning })).toBeTruthy();
+  expect(screen.queryByTestId('mock-ai-treatment')).toBeNull();
+  expect(childMocks.aiProps).toBeNull();
+  expect(onSubmit).not.toHaveBeenCalled();
 });

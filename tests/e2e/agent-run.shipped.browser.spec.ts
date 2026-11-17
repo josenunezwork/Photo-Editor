@@ -1,3 +1,4 @@
+import { PROJECT_AUTOMATION_LOCAL_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
@@ -494,6 +495,7 @@ async function openAutomateProject(page: Page, detail: Locator): Promise<Locator
   await trigger.click();
   const planner = page.getByRole('dialog', { name: 'Automate Project' });
   await expect(planner).toBeVisible();
+  await planner.getByRole('button', { name: PROJECT_AUTOMATION_LOCAL_COPY.providerPlanning }).click();
   return planner;
 }
 

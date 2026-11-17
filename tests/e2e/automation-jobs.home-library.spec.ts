@@ -1066,10 +1066,7 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   const planner = page.getByRole('dialog', { name: 'Automate Project' });
   await expect(planner).toBeVisible();
   await expect(planner).toContainText('Automation Queue Journey');
-  // Project automation now leads with intent. The legacy durable-recipe test
-  // deliberately takes the explicit tertiary escape hatch before inspecting
-  // the recipe planner.
-  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
+  // The durable-recipe journey opens directly on its local scope and recipe review.
   await expect(planner.locator('#project-automation-recipe')).toHaveValue(
     'social-pack-starter',
   );

@@ -1,3 +1,4 @@
+import { PROJECT_AUTOMATION_LOCAL_COPY } from './projectAutomationWorkspaceCopy';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -11,7 +12,7 @@ import {
 
 describe('ProjectAutomationWorkspace view-model guards', () => {
   it('keeps the entry screen planning-only and names local-region handoffs accurately', () => {
-    expect(PROJECT_AUTOMATION_INITIAL_DESCRIPTION).toContain('Nothing is edited or queued');
+    expect(PROJECT_AUTOMATION_INITIAL_DESCRIPTION).toBe(PROJECT_AUTOMATION_LOCAL_COPY.description);
     expect(projectAutomationEntryCopy(true)).toMatchObject({ title: 'Local Region Review', closeLabel: 'Close Local Region Review' });
   });
 
