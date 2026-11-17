@@ -3,7 +3,7 @@ import { commandAliasKeywords, commandPhraseRank, commandWordsWithoutArticles } 
 import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
-import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
+import { imageEngineFallbackKind } from './imageEngineFallbackKind';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
 const normalized = (words: string): string => words.trim().toLowerCase().replace(/\s+/g, ' ');

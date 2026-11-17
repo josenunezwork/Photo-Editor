@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as projectDocuments from './projectDocuments';
-import { clearProjectThumbnailCacheForTests, readCachedProjectThumbnail } from './projectThumbnailCache';
+import { clearProjectThumbnailCacheForTests } from './projectThumbnailCache';
 import { gridThumbnailEdge, projectPhotoPreviewFile, renderSharpGridThumbnail, queueGridThumbnail, MAX_ACTIVE_GRID_THUMBNAILS } from './projectGridThumbnails';
 import type { LibraryDocumentRef } from './types';
 const photo: LibraryDocumentRef = { id: 'a', title: 'Portrait', addedAt: 1, width: 4000, height: 6000, layerCount: 1, thumbnail: null,

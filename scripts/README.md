@@ -161,6 +161,7 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `minify-litert-runtime.ts` | *(build helper)* | Compacts the production copies of the vendored LiteRT loaders (whitespace and comments only, no renaming) and checks source and output hashes. |
 | `shared-codec-workers.ts` | *(build helper)* | Lists the codec workers (export, size pack, decode, recovery) that are compiled through the shared Rollup graph so they share codec bytes while keeping separate worker instances. |
 | `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker with a fixed local collection journal; model credentials remain in its environment. `--planner-provider` selects `openai` (default), `gemini`, `codex-cli` or `claude-cli` (with `--planner-executable`) before pairing; a CLI planner reads no key. `--planner-executable-profile` approves an updated CLI build for one run. `--model-repair-calls` and `--model-concurrency` set disclosed limits; `--routine-model` selects a catalog-available model with known pricing. Optional `--image-original-reference enabled` requires an admitted Gemini service and image cost; omission leaves it disabled. |
 | `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket; optional tools require an exact qualified image. See [runtime tools](../docs/agents/general-image-runtime-tools.md). |
