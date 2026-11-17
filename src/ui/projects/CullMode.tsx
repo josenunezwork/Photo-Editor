@@ -637,22 +637,37 @@ export function CullMode() {
       {/* Control bar: Close, project + counter, live rating / flag readout, controls */}
       <header className={`flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:px-4 ${persistenceFailure || currentPending ? 'sm:flex-wrap sm:py-2' : 'sm:h-12 sm:flex-nowrap sm:py-0'}`}>
         <div className="flex min-w-0 flex-1 items-baseline gap-2 max-[479px]:order-1">
-          {project ? <span className="shrink-0 truncate text-[13px] font-semibold text-primary">{project.name}</span> : null}
+          {project ? (
+            <span
+              className="min-w-0 max-w-[9rem] shrink truncate text-[12px] font-medium text-secondary sm:max-w-[13rem]"
+              title={project.name}
+            >
+              {project.name}
+            </span>
+          ) : null}
           <span className="numeric shrink-0 text-[12px] text-secondary" data-cull-counter="true">
             {counterLabel}
           </span>
-          <span className="min-w-0 truncate text-[12px] text-muted">{current.title}</span>
-          <span className="shrink-0 text-[12px] text-muted" data-cull-readout="true">
+          <span
+            className="min-w-0 flex-1 truncate text-[13px] font-semibold text-primary sm:min-w-[8rem]"
+            data-cull-photo-title="true"
+            title={current.title}
+          >
+            {current.title}
+          </span>
+          <span className="shrink-0 text-[12px] text-secondary" data-cull-readout="true">
             {ratingFlagReadout}
           </span>
         </div>
         <span aria-atomic="true" className="sr-only" data-cull-current-status="true" data-cull-status-generation={liveStatusGeneration.toString()} role="status">{liveStatus}</span>
 
-        {/* Compact key legend (mirrors PanelDock's "Arrow keys switch panels"
-            idiom): keyboard-first hint, hidden below sm so it never crowds the
-            controls on narrow widths. */}
+        {/* Photo identity takes priority over the shortcut legend on 1280px and narrower desktops. */}
         {persistenceFailure || currentPending ? null : (
-          <span className="ml-auto hidden shrink-0 whitespace-nowrap text-[10px] text-muted sm:inline">
+          <span
+            className="ml-auto hidden min-w-0 max-w-[26rem] shrink truncate text-[10px] text-muted min-[1400px]:inline"
+            data-cull-key-legend="true"
+            title={CULL_KEY_LEGEND}
+          >
             {CULL_KEY_LEGEND}
           </span>
         )}

@@ -392,4 +392,33 @@ describe('automatic linked-photo previews', () => {
     expect(viewport.scrollLeft).toBe(Math.round(expectedNormX * 4608 - 450));
     expect(viewport.scrollTop).toBe(Math.round(expectedNormY * 3456 - 250));
   });
+
+  it('prioritizes the current photo title in the Cull header and hides the long shortcut legend below wide desktop widths', () => {
+    loadComposite.mockResolvedValue(pixels());
+    useLibraryStore.setState({
+      projects: [{
+        id: 'project',
+        name: 'Catalogue and photography survey',
+        createdAt: 1,
+        updatedAt: 1,
+        documents: [snapshot('food-on-a-plate-at-restaurant-unsplash', 'tile-food')],
+      }],
+      cullRequest: {
+        source: 'library',
+        projectId: 'project',
+        initialIndex: 0,
+        documentIds: ['food-on-a-plate-at-restaurant-unsplash'],
+      },
+    });
+    render(<CullMode />);
+
+    const photoTitle = document.querySelector<HTMLElement>('[data-cull-photo-title]');
+    const legend = document.querySelector<HTMLElement>('[data-cull-key-legend]');
+    expect(photoTitle?.textContent).toBe('food-on-a-plate-at-restaurant-unsplash');
+    expect(photoTitle?.className).toContain('flex-1');
+    expect(photoTitle?.className).toContain('sm:min-w-[8rem]');
+    expect(legend?.className).toContain('hidden');
+    expect(legend?.className).toContain('min-[1400px]:inline');
+    expect(legend?.className).not.toContain('shrink-0');
+  });
 });
