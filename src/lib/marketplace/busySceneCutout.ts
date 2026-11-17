@@ -1097,7 +1097,7 @@ export function segmentBusySceneSubject(
 
     let bestMask: Uint8Array | null = null;
     let bestScore = -Infinity;
-    for (const radFrac of [0.16, 0.30, 0.52, 0.78]) {
+    for (const radFrac of [0.09, 0.16, 0.30, 0.52, 0.78]) {
       const bgSeeds = new Uint8Array(n);
       const maxR = Math.round(Math.max(w, h) * radFrac);
       for (let y = 0; y < h; y += 1) {
@@ -1187,6 +1187,7 @@ export function segmentBusySceneSubject(
         runnerUpRatio: 0,
       };
     }
+    return null;
   }
 
   const mbd = new Float32Array(n);

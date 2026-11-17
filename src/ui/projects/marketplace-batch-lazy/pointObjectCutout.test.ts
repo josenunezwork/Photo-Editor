@@ -50,4 +50,48 @@ describe('isolatePointedObjectMask on busy shelves', () => {
     expect(mask![90 * width + 60]).toBeLessThan(0.1);
     expect(mask![158 * width + 120]).toBeLessThan(0.1);
   });
+
+  it('keeps the whole ceramic bowl matte instead of carving out only interior noodles on a contrast confirmation click', async () => {
+    const width = 220;
+    const height = 180;
+    const data = new Uint8Array(width * height * 4);
+    const bowlAlpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const dx = (x - 110) / 72;
+        const dy = (y - 92) / 56;
+        const inBowl = dx * dx + dy * dy <= 1;
+        const inNoodles = (x - 110) ** 2 / 34 ** 2 + (y - 94) ** 2 / 24 ** 2 <= 1;
+        const rgb = inNoodles
+          ? [196, 146, 62]
+          : inBowl
+            ? [240, 240, 242]
+            : [112, 86, 62];
+        data.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * width + x) * 4);
+        bowlAlpha[y * width + x] = inBowl ? 255 : 0;
+      }
+    }
+
+    const mask = await isolatePointedObjectMask({
+      sample: { width, height, data },
+      docWidth: width,
+      docHeight: height,
+      docX: 110,
+      docY: 94,
+      documentId: 'soup-bowl',
+      signal: new AbortController().signal,
+      defaultFeatherRadiusPx: 1,
+      computeCutout: vi.fn(async () => ({ alpha: bowlAlpha, method: 'contrast' as const })),
+      featherMask: raw => raw,
+      fallbackSpot: () => new Float32Array(width * height),
+    });
+
+    expect(mask).not.toBeNull();
+    // Both the clicked interior noodles AND the surrounding white ceramic bowl rim remain selected
+    expect(mask![94 * width + 110]).toBeGreaterThan(0.9);
+    expect(mask![92 * width + 52]).toBeGreaterThan(0.9);
+    expect(mask![92 * width + 168]).toBeGreaterThan(0.9);
+    // Wooden table outside the bowl stays unselected
+    expect(mask![16 * width + 16]).toBeLessThan(0.05);
+  });
 });

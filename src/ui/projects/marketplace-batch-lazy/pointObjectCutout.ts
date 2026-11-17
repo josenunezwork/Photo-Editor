@@ -19,6 +19,7 @@ export interface IsolatePointedObjectOptions {
   readonly documentId: string;
   readonly signal: AbortSignal;
   readonly defaultFeatherRadiusPx: number;
+  readonly preferWholeSubject?: boolean | undefined;
   readonly computeCutout?: (
     source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly documentId: string },
     signal: AbortSignal,
@@ -396,50 +397,54 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
         }
       }
     } else {
-      let subjectPixels = 0;
-      for (let i = 0; i < cutout.alpha.length; i += 1) {
-        if (cutout.alpha[i]! >= 96) subjectPixels += 1;
-      }
       let bestSubMask: Float32Array | null = null;
-      let bestSubScore = -Infinity;
-      for (const cand of fuzzyCandidates) {
-        const selected = fuzzySelect(workBuffer, wx, wy, {
-          threshold: cand.threshold,
-          criterion: 'composite',
-          antialias: true,
-          diagonal: false,
-        });
-        const clipped = new Float32Array(work.width * work.height);
-        for (let i = 0; i < clipped.length; i += 1) {
-          if (selected.data[i]! >= 0.5 && cutout.alpha[i]! >= 48) clipped[i] = 1;
+      // Contrast mattes already isolate a single object, and subject-confirmation clicks confirm
+      // the whole subject rather than carving out an interior colour patch (such as noodles or a label).
+      if (!options.preferWholeSubject && cutout.method !== 'contrast') {
+        let subjectPixels = 0;
+        for (let i = 0; i < cutout.alpha.length; i += 1) {
+          if (cutout.alpha[i]! >= 96) subjectPixels += 1;
         }
-        const comp = connectedComponentAt(clipped, work.width, work.height, wx, wy, 0.5);
-        if (!comp) continue;
-        const closedComp = fillSmallInteriorHoles(
-          closeBinaryMask(comp, work.width, work.height, 1),
-          work.width,
-          work.height,
-        );
-        const stats = measureBinaryMask(closedComp, work.width, work.height);
-        const subjectShare = subjectPixels > 0 ? stats.area / subjectPixels : 1;
-        const sep = localBoundaryRgbSeparation(
-          work.rgba,
-          closedComp,
-          cutout.alpha,
-          work.width,
-          work.height,
-        );
-        if (
-          stats.coverage >= 0.002
-          && subjectShare >= 0.008
-          && subjectShare <= 0.65
-          && stats.compactness <= 26
-          && sep >= Math.max(26, cand.threshold * 1.15)
-        ) {
-          const score = sep * 1.15 - stats.compactness * 1.3;
-          if (score > bestSubScore) {
-            bestSubScore = score;
-            bestSubMask = closedComp;
+        let bestSubScore = -Infinity;
+        for (const cand of fuzzyCandidates) {
+          const selected = fuzzySelect(workBuffer, wx, wy, {
+            threshold: cand.threshold,
+            criterion: 'composite',
+            antialias: true,
+            diagonal: false,
+          });
+          const clipped = new Float32Array(work.width * work.height);
+          for (let i = 0; i < clipped.length; i += 1) {
+            if (selected.data[i]! >= 0.5 && cutout.alpha[i]! >= 48) clipped[i] = 1;
+          }
+          const comp = connectedComponentAt(clipped, work.width, work.height, wx, wy, 0.5);
+          if (!comp) continue;
+          const closedComp = fillSmallInteriorHoles(
+            closeBinaryMask(comp, work.width, work.height, 1),
+            work.width,
+            work.height,
+          );
+          const stats = measureBinaryMask(closedComp, work.width, work.height);
+          const subjectShare = subjectPixels > 0 ? stats.area / subjectPixels : 1;
+          const sep = localBoundaryRgbSeparation(
+            work.rgba,
+            closedComp,
+            cutout.alpha,
+            work.width,
+            work.height,
+          );
+          if (
+            stats.coverage >= 0.002
+            && subjectShare >= 0.008
+            && subjectShare <= 0.65
+            && stats.compactness <= 26
+            && sep >= Math.max(26, cand.threshold * 1.15)
+          ) {
+            const score = sep * 1.15 - stats.compactness * 1.3;
+            if (score > bestSubScore) {
+              bestSubScore = score;
+              bestSubMask = closedComp;
+            }
           }
         }
       }
