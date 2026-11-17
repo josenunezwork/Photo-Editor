@@ -44,8 +44,6 @@ export interface ProjectGridTileProps {
   selected: boolean;
   searchHit: boolean;
   tabStop: boolean;
-  /** False on overscan or clipped rows outside the viewport so Tab enters on a visible tile without scrolling back. */
-  inViewport?: boolean;
   working: boolean;
   selectionMode: boolean;
   square: boolean;
@@ -61,10 +59,12 @@ export interface ProjectGridTileProps {
 }
 
 function ProjectGridTileView({
-  host, photo: ref, projectId, pane, selected, searchHit, tabStop, inViewport = true, working, selectionMode, square, thumbnailHeight,
+  host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, detailsOpen, details,
 }: ProjectGridTileProps) {
-  const accessoryTabIndex = inViewport || detailsOpen ? undefined : -1;
+  // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
+  // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
+  const accessoryTabIndex = tabStop || detailsOpen ? undefined : -1;
   const cardMeta = projectPhotoCardMetaLine(ref);
   const isPlaceholder = ref.source.kind === 'placeholder';
   const rating = documentRating(ref);

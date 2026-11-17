@@ -1964,9 +1964,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           data-project-doc-grid="true"
         >
           {/* Only the rows near the viewport are mounted; padding stands in for the rest, and overflow-anchor: none stops browser scroll anchoring from jumping scrollTop when rows swap. */}
-          {grid.window.items.map((ref, offset) => {
-            const tileIndex = grid.window.start + offset;
-            const inViewport = tileIndex >= grid.window.visibleStart && tileIndex < grid.window.visibleEnd;
+          {grid.window.items.map((ref) => {
             const session = editSession(ref);
             const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
             const edited = projectDocumentHasEdits(ref, session);
@@ -1992,7 +1990,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             return (
               <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
                 selected={selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={grid.tabStopId === ref.id}
-                inViewport={inViewport} working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
+                working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
                 triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={edited} edits={edits} detailsOpen={detailsOpen}
                 details={detailsOpen ? (
                     <div className="flex min-w-0 flex-col gap-1">

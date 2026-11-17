@@ -127,8 +127,11 @@ export function useProjectGridInteraction(ports: GridPorts) {
     const pane = ports.pane.current;
     const grid = gridRef.current;
     if (!pane || !grid || grid.clientWidth <= 0 || pane.clientHeight <= 0) return null;
-    const gridTop = grid.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop + pane.scrollTop;
-    return { width: grid.clientWidth, top: Math.round(pane.scrollTop - gridTop), height: pane.clientHeight };
+    const paneRect = pane.getBoundingClientRect();
+    const sticky = pane.querySelector<HTMLElement>('[data-project-selection-sticky="true"]');
+    const insetTop = sticky ? Math.max(0, Math.round(sticky.getBoundingClientRect().bottom - paneRect.top - pane.clientTop)) : 0;
+    const gridTop = grid.getBoundingClientRect().top - paneRect.top - pane.clientTop + pane.scrollTop;
+    return { width: grid.clientWidth, top: Math.round(pane.scrollTop + insetTop - gridTop), height: Math.max(1, pane.clientHeight - insetTop) };
   };
   /**
    * Re-renders only when the measured width or the rows that should be mounted change, not on every scroll event.
@@ -429,7 +432,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
       }, 150);
     },
     /** The mounted slice of the shown photos, with the padding that stands in for the rows above and below it. */
-    window: { items, start, visibleStart, visibleEnd, paddingTop, paddingBottom },
+    window: { items, start, paddingTop, paddingBottom },
     tabStopId,
     /** Scrolls a shown photo into view even when its row is not mounted yet. */
     revealPhoto,
