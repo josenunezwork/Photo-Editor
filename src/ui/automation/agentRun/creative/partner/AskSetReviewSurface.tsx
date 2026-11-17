@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { shortenName } from '@/lib/shell/copyFormat';
@@ -45,7 +45,7 @@ function InspectionOverlay({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showingBefore, setShowingBefore] = useState(false);
 
-  const jumpToRegion = (vertical: 'top' | 'center' | 'bottom') => {
+  const jumpToRegion = useCallback((vertical: 'top' | 'center' | 'bottom') => {
     const el = scrollRef.current;
     if (!el || inspection.width <= 0 || inspection.height <= 0) return;
     const targetX = Math.max(0, (inspection.width - el.clientWidth) / 2);
@@ -56,13 +56,13 @@ function InspectionOverlay({
           ? Math.max(0, inspection.height * 0.85 - el.clientHeight * 0.7)
           : Math.max(0, (inspection.height - el.clientHeight) / 2);
     el.scrollTo({ left: targetX, top: targetY });
-  };
+  }, [inspection.width, inspection.height]);
 
   useEffect(() => {
     if (!inspection.loading && inspection.width > 0) {
       jumpToRegion('center');
     }
-  }, [inspection.loading, inspection.width, inspection.height]);
+  }, [inspection.loading, inspection.width, jumpToRegion]);
 
   const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
 
@@ -218,7 +218,7 @@ function SetTileCard({
               className="h-full w-full object-contain"
             />
           ) : null}
-          <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border/70 bg-panel/95 px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
+          <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
             {COPY.beforeTag}
           </span>
         </div>
@@ -231,7 +231,7 @@ function SetTileCard({
               className="h-full w-full object-contain"
             />
           ) : null}
-          <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border/70 bg-panel/95 px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
+          <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
             {COPY.afterTag}
           </span>
           {tile.status === 'ready' || tile.status === 'kept' ? (
@@ -241,7 +241,7 @@ function SetTileCard({
               aria-label={`Inspect #${tile.ordinal} ${tile.name} at 100%`}
               disabled={disabled}
               onClick={onInspect100}
-              className="focus-ring absolute right-1 top-1 min-h-6 rounded border border-border bg-panel/95 px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm hover:bg-hover disabled:opacity-50"
+              className="focus-ring absolute right-1 top-1 min-h-6 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm hover:bg-hover disabled:opacity-50"
             >
               {COPY.inspect100}
             </button>

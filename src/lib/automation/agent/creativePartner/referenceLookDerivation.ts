@@ -248,7 +248,7 @@ export function deriveReferenceLookProfile(input: DeriveReferenceLookInput): Ref
   const sampleFeatures = input.rgba ? measureSampleLookFeatures(input.rgba, width, height) : null;
 
   let targetLuminance = computedStats ? Math.max(0.03, Math.min(0.72, computedStats.medianLuminance)) : 0.2;
-  let targetRangeSrgb = computedStats
+  const targetRangeSrgb = computedStats
     ? Math.max(0.15, linearToSrgbUnit(computedStats.highLuminance) - linearToSrgbUnit(computedStats.lowLuminance))
     : 0.72;
   let targetColorBalance: readonly [number, number, number] = sampleFeatures
@@ -256,7 +256,7 @@ export function deriveReferenceLookProfile(input: DeriveReferenceLookInput): Ref
     : computedStats && computedStats.neutralCount >= 8
       ? normalizeRgb(computedStats.neutralMean)
       : [1, 1, 1];
-  let targetSaturation = computedStats ? computedStats.medianSaturation : 0.22;
+  const targetSaturation = computedStats ? computedStats.medianSaturation : 0.22;
 
   let temperatureOffsetPermille = 0;
   let tintOffsetPermille = 0;

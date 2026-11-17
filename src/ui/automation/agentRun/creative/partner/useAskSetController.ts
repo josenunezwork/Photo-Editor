@@ -19,10 +19,9 @@ import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/librar
 import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
-import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import type { ImageToneAdjustment, ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
-import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -35,6 +34,18 @@ import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Types and Pure Helpers       — Tile/session views, set detection, working-pixel decode and tile notes.
+//   2. Set Controller Hook          — Tile state, preview URLs and working-pixel reads for one set session.
+//   3. Draft Preparation            — Worker-bound previews, mattes, set tone matching and reference looks.
+//   4. Keep and Per-Photo Undo      — One History command or one saved version per photo; non-destructive Undo.
+//   5. 100% Inspection              — Native-resolution Before/After without writing History.
+//   6. Follow-ups by Tile Number    — Ordinal, focus and measured follow-ups, then scope/stop/close.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Types and Pure Helpers ────────────────────────────────────────────────
 
 export type AskSetResolvedScope = 'project' | 'selection' | 'tabs';
 
@@ -269,6 +280,8 @@ function describeDefaultTileNote(
   return COPY.noteAdjusted(intent.summaryLabel);
 }
 
+// ── 2. Set Controller Hook ───────────────────────────────────────────────────
+
 export function useAskSetController(options: {
   readonly actions: CanvasActions | null;
   readonly onReply?: (reply: string, drafted: boolean) => void;
@@ -379,6 +392,8 @@ export function useAskSetController(options: {
     },
     [],
   );
+
+  // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
   const runPreparation = useCallback(
     async (compiled: AskSetCompiledIntent, requestedScopeOverride?: AskSetResolvedScope) => {
@@ -976,6 +991,8 @@ export function useAskSetController(options: {
     [commitTiles, makePngUrl],
   );
 
+  // ── 4. Keep and Per-Photo Undo ─────────────────────────────────────────────
+
   const keepSingleTileInternal = useCallback(
     async (tileId: string, activeIntent: AskSetCompiledIntent, currentFidelity: SnapshotFidelity): Promise<boolean> => {
       const actions = actionsRef.current;
@@ -1343,6 +1360,8 @@ export function useAskSetController(options: {
     );
   }, [commitTiles]);
 
+  // ── 5. 100% Inspection ─────────────────────────────────────────────────────
+
   const inspectTile100 = useCallback(
     async (tileId: string) => {
       const actions = actionsRef.current;
@@ -1452,6 +1471,8 @@ export function useAskSetController(options: {
     },
     [intent, makePngUrl],
   );
+
+  // ── 6. Follow-ups by Tile Number ───────────────────────────────────────────
 
   const handleFollowUp = useCallback(
     async (text: string, onAccepted?: () => void): Promise<boolean> => {
@@ -1600,11 +1621,14 @@ export function useAskSetController(options: {
       }
 
       if (action.type === 'undo') {
+        let refusedNote: string | null = null;
         for (const tile of matchedTiles) {
           const internal = internalMapRef.current.get(tile.id);
           if (!internal) continue;
           if (tile.status === 'kept' && internal.undoReceipt) {
-            await undoSingleTileInternal(tile.id);
+            if (!(await undoSingleTileInternal(tile.id))) {
+              refusedNote = tilesRef.current.find(item => item.id === tile.id)?.note ?? COPY.noteUndoRefused;
+            }
           } else if (internal.undoDraftStack.length > 0) {
             internal.operations = internal.undoDraftStack.pop()!;
             await rerenderSingleTile(tile.id, intent);
@@ -1625,7 +1649,8 @@ export function useAskSetController(options: {
             );
           }
         }
-        onReplyRef.current?.(COPY.replyUndoneTiles(resolved.ordinals), true);
+        // A refused Undo says so; it never reports a revert that did not happen.
+        onReplyRef.current?.(refusedNote ?? COPY.replyUndoneTiles(resolved.ordinals), refusedNote === null);
         return true;
       }
 
