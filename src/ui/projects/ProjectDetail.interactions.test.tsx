@@ -584,4 +584,46 @@ describe('photo manager grid', () => {
     expect((document.querySelector('[data-project-photo-title]') as HTMLInputElement).value).toBe('Port');
     expect(document.querySelector('[data-project-photo-target]')?.getAttribute('aria-pressed')).toBe('true');
   });
+
+  it('selects contiguous ranges with Shift-click and Shift-Arrow, and toggles individual photos with Cmd/Ctrl-click', () => {
+    const docs = Array.from({ length: 6 }, (_, index) => ({
+      ...versionedDocument(),
+      id: `ref-${(index + 1).toString()}`,
+      title: `Photo ${(index + 1).toString()}`,
+      addedAt: 100 - index,
+    }));
+    const shown = project('project-1', docs);
+    useLibraryStore.setState({ projects: [shown] });
+    renderDetail(shown);
+
+    const pressedIds = () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-photo-target][aria-pressed="true"]')).map(
+        button => button.dataset.projectPhotoTarget,
+      );
+
+    const tile = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`)!;
+
+    fireEvent.click(tile('ref-1'));
+    expect(pressedIds()).toEqual(['ref-1']);
+
+    fireEvent.click(tile('ref-5'), { shiftKey: true });
+    expect(pressedIds()).toEqual(['ref-1', 'ref-2', 'ref-3', 'ref-4', 'ref-5']);
+
+    fireEvent.click(tile('ref-3'), { shiftKey: true });
+    expect(pressedIds()).toEqual(['ref-1', 'ref-2', 'ref-3']);
+
+    fireEvent.click(tile('ref-2'), { metaKey: true });
+    expect(pressedIds()).toEqual(['ref-1', 'ref-3']);
+
+    fireEvent.click(tile('ref-5'), { ctrlKey: true });
+    expect(pressedIds()).toEqual(['ref-1', 'ref-3', 'ref-5']);
+
+    fireEvent.click(tile('ref-6'), { shiftKey: true });
+    expect(pressedIds()).toEqual(['ref-1', 'ref-3', 'ref-5', 'ref-6']);
+
+    fireEvent.click(tile('ref-2'));
+    expect(pressedIds()).toEqual(['ref-2']);
+    fireEvent.keyDown(tile('ref-2'), { key: 'ArrowRight', shiftKey: true });
+    expect(pressedIds()).toEqual(['ref-2', 'ref-3']);
+  });
 });

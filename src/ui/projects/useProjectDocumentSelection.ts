@@ -25,7 +25,14 @@ function isProjectDetail(projectId: string): boolean {
 
 function restoredSelection(projectId: string) {
   const saved = readProjectGridView(projectId);
-  return { projectId, enabled: saved.selectionMode, ids: new Set(saved.selected) };
+  const anchorId = saved.selected.length > 0 ? saved.selected[saved.selected.length - 1] ?? null : null;
+  return {
+    projectId,
+    enabled: saved.selectionMode,
+    ids: new Set(saved.selected),
+    anchorId,
+    rangeIds: new Set<string>(anchorId ? [anchorId] : []),
+  };
 }
 
 export function useProjectDocumentSelection(projectId: string, documents: readonly LibraryDocumentRef[], work: SelectionWorkPorts) {
@@ -79,7 +86,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     const available = new Set(documents.map(ref => ref.id));
     setSelection(current => {
       if (current.projectId !== projectId || [...current.ids].every(id => available.has(id))) return current;
-      return { ...current, ids: new Set([...current.ids].filter(id => available.has(id))) };
+      const nextIds = new Set([...current.ids].filter(id => available.has(id)));
+      const nextRange = new Set([...current.rangeIds].filter(id => available.has(id)));
+      const nextAnchor = current.anchorId && available.has(current.anchorId) ? current.anchorId : null;
+      return { ...current, ids: nextIds, anchorId: nextAnchor, rangeIds: nextRange };
     });
   }, [projectId, documents]);
 
@@ -190,19 +200,69 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       setSelection(value => {
         if (visit !== visitRef.current || value.projectId !== projectId || !value.ids.has(id)) return value;
         const next = new Set(value.ids); next.delete(id);
-        return { ...value, ids: next };
+        const nextRange = new Set(value.rangeIds); nextRange.delete(id);
+        return { ...value, ids: next, rangeIds: nextRange, anchorId: value.anchorId === id ? null : value.anchorId };
       });
       return true;
     },
-    selectOnly: (id: string) => setSelection(value => ({ ...value, ids: new Set([id]) })),
+    selectOnly: (id: string) => setSelection(value => ({
+      ...value,
+      ids: new Set([id]),
+      anchorId: id,
+      rangeIds: new Set([id]),
+    })),
+    selectRange: (id: string, shown: readonly LibraryDocumentRef[], additive = false) =>
+      setSelection(value => {
+        const targetIndex = shown.findIndex(ref => ref.id === id);
+        if (targetIndex < 0) return value;
+        let anchorIndex = value.anchorId ? shown.findIndex(ref => ref.id === value.anchorId) : -1;
+        if (anchorIndex < 0) {
+          anchorIndex = shown.findIndex(ref => value.ids.has(ref.id));
+        }
+        if (anchorIndex < 0) {
+          return {
+            ...value,
+            ids: additive ? new Set([...value.ids, id]) : new Set([id]),
+            anchorId: id,
+            rangeIds: new Set([id]),
+          };
+        }
+        const start = Math.min(anchorIndex, targetIndex);
+        const end = Math.max(anchorIndex, targetIndex);
+        const nextRange = new Set(shown.slice(start, end + 1).map(ref => ref.id));
+        const anchorId = shown[anchorIndex]!.id;
+        if (
+          !additive
+          && value.rangeIds.size === value.ids.size
+          && [...value.ids].every(member => value.rangeIds.has(member))
+        ) {
+          return { ...value, ids: nextRange, anchorId, rangeIds: nextRange };
+        }
+        const next = new Set(value.ids);
+        for (const previous of value.rangeIds) next.delete(previous);
+        for (const member of nextRange) next.add(member);
+        return { ...value, ids: next, anchorId, rangeIds: nextRange };
+      }),
     ids, enabled: selection.projectId === projectId && selection.enabled,
     toggleMode: () => setSelection(value => ({ ...value, enabled: !value.enabled })),
     toggle: (id: string) => setSelection(value => {
-      const next = new Set(value.ids); if (next.has(id)) next.delete(id); else next.add(id);
-      return { ...value, ids: next };
+      const next = new Set(value.ids);
+      const adding = !next.has(id);
+      if (adding) next.add(id); else next.delete(id);
+      return {
+        ...value,
+        ids: next,
+        anchorId: id,
+        rangeIds: adding ? new Set([id]) : new Set<string>(),
+      };
     }),
-    selectShown: (shown: readonly LibraryDocumentRef[]) => setSelection(value => ({ ...value, ids: new Set([...value.ids, ...shown.map(ref => ref.id)]) })),
-    clear: () => setSelection(value => ({ ...value, ids: new Set() })),
+    selectShown: (shown: readonly LibraryDocumentRef[]) => setSelection(value => ({
+      ...value,
+      ids: new Set([...value.ids, ...shown.map(ref => ref.id)]),
+      anchorId: value.anchorId ?? shown[0]?.id ?? null,
+      rangeIds: new Set<string>(),
+    })),
+    clear: () => setSelection(value => ({ ...value, ids: new Set(), anchorId: null, rangeIds: new Set<string>() })),
     capture, run, retry,
     reserveWork,
     isCurrentView: () => mounted.current && visit === visitRef.current && isProjectDetail(projectId)

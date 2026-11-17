@@ -10,6 +10,7 @@ interface GridPorts {
   pane: RefObject<HTMLDivElement>;
   busy: boolean;
   select: (id: string) => void;
+  selectRange: (id: string, shown: readonly LibraryDocumentRef[]) => void;
   open: (photo: LibraryDocumentRef) => void;
   rename: (photos: readonly LibraryDocumentRef[]) => void;
   rate: (photo: LibraryDocumentRef, value: number) => void;
@@ -33,10 +34,12 @@ export function useProjectGridInteraction(ports: GridPorts) {
   useEffect(() => {
     if (scope.projectId === ports.projectId) writeProjectGridView(ports.projectId, { size: scope.size, square: scope.square, sort: scope.sort });
   }, [ports.projectId, scope]);
-  const focusPhoto = (index: number) => {
+  const focusPhoto = (index: number, extendRange = false) => {
     const photo = ports.shown[index];
     if (!photo) return;
-    ports.select(photo.id); focusedId.current = photo.id; focusedIndex.current = index;
+    if (extendRange) ports.selectRange(photo.id, ports.shown);
+    else ports.select(photo.id);
+    focusedId.current = photo.id; focusedIndex.current = index;
     const buttons = gridRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]');
     const target = buttons ? [...buttons].find(button => button.dataset.projectPhotoTarget === photo.id) : null;
     target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'nearest' });
@@ -60,7 +63,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
       const first = grid?.querySelector<HTMLElement>('[data-project-doc-tile]');
       const gap = grid ? parseFloat(getComputedStyle(grid).columnGap) || 0 : 0;
       const columns = grid && first ? Math.max(1, Math.floor((grid.clientWidth + gap) / (first.getBoundingClientRect().width + gap))) : 1;
-      focusPhoto(gridArrowIndex(ports.shown.findIndex(ref => ref.id === photo.id), key, columns, ports.shown.length));
+      focusPhoto(gridArrowIndex(ports.shown.findIndex(ref => ref.id === photo.id), key, columns, ports.shown.length), event.shiftKey);
     } else if (key === ' ') { ports.select(photo.id); setQuickLookId(photo.id); }
     else if (key === 'Enter') ports.open(photo);
     else if (key === 'F2') ports.rename(ports.selected.has(photo.id) ? ports.selectedPhotos() : [photo]);

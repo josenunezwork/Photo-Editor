@@ -11,5 +11,5 @@ export const PROJECT_GRID_COPY = {
   conflict: 'These photos changed. Reopen Rename to review the current names.',
   quickLook: 'Quick Look', previewUnavailable: 'A larger preview is unavailable. Open the saved source to grant file access.',
   metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',
-  keyboard: 'Arrows select · Space previews · Enter opens · F2 renames · 1–5 rate · P/X pick/reject',
+  keyboard: 'Arrows select · Shift-click range · Space previews · Enter opens · F2 renames · 1–5 rate · P/X pick/reject',
 };
