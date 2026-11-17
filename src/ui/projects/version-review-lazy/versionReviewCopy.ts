@@ -13,6 +13,8 @@ export const VERSION_REVIEW_COPY = {
   head: 'Current version',
   version: 'Selected version',
   details: 'Details',
+  original: 'Original',
+  originalNotice: 'The linked original is read-only. No copy of the original is stored.',
   choose: 'Saved version to review',
   fitted: 'Zoom and pan stay synchronized across both versions. Choose 100% to inspect full-resolution detail. The checkerboard shows transparency.',
   compareModeLabel: 'Comparison layout',
@@ -44,7 +46,7 @@ export const VERSION_REVIEW_COPY = {
   snapshot: (id: string) => `Snapshot identity: ${id}`,
   image: (role: string, title: string, _snapshotId: string, metadata?: VersionReviewMetadata) =>
     `${role} for “${title}”${metadata ? ` · ${dimensionText(metadata.width, metadata.height)}` : ''}`,
-  metadata: (metadata: VersionReviewMetadata) => `${dimensionText(metadata.width, metadata.height)} · ${metadata.fidelity === 'editable' ? 'Editable' : 'Flattened'}`,
+  metadata: (metadata: VersionReviewMetadata) => `${dimensionText(metadata.width, metadata.height)} · ${metadata.fidelity === 'original' ? 'Original' : metadata.fidelity === 'editable' ? 'Editable' : 'Flattened'}`,
   fidelity: (fidelity?: 'editable' | 'flattened') => fidelity === 'editable' ? 'Editable' : fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot',
 } as const;
 

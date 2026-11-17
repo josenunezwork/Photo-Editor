@@ -12,6 +12,13 @@ const mocks = vi.hoisted(() => ({
   loadHeader: vi.fn(),
   loadFitted: vi.fn(),
   loadRegion: vi.fn(),
+  loadOriginal: vi.fn(),
+  loadOriginalRegion: vi.fn(),
+}));
+
+vi.mock('./originalVersionPreview', () => ({
+  loadOriginalVersionPreview: (...args: unknown[]) => mocks.loadOriginal(...args),
+  loadOriginalVersionRegion: (...args: unknown[]) => mocks.loadOriginalRegion(...args),
 }));
 
 vi.mock('@/lib/library/projectDocuments', () => ({
@@ -208,4 +215,34 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     fireEvent.change(slider, { target: { value: '30' } });
     expect((slider as HTMLInputElement).value).toBe('30');
   });
+  it('compares a smaller first edit with its linked full-size original as a read-only choice, including native detail', async () => {
+    const head = createBlankDocument(8192, 5461, 'Photo');
+    const handle = {} as FileSystemFileHandle;
+    const fittedHead = fittedVersionReviewSize(head.width, head.height);
+    const fittedOriginal = fittedVersionReviewSize(8495, 5663);
+    mocks.loadHeader.mockResolvedValue({ document: head, fidelity: 'editable' });
+    mocks.loadFitted.mockResolvedValue({ sourceWidth: head.width, sourceHeight: head.height,
+      pixels: solidPreview(fittedHead.width, fittedHead.height, 80, 90, 100) });
+    mocks.loadOriginal.mockResolvedValue({ sourceWidth: 8495, sourceHeight: 5663,
+      pixels: solidPreview(fittedOriginal.width, fittedOriginal.height, 60, 70, 80) });
+    mocks.loadRegion.mockResolvedValue({ x: 0, y: 0, pixels: solidPreview(100, 100, 80, 90, 100) });
+    mocks.loadOriginalRegion.mockResolvedValue({ x: 0, y: 0, pixels: solidPreview(100, 100, 60, 70, 80) });
+    const openCopy = vi.fn(), restore = vi.fn();
+    const target: VersionReviewTarget = { projectId: 'project', createdAt: 1, refId: 'photo', identity: 'original', addedAt: 1,
+      head: { tileDocumentId: 'edit', title: 'Photo', width: head.width, height: head.height },
+      versions: [{ id: 'original', tileDocumentId: '', title: 'Photo', originalHandle: handle, savedAt: 1, description: VERSION_REVIEW_COPY.original }] };
+    render(<ProjectVersionReviewDialog target={target} current={() => true} prepare={task => { void task(); }} openCopy={openCopy} restore={restore} />);
+    await waitFor(() => expect(putImageData).toHaveBeenCalledTimes(2));
+    expect(mocks.loadOriginal).toHaveBeenCalledWith(target.versions[0]);
+    expect(mocks.loadHeader).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: VERSION_REVIEW_COPY.open })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: VERSION_REVIEW_COPY.restore })).toHaveProperty('disabled', true);
+    expect(screen.getByText(VERSION_REVIEW_COPY.originalNotice)).toBeTruthy();
+    expect(screen.getByText(VERSION_REVIEW_COPY.metadata({ width: 8495, height: 5663, fidelity: 'original' }))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: VERSION_REVIEW_COPY.actualSize }));
+    await waitFor(() => expect(mocks.loadOriginalRegion).toHaveBeenCalled());
+    expect(mocks.loadRegion).toHaveBeenCalledWith('edit', expect.any(Object));
+    expect(openCopy).not.toHaveBeenCalled(); expect(restore).not.toHaveBeenCalled();
+  });
+
 });

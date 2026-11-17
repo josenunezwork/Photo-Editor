@@ -1816,6 +1816,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             // no tile to copy). Rendered newest-first in the popover.
             const isSnapshot = ref.source.kind === 'snapshot';
             const versions = [...(ref.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt);
+            const reviewSourceCount = versions.length + (ref.originalHandle ? 1 : 0);
             const versionsOpen = versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id;
 
             return (
@@ -2034,7 +2035,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                           <Popover.Trigger asChild>
                             <button
                               aria-disabled={working}
-                              aria-label={refusedProjectControlName(`Versions of ${ref.title} (${versions.length.toString()})`, working ? PROJECT_BUSY_REFUSAL : null)}
+                              aria-label={refusedProjectControlName(`Versions of ${ref.title} (${reviewSourceCount.toString()})`, working ? PROJECT_BUSY_REFUSAL : null)}
                               className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-transparent px-1.5 text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                               data-doc-versions={ref.id}
                               onClick={event => { versionsTriggerRef.current = event.currentTarget; }}
@@ -2044,7 +2045,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                               type="button"
                             >
                               <History aria-hidden="true" className="h-3 w-3" />
-                              <span className="numeric text-[10px] font-medium">{versions.length.toString()}</span>
+                              <span className="numeric text-[10px] font-medium">{reviewSourceCount.toString()}</span>
                             </button>
                           </Popover.Trigger>
                         </Tooltip>
@@ -2062,14 +2063,14 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                               <History aria-hidden="true" className="h-3.5 w-3.5" />
                               Versions
                             </div>
-                            {versions.length > 0 ? <button
+                            {reviewSourceCount > 0 ? <button
                               className="focus-ring mb-2 min-h-8 w-full rounded border border-border bg-input px-2 text-left text-[12px] text-primary hover:bg-hover disabled:opacity-50"
                               data-doc-versions-review={ref.id} disabled={working || versionInspectionBlocked || restoreTarget !== null}
                               onClick={() => {
                                 if (versionInspectionBlocked || restoreTarget !== null || !selection.isCurrentView()) return;
                                 if (versionReview.begin(ref.id, versionsTriggerRef.current)) setVersionsPopover(null);
                               }} type="button">{PROJECT_VERSION_REVIEW_COPY.launch}</button> : null}
-                            {versions.length === 0 ? (
+                            {reviewSourceCount === 0 ? (
                               <p
                                 className="rounded border border-dashed border-border bg-input px-2 py-2.5 text-[11px] leading-4 text-muted"
                                 data-doc-versions-empty={ref.id}
@@ -2078,6 +2079,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                               </p>
                             ) : (
                               <ul className="flex flex-col gap-1">
+                                {ref.originalHandle ? <li className="rounded border border-border bg-input px-2 py-1.5" data-doc-version-original={ref.id}>
+                                  <span className="block text-[11px] text-primary">{PROJECT_VERSION_REVIEW_COPY.original}</span>
+                                  <span className="text-[10px] text-muted">{PROJECT_VERSION_REVIEW_COPY.originalMeaning}</span>
+                                </li> : null}
                                 {versions.map((version, index) => {
                                   const description = projectVersionDescription(version, index + 1, versions.length);
                                   return (

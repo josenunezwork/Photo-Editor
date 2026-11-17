@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { loadOriginalVersionPreview } from './originalVersionPreview';
 import { loadProjectDocumentFittedComposite, loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
 import {
   admittedVersionReviewBuffer, admittedVersionReviewDimensions, fittedVersionReviewSize,
@@ -51,7 +52,13 @@ async function readPreview(source: VersionReviewSource, canvas: HTMLCanvasElemen
   current: () => boolean): Promise<VersionReviewPreview | null> {
   if (!current()) return null;
   let metadata: VersionReviewMetadata | null;
-  try { metadata = await readMetadata(source); }
+  let original: Awaited<ReturnType<typeof loadOriginalVersionPreview>> = null;
+  try {
+    if (source.originalHandle) {
+      original = await loadOriginalVersionPreview(source);
+      metadata = original ? { width: original.sourceWidth, height: original.sourceHeight, fidelity: 'original' } : null;
+    } else metadata = await readMetadata(source);
+  }
   catch { return current() ? { status: 'corrupt' } : null; }
   if (!current()) return null;
   if (!metadata) return { status: 'missing' };
@@ -61,7 +68,7 @@ async function readPreview(source: VersionReviewSource, canvas: HTMLCanvasElemen
     || (source.height !== undefined && source.height !== metadata.height)
     || (source.fidelity !== undefined && source.fidelity !== metadata.fidelity)) return { status: 'corrupt', metadata };
   if (!admittedVersionReviewDimensions(metadata.width, metadata.height)) return { status: 'oversize', metadata };
-  const fitted = await loadProjectDocumentFittedComposite(source.tileDocumentId, VERSION_REVIEW_PREVIEW_EDGE);
+  const fitted = original ?? await loadProjectDocumentFittedComposite(source.tileDocumentId, VERSION_REVIEW_PREVIEW_EDGE);
   if (!current()) return null;
   if (!fitted) return { status: 'missing', metadata };
   if (fitted.sourceWidth !== metadata.width || fitted.sourceHeight !== metadata.height) {

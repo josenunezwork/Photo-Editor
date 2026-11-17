@@ -4,6 +4,8 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 
 export interface VersionReviewSource {
   readonly tileDocumentId: string;
+  /** A linked original is read on demand and has no stored snapshot identity. */
+  readonly originalHandle?: FileSystemFileHandle;
   readonly title: string;
   readonly width?: number;
   readonly height?: number;
@@ -38,7 +40,7 @@ export interface VersionReviewView extends VersionReviewBodyProps {
 export interface VersionReviewMetadata {
   readonly width: number;
   readonly height: number;
-  readonly fidelity: SnapshotFidelity;
+  readonly fidelity: SnapshotFidelity | 'original';
 }
 export type VersionReviewPreview =
   | { readonly status: 'loading' }
