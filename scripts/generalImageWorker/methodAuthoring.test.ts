@@ -9,7 +9,7 @@ const samples = [1, 2, 3].map(n => ({ id: `sample-${n}`, role: 'sample' as const
 const unrelated = { ...samples[0]!, id: 'unrelated', dataUrl: `data:image/png;base64,${Buffer.from(encodeRgba8Png({ width: 1, height: 1, data: Uint8Array.from([99, 0, 0, 255]) })).toString('base64')}` };
 const catalog = { revision: 'project-method-local-v1', helpers: [{ op: 'measure-source' as const, revision: 'measure-v1', digest }], checks: [{ metric: 'output-size' as const, revision: 'size-v1', digest }], requiredChecks: ['output-size' as const], recipeSteps: [{ type: 'fit-to-window' as const }], limits: { steps: 8, pixels: 100000000, bytes: 400000000, memoryBytes: 4000000000, checks: 8, milliseconds: 120000 } };
 const input = () => ({ runId: 'author-1', request: 'Preserve products and inspect output size', references: 'Preserve original tone; no reference image', samples, catalog, recipient: 'openai' as const, capMicros: 2000000, expiresAt: Date.now() + 1200000 });
-const method = () => ({ schema: 'general-image-method-v6', name: 'Product size check', purpose: 'Check product output size', appliesWhen: 'Product photo', excludes: 'Unresolved product detail', guidance: 'Review the result', parameters: [], referenceSlots: [], artifact: { kind: 'recipe', execution: 'device-local', capabilityRevision: catalog.revision, referenceProfileDigest: null, targetProfile: { width: 1200, height: 1200, background: '#ffffff', tone: { mode: 'preserve' }, shadow: 'keep' }, limits: { ...catalog.limits }, helpers: [{ ...catalog.helpers[0], measurement: 'subject-bounds' }], recipe: { id: 'product', name: 'Product', description: 'Check product', loop: 'product-cleanup', tags: [], steps: catalog.recipeSteps }, checks: [{ ...catalog.checks[0], scope: 'output', unit: 'pixels', required: true }], onCheckFailure: 'needs-check' } });
+const method = () => ({ schema: 'general-image-method-v6', name: 'Product size check', purpose: 'Check product output size', appliesWhen: 'Product photo', excludes: 'Unresolved product detail', guidance: 'Review the result', parameters: [], referenceSlots: [], artifact: { kind: 'recipe', execution: 'device-local', capabilityRevision: catalog.revision, referenceProfileDigest: null, targetProfile: { width: 1200, height: 1200, background: '#ffffff', tone: { mode: 'preserve' }, shadow: 'keep' }, limits: { ...catalog.limits }, helpers: [{ ...catalog.helpers[0], measurement: 'subject-bounds' }], recipe: { id: 'product', name: 'Product', description: 'Check product', loop: 'product-cleanup', tags: [], steps: catalog.recipeSteps }, checks: [{ ...catalog.checks[0], scope: 'output', unit: 'pixels', required: true }], onCheckFailure: 'needs-check', subjectPrompt: null } });
 const signal = () => new AbortController().signal;
 
 describe('sample-only method authoring', () => {
@@ -20,6 +20,12 @@ describe('sample-only method authoring', () => {
     const emptyRecipe = method(); emptyRecipe.artifact.recipe.steps = [];
     expect(validate(emptyRecipe)).toBe(false);
     expect(() => validateAuthoredMethod(emptyRecipe, input())).toThrow();
+    const named = method(); (named.artifact as Record<string, unknown>).subjectPrompt = 'bottle';
+    expect(validate(named)).toBe(true);
+    expect(validateAuthoredMethod(named, input()).artifact.subjectPrompt).toBe('bottle');
+    expect(validateAuthoredMethod(method(), input()).artifact).not.toHaveProperty('subjectPrompt');
+    const pet = method(); (pet.artifact as Record<string, unknown>).subjectPrompt = 'dog';
+    expect(() => validateAuthoredMethod(pet, input())).toThrow();
     const walk = (node: unknown): void => {
       if (!node || typeof node !== 'object') return;
       if (Array.isArray(node)) { node.forEach(walk); return; }

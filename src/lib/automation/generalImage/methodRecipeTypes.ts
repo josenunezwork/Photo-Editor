@@ -39,4 +39,9 @@ export interface GeneralImageMethodRecipeArtifact {
   readonly recipe: AutomationRecipe;
   readonly checks: readonly GeneralImageMethodRecipeCheck[];
   readonly onCheckFailure: 'needs-check';
+  /**
+   * The product noun set at authoring ("bottle", "sneaker"). When the classical routes cannot separate the subject,
+   * the local segmenter looks for this noun; a person or animal noun is never accepted.
+   */
+  readonly subjectPrompt?: string;
 }
