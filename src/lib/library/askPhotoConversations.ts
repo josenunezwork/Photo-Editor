@@ -1,0 +1,53 @@
+import { isRecord } from '@/lib/guards';
+import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+
+// The project thread also uses localStorage. This separate key bounds photo words without evicting any other data.
+export const ASK_PHOTO_CONVERSATIONS_KEY = 'gimpshop:ask-photo-conversations:v1';
+export const ASK_PHOTO_MESSAGE_LIMIT = 200;
+export const ASK_PHOTO_STORAGE_BYTES = 2 * 1024 * 1024;
+interface PhotoTranscript { key: string; messages: readonly AskMessage[] }
+export const askPhotoConversationKey = (projectId: string, createdAt: number, photoId: string) => JSON.stringify([projectId, createdAt, photoId]);
+
+function words(messages: readonly AskMessage[]): readonly AskMessage[] {
+  return messages.slice(-ASK_PHOTO_MESSAGE_LIMIT).map(message => ({
+    id: message.id.slice(0, 160), role: message.role, text: message.text.slice(0, 8000),
+    ...(message.reply === undefined ? {} : { reply: message.reply.slice(0, 8000) }),
+  }));
+}
+function readTranscripts(): PhotoTranscript[] {
+  const encoded = localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY);
+  if (!encoded || encoded.length * 2 > ASK_PHOTO_STORAGE_BYTES) return [];
+  const raw: unknown = JSON.parse(encoded);
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry): PhotoTranscript[] => {
+    if (!isRecord(entry) || typeof entry.key !== 'string' || !Array.isArray(entry.messages)
+      || entry.messages.length > ASK_PHOTO_MESSAGE_LIMIT || !entry.messages.every(message => isRecord(message)
+        && typeof message.id === 'string' && (message.role === 'user' || message.role === 'assistant')
+        && typeof message.text === 'string' && (message.reply === undefined || typeof message.reply === 'string'))) return [];
+    return [{ key: entry.key, messages: words(entry.messages as readonly AskMessage[]) }];
+  });
+}
+export function readAskPhotoConversation(key: string): readonly AskMessage[] {
+  try { return readTranscripts().find(entry => entry.key === key)?.messages ?? []; }
+  catch { return []; }
+}
+export function writeAskPhotoConversation(key: string, messages: readonly AskMessage[]): boolean {
+  try {
+    const transcripts = readTranscripts().filter(entry => entry.key !== key);
+    const current = { key, messages: [...words(messages)] };
+    // UTF-16 bytes conservatively bound the entire serialized payload, including ids and JSON escaping.
+    while (current.messages.length && JSON.stringify([current]).length * 2 > ASK_PHOTO_STORAGE_BYTES) current.messages.shift();
+    if (current.messages.length) transcripts.push(current);
+    while (transcripts.length && JSON.stringify(transcripts).length * 2 > ASK_PHOTO_STORAGE_BYTES) transcripts.shift();
+    localStorage.setItem(ASK_PHOTO_CONVERSATIONS_KEY, JSON.stringify(transcripts));
+    return true;
+  } catch { return false; }
+}
+export function clearAskPhotoConversation(key: string): boolean {
+  try {
+    const transcripts = readTranscripts().filter(entry => entry.key !== key);
+    if (transcripts.length) localStorage.setItem(ASK_PHOTO_CONVERSATIONS_KEY, JSON.stringify(transcripts));
+    else localStorage.removeItem(ASK_PHOTO_CONVERSATIONS_KEY);
+    return true;
+  } catch { return false; }
+}

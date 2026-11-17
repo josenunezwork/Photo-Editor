@@ -1,3 +1,6 @@
+import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
+import { useLibraryStore } from '@/state/libraryStore';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Document } from '@/model/Document';
@@ -14,6 +17,7 @@ export interface AskDocumentPort {
 }
 export interface AskDocumentWorkspaceBinding {
   readonly conversation: AskDocumentConversation;
+  readonly storageKey: string | null;
   readonly previousRequests: () => readonly string[];
   readonly onAllPhotos: (requestText?: string) => void;
   readonly register: (port: AskDocumentPort) => () => void;
@@ -27,7 +31,11 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
   const tabs = useDocumentTabsStore(state => state.tabs);
   const actions = useCanvasActions();
   const conversations = useRef(new AskDocumentConversations()).current;
-  const conversation = conversations.visit(id);
+  const projects = useLibraryStore(state => state.projects);
+  const link = id ? getProjectDocumentLink(id) : undefined;
+  const project = link ? projects.find(project => project.id === link.projectId && project.documents.some(photo => photo.id === link.refId)) : undefined;
+  const storageKey = project && link ? askPhotoConversationKey(project.id, project.createdAt, link.refId) : null;
+  const conversation = conversations.visit(id, storageKey);
   const port = useRef<{ id: string; value: AskDocumentPort } | null>(null);
   const tickets = useRef(new Map<string, { source: WeakRef<Document>; generation: number }>());
   const running = useRef(false);
@@ -93,6 +101,6 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
       }}>{COPY.reviewEach}</button>
     </div> : null}
   </section> : null;
-  return <>{children({ conversation, previousRequests: () => conversations.previousSequence(), onAllPhotos: text => { void run(false, text); },
+  return <>{children({ conversation, storageKey, previousRequests: () => conversations.previousSequence(), onAllPhotos: text => { void run(false, text); },
     register: value => { const held = { id, value }; port.current = held; return () => { if (port.current === held) port.current = null; }; }, batchControls: controls })}</>;
 }

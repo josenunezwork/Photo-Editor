@@ -1798,3 +1798,59 @@ describe('Ask entered from a project', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 });
+
+
+it('restores a project photo transcript after remount with a fresh document id, without restoring a draft', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const { dispatch } = sessionFixture(null, checked);
+  const project = { id: 'photo-remount', name: 'Portraits', createdAt: 1, updatedAt: 1,
+    documents: [{ id: 'stable-photo', title: 'Portrait', width: 12, height: 12, layerCount: 1, thumbnail: null,
+      addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: 'portrait-tiles' } }] };
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  const open = () => {
+    const photo = createBlankDocument(12, 12, 'Portrait');
+    rememberProjectDocumentLink(photo.id, { projectId: project.id, refId: 'stable-photo' });
+    useEditorStore.setState({ document: photo });
+    return photo.id;
+  };
+  const firstId = open();
+  const first = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const box = await screen.findByRole('textbox');
+  fireEvent.change(box, { target: { value: 'make it warmer' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await screen.findByText('make it warmer');
+  first.unmount();
+  expect(open()).not.toBe(firstId);
+  dispatch.mockClear();
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  expect(await screen.findByText('make it warmer')).toBeTruthy();
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+it('describes a non-project photo as unsaved even when the Hub has a project selected', async () => {
+  sessionFixture();
+  useLibraryStore.setState({ projects: [{ id: 'unlinked-project', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] }], hubProjectId: 'unlinked-project' });
+  useEditorStore.setState({ document: createBlankDocument(12, 12, 'Unsaved') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  expect(await screen.findByText(ASK_PROJECT_COPY.notSaved)).toBeTruthy();
+  expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
+});
+
+it('shows a failed save honestly while keeping the current photo conversation usable', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  sessionFixture(null, checked);
+  const photo = createBlankDocument(12, 12, 'Portrait');
+  rememberProjectDocumentLink(photo.id, { projectId: 'failed-photo-save', refId: 'photo' });
+  useLibraryStore.setState({ projects: [{ id: 'failed-photo-save', name: 'Shop', createdAt: 1, updatedAt: 1,
+    documents: [{ id: 'photo', title: 'Portrait', width: 12, height: 12, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'portrait-tiles' } }] }] });
+  useEditorStore.setState({ document: photo });
+  vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('Quota', 'QuotaExceededError'); });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  expect(await screen.findByText(ASK_PROJECT_COPY.storageFailed)).toBeTruthy();
+  expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
+  const box = await screen.findByRole('textbox');
+  fireEvent.change(box, { target: { value: 'make it warmer' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(await screen.findByText('make it warmer')).toBeTruthy();
+});
