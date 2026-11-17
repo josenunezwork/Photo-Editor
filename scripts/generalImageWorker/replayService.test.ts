@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
+import { request } from 'node:http';
 import { createGeneralImageReplayService, REPLAY_ENGINE_ID } from './replayService';
 import { candidateFixtureService } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
@@ -44,4 +45,19 @@ it('pairs, replays a complete fixture result, cancels and reconnects without a p
   expect((await call('status', reconnected)).status).toBe(200);
   expect((await call('status', token, undefined, 'http://unapproved.invalid')).status).toBe(403);
   expect((await call('shell', token, { command: 'anything' })).status).toBe(404);
+});
+
+it('binds an isolated port and still refuses a different Host header before discovery', async () => {
+  service = createGeneralImageReplayService({ port: 0, origin });
+  const actualPort = await service.listen();
+  const response = await fetch(`http://127.0.0.1:${actualPort}/v1/discover`, { headers: { Origin: origin } });
+  expect(response.status).toBe(200);
+  await response.body?.cancel();
+  const status = await new Promise<number | undefined>((resolve, reject) => {
+    const probe = request({ hostname: '127.0.0.1', port: actualPort, path: '/v1/discover', headers: { Origin: origin, Host: 'unapproved.invalid' } }, response => {
+      response.resume(); response.on('end', () => resolve(response.statusCode));
+    });
+    probe.on('error', reject); probe.end();
+  });
+  expect(status).toBe(403);
 });
