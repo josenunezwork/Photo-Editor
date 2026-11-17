@@ -1,5 +1,8 @@
 import { useId, useState } from 'react';
+import { LayoutGrid, Table as TableIcon } from 'lucide-react';
+import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
+import { BatchTargetResultsGrid } from '@/ui/automation/jobs/BatchTargetResultsGrid';
 import {
   AUTOMATION_JOB_TARGET_RESULTS_COPY,
   automationJobTargetResultReason,
@@ -23,6 +26,8 @@ import {
 
 interface TargetReviewWorkspaceProps {
   readonly snapshot: AutomationJobTargetResultsSnapshot;
+  readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
+  readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
   readonly loading: boolean;
   readonly onDownloadMatching: (snapshot: AutomationJobTargetResultsSnapshot, criteria: TargetReviewCriteria) => Promise<void>;
 }
@@ -30,11 +35,12 @@ interface TargetReviewWorkspaceProps {
 const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 
 /** Investigation retains one snapshot witness and scalar criteria, never a second target collection. */
-export function TargetReviewWorkspace({ snapshot, loading, onDownloadMatching }: TargetReviewWorkspaceProps) {
+export function TargetReviewWorkspace({ snapshot, previews, fallbackBeforeUrls, loading, onDownloadMatching }: TargetReviewWorkspaceProps) {
   const copy = TARGET_REVIEW_COPY;
   const basicCopy = AUTOMATION_JOB_TARGET_RESULTS_COPY;
   const id = useId();
   const [criteria, setCriteria] = useState<TargetReviewCriteria>({ query: '', filter: 'all' });
+  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [position, setPosition] = useState({ witness: new WeakRef(snapshot), page: 0, anchor: snapshot.rows[0]?.ordinal,
     announcement: null as string | null });
   const [ordinalInput, setOrdinalInput] = useState('');
@@ -105,11 +111,39 @@ export function TargetReviewWorkspace({ snapshot, loading, onDownloadMatching }:
     {navigationFeedback ? <p role="status">{navigationFeedback}</p> : null}
     {position.announcement ? <p role="status">{position.announcement}</p> : null}
     <p className="text-secondary" role="status">{targetReviewMatchingSummary(page.rowCount, snapshot.rows.length)}</p>
-    <button className={CONTROL_CLASS} disabled={loading || page.rowCount === 0}
-      onClick={() => { void onDownloadMatching(snapshot, criteria); }} type="button">{copy.downloadMatching}</button>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <button className={CONTROL_CLASS} disabled={loading || page.rowCount === 0}
+        onClick={() => { void onDownloadMatching(snapshot, criteria); }} type="button">{copy.downloadMatching}</button>
+      <div aria-label={basicCopy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
+        <button
+          aria-pressed={viewMode === 'grid'}
+          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'grid' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+          onClick={() => setViewMode('grid')}
+          type="button"
+        >
+          <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
+          {basicCopy.gridView}
+        </button>
+        <button
+          aria-pressed={viewMode === 'table'}
+          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'table' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+          onClick={() => setViewMode('table')}
+          type="button"
+        >
+          <TableIcon aria-hidden="true" className="h-3.5 w-3.5" />
+          {basicCopy.tableView}
+        </button>
+      </div>
+    </div>
     <p aria-live="polite" className="text-secondary">{automationJobTargetResultsPageSummary(page.page, page.pageCount, page.rowCount)}</p>
     {page.rows.length === 0 ? <p className="rounded border border-dashed border-border p-3 text-secondary">{copy.noMatches}</p>
-      : <div aria-label={basicCopy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
+      : viewMode === 'grid' ? (
+        <BatchTargetResultsGrid
+          fallbackBeforeUrls={fallbackBeforeUrls}
+          previews={previews}
+          rows={page.rows}
+        />
+      ) : <div aria-label={basicCopy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
         <table className="w-full min-w-[640px] border-collapse text-left text-[11px]">
           <thead className="bg-panel-raised text-secondary"><tr>
             {[basicCopy.ordinal, basicCopy.name, basicCopy.status, basicCopy.downloads, basicCopy.reason].map((label) => <th className="p-2 font-medium" key={label} scope="col">{label}</th>)}

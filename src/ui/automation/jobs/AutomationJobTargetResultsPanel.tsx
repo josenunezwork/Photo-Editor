@@ -1,9 +1,11 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import * as Dialog from '@radix-ui/react-dialog';
-import { Download, Loader2, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, Download, LayoutGrid, Loader2, RefreshCw, Table as TableIcon, X } from 'lucide-react';
 
+import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResultsReview } from './useAutomationJobTargetResults';
+import { BatchTargetResultsGrid } from './BatchTargetResultsGrid';
 import {
   AUTOMATION_JOB_TARGET_RESULTS_COPY,
   automationJobTargetResultReason,
@@ -44,7 +46,7 @@ export function AutomationJobTargetResults({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55" />
         <Dialog.Content
-          className="fixed inset-0 z-50 flex max-h-[100dvh] flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[calc(100dvh-48px)] sm:w-[min(900px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
+          className="fixed inset-0 z-50 flex max-h-[100dvh] flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[calc(100dvh-32px)] sm:w-[min(1180px,calc(100vw-32px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
           data-gimpshop-focus-layer="true"
           data-automation-job-target-results="true"
           onCompositionStart={() => { composingRef.current = true; }}
@@ -78,6 +80,7 @@ export function AutomationJobTargetResults({
             {review?.result && review.result.status !== 'available' ? <p className="text-secondary" role="status">{automationJobTargetResultsUnavailable(review.result)}</p> : null}
             {feedback ? <p className="text-secondary" role="status">{feedback}</p> : null}
             {snapshot ? <CapturedTargetResults key={review?.jobId} snapshot={snapshot}
+              previews={review?.previews} fallbackBeforeUrls={review?.fallbackBeforeUrls}
               loading={review?.loading ?? false} onDownloadMatching={onDownloadMatching} /> : null}
           </div>
           <footer className="flex shrink-0 justify-end border-t border-border bg-panel-raised p-3">
@@ -89,13 +92,18 @@ export function AutomationJobTargetResults({
   );
 }
 
-function CapturedTargetResults({ snapshot, loading, onDownloadMatching }: {
+function CapturedTargetResults({ snapshot, previews, fallbackBeforeUrls, loading, onDownloadMatching }: {
   readonly snapshot: AutomationJobTargetResultsSnapshot;
+  readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
+  readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
   readonly loading: boolean;
   readonly onDownloadMatching: AutomationJobTargetResultsProps['onDownloadMatching'];
 }) {
   const copy = AUTOMATION_JOB_TARGET_RESULTS_COPY;
   const [needsReview, setNeedsReview] = useState(false);
+  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
+  const attentionRows = snapshot.rows.filter(automationJobTargetResultNeedsReview);
+  const hasHardFailure = attentionRows.some((row) => !(row.evidence === 'matched' && row.status === 'skipped'));
   const [position, setPosition] = useState({ witness: new WeakRef(snapshot), page: 0, anchor: snapshot.rows[0]?.ordinal,
     announcement: null as string | null });
   const [Workspace, setWorkspace] = useState<typeof TargetReviewWorkspace | null>(null);
@@ -169,31 +177,74 @@ function CapturedTargetResults({ snapshot, loading, onDownloadMatching }: {
     </button>
     {loadState === 'failed' ? <p className="text-secondary" role="status">{copy.investigationFailed}</p> : null}
     {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring rounded" key="workspace" ref={workspaceRef} role="group" tabIndex={-1}>
-      <Workspace snapshot={snapshot} loading={loading} onDownloadMatching={onDownloadMatching} />
+      <Workspace snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} loading={loading} onDownloadMatching={onDownloadMatching} />
     </div> : page ? <div className="space-y-3" key="basic" ref={bindBasicReview}>
-              <div aria-label={copy.filterLabel} className="flex gap-2" role="group">
-                {[false, true].map((filter) => <button
-                  aria-pressed={needsReview === filter}
-                  className={`${CONTROL_CLASS} ${needsReview === filter ? 'border-accent bg-accent-surface' : ''}`}
-                  key={String(filter)}
-                  onClick={() => {
-                    setNeedsReview(filter);
-                    const nextPage = automationJobTargetResultsPage(snapshot.rows, filter, 0);
-                    setPosition({ witness: new WeakRef(snapshot), page: 0, anchor: nextPage.rows[0]?.ordinal, announcement: null });
-                  }}
-                  type="button"
-                >{filter ? copy.needsReview : copy.all}</button>)}
+              {attentionRows.length > 0 ? (
+                <div
+                  className={`flex items-center gap-2 rounded border px-3 py-2 text-[12px] text-primary ${
+                    hasHardFailure ? 'border-danger bg-danger-surface' : 'border-warn-border bg-warn-surface'
+                  }`}
+                  data-batch-target-attention-banner="true"
+                  role="status"
+                >
+                  <AlertTriangle
+                    aria-hidden="true"
+                    className={`h-4 w-4 shrink-0 ${hasHardFailure ? 'text-danger' : 'text-warn'}`}
+                  />
+                  <span>{copy.attentionSummary(attentionRows.length)}</span>
+                </div>
+              ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div aria-label={copy.filterLabel} className="flex gap-2" role="group">
+                  {[false, true].map((filter) => <button
+                    aria-pressed={needsReview === filter}
+                    className={`${CONTROL_CLASS} ${needsReview === filter ? 'border-accent bg-accent-surface' : ''}`}
+                    key={String(filter)}
+                    onClick={() => {
+                      setNeedsReview(filter);
+                      const nextPage = automationJobTargetResultsPage(snapshot.rows, filter, 0);
+                      setPosition({ witness: new WeakRef(snapshot), page: 0, anchor: nextPage.rows[0]?.ordinal, announcement: null });
+                    }}
+                    type="button"
+                  >{filter ? copy.needsReview : copy.all}</button>)}
+                </div>
+                <div aria-label={copy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
+                  <button
+                    aria-pressed={viewMode === 'grid'}
+                    className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'grid' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                    onClick={() => setViewMode('grid')}
+                    type="button"
+                  >
+                    <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
+                    {copy.gridView}
+                  </button>
+                  <button
+                    aria-pressed={viewMode === 'table'}
+                    className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'table' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                    onClick={() => setViewMode('table')}
+                    type="button"
+                  >
+                    <TableIcon aria-hidden="true" className="h-3.5 w-3.5" />
+                    {copy.tableView}
+                  </button>
+                </div>
               </div>
               <p className="text-[11px] leading-4 text-secondary">{copy.filterHelp}</p>
               {position.announcement ? <p role="status">{position.announcement}</p> : null}
               <p aria-live="polite" className="text-secondary">{automationJobTargetResultsPageSummary(page.page, page.pageCount, page.rowCount)}</p>
               {page.rows.length === 0 ? <p className="rounded border border-dashed border-border p-3 text-secondary">{needsReview ? copy.noReview : copy.empty}</p>
-                : <div aria-label={copy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
+                : viewMode === 'grid' ? (
+                  <BatchTargetResultsGrid
+                    fallbackBeforeUrls={fallbackBeforeUrls}
+                    previews={previews}
+                    rows={page.rows}
+                  />
+                ) : <div aria-label={copy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
                   <table className="w-full min-w-[640px] border-collapse text-left text-[11px]">
                     <thead className="bg-panel-raised text-secondary"><tr>
                       {[copy.ordinal, copy.name, copy.status, copy.downloads, copy.reason].map((label) => <th className="p-2 font-medium" key={label} scope="col">{label}</th>)}
                     </tr></thead>
-                    <tbody>{page.rows.map((row) => <tr className="border-t border-border" key={row.ordinal}>
+                    <tbody>{page.rows.map((row) => <tr className={`border-t border-border ${automationJobTargetResultNeedsReview(row) ? 'bg-warn-surface' : ''}`} key={row.ordinal}>
                       <th className={`p-2 align-top font-normal tabular-nums ${automationJobTargetResultNeedsReview(row) ? 'border-l-2 border-warn' : ''}`} scope="row">{(row.ordinal + 1).toLocaleString()}</th>
                       <td className="max-w-[220px] break-words p-2 align-top text-primary">{row.name}</td>
                       <td className="p-2 align-top text-primary">{automationJobTargetResultStatus(row)}</td>

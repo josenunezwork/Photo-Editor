@@ -1,12 +1,18 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import {
+  readBatchResultPreviewsForJob,
+  type BatchResultPreviewRecord,
+} from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type {
   AutomationJobTargetResultsReadResult,
   AutomationJobTargetResultsSnapshot,
 } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import { saveTextFile } from '@/lib/export/encode';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { useLibraryStore } from '@/state/libraryStore';
 
 import {
   AUTOMATION_JOB_TARGET_RESULTS_COPY,
@@ -22,6 +28,8 @@ export interface AutomationJobTargetResultsReview {
   readonly loading: boolean;
   readonly result: AutomationJobTargetResultsReadResult | null;
   readonly error: string | null;
+  readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
+  readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
 }
 
 interface TargetResultsRequest {
@@ -108,20 +116,28 @@ export function useAutomationJobTargetResults(
     setDownloadJobId(null);
     setReviewFeedback(null);
     setReview((current) => ({ jobId: request.jobId, loading: true,
-      result: keepCaptured && current?.jobId === request.jobId ? current.result : null, error: null }));
+      result: keepCaptured && current?.jobId === request.jobId ? current.result : null,
+      previews: keepCaptured && current?.jobId === request.jobId ? current.previews : undefined,
+      fallbackBeforeUrls: keepCaptured && current?.jobId === request.jobId ? current.fallbackBeforeUrls : undefined,
+      error: null }));
     try {
-      const result = await automationJobsDatabase.readTargetResultsSnapshot(request.jobId, request.controller.signal);
+      const [result, previews] = await Promise.all([
+        automationJobsDatabase.readTargetResultsSnapshot(request.jobId, request.controller.signal),
+        readBatchResultPreviewsForJob(request.jobId, request.controller.signal),
+      ]);
       if (!isCurrent(request)) return;
       const validatedResult: AutomationJobTargetResultsReadResult = result.status === 'available'
         && result.snapshot.jobId !== request.jobId ? { status: 'corrupt-job' } : result;
       setReview((current) => ({ jobId: request.jobId, loading: false,
         result: keepCaptured && validatedResult.status !== 'available' && current?.jobId === request.jobId
           ? current.result : validatedResult,
+        previews,
         error: keepCaptured && validatedResult.status !== 'available' ? automationJobTargetResultsUnavailable(validatedResult) : null }));
     } catch {
       if (isCurrent(request)) setReview((current) => ({
         jobId: request.jobId, loading: false,
         result: keepCaptured && current?.jobId === request.jobId ? current.result : null,
+        previews: keepCaptured && current?.jobId === request.jobId ? current.previews : undefined,
         error: AUTOMATION_JOB_TARGET_RESULTS_COPY.readFailed,
       }));
     }
@@ -242,7 +258,25 @@ export function useAutomationJobTargetResults(
 
   const snapshot = review?.result?.status === 'available' ? review.result.snapshot : null;
   const durableJob = snapshot ? jobs.find((job) => job.id === snapshot.jobId) : null;
+  const fallbackBeforeUrls = (() => {
+    if (!durableJob) return undefined;
+    const projects = useLibraryStore.getState().projects;
+    const urls = new Map<number, string>();
+    durableJob.plan.attachments.forEach((attachment, ordinal) => {
+      if (attachment.kind !== 'project-document') return;
+      const project = projects.find((entry) => entry.id === attachment.projectId);
+      const ref = project?.documents.find((entry) => entry.id === attachment.documentRefId);
+      if (ref && isBoundedLocalLibraryThumbnail(ref.thumbnail)) {
+        urls.set(ordinal, ref.thumbnail);
+      }
+    });
+    return urls.size > 0 ? urls : undefined;
+  })();
+  const enrichedReview: AutomationJobTargetResultsReview | null =
+    review && fallbackBeforeUrls && !review.fallbackBeforeUrls
+      ? { ...review, fallbackBeforeUrls }
+      : review;
   const stale = snapshot !== null && (!durableJob || durableJob.updatedAt !== snapshot.updatedAt);
-  return { review, stale, feedback, reviewFeedback, downloadJobId, openReview, closeReview,
+  return { review: enrichedReview, stale, feedback, reviewFeedback, downloadJobId, openReview, closeReview,
     refreshReview, downloadDirect, downloadCaptured, downloadMatching, restoreReviewFocus, retire };
 }

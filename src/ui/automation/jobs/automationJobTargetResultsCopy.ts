@@ -49,6 +49,31 @@ export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
   missingEvidence: 'No durable ledger entry is available for this captured target.',
   corruptEvidence: 'This target’s durable ledger entry could not be validated.',
   mismatchedEvidence: 'The ledger identity does not match this captured target.',
+  viewModeLabel: 'Target results layout',
+  gridView: 'Results Grid',
+  tableView: 'Status Table',
+  before: 'Before',
+  after: 'After',
+  noBeforePreview: 'No source preview',
+  noAfterPreview: 'No output preview',
+  failedOutputBadge: 'Needs Review',
+  compareCardAction: (name: string) => `Compare before and after for “${name}”`,
+  compareHint: 'Click to compare large',
+  compareDialogTitle: (ordinal: number, name: string) => `#${ordinal.toString()} · ${name}`,
+  compareDialogDescription: 'Drag the split handle or use the slider to compare before and after.',
+  compareModeLabel: 'Comparison view',
+  compareSplit: 'Split',
+  compareSideBySide: 'Side by Side',
+  compareBeforeOnly: 'Before Only',
+  compareAfterOnly: 'After Only',
+  splitSliderLabel: 'Before and after split position',
+  splitValueText: (percent: number) => `${Math.round(percent).toString()}% before`,
+  previousTarget: 'Previous Target',
+  nextTarget: 'Next Target',
+  downloadCountBadge: (count: number | null) =>
+    count === null ? 'Downloads unavailable' : countNoun(count, 'download'),
+  attentionSummary: (count: number) =>
+    `${countNoun(count, 'target')} need visual or ledger review.`,
 });
 
 const STATUS_LABELS = Object.freeze({
