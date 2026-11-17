@@ -1,3 +1,5 @@
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { useAgentWorkspaceStore } from './agentWorkspaceLayout';
 import { takeEngineLinkArrival } from './engineOffer';
 
@@ -5,6 +7,7 @@ import { takeEngineLinkArrival } from './engineOffer';
 export function openAskEntry(available: boolean): boolean {
   const workspace = useAgentWorkspaceStore.getState();
   if (!available || workspace.liveRunGuard) return false;
+  useAgentWorkspaceStore.setState({ projectScopeId: useEditorStore.getState().hubOpen ? useLibraryStore.getState().hubProjectId : null });
   workspace.setSurface('ask');
   workspace.openWorkspace();
   return true;

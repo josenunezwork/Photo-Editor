@@ -44,7 +44,7 @@ const EXPORT_COMMAND_ID = 'editor.file.export-as';
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 
-export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null }>;
+export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null }>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -310,7 +310,7 @@ export function AskExperience(props: AskExperienceProps) {
   const skippedParts = view.reply?.kind === 'draft' ? (view.reply.skipped ?? []) : [];
   const projectReply = latestMessage && props.projectRequest?.matches(latestMessage.text) ? latestMessage.reply ?? null : null;
   const enginePrompt = decideAskEnginePrompt({
-    canConnect: projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined,
+    canConnect: !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined,
     requestText: engineWords,
     hasDraft: currentRequestDrafted,
     hasTools,
@@ -322,7 +322,7 @@ export function AskExperience(props: AskExperienceProps) {
   if (replySettledForPrompt && enginePrompt.kind === 'full' && latestMessage && firstEnginePromptRef.current.messageId === null) {
     firstEnginePromptRef.current.messageId = latestMessage.id;
   }
-  const engineReply = projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
+  const engineReply = !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
@@ -683,6 +683,7 @@ export function AskExperience(props: AskExperienceProps) {
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
       onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
       canAdmitCurrentPhoto={canAdmitCurrentPhoto}
+      projectScopeLabel={props.projectScopeLabel}
       simplifiedEmpty={simplifiedEmpty}
       taskWorkspaceActive={taskWorkspaceActive} engineStatus={taskWorkspaceActive ? slots?.engineStatus : null}
       titleId={`${id}-title`} />}

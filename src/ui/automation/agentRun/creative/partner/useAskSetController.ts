@@ -1,3 +1,4 @@
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -366,7 +367,9 @@ export function useAskSetController(options: {
       const openDoc = useEditorStore.getState().document;
       const linkedProjectId = openDoc ? getProjectDocumentLink(openDoc.id)?.projectId ?? null : null;
       const library = useLibraryStore.getState();
-      const activeProjectId = linkedProjectId ?? library.hubProjectId;
+      const projectScopeId = useAgentWorkspaceStore.getState().projectScopeId;
+      const referenceDocument = projectScopeId ? null : openDoc;
+      const activeProjectId = projectScopeId ?? linkedProjectId ?? library.hubProjectId;
       const project = activeProjectId
         ? library.projects.find(item => item.id === activeProjectId) ?? null
         : null;
@@ -505,7 +508,7 @@ export function useAskSetController(options: {
         return;
       }
 
-      if (compiled.referenceLook?.target === 'current' && !openDoc) {
+      if (compiled.referenceLook?.target === 'current' && !referenceDocument) {
         const selected = rawTargets.flatMap((target, index) => target.projectRefId && selectedIds.has(target.projectRefId) ? [index + 1] : []);
         if (selected.length !== 1) {
           pendingReferenceRef.current = compiled;
@@ -543,18 +546,18 @@ export function useAskSetController(options: {
       let unchangedReferenceTileId: string | null = null;
       if (compiled.referenceLook) {
         const refSpec = compiled.referenceLook;
-        if (refSpec.target === 'current' && openDoc && actionsRef.current?.sampleAskSetDocument) {
+        if (refSpec.target === 'current' && referenceDocument && actionsRef.current?.sampleAskSetDocument) {
           try {
-            const sampled = await actionsRef.current.sampleAskSetDocument(openDoc, 256);
+            const sampled = await actionsRef.current.sampleAskSetDocument(referenceDocument, 256);
             referenceProfile = deriveReferenceLookProfile({
-              document: openDoc,
+              document: referenceDocument,
               rgba: sampled.data,
               width: sampled.width,
               height: sampled.height,
               extraWords: refSpec.extraWords,
             });
             if (!refSpec.extraWords) {
-              const linkedRefId = getProjectDocumentLink(openDoc.id)?.refId;
+              const linkedRefId = getProjectDocumentLink(referenceDocument.id)?.refId;
               const matchEntry = rawTargets.find(t => t.tabId === tabsState.activeTabId || (linkedRefId && t.projectRefId === linkedRefId));
               if (matchEntry) unchangedReferenceTileId = matchEntry.id;
             }

@@ -1,3 +1,7 @@
+import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import type { AskSetRequest } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
 import { askProjectConversationKey } from './askProjectConversations';
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
@@ -59,6 +63,10 @@ vi.mock('@/ui/automation/agentRun/creative/partner/AskSetSheet', () => ({
     <button type="button" onClick={onClose}>Close sheet</button></div>,
 }));
 
+vi.mock('@/ui/automation/agentRun/creative/partner/AskSetRuntime', () => ({
+  AskSetRuntime: ({ request }: { request: AskSetRequest }) => <output data-testid="set-draft">{JSON.stringify(request.intent)}</output>,
+}));
+
 const seriesHost = vi.hoisted(() => ({ runtime: { dispose: vi.fn(), stop: vi.fn(), prepare: vi.fn() }, get: vi.fn(), peek: vi.fn(() => null) }));
 vi.mock('@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost', () => ({
   getCreativePartnerSeriesRuntimeV1: seriesHost.get,
@@ -85,7 +93,7 @@ afterEach(() => {
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
   vi.clearAllMocks();
   useEditorStore.setState({ document: null });
-  useAgentWorkspaceStore.setState({ automatic: false, surface: 'legacy', editorPanelsVisible: false, open: false });
+  useAgentWorkspaceStore.setState({ projectScopeId: null, automatic: false, surface: 'legacy', editorPanelsVisible: false, open: false });
   useLibraryStore.setState({ projects: [] });
   seriesHost.get.mockReset(); seriesHost.get.mockReturnValue(seriesHost.runtime);
   savedRecords.list.mockReset(); savedRecords.list.mockResolvedValue({ status: 'unavailable' });
@@ -1729,4 +1737,48 @@ it('keeps an open photo’s conversation per document and shows the project thre
   expect(await screen.findByText('project-wide words')).toBeTruthy();
   expect(screen.getByRole('button', { name: ASK_PROJECT_COPY.startFresh })).toBeTruthy();
   localStorage.removeItem(askProjectConversationKey(project.id, 1));
+});
+
+
+describe('Ask entered from a project', () => {
+  it.each(['make these consistent', 'put every product on white'])('keeps “%s” on the local set path with a previous editor photo and engine setup', async words => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const oldPhoto = createBlankDocument(8, 8, 'Previous editor photo');
+    useEditorStore.setState({ document: oldPhoto, hubOpen: false });
+    rememberProjectDocumentLink(oldPhoto.id, { projectId: 'other-project', refId: 'other-photo' });
+    const project = { id: 'set-project', name: 'Products', createdAt: 1, updatedAt: 1,
+      documents: [1, 2, 3].map(n => ({ id: `product-${n}`, title: `Product ${n}`, width: 4000, height: 3000,
+        layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `tile-${n}` } })) };
+    useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+    rememberProjectPhotoSelection(project.id, ['product-1', 'product-3']);
+    useAgentWorkspaceStore.setState({ projectScopeId: project.id });
+    const { admitSource, dispatch } = sessionFixture();
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    try {
+      const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      const header = rendered.container.querySelector('[data-ask-header]')!;
+      expect(within(header as HTMLElement).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 2)).className).not.toContain('sr-only');
+      expect(within(header as HTMLElement).queryByText(ASK_COPY.wholePhoto)).toBeNull();
+      act(() => {
+        rememberProjectPhotoSelection(project.id, []);
+        useAgentWorkspaceStore.getState().openWorkspace();
+      });
+      expect(within(header as HTMLElement).getByText(ASK_SET_REVIEW_COPY.projectScopeHint(project.name, 3))).toBeTruthy();
+      act(() => {
+        rememberProjectPhotoSelection(project.id, ['product-1', 'product-3']);
+        useAgentWorkspaceStore.getState().openWorkspace();
+      });
+      fireEvent.change(composer, { target: { value: words } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      const draft = JSON.parse((await screen.findByTestId('set-draft')).textContent!);
+      expect(draft.engineStepWords).toBeNull();
+      if (words.includes('consistent')) expect(draft.toneMatch).toBe('full');
+      else expect(draft.backgroundFill.hex).toBe('#ffffff');
+      expect(screen.queryByTestId('engine-task')).toBeNull();
+      expect(admitSource).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(oldPhoto);
+    } finally { generalImageSessionSetup.clear(); }
+  });
 });

@@ -1632,3 +1632,15 @@ it('replaces the project scope hint with live set progress and a ready count', (
   expect(screen.getByText(ASK_SET_REVIEW_COPY.readyCounts(15, 0, 0, 0))).toBeTruthy();
   expect(screen.queryByText(ASK_SET_REVIEW_COPY.preparingProgress(2, 15))).toBeNull();
 });
+
+
+it.each(['make these consistent', 'put every product on white'])('keeps the engine closed while the local set review owns “%s”', async words => {
+  const onOpenEngine = vi.fn(), onConnectEngine = vi.fn();
+  const input = props({ view: { ...noSource(), refusal: 'unsupported' }, draft: { text: words, context: null },
+    onOpenEngine, onConnectEngine, messages: [{ id: 'set-request', role: 'user', text: words, replyDrafted: false }] });
+  const mounted = render(<AskExperience {...input} canAdmitProjectSet setReviewOpen />);
+  fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
+  await act(async () => {});
+  expect(onOpenEngine).not.toHaveBeenCalled();
+  expect(onConnectEngine).not.toHaveBeenCalled();
+});

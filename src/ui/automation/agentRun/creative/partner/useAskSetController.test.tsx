@@ -1,3 +1,5 @@
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +25,7 @@ const project: LibraryProject = { id: 'project', name: 'Photos', createdAt: 1, u
     layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${i + 1}` } })) };
 
 beforeEach(() => {
+  useAgentWorkspaceStore.setState({ projectScopeId: null });
   useEditorStore.setState({ document: null });
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
@@ -89,4 +92,21 @@ it('retains the kept open-tab state when another tile is changed', async () => {
   expect(result.current.view.tiles[0]?.status).toBe('kept');
   act(() => result.current.toggleChecked('tab-2', false));
   expect(result.current.view.tiles[0]?.status).toBe('kept');
+});
+
+
+it('drafts the selected project rather than the unrelated editor photo’s project', async () => {
+  const previous = createBlankDocument(20, 20, 'Previous photo');
+  rememberProjectDocumentLink(previous.id, { projectId: 'unrelated', refId: 'old' });
+  useEditorStore.setState({ document: previous });
+  useAgentWorkspaceStore.setState({ projectScopeId: project.id });
+  rememberProjectPhotoSelection(project.id, ['photo-1', 'photo-3']);
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make these consistent')));
+  expect(result.current.view.scope).toBe('selection');
+  expect(result.current.view.projectId).toBe(project.id);
+  expect(result.current.view.tiles.map(tile => tile.projectRefId)).toEqual(['photo-1', 'photo-3']);
+  expect(result.current.view.tiles.every(tile => tile.status === 'ready')).toBe(true);
+  expect(useEditorStore.getState().document).toBe(previous);
+  useAgentWorkspaceStore.setState({ projectScopeId: null });
 });

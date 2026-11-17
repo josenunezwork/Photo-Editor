@@ -247,10 +247,11 @@ function activeProjectExport(props: CreativePartnerWorkspaceHostProps): boolean 
 }
 
 export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHostProps) {
+  const projectScopeId = useAgentWorkspaceStore(state => state.projectScopeId);
   const stableDocIdRef = useRef('');
   const documentId = useEditorStore(state => {
     if (state.automationDocumentIsolationActive) return stableDocIdRef.current;
-    const next = state.document?.id ?? '';
+    const next = projectScopeId ? '' : state.document?.id ?? '';
     stableDocIdRef.current = next;
     return next;
   });
@@ -340,9 +341,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const actions = useCanvasActions();
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
-  const currentDocumentName = useEditorStore(state => state.document?.name ?? null);
-  const currentDocumentId = useEditorStore(state => state.document?.id ?? null);
-  const preparationEnabled = !automatic || currentDocumentId !== null && interactedPhoto === currentDocumentId;
+  const projectScopeId = useAgentWorkspaceStore(state => state.projectScopeId);
+  const currentDocumentName = useEditorStore(state => projectScopeId ? null : state.document?.name ?? null);
+  const currentDocumentId = useEditorStore(state => projectScopeId ? null : state.document?.id ?? null);
+  const preparationEnabled = !projectScopeId && (!automatic || currentDocumentId !== null && interactedPhoto === currentDocumentId);
   // The document object is replaced on every edit, so its identity is the cheapest "something changed" signal.
   const currentDocumentRevision = useEditorStore(state => state.document);
   const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
@@ -425,10 +427,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [savedSeriesId, setSavedSeriesId] = useState<string | null>(null);
   const libraryProjects = useLibraryStore(state => state.projects);
   const hubProjectId = useLibraryStore(state => state.hubProjectId);
+  // Selection lives outside React; an explicit navigation refreshes it even when the project is unchanged.
+  const scopeNavigation = useAgentWorkspaceStore(state => state.focusRequest);
   const documentTabsCount = useDocumentTabsStore(state => state.tabs.filter(tab => tab.kind === 'document').length);
   const availableSet = useMemo(() => {
     const linkedProjectId = currentDocumentId ? getProjectDocumentLink(currentDocumentId)?.projectId ?? null : null;
-    const pid = linkedProjectId ?? hubProjectId;
+    const pid = projectScopeId ?? linkedProjectId ?? hubProjectId;
     const project = pid ? libraryProjects.find(item => item.id === pid) ?? null : null;
     if (project) {
       const selectedIds = projectPhotoSelection(project.id).filter(id =>
@@ -455,7 +459,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       };
     }
     return { availableCount: 0, label: null };
-  }, [currentDocumentId, documentTabsCount, hubProjectId, libraryProjects]);
+  }, [currentDocumentId, documentTabsCount, hubProjectId, libraryProjects, projectScopeId, scopeNavigation]);
   const [documentMessages, setDocumentMessages] = useState<readonly AskMessage[]>(conversation.messages);
   const messages = projectWorkspace?.thread?.messages ?? documentMessages;
   const setMessages = projectWorkspace?.thread?.update ?? setDocumentMessages;
@@ -698,11 +702,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [currentDocumentId]);
 
   useEffect(() => useEditorStore.subscribe((next, previous) => {
-    if (next.document?.id !== previous.document?.id) {
+    if (!projectScopeId && next.document?.id !== previous.document?.id) {
       replayAbort.current?.abort();
       sessionRef.current?.dispose();
     }
-  }), []);
+  }), [projectScopeId]);
 
   // Native warmup competes for the same GPU while the engine prepares the requested photo.
   useEffect(() => {
@@ -1135,6 +1139,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // MAGIC1 addition A: quick edits stay on the device. The on-device planner reads the words first; only a request it
   // cannot serve whole (any part unsupported, needing an area or an answer) goes to the engine.
   const onDeviceServes = (text: string): boolean => {
+    const set = detectAvailableAskSetContext();
+    const intent = set.availableCount > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: set.availableCount }) : null;
+    if (intent && !intent.engineStepWords) return true;
     const document = useEditorStore.getState().document;
     const photo = photoNow();
     const activeArea = resolveActiveAskArea(document);
@@ -1540,6 +1547,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
         canAdmitProjectSet={availableSet.availableCount > 0}
         projectSetLabel={availableSet.label}
+        projectScopeLabel={projectScopeId ? availableSet.label : null}
         setReviewOpen={askSet.view.open}
         setReviewStatus={askSet.status}
         subjectBackgroundEligible={subjectBackgroundEligible}

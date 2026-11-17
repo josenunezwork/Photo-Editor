@@ -1,15 +1,37 @@
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { createBlankDocument } from '@/model/Document';
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useAgentWorkspaceStore } from './agentWorkspaceLayout';
 import { openAskEntry, openAskOnEngineLinkArrival } from './askEntryRouting';
 import { consumeEngineOfferFromLocation, takeEngineLinkArrival } from './engineOffer';
 
-beforeEach(() => useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false, editorPanelsVisible: false }));
+beforeEach(() => {
+  useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false, editorPanelsVisible: false, projectScopeId: null });
+  useEditorStore.setState({ document: null, hubOpen: false });
+  useLibraryStore.setState({ hubProjectId: null });
+});
 
 describe('Ask entry routing', () => {
   it('opens the existing Ask surface without requiring a document', () => {
     expect(openAskEntry(true)).toBe(true);
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', editorPanelsVisible: false });
+  });
+
+  it('captures project scope from the Hub while retaining the previous editor photo', () => {
+    const photo = createBlankDocument(8, 8, 'Previous photo');
+    useEditorStore.setState({ document: photo, hubOpen: true });
+    useLibraryStore.setState({ hubProjectId: 'selected-project' });
+    expect(openAskEntry(true)).toBe(true);
+    expect(useAgentWorkspaceStore.getState().projectScopeId).toBe('selected-project');
+    expect(useEditorStore.getState().document).toBe(photo);
+    useEditorStore.setState({ hubOpen: false });
+    openAskEntry(true);
+    expect(useAgentWorkspaceStore.getState().projectScopeId).toBeNull();
+    useAgentWorkspaceStore.setState({ projectScopeId: 'selected-project' });
+    useAgentWorkspaceStore.getState().reservePhoto(photo.id);
+    expect(useAgentWorkspaceStore.getState().projectScopeId).toBeNull();
   });
 
   it('leaves the current surface intact for absent artifacts or a live legacy run', () => {
