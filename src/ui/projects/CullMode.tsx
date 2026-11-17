@@ -661,10 +661,10 @@ export function CullMode() {
         </div>
         <span aria-atomic="true" className="sr-only" data-cull-current-status="true" data-cull-status-generation={liveStatusGeneration.toString()} role="status">{liveStatus}</span>
 
-        {/* Photo identity takes priority over the shortcut legend on 1280px and narrower desktops. */}
+        {/* Photo identity takes priority over the shortcut legend until wide desktop widths fit both cleanly. */}
         {persistenceFailure || currentPending ? null : (
           <span
-            className="ml-auto hidden min-w-0 max-w-[26rem] shrink truncate text-[10px] text-muted min-[1400px]:inline"
+            className="ml-auto hidden min-w-0 shrink truncate text-[10px] text-muted 2xl:inline"
             data-cull-key-legend="true"
             title={CULL_KEY_LEGEND}
           >

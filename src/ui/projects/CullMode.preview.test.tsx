@@ -418,7 +418,7 @@ describe('automatic linked-photo previews', () => {
     expect(photoTitle?.className).toContain('flex-1');
     expect(photoTitle?.className).toContain('sm:min-w-[8rem]');
     expect(legend?.className).toContain('hidden');
-    expect(legend?.className).toContain('min-[1400px]:inline');
+    expect(legend?.className).toContain('2xl:inline');
     expect(legend?.className).not.toContain('shrink-0');
   });
 });
