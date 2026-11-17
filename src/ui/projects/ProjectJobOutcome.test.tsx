@@ -1,0 +1,37 @@
+import { projectJobHistory } from '@/ui/automation/jobs/job-history-lazy/jobHistoryModel';
+import { automationJobSavedControlState } from '@/ui/automation/jobs/automationJobControlOutcomes';
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { automationJobOutcomeLabel, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { ProjectJobOutcome, projectJobOutcome } from './ProjectJobOutcome';
+
+const job = { attempts: [], steps: [], control: { kind: 'none' }, updatedAt: 2, pinned: false, id: 'partial', createdAt: 2, status: 'succeeded', artifacts: [],
+  plan: { target: { kind: 'project', projectId: 'shop' }, recipeSnapshot: { name: 'Recipe', steps: [{ type: 'isolate-subject' }] } },
+  batchSummary: { processed: 14, skipped: 6, needsCheck: 2 },
+} as unknown as AutomationJobRecord;
+
+afterEach(() => { cleanup(); useAutomationJobsStore.setState({ jobs: [] }); });
+
+it('shows the same partial outcome in the project Hub and opens its exact filtered review', () => {
+  useAutomationJobsStore.setState({ jobs: [job] });
+  const listener = vi.fn();
+  window.addEventListener('gimpshop:open-automation-jobs', listener);
+  render(<ProjectJobOutcome projectId="shop" />);
+  expect(screen.getByText(`Recipe · ${automationJobOutcomeLabel(job)}`)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: JOB_OUTCOME_COPY.reviewSkipped }));
+  expect((listener.mock.calls[0]![0] as CustomEvent).detail).toEqual({ opener: 'job-results', jobId: job.id });
+  window.removeEventListener('gimpshop:open-automation-jobs', listener);
+});
+
+it('selects only the latest terminal job for this project', () => {
+  expect(projectJobOutcome([job, { ...job, createdAt: 1, id: 'older' }], 'shop')?.id).toBe(job.id);
+  expect(projectJobOutcome([job], 'elsewhere')).toBeNull();
+});
+
+it('carries the outcome into captured job history and saved-control state', () => {
+  expect(projectJobHistory(job, 3).outcomeLabel).toBe(automationJobOutcomeLabel(job));
+  expect(automationJobSavedControlState(job).outcomeLabel).toBe(automationJobOutcomeLabel(job));
+});

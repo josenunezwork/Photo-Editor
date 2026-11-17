@@ -1,3 +1,4 @@
+import { automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 // @vitest-environment jsdom
 /**
  * R107 — the Cancel confirmation on a live batch.
@@ -144,8 +145,11 @@ describe('cancelling a live batch', () => {
         const narration = document.querySelector<HTMLElement>(
           '[data-automation-job="batch-job"] [data-automation-job-narration="status"]',
         );
-        expect(narration?.textContent).toContain(status === 'succeeded' ? 'Succeeded.' : `${status[0]!.toUpperCase()}${status.slice(1)}.`);
-        expect(narration?.textContent).toContain('1 of 2 targets settled: 1 processed target · 0 skipped targets.');
+        if (status === 'succeeded') expect(narration?.textContent).toContain(automationJobOutcomeLabel(batch(status)));
+        else {
+          expect(narration?.textContent).toContain(`${status[0]!.toUpperCase()}${status.slice(1)}.`);
+          expect(narration?.textContent).toContain('1 of 2 targets settled: 1 processed target · 0 skipped targets.');
+        }
       });
     },
   );

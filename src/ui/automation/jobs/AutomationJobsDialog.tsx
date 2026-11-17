@@ -1,3 +1,4 @@
+import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { formatBytes } from '@/lib/document/documentStats';
 import {
@@ -107,7 +108,6 @@ import {
   automationJobRequiresReview,
   automationJobResumeMessage,
   automationJobSelectedTargetCount,
-  automationJobStatusLabel,
   automationJobSections,
   automationJobThroughput,
   canResumeAutomationJob,
@@ -210,6 +210,7 @@ export interface AutomationJobsDialogProps {
 export interface AutomationJobsExactTarget {
   readonly jobId: string;
   readonly requestToken: string;
+  readonly source?: 'job-attention' | 'job-critic' | 'job-results';
 }
 
 const automationJobsOperationalFocusCandidates = [
@@ -1150,10 +1151,10 @@ function JobRow({
         <span
           className={
             'shrink-0 rounded border px-2 py-1 text-[10px] font-medium ' +
-            statusClass(job.status)
+            automationJobHasSkippedPhotos(job) ? 'border-warn-border bg-warn-surface text-primary' : statusClass(job.status)
           }
         >
-          {automationJobStatusLabel(job.status)}
+          {automationJobOutcomeLabel(job)}
         </span>
       </div>
 
@@ -1500,7 +1501,7 @@ function JobRow({
             </button>
           </>
         ) : null}
-        {job.plan.kind === 'project-batch-v1' ? (
+        {job.plan.kind === 'project-batch-v1' || job.plan.kind === 'project-look-rollout-v1' || job.plan.kind === 'creative-series-adaptation-v1' ? (
           <>
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
@@ -1511,7 +1512,7 @@ function JobRow({
             }}
             type="button"
           >
-            {AUTOMATION_JOB_TARGET_RESULTS_COPY.review}
+            {automationJobHasSkippedPhotos(job) ? JOB_OUTCOME_COPY.reviewSkipped : AUTOMATION_JOB_TARGET_RESULTS_COPY.review}
           </button>
           <button
             aria-busy={pending === 'target-results'}
@@ -1856,8 +1857,8 @@ export function AutomationJobsDialog({
     retireCheckpointReview();
     retireHistoryReview();
     retireStartReview();
-    openTargetResultsReview(jobId, trigger);
-  }, [retireCheckpointReview, retireHistoryReview, retireStartReview, openTargetResultsReview]);
+    openTargetResultsReview(jobId, trigger, jobs.some(job => job.id === jobId && automationJobHasSkippedPhotos(job)));
+  }, [retireCheckpointReview, retireHistoryReview, retireStartReview, openTargetResultsReview, jobs]);
   const openCheckpointReview = useCallback((jobId: string, trigger: HTMLElement) => {
     retireTargetResults();
     retireHistoryReview();
@@ -2362,8 +2363,9 @@ export function AutomationJobsDialog({
       destination.scrollIntoView({ block: 'nearest' });
       destination.focus({ preventScroll: true });
     }
+    if (exactTarget.source === 'job-results' && exactRow) openTargetResults(exactTarget.jobId, exactRow);
     onExactTargetResolved?.(exactTarget);
-  }, [announceDialog, exactTarget, focusAttention, hydrationState, loading, onExactTargetResolved, open, openingRefreshRecord, retirePresentation, retireResumePresentation, sections]);
+  }, [announceDialog, exactTarget, focusAttention, hydrationState, loading, onExactTargetResolved, open, openTargetResults, openingRefreshRecord, retirePresentation, retireResumePresentation, sections]);
 
   useEffect(() => {
     const currentStore = useAutomationJobsStore.getState();

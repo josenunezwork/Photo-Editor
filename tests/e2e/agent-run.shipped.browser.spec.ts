@@ -1,3 +1,4 @@
+import { automationJobPhotoCountsLabel, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { PROJECT_AUTOMATION_LOCAL_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
@@ -734,7 +735,7 @@ test('ships AI & Batch Treatment as an import-only surface and queues a real Bat
   const job = jobs.getByRole('article').filter({ hasText: 'Social Pack Starter' });
   await expect(job).toBeVisible({ timeout: 60_000 });
   await expect(job).toContainText('Project: Shipped Batch Treatment');
-  await expect(job).toContainText(/Queued|Running|Succeeded|Failed|Cancelled|Interrupted|Paused/);
+  await expect(job).toContainText(/Queued|Running|Done|Failed|Cancelled|Interrupted|Paused/);
   // Return: Escape dismisses the inbox and hands the planner back. The header
   // Close control is asserted present here; its click while the batch runner
   // churns tabs was a real defect (R74: the input fence refused an SVG icon
@@ -1033,7 +1034,7 @@ test('saving another project brief leaves the current document and hub unchanged
 
 /** The status words a Jobs row displays; used to record what this case observed. */
 const SHIPPED_JOB_STATUS_WORDS =
-  /(Queued|Running|Paused|Succeeded|Failed|Cancelled|Interrupted)/u;
+  /(Queued|Running|Paused|Done|Failed|Cancelled|Interrupted)/u;
 
 async function shippedJobStatus(row: Locator): Promise<string> {
   // A row that is between two sections for one frame is not an error; returning
@@ -1191,7 +1192,7 @@ test('ships pause, resume and stop for a real Batch Treatment, and returns to th
   expect(
     observed,
     `this case must act on a live job; observed: ${observed.join(' → ')}`,
-  ).not.toContain('Succeeded');
+  ).not.toContain('Done');
   // The pause settles at a completed target boundary, which is what makes a
   // resume defensible; the row says so in the product's own words.
   await expect(row).toContainText('Resume continues only the remaining targets.', live);
@@ -1363,9 +1364,9 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
     observed,
     async () => {
       const status = await shippedJobStatus(row);
-      return status === 'Cancelled' || status === 'Succeeded';
+      return status === 'Cancelled' || status === 'Done';
     },
-    'The batch a Stop was taken on never settled as Cancelled or Succeeded.',
+    'The batch a Stop was taken on never settled as Cancelled or Done.',
     180_000,
   );
   const settledMs = Date.now() - pressedAt;
@@ -1402,7 +1403,7 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
     + `observed: ${observed.join(' → ')}; durable: ${JSON.stringify(durable)}`,
   );
 
-  if (settled === 'Succeeded') {
+  if (settled === 'Done') {
     // The runner outran the request. The row must say so; without it the press
     // is a silent no-op, which is the finding.
     await expect(row).toContainText(AUTOMATION_JOB_LATE_CANCEL_COPY.batchFinished, live);
@@ -1442,24 +1443,26 @@ test('reports an opaque stamp as needing a check without exporting it, then expo
   await planner.getByRole('button', { name: 'View Jobs' }).click();
   const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
   const row = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
-  await expect.poll(() => shippedJobStatus(row), { timeout: 90_000 }).toBe('Succeeded');
+  await expect.poll(() => shippedJobStatus(row), { timeout: 90_000 }).toBe('Done');
   await expect(row.getByRole('progressbar')).toHaveAccessibleName(
     '2 of 2 targets settled: 1 processed target · 1 skipped target',
   );
   await expect(row).toContainText('2 browser download requests initiated');
+  await expect(row).toContainText(automationJobPhotoCountsLabel({ processed: 1, skipped: 1, needsCheck: 1 }, true));
   await expect.poll(() => [...downloads].sort()).toEqual([
     'cutout-product-marketplace-white.jpg',
     'cutout-product-transparent-source.png',
   ]);
 
   // Target Results reads the durable per-target ledger, including execution order and export receipts.
-  await row.getByRole('button', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.review, exact: true }).click();
+  await row.getByRole('button', { name: JOB_OUTCOME_COPY.reviewSkipped, exact: true }).click();
   const results = page.getByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title, exact: true });
+  await results.getByRole('button', { name: TARGET_RESULTS_REVIEW_COPY.all, exact: true }).click();
   await results.getByRole('button', { name: TARGET_RESULTS_REVIEW_COPY.tableView, exact: true }).click();
   const targets = results.locator('tbody tr');
   await expect(targets).toHaveCount(2);
   await expect(targets.nth(0).locator('th, td')).toHaveText([
-    '1', 'opaque-stamp', 'Skipped', '0', RECIPE_SUBJECT_CUTOUT_COPY.needsCheck,
+    '1', 'opaque-stamp', TARGET_RESULTS_REVIEW_COPY.needsCheck, '0', RECIPE_SUBJECT_CUTOUT_COPY.needsCheck,
   ]);
   await expect(targets.nth(1).locator('th, td')).toHaveText([
     '2', 'cutout-product', 'Succeeded', '2', AUTOMATION_JOB_TARGET_RESULTS_COPY.noReason,

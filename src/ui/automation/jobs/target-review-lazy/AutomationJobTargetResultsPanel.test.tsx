@@ -275,3 +275,21 @@ it('inspects recipe target results at 100% with synchronized pan and native snap
   await user.click(within(compareDialog).getByRole('button', { name: COPY.fit }));
   expect(compareDialog.querySelector('[data-batch-compare-zoom-readout]')?.textContent).toContain('Fit');
 });
+
+it('opens skipped photos immediately and retains the selected filter when investigation expands', async () => {
+  render(<AutomationJobTargetResults
+    review={{ jobId: 'partial', attentionOnly: true, loading: false, error: null,
+      result: { status: 'available', snapshot: { jobId: 'partial', updatedAt: 1, rows: [
+        { ordinal: 0, name: 'Changed photo', evidence: 'matched', status: 'succeeded', downloadRequestCount: 0, reason: null },
+        { ordinal: 1, name: 'Skipped photo', evidence: 'matched', status: 'skipped', downloadRequestCount: 0, reason: 'Needs a check' },
+      ] } } }}
+    stale={false} feedback={null} onClose={vi.fn()} onRefresh={vi.fn()} onDownload={vi.fn()}
+    onDownloadMatching={vi.fn(async () => undefined)} onRestoreFocus={vi.fn()} />);
+  expect(screen.queryByText('Changed photo')).toBeNull();
+  expect(screen.getByText('Skipped photo')).toBeTruthy();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: COPY.all }));
+  await user.click(screen.getByRole('button', { name: COPY.findAndFilter }));
+  expect((await screen.findByRole('combobox', { name: TARGET_REVIEW_COPY.filter }) as HTMLSelectElement).value).toBe('all');
+  expect(screen.getByText('Changed photo')).toBeTruthy();
+});

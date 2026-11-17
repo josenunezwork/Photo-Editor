@@ -1,3 +1,4 @@
+import { automationJobOutcomeLabel, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import {
   CREATIVE_SERIES_JOB_KIND,
   DEFAULT_AUTOMATION_JOBS_POLICY,
@@ -282,7 +283,7 @@ const STATUS_LABEL: Readonly<Record<AutomationJobStatus, string>> =
     running: 'Running',
     paused: 'Paused',
     interrupted: 'Interrupted',
-    succeeded: 'Succeeded',
+    succeeded: JOB_OUTCOME_COPY.done,
     failed: 'Failed',
     cancelled: 'Cancelled',
   });
@@ -526,8 +527,9 @@ export function automationJobDisplayName(
 }
 
 export function automationJobOutcomeSummary(
-  job: Pick<AutomationJobRecord, 'status' | 'plan' | 'artifacts'>,
+  job: Pick<AutomationJobRecord, 'status' | 'plan' | 'artifacts' | 'batchSummary'>,
 ): AutomationJobOutcomeSummary | null {
+  if (job.status === 'succeeded') return { text: automationJobOutcomeLabel(job), hasMetrics: Boolean(job.batchSummary || job.artifacts.some(artifact => artifact.kind === 'report' && artifact.metrics)) };
   const targetCount = automationJobSelectedTargetCount(job);
   const report = job.artifacts.find(
     (
@@ -537,8 +539,7 @@ export function automationJobOutcomeSummary(
   );
 
   if (
-    (job.status === 'succeeded' ||
-      job.status === 'failed' ||
+    (job.status === 'failed' ||
       job.status === 'cancelled') &&
     report?.metrics
   ) {
@@ -562,11 +563,6 @@ export function automationJobOutcomeSummary(
   if (job.status === 'paused')
     return {
       text: `Project batch paused for ${targetLabel}.`,
-      hasMetrics: false,
-    };
-  if (job.status === 'succeeded')
-    return {
-      text: `Project batch succeeded with ${targetLabel}.`,
       hasMetrics: false,
     };
   if (job.status === 'failed')
@@ -596,6 +592,7 @@ export function automationJobLiveStatus(
     'artifacts' | 'batchSummary' | 'plan' | 'status' | 'steps'
   >,
 ): string {
+  if (job.status === 'succeeded') return automationJobOutcomeLabel(job);
   const batchProgress = automationJobBatchProgress(job);
   const progress = batchProgress ?? automationJobProgress(job);
   const unit = batchProgress ? 'targets' : 'steps';

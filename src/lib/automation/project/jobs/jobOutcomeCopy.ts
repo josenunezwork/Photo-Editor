@@ -1,4 +1,5 @@
-import type { AutomationJobRecord } from './types';
+import { countNoun } from '@/lib/shell/copyFormat';
+import type { AutomationJobBatchSummary, AutomationJobRecord } from './types';
 
 export const JOB_OUTCOME_COPY = Object.freeze({
   done: 'Done',
@@ -22,13 +23,21 @@ export function automationJobOutcomeLabel(job: OutcomeJob): string {
   }[job.status];
   const report = job.artifacts.find(artifact => artifact.kind === 'report' && artifact.metrics);
   const counts = job.batchSummary ?? (report?.kind === 'report' ? report.metrics : undefined);
-  if (!counts) return job.plan.kind === 'project-batch-v1' ? JOB_OUTCOME_COPY.legacyDone : JOB_OUTCOME_COPY.done;
-  const needsCheck = 'needsCheck' in counts ? counts.needsCheck ?? 0 : 0;
-  const skipped = counts.skipped - needsCheck;
+  if (!counts) return job.plan.kind === 'generic-v1' || job.plan.kind === 'interactive-agent-run-v1' ? JOB_OUTCOME_COPY.done : JOB_OUTCOME_COPY.legacyDone;
   const editsPhotos = job.plan.recipeSnapshot.steps.some(step => !['export', 'operator-note', 'fit-to-window', 'set-foreground-color', 'set-background-color'].includes(step.type));
-  const parts = [`${counts.processed.toLocaleString()} ${editsPhotos ? 'changed' : 'processed'}`];
-  if (skipped > 0) parts.push(`${skipped.toLocaleString()} skipped`);
-  if (needsCheck > 0) parts.push(`${needsCheck.toLocaleString()} ${needsCheck === 1 ? 'needs' : 'need'} a check`);
+  return automationJobPhotoCountsLabel(counts, editsPhotos);
+}
+
+export function automationJobPhotoCountsLabel(
+  counts: Pick<AutomationJobBatchSummary, 'processed' | 'skipped' | 'needsCheck'>,
+  editsPhotos: boolean,
+): string {
+  const needsCheck = counts.needsCheck ?? 0;
+  const skipped = counts.skipped - needsCheck;
+  const processedLabel = editsPhotos ? 'changed' : 'processed';
+  const parts = [countNoun(counts.processed, processedLabel, processedLabel)];
+  if (skipped > 0) parts.push(countNoun(skipped, 'skipped', 'skipped'));
+  if (needsCheck > 0) parts.push(countNoun(needsCheck, 'needs a check', 'need a check'));
   return `${JOB_OUTCOME_COPY.done}: ${parts.join(', ')}`;
 }
 

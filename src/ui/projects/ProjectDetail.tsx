@@ -1,3 +1,4 @@
+import { ProjectJobOutcome } from './ProjectJobOutcome';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
@@ -1374,6 +1375,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       }}
       onDrop={handleIngestDrop}
     >
+      <ProjectJobOutcome projectId={project.id} />
       {/* Hidden multi-file input — Safari/Firefox fallback for "Add files…". */}
       <input
         accept=".png,.jpg,.jpeg,.webp,.psd,.psb,.ora,.gimpshop"

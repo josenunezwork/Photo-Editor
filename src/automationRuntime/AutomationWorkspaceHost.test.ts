@@ -230,3 +230,9 @@ describe('automationJobsLauncherSummary', () => {
     });
   });
 });
+
+it('routes a skipped-photo request to the exact job results', () => {
+  expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-results', jobId: 'partial' } })))
+    .toEqual({ kind: 'job-results', jobId: 'partial' });
+  expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-results' } }))).toBeNull();
+});

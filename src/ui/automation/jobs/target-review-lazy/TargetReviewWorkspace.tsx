@@ -24,6 +24,7 @@ import {
 } from './targetReviewCopy';
 
 interface TargetReviewWorkspaceProps {
+  readonly initialFilter?: TargetReviewCriteria['filter'];
   readonly snapshot: AutomationJobTargetResultsSnapshot;
   readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
   readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
@@ -35,11 +36,11 @@ interface TargetReviewWorkspaceProps {
 const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 
 /** Investigation retains one snapshot witness and scalar criteria, never a second target collection. */
-export function TargetReviewWorkspace({ snapshot, previews, fallbackBeforeUrls, targetSources, loading, onDownloadMatching }: TargetReviewWorkspaceProps) {
+export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, previews, fallbackBeforeUrls, targetSources, loading, onDownloadMatching }: TargetReviewWorkspaceProps) {
   const copy = TARGET_REVIEW_COPY;
   const basicCopy = TARGET_RESULTS_REVIEW_COPY;
   const id = useId();
-  const [criteria, setCriteria] = useState<TargetReviewCriteria>({ query: '', filter: 'all' });
+  const [criteria, setCriteria] = useState<TargetReviewCriteria>({ query: '', filter: initialFilter });
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [position, setPosition] = useState({ witness: new WeakRef(snapshot), page: 0, anchor: snapshot.rows[0]?.ordinal,
     announcement: null as string | null });
@@ -90,7 +91,7 @@ export function TargetReviewWorkspace({ snapshot, previews, fallbackBeforeUrls, 
         </select>
       </label>
       <button className={CONTROL_CLASS} disabled={criteria.query.length === 0} onClick={() => changeCriteria({ ...criteria, query: '' })} type="button">{copy.clearSearch}</button>
-      <button className={CONTROL_CLASS} disabled={criteria.query.length === 0 && criteria.filter === 'all'} onClick={() => changeCriteria({ query: '', filter: 'all' })} type="button">{copy.returnToAll}</button>
+      <button className={CONTROL_CLASS} disabled={criteria.query.length === 0 && criteria.filter === 'all'} onClick={() => changeCriteria({ query: '', filter: initialFilter })} type="button">{copy.returnToAll}</button>
     </div>
     <p className="text-[11px] leading-4 text-secondary" id={`${id}-outcomes`}>{copy.literalOutcomes}</p>
     <div className="flex flex-wrap items-end gap-2">

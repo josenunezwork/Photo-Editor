@@ -32,6 +32,7 @@ export interface BatchTargetNativeSource {
 
 export interface AutomationJobTargetResultsReview {
   readonly jobId: string;
+  readonly attentionOnly?: boolean;
   readonly loading: boolean;
   readonly result: AutomationJobTargetResultsReadResult | null;
   readonly error: string | null;
@@ -42,6 +43,7 @@ export interface AutomationJobTargetResultsReview {
 
 interface TargetResultsRequest {
   readonly jobId: string;
+  readonly attentionOnly?: boolean;
   readonly visit: object;
   readonly session: object;
   readonly trigger: WeakRef<HTMLElement> | null;
@@ -109,12 +111,12 @@ export function useAutomationJobTargetResults(
     requestRef.current === request && sessionRef.current === request.session
       && getVisit() === request.visit, [getVisit]);
 
-  const beginRequest = useCallback((jobId: string, trigger: HTMLElement | null) => {
+  const beginRequest = useCallback((jobId: string, trigger: HTMLElement | null, attentionOnly = false) => {
     const visit = getVisit();
     const session = sessionRef.current;
     if (visit === null || session === null) return null;
     requestRef.current?.controller.abort();
-    const request = { jobId, visit, session, trigger: trigger ? new WeakRef(trigger) : null,
+    const request = { jobId, attentionOnly, visit, session, trigger: trigger ? new WeakRef(trigger) : null,
       controller: new AbortController() };
     requestRef.current = request;
     return request;
@@ -123,7 +125,7 @@ export function useAutomationJobTargetResults(
   const readReview = useCallback(async (request: TargetResultsRequest, keepCaptured: boolean) => {
     setDownloadJobId(null);
     setReviewFeedback(null);
-    setReview((current) => ({ jobId: request.jobId, loading: true,
+    setReview((current) => ({ jobId: request.jobId, attentionOnly: request.attentionOnly, loading: true,
       result: keepCaptured && current?.jobId === request.jobId ? current.result : null,
       previews: keepCaptured && current?.jobId === request.jobId ? current.previews : undefined,
       fallbackBeforeUrls: keepCaptured && current?.jobId === request.jobId ? current.fallbackBeforeUrls : undefined,
@@ -136,14 +138,14 @@ export function useAutomationJobTargetResults(
       if (!isCurrent(request)) return;
       const validatedResult: AutomationJobTargetResultsReadResult = result.status === 'available'
         && result.snapshot.jobId !== request.jobId ? { status: 'corrupt-job' } : result;
-      setReview((current) => ({ jobId: request.jobId, loading: false,
+      setReview((current) => ({ jobId: request.jobId, attentionOnly: request.attentionOnly, loading: false,
         result: keepCaptured && validatedResult.status !== 'available' && current?.jobId === request.jobId
           ? current.result : validatedResult,
         previews,
         error: keepCaptured && validatedResult.status !== 'available' ? automationJobTargetResultsUnavailable(validatedResult) : null }));
     } catch {
       if (isCurrent(request)) setReview((current) => ({
-        jobId: request.jobId, loading: false,
+        jobId: request.jobId, attentionOnly: request.attentionOnly, loading: false,
         result: keepCaptured && current?.jobId === request.jobId ? current.result : null,
         previews: keepCaptured && current?.jobId === request.jobId ? current.previews : undefined,
         error: AUTOMATION_JOB_TARGET_RESULTS_COPY.readFailed,
@@ -151,8 +153,8 @@ export function useAutomationJobTargetResults(
     }
   }, [isCurrent]);
 
-  const openReview = useCallback((jobId: string, trigger: HTMLElement) => {
-    const request = beginRequest(jobId, trigger);
+  const openReview = useCallback((jobId: string, trigger: HTMLElement, attentionOnly = false) => {
+    const request = beginRequest(jobId, trigger, attentionOnly);
     if (!request) return;
     reviewOriginRef.current = request;
     void readReview(request, false);
@@ -186,7 +188,7 @@ export function useAutomationJobTargetResults(
 
   const refreshReview = useCallback(() => {
     if (!review || review.loading) return;
-    const request = beginRequest(review.jobId, null);
+    const request = beginRequest(review.jobId, null, review.attentionOnly);
     if (request) void readReview(request, true);
   }, [beginRequest, readReview, review]);
 

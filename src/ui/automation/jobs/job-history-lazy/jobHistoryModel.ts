@@ -1,3 +1,4 @@
+import { automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import type { AutomationJobRecord, AutomationJobEventRecord } from '@/lib/automation/project/jobs/types';
 
 import { jobHistoryEventMessage } from './jobHistoryCopy';
@@ -18,6 +19,7 @@ export interface JobHistoryJobCapture {
   readonly capturedAt: number;
   readonly updatedAt: number;
   readonly status: AutomationJobRecord['status'];
+  readonly outcomeLabel?: string;
   readonly attempts: readonly JobHistoryAttempt[];
   readonly phases: readonly JobHistoryPhase[];
   readonly omittedAttempts: number;
@@ -44,7 +46,7 @@ function boundedText(text: string): string {
 /** Only scalar presentation survives the read; native plans, attachments and resource graphs are never retained. */
 export function projectJobHistory(job: AutomationJobRecord, capturedAt: number): JobHistoryJobCapture {
   return {
-    capturedAt, updatedAt: job.updatedAt, status: job.status,
+    capturedAt, updatedAt: job.updatedAt, status: job.status, outcomeLabel: automationJobOutcomeLabel(job),
     attempts: job.attempts.slice(0, JOB_HISTORY_LIMITS.attempts).map((attempt, ordinal) => ({
       ordinal, number: attempt.number, status: attempt.status, startedAt: attempt.startedAt, endedAt: attempt.endedAt,
       reason: attempt.error === null ? null : boundedText(attempt.error),
