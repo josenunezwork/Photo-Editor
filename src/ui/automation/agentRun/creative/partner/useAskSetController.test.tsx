@@ -327,3 +327,53 @@ it('tracks live grid selection edits and prepares only the remaining selected ph
   expect(result.current.view.scope).toBe('selection');
   expect(result.current.view.tiles.map(tile => tile.projectRefId)).toEqual(['photo-3']);
 });
+
+it('retires a retained project set review when the target project changes and refuses Keep across projects', async () => {
+  storage.available = Infinity;
+  const projectB: LibraryProject = {
+    id: 'project-b',
+    name: 'Second shoot',
+    createdAt: 2,
+    updatedAt: 2,
+    documents: [{
+      id: 'b-photo-1',
+      title: 'B Photo 1',
+      width: 4000,
+      height: 3000,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 2,
+      source: { kind: 'snapshot' as const, tileDocumentId: 'b-tile-1' },
+    }],
+  };
+  useEditorStore.setState({ hubOpen: true, document: null });
+  useLibraryStore.setState({ projects: [project, projectB], hubSection: 'projects', hubProjectId: project.id });
+  useAgentWorkspaceStore.getState().openHubProjectAsk(project.id);
+
+  const visit = vi.fn(async (_req: unknown, callback: () => Promise<unknown>) => callback());
+  const apply = vi.fn(async () => createBlankDocument(20, 20, 'Kept'));
+  const actions = {
+    applyAskSetFullSize: apply,
+    withTransientLibrarySnapshotDocument: visit,
+  } as unknown as CanvasActions;
+
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  expect(result.current.view.open).toBe(true);
+  expect(result.current.view.projectId).toBe(project.id);
+  expect(result.current.view.tiles).toHaveLength(3);
+
+  // Synchronously switch target project right before Keep runs (before passive effects flush): Keep must refuse.
+  await act(async () => {
+    useLibraryStore.setState({ hubProjectId: projectB.id });
+    useAgentWorkspaceStore.getState().openHubProjectAsk(projectB.id);
+    await result.current.keepTile('photo-1');
+    await result.current.keepAll();
+  });
+
+  expect(visit).not.toHaveBeenCalled();
+  expect(apply).not.toHaveBeenCalled();
+  expect(result.current.view.open).toBe(false);
+  expect(result.current.view.projectId).toBeNull();
+  expect(result.current.view.tiles).toHaveLength(0);
+});

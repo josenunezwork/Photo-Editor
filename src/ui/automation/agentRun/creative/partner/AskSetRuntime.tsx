@@ -1,6 +1,11 @@
 import { useEffect, useLayoutEffect } from 'react';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
+import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 import { useAskSetController } from './useAskSetController';
 import type { AskSetRequest } from './useDeferredAskSet';
 import type { AskSetReplyHandler } from './askSetReplies';
@@ -22,21 +27,38 @@ export function AskSetRuntime(props: {
   readonly onScopeLabelChange: (label: string) => void;
 }) {
   const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler });
-  const { startSetDraft } = controller;
+  const { startSetDraft, retire } = controller;
   useEffect(() => { void startSetDraft(props.request.intent, undefined, props.request.onReply); }, [props.request, startSetDraft]);
+  const effectiveScopeId = useEffectiveAskProjectScopeId();
+  const hubAskTransient = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount > 0);
+  const isolated = useEditorStore(state => state.automationDocumentIsolationActive);
+  const openDocId = useEditorStore(state => state.document?.id ?? null);
+  const hubProjectId = useLibraryStore(state => state.hubProjectId);
+  const view = controller.view;
+  const transientWork = view.keepingAll || Boolean(view.inspection?.loading) || view.tiles.some(tile => tile.busyAction !== null) || hubAskTransient || isolated;
+  const linkedProjectId = openDocId ? getProjectDocumentLink(openDocId)?.projectId ?? null : null;
+  const liveTargetProjectId = effectiveScopeId ?? linkedProjectId ?? hubProjectId;
+  const targetMatches = view.scope === 'tabs'
+    ? effectiveScopeId === null
+    : view.projectId !== null && (transientWork
+      ? (effectiveScopeId === null || effectiveScopeId === view.projectId) && (hubProjectId === null || hubProjectId === view.projectId)
+      : liveTargetProjectId === view.projectId);
+  useLayoutEffect(() => {
+    if ((view.open || view.intent !== null) && !targetMatches) retire();
+  }, [retire, targetMatches, view.intent, view.open]);
   const { bind, onOpenChange, onStatusChange } = props;
   useLayoutEffect(() => { bind(controller); });
   useEffect(() => () => bind(null), [bind]);
-  useEffect(() => { onOpenChange(controller.view.open); }, [controller.view.open, onOpenChange]);
-  const status = askSetProgress(controller.view);
+  const effectiveOpen = view.open && targetMatches;
+  useEffect(() => { onOpenChange(effectiveOpen); }, [effectiveOpen, onOpenChange]);
+  const status = askSetProgress(view);
   useEffect(() => { onStatusChange(status); }, [status, onStatusChange]);
-  const view = controller.view;
   const scopeLabel = view.scope === 'selection' ? COPY.selectionScopeHint(view.projectName ?? '', view.tiles.length)
     : view.scope === 'project' ? COPY.projectScopeHint(view.projectName ?? '', view.tiles.length) : COPY.openTabsScopeHint(view.tiles.length);
   const { onScopeLabelChange } = props;
   useEffect(() => { onScopeLabelChange(scopeLabel); }, [scopeLabel, onScopeLabelChange]);
-  if (!props.visible) return null;
-  return <AskSetReviewSurface view={controller.view} engineCost={props.engineCost}
+  if (!props.visible || !targetMatches) return null;
+  return <AskSetReviewSurface view={view} engineCost={props.engineCost}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
     onKeepAll={() => { void controller.keepAll(); }} onToggleSkipTile={controller.toggleSkipTile}
     onUndoTile={id => { void controller.undoTile(id); }} onInspectTile100={id => { void controller.inspectTile100(id); }}

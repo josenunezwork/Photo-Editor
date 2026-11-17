@@ -2,8 +2,8 @@ import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
-import { readEffectiveAskProjectScopeId } from './host/askProjectContext';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { readEffectiveAskProjectScopeId, useEffectiveAskProjectScopeId } from './host/askProjectContext';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import {
@@ -295,10 +295,28 @@ export function useAskSetController(options: {
   const prepAbortRef = useRef<AbortController | null>(null);
   const keepAbortRef = useRef<AbortController | null>(null);
   const pendingReferenceRef = useRef<AskSetCompiledIntent | null>(null);
+  const sessionProjectIdRef = useRef<string | null>(null);
+  const scopeRef = useRef<AskSetResolvedScope>('project');
+  const transientLeaseDepthRef = useRef(0);
+  const stableLinkedProjectIdRef = useRef<string | null>(null);
   const followUpStateRef = useRef<SetFollowUpConversationState>({
     lastFocusedOrdinals: [],
     pendingClarification: null,
   });
+
+  const currentTargetProjectId = useCallback((): string | null => {
+    const projectScopeId = readEffectiveAskProjectScopeId();
+    if (projectScopeId) return projectScopeId;
+    const editor = useEditorStore.getState();
+    let linkedProjectId: string | null;
+    if (transientLeaseDepthRef.current > 0 || editor.automationDocumentIsolationActive) {
+      linkedProjectId = stableLinkedProjectIdRef.current;
+    } else {
+      linkedProjectId = editor.document ? getProjectDocumentLink(editor.document.id)?.projectId ?? null : null;
+      stableLinkedProjectIdRef.current = linkedProjectId;
+    }
+    return linkedProjectId ?? useLibraryStore.getState().hubProjectId;
+  }, []);
 
   const makePngUrl = useCallback((pngBytes: Uint8Array): string => {
     const copy = new Uint8Array(pngBytes.byteLength);
@@ -314,6 +332,28 @@ export function useAskSetController(options: {
     }
     objectUrlsRef.current.clear();
   }, []);
+
+  const retire = useCallback(() => {
+    prepAbortRef.current?.abort();
+    keepAbortRef.current?.abort();
+    revokeAllUrls();
+    internalMapRef.current.clear();
+    commitTiles([]);
+    pendingReferenceRef.current = null;
+    followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
+    sessionProjectIdRef.current = null;
+    setOpen(false);
+    setIntent(null);
+    setProjectId(null);
+    setPreparing(false);
+    setPreparedCount(0);
+    setKeepingAll(false);
+    setKeepProgress(null);
+    setStorageNotice(null);
+    setFirstPreviewMs(null);
+    setAllPreviewsMs(null);
+    setInspection(null);
+  }, [commitTiles, revokeAllUrls]);
 
   useEffect(() => () => {
     prepAbortRef.current?.abort();
@@ -458,6 +498,9 @@ export function useAskSetController(options: {
       if (requestedScopeOverride || compiled.scope !== 'auto') {
         chosenScopeRef.current = { projectId: project?.id ?? null, scope: chosenScope };
       }
+      scopeRef.current = chosenScope;
+      sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
+      stableLinkedProjectIdRef.current = linkedProjectId;
       setScope(chosenScope);
       setProjectId(project?.id ?? null);
       setIntent(compiled);
@@ -1015,6 +1058,13 @@ export function useAskSetController(options: {
       if (!actions || !actions.applyAskSetFullSize || !internal || !tileView || tileView.status !== 'ready') {
         return false;
       }
+      if (internal.projectId && internal.projectRefId) {
+        const boundProjectId = sessionProjectIdRef.current;
+        if (!boundProjectId || internal.projectId !== boundProjectId || currentTargetProjectId() !== internal.projectId) {
+          retire();
+          return false;
+        }
+      }
 
       commitTiles(current =>
         current.map(item => (item.id === tileId ? { ...item, busyAction: 'keeping' } : item)),
@@ -1023,6 +1073,7 @@ export function useAskSetController(options: {
       const originTabId = useDocumentTabsStore.getState().activeTabId;
       const wasHubOpen = useEditorStore.getState().hubOpen;
       const releaseHubLease = wasHubOpen ? acquireHubAskTransientLease() : null;
+      transientLeaseDepthRef.current += 1;
       const applyRequest = {
         label: activeIntent.summaryLabel,
         operations: internal.operations,
@@ -1056,6 +1107,15 @@ export function useAskSetController(options: {
             ),
           );
           return true;
+        }
+
+        if (
+          sessionProjectIdRef.current === null
+          || internal.projectId !== sessionProjectIdRef.current
+          || currentTargetProjectId() !== internal.projectId
+        ) {
+          retire();
+          return false;
         }
 
         const project = useLibraryStore.getState().projects.find(p => p.id === internal.projectId);
@@ -1204,9 +1264,10 @@ export function useAskSetController(options: {
           }
         }
         releaseHubLease?.();
+        transientLeaseDepthRef.current = Math.max(0, transientLeaseDepthRef.current - 1);
       }
     },
-    [commitTiles],
+    [commitTiles, currentTargetProjectId, retire],
   );
 
   const undoSingleTileInternal = useCallback(async (tileId: string): Promise<boolean> => {
@@ -1318,6 +1379,13 @@ export function useAskSetController(options: {
 
   const keepAll = useCallback(async () => {
     if (!intent || keepingAll || preparing || keepAbortRef.current) return;
+    if (scopeRef.current !== 'tabs') {
+      const boundProjectId = sessionProjectIdRef.current;
+      if (!boundProjectId || currentTargetProjectId() !== boundProjectId) {
+        retire();
+        return;
+      }
+    }
     const eligible = tilesRef.current.filter(
       tile => tile.checked && !tile.skipped && !tile.isReferenceSource && !tile.smallerVersionAvailable && tile.status === 'ready',
     );
@@ -1364,7 +1432,7 @@ export function useAskSetController(options: {
       setKeepingAll(false);
       setKeepProgress(null);
     }
-  }, [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, preparing, savedPhotosForTiles]);
+  }, [captureReply, currentTargetProjectId, fidelity, intent, keepSingleTileInternal, keepingAll, preparing, retire, savedPhotosForTiles]);
 
   const undoTile = useCallback(
     async (tileId: string) => {
@@ -1459,6 +1527,7 @@ export function useAskSetController(options: {
 
       const wasHubOpen = useEditorStore.getState().hubOpen;
       const releaseHubLease = wasHubOpen ? acquireHubAskTransientLease() : null;
+      transientLeaseDepthRef.current += 1;
       try {
         let pair: { width: number; height: number; beforeWidth?: number; beforeHeight?: number; beforePng: Uint8Array; afterPng: Uint8Array };
         const tabsState = useDocumentTabsStore.getState();
@@ -1539,6 +1608,7 @@ export function useAskSetController(options: {
           useEditorStore.getState().setHubOpen(true);
         }
         releaseHubLease?.();
+        transientLeaseDepthRef.current = Math.max(0, transientLeaseDepthRef.current - 1);
       }
     },
     [intent, makePngUrl],
@@ -1768,6 +1838,27 @@ export function useAskSetController(options: {
     setInspection(null);
   }, []);
 
+  const observedScopeId = useEffectiveAskProjectScopeId();
+  const observedDocId = useEditorStore(state => state.document?.id ?? null);
+  const observedIsolated = useEditorStore(state => state.automationDocumentIsolationActive);
+  const observedHubProjectId = useLibraryStore(state => state.hubProjectId);
+  const observedProjects = useLibraryStore(state => state.projects);
+  useLayoutEffect(() => {
+    if (transientLeaseDepthRef.current === 0 && !observedIsolated) {
+      stableLinkedProjectIdRef.current = observedDocId ? getProjectDocumentLink(observedDocId)?.projectId ?? null : null;
+    }
+    const boundProjectId = sessionProjectIdRef.current;
+    if (boundProjectId !== null) {
+      const targetId = observedScopeId ?? stableLinkedProjectIdRef.current ?? observedHubProjectId;
+      const exists = observedProjects.some(item => item.id === boundProjectId);
+      if (targetId !== boundProjectId || !exists) {
+        retire();
+      }
+    } else if (scopeRef.current === 'tabs' && intent !== null && observedScopeId !== null) {
+      retire();
+    }
+  }, [intent, observedDocId, observedHubProjectId, observedIsolated, observedProjects, observedScopeId, retire]);
+
   const projectObj = useLibraryStore(state =>
     projectId ? state.projects.find(item => item.id === projectId) ?? null : null,
   );
@@ -1813,5 +1904,6 @@ export function useAskSetController(options: {
     setFidelity,
     stop,
     close,
+    retire,
   };
 }
