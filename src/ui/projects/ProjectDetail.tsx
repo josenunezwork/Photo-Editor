@@ -1321,6 +1321,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const exportRefusal = openSessionBlocked ? PROJECT_BUSY_REFUSAL : project.documents.length === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.addDocument : null;
   const addCurrentLabel = PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName);
   const selectionToggle = <ProjectDocumentSelectionToggle busy={working} enabled={selection.enabled} onToggle={selection.toggleMode} triggerRef={selectionTriggerRef} />;
+  const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const projectOptionActions: ProjectOptionsAction[] = [
     {
       key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
@@ -1354,7 +1355,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
 
   return (
     <div
-      className="relative min-h-0 flex-1 overflow-y-auto p-4"
+      className={`relative min-h-0 flex-1 overflow-y-auto p-4${selectionBarVisible ? ' scroll-pt-14' : ''}`}
       data-project-detail={project.id}
       data-project-ingest-drop="true"
       onPointerDownCapture={tileCull.cancelFocus}

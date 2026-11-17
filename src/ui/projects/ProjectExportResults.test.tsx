@@ -49,10 +49,15 @@ it('closes the Selection Actions popover as soon as Export Selected runs so it n
   render(<ProjectDocumentSelectionToolbar
     busy={false} canExport enabled hidden={0} inspecting={false} inspectionId="inspect"
     inspectionTriggerRef={createRef<HTMLButtonElement>()} isCurrentView={() => true}
-    onAddToProject={vi.fn()} onClear={vi.fn()} onCreateProject={vi.fn()} onCull={vi.fn()}
+    onAddToProject={vi.fn()} onAskSet={vi.fn()} onClear={vi.fn()} onCreateProject={vi.fn()} onCull={vi.fn()}
     onExport={onExport} onFlag={vi.fn()} onInspect={vi.fn()} onOpenSelected={vi.fn()}
     onRating={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} onReveal={vi.fn()}
-    onSelectShown={vi.fn()} total={3} triggerRef={createRef<HTMLButtonElement>()} />);
+    onSelectShown={vi.fn()} shown={5} total={3} triggerRef={createRef<HTMLButtonElement>()} />);
+  const sticky = document.querySelector('[data-project-selection-sticky="true"]');
+  expect(sticky?.className).toContain('sticky');
+  expect(sticky?.className).toContain('-top-4');
+  expect(document.querySelector('[data-project-selection-count="true"]')?.textContent).toBe(SELECTION_COPY.selected(3, 0));
+  expect(screen.getByRole('button', { name: SELECTION_COPY.ask })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.actions }));
   const exportAction = screen.getByRole('button', { name: SELECTION_COPY.export });
   fireEvent.click(exportAction);
