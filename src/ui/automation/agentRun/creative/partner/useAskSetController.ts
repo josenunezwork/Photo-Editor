@@ -428,6 +428,16 @@ function downsampleBuffer(
   return { width, height, data };
 }
 
+function isEngineOnlySetIntent(compiled: AskSetCompiledIntent): boolean {
+  return Boolean(
+    compiled.engineStepWords
+      && !compiled.backgroundFill
+      && compiled.toneMatch === 'none'
+      && !compiled.referenceLook
+      && !compiled.directAdjustmentWords,
+  );
+}
+
 function describeDefaultTileNote(
   intent: AskSetCompiledIntent,
   matteConfidence: 'high' | 'low' | 'none',
@@ -671,11 +681,12 @@ export function useAskSetController(options: {
       if (requestedScopeOverride || compiled.scope !== 'auto') {
         chosenScopeRef.current = { projectId: project?.id ?? null, scope: chosenScope };
       }
+      const engineOnly = isEngineOnlySetIntent(compiled);
       setScope(chosenScope);
       setProjectId(project?.id ?? null);
       setIntent(compiled);
       setOpen(true);
-      markPreparing(rawTargets.length > 0 && !compiled.engineStepWords);
+      markPreparing(rawTargets.length > 0 && !engineOnly);
       setPreparedCount(0);
       setFirstPreviewMs(null);
       setAllPreviewsMs(null);
@@ -713,9 +724,7 @@ export function useAskSetController(options: {
           projectId: entry.projectId,
           projectRefId: entry.projectRefId,
           tabId: entry.tabId,
-          status: compiled.engineStepWords && !compiled.backgroundFill && compiled.toneMatch === 'none' && !compiled.referenceLook && !compiled.directAdjustmentWords
-            ? 'ready'
-            : 'preparing',
+          status: engineOnly ? 'ready' : 'preparing',
           beforeUrl: entry.initialThumb,
           afterUrl: null,
           checked: false,
@@ -726,8 +735,8 @@ export function useAskSetController(options: {
           matteConfidence: 'none',
           warmthScore: 0,
           brightnessScore: 0.2,
-          note: compiled.engineStepWords && !compiled.backgroundFill && compiled.toneMatch === 'none' && !compiled.referenceLook && !compiled.directAdjustmentWords
-            ? COPY.engineNotice(compiled.engineStepWords)
+          note: engineOnly
+            ? COPY.engineNotice(compiled.engineStepWords!)
             : COPY.notePreparing,
           busyAction: null,
           canUndo: false,
@@ -735,16 +744,7 @@ export function useAskSetController(options: {
       });
       commitTiles(initialViews);
 
-      if (
-        rawTargets.length === 0
-        || (
-          compiled.engineStepWords
-          && !compiled.backgroundFill
-          && compiled.toneMatch === 'none'
-          && !compiled.referenceLook
-          && !compiled.directAdjustmentWords
-        )
-      ) {
+      if (rawTargets.length === 0 || engineOnly) {
         markPreparing(false);
         if (compiled.engineStepWords) {
           reply?.(COPY.engineNotice(compiled.engineStepWords), false);

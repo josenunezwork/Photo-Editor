@@ -553,3 +553,35 @@ it('refuses point repair when the guided mask still holds two touching products 
   expect(result.current.view.tiles[1]?.matteConfidence).toBe('low');
   expect(result.current.view.tiles[1]?.checked).toBe(false);
 });
+
+it('keeps the preparing lock active on mixed local and engine requests until the tone target freezes', async () => {
+  storage.available = Infinity;
+  storage.composite = id => texturedPhoto(id === 'tile-1' ? 50 : id === 'tile-2' ? 140 : 205);
+  distinctPreviewUrls();
+  const realRender = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const render = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async (input, signal) => {
+    if (render.mock.calls.length === 3) await gate;
+    return realRender(input, signal);
+  });
+  const { apply, actions } = snapshotKeepActions();
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  const mixed = compile('Match brightness and put the products on a marble cafe table');
+  expect(mixed.engineStepWords).toBeTruthy();
+  expect(mixed.toneMatch).toBe('brightness');
+
+  let drafting: Promise<void> = Promise.resolve();
+  act(() => { drafting = result.current.startSetDraft(mixed); });
+  await waitFor(() => expect(result.current.view.tiles[1]?.status).toBe('ready'));
+  expect(result.current.view.preparing).toBe(true);
+
+  await act(() => result.current.keepTile('photo-2'));
+  await act(() => result.current.keepAll());
+  expect(apply).not.toHaveBeenCalled();
+
+  await act(async () => { release(); await drafting; });
+  expect(result.current.view.preparing).toBe(false);
+  await act(() => result.current.keepTile('photo-2'));
+  expect(apply).toHaveBeenCalledOnce();
+});
