@@ -25,4 +25,24 @@ describe('measured everyday improvements', () => {
     expect(colour?.vibrancePermille).toBeGreaterThan(0);
     expect(colour?.saturationPermille).toBe(0);
   });
+  it('adds visible tonal separation and 24px clarity on a wide-range portrait when the user says it looks flat', async () => {
+    const { describeCreativeAssignmentDraftReplyV1 } = await import('./replyLine');
+    const { CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1 } = await import('./assignmentTypes');
+    const stats = sample(i => i < 20 ? [252, 253, 254] : i < 45 ? [20, 18, 18] : [145, 118, 102]);
+    const ops = measuredEnhancement(stats, 'vitality');
+    const curves = ops.find(op => op.kind === 'curves');
+    const clarity = ops.find(op => op.kind === 'clarity');
+    expect(curves?.kind === 'curves' && (curves.shoulderPermille - curves.toePermille)).toBeGreaterThanOrEqual(120);
+    expect(clarity?.kind === 'clarity' && clarity.amountPermille).toBeGreaterThanOrEqual(145);
+    expect(clarity?.kind === 'clarity' && clarity.radiusPixels).toBe(24);
+    const empty = { version: CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1, sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
+    const after = {
+      ...empty,
+      operations: ops.map((op, idx) => ({ ...op, instanceId: `op-${idx}`, scope: { kind: 'whole-photo' as const } })),
+    };
+    const reply = describeCreativeAssignmentDraftReplyV1({ text: 'it looks flat', before: empty, after });
+    expect(reply?.text).toContain('shadows');
+    expect(reply?.text).toContain('highlights');
+    expect(reply?.text).toContain('clarity');
+  });
 });

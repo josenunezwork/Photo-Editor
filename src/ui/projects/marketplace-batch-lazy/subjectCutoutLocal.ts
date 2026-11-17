@@ -93,7 +93,11 @@ export async function computeSubjectCutout(
   options?.onFaceGrid?.(faceGrid);
   const withFace = <T extends NonNullable<ReturnType<typeof chooseMarketplaceCutout>>>(value: T | null): SubjectCutoutOutcome =>
     value ? (faceGrid ? { ...value, faceGrid } : value) : null;
-  const chosen = chooseMarketplaceCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, alpha);
+  const chosen = chooseMarketplaceCutout(
+    { width: pixels.width, height: pixels.height, data: pixels.rgba },
+    alpha,
+    { hasFace: faceGrid !== null },
+  );
   if (!chosen && unavailable) throw new Error('subject-cutout-unavailable');
   if (chosen?.method === 'portrait') {
     const { cutoutBorderStatistics, cutoutDetailMask, preserveAttachedCutoutParts, removeEnclosedBackground } = await import('@/lib/marketplace/cutoutDetails');

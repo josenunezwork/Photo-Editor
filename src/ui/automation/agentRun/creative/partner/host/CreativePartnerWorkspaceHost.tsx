@@ -14,6 +14,7 @@ import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
+import { describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
@@ -95,6 +96,17 @@ import { useAskInitialRequest } from './useAskInitialRequest';
 import { useAskDraftReplacement } from './useAskDraftReplacement';
 import { AskDraftReplacementReview } from './AskDraftReplacementReview';
 import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Lazy Surfaces and Pure Helpers  — Lazy sheets, engine fallbacks and the exported session helpers tests call.
+//   2. Project and Photo Bindings      — The project thread, export plan and kept look live above the per-photo host.
+//   3. Per-Photo Session and State     — Session admission, conversation, drafts and engine state for one document.
+//   4. Request Routing                 — Triage, project export, photo reuse, compiler and engine offer, in that order.
+//   5. Ask Surface Composition         — The rendered Ask workspace and its slots.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Lazy Surfaces and Pure Helpers ────────────────────────────────────────
 
 const AskProjectExport = retryableSurface(async () => ({ default: (await import('./AskProjectExport')).AskProjectExport }), 'Project Export', 'inline');
 
@@ -202,6 +214,8 @@ export function rebindDemonstratedDraftV1(draft: AskDraft, captured: CreativePar
   return { text: draft.text, context: live.client.getView().inputContext };
 }
 
+// ── 2. Project and Photo Bindings ────────────────────────────────────────────
+
 /**
  * The kept look that Apply to Other Photos carries, and whether its sheet is open. Held above the per-photo host: the
  * sheet switches photos to apply the look, and state inside a host keyed by the photo would be discarded on the first switch.
@@ -215,9 +229,14 @@ interface AskSetLookBinding {
 }
 
 interface AskProjectWorkspaceBinding {
-  readonly conversation: ReturnType<typeof useAskProjectConversation>;
+  /**
+   * The photo-independent project thread, present only while no photo is open. An open photo keeps its own
+   * per-document conversation; the project still lends it the brief, export routing and triage.
+   */
+  readonly thread: ReturnType<typeof useAskProjectConversation> | null;
   readonly controls: ReactNode;
-  readonly requestExport: (text: string) => void;
+  /** Records the request in the project thread and returns the message so an open photo can show it too. */
+  readonly requestExport: (text: string) => AskMessage | null;
   readonly photoId: string | null;
 }
 function activeProjectExport(props: CreativePartnerWorkspaceHostProps): boolean {
@@ -235,19 +254,23 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const [storageFailed, setStorageFailed] = useState(false);
   const [exportPlan, setExportPlan] = useState<AskProjectExportPlan | null>(null);
   const planId = useRef(0);
-  const requestProjectExport = (text: string) => {
+  const requestProjectExport = (text: string): AskMessage | null => {
     const request = askProjectExportRequest(text);
     const current = currentAskProject();
-    if (!request || !current) return;
+    if (!request || !current) return null;
     const photos = askProjectExportPhotos(request, current.documents, projectPhotoSelection(current.id));
     const reply = photos.length ? ASK_PROJECT_COPY.plan(photos.length, request.preset) : ASK_PROJECT_COPY.empty;
-    if (!projectConversation.update(messages => [...messages, { id: `ask-project-${Date.now()}-${++planId.current}`, role: 'user', text, reply, replyDrafted: false, photoIds: photos.map(ref => ref.id) }])) setStorageFailed(true);
+    const message: AskMessage = { id: `ask-project-${Date.now()}-${++planId.current}`, role: 'user', text, reply, replyDrafted: false, photoIds: photos.map(ref => ref.id) };
+    if (!projectConversation.update(messages => [...messages, message])) setStorageFailed(true);
     setExportPlan(photos.length ? { id: planId.current, project: current, request, photos } : null);
+    return message;
   };
+  // A photo's conversation is per document; the project thread is the one opened from the project with no photo.
+  const projectThreadVisible = project !== null && documentId === '';
   const rules = mapProjectBriefRules(project?.brief);
   const projectControls = project ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary"><span>{storageFailed ? ASK_PROJECT_COPY.storageFailed : ASK_PROJECT_COPY.local}</span>
-      <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { setStorageFailed(!projectConversation.clear()); setExportPlan(null); }}>{ASK_PROJECT_COPY.startFresh}</button></div>
+      {projectThreadVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { setStorageFailed(!projectConversation.clear()); setExportPlan(null); }}>{ASK_PROJECT_COPY.startFresh}</button> : null}</div>
     {project.brief ? <div className="grid gap-1 text-[11px] text-secondary" data-ask-project-brief="true"><span className="w-fit rounded-full border border-border px-2 py-1">{ASK_PROJECT_COPY.following}</span>
       {rules.protectLabelColours ? <p>{ASK_PROJECT_COPY.labels}</p> : null}
       {rules.protectWhiteBackground ? <p>{ASK_PROJECT_COPY.white}</p> : null}
@@ -255,7 +278,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     </div> : null}
 
   </div> : null;
-  const projectWorkspace: AskProjectWorkspaceBinding | null = project ? { conversation: projectConversation, controls: projectControls,
+  const projectWorkspace: AskProjectWorkspaceBinding | null = project ? { thread: projectThreadVisible ? projectConversation : null, controls: projectControls,
     requestExport: requestProjectExport, photoId: documentId ? getProjectDocumentLink(documentId)?.refId ?? null : null } : null;
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
   const [setSheetOpen, setSetSheetOpen] = useState(false);
@@ -274,6 +297,8 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   </div>;
 }
 
+// ── 3. Per-Photo Session and State ───────────────────────────────────────────
+
 /** Presentation owns unsent words; the Canvas session owns all native work. */
 function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, projectWorkspace }: CreativePartnerWorkspaceHostProps
   & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null }>) {
@@ -284,6 +309,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const tabBusy = useDocumentTabsStore(state => state.busy);
   const replayAbort = useRef<AbortController | null>(null);
   const [restoring, setRestoring] = useState(conversation.pending.length > 0);
+  const restoringRef = useRef(restoring);
+  restoringRef.current = restoring;
   const automatic = useAgentWorkspaceStore(state => state.automatic);
   const [interactedPhoto, setInteractedPhoto] = useState<string | null>(null);
   const commandCatalog = useAskCommandCatalog();
@@ -375,10 +402,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [savedSeriesId, setSavedSeriesId] = useState<string | null>(null);
   const libraryProjects = useLibraryStore(state => state.projects);
   const [documentMessages, setDocumentMessages] = useState<readonly AskMessage[]>(conversation.messages);
-  const messages = projectWorkspace?.conversation.messages ?? documentMessages;
-  const setMessages = projectWorkspace?.conversation.update ?? setDocumentMessages;
+  const messages = projectWorkspace?.thread?.messages ?? documentMessages;
+  const setMessages = projectWorkspace?.thread?.update ?? setDocumentMessages;
+  const requestProjectExport = (text: string) => {
+    const message = projectWorkspace?.requestExport(text) ?? null;
+    if (message && !projectWorkspace?.thread) setDocumentMessages(current => [...current, message]);
+    changeDraft({ text: '', context: null });
+  };
   useLayoutEffect(() => { conversation.messages = messages; conversation.text = draft.text; }, [conversation, messages, draft.text]);
   const retainReply = useCallback((reply: string, drafted: boolean) => {
+    if (restoringRef.current) return;
     setMessages(current => {
       const next = retainAskReply(current, reply, drafted);
       if (next !== current) {
@@ -660,17 +693,68 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     && instantUnserved.assignmentId === view.assignmentId
     ? instantUnserved
     : null;
+  const latestUserMessage = useMemo(() => [...messages].reverse().find(message => message.role === 'user') ?? null, [messages]);
+  const [clearedUnmetIds, setClearedUnmetIds] = useState<ReadonlySet<string>>(() => new Set());
+  const retireUnmetClauses = (sourceView: CreativeAssignmentViewV1 | null | undefined) => {
+    const ids = sourceView?.brief?.clauses
+      .filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied')
+      .map(clause => clause.clauseId) ?? [];
+    if (!ids.length) return;
+    setClearedUnmetIds(previous => {
+      const next = new Set(previous);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+  };
   const displayView = useMemo<CreativeAssignmentViewV1 | null>(() => {
-    if (!view || !activeInstantUnserved) return view;
-    return {
-      ...view,
-      viewRevision: view.viewRevision + 1,
-      brief: activeInstantUnserved.brief,
-      refusal: activeInstantUnserved.refusal,
-      reply: activeInstantUnserved.reply,
-      announcement: { id: `${view.sessionId}:instant-${messages.length}`, code: 'idle' },
+    if (!view) return null;
+    const withoutClearedUnmet = (candidate: CreativeAssignmentViewV1): CreativeAssignmentViewV1 => {
+      if (clearedUnmetIds.size === 0 || !candidate.brief) return candidate;
+      const filtered = candidate.brief.clauses.filter(clause => !clearedUnmetIds.has(clause.clauseId));
+      if (filtered.length === candidate.brief.clauses.length) return candidate;
+      return {
+        ...candidate,
+        viewRevision: candidate.viewRevision + 1,
+        brief: { ...candidate.brief, clauses: filtered },
+      };
     };
-  }, [activeInstantUnserved, messages.length, view]);
+    if (activeInstantUnserved) {
+      return withoutClearedUnmet({
+        ...view,
+        viewRevision: view.viewRevision + 1,
+        brief: activeInstantUnserved.brief,
+        refusal: activeInstantUnserved.refusal,
+        reply: activeInstantUnserved.reply,
+        announcement: { id: `${view.sessionId}:instant-${messages.length}`, code: 'idle' },
+      });
+    }
+    if (restoring) {
+      return withoutClearedUnmet({
+        ...view,
+        viewRevision: view.viewRevision + 1,
+        execution: view.execution === 'idle' ? 'interpreting' : view.execution,
+        reply: null,
+      });
+    }
+    if (
+      latestUserMessage !== null
+      && askPhotoReuseRequest(latestUserMessage.text) !== null
+      && view.currentDraft !== null
+      && view.publication !== 'committed'
+      && !view.refusal
+      && failure === null
+    ) {
+      const summary = describeCreativeAssignmentGraphSummaryV1(view.currentDraft.graph, { sentence: true });
+      if (summary) {
+        return withoutClearedUnmet({
+          ...view,
+          viewRevision: view.viewRevision + 1,
+          reply: { kind: 'draft', text: summary, parts: [] },
+        });
+      }
+    }
+    return withoutClearedUnmet(view);
+  }, [activeInstantUnserved, clearedUnmetIds, failure, latestUserMessage, messages.length, restoring, view]);
   const photoNow = (): AskOnDevicePhotoV1 | null => {
     const source = sessionRef.current?.client.getView().source ?? null;
     if (source) return { source };
@@ -737,6 +821,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const startersVisible = Boolean(
     active
     && !generalImageOpen
+    && !restoring
     && body === 'conversation'
     && presentation !== 'sheet-peek'
     && presentation !== 'editor-panels'
@@ -797,7 +882,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const recordMessage = (text: string) => {
     setUndone(false);
-    setMessages(current => [...current, { id: `ask-message-${current.length + 1}`, role: 'user', text, ...(projectWorkspace?.photoId ? { photoIds: [projectWorkspace.photoId] } : {}),
+    setMessages(current => [...current, { id: `ask-message-${current.length + 1}`, role: 'user', text, ...(projectWorkspace?.thread && projectWorkspace.photoId ? { photoIds: [projectWorkspace.photoId] } : {}),
       requestOrdinal: current.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1 }]);
   };
   const recordSubmission = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>, generation: number) => {
@@ -940,11 +1025,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return;
     }
     const generation = initialRequest.captureDraftGeneration();
+    const dismissingView = input.type === 'dismiss-preview' ? live.client.getView() : null;
     if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
     const result = live.client.dispatch(input);
     if (result.code === 'accepted' && input.type !== 'submit' && input.type !== 'steer') conversation.generation++;
     if (result.code === 'accepted' && input.type === 'set-strength') conversation.strength = input.percent;
     if (input.type === 'dismiss-preview' && result.code === 'accepted') {
+      retireUnmetClauses(dismissingView);
       conversation.pending = [];
       setMessages(current => settleAskMessages(current, 'discard'));
     }
@@ -1033,6 +1120,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // Refs and store getters read live session state when the gesture completes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // ── 4. Request Routing ───────────────────────────────────────────────────────
   const projectForTriage = () => askTriageProjectForDocument(currentDocumentId || null)
     ?? sessionRef.current?.context.getConsumed()?.manifest.projectId
     ?? contextHandoff?.projectId
@@ -1050,14 +1138,20 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           .catch(() => { if (mounted.current) setFailure(PHOTO_TRIAGE_COPY.failed); });
         return;
       }
-      if (projectWorkspace && askProjectExportRequest(input.text)) { projectWorkspace.requestExport(input.text); changeDraft({ text: '', context: null }); return; }
+      if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
       const reuse = askPhotoReuseRequest(input.text);
-      if (reuse === 'all') { documentWorkspace.onAllPhotos(); changeDraft({ text: '', context: null }); return; }
+      if (reuse === 'all') {
+        recordMessage(input.text);
+        documentWorkspace.onAllPhotos(input.text);
+        changeDraft({ text: '', context: null });
+        return;
+      }
       if (reuse === 'previous') {
         const requests = documentWorkspace.previousRequests();
         if (!requests.length) { setFailure(ASK_DOCUMENT_COPY.noPrevious); return; }
+        setFailure(null);
         changeDraft({ text: '', context: null });
-        void preparePhotoRequests(requests, true);
+        void preparePhotoRequests(requests, true, input.text);
         return;
       }
     }
@@ -1071,14 +1165,29 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
     return onInput(input, scopeSettled, expectedSession);
   };
-  const preparePhotoRequests = async (requests: readonly string[], record: boolean): Promise<boolean> => {
+  const preparePhotoRequests = async (requests: readonly string[], record: boolean, reuseText?: string): Promise<boolean> => {
     const live = sessionRef.current;
     if (!live || !mounted.current || useEditorStore.getState().document?.id !== currentDocumentId) return false;
-    if (record && live.client.getView().currentDraft && JSON.stringify(conversation.pending) === JSON.stringify(requests)) return true;
+    const appendReuseMessage = () => {
+      if (!record) return;
+      setUndone(false);
+      setMessages(current => {
+        const settled = settleAskMessages(current, 'discard');
+        if (!reuseText) return settled;
+        const requestOrdinal = settled.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1;
+        return [...settled, { id: `ask-message-${settled.length + 1}`, role: 'user', text: reuseText, requestOrdinal }];
+      });
+    };
+    if (record && live.client.getView().currentDraft && JSON.stringify(conversation.pending) === JSON.stringify(requests)) {
+      appendReuseMessage();
+      return true;
+    }
     replayAbort.current?.abort();
     const abort = new AbortController();
     replayAbort.current = abort;
     const isCurrent = () => mounted.current && sessionRef.current === live && useEditorStore.getState().document?.id === currentDocumentId;
+    appendReuseMessage();
+    restoringRef.current = true;
     setRestoring(true);
     try {
       if (record && live.client.getView().brief) live.client.dispatch({ type: 'stop' });
@@ -1088,11 +1197,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         conversation.generation++;
         conversation.strength = null;
         conversation.pending = []; conversation.candidate = [];
-        setMessages(current => settleAskMessages(current, 'discard'));
       }
       const success = await replayAskPhotoRequests(live, requests, abort.signal, isCurrent, record ? text => {
         conversation.pending = [...conversation.pending, text]; conversation.candidate = [...conversation.candidate, text];
-        recordMessage(text);
       } : undefined, record ? null : conversation.strength);
       if (success && record) conversation.sequence = [...requests];
       if (isCurrent() && !abort.signal.aborted) {
@@ -1103,7 +1210,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     } catch {
       if (isCurrent() && !abort.signal.aborted) setFailure(ASK_DOCUMENT_COPY.restoreFailed);
       return false;
-    } finally { if (mounted.current && replayAbort.current === abort) setRestoring(false); }
+    } finally {
+      if (replayAbort.current === abort) {
+        restoringRef.current = false;
+        if (mounted.current) setRestoring(false);
+      }
+    }
   };
   useEffect(() => {
     if (!session) return;
@@ -1224,6 +1336,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const outcome = await live.keep(review);
     if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
     else if (outcome.code === 'committed' && mounted.current) {
+      retireUnmetClauses(keepingView);
       clearAskMarkedArea();
       conversation.pending = [];
       conversation.strength = null;
@@ -1247,16 +1360,17 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
 
     return outcome.code === 'committed';
   };
-  const photoPortRef = useRef<{ prepare: (requests: readonly string[]) => Promise<boolean>; keep: () => Promise<boolean> }>({ prepare: requests => preparePhotoRequests(requests, true), keep: async () => false });
-  photoPortRef.current = { prepare: requests => preparePhotoRequests(requests, true), keep: async () => {
+  const photoPortRef = useRef<{ prepare: (requests: readonly string[], reuseText?: string) => Promise<boolean>; keep: () => Promise<boolean> }>({ prepare: (requests, reuseText) => preparePhotoRequests(requests, true, reuseText), keep: async () => false });
+  photoPortRef.current = { prepare: (requests, reuseText) => preparePhotoRequests(requests, true, reuseText), keep: async () => {
     const current = sessionRef.current?.client.getView();
     if (!current || !askCanReviewKeep(current) || !current.publicationReview) return false;
     return keepPhotoDraft(current.publicationReview);
   } };
   useEffect(() => {
     if (!session || restoring) return;
-    return workspaceRef.current.register({ prepare: requests => photoPortRef.current.prepare(requests), keep: () => photoPortRef.current.keep() });
+    return workspaceRef.current.register({ prepare: (requests, reuseText) => photoPortRef.current.prepare(requests, reuseText), keep: () => photoPortRef.current.keep() });
   }, [session, restoring]);
+  // ── 5. Ask Surface Composition ───────────────────────────────────────────────
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
     onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')
       && !event.target.hasAttribute('data-workspace-opening-focus')) setInteractedPhoto(currentDocumentId); }}
@@ -1290,7 +1404,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       </div> : null}
       {documentWorkspace.batchControls}
       <AskProjectSave actions={actions} active={active} />
-      <AskExperience canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectWorkspace ? { matches: text => askProjectExportRequest(text) !== null, submit: text => { projectWorkspace.requestExport(text); changeDraft({ text: '', context: null }); } } : undefined} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
+      <AskExperience canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectWorkspace ? { matches: text => askProjectExportRequest(text) !== null, submit: requestProjectExport } : undefined} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,

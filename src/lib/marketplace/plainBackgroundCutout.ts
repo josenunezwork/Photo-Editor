@@ -697,12 +697,14 @@ export function plainBackgroundCutout(source: PixelBuffer): Uint8Array | null {
 export function chooseMarketplaceCutout(
   source: PixelBuffer,
   portraitAlpha: Uint8Array | null,
+  options?: Readonly<{ hasFace?: boolean }>,
 ): { alpha: Uint8Array; method: 'portrait' | 'plain-background'; seedAlpha?: Uint8Array; details?: CutoutDetailMask } | null {
   const portraitValid = portraitAlpha !== null && assessCutout(portraitAlpha, source.width, source.height).valid;
   if (portraitValid && portraitAlpha) {
     // When a studio-sweep product carries a printed face or mascot on its label, the portrait model
     // can select only that graphic while the plain-background cutout encloses the whole container.
-    if (source.width >= 160 && source.height >= 160) {
+    // A detected human face confirms an actual portrait so partial room walls never override the person.
+    if (!options?.hasFace && source.width >= 160 && source.height >= 160) {
       const plain = computePlainBackgroundCutoutPair(source);
       if (plain) {
         let portraitCount = 0, plainCount = 0, overlap = 0;

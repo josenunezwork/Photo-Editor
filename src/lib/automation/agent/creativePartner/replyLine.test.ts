@@ -3,8 +3,8 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, c
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
 import {
-  CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAlreadySatisfiedReplyV1, describeBalancedPhotoReplyV1,
-  describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1,
+  CREATIVE_ASSIGNMENT_REPLY_COPY_V1, creativeAssignmentHistoryLabelV1, describeAlreadySatisfiedReplyV1, describeBalancedPhotoReplyV1,
+  describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentGraphSummaryV1, describeCreativeAssignmentHintV1,
 } from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
@@ -327,5 +327,84 @@ describe('one-gesture part-drag fallback hints', () => {
       reason: 'needs-area',
       text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
     });
+  });
+});
+
+describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', () => {
+  it('ranks up to four plain-words changes by visual impact and appends "+N more" without internal op names', () => {
+    const baseRegion = creativeAssignmentRegionFixtureV1();
+    const bgRegion = { ...baseRegion, regionId: 'bg-region', provenance: 'local-match' as const, source: { ...baseRegion.source } };
+    const eyesRegion = { ...baseRegion, regionId: 'eyes-region', provenance: 'local-match' as const, source: { ...baseRegion.source } };
+    const multiGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      regions: [bgRegion, eyesRegion],
+      operations: [
+        { kind: 'brightness-contrast', instanceId: 'bc-1', scope: { kind: 'whole-photo' }, brightnessPermille: 180, contrastPermille: 160 },
+        { kind: 'temperature', instanceId: 'temp-1', scope: { kind: 'whole-photo' }, temperaturePermille: 230, tintPermille: 0 },
+        { kind: 'clarity', instanceId: 'cl-1', scope: { kind: 'whole-photo' }, amountPermille: 130, radiusPixels: 24 },
+        { kind: 'gaussian-blur', instanceId: 'blur-bg', scope: { kind: 'region', regionId: bgRegion.regionId }, stdDevMilliPixels: 8000 },
+        { kind: 'color-fill', instanceId: 'fill-bg', scope: { kind: 'region', regionId: bgRegion.regionId }, redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 },
+        { kind: 'sharpen', instanceId: 'sharp-eyes', scope: { kind: 'region', regionId: eyesRegion.regionId }, stdDevMilliPixels: 750, scalePermille: 450, thresholdPermille: 10 },
+      ],
+    };
+    const label = creativeAssignmentHistoryLabelV1(multiGraph);
+    expect(label).toBe('Ask: white background, blurred background, brighter, warmer, +3 more');
+    expect(label).not.toMatch(/color-fill|gaussian-blur|brightness-contrast/u);
+    expect(describeCreativeAssignmentGraphSummaryV1(multiGraph, { maxItems: 4, capitalise: true }))
+      .toBe('White background, blurred background, brighter, warmer, +3 more');
+  });
+
+  it('describes background replacement cleanly when superseding an earlier background blur region', () => {
+    const baseRegion = creativeAssignmentRegionFixtureV1();
+    const blurRegion = { ...baseRegion, regionId: 'bg-blur-1', provenance: 'local-match' as const, source: { ...baseRegion.source } };
+    const fillRegion = { ...baseRegion, regionId: 'bg-fill-2', provenance: 'local-match' as const, source: { ...baseRegion.source } };
+    const beforeGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      regions: [blurRegion],
+      operations: [
+        { kind: 'gaussian-blur', instanceId: 'op-blur', scope: { kind: 'region', regionId: blurRegion.regionId }, stdDevMilliPixels: 5800 },
+      ],
+    };
+    const afterGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      regions: [fillRegion],
+      operations: [
+        { kind: 'color-fill', instanceId: 'op-fill', scope: { kind: 'region', regionId: fillRegion.regionId }, redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 },
+      ],
+    };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'make the background white', before: beforeGraph, after: afterGraph })?.text)
+      .toBe('Made the background white.');
+  });
+
+  it('reports the cast step delta rather than total draft warmth on a named cast correction', () => {
+    const beforeGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      operations: [
+        { kind: 'temperature', instanceId: 'temp-1', scope: { kind: 'whole-photo' }, temperaturePermille: 560, tintPermille: 0 },
+      ],
+    };
+    const afterGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      operations: [
+        { kind: 'temperature', instanceId: 'temp-1', scope: { kind: 'whole-photo' }, temperaturePermille: 610, tintPermille: 0 },
+      ],
+    };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'remove the blue cast', before: beforeGraph, after: afterGraph })?.text)
+      .toBe('I couldn’t measure a strong blue cast; here’s a small correction: warmer +5 %');
+  });
+
+  it('summarizes regional bright+desaturated studio background whitening as whitened background', () => {
+    const baseRegion = creativeAssignmentRegionFixtureV1();
+    const bgRegion = { ...baseRegion, regionId: 'bg-whiten', provenance: 'local-match' as const, source: { ...baseRegion.source } };
+    const studioGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      regions: [bgRegion],
+      operations: [
+        { kind: 'exposure', instanceId: 'exp-bg', scope: { kind: 'region', regionId: bgRegion.regionId }, exposureMilliEv: 400 },
+        { kind: 'vibrance', instanceId: 'vib-bg', scope: { kind: 'region', regionId: bgRegion.regionId }, vibrancePermille: 0, saturationPermille: -900 },
+        { kind: 'temperature', instanceId: 'temp-1', scope: { kind: 'whole-photo' }, temperaturePermille: 180, tintPermille: 0 },
+      ],
+    };
+    expect(creativeAssignmentHistoryLabelV1(studioGraph)).toBe('Ask: whitened background, warmer');
   });
 });

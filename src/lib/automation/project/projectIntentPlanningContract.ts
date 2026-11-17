@@ -15,6 +15,7 @@ import { automationRecipeMintedStepIngestionErrors, validateAutomationRecipe } f
 import {
   PROJECT_INTENT_ONE_OFF_TOOL_NAMES,
   PROJECT_INTENT_REPLAYABLE_RECIPE_SCHEMA,
+  projectIntentDisclosesTool,
   validateProjectIntentOneOffArguments,
 } from './projectIntentPlanningSchema';
 import { automationToolCallToAgentCommand } from '@/lib/automation/recipe/toolCalls';
@@ -245,9 +246,11 @@ function projectIntentBatchRecipeHint(schema: CapabilitySchema): ProjectIntentBa
   };
 }
 
+export { projectIntentDisclosesTool };
+
 /** Local-only manifest metadata for a describe response; no provider handle or dispatch authority. */
 export function projectIntentCapabilityIndex(): ProjectIntentCapabilityIndexEntry[] {
-  return AUTOMATION_LLM_TOOL_MANIFEST.tools.map((tool) => {
+  return AUTOMATION_LLM_TOOL_MANIFEST.tools.filter(projectIntentDisclosesTool).map((tool) => {
     const classification = projectIntentToolClassification(tool.name);
     const schema = providerPlanningSchema(tool);
     const safeKey = (key: string) => !FORBIDDEN_KEY.test(key) && !/^(?:tool|toolName|confirmed|allowUi|idempotency)$/i.test(key);

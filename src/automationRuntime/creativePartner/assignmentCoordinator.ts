@@ -35,6 +35,7 @@ import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, can
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import {
   creativeAssignmentClauseBudgetOverflowV1, creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
   creativeAssignmentSubmittedClauseIdsV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
@@ -329,8 +330,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     lastDirectGraph = null; lastDirectParent = null;
     for (const item of retained.values()) release(item.attempt);
     retained.clear();
-    const unmet = state.view.brief?.clauses.filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied') ?? [];
-    const clauses = [...(keptBrief?.graph === baselineGraph ? keptBrief?.brief?.clauses ?? [] : []).filter(clause => !unmet.some(item => item.clauseId === clause.clauseId)), ...unmet];
+    const clauses = keptBrief?.graph === baselineGraph ? [...(keptBrief?.brief?.clauses ?? [])] : [];
     update({ presentation: 'live-document', currentDraft: null, retainedDrafts: [], displayedFrame: null,
       publication: state.view.publication === 'committed' ? 'committed' : 'none', publicationReview: null,
       decision: null, reply: null, strength: null, successor: nextInput ? state.view.successor : null,
@@ -653,9 +653,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       if (alreadySatisfiedReply) {
         answerWithoutChange(alreadySatisfiedReply, null, state.view.currentDraft ? previousBrief : undefined); return;
       }
+      const isSteering = readSteeringFollowUpPhraseV1(input.text) !== null
+        || creativeAssignmentFollowUpV1(input.text) !== null
+        || creativeAssignmentContextualFollowUpV1(input.text, request) !== null;
       if (hint) {
-        const preserveBrief = creativeAssignmentFollowUpV1(input.text) !== null ? previousBrief : undefined;
-        answerWithoutChange(hint, unmetReason, preserveBrief);
+        answerWithoutChange(hint, unmetReason, isSteering ? previousBrief : undefined);
         return;
       }
       // MAGIC1 L2 items 2 and 4: on the device, a typed request that leaves the graph exactly as it was
@@ -664,8 +666,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // ("more" at the edge of its range). Model-routed work keeps its own question stage.
       if (talk && attempt.origin === 'local' && !directGraph && ownClauses.length > 0
         && canonicalStableJson(interpretedGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(startGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) {
-        if (ownExecutable.length === 0) answerWithoutChange(describeCreativeAssignmentFallbackHintV1(ownClauses), unmetReason);
-        else answerWithoutChange(describeCreativeAssignmentUnchangedHintV1(ownExecutable.flatMap((clause) => clause.operation ? [clause.operation] : [])), null);
+        if (ownExecutable.length === 0) answerWithoutChange(describeCreativeAssignmentFallbackHintV1(ownClauses), unmetReason, isSteering ? previousBrief : undefined);
+        else answerWithoutChange(describeCreativeAssignmentUnchangedHintV1(ownExecutable.flatMap((clause) => clause.operation ? [clause.operation] : [])), null, previousBrief);
         return;
       }
       const contextConflicts = creativeAssignmentContextConflictClauseIdsV1(decidingBrief);

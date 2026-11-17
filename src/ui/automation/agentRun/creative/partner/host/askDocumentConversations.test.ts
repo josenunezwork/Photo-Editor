@@ -4,7 +4,7 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, c
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import { AskDocumentConversations, askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
+import { AskDocumentConversations, askPhotoReuseRequest, collapseAskPhotoRequests, replayAskPhotoRequests } from './askDocumentConversations';
 
 describe('Ask photo conversations', () => {
   it('pages only words, restoring each photo’s conversation, composer and draft sequence independently', () => {
@@ -48,6 +48,25 @@ describe('Ask photo conversations', () => {
     expect(askPhotoReuseRequest('apply this to all open photos')).toBe('all');
     expect(askPhotoReuseRequest('make it warmer')).toBeNull();
     expect(askPhotoReuseRequest('do the same here and remove a person')).toBeNull();
+  });
+
+  it('collapses undone steps and background blurs superseded by an opaque background replacement', () => {
+    expect(collapseAskPhotoRequests([
+      'make it brighter and warmer',
+      'it looks flat',
+      'blur the background a little',
+      'make the background white',
+      'remove the blue cast',
+      'undo that',
+    ])).toEqual([
+      'make it brighter and warmer',
+      'it looks flat',
+      'make the background white',
+    ]);
+    const store = new AskDocumentConversations();
+    store.visit('portrait').sequence = ['make it warmer', 'remove the blue cast', 'undo that'];
+    store.visit('product');
+    expect(store.previousSequence()).toEqual(['make it warmer']);
   });
 });
 

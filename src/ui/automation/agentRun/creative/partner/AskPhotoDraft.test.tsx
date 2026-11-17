@@ -197,7 +197,7 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
       expect(visible, gone).toEqual([]);
     }
     const words = screen.getByRole('listitem', { name: 'Request 1' });
-    const reply = within(document.querySelector('[data-ask-conversation-scroll]')!).getByText('Warmer, +48 %');
+    const reply = within(document.querySelector('[data-ask-conversation-scroll]')!).getByText('Warmer, +48 %.');
     expect(words.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(reply.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
