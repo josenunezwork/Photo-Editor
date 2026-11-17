@@ -232,8 +232,57 @@ describe('interior matte holes', () => {
     const width = 100, height = 100;
     const subjectAlpha = new Uint8Array(width * height);
     for (let y = 10; y < 90; y += 1) subjectAlpha.fill(255, y * width + 20, y * width + 80);
-    return { width, height, subjectAlpha, rgba: new Uint8Array(width * height * 4), method: 'portrait' as const, hasFace: true };
+    const rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < subjectAlpha.length; i += 1) rgba.set(subjectAlpha[i] ? [192, 132, 106, 255] : [240, 242, 244, 255], i * 4);
+    return { width, height, subjectAlpha, rgba, method: 'portrait' as const, hasFace: true };
   }
+  it.each(['portrait', 'plain-background'] as const)('accepts a backdrop-coloured enclosed gap in a %s matte', method => {
+    const f = fixture();
+    for (let y = 30; y < 46; y += 1) for (let x = 40; x < 56; x += 1) {
+      const i = y * f.width + x;
+      f.subjectAlpha[i] = 0;
+      f.rgba.set([239 + (x % 3), 241 + (x % 3), 243 + (x % 3), 255], i * 4);
+    }
+    expect(assessSubjectMatteConfidenceV1({ ...f, method })).toBe('high');
+  });
+  it('measures only exterior background when the subject touches the frame', () => {
+    const f = fixture();
+    for (let y = 0; y < 10; y += 1) for (let x = 20; x < 80; x += 1) {
+      const i = y * f.width + x;
+      f.subjectAlpha[i] = 255;
+      f.rgba.set([192, 132, 106, 255], i * 4);
+    }
+    for (let y = 30; y < 46; y += 1) for (let x = 40; x < 56; x += 1) {
+      const i = y * f.width + x;
+      f.subjectAlpha[i] = 0;
+      f.rgba.set([240, 242, 244, 255], i * 4);
+    }
+    expect(assessSubjectMatteConfidenceV1(f)).toBe('high');
+  });
+  it('does not exempt a hole whose colour also matches its surrounding subject', () => {
+    const f = fixture();
+    for (let i = 0; i < f.subjectAlpha.length; i += 1) f.rgba.set([240, 242, 244, 255], i * 4);
+    for (let y = 30; y < 36; y += 1) f.subjectAlpha.fill(0, y * f.width + 40, y * f.width + 46);
+    expect(assessSubjectMatteConfidenceV1(f)).toBe('low');
+  });
+  it('does not treat a busy exterior colour average as proof of background', () => {
+    const f = fixture();
+    for (let i = 0; i < f.subjectAlpha.length; i += 1) {
+      if (!f.subjectAlpha[i]) f.rgba.set(i % 2 ? [30, 10, 15, 255] : [250, 242, 244, 255], i * 4);
+    }
+    for (let y = 30; y < 36; y += 1) f.subjectAlpha.fill(0, y * f.width + 40, y * f.width + 46);
+    expect(assessSubjectMatteConfidenceV1(f)).toBe('low');
+  });
+  it('keeps subject-coloured defects flagged alongside a larger correct gap', () => {
+    const f = fixture();
+    for (let y = 50; y < 70; y += 1) for (let x = 40; x < 60; x += 1) {
+      const i = y * f.width + x;
+      f.subjectAlpha[i] = 0;
+      f.rgba.set([240, 242, 244, 255], i * 4);
+    }
+    for (let y = 30; y < 36; y += 1) f.subjectAlpha.fill(0, y * f.width + 40, y * f.width + 46);
+    expect(assessSubjectMatteConfidenceV1(f)).toBe('low');
+  });
   it('requires a check for enclosed cheek holes even when a face is detected', () => {
     const f = fixture();
     expect(assessSubjectMatteConfidenceV1(f)).toBe('high');

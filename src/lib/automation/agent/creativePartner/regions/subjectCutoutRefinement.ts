@@ -1,4 +1,5 @@
 import { srgbToLinearChannel } from '@/lib/color/color';
+import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
 
 export { subjectCutoutGrid, type SubjectCutoutGrid };
@@ -473,16 +474,88 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
   return blurDeltaSum / (w * h) <= 1.35;
 }
 
-/** Background connected to the frame is outside; enclosed missing alpha counts against the filled subject area. */
-export function subjectMatteInteriorHoleFraction(width: number, height: number, alpha: Uint8Array): number {
+interface MatteColourDistribution {
+  readonly mean: Float64Array;
+  readonly variance: Float64Array;
+}
+
+function exteriorMatteColours(width: number, height: number, alpha: Uint8Array, rgba: Uint8Array, outside: Uint8Array): MatteColourDistribution | null {
+  // Use the cutout's studio statistics only when the entire sampled frame is outside the subject.
+  let clearFrame = true;
+  for (let x = 0; x < width; x += 1) if (alpha[x]! > 24 || alpha[(height - 1) * width + x]! > 24) clearFrame = false;
+  for (let y = 0; y < height; y += 1) if (alpha[y * width]! > 24 || alpha[y * width + width - 1]! > 24) clearFrame = false;
+  const studio = clearFrame ? cutoutBorderStatistics({ width, height, data: rgba }) : null;
+  if (studio) return studio;
+  const mean = new Float64Array(3), variance = new Float64Array(3);
+  let count = 0;
+  for (let i = 0; i < alpha.length; i += 1) {
+    if (outside[i] !== 1 || alpha[i]! > 24 || rgba[i * 4 + 3] !== 255) continue;
+    count += 1;
+    for (let c = 0; c < 3; c += 1) {
+      const value = rgba[i * 4 + c]!, delta = value - mean[c]!;
+      mean[c] = mean[c]! + delta / count;
+      variance[c] = variance[c]! + delta * (value - mean[c]!);
+    }
+  }
+  if (count < 4) return null;
+  for (let c = 0; c < 3; c += 1) variance[c] = variance[c]! / count;
+  return { mean, variance };
+}
+
+function matteHoleLooksLikeBackground(width: number, height: number, alpha: Uint8Array, rgba: Uint8Array,
+  hole: Uint32Array, size: number, background: MatteColourDistribution | null): boolean {
+  if (!background) return false;
+  const foreground = new Float64Array(3);
+  let count = 0;
+  for (let n = 0; n < size; n += 1) {
+    const i = hole[n]!, x = i % width, y = Math.floor(i / width);
+    for (let d = 0; d < 4; d += 1) {
+      const dx = d === 0 ? -1 : d === 1 ? 1 : 0, dy = d === 2 ? -1 : d === 3 ? 1 : 0;
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height || alpha[ny * width + nx]! < 128) continue;
+      // Step past the antialiased fringe to compare against the surrounding skin, fabric or product.
+      for (let step = 1; step <= 5; step += 1) {
+        const sx = x + dx * step, sy = y + dy * step;
+        if (sx < 0 || sx >= width || sy < 0 || sy >= height) break;
+        const j = sy * width + sx;
+        if (alpha[j]! < 220 || rgba[j * 4 + 3] !== 255) continue;
+        for (let c = 0; c < 3; c += 1) foreground[c] = foreground[c]! + rgba[j * 4 + c]!;
+        count += 1;
+        break;
+      }
+    }
+  }
+  if (!count) return false;
+  for (let c = 0; c < 3; c += 1) foreground[c] = foreground[c]! / count;
+  let matching = 0, total = 0;
+  for (let n = 0; n < size; n += 1) {
+    const i = hole[n]!, weight = 1 - alpha[i]! / 255;
+    let bgDistance = 0, fgDistance = 0, inDistribution = rgba[i * 4 + 3] === 255;
+    for (let c = 0; c < 3; c += 1) {
+      const value = rgba[i * 4 + c]!, delta = value - background.mean[c]!;
+      // A busy exterior must not turn its broad variance into permission to erase the subject.
+      const tolerance = Math.max(8, Math.min(24, 3 * Math.sqrt(background.variance[c]!)));
+      if (Math.abs(delta) > tolerance) inDistribution = false;
+      bgDistance += delta * delta;
+      fgDistance += (value - foreground[c]!) ** 2;
+    }
+    total += weight;
+    if (inDistribution && Math.sqrt(bgDistance) + 12 < Math.sqrt(fgDistance)) matching += weight;
+  }
+  // Individual holes are classified separately so a large handle cannot hide a small cheek defect.
+  return total > 0 && matching / total >= 0.85;
+}
+
+/** Frame-connected background is outside; optional photo colours exclude genuine enclosed backdrop gaps. */
+export function subjectMatteInteriorHoleFraction(width: number, height: number, alpha: Uint8Array, rgba?: Uint8Array): number {
   const area = width * height;
   if (width < 1 || height < 1 || alpha.length !== area) return 0;
   const outside = new Uint8Array(area);
   const queue = new Uint32Array(area);
-  let read = 0, write = 0;
+  let read = 0, write = 0, component = 1;
   const visit = (index: number) => {
     if (!outside[index] && alpha[index]! < 128) {
-      outside[index] = 1;
+      outside[index] = component;
       queue[write++] = index;
     }
   };
@@ -503,6 +576,9 @@ export function subjectMatteInteriorHoleFraction(width: number, height: number, 
   };
   drain();
   const outlineArea = area - write;
+  component = 2;
+  let background: MatteColourDistribution | null | undefined;
+  const photo = rgba?.length === area * 4 ? rgba : null;
   let holeWeight = 0;
   for (let i = 0; i < area; i += 1) {
     if (outside[i] || alpha[i]! >= 128) continue;
@@ -510,7 +586,9 @@ export function subjectMatteInteriorHoleFraction(width: number, height: number, 
     visit(i);
     const missingAlpha = drain();
     // A single sampling speck is not an interior defect; connected holes count by missing area.
-    if (missingAlpha >= 4) holeWeight += missingAlpha;
+    if (missingAlpha < 4) continue;
+    if (photo && background === undefined) background = exteriorMatteColours(width, height, alpha, photo, outside);
+    if (!(photo && matteHoleLooksLikeBackground(width, height, alpha, photo, queue, write, background ?? null))) holeWeight += missingAlpha;
   }
   return outlineArea > 0 ? holeWeight / outlineArea : 0;
 }
@@ -536,7 +614,7 @@ export function assessSubjectMatteConfidenceV1(input: {
     return 'high';
   }
 
-  if (subjectMatteInteriorHoleFraction(width, height, subjectAlpha) >= 0.0002) return 'low';
+  if (subjectMatteInteriorHoleFraction(width, height, subjectAlpha, rgba) >= 0.0002) return 'low';
   if (method !== 'portrait' || hasFace) return 'high';
 
   const cx0 = Math.floor(width * 0.28), cx1 = Math.ceil(width * 0.72);
