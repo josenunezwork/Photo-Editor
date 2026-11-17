@@ -11,7 +11,7 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
 import { useCullPreviewWorkflow } from './useCullPreviewWorkflow';
-import { CullPreviewCanvas } from './CullPreviewCanvas';
+import { CullPreviewCanvas, type CullZoomPointerState } from './CullPreviewCanvas';
 import { useCullArrivalHighlight } from './useCullArrivalHighlight';
 import {
   CULL_PREVIEW_LOADING,
@@ -143,6 +143,8 @@ export function CullMode() {
   const count = documents.length;
   const rootRef = useRef<HTMLDivElement>(null);
   const filmRef = useRef<HTMLDivElement>(null);
+  const previewViewportRef = useRef<HTMLDivElement>(null);
+  const zoomPointerRef = useRef<CullZoomPointerState>({ hover: null, click: null });
   const continueWithoutSavingRef = useRef<HTMLButtonElement>(null);
   const retrySaveRef = useRef<HTMLButtonElement>(null);
   // The element focused when cull opened (the `data-cull-open` trigger), captured
@@ -793,9 +795,27 @@ export function CullMode() {
 
       {/* Letterboxed preview — object-contain, centered against bg-canvas */}
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden bg-canvas p-6" data-cull-preview="true">
-        <div className={`relative min-h-0 w-full flex-1 overflow-auto rounded ${arrivalHighlighted ? 'ring-2 ring-accent' : ''}`} data-cull-arrival-highlight={arrivalHighlighted ? 'true' : undefined} data-cull-preview-viewport="true">
+        <div
+          className={`relative min-h-0 w-full flex-1 overflow-auto rounded ${arrivalHighlighted ? 'ring-2 ring-accent' : ''}`}
+          data-cull-arrival-highlight={arrivalHighlighted ? 'true' : undefined}
+          data-cull-preview-viewport="true"
+          onPointerLeave={() => {
+            zoomPointerRef.current.hover = null;
+          }}
+          onPointerMove={(event) => {
+            zoomPointerRef.current.hover = { clientX: event.clientX, clientY: event.clientY };
+          }}
+          ref={previewViewportRef}
+        >
           {preview.pixels ? (
-            <CullPreviewCanvas pixels={preview.pixels} zoomed={zoomed} onToggleZoom={toggleZoom} />
+            <CullPreviewCanvas
+              documentId={current.id}
+              onToggleZoom={toggleZoom}
+              pixels={preview.pixels}
+              pointerRef={zoomPointerRef}
+              viewportRef={previewViewportRef}
+              zoomed={zoomed}
+            />
           ) : isBoundedLocalLibraryThumbnail(current.thumbnail) ? (
             <img
               alt=""
@@ -812,8 +832,10 @@ export function CullMode() {
         <div className="flex max-w-full shrink-0 flex-col items-center gap-2 text-center">
           <span aria-live="polite" className="text-[11px] leading-4 text-on-canvas" data-cull-preview-kind="true" role="status">
             {preview.pixels
-              ? isSnapshot || preview.pixels.previewKind === 'saved-composite'
-                ? CULL_PREVIEW_SAVED_COMPOSITE : zoomed ? CULL_PREVIEW_ZOOMED : CULL_PREVIEW_RASTER
+              ? zoomed
+                ? CULL_PREVIEW_ZOOMED
+                : isSnapshot || preview.pixels.previewKind === 'saved-composite'
+                  ? CULL_PREVIEW_SAVED_COMPOSITE : CULL_PREVIEW_RASTER
               : isHandle ? isBoundedLocalLibraryThumbnail(current.thumbnail) ? CULL_PREVIEW_THUMBNAIL : CULL_PREVIEW_NOT_LOADED
                 : isSnapshot && isBoundedLocalLibraryThumbnail(current.thumbnail)
                   ? preview.loading ? CULL_PREVIEW_STORED_THUMBNAIL : CULL_PREVIEW_SNAPSHOT_THUMBNAIL

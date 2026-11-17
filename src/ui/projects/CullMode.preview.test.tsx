@@ -34,7 +34,15 @@ class TestImageData {
     readonly height: number,
   ) {}
 }
+class TestPointerEvent extends MouseEvent {
+  readonly pointerId: number;
+  constructor(type: string, init?: PointerEventInit) {
+    super(type, init);
+    this.pointerId = init?.pointerId ?? 0;
+  }
+}
 vi.stubGlobal('ImageData', TestImageData);
+vi.stubGlobal('PointerEvent', TestPointerEvent);
 
 function snapshot(id: string, tileDocumentId: string): LibraryDocumentRef {
   return {
@@ -333,5 +341,55 @@ describe('automatic linked-photo previews', () => {
     expect(document.querySelector('[data-cull-load-preview]')).toBeNull();
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
+  });
+
+  it('zooms 100% to the viewed centre on Z and anchors around a hovered photo point, with drag-to-pan', async () => {
+    const largeBuffer: PixelBuffer = { width: 4608, height: 3456, data: new Uint8Array(4608 * 3456 * 4) };
+    loadComposite.mockResolvedValue(largeBuffer);
+    open([{ ...snapshot('food', 'tile-food'), width: 4608, height: 3456 }]);
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
+
+    const viewport = document.querySelector<HTMLDivElement>('[data-cull-preview-viewport]')!;
+    Object.defineProperty(viewport, 'clientWidth', { value: 1232, configurable: true });
+    Object.defineProperty(viewport, 'clientHeight', { value: 417, configurable: true });
+    vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, right: 1232, bottom: 417, width: 1232, height: 417, toJSON: () => ({}),
+    });
+
+    // Keyboard Z without pointer hover zooms to the centre of the 4608×3456 image.
+    fireEvent.keyDown(window, { key: 'z' });
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy());
+    expect(viewport.scrollLeft).toBe(Math.round(4608 * 0.5 - 1232 / 2));
+    expect(viewport.scrollTop).toBe(Math.round(3456 * 0.5 - 417 / 2));
+
+    // Dragging at 100% pans the viewport without toggling back to Fit.
+    const button = document.querySelector('[data-cull-preview-canvas]')!.closest('button')!;
+    const beforeLeft = viewport.scrollLeft;
+    const beforeTop = viewport.scrollTop;
+    fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientX: 600, clientY: 200 });
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 520, clientY: 150 });
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 520, clientY: 150 });
+    fireEvent.click(button, { detail: 1, clientX: 520, clientY: 150 });
+    expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy();
+    expect(viewport.scrollLeft).toBe(beforeLeft + 80);
+    expect(viewport.scrollTop).toBe(beforeTop + 50);
+
+    // Return to Fit, hover a point inside the fitted image, and press Z to zoom around the cursor.
+    fireEvent.keyDown(window, { key: 'z' });
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
+    expect(viewport.scrollLeft).toBe(0);
+    expect(viewport.scrollTop).toBe(0);
+
+    const fitButton = document.querySelector('[data-cull-preview-canvas]')!.closest('button')!;
+    fireEvent.pointerMove(fitButton, { clientX: 450, clientY: 250 });
+    fireEvent.keyDown(window, { key: 'z' });
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy());
+    const scale = Math.min(1232 / 4608, 417 / 3456);
+    const fitWidth = 4608 * scale;
+    const fitLeft = (1232 - fitWidth) / 2;
+    const expectedNormX = (450 - fitLeft) / fitWidth;
+    const expectedNormY = 250 / 417;
+    expect(viewport.scrollLeft).toBe(Math.round(expectedNormX * 4608 - 450));
+    expect(viewport.scrollTop).toBe(Math.round(expectedNormY * 3456 - 250));
   });
 });
