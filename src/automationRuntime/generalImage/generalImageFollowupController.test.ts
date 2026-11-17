@@ -243,3 +243,20 @@ describe('ephemeral engine follow-up chain', () => {
     expect(controller.getSnapshot().phase).toBe('stopped');
   });
 });
+
+it('reports model and image balances separately before and after a follow-up', async () => {
+  const { controller, session, input } = fixture();
+  await controller.start({ ...input, maxImageCostMicros: 500_000 });
+  expect(session.snapshot()).toMatchObject({ remainingModelCostMicros: 2_000_000 - controller.getSnapshot().modelCostMicros, remainingImageCostMicros: 500_000 });
+  await session.send('more red');
+  expect(session.snapshot().remainingImageCostMicros).toBe(500_000);
+});
+
+it('retains the source-changed cause when keeping a strength-adjusted follow-up fails', async () => {
+  const { controller, session, input, canvas } = fixture();
+  await controller.start(input);
+  session.strength(0.5);
+  vi.mocked(canvas.publish).mockResolvedValue({ status: 'stale' });
+  await expect(controller.keep('human')).resolves.toEqual({ status: 'stale' });
+  expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', terminalReason: 'source-changed' });
+});

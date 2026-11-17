@@ -22,7 +22,7 @@ export function GeneralImageFollowups({ session, keptUndone = false }: Readonly<
     <div className="grid grid-cols-2 gap-1">
       {chips.map(text => <button key={text} type="button" className={`${ASK_CONTROL_CLASS} h-9 min-h-9 whitespace-nowrap px-2 py-1`} disabled={state.busy} onClick={() => void session.send(text)}>{text}</button>)}
     </div>
-    <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingCostMicros, 'left'))}</p>
+    <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingModelCostMicros, 'left'), generalImageModelMoney(state.remainingImageCostMicros, 'left'))}</p>
     {notice ? <p role="status" className="text-[12px] leading-5 text-primary">{notice}</p> : null}
   </section>;
 }

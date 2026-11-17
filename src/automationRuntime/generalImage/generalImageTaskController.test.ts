@@ -1577,3 +1577,40 @@ describe('general image task controller', () => {
   });
 
 });
+
+it('carries explicitly attached references into the next turn and experiment under the same sharing choices and limits', async () => {
+  const { controller, worker, source } = fixture();
+  const reference = asset('reference', 'reference');
+  vi.mocked(worker.propose)
+    .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'question', question: 'Please add a reference photo.', options: [] }))
+    .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Use the reference.' }))
+    .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Done.', issues: [] }));
+  vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 40, 50, 255]), report: { summary: 'Changed.', measurements: {} } });
+  await controller.start({ ...input(source), sharePreviews: true });
+  expect(controller.getSnapshot().phase).toBe('needs-input');
+  await controller.answer('Use this reference.', [reference]);
+  expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ shareEvidence: true, assets: expect.arrayContaining([expect.objectContaining({ id: 'reference', role: 'reference' })]), previews: expect.arrayContaining([expect.objectContaining({ assetId: 'reference', role: 'reference' })]) });
+  expect(vi.mocked(worker.experiment).mock.calls[0]![0].assets).toContainEqual(reference);
+});
+
+it('records the specific source-changed cause when publication refuses a stale capture', async () => {
+  const { controller, worker, canvas, source } = fixture();
+  vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Adjust.' }));
+  vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 40, 50, 255]), report: { summary: 'Changed.', measurements: {} } });
+  vi.mocked(canvas.publish).mockResolvedValue({ status: 'stale' });
+  await controller.start(input(source));
+  await expect(controller.keep('human')).resolves.toEqual({ status: 'stale' });
+  expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', terminalReason: 'source-changed' });
+});
+
+it('rejects invalid question attachments before advancing intent or buying another turn', async () => {
+  const { controller, worker, source } = fixture();
+  vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'question', question: 'Please add a reference.', options: [] }));
+  await controller.start(input(source));
+  const before = controller.getSnapshot();
+  for (const references of [[source], [asset('source', 'reference')], [asset('bad', 'reference', [])], Array.from({ length: 8 }, (_, i) => asset(`ref-${i}`, 'reference'))]) {
+    await controller.answer('Use these.', references);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'needs-input', intentRevision: before.intentRevision, modelCostMicros: before.modelCostMicros });
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+  }
+});

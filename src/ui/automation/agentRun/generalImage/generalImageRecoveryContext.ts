@@ -46,7 +46,7 @@ export function generalImagePresentedPhase(view: GeneralImageTaskView): GeneralI
  * model service); with a result in hand, starting over goes through New Request instead.
  */
 export function generalImageRetryHelps(view: GeneralImageTaskView | null): boolean {
-  if (view === null || view.taskId === null || view.notice !== null || view.transitionPending) return false;
+  if (view === null || view.taskId === null || view.notice !== null || view.transitionPending || view.terminalReason === 'source-changed') return false;
   if (view.phase === 'partial') return generalImageNothingDelivered(view) && !!view.modelRefusalCause && !UNCURED_BY_RETRY.has(view.modelRefusalCause);
   return view.phase === 'failed' && !(view.modelRefusalCause && UNCURED_BY_RETRY.has(view.modelRefusalCause));
 }
@@ -67,6 +67,7 @@ export function generalImageFailureCause(view: GeneralImageTaskView): string | n
  */
 export function generalImageRecoveryGuidance(view: GeneralImageTaskView, canRetry = false): string | null {
   const guidance = COPY.guidance;
+  if (view.terminalReason === 'source-changed') return GENERAL_IMAGE_FAILURE_CAUSE_COPY['source-changed']!;
   if (view.notice?.kind === 'publication-uncertain') return guidance.publicationUncertain;
   if (view.transitionPending) return guidance.transitionPending;
   if (view.notice?.kind === 'continuation-refused') return requiresGeneralImageFreshTask(view) ? guidance.freshTask : guidance.continuationRefused;

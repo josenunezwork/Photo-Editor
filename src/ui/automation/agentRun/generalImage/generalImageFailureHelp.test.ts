@@ -150,3 +150,7 @@ describe('generalImageFailureHelp', () => {
     )).toBe(RECOVERY_COPY.guidance.retirementFailed);
   });
 });
+
+it('explains a changed source with the recapture action instead of a generic internal failure', () => {
+  expect(generalImageAttentionSentence(makeView({ terminalReason: 'source-changed' }), null)).toBe(GENERAL_IMAGE_FAILURE_CAUSE_COPY['source-changed']);
+});
