@@ -289,5 +289,16 @@ describe('clauseLedger and indefinite steering conversations', () => {
     expect(cinematic.graph.operations.length).toBeLessThanOrEqual(8);
     expect(cinematic.graph.operations.some(op => op.kind === 'split-tone')).toBe(true);
     expect(cinematic.graph.operations.some(op => op.kind === 'vignette')).toBe(true);
+    // Every executable clause in the folded brief must match the exact merged operation in the graph
+    // so completeness checking never stalls on a pre-fold curve or clarity value.
+    for (const clause of cinematic.brief.clauses) {
+      if (clause.support !== 'executable' || !clause.operation) continue;
+      const match = cinematic.graph.operations.find(op => {
+        const { instanceId: _id, scope, ...value } = op;
+        return JSON.stringify(scope) === JSON.stringify(clause.scope)
+          && JSON.stringify(value) === JSON.stringify(clause.operation);
+      });
+      expect(match, `missing exact graph match for folded clause ${clause.clauseId} (${clause.operation.kind})`).toBeDefined();
+    }
   });
 });

@@ -73,15 +73,45 @@ export function foldCompatibleCarriedOperationsV1(
     mergedTarget: CreativeAssignmentOperationV1 | null,
   ) => {
     if (!clauses) return;
+    const mergedValue = mergedTarget ? operationValueOf(mergedTarget) : null;
+    let targetClauseUpdated = false;
+    if (mergedTarget && mergedValue) {
+      for (let i = 0; i < clauses.length; i += 1) {
+        const clause = clauses[i]!;
+        if (
+          clause.support === 'executable'
+          && clause.operation?.kind === mergedTarget.kind
+          && sameScope(clause.scope, mergedTarget.scope)
+        ) {
+          clauses[i] = { ...clause, operation: mergedValue };
+          targetClauseUpdated = true;
+        }
+      }
+    }
+    const removedIds = new Set<string>();
     for (let i = clauses.length - 1; i >= 0; i -= 1) {
       const clause = clauses[i]!;
       if (clause.support !== 'executable' || clause.operation?.kind !== removedKind || !sameScope(clause.scope, removedScope)) {
         continue;
       }
-      if (mergedTarget && submittedIds?.has(clause.clauseId)) {
-        clauses[i] = { ...clause, operation: operationValueOf(mergedTarget) };
+      if (mergedValue && submittedIds?.has(clause.clauseId) && !targetClauseUpdated) {
+        clauses[i] = { ...clause, operation: mergedValue };
+        targetClauseUpdated = true;
       } else {
+        removedIds.add(clause.clauseId);
         clauses.splice(i, 1);
+      }
+    }
+    if (removedIds.size > 0) {
+      for (let i = 0; i < clauses.length; i += 1) {
+        const clause = clauses[i]!;
+        if (clause.dependsOn.some(id => removedIds.has(id)) || clause.conflictsWith.some(id => removedIds.has(id))) {
+          clauses[i] = {
+            ...clause,
+            dependsOn: clause.dependsOn.filter(id => !removedIds.has(id)),
+            conflictsWith: clause.conflictsWith.filter(id => !removedIds.has(id)),
+          };
+        }
       }
     }
   };
