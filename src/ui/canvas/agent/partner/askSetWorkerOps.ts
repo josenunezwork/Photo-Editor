@@ -2,7 +2,8 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { isBackgroundFeaturelessV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { regionMaskIsAdmittedV1 } from '@/lib/selection/subjectMask';
 import type { AskSetBackgroundFillIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { ImageToneAdjustment, ProductToneSample } from '@/lib/marketplace/toneMatch';
 import {
@@ -479,12 +480,26 @@ export async function analyzeSetTileInWorker(
         rgba,
       );
 
-      if (!sanity.sane) {
+      if (!regionMaskIsAdmittedV1(workingAlpha, width, height)) {
+        matteConfidence = 'low';
+        matteReason = 'no-subject';
+      } else if (!sanity.sane) {
         matteConfidence = 'low';
         matteReason = sanity.reason ?? 'mask-sanity-failed';
       } else if (!input.hasFace && input.frameSubjectRequested && sourceBorderContact > 0.04) {
         matteConfidence = 'low';
         matteReason = 'cropped-at-source-frame';
+      } else if (assessSubjectMatteConfidenceV1({
+        width,
+        height,
+        rgba,
+        subjectAlpha: workingAlpha,
+        ...(input.cutoutMethod ? { method: input.cutoutMethod } : {}),
+        hasFace: Boolean(input.hasFace),
+      }) === 'low') {
+        // The same test single-photo Ask uses before it refuses and asks for Brush.
+        matteConfidence = 'low';
+        matteReason = 'not-separated';
       } else if (
         input.cutoutMethod === 'portrait'
         && !featureless

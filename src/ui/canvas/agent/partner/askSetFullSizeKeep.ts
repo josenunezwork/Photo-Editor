@@ -200,6 +200,8 @@ async function computeFullSizeBackgroundFillRgba(
   }).rgba;
 }
 
+export const ASK_SET_SUBJECT_NOT_SEPARATED = "I couldn't separate this subject cleanly; open it and mark it with Brush.";
+
 /**
  * Applies a reviewed set-tile draft at full resolution on the active document as one History
  * command, preserving non-destructive adjustment nodes and original base-layer pixels.
@@ -216,6 +218,8 @@ export async function applyAskSetFullSizeToActiveDocument(
     throw new Error('Unlock the photo and clear its selection first.');
   }
 
+  // No matte means no clean separation: like single-photo Ask, refuse instead of keeping a tone-only result.
+  if (request.backgroundFill && !request.cutout) throw new Error(ASK_SET_SUBJECT_NOT_SEPARATED);
   const label = request.label.trim() || 'Set edit';
   const adjustmentLayer = buildAdjustmentLayerForDocument(before, label, request.operations);
 

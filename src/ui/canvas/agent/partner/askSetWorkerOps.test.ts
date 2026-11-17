@@ -100,6 +100,31 @@ describe('askSetWorkerOps', () => {
     expect(lowResult.matteReason).toBe('cropped-at-source-frame');
   });
 
+  it('flags a matte single-photo Ask would refuse, even on a plain backdrop', async () => {
+    const clean = createProductScene(96, 96, false);
+    // A person-model matte with no face that misses the product: plain backdrop, no border contact.
+    const strayAlpha = new Uint8Array(96 * 96);
+    for (let y = 30; y < 60; y += 1) {
+      for (let x = 4; x < 20; x += 1) strayAlpha[y * 96 + x] = 255;
+    }
+    const result = await analyzeSetTileInWorker({
+      tileId: 'tile-stray',
+      width: 96,
+      height: 96,
+      rgba: clean.rgba,
+      cutoutAlpha: strayAlpha,
+      cutoutWidth: 96,
+      cutoutHeight: 96,
+      cutoutMethod: 'portrait',
+      hasFace: false,
+      needsCutout: true,
+      frameSubjectRequested: false,
+      previewMaxEdge: 96,
+    });
+    expect(result.matteConfidence).toBe('low');
+    expect(result.matteReason).toBe('not-separated');
+  });
+
   it('renders background replacement and linear-light adjustments for set preview tiles', async () => {
     const scene = createProductScene(80, 80, false);
     const operations = [
