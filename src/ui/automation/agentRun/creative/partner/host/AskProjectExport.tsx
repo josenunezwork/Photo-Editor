@@ -7,7 +7,8 @@ import { ProjectBatchExportStatus } from '@/ui/projects/ProjectBatchExportStatus
 import { useLibraryStore } from '@/state/libraryStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
+import { projectEditorSession } from '@/ui/projects/projectEditorSession';
+import { projectDocumentHasEdits } from '@/ui/projects/projectEditExport';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_PROJECT_COPY as COPY } from './askProjectCopy';
 import { askProjectExportFile } from './askProjectExportFile';
@@ -31,7 +32,7 @@ export function AskProjectExport({ plan, actions, active, onReply }: Readonly<{
   const busy = useRef(false);
   const hasBoth = plan.photos.some(ref => {
     const tabs = useDocumentTabsStore.getState();
-    return !!ref.originalHandle || projectSessionHasUnsavedEdit(ref, projectEditorSession(plan.project.id, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document));
+    return projectDocumentHasEdits(ref, projectEditorSession(plan.project.id, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document));
   });
   useEffect(() => { lifetime.current = true; return () => { lifetime.current = false; }; }, []);
   const run = async () => {

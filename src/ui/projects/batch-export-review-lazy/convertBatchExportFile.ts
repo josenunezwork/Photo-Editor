@@ -18,7 +18,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
-import { projectEditExportFile } from '@/ui/projects/projectEditExport';
+import { projectEditExportFile, projectOriginalSnapshotTileId } from '@/ui/projects/projectEditExport';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 
 async function decodeFileToPixelBuffer(file: File): Promise<PixelBuffer> {
@@ -58,12 +58,21 @@ export async function exportConfiguredProjectPhoto(
 
   let pixels: PixelBuffer | null = null;
 
-  if (!hasOpenSession && settings.sourceChoice === 'edited' && ref.source.kind === 'snapshot') {
+  const snapshotTileId =
+    !hasOpenSession && ref.source.kind === 'snapshot'
+      ? settings.sourceChoice === 'edited'
+        ? ref.source.tileDocumentId
+        : ref.originalHandle
+          ? null
+          : projectOriginalSnapshotTileId(ref)
+      : null;
+
+  if (snapshotTileId !== null) {
     if (targetLongEdge !== null) {
-      const fitted = await loadProjectDocumentFittedComposite(ref.source.tileDocumentId, targetLongEdge);
+      const fitted = await loadProjectDocumentFittedComposite(snapshotTileId, targetLongEdge);
       pixels = fitted?.pixels ?? null;
     } else {
-      pixels = await loadProjectDocumentComposite(ref.source.tileDocumentId);
+      pixels = await loadProjectDocumentComposite(snapshotTileId);
     }
   } else {
     const sourceFile = await projectEditExportFile(

@@ -5,7 +5,7 @@ import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
-import { projectEditExportFile } from './projectEditExport';
+import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
@@ -311,7 +311,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
   const exportChoice = useProjectExportChoice(project.id);
   const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
-  const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => { const session = editSession(ref); return !!ref.originalHandle || projectSessionHasUnsavedEdit(ref, session); });
+  const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => projectDocumentHasEdits(ref, editSession(ref)));
   const activeTabTitle = useDocumentTabsStore((state) => (
     state.activeTabId === null ? null : state.tabs.find((tab) => tab.id === state.activeTabId)?.title ?? null
   ));
@@ -1796,7 +1796,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           {visibleDocuments.map((ref) => {
             const session = editSession(ref);
             const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
-            const edited = unsavedEdit || !!ref.originalHandle;
+            const edited = projectDocumentHasEdits(ref, session);
             const tileThumbnail = projectUnsavedSessionPreview(ref, session);
             const cardMeta = projectPhotoCardMetaLine(ref);
             const isPlaceholder = ref.source.kind === 'placeholder';

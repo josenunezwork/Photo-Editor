@@ -11,7 +11,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     `Review format, size, quality, and file names for ${countNoun(count, 'selected photo')}. Your choices are remembered on this device.`,
   sourceLabel: 'Photo source',
   sourceEdited: 'Edited versions (current appearance)',
-  sourceOriginals: 'Original files where available',
+  sourceOriginals: 'Original files or earliest saved versions',
+  sourceHelp: 'Exports current kept and open edits, or untouched originals. Earlier versions stay in each photo’s details menu.',
   formatLabel: 'Format',
   formats: {
     jpeg: 'JPEG (.jpg)',

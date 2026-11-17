@@ -40,6 +40,21 @@ it('asks once when edited and original versions coexist, then exports the chosen
   fireEvent.click(screen.getByRole('button', { name: COPY.export }));
   await waitFor(() => expect(mocks.file).toHaveBeenCalledWith('p', ref, 'edited', plan.request.preset, {}));
 });
+it('offers the source choice when snapshot-backed photos have saved versions', async () => {
+  const ref = {
+    ...project.documents[0]!,
+    revisionAtAdd: 2,
+    versions: [{ id: 'v1', tileDocumentId: 'tile-orig', savedAt: 10, estimatedBytes: 32, revisionAtSave: 0 }],
+  };
+  const editedProject = { ...project, documents: [ref] };
+  useLibraryStore.setState({ projects: [editedProject], cullRequest: null, projectAutomationProjectId: null });
+  mocks.file.mockResolvedValue(new File(['jpeg'], 'Photo.jpg', { type: 'image/jpeg' }));
+  render(<AskProjectExport plan={{ ...plan, project: editedProject, photos: [ref] }} actions={{} as CanvasActions} active onReply={vi.fn()} />);
+  expect((screen.getByRole('button', { name: COPY.export }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('radio', { name: COPY.originals }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.export }));
+  await waitFor(() => expect(mocks.file).toHaveBeenCalledWith('p', ref, 'originals', plan.request.preset, {}));
+});
 it('revokes a pending file handoff when Ask leaves the foreground', async () => {
   useLibraryStore.setState({ projects: [project], cullRequest: null, projectAutomationProjectId: null });
   let finish!: (file: File) => void;
