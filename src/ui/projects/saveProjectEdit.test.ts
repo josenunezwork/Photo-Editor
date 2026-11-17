@@ -37,6 +37,22 @@ describe('save a project photo edit', () => {
     expect(useLibraryStore.getState().projects[0].documents).toEqual([saved]);
     expect(await loadTileMaintenanceRecords()).not.toContainEqual(expect.objectContaining({ state: 'delete-pending' }));
   });
+  it('does not capture or archive an unchanged edit twice and says Already saved', async () => {
+    actions.showToast = vi.fn();
+    const saved = await saveProjectEdit(project.id, ref, document, actions);
+    const before = await loadProject(project.id);
+    expect(await saveProjectEdit(project.id, saved, document, actions)).toBe(saved);
+    expect(actions.captureLibrarySnapshot).toHaveBeenCalledTimes(1);
+    expect(actions.showToast).toHaveBeenCalledWith(COPY.alreadySaved, 'info');
+    expect(await loadProject(project.id)).toEqual(before);
+  });
+  it('saves a new immutable edit even when it has the same revision number', async () => {
+    const saved = await saveProjectEdit(project.id, ref, document, actions);
+    document = { ...document, name: 'Changed' };
+    useEditorStore.setState({ document });
+    actions.captureLibrarySnapshot = vi.fn(async () => ({ tileDocumentId: 'second-edit', fidelity: 'editable' as const, estimatedBytes: 16 }));
+    expect((await saveProjectEdit(project.id, saved, document, actions)).versions).toHaveLength(1);
+  });
   it('Add Current saves a linked photo into its item instead of appending a duplicate', async () => {
     rememberProjectDocumentLink(document.id, { projectId: project.id, refId: ref.id });
     const append = vi.fn();

@@ -8,12 +8,23 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
+// Document values are immutable; a receipt matches only the exact value and saved head.
+const savedEdits = new WeakMap<Document, Map<string, { tileDocumentId: string; fidelity: SnapshotFidelity }>>();
+
 /** A Keep-bound capture installs one head, preserving all old versions and the original handle. */
 export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef, document: Document, actions: CanvasActions,
   fidelity: SnapshotFidelity = 'editable', options: Readonly<{ assertMaySave?: () => boolean }> = {}) {
   const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
   if (!project || project.documents.find(item => item.id === ref.id) !== ref) throw new Error(COPY.changed);
   const current = () => useEditorStore.getState().document === document && (options.assertMaySave?.() ?? true);
+  if (!current()) throw new Error(COPY.changed);
+  const key = `${projectId}/${ref.id}`;
+  const previous = savedEdits.get(document)?.get(key);
+  if (ref.source.kind === 'snapshot' && previous?.tileDocumentId === ref.source.tileDocumentId && previous.fidelity === fidelity) {
+    actions.showToast?.(COPY.alreadySaved, 'info');
+    return ref;
+  }
+  if (ref.source.kind === 'snapshot' && (ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new Error(COPY.full);
   const { planCapacitySafeProjectDocumentVersionV1 } = await import('@/lib/library/libraryVersionActions');
   if (!current()) throw new Error(COPY.changed);
   const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
@@ -47,5 +58,8 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   }, 'version-eviction', now);
   if (result.status !== 'changed') throw new Error(COPY.changed);
   useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === projectId && item.updatedAt <= result.project.updatedAt ? result.project : item) }));
+  const receipts = savedEdits.get(document) ?? new Map();
+  receipts.set(key, { tileDocumentId: saved.tileDocumentId, fidelity });
+  savedEdits.set(document, receipts);
   return result.project.documents.find(item => item.id === ref.id)!;
 }
