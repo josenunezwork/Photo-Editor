@@ -214,6 +214,7 @@ export function CullMode() {
   const queuedCloseRef = useRef<CullPersistenceMutation | null>(null);
   const focusQueuedFailureRef = useRef(false);
   const actionQueueRef = useRef<QueuedCullAction[]>([]);
+  const selectionCommitRef = useRef<{ index: number | null; completedDocumentId: string | null } | null>(null);
   const [, setQueueRevision] = useState(0);
 
   const [persistenceFailure, setPersistenceFailure] = useState<CullPersistenceMutation | null>(null);
@@ -278,6 +279,7 @@ export function CullMode() {
     return () => {
       mountedRef.current = false;
       actionQueueRef.current = [];
+      selectionCommitRef.current = null;
       queuedCloseRef.current = null;
       focusQueuedFailureRef.current = false;
     };
@@ -287,6 +289,7 @@ export function CullMode() {
     // A new overlay request owns a different selection and cannot retry the
     // previous request's failed write or drain its queued keys.
     actionQueueRef.current = [];
+    selectionCommitRef.current = null;
     persistenceFailureRef.current = null;
     setPersistenceFailure(null);
     queuedCloseRef.current = null;
@@ -296,10 +299,12 @@ export function CullMode() {
 
   const navigate = useCallback(
     (delta: number, allowPending = false) => {
-      if (((persistencePendingRef.current || persistenceFailureRef.current) && !allowPending) || completedDocumentId !== null) {
+      if (selectionCommitRef.current || ((persistencePendingRef.current || persistenceFailureRef.current) && !allowPending) || completedDocumentId !== null) {
         return;
       }
-      if (Math.min(Math.max(0, safeIndex + delta), count - 1) !== safeIndex) {
+      const nextIndex = count === 0 ? 0 : Math.min(Math.max(0, safeIndex + delta), count - 1);
+      if (nextIndex !== safeIndex) {
+        selectionCommitRef.current = { index: nextIndex, completedDocumentId: null };
         setZoomDocumentId(null);
         retirePreview();
       }
@@ -316,10 +321,11 @@ export function CullMode() {
   );
 
   const selectIndex = useCallback((nextIndex: number) => {
-    if (persistencePendingRef.current || actionQueueRef.current.length > 0 || persistenceFailureRef.current || completedDocumentId !== null) {
+    if (selectionCommitRef.current || persistencePendingRef.current || actionQueueRef.current.length > 0 || persistenceFailureRef.current || completedDocumentId !== null) {
       return;
     }
     if (nextIndex !== safeIndex) {
+      selectionCommitRef.current = { index: nextIndex, completedDocumentId: null };
       setZoomDocumentId(null);
       retirePreview();
     }
@@ -329,7 +335,7 @@ export function CullMode() {
 
   // --- Rate / flag, with persistence before mapper-defined auto-advance ---
   const persistMutation = useCallback(async (mutation: CullPersistenceMutation) => {
-    if (persistencePendingRef.current || cullRequestRef.current !== mutation.request || (persistenceFailureRef.current && persistenceFailureRef.current !== mutation)) {
+    if (selectionCommitRef.current || persistencePendingRef.current || cullRequestRef.current !== mutation.request || (persistenceFailureRef.current && persistenceFailureRef.current !== mutation)) {
       return;
     }
     const request = mutation.request;
@@ -365,6 +371,7 @@ export function CullMode() {
       if (mutation.advance && currentMutation) {
         if (documentsRef.current.at(-1)?.id === mutation.documentId) {
           actionQueueRef.current = [];
+          selectionCommitRef.current = { index: null, completedDocumentId: mutation.documentId };
           setCompletedDocumentId(mutation.documentId);
           setLiveStatus(cullCompleteStatus(mutation.documentTitle));
           setLiveStatusGeneration((generation) => generation + 1);
@@ -478,12 +485,18 @@ export function CullMode() {
     }
   }, [applyFlag, applyRating, navigate, toggleZoom]);
 
-  // Drain one queued keyboard action per committed render once the preceding save settles,
-  // so every rapid marking key applies against the destination reached by earlier keys.
+  // Navigation from an async save may commit after a discrete key or a store update.
+  // Only the intended selection's commit releases queued keys; an unrelated commit
+  // must not apply them to the photo the preceding key just marked.
   // It runs after every commit on purpose; each run shifts one queued key, so the re-render it requests is bounded by
   // the queue length.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate every-commit drain, bounded by the queue length
   useLayoutEffect(() => {
+    const selection = selectionCommitRef.current;
+    if (selection) {
+      if ((selection.index !== null && selection.index !== index) || selection.completedDocumentId !== completedDocumentId) return;
+      selectionCommitRef.current = null;
+    }
     if (actionQueueRef.current.length === 0 || persistencePendingRef.current) {
       return;
     }
@@ -572,7 +585,7 @@ export function CullMode() {
       if (!request) {
         return;
       }
-      if (persistencePendingRef.current || actionQueueRef.current.length > 0) {
+      if (selectionCommitRef.current || persistencePendingRef.current || actionQueueRef.current.length > 0) {
         actionQueueRef.current.push({ request, action });
         setQueueRevision((revision) => revision + 1);
         return;
