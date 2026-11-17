@@ -18,3 +18,9 @@ remaining growth is core work merged the same day: the project-thumbnail store t
 ## Consequences
 
 The ADR 0145 rule stands: dormant or optional code never joins boot or install precache to fit a raised fence.
+
+## Amendment (2026-11-17)
+
+Non-Agent on-demand 815 → 840 kB (measured 833.11 kB; agentic 820 → 845 kB). The METH1 project-methods flow is a 20 kB
+first-use chunk, and the saved-method library modules it shares moved out of the Agent Run aggregate into this one
+(Agent Run measured 449.73 kB). All of it downloads only on the first "Make These Consistent".

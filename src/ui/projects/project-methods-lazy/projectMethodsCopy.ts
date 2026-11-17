@@ -17,7 +17,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   scope: (count: number, selected: boolean) => `${countNoun(count, 'photo')} ${selected ? 'selected' : 'in this project'}`,
   reading: (done: number, total: number) => `Reading photos on this device… ${done} of ${total}`,
   suggested: 'Suggested',
-  useSample: (title: string) => `Use ${title} as a sample`,
+  chooseSample: (title: string) => `Use ${title} as a sample`,
   sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen`,
   continue: 'Continue',
   tooFewPhotos: 'Choose at least 3 photos in the project to make a method.',

@@ -223,7 +223,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2">
             {options.map(option => {
               const id = option.sample.id, chosen = samples.includes(id), ref = project.documents.find(item => item.id === id);
-              return <li key={id}><button aria-label={COPY.useSample(ref?.title ?? id)} aria-pressed={chosen}
+              return <li key={id}><button aria-label={COPY.chooseSample(ref?.title ?? id)} aria-pressed={chosen}
                 className={`focus-ring grid w-full gap-1 rounded border p-1.5 text-left ${chosen ? 'border-accent bg-accent-surface' : 'border-border bg-panel-raised hover:bg-hover'}`}
                 data-project-method-sample-option={id}
                 onClick={() => setSamples(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])} type="button">
