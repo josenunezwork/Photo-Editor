@@ -10,6 +10,7 @@ import {
   IMAGE_PACKET_VERSION,
 } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
+import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { candidateFixtureResult, candidateFixtureStatus, streamCandidateFixtureOutcomes } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
@@ -55,6 +56,7 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
     async function handle() {
       const local = ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(request.socket.remoteAddress ?? '');
       const address = server.address();
+      if (address && typeof address !== 'string' && replyToRefusedDiscovery(request, response, options.origin, `127.0.0.1:${address.port}`)) return;
       if (!local || !address || typeof address === 'string' || request.headers.host !== `127.0.0.1:${address.port}` || request.headers.origin !== options.origin) { reply(403, { code: 'forbidden' }); return; }
       if (request.method === 'OPTIONS') {
         response.writeHead(204, { 'Access-Control-Allow-Origin': options.origin, 'Access-Control-Allow-Headers': 'authorization, content-type, accept', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Private-Network': 'true', Vary: 'Origin' }); response.end(); return;

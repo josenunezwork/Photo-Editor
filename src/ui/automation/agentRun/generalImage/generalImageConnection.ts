@@ -4,7 +4,7 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/worke
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 /** `interrupted` = a live transport failed (polling confirms recovery); `capacity` = the engine refused a new pairing. */
-export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean }>;
+export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'origin-refused' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean }>;
 let current: EngineConnection = { phase: 'checking', worker: null };
 let challenge: string | null = null;
 let pending: Promise<void> | null = null;
@@ -28,6 +28,7 @@ async function probe(): Promise<void> {
     }
     const response = await probeEngineConnection({ kind: 'discover' });
     if (response?.kind !== 'response') throw Error();
+    if (response.status === 403) { challenge = null; publish({ phase: 'origin-refused', worker: null }); return; }
     const value = response.value as { version?: unknown; challenge?: unknown };
     if (!response.ok || value.version !== 'engine-connect-v1' || !validSecret(value.challenge)) throw Error();
     challenge = value.challenge;

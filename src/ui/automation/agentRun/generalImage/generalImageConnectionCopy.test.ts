@@ -8,3 +8,14 @@ it('names the repository folder and quotes spaces and apostrophes for the termin
 it('marks the repository location for shipped builds instead of including a developer machine path', () => {
   expect(engineSetupCommand(null, 'engine')).toBe("cd '/path/to/gimpshop-web' && npm run engine");
 });
+
+it.each(['http://127.0.0.1:43500', 'http://localhost:43100', 'https://editor.example'])('limits start and doctor commands to the page origin %s', origin => {
+  for (const script of ['engine', 'engine:doctor'] as const) {
+    expect(engineSetupCommand('/tmp/photo editor', script, origin)).toBe(`cd '/tmp/photo editor' && npm run ${script} -- --origin '${origin}'`);
+    expect(engineSetupCommand(null, script, origin)).not.toContain('*');
+    expect(engineSetupCommand(null, script, origin)).not.toContain('--image-cost-micros');
+  }
+});
+it.each(['*', 'null', 'file:///tmp/editor', 'https://editor.example/path', 'http://localhost:43100;touch /tmp/x'])('refuses a non-origin command argument %s', origin => {
+  expect(() => engineSetupCommand(null, 'engine', origin)).toThrow();
+});

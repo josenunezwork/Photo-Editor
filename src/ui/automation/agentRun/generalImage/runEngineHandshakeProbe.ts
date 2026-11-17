@@ -12,6 +12,10 @@ export async function runEngineHandshakeProbe(input: Exclude<EngineProbeInput, {
       method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {}, body,
       credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
     });
+    if (input.kind === 'discover' && response.status === 403) {
+      await response.body?.cancel();
+      return { kind: 'response', ok: false, status: 403, value: null };
+    }
     const length = response.headers.get('Content-Length');
     if (length !== null && (!/^\d+$/.test(length) || Number(length) > GENERAL_IMAGE_DISCOVERY_MAX_BYTES)) {
       await response.body?.cancel(); return null;

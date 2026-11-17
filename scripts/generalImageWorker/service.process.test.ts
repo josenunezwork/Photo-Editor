@@ -137,7 +137,10 @@ describe('paired worker HTTP boundary', () => {
  it('discovers without credentials but refuses another origin on both handshake legs and operational routes', async () => {
   const f = await fixture();
   const anonymous = { Authorization: '' };
-  expect((await f.call('discover', null, { ...anonymous, Origin: 'https://untrusted.example' })).status).toBe(403);
+  const refused = await f.call('discover', null, { ...anonymous, Origin: 'https://untrusted.example' });
+  expect(refused.status).toBe(403);
+  expect(refused.headers.get('Access-Control-Allow-Origin')).toBe('https://untrusted.example');
+  expect(await refused.json()).toEqual({ code: 'origin-refused' });
   const discovery = await f.call('discover', null, anonymous);
   expect(discovery.status).toBe(200);
   const { challenge } = await discovery.json() as { challenge: string };

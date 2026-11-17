@@ -1,5 +1,6 @@
 import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
+import { replyToRefusedDiscovery } from './discoveryRefusal';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 // 1. Contracts and request helpers — worker interfaces and bounded input helpers
 // 2. Service state and lifecycle — task ownership and operation preparation
@@ -490,6 +491,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     sweepExpired();
+    if (replyToRefusedDiscovery(request, response, origin, `${HOST}:${port}`)) return;
     const exactOrigin = local(request.socket.remoteAddress) && request.headers.host === `${HOST}:${port}` && request.headers.origin === origin;
     if (request.method === 'OPTIONS' && exactOrigin) {
       response.writeHead(204, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type, accept', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Private-Network': 'true', Vary: 'Origin' }); response.end(); return;

@@ -3,9 +3,11 @@ import { generalImageMoney } from './generalImageMoney';
 
 const repositoryFolder = typeof __DEV_ENGINE_REPOSITORY_FOLDER__ === 'undefined' ? null : __DEV_ENGINE_REPOSITORY_FOLDER__;
 
-export function engineSetupCommand(folder: string | null, script: 'engine' | 'engine:doctor'): string {
+export function engineSetupCommand(folder: string | null, script: 'engine' | 'engine:doctor', origin: string | null = typeof window === 'undefined' ? null : window.location.origin): string {
   const quotedFolder = (folder ?? '/path/to/gimpshop-web').replace(/'/g, "'\\''");
-  return `cd '${quotedFolder}' && npm run ${script}`;
+  const page = origin === null ? null : new URL(origin);
+  if (page && (!['http:', 'https:'].includes(page.protocol) || page.origin !== origin)) throw Error('Invalid editor origin.');
+  return `cd '${quotedFolder}' && npm run ${script}${page ? ` -- --origin '${page.origin.replace(/'/g, "'\\''")}'` : ''}`;
 }
 
 export const ENGINE_CONNECTION_COPY = Object.freeze({
@@ -13,10 +15,13 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   replay: 'Replay engine — no real generation',
   connected: 'Image engine connected',
   working: 'Image engine working…',
-  absent: 'The image engine is not running on this computer.',
+  absent: 'Could not reach the image engine on this computer. Start it, then check the connection again.',
+  originRefused: 'An image engine is running but refuses this page’s origin. Restart it with the command below to allow this editor address.',
   interrupted: 'The connection to the image engine was interrupted. Checking again…',
   modelMissing: 'The engine is running but has no image model set up.',
   providerSetup: 'Sign in to a model provider in the engine, then check the connection again.',
+  imageServiceOff: 'The planner is connected, but the image service is disabled. It cannot generate or fill photo content.',
+  imageServiceSetup: 'To enable it, choose an image provider with --image-provider openai (with the OpenAI planner) or --image-provider gemini, and add --image-cost-micros <your per-request ceiling in micro-dollars> to the start command. One dollar is 1000000 micro-dollars. Restart the engine, then check the connection. Sending a photo still requires your choice and a spending limit in the editor.',
   checkAgain: 'Check Connection',
   showSetup: 'Set Up Image Engine…',
   setup: 'Start the optional image engine on this computer:',
@@ -37,9 +42,14 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
 });
 
 /** The single engine state model: what the indicator says and which next step it offers. */
-export type EngineConnectionState = 'checking' | 'absent' | 'found' | 'model-missing' | 'connected' | 'working' | 'interrupted' | 'capacity' | 'replay';
+export type EngineConnectionState = 'checking' | 'absent' | 'origin-refused' | 'found' | 'model-missing' | 'connected' | 'working' | 'interrupted' | 'capacity' | 'replay';
 export type EngineNextStep = 'connect' | 'setup' | 'check' | null;
 export const REPLAY_ENGINE_WORKER_ID = 'replay-engine';
+
+export function engineImageServiceOff(connection: EngineConnection): boolean {
+  return connection.phase === 'connected' && connection.worker !== null && connection.worker.workerId !== REPLAY_ENGINE_WORKER_ID
+    && connection.worker.providerReady && connection.worker.imageService === null;
+}
 
 export function engineConnectionState(connection: EngineConnection, working: boolean): EngineConnectionState {
   if (connection.phase === 'interrupted' || connection.phase === 'capacity') return connection.phase;
@@ -52,6 +62,7 @@ export function engineConnectionState(connection: EngineConnection, working: boo
 export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Readonly<{ sentence: string; next: EngineNextStep; live: boolean }>>> = Object.freeze({
   checking: { sentence: ENGINE_CONNECTION_COPY.checking, next: null, live: false },
   absent: { sentence: ENGINE_CONNECTION_COPY.absent, next: 'setup', live: false },
+  'origin-refused': { sentence: ENGINE_CONNECTION_COPY.originRefused, next: 'setup', live: false },
   found: { sentence: ENGINE_CONNECTION_COPY.found, next: 'connect', live: false },
   'model-missing': { sentence: ENGINE_CONNECTION_COPY.modelMissing, next: 'setup', live: false },
   connected: { sentence: ENGINE_CONNECTION_COPY.connected, next: null, live: true },
