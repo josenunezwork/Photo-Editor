@@ -86,4 +86,3 @@ export function consumeAgentCheckedLocalInvariantV1(capability: AgentCheckedLoca
   if (input.target.value !== proof.expectedValue || input.target.value === proof.target.value) return fail(proof.kind, 'semantic-noop-or-mismatch');
   return Object.freeze({ outcome: 'proven', kind: proof.kind, revisionAfter: input.after.revision });
 }
-export const AGENT_RESIZE_CANVAS_CHECKED_LOCAL_STATUS_V1 = Object.freeze({ available: false, reason: 'Requires exact dimensions, resource budget, native command/history, revision, Undo, and current-document witnesses.' } as const);

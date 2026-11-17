@@ -8,6 +8,8 @@ import {
 export const PROJECT_PHOTO_QUERY_COPY = {
   titleLabel: 'Filter document titles', titlePlaceholder: 'Find a document in this project…',
   filters: 'Filters', clear: 'Clear Filters', group: 'Project photo filters',
+  quickFilters: 'Common photo filters', moreFilters: 'More Filters',
+  picks: 'Picks', rejects: 'Rejects', fourStars: '4★ & Up',
   flag: 'Flag', rating: 'Rating', camera: 'Camera', capture: 'Capture Date',
   from: 'From', to: 'To', anyFlag: 'Any flag', pick: 'Pick', reject: 'Reject', unflagged: 'Unflagged',
   anyRating: 'Any rating', unrated: 'Unrated', anyCamera: 'Any camera', unknownCamera: 'Unknown camera',

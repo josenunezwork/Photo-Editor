@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { Tooltip } from '@/ui/primitives';
+import { useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
 
 import { CONTINUE_STRIP_COPY } from './continueStripCopy';
 import { continueStripCards } from './hubModel';
@@ -25,6 +26,7 @@ export interface ContinueStripProps {
  * in the editor via `onContinue`. Renders nothing when no document tab exists.
  */
 export function ContinueStrip({ activeTabId = null, tabs, onContinue }: ContinueStripProps) {
+  const savedProjectTabIds = useSavedProjectTabIds();
   const cards = continueStripCards(tabs, activeTabId);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [hasRightOverflow, setHasRightOverflow] = useState(false);
@@ -71,11 +73,13 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
           ref={scrollerRef}
         >
           <div className="flex w-max min-w-full gap-2">
-            {cards.map((card) => (
+            {cards.map((card) => {
+              const cardDirty = card.dirty && !savedProjectTabIds.has(card.tabId);
+              return (
               <Tooltip content={card.title} key={card.tabId} side="bottom">
                 <button
                   aria-current={card.isCurrent ? 'page' : undefined}
-                  aria-label={CONTINUE_STRIP_COPY.cardName(card.title, card.tabNumber, card.dirty)}
+                  aria-label={CONTINUE_STRIP_COPY.cardName(card.title, card.tabNumber, cardDirty)}
                   className="group focus-ring flex max-w-[260px] shrink-0 snap-start items-center gap-2 rounded border border-border bg-input px-3 py-2 text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover active:bg-active"
                   data-hub-tab-card={card.tabId}
                   data-hub-tab-current={card.isCurrent ? 'true' : undefined}
@@ -86,7 +90,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                   type="button"
                 >
                   {/* Dirty dot matches DocumentTabStrip: h-1.5 w-1.5, accent when unsaved. */}
-                  {card.dirty ? (
+                  {cardDirty ? (
                     <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-hub-tab-dirty="true" />
                   ) : null}
                   <span className="truncate text-[12px] font-medium text-primary">{card.title}</span>
@@ -94,7 +98,8 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                   {card.isCurrent ? <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[10px] font-medium text-primary">{CONTINUE_STRIP_COPY.current}</span> : null}
                 </button>
               </Tooltip>
-            ))}
+              );
+            })}
           </div>
         </div>
         {hasRightOverflow ? (

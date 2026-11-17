@@ -10,6 +10,12 @@ import {
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import type {
+  AskSetTileAnalyzeInput,
+  AskSetTileAnalyzeOutput,
+  AskSetTileRenderInput,
+  AskSetTileRenderOutput,
+} from './askSetWorkerOps';
 
 export interface AskPrepPhotoStatisticsRequest {
   readonly id: number;
@@ -50,11 +56,25 @@ export interface AskPrepDigestMaskRequest {
   readonly transferAlpha8?: boolean;
 }
 
+export interface AskPrepSetTileAnalyzeRequest {
+  readonly id: number;
+  readonly kind: 'set-tile-analyze';
+  readonly payload: AskSetTileAnalyzeInput;
+}
+
+export interface AskPrepSetTileRenderRequest {
+  readonly id: number;
+  readonly kind: 'set-tile-render';
+  readonly payload: AskSetTileRenderInput;
+}
+
 export type AskPreparationWorkerRequest =
   | AskPrepPhotoStatisticsRequest
   | AskPrepSha256Request
   | AskPrepExpandMaskRequest
-  | AskPrepDigestMaskRequest;
+  | AskPrepDigestMaskRequest
+  | AskPrepSetTileAnalyzeRequest
+  | AskPrepSetTileRenderRequest;
 
 export interface AskPrepPhotoStatisticsResponse {
   readonly id: number;
@@ -93,6 +113,20 @@ export interface AskPrepDigestMaskResponse {
   readonly flippedFloatMask: Float32Array | null;
 }
 
+export interface AskPrepSetTileAnalyzeResponse {
+  readonly id: number;
+  readonly ok: true;
+  readonly kind: 'set-tile-analyze';
+  readonly result: AskSetTileAnalyzeOutput;
+}
+
+export interface AskPrepSetTileRenderResponse {
+  readonly id: number;
+  readonly ok: true;
+  readonly kind: 'set-tile-render';
+  readonly result: AskSetTileRenderOutput;
+}
+
 export interface AskPrepErrorResponse {
   readonly id: number;
   readonly ok: false;
@@ -104,6 +138,8 @@ export type AskPreparationWorkerResponse =
   | AskPrepSha256Response
   | AskPrepExpandMaskResponse
   | AskPrepDigestMaskResponse
+  | AskPrepSetTileAnalyzeResponse
+  | AskPrepSetTileRenderResponse
   | AskPrepErrorResponse;
 
 const ALPHA8_TO_UNIT_FLOAT = new Float32Array(256);
@@ -324,6 +360,45 @@ export async function executeAskPreparationRequest(
           digest,
           admitted,
           flippedFloatMask,
+        },
+        transfer,
+      };
+    }
+
+    if (request.kind === 'set-tile-analyze') {
+      const { analyzeSetTileInWorker } = await import('./askSetWorkerOps');
+      const result = await analyzeSetTileInWorker(request.payload);
+      const transfer: Transferable[] = [];
+      if (result.beforePng.buffer instanceof ArrayBuffer) {
+        transfer.push(result.beforePng.buffer);
+      }
+      if (result.statsRgba.buffer instanceof ArrayBuffer && result.statsRgba !== request.payload.rgba) {
+        transfer.push(result.statsRgba.buffer);
+      }
+      return {
+        response: {
+          id: request.id,
+          ok: true,
+          kind: 'set-tile-analyze',
+          result,
+        },
+        transfer,
+      };
+    }
+
+    if (request.kind === 'set-tile-render') {
+      const { renderSetTilePreviewInWorker } = await import('./askSetWorkerOps');
+      const result = await renderSetTilePreviewInWorker(request.payload);
+      const transfer: Transferable[] = [];
+      if (result.afterPng.buffer instanceof ArrayBuffer) {
+        transfer.push(result.afterPng.buffer);
+      }
+      return {
+        response: {
+          id: request.id,
+          ok: true,
+          kind: 'set-tile-render',
+          result,
         },
         transfer,
       };

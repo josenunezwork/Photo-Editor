@@ -99,14 +99,35 @@ export function documentStructureStatusText(document: Document | null): string {
   return parts.join(' · ');
 }
 
+export interface ProjectCollectionSaveStatus {
+  readonly state: 'saved' | 'unsaved';
+  readonly projectName: string;
+}
+
 export function documentSaveStatusText(
   document: Document | null,
   dirty: boolean,
   savedProjectName: string | null,
   savedProjectDestination: DocumentSaveDestination | null = null,
+  projectCollection: ProjectCollectionSaveStatus | null = null,
 ): string {
   if (!document) {
     return 'No document';
+  }
+
+  if (projectCollection) {
+    if (projectCollection.state === 'saved') {
+      return !dirty && savedProjectName && savedProjectDestination === 'on-disk'
+        ? 'Saved in project & on disk'
+        : 'Saved in project';
+    }
+    if (!dirty && savedProjectName && savedProjectDestination === 'on-disk') {
+      return 'Saved to file · Not in project';
+    }
+    if (!dirty && savedProjectName && savedProjectDestination === 'downloaded') {
+      return 'Download requested · Not in project';
+    }
+    return 'Unsaved in project';
   }
 
   if (dirty) {
@@ -137,6 +158,7 @@ export function documentStatusCopyText(
   zoom: number,
   history?: HistoryState,
   savedProjectDestination: DocumentSaveDestination | null = null,
+  projectCollection: ProjectCollectionSaveStatus | null = null,
 ): string {
   if (!document) {
     return 'No document open';
@@ -144,7 +166,7 @@ export function documentStatusCopyText(
 
   return [
     'Document: ' + document.name,
-    'Status: ' + documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination),
+    'Status: ' + documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination, projectCollection),
     'Size: ' + dimensionText(document.width, document.height) + ' @ ' + document.dpi.toString() + ' dpi',
     'Zoom: ' + zoomPercentLabel(zoom),
     'Structure: ' + documentStructureStatusText(document),
@@ -152,13 +174,43 @@ export function documentStatusCopyText(
   ].join('\n');
 }
 
+function projectCollectionSaveDetail(
+  dirty: boolean,
+  savedProjectName: string | null,
+  savedProjectDestination: DocumentSaveDestination | null,
+  projectCollection: ProjectCollectionSaveStatus,
+): string {
+  const collectionName = `“${projectCollection.projectName}”`;
+  if (projectCollection.state === 'saved') {
+    if (!dirty && savedProjectName && savedProjectDestination === 'on-disk') {
+      return `Saved to this photo in project ${collectionName} on this device and to ${savedProjectName} on disk`;
+    }
+    if (savedProjectName) {
+      return savedProjectDestination === 'downloaded'
+        ? `Saved to this photo in project ${collectionName} on this device; separate file ${savedProjectName} was sent to Downloads`
+        : `Saved to this photo in project ${collectionName} on this device; separate file ${savedProjectName} is independent of project versions`;
+    }
+    return `Saved to this photo in project ${collectionName} on this device; no separate .gimpshop file saved`;
+  }
+  if (!dirty && savedProjectName && savedProjectDestination === 'on-disk') {
+    return `Saved to ${savedProjectName} on disk; edits are not yet saved to project ${collectionName}`;
+  }
+  if (!dirty && savedProjectName && savedProjectDestination === 'downloaded') {
+    return `Asked the browser to download ${savedProjectName}; edits are not yet saved to project ${collectionName}`;
+  }
+  return savedProjectName
+    ? `Edits not yet saved to project ${collectionName}; separate file ${savedProjectName}`
+    : `Edits not yet saved to project ${collectionName}`;
+}
+
 export function documentSaveStatusMeta(
   document: Document | null,
   dirty: boolean,
   savedProjectName: string | null,
   savedProjectDestination: DocumentSaveDestination | null = null,
+  projectCollection: ProjectCollectionSaveStatus | null = null,
 ): DocumentStatusMeta {
-  const label = documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination);
+  const label = documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination, projectCollection);
 
   if (!document) {
     return {
@@ -168,13 +220,15 @@ export function documentSaveStatusMeta(
     };
   }
 
-  const projectDetail = savedProjectName
-    ? savedProjectDestination === 'on-disk'
-      ? 'Saved to ' + savedProjectName + ' on disk'
-      : savedProjectDestination === 'downloaded'
-        ? 'Asked the browser to download ' + savedProjectName + '; check that it arrived'
-        : 'Project file ' + savedProjectName
-    : 'No project file saved yet';
+  const projectDetail = projectCollection
+    ? projectCollectionSaveDetail(dirty, savedProjectName, savedProjectDestination, projectCollection)
+    : savedProjectName
+      ? savedProjectDestination === 'on-disk'
+        ? 'Saved to ' + savedProjectName + ' on disk'
+        : savedProjectDestination === 'downloaded'
+          ? 'Asked the browser to download ' + savedProjectName + '; check that it arrived'
+          : 'Project file ' + savedProjectName
+      : 'No project file saved yet';
 
   return {
     ariaLabel: 'Document save state: ' + label + '. ' + projectDetail,

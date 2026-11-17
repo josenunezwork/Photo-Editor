@@ -12,6 +12,7 @@ import {
   type AutomationBatchStepCompleted,
   type AutomationRunGuard,
   type AutomationRuntime,
+  type AutomationProjectResultReceipt,
   type AutomationTransientLeaseObserverV1,
   type ProjectDocumentMaterializationDeps,
   materializeProjectDocuments,
@@ -30,6 +31,10 @@ import {
 import { assertAdaptiveEnvelopeFingerprint, assertProjectBatchProjectCurrent, decodeProjectBatchPlan, type ProjectBatchPlan } from './projectBatchPlan';
 import { assertProjectBatchActionPolicy } from '@/lib/automation/project/projectBatchActionPolicy';
 import { resolveAdaptiveGoalEnvelope, verifyAdaptiveGoalEnvelope } from './adaptiveResolver';
+import {
+  combineTransientLeaseObservers,
+  type BatchTargetPreviewCollector,
+} from './batchResultPreviews';
 import type { AutomationJobAdaptiveVerificationReceipt, AutomationJobResolvedDecision } from './types';
 import type { AutomationExecutionAuthority } from '@/lib/automation/agent/canvasPort';
 
@@ -37,6 +42,7 @@ export interface ProjectBatchExecutionResult {
   plan: ProjectBatchPlan;
   project: LibraryProject;
   run: AutomationProjectBatchRunResult;
+  retainedResult?: AutomationProjectResultReceipt;
 }
 
 export interface PreparedProjectBatchExecution {
@@ -60,6 +66,8 @@ export interface ProjectBatchExecutorDeps {
   executionAuthority?: AutomationExecutionAuthority;
   /** CR8 — optional advisory pixel-check evidence for this one target. */
   criticEvidence?: ProjectBatchCriticEvidenceCollectorV1;
+  /** Advisory visual before/after preview collector for Target Results. */
+  targetPreview?: BatchTargetPreviewCollector;
 }
 
 /**
@@ -269,6 +277,7 @@ export async function executeAdaptiveProjectBatchTarget(
     // CR8 — advisory before-state, inside the lease and before the only
     // editor side effect. Total by contract; it cannot fail this target.
     await deps.criticEvidence?.begin(lease);
+    await deps.targetPreview?.begin(lease);
     guard?.assertActive();
     const before = deps.runtime.editor.measureAdaptiveTarget?.();
     if (!before) throw new Error('Adaptive Batch Treatment could not measure the active local layer.');
@@ -293,6 +302,7 @@ export async function executeAdaptiveProjectBatchTarget(
     // The adaptive mutation is complete and proven; read the advisory
     // after-state before the export recipe runs, still inside this lease.
     await deps.criticEvidence?.finish(lease);
+    await deps.targetPreview?.finish(lease);
     guard?.assertActive();
     // The isolated document is intentionally discarded afterwards; only an
     // explicit normal batch export is a durable output of this target.
@@ -314,7 +324,20 @@ export async function executeProjectBatchTarget(
   const document = prepared.project.documents.find((entry) => entry.id === documentRefId);
   if (!document) throw new Error('This project document is no longer available for the durable batch target.');
   guard?.assertActive();
-  const run = await (deps.runProjectBatch ?? runAutomationProjectBatchWhileExclusive)(prepared.plan.recipe, [document], deps.runtime, prepared.plan.variables, {
+  const leaseObserver = combineTransientLeaseObservers(
+    deps.criticEvidence?.leaseObserver,
+    deps.targetPreview?.leaseObserver,
+  );
+  const actions = deps.runtime.actions;
+  const reopenSnapshot = actions?.withTransientLibrarySnapshotDocument;
+  const runtime = document.source.kind === 'snapshot' && reopenSnapshot && actions ? {
+    ...deps.runtime,
+    actions: { ...actions, withTransientImageDocument: ((_file, callback, options) => reopenSnapshot({
+      tileDocumentId: document.source.kind === 'snapshot' ? document.source.tileDocumentId : '', title: document.title,
+    }, callback, options)) as NonNullable<typeof actions.withTransientImageDocument> },
+  } : deps.runtime;
+  let retainedResult: AutomationProjectResultReceipt | undefined;
+  const run = await (deps.runProjectBatch ?? runAutomationProjectBatchWhileExclusive)(prepared.plan.recipe, [document], runtime, prepared.plan.variables, {
     ...deps.materialization, handleWitnesses: prepared.plan.handleWitnesses, requireHandleWitness: true,
     ...(prepared.plan.approvedCanaryDocumentRefId ? { requiredDocumentIds: [prepared.plan.approvedCanaryDocumentRefId] } : {}),
   }, guard, deps.observer, deps.stepObserver, prepared.plan.lookPresetSnapshots, {
@@ -322,10 +345,15 @@ export async function executeProjectBatchTarget(
     // CR8 — an ordinary target's mutations ARE its recipe, so the advisory
     // after-state is read once the recipe (including its export step) has
     // completed, still inside the one transient lease.
-    ...(deps.criticEvidence ? { transientLeaseObserver: deps.criticEvidence.leaseObserver } : {}),
+    ...(leaseObserver ? { transientLeaseObserver: leaseObserver } : {}),
+    retainResult: async lease => {
+      guard?.assertActive(); lease.assertActive();
+      if (!deps.runtime.retainProjectResult) throw new Error('Saving recipe results to the project is unavailable.');
+      retainedResult = await deps.runtime.retainProjectResult(prepared.project.id, document, lease, guard);
+    },
   });
   guard?.assertActive();
-  return { ...prepared, run };
+  return { ...prepared, run, ...(retainedResult ? { retainedResult } : {}) };
 }
 
 /**

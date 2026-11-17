@@ -78,4 +78,29 @@ describe('library thumbnail sizing', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('retains the captured dimensions in WebP when a detailed PNG exceeds the metadata cap', async () => {
+    const payload = 'A'.repeat(Math.ceil((MAX_LIBRARY_THUMBNAIL_BYTES + 4) / 4) * 4);
+    const drawnSizes: Array<{ w: number; h: number }> = [];
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 192, height: 128, close }));
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const canvas = {
+          width: 0,
+          height: 0,
+          getContext: () => ({ drawImage: () => drawnSizes.push({ w: canvas.width, h: canvas.height }) }),
+          toDataURL: (type: string) => (type === 'image/webp' ? 'data:image/webp;base64,UklGRg==' : `data:image/png;base64,${payload}`),
+        };
+        return canvas;
+      },
+    });
+    try {
+      await expect(captureFittingLibraryThumbnail(() => Promise.resolve(`data:image/png;base64,${payload}`))).resolves.toBe('data:image/webp;base64,UklGRg==');
+      expect(drawnSizes).toEqual([{ w: 192, h: 128 }]);
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

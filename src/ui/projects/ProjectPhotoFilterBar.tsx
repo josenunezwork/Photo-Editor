@@ -1,4 +1,4 @@
-import { useId, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useId, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import { Select } from '@/ui/primitives';
 import {
@@ -9,6 +9,7 @@ import {
   PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoFilterSummary, projectPhotoMinimumRating, projectPhotoShownCount,
 } from './projectPhotoQueryCopy';
 import { ProjectSourceFilterFields } from './ProjectSourceFilterFields';
+import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
 import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
 
 const FLAG_OPTIONS = [
@@ -47,6 +48,8 @@ interface ProjectPhotoFilterBarProps {
 export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total,
   titleInputRef, onChange, onClear, onExpandedChange, children }: ProjectPhotoFilterBarProps) {
   const disclosureId = useId();
+  const advancedId = useId();
+  const [advanced, setAdvanced] = useState(false);
   const dateHelpId = useId();
   const dateErrorId = useId();
   const summary = projectPhotoFilterSummary(query);
@@ -84,37 +87,44 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
         id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates}</p> : null}
       <div hidden={!expanded} id={disclosureId}>
-        {/* Remount only on explicit clearing so native date segments with an empty value cannot retain a partial entry. */}
-        <div aria-label={COPY.group} className="rounded border border-border bg-input p-2.5" key={resetVersion} role="group">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.flag}</span>
-              <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.flag} options={FLAG_OPTIONS}
-                onChange={value => onChange({ flag: value as ProjectPhotoFlag })} value={query.flag} /></div>
-            <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.rating}</span>
-              <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.rating} options={RATING_OPTIONS}
-                onChange={value => onChange({ rating: (value === 'any' || value === 'unrated' ? value : Number(value)) as ProjectPhotoRating })}
-                value={query.rating.toString()} /></div>
-            <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.camera}</span>
-              <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.camera}
-                options={[{ value: 'any', label: COPY.anyCamera }, { value: 'unknown', label: COPY.unknownCamera }, ...cameraOptions]}
-                onChange={value => onChange({ camera: value })} value={query.camera} /></div>
-            <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.capture}</span>
-              <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.capture} options={CAPTURE_OPTIONS}
-                onChange={value => onChange({ capture: value as ProjectPhotoQuery['capture'] })} value={query.capture} /></div>
-            <label className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.from}</span>
-              <input aria-describedby={dateError ? `${dateHelpId} ${dateErrorId}` : dateHelpId} aria-invalid={dateError !== null}
-                className={FIELD_CLASS} data-project-photo-from="true" max="9999-12-31" min="0001-01-01"
-                onChange={changeFrom} onInput={changeFrom}
-                type="date" value={query.from} /></label>
-            <label className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.to}</span>
-              <input aria-describedby={dateError ? `${dateHelpId} ${dateErrorId}` : dateHelpId} aria-invalid={dateError !== null}
-                className={FIELD_CLASS} data-project-photo-to="true" max="9999-12-31" min="0001-01-01"
-                onChange={changeTo} onInput={changeTo}
-                type="date" value={query.to} /></label>
+        <div className="flex flex-wrap items-center gap-2">
+          <ProjectPhotoQuickFilters query={query} onChange={onChange} />
+          <button aria-controls={advancedId} aria-expanded={advanced} className={BUTTON_CLASS}
+            onClick={() => setAdvanced(!advanced)} type="button">{COPY.moreFilters}</button>
+        </div>
+        <div hidden={!advanced} id={advancedId}>
+          {/* Remount only on explicit clearing so native date segments with an empty value cannot retain a partial entry. */}
+          <div aria-label={COPY.group} className="mt-2 rounded border border-border bg-input p-2.5" key={resetVersion} role="group">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.flag}</span>
+                <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.flag} options={FLAG_OPTIONS}
+                  onChange={value => onChange({ flag: value as ProjectPhotoFlag })} value={query.flag} /></div>
+              <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.rating}</span>
+                <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.rating} options={RATING_OPTIONS}
+                  onChange={value => onChange({ rating: (value === 'any' || value === 'unrated' ? value : Number(value)) as ProjectPhotoRating })}
+                  value={query.rating.toString()} /></div>
+              <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.camera}</span>
+                <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.camera}
+                  options={[{ value: 'any', label: COPY.anyCamera }, { value: 'unknown', label: COPY.unknownCamera }, ...cameraOptions]}
+                  onChange={value => onChange({ camera: value })} value={query.camera} /></div>
+              <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.capture}</span>
+                <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.capture} options={CAPTURE_OPTIONS}
+                  onChange={value => onChange({ capture: value as ProjectPhotoQuery['capture'] })} value={query.capture} /></div>
+              <label className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.from}</span>
+                <input aria-describedby={dateError ? `${dateHelpId} ${dateErrorId}` : dateHelpId} aria-invalid={dateError !== null}
+                  className={FIELD_CLASS} data-project-photo-from="true" max="9999-12-31" min="0001-01-01"
+                  onChange={changeFrom} onInput={changeFrom}
+                  type="date" value={query.from} /></label>
+              <label className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.to}</span>
+                <input aria-describedby={dateError ? `${dateHelpId} ${dateErrorId}` : dateHelpId} aria-invalid={dateError !== null}
+                  className={FIELD_CLASS} data-project-photo-to="true" max="9999-12-31" min="0001-01-01"
+                  onChange={changeTo} onInput={changeTo}
+                  type="date" value={query.to} /></label>
+            </div>
+            <p className="mt-2 text-[11px] leading-4 text-secondary" id={dateHelpId}>{COPY.dateHelp}</p>
+            <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.metadataHelp}</p>
+            <ProjectSourceFilterFields query={query} inventory={sourceInventory} onChange={onChange} />
           </div>
-          <p className="mt-2 text-[11px] leading-4 text-secondary" id={dateHelpId}>{COPY.dateHelp}</p>
-          <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.metadataHelp}</p>
-          <ProjectSourceFilterFields query={query} inventory={sourceInventory} onChange={onChange} />
         </div>
       </div>
     </div>

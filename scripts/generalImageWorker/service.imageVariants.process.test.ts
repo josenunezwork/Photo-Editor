@@ -206,6 +206,40 @@ describe('human image choices over authenticated loopback', () => {
     expect(f.backend.imageEdit).not.toHaveBeenCalled();
   });
 
+  it('admits one human retry within the remaining allowance and refuses the next before provider dispatch', async () => {
+    const f = await fixture(false, false, 100);
+    f.backend.imageEditMany = vi.fn();
+    const single = { ...human(), variants: [human().variants[0]!] };
+    const response = await f.call('image-variants', single);
+    expect(response.status).toBe(200);
+    const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
+    const result = parseGeneralImageImageVariantsResult(events.at(-1)!.result);
+    expect(result?.outcomes).toHaveLength(1);
+    expect(f.backend.imageEdit).toHaveBeenCalledOnce();
+    expect(f.backend.imageEditMany).not.toHaveBeenCalled();
+    expect((await f.call('image-variants/finish', { version, taskId: 'task', intentEpoch: 0, batchId: result!.batchId })).status).toBe(200);
+    expect((await f.call('image-variants', { ...single, requestId: 'retry-again' })).status).toBe(409);
+    expect(f.backend.imageEdit).toHaveBeenCalledOnce();
+  });
+
+  it('drains a single human retry before acknowledging revocation and retains its uncertain charge', async () => {
+    const f = await fixture(), entered = gate(), release = gate(), revoked = gate();
+    vi.mocked(f.backend.imageEdit).mockImplementation(async (_request, signal) => { void aborted(signal).then(revoked.resolve); entered.resolve(); await release.promise; throw new ImageServiceFailure('unknown', 'unknown'); });
+    const pending = f.call('image-variants', { ...human(), variants: [human().variants[0]!] }).then(response => response.text()).catch((error: unknown) => error);
+    await entered.promise;
+    let acknowledged = false;
+    const drain = f.call('image-variants/revoke', revokeRequest).then(response => { acknowledged = true; return response; });
+    await revoked.promise;
+    expect(acknowledged).toBe(false);
+    release.resolve();
+    expect(await pending).toBeInstanceOf(Error);
+    const response = await drain;
+    expect(response.status).toBe(200);
+    const result = parseGeneralImageImageVariantsRevokeResult(await response.json());
+    expect(result?.imageReceipts).toHaveLength(1);
+    expect(result?.imageReceipts[0]).toMatchObject({ dispatch: 'unknown', retainedMicros: 100 });
+  });
+
   it('streams the first completed candidate before the others settle with no review holds', async () => {
     const f = await fixture(), delayed = gate();
     let calls = 0;

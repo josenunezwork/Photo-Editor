@@ -154,6 +154,7 @@ test('rates and flags documents by real click, filters to picks, exports them, a
   // Filter to Picks: the batch bar (and "Export picks") appears only once a
   // filter narrows the grid.
   await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.filters }).click();
+  await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.moreFilters }).click();
   const flagFilter = page.getByRole('group', { name: PROJECT_PHOTO_QUERY_COPY.group })
     .getByRole('combobox', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.flag });
   await flagFilter.click();
@@ -561,6 +562,7 @@ test('a hub-search jump inside the open project reveals a document the active fi
   await expect(tile(docs[0].id)).toHaveAttribute('data-project-doc-flag', 'reject');
 
   await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.filters }).click();
+  await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.moreFilters }).click();
   const flagFilter = page.getByRole('group', { name: PROJECT_PHOTO_QUERY_COPY.group })
     .getByRole('combobox', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.flag });
   await flagFilter.click();

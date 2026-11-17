@@ -57,6 +57,7 @@ export const PROJECT_DETAIL_COPY = {
 
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
+  ask: 'Ask…',
   select: 'Select Documents',
   finish: 'Finish Selecting',
   selectShown: 'Select Shown',
@@ -65,7 +66,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   selected: (total: number, hidden: number) => `${countNoun(total, 'selected document')} · ${countNoun(hidden, 'hidden document')}`,
   checkbox: (title: string) => `Select “${title}”`,
   cull: 'Cull Selected',
-  export: 'Export Selected',
+  export: 'Export Selected…',
   remove: 'Remove Selected…',
   removeTitle: 'Remove Selected Documents',
   removeConfirm: 'Remove Selected',

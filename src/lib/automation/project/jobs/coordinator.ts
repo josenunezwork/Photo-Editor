@@ -1,3 +1,4 @@
+import { projectBatchRetentionPreimage } from './projectBatchRetention';
 import type { LibraryProject } from '@/lib/library/types';
 import type { OpPreset } from '@/engine/ops/presets';
 
@@ -20,6 +21,7 @@ import {
   prepareProjectBatchCriticEvidence,
   prepareProjectBatchExecution,
 } from './projectBatchExecutor';
+import { createBatchTargetPreviewCollector } from './batchResultPreviews';
 import { decodeProjectBatchPlan } from './projectBatchPlan';
 import type { ProjectLookRolloutTargetPortV1 } from './projectLookRolloutPlan';
 import {
@@ -717,11 +719,12 @@ export class AutomationJobCoordinator {
         // The grant vanished between claim and execution. Park rather than run.
         return { status: 'ineligible', jobId: job.id };
       }
+      const items = await this.options.database.listItems(job.id);
       const prepared = rollout
         ? null
         : prepareProjectBatchExecution(
           job.plan,
-          project,
+          projectBatchRetentionPreimage(job.plan, project, items.items),
           this.options.resolveLookPreset,
         );
       const cancellationReportInput = {
@@ -794,7 +797,6 @@ export class AutomationJobCoordinator {
       ) {
         return { status: 'ineligible', jobId: job.id };
       }
-      const items = await this.options.database.listItems(job.id);
       const initialLedgerProblem = batchLedgerProblem(
         job,
         items,
@@ -883,6 +885,7 @@ export class AutomationJobCoordinator {
           // unavailable chunk) leaves the target's behaviour unchanged and
           // settles it with every critic reported as not measured.
           const criticEvidence = await prepareProjectBatchCriticEvidence(runtime.actions?.criticEvidence, runtime, guard);
+          const targetPreview = !rollout ? createBatchTargetPreviewCollector(job.id, item.ordinal, runtime, guard) : null;
           try {
             const executorDeps = {
               runtime,
@@ -892,6 +895,7 @@ export class AutomationJobCoordinator {
               stepObserver: async (completed: AutomationBatchStepCompleted) => recordTargetExport(completed.step.index, completed.step),
               executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
               ...(criticEvidence ? { criticEvidence } : {}),
+              ...(targetPreview ? { targetPreview } : {}),
             };
             if (rollout && rolloutPort) {
               // CR9 — one rollout target. Every precondition is rechecked HERE,
@@ -994,21 +998,23 @@ export class AutomationJobCoordinator {
             }
             if (!prepared) return { status: 'ineligible', jobId: job.id };
             const adaptive = prepared.plan.goalEnvelopeSnapshot !== null;
+            let retainedResult: import('@/lib/automation/recipe/runtime').AutomationProjectResultReceipt | undefined;
             const run = adaptive
               ? await executeAdaptiveProjectBatchTarget(prepared, item.documentRefId, executorDeps, async (decision) => {
                 requireMutation(await this.options.database.recordItemResolvedDecision(job.id, fence, item.ordinal, decision), 'record the adaptive decision');
               }, async (verification) => {
                 requireMutation(await this.options.database.recordItemAdaptiveVerification(job.id, fence, item.ordinal, verification), 'record the adaptive verification');
               }, guard)
-              : (await executeProjectBatchTarget(prepared, item.documentRefId, executorDeps, guard)).run;
+              : await executeProjectBatchTarget(prepared, item.documentRefId, executorDeps, guard).then(result => { retainedResult = result.retainedResult; return result.run; });
             // The image/compositor work above can block the main thread longer
             // than the nominal lease. Renew at the target boundary before any
             // fenced receipt/settlement write; the durable renewal decides
             // whether this owner may continue, never the local wall clock.
             await renewAndObserve('target-boundary');
             // A per-target run may produce no materialized file without being a fatal project error.
-            const unavailableReason = adaptive ? 'Adaptive Batch Treatment produced no durable output.' : run.materialization.errors[0]?.message ?? 'Project source was unavailable.';
-            if (run.result.processedFileCount === 0) {
+            const needsCheck = run.result.files[0]?.result.needsCheck;
+            const unavailableReason = needsCheck ?? (adaptive ? 'Adaptive Batch Treatment produced no durable output.' : run.materialization.errors[0]?.message ?? 'Project source was unavailable.');
+            if (run.result.processedFileCount === 0 || needsCheck) {
               requireMutation(
                 await this.options.database.skipItem(
                   job.id,
@@ -1032,11 +1038,15 @@ export class AutomationJobCoordinator {
                   item.ordinal,
                   finalExports,
                   criticEvidence?.receipt(),
+                  undefined,
+                  retainedResult,
                 ),
                 'finish a target',
               );
+              await targetPreview?.persist();
             }
           } catch (error) {
+            await targetPreview?.persist();
             if (rollout) this.options.projectLookRolloutGate?.revoke(job.id, 'uncertain-mutation');
             const message = failureMessage(error);
             // A runner may observe a lost lease at a checkpoint. Do not attempt

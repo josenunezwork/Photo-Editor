@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openFreshEditor, getStatus, collectBrowserErrors } from './helpers';
 import { documentPointOnScreen } from './editor-canary-fixtures';
+import { createCropDocument } from './crop-fixtures';
 import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import { cropActionStripCopy as COPY } from '@/ui/canvas/overlay/cropActionStripCopy';
 
@@ -12,12 +13,7 @@ async function enterCrop(page: Page) {
 
 async function fixture(page: Page) {
   await openFreshEditor(page);
-  await page.evaluate(async () => {
-    const { useEditorStore } = await import('/src/state/editorStore.ts');
-    const state = useEditorStore.getState();
-    state.newDocument(600, 400, 'white');
-    state.setHubOpen(false);
-  });
+  await createCropDocument(page, 600, 400, 'White');
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {

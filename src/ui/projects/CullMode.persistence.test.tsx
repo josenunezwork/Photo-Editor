@@ -20,6 +20,7 @@ vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite:
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => canvasActions.current }));
 
 import { CullMode } from './CullMode';
+import { CULL_KEY_LEGEND } from './cullModeCopy';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 
@@ -95,6 +96,9 @@ describe('CullMode persistence', () => {
 
     await act(async () => first.resolve(changed()));
     expect(currentId()).toBe('second');
+    expect(screen.getByText(CULL_KEY_LEGEND)).toBeTruthy();
+    expect(document.querySelector('[data-cull-arrival-highlight]')).not.toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-cull-arrival-highlight]')).toBeNull());
   });
 
   it('keeps the exact photo selected after a rejected flag and retries its original value once', async () => {
@@ -127,6 +131,7 @@ describe('CullMode persistence', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Rate 4 stars' }));
     await waitFor(() => expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 4));
     expect(currentId()).toBe('first');
+    expect(document.querySelector('[data-cull-arrival-highlight]')).toBeNull();
   });
 
   it('keeps mutation and navigation controls visibly unavailable while a write is pending', async () => {

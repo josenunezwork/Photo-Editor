@@ -45,6 +45,8 @@ test('built-in image brush tip paints through the real picker and undo restores 
   await openFreshEditor(page);
   await clickStartMoreOption(page);
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('Untitled');
+  await expect(page.locator('[data-document-state="ready"]').first()).toBeVisible();
+  await page.locator('#canvas-workspace').focus();
   await page.keyboard.press('b');
   await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
 
@@ -84,6 +86,8 @@ test('radial symmetry paints one real brush drag into deterministic rotational c
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('Untitled');
   await expect.poll(async () => (await getStatus(page)).document?.width).toBe(1600);
 
+  await expect(page.locator('[data-document-state="ready"]').first()).toBeVisible();
+  await page.locator('#canvas-workspace').focus();
   await page.keyboard.press('b');
   await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
   const symmetryMode = page.getByRole('combobox', { name: 'Symmetry painting mode' });

@@ -233,6 +233,12 @@ Storage and job quotas can also pause or prevent work. Deliver retained outputs 
 
 ## Check the workflow without a provider
 
+Run `npm run engine -- --smoke` for a one-shot check. It starts an isolated loopback replay server, pairs,
+plans one request, validates three streamed pixel results, cancels the request and reconnects, then closes the server.
+It prints **PASS** and exits with status 0 when all steps complete, or **FAIL** and status 1 otherwise.
+It ignores saved settings, reads no credentials, needs no Docker and makes no provider requests.
+This checks the local replay protocol; it does not qualify your real provider, sandbox or the browser’s Keep/Undo flow.
+
 Run `npm run engine -- --provider replay --origin http://127.0.0.1:5173` beside the agentic editor.
 Replay ignores saved engine settings, needs neither Docker nor credentials, and makes no provider requests.
 The editor labels it **Replay engine — no real generation**, including while a task is working.

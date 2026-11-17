@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
+import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as SELECTION_COPY } from './projectDetailCopy';
 import type { ProjectBatchExportView } from './useProjectBatchExportWorkflow';
@@ -27,16 +28,36 @@ const props = {
 afterEach(cleanup);
 
 it('shows a compact successful export notice with the per-photo receipt behind one disclosure', () => {
+  const dismiss = vi.fn();
   render(<><ProjectBatchExportStatus view={view} onStop={vi.fn()} detailsElsewhere />
-    <ProjectDocumentSelectionResults {...props} result={result} /></>);
+    <ProjectDocumentSelectionResults {...props} onDismiss={dismiss} result={result} /></>);
+  expect(screen.getAllByRole('region')).toHaveLength(1);
   expect(screen.getByText(COPY.requestedPhotos(3))).toBeTruthy();
   const details = document.querySelector('details');
   expect(document.querySelectorAll('details')).toHaveLength(1);
   expect(details?.open).toBe(false);
   expect(screen.queryByText(SELECTION_COPY.summary(0, 0, 0, 0, 0, 3))).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.dismiss }));
+  expect(dismiss).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText(COPY.details));
   expect(details?.open).toBe(true);
   expect(screen.getByText('“Photo 0”')).toBeTruthy();
+});
+
+it('closes the Selection Actions popover as soon as Export Selected runs so it never covers the grid', () => {
+  const onExport = vi.fn();
+  render(<ProjectDocumentSelectionToolbar
+    busy={false} canExport enabled hidden={0} inspecting={false} inspectionId="inspect"
+    inspectionTriggerRef={createRef<HTMLButtonElement>()} isCurrentView={() => true}
+    onAddToProject={vi.fn()} onClear={vi.fn()} onCreateProject={vi.fn()} onCull={vi.fn()}
+    onExport={onExport} onFlag={vi.fn()} onInspect={vi.fn()} onOpenSelected={vi.fn()}
+    onRating={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} onReveal={vi.fn()}
+    onSelectShown={vi.fn()} total={3} triggerRef={createRef<HTMLButtonElement>()} />);
+  fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.actions }));
+  const exportAction = screen.getByRole('button', { name: SELECTION_COPY.export });
+  fireEvent.click(exportAction);
+  expect(onExport).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: SELECTION_COPY.export })).toBeNull();
 });
 
 it('keeps export failures visible and exposes their per-photo reasons without a disclosure', () => {

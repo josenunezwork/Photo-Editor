@@ -6,6 +6,7 @@ import { COMMAND_PALETTE_PAGE_COPY } from '@/lib/command/commandPaletteCopy';
 import { colorChannelInputMeta, colorHexInputMeta } from '@/lib/shell/toolbarColors';
 
 import { collectBrowserErrors, getStatus, mainCanvas, openColorPanelMore, openFreshEditor, openLayeredSample, settleRender } from './helpers';
+import { createCropDocument } from './crop-fixtures';
 
 async function colors(page: Page): Promise<{ background: string; foreground: string; recent: readonly string[] }> {
   return page.evaluate(async () => {
@@ -194,18 +195,14 @@ test('UX13 HEX Enter commits the normalized color without publishing an intermed
 test('UX13 square crop keeps numeric width and height locked and Undo restores the document', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  await page.evaluate(async () => {
-    const { useEditorStore } = await import('/src/state/editorStore.ts');
-    const store = useEditorStore.getState();
-    store.newDocument(100, 80, 'transparent');
-    store.setHubOpen(false);
-  });
+  await createCropDocument(page, 100, 80);
   const cropTool = page.getByRole('button', { name: 'Crop tool, shortcut C', exact: true });
   await expect(cropTool).toBeVisible();
   await cropTool.click();
   const ratio = page.getByRole('combobox', { name: 'Crop aspect ratio', exact: true });
   await ratio.click();
   await page.getByRole('option', { name: 'Square', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Crop preview', exact: true })).toBeVisible();
   await settleRender(page);
   const canvasBox = await mainCanvas(page).boundingBox();
   if (!canvasBox) throw new Error('The crop fixture needs a visible compositor canvas.');

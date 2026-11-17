@@ -8,7 +8,7 @@ import { buildCspMetaValue } from '@/lib/security/cspPolicy';
 const fixtures: string[] = [];
 
 /*
- * The reviewed membership of the `local-segmentation` chunk, exactly as the
+ * The reviewed membership of the segmentation boundary, exactly as the
  * evaluator's own `LOCAL_SEGMENTATION_SOURCES` and the `match: 'exact'` pins in
  * `vite.config.ts` require it. The three CircleIt modules are CR7c Cut 2's
  * additions to that existing root.
@@ -46,6 +46,17 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/circleItCopy.ts',
 ] as const;
 
+const WORKER_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => [
+  '/subjectCutoutRefinement.ts', '/subjectCutoutGrid.ts', '/faceRegionMask.ts', '/subjectMask.ts',
+  '/subjectCutoutLocal.ts', '/plainBackgroundCutout.ts', '/morphology.ts', '/cutoutDetails.ts',
+  '/maskSanity.ts', '/subjectMattePreparation.ts', '/localSegmentationRuntime.ts', '/localSegmentation.ts',
+].some(suffix => source.endsWith(suffix)));
+const LOCAL_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => !WORKER_SOURCES.includes(source));
+const WORKER_ONLY_SOURCES = [
+  '../../src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts',
+  '../../src/lib/library/photoMeasurementWorker.ts',
+];
+
 function artifact(): string {
   const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-segmentation-boundary-'));
   fixtures.push(dist);
@@ -54,7 +65,8 @@ function artifact(): string {
   writeFileSync(resolve(dist, 'index.html'), '<script type="module" src="./assets/index.js"></script>');
   writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./assets/index.js']));
   for (const [file, sources] of Object.entries({
-    'local-segmentation-test.js': [...REVIEWED_LOCAL_SEGMENTATION_SOURCES],
+    'local-segmentation-test.js': LOCAL_SOURCES,
+    'segmentation-worker-math-test.js': [...WORKER_SOURCES, ...WORKER_ONLY_SOURCES],
     'litert-runtime-test.js': ['../../node_modules/@litertjs/core/index.js'],
   })) {
     writeFileSync(resolve(dist, 'segmentation-lazy', file), 'export {};');
@@ -78,6 +90,38 @@ describe('segmentation built artifact evaluator', () => {
     expect(evaluateSegmentationLazyArtifact(dist)).toEqual(['Segmentation lazy boundary: local selection statically imports the Agent bundle']);
   });
 
+  it('requires every numerical source in the worker chunk and refuses moving it into the UI chunk', () => {
+    const dist = artifact();
+    const missing = WORKER_SOURCES[0]!;
+    writeFileSync(resolve(dist, 'segmentation-lazy/segmentation-worker-math-test.js.map'), JSON.stringify({
+      sources: [...WORKER_SOURCES.slice(1), ...WORKER_ONLY_SOURCES],
+    }));
+    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js.map'), JSON.stringify({ sources: [...LOCAL_SOURCES, missing] }));
+    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
+      `Segmentation lazy boundary: local-segmentation-test.js contains unreviewed source ${missing}`,
+      `Segmentation lazy boundary: segmentation-worker-math-test.js is missing ${missing.slice(6)}`,
+    ]);
+  });
+
+  it('refuses UI initialization and UI sources in the worker chunk', () => {
+    const dist = artifact();
+    writeFileSync(resolve(dist, 'segmentation-lazy/segmentation-worker-math-test.js'), 'import{ui}from"./local-segmentation-test.js";export{ui};');
+    writeFileSync(resolve(dist, 'segmentation-lazy/segmentation-worker-math-test.js.map'), JSON.stringify({ sources: [...WORKER_SOURCES, ...WORKER_ONLY_SOURCES, LOCAL_SOURCES[0]] }));
+    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
+      'Segmentation lazy boundary: worker math statically imports UI initialization',
+      `Segmentation lazy boundary: segmentation-worker-math-test.js contains unreviewed source ${LOCAL_SOURCES[0]}`,
+    ]);
+  });
+
+  it('follows neutral shared intermediates to reject transitive UI imports', () => {
+    const dist = artifact();
+    writeFileSync(resolve(dist, 'segmentation-lazy/segmentation-worker-math-test.js'), 'import{math}from"../assets/shared.js";export{math};');
+    writeFileSync(resolve(dist, 'assets/shared.js'), 'export{math}from"./neutral.js";');
+    writeFileSync(resolve(dist, 'assets/neutral.js'), 'export const math=0;');
+    writeFileSync(resolve(dist, 'assets/neutral.js.map'), JSON.stringify({ sources: ['../../node_modules/react-dom/index.js'] }));
+    expect(evaluateSegmentationLazyArtifact(dist)).toEqual(['Segmentation lazy boundary: worker math statically imports UI initialization']);
+  });
+
   it('rejects an install-precache regression', () => {
     const dist = artifact();
     writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./segmentation-lazy/local-segmentation-test.js']));
@@ -98,7 +142,7 @@ describe('segmentation built artifact evaluator', () => {
     const dist = artifact();
     const lazyMap = resolve(dist, 'segmentation-lazy', 'local-segmentation-test.js.map');
     writeFileSync(lazyMap, JSON.stringify({ sources: [
-      ...REVIEWED_LOCAL_SEGMENTATION_SOURCES,
+      ...LOCAL_SOURCES,
       '../../src/ui/panels/UnrelatedPanel.tsx',
     ] }));
     writeFileSync(resolve(dist, 'assets', 'ordinary-test.js.map'), JSON.stringify({
@@ -121,7 +165,7 @@ describe('native SAM artifact scope', () => {
   it('refuses the SAM 3.1 runner even beside the admitted selection family', () => {
     const dist = artifact();
     writeFileSync(resolve(dist, 'index.html'), `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('agentic')}" />`);
-    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js.map'), JSON.stringify({ sources: [...REVIEWED_LOCAL_SEGMENTATION_SOURCES, ...sam, '../../scripts/generalImageWorker/sam31Runner.ts'] }));
+    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js.map'), JSON.stringify({ sources: [...LOCAL_SOURCES, ...sam, '../../scripts/generalImageWorker/sam31Runner.ts'] }));
     expect(evaluateSegmentationLazyArtifact(dist)).toContainEqual(expect.stringContaining('Node-only SAM 3.1 implementation'));
   });
   const sam = [
@@ -132,7 +176,7 @@ describe('native SAM artifact scope', () => {
   ];
   it('admits the complete SAM family only with the emitted agentic policy', () => {
     const dist = artifact();
-    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js.map'), JSON.stringify({ sources: [...REVIEWED_LOCAL_SEGMENTATION_SOURCES, ...sam] }));
+    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js.map'), JSON.stringify({ sources: [...LOCAL_SOURCES, ...sam] }));
     expect(evaluateSegmentationLazyArtifact(dist)).toHaveLength(4);
     writeFileSync(resolve(dist, 'index.html'), `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('agentic')}" />`);
     expect(evaluateSegmentationLazyArtifact(dist)).toEqual([]);

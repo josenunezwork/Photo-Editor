@@ -170,7 +170,34 @@ function blobFromThumbnailDataUrl(dataUrl: string): Blob {
   return new Blob([bytes], { type: mimeType });
 }
 
+function encodeFittedThumbnailCanvas(canvas: HTMLCanvasElement): string | null {
+  for (const quality of [0.9, 0.8, 0.65]) {
+    const webp = canvas.toDataURL('image/webp', quality);
+    if (webp.startsWith('data:image/webp;') && isBoundedLocalLibraryThumbnail(webp)) {
+      return webp;
+    }
+  }
+  const png = canvas.toDataURL('image/png');
+  return png && isBoundedLocalLibraryThumbnail(png) ? png : null;
+}
+
 async function captureSmallerLibraryThumbnail(bitmap: ImageBitmap): Promise<string | null> {
+  try {
+    const full = document.createElement('canvas');
+    full.width = Math.max(1, bitmap.width);
+    full.height = Math.max(1, bitmap.height);
+    const fullContext = full.getContext('2d');
+    if (fullContext) {
+      fullContext.drawImage(bitmap, 0, 0, full.width, full.height);
+      const webpAtCapturedSize = encodeFittedThumbnailCanvas(full);
+      if (webpAtCapturedSize) {
+        return webpAtCapturedSize;
+      }
+    }
+  } catch {
+    // Fall back to the descending edge ladder below when full-size encoding is unavailable.
+  }
+
   const sourceEdge = Math.max(bitmap.width, bitmap.height);
   for (const maxEdge of LIBRARY_THUMBNAIL_CANDIDATE_EDGES) {
     if (maxEdge >= sourceEdge) {
@@ -187,8 +214,8 @@ async function captureSmallerLibraryThumbnail(bitmap: ImageBitmap): Promise<stri
         continue;
       }
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const candidate = canvas.toDataURL('image/png');
-      if (candidate && fitsLibraryThumbnailBudget(candidate)) {
+      const candidate = encodeFittedThumbnailCanvas(canvas);
+      if (candidate) {
         return candidate;
       }
     } catch {

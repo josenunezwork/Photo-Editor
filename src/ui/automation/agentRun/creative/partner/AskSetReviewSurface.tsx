@@ -1,0 +1,511 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { SnapshotFidelity } from '@/lib/library/types';
+import { shortenName } from '@/lib/shell/copyFormat';
+import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
+import { askSetProgress } from './askSetProgress';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
+import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import type {
+  AskSetInspectionView,
+  AskSetResolvedScope,
+  AskSetSessionView,
+  AskSetTileView,
+} from './useAskSetController';
+
+export interface AskSetEngineCostSummary {
+  readonly perPhotoCostMicros: number | null;
+  readonly spendingLimitMicros: number | null;
+  readonly onOpenEngine?: (words: string) => void;
+}
+
+export interface AskSetReviewSurfaceProps {
+  readonly view: AskSetSessionView;
+  readonly engineCost?: AskSetEngineCostSummary | null;
+  readonly onToggleChecked: (tileId: string, checked: boolean) => void;
+  readonly onKeepTile: (tileId: string) => void;
+  readonly onKeepAll: () => void;
+  readonly onToggleSkipTile: (tileId: string) => void;
+  readonly onUndoTile: (tileId: string) => void;
+  readonly onInspectTile100: (tileId: string) => void;
+  readonly onCloseInspection: () => void;
+  readonly onChangeScope: (scope: AskSetResolvedScope) => void;
+  readonly onChangeFidelity: (fidelity: SnapshotFidelity) => void;
+  readonly onStop: () => void;
+  readonly onClose: () => void;
+}
+
+function InspectionOverlay({
+  inspection,
+  onClose,
+}: {
+  readonly inspection: AskSetInspectionView;
+  readonly onClose: () => void;
+}) {
+  const headingId = useId();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [showingBefore, setShowingBefore] = useState(false);
+
+  const jumpToRegion = useCallback((vertical: 'top' | 'center' | 'bottom') => {
+    const el = scrollRef.current;
+    if (!el || inspection.width <= 0 || inspection.height <= 0) return;
+    const targetX = Math.max(0, (inspection.width - el.clientWidth) / 2);
+    const targetY =
+      vertical === 'top'
+        ? Math.max(0, inspection.height * 0.12 - el.clientHeight * 0.3)
+        : vertical === 'bottom'
+          ? Math.max(0, inspection.height * 0.85 - el.clientHeight * 0.7)
+          : Math.max(0, (inspection.height - el.clientHeight) / 2);
+    el.scrollTo({ left: targetX, top: targetY });
+  }, [inspection.width, inspection.height]);
+
+  useEffect(() => {
+    if (!inspection.loading && inspection.width > 0) {
+      jumpToRegion('center');
+    }
+  }, [inspection.loading, inspection.width, jumpToRegion]);
+
+  const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      data-ask-set-inspection="true"
+      data-ask-set-inspection-ordinal={inspection.ordinal}
+      className="absolute inset-0 z-40 flex flex-col bg-app"
+    >
+      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2">
+        <h3 id={headingId} className="text-[13px] font-semibold text-primary">
+          #{inspection.ordinal} · {inspection.name}
+        </h3>
+        {inspection.width > 0 ? (
+          <span className="rounded bg-input px-2 py-0.5 text-[11px] text-secondary">
+            {COPY.inspectDimensions(inspection.width, inspection.height)}
+          </span>
+        ) : null}
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            className={ASK_CONTROL_CLASS}
+            aria-pressed={showingBefore}
+            onClick={() => setShowingBefore(prev => !prev)}
+          >
+            {showingBefore ? COPY.beforeTag : COPY.afterTag}
+          </button>
+          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => jumpToRegion('top')}>
+            Top Edge
+          </button>
+          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => jumpToRegion('center')}>
+            Center
+          </button>
+          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => jumpToRegion('bottom')}>
+            Bottom / Shadow
+          </button>
+          <button
+            type="button"
+            data-ask-set-inspection-close="true"
+            className={ASK_PRIMARY_CLASS}
+            onClick={onClose}
+          >
+            {COPY.inspectClose}
+          </button>
+        </div>
+      </header>
+      <div
+        ref={scrollRef}
+        className="min-h-0 flex-1 overflow-auto bg-canvas p-4"
+        data-ask-set-inspection-viewport="true"
+      >
+        {inspection.loading ? (
+          <p role="status" className="p-4 text-[12px] text-secondary">
+            {COPY.inspectLoading}
+          </p>
+        ) : inspection.error ? (
+          <p role="status" className="p-4 text-[12px] text-secondary">
+            {inspection.error}
+          </p>
+        ) : activeUrl ? (
+          <img
+            src={activeUrl}
+            alt={`#${inspection.ordinal} ${inspection.name} (${showingBefore ? COPY.beforeTag : COPY.afterTag})`}
+            width={inspection.width}
+            height={inspection.height}
+            style={{ width: `${inspection.width}px`, height: `${inspection.height}px` }}
+            className="max-w-none rounded border border-border bg-white shadow"
+          />
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function SetTileCard({
+  tile,
+  disabled,
+  onToggleChecked,
+  onKeep,
+  onToggleSkip,
+  onUndo,
+  onInspect100,
+}: {
+  readonly tile: AskSetTileView;
+  readonly disabled: boolean;
+  readonly onToggleChecked: (checked: boolean) => void;
+  readonly onKeep: () => void;
+  readonly onToggleSkip: () => void;
+  readonly onUndo: () => void;
+  readonly onInspect100: () => void;
+}) {
+  const needsCheck = tile.matteConfidence === 'low' && !tile.skipped && tile.status !== 'kept';
+  const cardBorder = tile.status === 'kept'
+    ? 'border-ask'
+    : needsCheck
+      ? 'border-warn-border'
+      : 'border-border';
+
+  return (
+    <article
+      data-ask-set-tile={tile.ordinal}
+      data-ask-set-tile-status={tile.status}
+      data-ask-set-needs-check={needsCheck ? 'true' : undefined}
+      className={`flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-2.5 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        {!tile.isReferenceSource && tile.status !== 'kept' ? (
+          <input
+            type="checkbox"
+            className="focus-ring h-4 w-4 shrink-0 accent-accent"
+            aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
+            checked={tile.checked}
+            disabled={disabled || tile.status !== 'ready'}
+            onChange={event => onToggleChecked(event.currentTarget.checked)}
+          />
+        ) : null}
+        <span
+          data-ask-set-ordinal={tile.ordinal}
+          className="inline-flex h-5 min-w-6 shrink-0 items-center justify-center rounded bg-panel-raised px-1.5 text-[11px] font-semibold text-primary"
+        >
+          #{tile.ordinal}
+        </span>
+        <span className="min-w-0 flex-1 truncate font-medium text-primary" title={tile.name}>
+          {shortenName(tile.name, 24)}
+        </span>
+        {needsCheck ? (
+          <span className="shrink-0 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-medium text-primary">
+            {COPY.needsCheckBadge}
+          </span>
+        ) : tile.status === 'kept' ? (
+          <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[10px] font-medium text-primary">
+            {COPY.keptBadge}
+          </span>
+        ) : tile.isReferenceSource ? (
+          <span className="shrink-0 rounded bg-input px-1.5 py-0.5 text-[10px] text-secondary">
+            {COPY.referenceBadge}
+          </span>
+        ) : tile.skipped ? (
+          <span className="shrink-0 rounded bg-input px-1.5 py-0.5 text-[10px] text-secondary">
+            {COPY.skippedBadge}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5">
+        <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
+          {tile.beforeUrl ? (
+            <img
+              src={tile.beforeUrl}
+              alt=""
+              decoding="async"
+              className="h-full w-full object-contain"
+            />
+          ) : null}
+          <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
+            {COPY.beforeTag}
+          </span>
+        </div>
+        <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
+          {tile.afterUrl ? (
+            <img
+              src={tile.afterUrl}
+              alt=""
+              decoding="async"
+              className="h-full w-full object-contain"
+            />
+          ) : null}
+          <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
+            {COPY.afterTag}
+          </span>
+          {tile.status === 'ready' || tile.status === 'kept' ? (
+            <button
+              type="button"
+              data-ask-set-inspect={tile.ordinal}
+              aria-label={`Inspect #${tile.ordinal} ${tile.name} at 100%`}
+              disabled={disabled}
+              onClick={onInspect100}
+              className="focus-ring absolute right-1 top-1 min-h-6 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm hover:bg-hover disabled:opacity-50"
+            >
+              {COPY.inspect100}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <p
+        data-ask-set-note={tile.ordinal}
+        className="truncate text-[11px] leading-4 text-secondary"
+        title={tile.note}
+      >
+        {tile.note}
+      </p>
+
+      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
+        {tile.status === 'kept' ? (
+          <button
+            type="button"
+            data-ask-set-undo={tile.ordinal}
+            aria-label={`${COPY.undoOne} #${tile.ordinal} ${tile.name}`}
+            disabled={disabled || !tile.canUndo || tile.busyAction !== null}
+            onClick={onUndo}
+            className={ASK_CONTROL_CLASS}
+          >
+            {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
+          </button>
+        ) : !tile.isReferenceSource ? (
+          <>
+            <button
+              type="button"
+              data-ask-set-keep={tile.ordinal}
+              aria-label={`${COPY.keepOne} #${tile.ordinal} ${tile.name}`}
+              disabled={disabled || tile.status !== 'ready' || tile.skipped || tile.busyAction !== null}
+              onClick={onKeep}
+              className={ASK_CONTROL_CLASS}
+            >
+              {tile.busyAction === 'keeping' ? COPY.keepingOne : COPY.keepOne}
+            </button>
+            <button
+              type="button"
+              data-ask-set-skip={tile.ordinal}
+              aria-label={`${tile.skipped ? COPY.includeOne : COPY.skipOne} #${tile.ordinal} ${tile.name}`}
+              disabled={disabled || tile.status !== 'ready' || tile.busyAction !== null}
+              onClick={onToggleSkip}
+              className={ASK_CONTROL_CLASS}
+            >
+              {tile.skipped ? COPY.includeOne : COPY.skipOne}
+            </button>
+          </>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
+  const {
+    view,
+    engineCost = null,
+    onToggleChecked,
+    onKeepTile,
+    onKeepAll,
+    onToggleSkipTile,
+    onUndoTile,
+    onInspectTile100,
+    onCloseInspection,
+    onChangeScope,
+    onChangeFidelity,
+    onStop,
+    onClose,
+  } = props;
+  const headingId = useId();
+  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!view.open || typeof document === 'undefined') {
+      setPortalHost(null);
+      return;
+    }
+    setPortalHost(document.getElementById('canvas-workspace'));
+  }, [view.open]);
+
+  if (!view.open || !view.intent) return null;
+
+  const readyTiles = view.tiles.filter(t => t.status === 'ready' && !t.skipped && !t.isReferenceSource);
+  const keepAllCount = readyTiles.filter(t => t.checked).length;
+
+  const engineWords = view.intent.engineStepWords;
+  const activeEnginePhotos = Math.max(1, view.tiles.filter(t => !t.skipped).length);
+  const totalEngineMicros =
+    engineWords && engineCost?.perPhotoCostMicros !== null && engineCost?.perPhotoCostMicros !== undefined
+      ? engineCost.perPhotoCostMicros * activeEnginePhotos
+      : null;
+  const formattedEngineCost = totalEngineMicros !== null ? generalImageMoney(totalEngineMicros) : null;
+  const overEngineBudget =
+    totalEngineMicros !== null
+    && engineCost?.spendingLimitMicros !== null
+    && engineCost?.spendingLimitMicros !== undefined
+    && totalEngineMicros > engineCost.spendingLimitMicros;
+
+  const surface = (
+    <section
+      aria-labelledby={headingId}
+      data-ask-set-review="true"
+      data-ask-set-first-ms={view.firstPreviewMs !== null ? String(view.firstPreviewMs) : ''}
+      data-ask-set-ready-ms={view.allPreviewsMs !== null ? String(view.allPreviewsMs) : ''}
+      onPointerDown={event => event.stopPropagation()}
+      onPointerMove={event => event.stopPropagation()}
+      onWheel={event => event.stopPropagation()}
+      className={
+        portalHost
+          ? 'pointer-events-auto absolute inset-0 z-30 flex min-h-0 flex-col overflow-hidden bg-app text-primary'
+          : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border bg-app text-primary'
+      }
+    >
+      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id={headingId} className="text-[13px] font-semibold text-primary">
+              {COPY.title}
+            </h2>
+            <span
+              data-ask-set-photo-count="true"
+              className="rounded-full border border-border bg-input px-2 py-0.5 text-[11px] text-secondary"
+            >
+              {COPY.photoCount(view.tiles.length)}
+            </span>
+            <span className="truncate text-[12px] text-secondary">
+              {view.intent.summaryLabel}
+            </span>
+          </div>
+          <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">
+            {askSetProgress(view)}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label={ASK_SET_COPY.targets}
+            value={view.scope}
+            disabled={view.preparing || view.keepingAll}
+            onChange={event => onChangeScope(event.currentTarget.value as AskSetResolvedScope)}
+            className={ASK_CONTROL_CLASS}
+          >
+            <option value="project" disabled={!view.hasProject}>
+              {ASK_SET_COPY.project}
+            </option>
+            <option value="selection" disabled={!view.hasSelection}>
+              {ASK_SET_COPY.selection}
+            </option>
+            <option value="tabs" disabled={!view.hasMultipleTabs && view.scope !== 'tabs'}>
+              {ASK_SET_COPY.tabs}
+            </option>
+          </select>
+
+          {view.scope !== 'tabs' ? (
+            <select
+              aria-label={ASK_SET_COPY.fidelity}
+              value={view.fidelity}
+              disabled={view.keepingAll}
+              onChange={event => onChangeFidelity(event.currentTarget.value as SnapshotFidelity)}
+              className={ASK_CONTROL_CLASS}
+            >
+              <option value="editable">{ASK_SET_COPY.editable}</option>
+              <option value="flattened">{ASK_SET_COPY.rendered}</option>
+            </select>
+          ) : null}
+
+          {view.preparing || view.keepingAll ? (
+            <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
+              {COPY.stopPreparing}
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-ask-set-keep-all="true"
+              disabled={keepAllCount === 0}
+              onClick={onKeepAll}
+              className={ASK_PRIMARY_CLASS}
+            >
+              {COPY.keepAll(keepAllCount)}
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-ask-set-close="true"
+            disabled={view.keepingAll}
+            onClick={onClose}
+            className={ASK_CONTROL_CLASS}
+          >
+            {COPY.closeSurface}
+          </button>
+        </div>
+      </header>
+
+      {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
+
+      {view.preparing && view.tiles.length > 0 ? (
+        <div className="h-1 w-full shrink-0 bg-input" aria-hidden="true">
+          <div
+            className="h-full bg-ask transition-all duration-150"
+            style={{ width: `${Math.round((view.preparedCount / view.tiles.length) * 100)}%` }}
+          />
+        </div>
+      ) : null}
+
+      {engineWords ? (
+        <div
+          data-ask-set-engine-cost="true"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2 text-[12px]"
+        >
+          <div className="grid gap-0.5">
+            <p className="text-primary">{COPY.engineNotice(engineWords)}</p>
+            <p className="text-[11px] text-secondary">
+              {COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
+            </p>
+            {overEngineBudget ? (
+              <p className="text-[11px] font-medium text-primary">{COPY.engineOverBudget}</p>
+            ) : null}
+          </div>
+          {engineCost?.onOpenEngine ? (
+            <button
+              type="button"
+              className={ASK_CONTROL_CLASS}
+              onClick={() => engineCost.onOpenEngine?.(engineWords)}
+            >
+              {COPY.openEngineButton}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div
+        data-ask-set-grid="true"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"
+      >
+        {view.tiles.length === 0 ? (
+          <p className="p-4 text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            {view.tiles.map(tile => (
+              <SetTileCard
+                key={tile.id}
+                tile={tile}
+                disabled={view.keepingAll}
+                onToggleChecked={checked => onToggleChecked(tile.id, checked)}
+                onKeep={() => onKeepTile(tile.id)}
+                onToggleSkip={() => onToggleSkipTile(tile.id)}
+                onUndo={() => onUndoTile(tile.id)}
+                onInspect100={() => onInspectTile100(tile.id)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {view.inspection ? (
+        <InspectionOverlay inspection={view.inspection} onClose={onCloseInspection} />
+      ) : null}
+    </section>
+  );
+
+  return portalHost ? createPortal(surface, portalHost) : surface;
+}

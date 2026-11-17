@@ -5,7 +5,7 @@ import type { GeneralImageImageVariantsBounds } from './imageVariantTypes';
 export function imageVariantsFitBounds(input: GeneralImageImageVariantsBounds): boolean {
   const { width, height, hasMask, variants, availableCandidateSlots } = input;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
-    || typeof hasMask !== 'boolean' || variants !== 2 && variants !== 3
+    || typeof hasMask !== 'boolean' || variants !== 1 && variants !== 2 && variants !== 3
     || !Number.isSafeInteger(availableCandidateSlots) || availableCandidateSlots < variants) return false;
   const pixels = width * height;
   if (!Number.isSafeInteger(pixels) || pixels > GENERAL_IMAGE_LIMITS.maxPixels

@@ -18,7 +18,16 @@ import {
 } from './engineSettings';
 
 const given = process.argv.slice(2);
-if (given.includes('--provider')) {
+if (given.includes('--smoke')) {
+  try {
+    const { runEngineSmoke } = await import('./engineSmoke');
+    await runEngineSmoke();
+    process.stdout.write('PASS: engine smoke — discovery, pairing, planning, three replay results, cancellation and reconnection. No credentials, Docker or provider requests.\n');
+  } catch {
+    process.stderr.write('FAIL: engine smoke. The local replay workflow did not complete.\n');
+    process.exitCode = 1;
+  }
+} else if (given.includes('--provider')) {
   if (given[given.indexOf('--provider') + 1] !== 'replay') throw new Error('--provider only accepts replay; real providers use --planner-provider.');
   const { runGeneralImageReplay } = await import('./replayService');
   if (given.includes('--doctor')) process.stdout.write('Replay engine — no real generation. No credentials or container runtime required.\n');

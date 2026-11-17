@@ -3,7 +3,10 @@ import { Component, Suspense, useId, useLayoutEffect, useMemo, useRef, useState,
 import {
   useEditorStore,
 } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
+import { resolveProjectCollectionSaveStatus, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { getLayerChildren } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import {
@@ -246,7 +249,11 @@ export function StatusBar() {
     compareEffectsPeek,
   );
   const documentStructureMeta = documentStructureStatusMeta(document);
-  const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination);
+  const linkedProjectId = document ? getProjectDocumentLink(document.id)?.projectId ?? null : null;
+  const linkedProject = useLibraryStore((state) => linkedProjectId ? state.projects.find((entry) => entry.id === linkedProjectId) ?? null : null);
+  useProjectCollectionSaveStore((state) => linkedProjectId ? state.epoch : 0);
+  const projectCollectionStatus = linkedProject ? resolveProjectCollectionSaveStatus(document, dirty, [linkedProject]) : null;
+  const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination, projectCollectionStatus);
   const memoryMeta = documentMemoryStatusMeta(document, history);
   const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
   const hintMeta = toolHintStatusMeta(activeTool, {

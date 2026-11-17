@@ -13,3 +13,11 @@ export function retainAskReply(messages: readonly AskMessage[], reply: string, d
   if (latest < 0 || messages[latest]!.discarded || messages[latest]!.reply !== undefined) return messages;
   return messages.map((message, index) => index === latest ? { ...message, reply, replyDrafted: drafted, unkept: drafted } : message);
 }
+
+/** Bounded transcripts can retain ids larger than their message count after reopening. */
+export function nextAskMessageId(messages: readonly AskMessage[]): string {
+  let ordinal = messages.length + 1;
+  const ids = new Set(messages.map(message => message.id));
+  while (ids.has(`ask-message-${ordinal}`)) ordinal++;
+  return `ask-message-${ordinal}`;
+}

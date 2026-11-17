@@ -99,9 +99,9 @@ export function RecentsSection({
                 onPointerEnter={warmEditorEntry}
                 type="button"
               >
-                <span className="block aspect-[4/3] w-full overflow-hidden border-b border-border bg-canvas">
+                <span className="block aspect-[4/3] w-full overflow-hidden border-b border-border bg-inset">
                   {thumbnail ? (
-                    <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail} />
+                    <img alt="" className="h-full w-full object-contain" draggable={false} src={thumbnail} />
                   ) : (
                     <span className="grid h-full w-full place-items-center text-muted">
                       <ImageIcon aria-hidden="true" className="h-6 w-6" />

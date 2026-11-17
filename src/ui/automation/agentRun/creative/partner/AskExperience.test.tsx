@@ -1,3 +1,4 @@
+import { ASK_SET_REVIEW_COPY } from './askSetCopy';
 import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
@@ -1445,12 +1446,17 @@ it('keeps engine candidate count in More Options and out of the request composer
   } finally { vi.stubGlobal('__AGENTIC_PROVIDERS__', true); }
 });
 
-it('keeps engine setup in More Options while local requests stay next to the photo', () => {
+it('mounts engine setup only while More Options is open', () => {
   render(<AskExperience {...props({ slots: { engineStatus: <p>Engine setup</p> } })} />);
-  const setup = screen.getByText('Engine setup');
   const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-  expect(options.contains(setup)).toBe(true);
+  expect(screen.queryByText('Engine setup')).toBeNull();
   expect(options.open).toBe(false);
+  options.open = true;
+  fireEvent(options, new Event('toggle'));
+  expect(options.contains(screen.getByText('Engine setup'))).toBe(true);
+  options.open = false;
+  fireEvent(options, new Event('toggle'));
+  expect(screen.queryByText('Engine setup')).toBeNull();
   expect(document.querySelector('[data-ask-composer]')?.closest('details')).toBeNull();
 });
 
@@ -1617,4 +1623,29 @@ it('routes a project question to triage before a project export claims it', () =
   rendered.rerender(<AskExperience {...input} canReviewProject projectRequest={projectRequest} draft={{ text: 'export everything as square 2000 px JPEGs', context: null }} />);
   fireEvent.click(rendered.container.querySelector('form button[type="submit"]')!);
   expect(exportSubmit).toHaveBeenCalledWith('export everything as square 2000 px JPEGs');
+});
+
+
+it('replaces the project scope hint with live set progress and a ready count', () => {
+  const input = props({ view: noSource() });
+  const mounted = render(<AskExperience {...input} setReviewOpen projectSetLabel="Project scope hint"
+    setReviewStatus={ASK_SET_REVIEW_COPY.preparingProgress(2, 15)} />);
+  expect(screen.getByText(ASK_SET_REVIEW_COPY.preparingProgress(2, 15))).toBeTruthy();
+  expect(screen.queryByText('Project scope hint')).toBeNull();
+  mounted.rerender(<AskExperience {...input} setReviewOpen projectSetLabel="Project scope hint"
+    setReviewStatus={ASK_SET_REVIEW_COPY.readyCounts(15, 0, 0, 0)} />);
+  expect(screen.getByText(ASK_SET_REVIEW_COPY.readyCounts(15, 0, 0, 0))).toBeTruthy();
+  expect(screen.queryByText(ASK_SET_REVIEW_COPY.preparingProgress(2, 15))).toBeNull();
+});
+
+
+it.each(['make these consistent', 'put every product on white'])('keeps the engine closed while the local set review owns “%s”', async words => {
+  const onOpenEngine = vi.fn(), onConnectEngine = vi.fn();
+  const input = props({ view: { ...noSource(), refusal: 'unsupported' }, draft: { text: words, context: null },
+    onOpenEngine, onConnectEngine, messages: [{ id: 'set-request', role: 'user', text: words, replyDrafted: false }] });
+  const mounted = render(<AskExperience {...input} canAdmitProjectSet setReviewOpen />);
+  fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
+  await act(async () => {});
+  expect(onOpenEngine).not.toHaveBeenCalled();
+  expect(onConnectEngine).not.toHaveBeenCalled();
 });

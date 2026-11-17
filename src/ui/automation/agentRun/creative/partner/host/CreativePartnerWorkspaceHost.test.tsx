@@ -1,3 +1,7 @@
+import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import type { AskSetRequest } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
 import { askProjectConversationKey } from './askProjectConversations';
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
@@ -31,6 +35,7 @@ import { demonstrationWorkspaceFixtureV1 } from '@/ui/automation/agentRun/creati
 import { TASTE_COPY } from '@/ui/automation/agentRun/creative/partner/taste/tasteCopy';
 import { DEMONSTRATION_RANGE_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationRangeCopy';
 import { FOLLOW_THIS_EDIT_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy';
+import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import type { AskDraft, AskProgressiveDisplay } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { seriesDraftManifestFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -42,7 +47,7 @@ import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
 
-const engineConnection = vi.hoisted(() => ({ state: { phase: 'absent' as const, worker: null }, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
+const engineConnection = vi.hoisted(() => ({ state: { phase: 'found', worker: null } as EngineConnection, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => engineConnection.state, subscribe: () => () => undefined,
   discover: engineConnection.discover, connect: engineConnection.connect,
@@ -57,6 +62,10 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', () => ({
 vi.mock('@/ui/automation/agentRun/creative/partner/AskSetSheet', () => ({
   AskSetSheet: ({ look, onClose }: { look: { name: string }; onClose: () => void }) => <div role="dialog" aria-label="Apply to Other Photos" data-look={look.name}>
     <button type="button" onClick={onClose}>Close sheet</button></div>,
+}));
+
+vi.mock('@/ui/automation/agentRun/creative/partner/AskSetRuntime', () => ({
+  AskSetRuntime: ({ request }: { request: AskSetRequest }) => <output data-testid="set-draft">{JSON.stringify(request.intent)}</output>,
 }));
 
 const seriesHost = vi.hoisted(() => ({ runtime: { dispose: vi.fn(), stop: vi.fn(), prepare: vi.fn() }, get: vi.fn(), peek: vi.fn(() => null) }));
@@ -84,8 +93,9 @@ afterEach(() => {
   useProjectContextHandoffStore.setState({ pending: null, assignmentOccupied: false });
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
   vi.clearAllMocks();
+  engineConnection.state = { phase: 'found', worker: null };
   useEditorStore.setState({ document: null });
-  useAgentWorkspaceStore.setState({ automatic: false, surface: 'legacy', editorPanelsVisible: false, open: false });
+  useAgentWorkspaceStore.setState({ projectScopeId: null, automatic: false, surface: 'legacy', editorPanelsVisible: false, open: false });
   useLibraryStore.setState({ projects: [] });
   seriesHost.get.mockReset(); seriesHost.get.mockReturnValue(seriesHost.runtime);
   savedRecords.list.mockReset(); savedRecords.list.mockResolvedValue({ status: 'unavailable' });
@@ -567,7 +577,7 @@ describe('Ask production workspace host', () => {
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
         .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => starter.label), ...ASK_IMAGE_STARTERS.map(starter => starter.label), ASK_COPY.submit, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-      expect(options.contains(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }))).toBe(true);
+      expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
       expect(options.querySelectorAll('[aria-pressed]')).not.toHaveLength(0);
       expect(visible('input, textarea, select')).toEqual([composer]);
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreMoods, ASK_COPY.moreOptions]);
@@ -580,7 +590,7 @@ describe('Ask production workspace host', () => {
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       expect(await screen.findByText(askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 7, editableLayers: 1, layerReason: 'layer-topology' }))).toBeTruthy();
       expect(screen.queryByRole('button', { name: /Flatten/ })).toBeNull();
-      expect(screen.getByText(ENGINE_CONNECTION_COPY.absent)).toBeTruthy();
+      expect(screen.queryByText(ENGINE_CONNECTION_COPY.absent)).toBeNull();
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
     } finally { delete (actions as { flattenImage?: unknown }).flattenImage; }
   });
@@ -689,6 +699,7 @@ describe('Ask production workspace host', () => {
         expect(admitSource).toHaveBeenCalledTimes(1);
         expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: words }));
         expect(screen.queryByTestId('engine-task')).toBeNull();
+        expect(engineConnection.discover).not.toHaveBeenCalled();
       } else {
         // A request the device cannot serve whole goes to the engine whole, and the device is not asked.
         const task = await screen.findByTestId('engine-task');
@@ -897,6 +908,7 @@ describe('Ask production workspace host', () => {
     await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('Make the glass card navy')).length).toBeGreaterThan(0));
     expect(screen.queryByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeNull();
     expect(screen.queryByTestId('engine-task')).toBeNull();
+    engineConnection.connect.mockImplementationOnce(async () => { engineConnection.state = { phase: 'absent', worker: null }; });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
     await waitFor(() => expect(engineConnection.connect).toHaveBeenCalledOnce());
     expect(screen.queryByTestId('engine-task')).toBeNull();
@@ -1712,6 +1724,22 @@ it('explains and retains a standing-brief refusal without offering the engine', 
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
 });
 
+it('retains an open photo’s active Ask body when its project becomes available', async () => {
+  const fixture = sessionFixture();
+  useLibraryStore.setState({ projects: [], hubProjectId: null });
+  useEditorStore.setState({ document: createBlankDocument(12, 12, 'Portrait') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await screen.findByRole('textbox', { name: ASK_COPY.initialLabel, hidden: true });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
+  expect(screen.getByRole('heading', { name: ACTIVITY_COPY.title, level: 2 })).toBeTruthy();
+  const sessionCount = actions.createCreativePartnerSession.mock.calls.length;
+  const project = { id: 'late-photo-project', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] };
+  act(() => useLibraryStore.setState({ projects: [project], hubProjectId: project.id }));
+  expect(screen.getByRole('heading', { name: ACTIVITY_COPY.title, level: 2 })).toBeTruthy();
+  expect(actions.createCreativePartnerSession).toHaveBeenCalledTimes(sessionCount);
+  expect(fixture.session.dispose).not.toHaveBeenCalled();
+});
+
 it('keeps an open photo’s conversation per document and shows the project thread only with no photo open', async () => {
   sessionFixture();
   const project = { id: 'ask-thread-split-test', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [],
@@ -1729,4 +1757,158 @@ it('keeps an open photo’s conversation per document and shows the project thre
   expect(await screen.findByText('project-wide words')).toBeTruthy();
   expect(screen.getByRole('button', { name: ASK_PROJECT_COPY.startFresh })).toBeTruthy();
   localStorage.removeItem(askProjectConversationKey(project.id, 1));
+});
+
+
+describe('Ask entered from a project', () => {
+  it.each(['make these consistent', 'put every product on white'])('keeps “%s” on the local set path with a previous editor photo and engine setup', async words => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const oldPhoto = createBlankDocument(8, 8, 'Previous editor photo');
+    useEditorStore.setState({ document: oldPhoto, hubOpen: false });
+    rememberProjectDocumentLink(oldPhoto.id, { projectId: 'other-project', refId: 'other-photo' });
+    const project = { id: 'set-project', name: 'Products', createdAt: 1, updatedAt: 1,
+      documents: [1, 2, 3].map(n => ({ id: `product-${n}`, title: `Product ${n}`, width: 4000, height: 3000,
+        layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `tile-${n}` } })) };
+    useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+    rememberProjectPhotoSelection(project.id, ['product-1', 'product-3']);
+    useAgentWorkspaceStore.setState({ projectScopeId: project.id });
+    const { admitSource, dispatch } = sessionFixture();
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    try {
+      const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      const header = rendered.container.querySelector('[data-ask-header]')!;
+      expect(within(header as HTMLElement).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 2)).className).not.toContain('sr-only');
+      expect(within(header as HTMLElement).queryByText(ASK_COPY.wholePhoto)).toBeNull();
+      act(() => {
+        rememberProjectPhotoSelection(project.id, []);
+        useAgentWorkspaceStore.getState().openWorkspace();
+      });
+      expect(within(header as HTMLElement).getByText(ASK_SET_REVIEW_COPY.projectScopeHint(project.name, 3))).toBeTruthy();
+      act(() => {
+        rememberProjectPhotoSelection(project.id, ['product-1', 'product-3']);
+        useAgentWorkspaceStore.getState().openWorkspace();
+      });
+      fireEvent.change(composer, { target: { value: words } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      const draft = JSON.parse((await screen.findByTestId('set-draft')).textContent!);
+      expect(draft.engineStepWords).toBeNull();
+      if (words.includes('consistent')) expect(draft.toneMatch).toBe('full');
+      else expect(draft.backgroundFill.hex).toBe('#ffffff');
+      expect(screen.queryByTestId('engine-task')).toBeNull();
+      expect(admitSource).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(oldPhoto);
+    } finally { generalImageSessionSetup.clear(); }
+  });
+});
+
+
+it('restores a project photo transcript after remount with a fresh document id, without restoring a draft', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const { dispatch } = sessionFixture(null, checked);
+  const project = { id: 'photo-remount', name: 'Portraits', createdAt: 1, updatedAt: 1,
+    documents: [{ id: 'stable-photo', title: 'Portrait', width: 12, height: 12, layerCount: 1, thumbnail: null,
+      addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: 'portrait-tiles' } }] };
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  const open = () => {
+    const photo = createBlankDocument(12, 12, 'Portrait');
+    rememberProjectDocumentLink(photo.id, { projectId: project.id, refId: 'stable-photo' });
+    useEditorStore.setState({ document: photo });
+    return photo.id;
+  };
+  const firstId = open();
+  const first = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const box = await screen.findByRole('textbox');
+  fireEvent.change(box, { target: { value: 'make it warmer' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await screen.findByText('make it warmer');
+  first.unmount();
+  expect(open()).not.toBe(firstId);
+  dispatch.mockClear();
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  expect(await screen.findByText('make it warmer')).toBeTruthy();
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+it('describes a non-project photo as unsaved even when the Hub has a project selected', async () => {
+  sessionFixture();
+  useLibraryStore.setState({ projects: [{ id: 'unlinked-project', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] }], hubProjectId: 'unlinked-project' });
+  useEditorStore.setState({ document: createBlankDocument(12, 12, 'Unsaved') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  expect(await screen.findByText(ASK_PROJECT_COPY.notSaved)).toBeTruthy();
+  expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
+});
+
+it('shows a failed save honestly while keeping the current photo conversation usable', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  sessionFixture(null, checked);
+  const photo = createBlankDocument(12, 12, 'Portrait');
+  rememberProjectDocumentLink(photo.id, { projectId: 'failed-photo-save', refId: 'photo' });
+  useLibraryStore.setState({ projects: [{ id: 'failed-photo-save', name: 'Shop', createdAt: 1, updatedAt: 1,
+    documents: [{ id: 'photo', title: 'Portrait', width: 12, height: 12, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'portrait-tiles' } }] }] });
+  useEditorStore.setState({ document: photo });
+  vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('Quota', 'QuotaExceededError'); });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  expect(await screen.findByText(ASK_PROJECT_COPY.storageFailed)).toBeTruthy();
+  expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
+  const box = await screen.findByRole('textbox');
+  fireEvent.change(box, { target: { value: 'make it warmer' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(await screen.findByText('make it warmer')).toBeTruthy();
+});
+
+it('keeps the project thread out of a photo opened after Ask was used in the project', async () => {
+  sessionFixture();
+  const { askPhotoConversationKey, writeAskPhotoConversation } = await import('@/lib/library/askPhotoConversations');
+  const { writeAskProjectConversation } = await import('./askProjectConversations');
+  const project = { id: 'project-before-photo', name: 'Shop', createdAt: 1, updatedAt: 1,
+    documents: [{ id: 'photo', title: 'Portrait', width: 12, height: 12, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: 'portrait-tiles' } }] };
+  writeAskProjectConversation(askProjectConversationKey(project.id, 1), [{ id: 'project-r', role: 'user', text: 'Project-wide request' }]);
+  writeAskPhotoConversation(askPhotoConversationKey(project.id, 1, 'photo'), [{ id: 'photo-r', role: 'user', text: 'Photo-specific request' }]);
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  expect(await screen.findByText('Project-wide request')).toBeTruthy();
+  const photo = createBlankDocument(12, 12, 'Portrait');
+  rememberProjectDocumentLink(photo.id, { projectId: project.id, refId: 'photo' });
+  act(() => useEditorStore.setState({ document: photo }));
+  expect(await screen.findByText('Photo-specific request')).toBeTruthy();
+  expect(screen.queryByText('Project-wide request')).toBeNull();
+});
+
+it('opens and focuses Ask without discovery, then checks when More Options opens and stops when it closes', async () => {
+  sessionFixture();
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  composer.focus();
+  fireEvent.focus(window);
+  fireEvent.change(composer, { target: { value: 'Add a balloon' } });
+  expect(engineConnection.discover).not.toHaveBeenCalled();
+  const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+  options.open = true;
+  fireEvent(options, new Event('toggle'));
+  await waitFor(() => expect(engineConnection.discover).toHaveBeenCalledOnce());
+  options.open = false;
+  fireEvent(options, new Event('toggle'));
+  fireEvent.focus(window);
+  expect(engineConnection.discover).toHaveBeenCalledOnce();
+});
+
+it('checks an unmet submitted request once and withholds the engine offer when absent', async () => {
+  engineConnection.state = { phase: 'absent', worker: null };
+  sessionFixture();
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.change(composer, { target: { value: 'Add a balloon' } });
+  expect(engineConnection.discover).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await waitFor(() => expect(engineConnection.discover).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  fireEvent.focus(window);
+  fireEvent.change(composer, { target: { value: 'Add a hat' } });
+  expect(engineConnection.discover).toHaveBeenCalledOnce();
 });

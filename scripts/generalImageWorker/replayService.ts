@@ -54,7 +54,8 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
     };
     async function handle() {
       const local = ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(request.socket.remoteAddress ?? '');
-      if (!local || request.headers.host !== `127.0.0.1:${options.port}` || request.headers.origin !== options.origin) { reply(403, { code: 'forbidden' }); return; }
+      const address = server.address();
+      if (!local || !address || typeof address === 'string' || request.headers.host !== `127.0.0.1:${address.port}` || request.headers.origin !== options.origin) { reply(403, { code: 'forbidden' }); return; }
       if (request.method === 'OPTIONS') {
         response.writeHead(204, { 'Access-Control-Allow-Origin': options.origin, 'Access-Control-Allow-Headers': 'authorization, content-type, accept', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Private-Network': 'true', Vary: 'Origin' }); response.end(); return;
       }
@@ -149,7 +150,15 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
   });
   server.requestTimeout = 35_000; server.headersTimeout = 10_000; server.maxConnections = 64;
   return {
-    listen: () => new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(options.port, '127.0.0.1', () => { server.off('error', reject); resolve(); }); }),
+    listen: () => new Promise<number>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(options.port, '127.0.0.1', () => {
+        server.off('error', reject);
+        const address = server.address();
+        if (address && typeof address !== 'string') resolve(address.port);
+        else reject(new Error('Replay listener unavailable.'));
+      });
+    }),
     close: () => new Promise<void>((resolve, reject) => { for (const task of tasks.values()) task.cancelled = true; tasks.clear(); server.close(error => error ? reject(error) : resolve()); server.closeAllConnections(); }),
   };
 }

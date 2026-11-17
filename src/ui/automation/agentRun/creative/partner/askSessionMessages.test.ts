@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AskMessage } from './askPresentationTypes';
-import { retainAskReply, settleAskMessages } from './askSessionMessages';
+import { nextAskMessageId, retainAskReply, settleAskMessages } from './askSessionMessages';
 
 const messages: readonly AskMessage[] = [
   { id: 'kept', role: 'user', text: 'Earlier kept request', unkept: false },
@@ -31,4 +31,9 @@ it('does not attribute an older draft’s strength reply to a later unserved req
   expect(retainAskReply(answered, 'Warmer, +60 %', true)).toBe(answered);
   expect(answered.at(-1)).toMatchObject({ reply: 'Needs the engine', replyDrafted: false, unkept: false });
   expect(settleAskMessages(answered, 'discard').at(-1)?.discarded).toBeUndefined();
+});
+
+it('keeps request ids unique after reopening a truncated transcript', () => {
+  const retained = Array.from({ length: 200 }, (_, n) => ({ id: `ask-message-${n + 2}`, role: 'user' as const, text: 'Warmer' }));
+  expect(nextAskMessageId(retained)).toBe('ask-message-202');
 });

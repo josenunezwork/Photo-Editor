@@ -6,6 +6,7 @@ import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from './projectCollectionSaveState';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 /** A Keep-bound capture installs one head, preserving all old versions and the original handle. */
@@ -14,6 +15,14 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
   if (!project || project.documents.find(item => item.id === ref.id) !== ref) throw new Error(COPY.changed);
   const current = () => useEditorStore.getState().document === document && (options.assertMaySave?.() ?? true);
+  if (!current()) throw new Error(COPY.changed);
+  // Document values are immutable; a receipt matches only the exact value and saved head.
+  const previous = readProjectCollectionSaveReceipt(document, projectId, ref.id);
+  if (ref.source.kind === 'snapshot' && previous?.tileDocumentId === ref.source.tileDocumentId && previous.fidelity === fidelity) {
+    actions.showToast?.(COPY.alreadySaved, 'info');
+    return ref;
+  }
+  if (ref.source.kind === 'snapshot' && (ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new Error(COPY.full);
   const { planCapacitySafeProjectDocumentVersionV1 } = await import('@/lib/library/libraryVersionActions');
   if (!current()) throw new Error(COPY.changed);
   const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
@@ -47,5 +56,8 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   }, 'version-eviction', now);
   if (result.status !== 'changed') throw new Error(COPY.changed);
   useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === projectId && item.updatedAt <= result.project.updatedAt ? result.project : item) }));
+  recordProjectCollectionSave(document, {
+    projectId, projectName: result.project.name, refId: ref.id, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity, savedAt: now,
+  });
   return result.project.documents.find(item => item.id === ref.id)!;
 }

@@ -199,7 +199,7 @@ describe('human image candidates', () => {
 
 });
 
-it.each([2, 3])('records the settled option count and distinguishes complete batches (%s)', async ready => {
+it.each([0, 1, 2, 3])('records the settled option count and distinguishes complete batches (%s)', async ready => {
   const f = fixture();
   const original = vi.mocked(f.worker.imageVariants!).getMockImplementation()!;
   vi.mocked(f.worker.imageVariants!).mockImplementation(async (request, signal, onOutcome) => {
@@ -262,6 +262,87 @@ it('settles a human batch to its computed price bounds and carries that bound to
     await f.controller.start(f.input);
     expect(f.controller.getSnapshot().imageCostMicros).toBe(120_000);
     expect(f.controller.getSnapshot().candidates).toHaveLength(3);
-    expect(f.controller.getSnapshot().humanCandidateBatch).toEqual({ requested: 3, ready: 3, imageBoundMicros: 40_000 });
+    expect(f.controller.getSnapshot().humanCandidateBatch).toEqual({ requested: 3, ready: 3, failures: [], imageBoundMicros: 40_000 });
+  } finally { f.controller.dispose(); }
+});
+
+
+it('names a failed option and retries only it without replacing the ready options or rerunning the planner', async () => {
+  const f = fixture(), original = vi.mocked(f.worker.imageVariants!).getMockImplementation()!;
+  vi.mocked(f.worker.imageVariants!).mockImplementationOnce(async (request, signal, onOutcome) => {
+    const result = await original(request, signal);
+    const outcomes = result.outcomes.map((arm, index) => index === 1 ? { kind: 'failed' as const, receipt: { ...arm.receipt, dispatch: 'notSent' as const, dispatchedAt: null, retainedMicros: 0 }, failure: { code: 'image-service-failed' as const, kind: 'rate' as const, dispatch: 'notSent' as const } } : arm);
+    for (const arm of outcomes) await onOutcome?.(arm);
+    return { ...result, outcomes };
+  });
+  try {
+    await f.controller.start(f.input);
+    const previous = f.controller.getSnapshot().candidates;
+    expect(f.controller.getSnapshot().humanCandidateBatch).toMatchObject({ requested: 3, ready: 2, failures: [{ option: 2, kind: 'rate', dispatch: 'notSent' }] });
+    await f.controller.retryFailedOption?.(2);
+    expect(f.worker.propose).toHaveBeenCalledOnce();
+    expect(f.worker.imageVariants).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(f.worker.imageVariants!).mock.calls[1]![0].variants).toHaveLength(1);
+    expect(f.controller.getSnapshot().candidates).toHaveLength(3);
+    expect(f.controller.getSnapshot().candidates).toEqual(expect.arrayContaining([...previous]));
+    expect(f.controller.getSnapshot().candidates.map(candidate => candidate.humanOptionNumber).sort()).toEqual([1, 2, 3]);
+    expect(f.controller.getSnapshot().humanCandidateBatch).toMatchObject({ requested: 3, ready: 3, failures: [] });
+    expect(f.controller.getSnapshot().imageCostMicros).toBe(300_000);
+    await f.controller.retryFailedOption?.(2);
+    expect(f.worker.imageVariants).toHaveBeenCalledTimes(2);
+    expect(f.canvas.publish).not.toHaveBeenCalled();
+  } finally { f.controller.dispose(); }
+});
+
+
+it('keeps sent failures charged and refuses a retry that cannot fit the remaining allowance', async () => {
+  const f = fixture(), original = vi.mocked(f.worker.imageVariants!).getMockImplementation()!;
+  vi.mocked(f.worker.imageVariants!).mockImplementation(async (request, signal, onOutcome) => {
+    const result = await original(request, signal);
+    const outcomes = result.outcomes.map((arm, index) => index === 1 ? { kind: 'failed' as const, receipt: arm.receipt, failure: { code: 'image-service-failed' as const, kind: 'unknown' as const, dispatch: 'sent' as const } } : arm);
+    for (const arm of outcomes) await onOutcome?.(arm);
+    return { ...result, outcomes };
+  });
+  try {
+    await f.controller.start(f.input);
+    const ready = f.controller.getSnapshot().candidates;
+    expect(f.controller.getSnapshot().imageCostMicros).toBe(300_000);
+    await f.controller.retryFailedOption?.(2);
+    expect(f.worker.imageVariants).toHaveBeenCalledOnce();
+    expect(f.controller.getSnapshot().candidates).toEqual(ready);
+    expect(f.controller.getSnapshot().summary).toBe(GENERAL_IMAGE_VARIANTS_COPY.spendingLimit);
+  } finally { f.controller.dispose(); }
+});
+
+
+it('omits variants when previews are withheld even with an image allowance', async () => {
+  const f = fixture();
+  vi.mocked(f.worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'question', question: 'Which change?', options: [] }));
+  try {
+    await f.controller.start({ ...f.input, sharePreviews: false });
+    const sent = vi.mocked(f.worker.propose).mock.calls[0]![0];
+    expect(sent.imageVariants).toBeUndefined();
+    expect(sent.previews).toEqual([]);
+    expect(parseGeneralImageModelRequest(sent)).not.toBeNull();
+    expect(f.controller.getSnapshot().phase).toBe('needs-input');
+  } finally { f.controller.dispose(); }
+});
+
+
+it('reports an uncertain retry separately from the released original attempt while retaining ready options', async () => {
+  const f = fixture(), original = vi.mocked(f.worker.imageVariants!).getMockImplementation()!;
+  vi.mocked(f.worker.imageVariants!).mockImplementationOnce(async (request, signal, onOutcome) => {
+    const result = await original(request, signal);
+    const outcomes = result.outcomes.map((arm, index) => index === 1 ? { kind: 'failed' as const, receipt: { ...arm.receipt, dispatch: 'notSent' as const, dispatchedAt: null, retainedMicros: 0 }, failure: { code: 'image-service-failed' as const, kind: 'rate' as const, dispatch: 'notSent' as const } } : arm);
+    for (const arm of outcomes) await onOutcome?.(arm);
+    return { ...result, outcomes };
+  }).mockRejectedValueOnce(new Error('Disconnected'));
+  try {
+    await f.controller.start(f.input);
+    const ready = f.controller.getSnapshot().candidates;
+    await f.controller.retryFailedOption?.(2);
+    expect(f.controller.getSnapshot().humanCandidateBatch).toMatchObject({ requested: 3, ready: 2, failures: [{ option: 2, kind: 'unknown', dispatch: 'unknown' }] });
+    expect(f.controller.getSnapshot().imageCostMicros).toBe(300_000);
+    expect(f.controller.getSnapshot().candidates).toEqual(ready);
   } finally { f.controller.dispose(); }
 });

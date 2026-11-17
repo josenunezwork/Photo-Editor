@@ -184,7 +184,7 @@ describe('paired image worker transport', () => {
     await expect(createGeneralImageWorkerClient(uri).propose(request, new AbortController().signal)).rejects.toMatchObject({ name: 'GeneralImageUnsentModelRequestError' });
     expect(fetcher).not.toHaveBeenCalled();
   });
-  it('applies the streaming NDJSON byte bound to Content-Length for 3-candidate variant batches while keeping non-streamed caps fail-closed', async () => {
+  it.each([100_000, 40_000, 100_001])('applies streaming byte bounds and accepts a computed image bound of %s within the ceiling', async bound => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const sourcePixels = encodeGeneralImagePixels(2, 2, new Uint8Array([40, 60, 80, 255, 50, 70, 90, 255, 60, 80, 100, 255, 70, 90, 110, 255]))!;
     const variantsRequest = {
@@ -206,7 +206,7 @@ describe('paired image worker transport', () => {
       selectorCeilingMicros: 210_000,
     };
     const planner = { goal: 'Warm the photo', userDirections: [], requirements: [{ id: 'req-1', text: 'Warm the photo' }] } as unknown as GeneralImageModelRequest;
-    const outcomes = await candidateFixtureOutcomes(variantsRequest, planner);
+    const outcomes = (await candidateFixtureOutcomes(variantsRequest, planner)).map(arm => arm.kind === 'candidate' ? { ...arm, receipt: { ...arm.receipt, reservedMicros: bound, retainedMicros: bound }, result: { ...arm.result, chargedMicros: bound } } : arm);
     const ndjsonBody = [...outcomes.map(outcome => JSON.stringify({ outcome })), JSON.stringify({ result: candidateFixtureResult(variantsRequest, outcomes) })].join('\n') + '\n';
     const maxStreamBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 2);
     const largeStreamLength = String(GENERAL_IMAGE_MAX_WIRE_BYTES + 16 * 1024 * 1024);
@@ -217,6 +217,10 @@ describe('paired image worker transport', () => {
     })));
     const streamed: number[] = [];
     const client = createGeneralImageWorkerClient(uri);
+    if (bound > candidateFixtureService.maxCostMicrosPerCall) {
+      await expect(client.imageVariants!(variantsRequest, new AbortController().signal)).rejects.toThrow();
+      return;
+    }
     const result = await client.imageVariants!(variantsRequest, new AbortController().signal, async arm => { streamed.push(arm.receipt.ordinal); });
     expect(streamed).toEqual([0, 1, 2]);
     expect(result.outcomes).toHaveLength(3);

@@ -6,10 +6,12 @@ import { makeSingleLayerDocument } from '@/test/factories';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { retainProjectBatchResult } from './retainProjectBatchResult';
 import { saveProjectEdit } from './saveProjectEdit';
 import { addCurrentDocument } from './addCurrentDocument';
 import { rememberProjectDocumentLink, clearProjectDocumentLinks } from './projectDocumentLinkage';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 
 const editor = useEditorStore.getState(), library = useLibraryStore.getState();
 const thumbnail = 'data:image/png;base64,YQ==';
@@ -35,6 +37,37 @@ describe('save a project photo edit', () => {
     expect(saved).toMatchObject({ id: ref.id, originalHandle: handle, rating: 4, flag: 'pick', thumbnail, source: { kind: 'snapshot', tileDocumentId: 'saved-edit' } });
     expect((await loadProject(project.id))?.documents).toEqual([saved]);
     expect(useLibraryStore.getState().projects[0].documents).toEqual([saved]);
+    expect(await loadTileMaintenanceRecords()).not.toContainEqual(expect.objectContaining({ state: 'delete-pending' }));
+  });
+  it('does not capture or archive an unchanged edit twice and says Already saved', async () => {
+    actions.showToast = vi.fn();
+    const saved = await saveProjectEdit(project.id, ref, document, actions);
+    const before = await loadProject(project.id);
+    expect(await saveProjectEdit(project.id, saved, document, actions)).toBe(saved);
+    expect(actions.captureLibrarySnapshot).toHaveBeenCalledTimes(1);
+    expect(actions.showToast).toHaveBeenCalledWith(COPY.alreadySaved, 'info');
+    expect(await loadProject(project.id)).toEqual(before);
+  });
+  it('saves a new immutable edit even when it has the same revision number', async () => {
+    const saved = await saveProjectEdit(project.id, ref, document, actions);
+    document = { ...document, name: 'Changed' };
+    useEditorStore.setState({ document });
+    actions.captureLibrarySnapshot = vi.fn(async () => ({ tileDocumentId: 'second-edit', fidelity: 'editable' as const, estimatedBytes: 16 }));
+    expect((await saveProjectEdit(project.id, saved, document, actions)).versions).toHaveLength(1);
+  });
+  it('retains a batch result through the save path with editable capture and every prior version', async () => {
+    ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' };
+    ref.versions = [{ id: 'earlier', tileDocumentId: 'earlier-tile', savedAt: 1, estimatedBytes: 16, revisionAtSave: 0 }];
+    await saveProject(project);
+    const assertActive = vi.fn();
+    const receipt = await retainProjectBatchResult(actions, project.id, ref, {
+      documentId: document.id, leaseId: 'batch', tabId: 'batch-tab', sourceDocumentId: null, sourceTabId: 'source-tab',
+      assertActive, mutationAuthority: { assertActive, isolationToken: {} as never },
+    });
+    const stored = (await loadProject(project.id))!;
+    expect(receipt).toEqual({ tileDocumentId: 'saved-edit', projectUpdatedAt: stored.updatedAt });
+    expect(stored.documents[0].versions?.map(version => version.tileDocumentId)).toEqual(['earlier-tile', 'old-head']);
+    expect(actions.captureLibrarySnapshot).toHaveBeenCalledWith('editable', expect.objectContaining({ expectedDocument: document }));
     expect(await loadTileMaintenanceRecords()).not.toContainEqual(expect.objectContaining({ state: 'delete-pending' }));
   });
   it('Add Current saves a linked photo into its item instead of appending a duplicate', async () => {
@@ -77,5 +110,23 @@ describe('save a project photo edit', () => {
     actions.captureLibrarySnapshot = vi.fn(async () => { open = false; return { tileDocumentId: 'stale-edit', fidelity: 'editable' as const, estimatedBytes: 16 }; });
     await expect(saveProjectEdit(project.id, ref, document, actions, 'editable', { assertMaySave: () => open })).rejects.toThrow(COPY.changed);
     expect((await loadProject(project.id))?.documents[0].source.kind).toBe('handle');
+  });
+  it('clears close confirmation only for an editable save that published the head', async () => {
+    const tab = { dirty: true, session: { document } };
+    expect(documentTabHasUnsavedWork(tab, useLibraryStore.getState().projects)).toBe(true);
+    await saveProjectEdit(project.id, ref, document, actions);
+    expect(documentTabHasUnsavedWork(tab, useLibraryStore.getState().projects)).toBe(false);
+    expect(documentTabHasUnsavedWork({ dirty: true, session: { document: { ...document } } }, useLibraryStore.getState().projects)).toBe(true);
+  });
+  it('keeps close confirmation after a flattened save or a refused save', async () => {
+    actions.captureLibrarySnapshot = vi.fn(async () => ({ tileDocumentId: 'flat-edit', fidelity: 'flattened' as const, estimatedBytes: 16 }));
+    await saveProjectEdit(project.id, ref, document, actions, 'flattened');
+    expect(documentTabHasUnsavedWork({ dirty: true, session: { document } }, useLibraryStore.getState().projects)).toBe(true);
+    const next = { ...document, revision: document.revision + 1 };
+    useEditorStore.setState({ document: next });
+    const head = useLibraryStore.getState().projects[0].documents[0];
+    head.versions = Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_, index) => ({ id: `v${index}`, tileDocumentId: `old-${index}`, savedAt: index, estimatedBytes: 16, revisionAtSave: 0 }));
+    await expect(saveProjectEdit(project.id, head, next, actions)).rejects.toThrow(COPY.full);
+    expect(documentTabHasUnsavedWork({ dirty: true, session: { document: next } }, useLibraryStore.getState().projects)).toBe(true);
   });
 });

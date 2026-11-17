@@ -11,7 +11,9 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { pickCoverThumbnail } from './browserModel';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { pickCoverDocument, pickCoverThumbnail } from './browserModel';
+import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { PROJECT_COLOR_HEX } from './projectColor';
@@ -88,7 +90,10 @@ export function ProjectCard({
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const duplicateHandoff = useRef(false);
 
+  const coverDocument = pickCoverDocument(project);
   const cover = pickCoverThumbnail(project);
+  const useGridCover = coverDocument !== null
+    && (coverDocument.source.kind !== 'placeholder' || isBoundedLocalLibraryThumbnail(coverDocument.thumbnail));
   const documentLabel = countNoun(project.documents.length, 'document');
 
   const handleDuplicate = () => {
@@ -136,9 +141,11 @@ export function ProjectCard({
         onPointerEnter={warmEditorEntry}
         type="button"
       >
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-input">
-          {cover ? (
-            <img alt="" className="h-full w-full object-cover" data-project-card-cover={project.id} src={cover} />
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-border bg-inset">
+          {useGridCover ? (
+            <ProjectGridThumbnail coverProjectId={project.id} photo={coverDocument} projectId={project.id} square={false} />
+          ) : cover ? (
+            <img alt="" className="h-full w-full object-contain" data-project-card-cover={project.id} src={cover} />
           ) : (
             <div className="grid h-full w-full place-items-center text-muted">
               <FolderKanban aria-hidden="true" className="h-8 w-8" />

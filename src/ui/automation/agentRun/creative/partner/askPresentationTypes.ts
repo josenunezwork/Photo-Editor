@@ -162,6 +162,7 @@ export interface AskExperienceProps {
   /** Present while the image engine is connected: sends these words to it instead of the on-device edits. */
   readonly onSendToEngine?: (text: string) => void;
   readonly onConnectEngine?: (text: string) => void;
+  readonly onCheckEngine?: (text: string) => void;
   readonly onReply?: (text: string, drafted: boolean) => void;
   /**
    * Present while an engine is offered by its link or connected: opens the engine panel with these words carried into

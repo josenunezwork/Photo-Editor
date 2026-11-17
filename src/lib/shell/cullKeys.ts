@@ -104,10 +104,10 @@ export function cullActionAdvances(action: CullAction): boolean {
 export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: string }> = [
   { action: 'Previous or next photo', shortcut: '← →' },
   { action: 'Keep going to next photo', shortcut: 'Space' },
-  { action: 'Set star rating', shortcut: '1–5' },
+  { action: 'Set star rating and go to next photo', shortcut: '1–5' },
   { action: 'Clear rating', shortcut: '0' },
-  { action: 'Flag as pick', shortcut: 'P' },
-  { action: 'Flag as reject', shortcut: 'X' },
+  { action: 'Flag as pick and go to next photo', shortcut: 'P' },
+  { action: 'Flag as reject and go to next photo', shortcut: 'X' },
   { action: 'Clear flag', shortcut: 'U' },
   { action: 'Toggle 100% zoom', shortcut: 'Z' },
   { action: 'Close cull mode', shortcut: 'Esc' },

@@ -247,7 +247,14 @@ type AutomationPhotoActionPort = {
 };
 
 /** Only the Canvas-owned capabilities automation is permitted to request. */
+export interface SubjectIsolationResult {
+  readonly status: 'ready' | 'needs-check';
+  readonly reason?: string;
+  readonly outcome?: CanvasActionOutcome;
+}
+
 export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPort> {
+  isolateSubject?: (options?: CanvasMutationOptions, executionAuthority?: AutomationExecutionAlreadyExclusive) => Promise<SubjectIsolationResult>;
   /** Explicit capture and Keep boundary for detached general-image candidates. */
   generalImage?: GeneralImageCanvasPort;
   exportComposite: (request: ExportRequest) => Promise<void>;

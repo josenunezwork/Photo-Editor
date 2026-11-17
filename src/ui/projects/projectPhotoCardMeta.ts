@@ -1,0 +1,39 @@
+import { formatMegapixels } from '@/lib/library/projectStats';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+
+/**
+ * Compact one-line camera metadata for a project grid card (`24 MP` or `640 × 480`,
+ * plus `V<n>` when saved versions exist) so cards stay photo-first without a tall
+ * multi-row metadata block.
+ */
+export function projectPhotoCardMetaLine(
+  ref: Pick<LibraryDocumentRef, 'width' | 'height' | 'versions'>,
+): string | null {
+  const validSize = Number.isFinite(ref.width) && ref.width > 0
+    && Number.isFinite(ref.height) && ref.height > 0;
+  const pixels = validSize ? ref.width * ref.height : 0;
+  const sizeLabel = !validSize
+    ? null
+    : pixels >= 100_000
+      ? formatMegapixels(pixels)
+      : dimensionText(Math.round(ref.width), Math.round(ref.height), '');
+  const versionCount = ref.versions?.length ?? 0;
+  const versionTag = versionCount > 0 ? `V${versionCount.toString()}` : null;
+  if (sizeLabel && versionTag) return `${sizeLabel} · ${versionTag}`;
+  return sizeLabel ?? versionTag;
+}
+
+export function projectPhotoCardTooltip(
+  ref: Pick<LibraryDocumentRef, 'title' | 'width' | 'height' | 'versions'>,
+): string {
+  const parts = [ref.title];
+  if (Number.isFinite(ref.width) && ref.width > 0 && Number.isFinite(ref.height) && ref.height > 0) {
+    parts.push(dimensionText(Math.round(ref.width), Math.round(ref.height)));
+  }
+  const versionCount = ref.versions?.length ?? 0;
+  if (versionCount > 0) {
+    parts.push(countNoun(versionCount, 'saved version'));
+  }
+  return parts.join(' · ');
+}

@@ -121,10 +121,10 @@
       "liveProviderCalls": 0,
       "outcome": "accepted",
       "profile": "fast",
-      "promptFingerprint": "8ac7bd716bb712a0",
+      "promptFingerprint": "eff151a7e04dca19",
       "requests": 1,
       "route": "project-intent",
-      "schemaFingerprint": "23ff55e729c6ef12",
+      "schemaFingerprint": "185fd6b89395e9d3",
       "terminalRound": 1,
       "toolNamesByRound": [
         [
@@ -133,7 +133,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        22354
+        22494
       ]
     },
     "project-describe-valid": {
@@ -145,10 +145,10 @@
       "liveProviderCalls": 0,
       "outcome": "accepted",
       "profile": "reasoning",
-      "promptFingerprint": "8ac7bd716bb712a0",
+      "promptFingerprint": "eff151a7e04dca19",
       "requests": 2,
       "route": "project-intent",
-      "schemaFingerprint": "48b7f06b56b1f704",
+      "schemaFingerprint": "6f17e14787253f74",
       "terminalRound": 2,
       "toolNamesByRound": [
         [
@@ -160,8 +160,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        9352,
-        8411
+        9469,
+        8528
       ]
     },
     "project-invalid-valid": {
@@ -173,10 +173,10 @@
       "liveProviderCalls": 0,
       "outcome": "accepted",
       "profile": "reasoning",
-      "promptFingerprint": "8ac7bd716bb712a0",
+      "promptFingerprint": "eff151a7e04dca19",
       "requests": 2,
       "route": "project-intent",
-      "schemaFingerprint": "48b7f06b56b1f704",
+      "schemaFingerprint": "6f17e14787253f74",
       "terminalRound": 2,
       "toolNamesByRound": [
         [
@@ -188,8 +188,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        9188,
-        8247
+        9305,
+        8364
       ]
     },
     "project-describe-invalid-valid": {
@@ -201,10 +201,10 @@
       "liveProviderCalls": 0,
       "outcome": "accepted",
       "profile": "reasoning",
-      "promptFingerprint": "8ac7bd716bb712a0",
+      "promptFingerprint": "eff151a7e04dca19",
       "requests": 3,
       "route": "project-intent",
-      "schemaFingerprint": "b0e19f9c99b0e32e",
+      "schemaFingerprint": "1f323928561b0e38",
       "terminalRound": 3,
       "toolNamesByRound": [
         [
@@ -219,9 +219,9 @@
         ]
       ],
       "utf8RequestBytes": [
-        10001,
-        9060,
-        9060
+        10118,
+        9177,
+        9177
       ]
     },
     "project-no-call-invalid-third-not-consumed": {
@@ -233,10 +233,10 @@
       "liveProviderCalls": 0,
       "outcome": "rejected",
       "profile": "reasoning",
-      "promptFingerprint": "8ac7bd716bb712a0",
+      "promptFingerprint": "eff151a7e04dca19",
       "requests": 2,
       "route": "project-intent",
-      "schemaFingerprint": "48b7f06b56b1f704",
+      "schemaFingerprint": "6f17e14787253f74",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -248,8 +248,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        22136,
-        7582
+        22276,
+        7699
       ]
     },
     "reject-prose-call": {
@@ -333,10 +333,10 @@
       "liveProviderCalls": 0,
       "outcome": "rejected",
       "profile": "fast",
-      "promptFingerprint": "8ac7bd716bb712a0",
+      "promptFingerprint": "eff151a7e04dca19",
       "requests": 1,
       "route": "project-intent",
-      "schemaFingerprint": "23ff55e729c6ef12",
+      "schemaFingerprint": "185fd6b89395e9d3",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -345,7 +345,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        22141
+        22281
       ]
     },
     "reject-oversize": {

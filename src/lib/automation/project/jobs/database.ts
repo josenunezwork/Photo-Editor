@@ -1,3 +1,4 @@
+import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import {
   DEFAULT_AUTOMATION_JOBS_POLICY,
   assertDurableAutomationMetadataSafe,
@@ -1365,7 +1366,7 @@ export class AutomationJobsDatabase {
    * advisory write could survive on a running or uncertain target and read as
    * authoritative about work that never finished.
    */
-  async finishItem(jobId: string, fence: AutomationJobFence, ordinal: number, exportCount: number, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1): Promise<AutomationJobMutationResult> {
+  async finishItem(jobId: string, fence: AutomationJobFence, ordinal: number, exportCount: number, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1, projectResult?: AutomationProjectResultReceipt): Promise<AutomationJobMutationResult> {
     if (!Number.isInteger(exportCount) || exportCount < 0) throw new Error('Item export count must be non-negative.');
     if (criticReceipt !== undefined && !decodeAutomationJobItem({ jobId, ordinal, attachmentId: 'validation', documentRefId: 'validation', status: 'succeeded', startedAt: 0, endedAt: 1, exportCount: 0, skipReason: null, criticReceipt })) {
       throw new Error('Automation job critic receipt is invalid.');
@@ -1376,7 +1377,10 @@ export class AutomationJobsDatabase {
     if (libraryVersion !== undefined && libraryVersion.state !== 'committed') {
       throw new Error('A rollout target settles as succeeded only with a committed Library version.');
     }
-    return this.settleItem(jobId, fence, ordinal, 'succeeded', exportCount, null, criticReceipt, libraryVersion);
+    if (projectResult !== undefined && !decodeAutomationJobItem({ jobId, ordinal, attachmentId: 'validation', documentRefId: 'validation', status: 'succeeded', startedAt: 0, endedAt: 1, exportCount: 0, skipReason: null, projectResult })) {
+      throw new Error('Automation job saved project result is invalid.');
+    }
+    return this.settleItem(jobId, fence, ordinal, 'succeeded', exportCount, null, criticReceipt, libraryVersion, projectResult);
   }
 
   /**
@@ -1628,7 +1632,7 @@ export class AutomationJobsDatabase {
   async markItemUncertain(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string): Promise<AutomationJobMutationResult> {
     assertTextSafe(reason, 'item uncertainty reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'uncertain', 0, reason);
   }
-  private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1): Promise<AutomationJobMutationResult> {
+  private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1, projectResult?: AutomationProjectResultReceipt): Promise<AutomationJobMutationResult> {
     // Canonical replay uses WebCrypto and therefore cannot run inside the
     // short-lived IDB write transaction. Capture the complete adaptive state,
     // validate it before opening that transaction, then require those exact
@@ -1677,7 +1681,7 @@ export class AutomationJobsDatabase {
         || item.libraryVersion.priorTileId !== libraryVersion.priorTileId
         || item.libraryVersion.state !== 'prepared')) return { status: 'invalid-transition' };
       if (status === 'succeeded' && (record.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || record.plan.kind === CREATIVE_SERIES_JOB_KIND) && !libraryVersion) return { status: 'invalid-transition' };
-      const nextItem: AutomationJobItem = { ...item, status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}) };
+      const nextItem: AutomationJobItem = { ...item, status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}), ...(status === 'succeeded' && projectResult ? { projectResult } : {}) };
       const completed = status === 'uncertain' ? summary.completed : summary.completed + 1;
       const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, completed, processed: summary.processed + (status === 'succeeded' ? 1 : 0), skipped: summary.skipped + (status === 'skipped' ? 1 : 0), exported: summary.exported + additionalExports, nextOrdinal: status === 'uncertain' ? summary.nextOrdinal : ordinal + 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: status === 'uncertain' ? 'uncertain' as const : summary.resumeSafety } }, this.policy);
       await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next)); return { status: 'updated', job: next };

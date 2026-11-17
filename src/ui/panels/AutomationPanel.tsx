@@ -1,3 +1,4 @@
+import { recipeRunFeedback, recipeSetFeedback } from '@/lib/automation/recipe/recipeRunFeedback';
 import { PROJECT_MANAGEMENT_COPY } from '@/ui/automation/shared/automationProjectManagementCopy';
 import { isProjectManagementPanelCommand } from '@/lib/automation/recipe/projectManagement';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
@@ -786,7 +787,7 @@ export function AutomationPanel() {
         text: automationRunReportMarkdown(result),
         title: selectedRecipe.name + ' Run',
       });
-      actions?.showToast('Ran ' + selectedRecipe.name, 'success');
+      actions?.showToast(...recipeRunFeedback(result, 'Ran ' + selectedRecipe.name));
     } catch (error) {
       actions?.showToast(errorMessage(error, 'Automation recipe failed.'), 'error');
     } finally {
@@ -826,7 +827,7 @@ export function AutomationPanel() {
         text: automationBatchReportMarkdown(result),
         title: selectedRecipe.name + ' Batch',
       });
-      actions.showToast('Ran ' + selectedRecipe.name + ' on ' + countNoun(batchFiles.length, 'file'), 'success');
+      actions.showToast(...recipeSetFeedback(result.files.map(file => file.result), 'Ran ' + selectedRecipe.name + ' on ' + countNoun(batchFiles.length, 'file')));
     } catch (error) {
       actions.showToast(errorMessage(error, 'Batch automation failed.'), 'error');
     } finally {
@@ -905,7 +906,7 @@ export function AutomationPanel() {
         text: automationVariantReportMarkdown(result),
         title: selectedRecipe.name + ' Variants',
       });
-      actions?.showToast('Ran ' + result.processedVariantCount.toString() + ' variants for ' + selectedRecipe.name, 'success');
+      actions?.showToast(...recipeSetFeedback(result.variants.map(variant => variant.result), 'Ran ' + result.processedVariantCount.toString() + ' variants for ' + selectedRecipe.name));
     } catch (error) {
       actions?.showToast(errorMessage(error, 'Variant automation failed.'), 'error');
     } finally {
@@ -1521,7 +1522,7 @@ export function AutomationPanel() {
             title: result.recipeName + ' Agent Command',
           });
           setAgentCommandResult(agentCommandResultText(result));
-          actions?.showToast('Created a document and ran agent command: ' + result.recipeName, 'success');
+          actions?.showToast(...recipeRunFeedback(result, 'Created a document and ran agent command: ' + result.recipeName));
         } else {
           const result = await mutationExecutor.createAndRunRecipeJsonVariants(command);
 
@@ -1534,7 +1535,7 @@ export function AutomationPanel() {
             title: result.recipeName + ' Agent Command Variants',
           });
           setAgentCommandResult(agentCommandResultText(result));
-          actions?.showToast('Created a document and ran ' + result.processedVariantCount.toString() + ' agent command variants', 'success');
+          actions?.showToast(...recipeSetFeedback(result.variants.map(variant => variant.result), 'Created a document and ran ' + result.processedVariantCount.toString() + ' agent command variants'));
         }
 
         return;
@@ -1573,7 +1574,7 @@ export function AutomationPanel() {
           title: result.recipeName + ' Agent Command',
         });
         setAgentCommandResult(agentCommandResultText(result));
-        actions?.showToast('Ran agent command: ' + result.recipeName, 'success');
+        actions?.showToast(...recipeRunFeedback(result, 'Ran agent command: ' + result.recipeName));
         return;
       }
 
@@ -1597,7 +1598,7 @@ export function AutomationPanel() {
           title: result.recipeName + ' Agent Command Variants',
         });
         setAgentCommandResult(agentCommandResultText(result));
-        actions?.showToast('Ran ' + result.processedVariantCount.toString() + ' agent command variants', 'success');
+        actions?.showToast(...recipeSetFeedback(result.variants.map(variant => variant.result), 'Ran ' + result.processedVariantCount.toString() + ' agent command variants'));
         return;
       }
 
@@ -1662,7 +1663,7 @@ export function AutomationPanel() {
           title: result.recipeName + ' AI Treatment Plan Replay',
         });
         setAgentCommandResult(agentCommandResultText(result));
-        actions?.showToast('Replayed AI treatment plan: ' + result.recipeName + '.', 'success');
+        actions?.showToast(...recipeRunFeedback(result, 'Replayed AI treatment plan: ' + result.recipeName + '.'));
         return;
       }
 
@@ -1686,7 +1687,7 @@ export function AutomationPanel() {
           title: result.recipeName + ' Agent Command',
         });
         setAgentCommandResult(agentCommandResultText(result));
-        actions?.showToast('Ran agent command: ' + result.recipeName, 'success');
+        actions?.showToast(...recipeRunFeedback(result, 'Ran agent command: ' + result.recipeName));
       } else {
         const result = await mutationExecutor.runRecipeVariants(recipeParse.recipe, command.jobs);
 
@@ -1699,7 +1700,7 @@ export function AutomationPanel() {
           title: result.recipeName + ' Agent Command Variants',
         });
         setAgentCommandResult(agentCommandResultText(result));
-        actions?.showToast('Ran ' + result.processedVariantCount.toString() + ' agent command variants', 'success');
+        actions?.showToast(...recipeSetFeedback(result.variants.map(variant => variant.result), 'Ran ' + result.processedVariantCount.toString() + ' agent command variants'));
       }
     } catch (error) {
       const message = errorMessage(error, 'Agent command failed.');
@@ -1795,7 +1796,7 @@ export function AutomationPanel() {
         title: runResult.recipeName + ' Task Pack',
       });
       setAgentCommandResult(agentCommandResultText(runResult));
-      actions?.showToast('Ran task pack: ' + pack.title, 'success');
+      actions?.showToast(...recipeRunFeedback(runResult, 'Ran task pack: ' + pack.title));
 
       return result;
     }
@@ -1811,7 +1812,7 @@ export function AutomationPanel() {
       title: variantResult.recipeName + ' Task Pack Variants',
     });
     setAgentCommandResult(agentCommandResultText(variantResult));
-    actions?.showToast('Ran task pack variants: ' + pack.title, 'success');
+    actions?.showToast(...recipeSetFeedback(variantResult.variants.map(variant => variant.result), 'Ran task pack variants: ' + pack.title));
 
     return result;
   };

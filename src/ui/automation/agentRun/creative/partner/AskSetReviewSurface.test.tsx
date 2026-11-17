@@ -1,0 +1,226 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
+import { AskSetReviewSurface } from './AskSetReviewSurface';
+import { ASK_SET_REVIEW_COPY } from './askSetCopy';
+import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
+
+afterEach(() => {
+  cleanup();
+  document.getElementById('canvas-workspace')?.remove();
+});
+
+function makeTile(overrides: Partial<AskSetTileView> & { id: string; ordinal: number; name: string }): AskSetTileView {
+  return {
+    projectId: 'proj-1',
+    projectRefId: overrides.id,
+    tabId: null,
+    status: 'ready',
+    beforeUrl: 'blob:before',
+    afterUrl: 'blob:after',
+    checked: true,
+    skipped: false,
+    isReferenceSource: false,
+    hasFace: false,
+    isBlurry: false,
+    matteConfidence: 'high',
+    warmthScore: 0.02,
+    brightnessScore: 0.3,
+    note: 'White background · brightness matched',
+    busyAction: null,
+    canUndo: false,
+    ...overrides,
+  };
+}
+
+function makeView(overrides: Partial<AskSetSessionView> = {}): AskSetSessionView {
+  return {
+    open: true,
+    intent: {
+      originalText: 'make all of these consistent: white background, same brightness',
+      summaryLabel: 'White background · same brightness',
+      scope: 'auto',
+      subjectFilter: 'all',
+      backgroundFill: {
+        rgb: [255, 255, 255],
+        hex: '#ffffff',
+        label: 'White',
+        transparent: false,
+        frameSubject: true,
+        margin: 0.075,
+        shadow: 'keep',
+      },
+      toneMatch: 'full',
+      referenceLook: null,
+      directAdjustmentWords: null,
+      engineStepWords: null,
+    },
+    scope: 'project',
+    projectId: 'proj-1',
+    projectName: 'Catalogue',
+    hasProject: true,
+    hasSelection: false,
+    hasMultipleTabs: false,
+    fidelity: 'editable',
+    preparing: false,
+    preparedCount: 3,
+    keepingAll: false,
+    keepProgress: null,
+    firstPreviewMs: 180,
+    allPreviewsMs: 920,
+    tiles: [
+      makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg' }),
+      makeTile({
+        id: 't-2',
+        ordinal: 2,
+        name: 'busy-portrait.jpg',
+        matteConfidence: 'low',
+        checked: false,
+        note: 'Matte uncertain — check edges',
+      }),
+      makeTile({ id: 't-3', ordinal: 3, name: 'bag-03.jpg' }),
+    ],
+    inspection: null,
+    ...overrides,
+  };
+}
+
+describe('AskSetReviewSurface', () => {
+  it('numbers visible tiles in order, excludes low-confidence mattes from Keep All until ticked, and routes per-tile actions', () => {
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+
+    const onToggleChecked = vi.fn();
+    const onKeepTile = vi.fn();
+    const onKeepAll = vi.fn();
+    const onToggleSkipTile = vi.fn();
+    const onUndoTile = vi.fn();
+    const onInspectTile100 = vi.fn();
+
+    render(
+      <AskSetReviewSurface
+        view={makeView()}
+        onToggleChecked={onToggleChecked}
+        onKeepTile={onKeepTile}
+        onKeepAll={onKeepAll}
+        onToggleSkipTile={onToggleSkipTile}
+        onUndoTile={onUndoTile}
+        onInspectTile100={onInspectTile100}
+        onCloseInspection={() => undefined}
+        onChangeScope={() => undefined}
+        onChangeFidelity={() => undefined}
+        onStop={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(workspace.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
+    expect(screen.getByText('3 photos')).toBeTruthy();
+
+    // Only tiles #1 and #3 are checked; tile #2 has low-confidence matte ("Needs a check") and is excluded from Keep All.
+    const keepAllButton = screen.getByRole('button', { name: 'Keep All (2)' });
+    expect(keepAllButton).toBeTruthy();
+
+    const tile2 = workspace.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
+    expect(tile2.getAttribute('data-ask-set-needs-check')).toBe('true');
+    expect(within(tile2).getByText('Needs a check')).toBeTruthy();
+    expect(within(tile2).getByText('Matte uncertain — check edges')).toBeTruthy();
+
+    const checkbox2 = within(tile2).getByRole('checkbox') as HTMLInputElement;
+    expect(checkbox2.checked).toBe(false);
+    fireEvent.click(checkbox2);
+    expect(onToggleChecked).toHaveBeenCalledWith('t-2', true);
+
+    const tile1 = workspace.querySelector('[data-ask-set-tile="1"]') as HTMLElement;
+    fireEvent.click(within(tile1).getByRole('button', { name: /Keep #1/u }));
+    expect(onKeepTile).toHaveBeenCalledWith('t-1');
+
+    fireEvent.click(within(tile1).getByRole('button', { name: /Skip #1/u }));
+    expect(onToggleSkipTile).toHaveBeenCalledWith('t-1');
+
+    fireEvent.click(within(tile1).getByRole('button', { name: /Inspect #1/u }));
+    expect(onInspectTile100).toHaveBeenCalledWith('t-1');
+
+    fireEvent.click(keepAllButton);
+    expect(onKeepAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows estimated engine cost before sending when a step requires the optional image engine', () => {
+    const onOpenEngine = vi.fn();
+    const base = makeView();
+    const viewWithEngine = makeView({
+      intent: {
+        ...base.intent!,
+        engineStepWords: 'replace background with a marble café table',
+      },
+    });
+
+    render(
+      <AskSetReviewSurface
+        view={viewWithEngine}
+        engineCost={{
+          perPhotoCostMicros: 40_000, // $0.04 per photo -> $0.12 for 3 photos
+          spendingLimitMicros: 100_000, // $0.10 budget -> shows over-budget warning
+          onOpenEngine,
+        }}
+        onToggleChecked={() => undefined}
+        onKeepTile={() => undefined}
+        onKeepAll={() => undefined}
+        onToggleSkipTile={() => undefined}
+        onUndoTile={() => undefined}
+        onInspectTile100={() => undefined}
+        onCloseInspection={() => undefined}
+        onChangeScope={() => undefined}
+        onChangeFidelity={() => undefined}
+        onStop={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineCost(3, generalImageMoney(120_000)))).toBeTruthy();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineOverBudget)).toBeTruthy();
+    expect(onOpenEngine).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
+    expect(onOpenEngine).toHaveBeenCalledWith('replace background with a marble café table');
+  });
+
+  it('offers per-photo Undo on kept tiles', () => {
+    const onUndoTile = vi.fn();
+    const viewKept = makeView({
+      tiles: [
+        makeTile({
+          id: 't-1',
+          ordinal: 1,
+          name: 'shoe-01.jpg',
+          status: 'kept',
+          checked: false,
+          canUndo: true,
+          note: 'Saved version',
+        }),
+      ],
+    });
+
+    render(
+      <AskSetReviewSurface
+        view={viewKept}
+        onToggleChecked={() => undefined}
+        onKeepTile={() => undefined}
+        onKeepAll={() => undefined}
+        onToggleSkipTile={() => undefined}
+        onUndoTile={onUndoTile}
+        onInspectTile100={() => undefined}
+        onCloseInspection={() => undefined}
+        onChangeScope={() => undefined}
+        onChangeFidelity={() => undefined}
+        onStop={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Undo #1/u }));
+    expect(onUndoTile).toHaveBeenCalledWith('t-1');
+  });
+});

@@ -461,6 +461,21 @@ function assessFidelityCapacity(
   };
 }
 
+/** Reads writable headroom without deleting or evicting a saved version. */
+export async function projectSnapshotStorageHeadroom(): Promise<number | null> {
+  if (!idbAvailable()) return null;
+  try {
+    await snapshotMutationQueue;
+    const origin = await estimateBrowserStorage();
+    if (origin && origin.quotaBytes > 0) {
+      return Math.max(0, origin.quotaBytes - originHeadroomBytes(origin.quotaBytes) - origin.usageBytes);
+    }
+    return Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - await aggregateSnapshotBytes(''));
+  } catch {
+    return null;
+  }
+}
+
 /** Reads origin storage quota + tile residency and returns an explicit save/offer/block decision. */
 export async function assessProjectSnapshotCapacity(
   document: Document,
@@ -1272,6 +1287,108 @@ export async function loadProjectDocumentFittedComposite(
     return output
       ? { pixels: output, sourceWidth: meta.width, sourceHeight: meta.height }
       : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface CompositeRegionRequest {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface CompositeRegionResult {
+  readonly pixels: PixelBuffer;
+  readonly x: number;
+  readonly y: number;
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
+}
+
+const MAX_COMPOSITE_REGION_EDGE = 1600;
+
+/**
+ * Reads a bounded native-resolution RGBA8 crop (`<= 1600×1600`) from a stored
+ * snapshot composite so 100% version comparison can inspect full-resolution
+ * detail without keeping full 24–50+ MP RGBA8 buffers resident in both panes.
+ */
+export async function loadProjectDocumentCompositeRegion(
+  tileDocumentId: string,
+  region: CompositeRegionRequest,
+): Promise<CompositeRegionResult | null> {
+  if (!idbAvailable()) {
+    return null;
+  }
+
+  try {
+    await snapshotMutationQueue;
+    // A non-finite request field becomes the smallest safe value, never NaN geometry.
+    const finite = (value: number): number => (Number.isFinite(value) ? Math.round(value) : 0);
+    const clampCrop = (sourceWidth: number, sourceHeight: number) => {
+      const w = Math.max(1, Math.min(sourceWidth, MAX_COMPOSITE_REGION_EDGE, finite(region.width)));
+      const h = Math.max(1, Math.min(sourceHeight, MAX_COMPOSITE_REGION_EDGE, finite(region.height)));
+      const x = Math.max(0, Math.min(sourceWidth - w, finite(region.x)));
+      const y = Math.max(0, Math.min(sourceHeight - h, finite(region.y)));
+      return { x, y, width: w, height: h };
+    };
+
+    const record = await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId);
+    if (record?.payload?.resourceRefs !== undefined) {
+      const composite = await loadResourceBuffer(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, record);
+      if (!composite) return null;
+      const crop = clampCrop(composite.width, composite.height);
+      const out = new Uint8Array(crop.width * crop.height * 4);
+      for (let row = 0; row < crop.height; row += 1) {
+        const srcStart = ((crop.y + row) * composite.width + crop.x) * 4;
+        const dstStart = row * crop.width * 4;
+        out.set(composite.data.subarray(srcStart, srcStart + crop.width * 4), dstStart);
+      }
+      return {
+        pixels: { width: crop.width, height: crop.height, data: out },
+        x: crop.x,
+        y: crop.y,
+        sourceWidth: composite.width,
+        sourceHeight: composite.height,
+      };
+    }
+
+    let crop = { x: 0, y: 0, width: 1, height: 1 };
+    let out: Uint8Array | null = null;
+    const meta = await snapshotStore.scanLayerTiles(
+      tileDocumentId,
+      PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID,
+      ({ width, height, tileSize }) => {
+        const safeTileSize = Math.max(1, Math.floor(tileSize));
+        crop = clampCrop(width, height);
+        out = new Uint8Array(crop.width * crop.height * 4);
+        return (tile) => {
+          const tileX = tile.column * safeTileSize;
+          const tileY = tile.row * safeTileSize;
+          const overlapX0 = Math.max(crop.x, tileX);
+          const overlapY0 = Math.max(crop.y, tileY);
+          const overlapX1 = Math.min(crop.x + crop.width, tileX + tile.width, width);
+          const overlapY1 = Math.min(crop.y + crop.height, tileY + tile.height, height);
+          if (overlapX1 <= overlapX0 || overlapY1 <= overlapY0) return;
+          const copyPixels = overlapX1 - overlapX0;
+          for (let sy = overlapY0; sy < overlapY1; sy += 1) {
+            const srcStart = ((sy - tileY) * tile.width + (overlapX0 - tileX)) * 4;
+            const dstStart = ((sy - crop.y) * crop.width + (overlapX0 - crop.x)) * 4;
+            out!.set(tile.data.subarray(srcStart, srcStart + copyPixels * 4), dstStart);
+          }
+        };
+      },
+    );
+
+    if (!meta || !out) return null;
+    return {
+      pixels: { width: crop.width, height: crop.height, data: out },
+      x: crop.x,
+      y: crop.y,
+      sourceWidth: meta.width,
+      sourceHeight: meta.height,
+    };
   } catch {
     return null;
   }

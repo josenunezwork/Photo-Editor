@@ -1,0 +1,50 @@
+import type {
+  BatchExportFormat,
+  BatchExportLongEdgePreset,
+  BatchExportNamingPattern,
+} from '@/lib/library/batchExportSettings';
+import { countNoun } from '@/lib/shell/copyFormat';
+
+export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
+  title: 'Export Selected Photos',
+  description: (count: number) =>
+    `Review format, size, quality, and file names for ${countNoun(count, 'selected photo')}. Your choices are remembered on this device.`,
+  sourceLabel: 'Photo source',
+  sourceEdited: 'Edited versions (current appearance)',
+  sourceOriginals: 'Original files where available',
+  formatLabel: 'Format',
+  formats: {
+    jpeg: 'JPEG (.jpg)',
+    png: 'PNG (.png)',
+    webp: 'WebP (.webp)',
+  } satisfies Record<BatchExportFormat, string>,
+  longEdgeLabel: 'Long-edge size',
+  longEdgePresets: {
+    full: 'Full size (native dimensions)',
+    '4096': '4096 px long edge',
+    '2048': '2048 px long edge (web & catalogue)',
+    '1600': '1600 px long edge',
+    '1080': '1080 px long edge',
+    custom: 'Custom long edge…',
+  } satisfies Record<BatchExportLongEdgePreset, string>,
+  customLongEdgeLabel: 'Custom long edge (px)',
+  longEdgeHelp: 'Smaller photos keep their original dimensions without upscaling.',
+  qualityLabel: 'Quality',
+  qualityValue: (quality: number) => `${quality.toString()}%`,
+  losslessNote: 'PNG exports lossless pixels without compression loss.',
+  namingLabel: 'Naming pattern',
+  namingPatterns: {
+    title: 'Photo name — name.ext',
+    'project-seq': 'Project + sequence — project_001.ext',
+    'title-seq': 'Photo name + sequence — name_001.ext',
+    'prefix-title': 'Custom prefix + photo name — prefix_name.ext',
+    'prefix-seq': 'Custom prefix + sequence — prefix_001.ext',
+  } satisfies Record<BatchExportNamingPattern, string>,
+  prefixLabel: 'Custom prefix',
+  prefixPlaceholder: 'Enter a filename prefix…',
+  previewLabel: 'Filename preview',
+  previewMore: (example: string, remaining: number) =>
+    remaining > 0 ? `${example} (+${countNoun(remaining, 'more file')})` : example,
+  cancel: 'Cancel',
+  confirm: (count: number) => `Export ${countNoun(count, 'Photo', 'Photos')}`,
+});

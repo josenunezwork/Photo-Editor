@@ -40,7 +40,7 @@ const OPTIONAL_AUTOMATION_ACTION_KEYS = [
   'retinexImage', 'stippleImage', 'surfaceBlur', 'superpixelMosaic', 'tvDenoise',
   'openImageFile', 'showToast', 'withRevertedDocumentState',
   'withTransientImageDocument', 'withTransientLibrarySnapshotDocument',
-  'snapshotComposite',
+  'snapshotComposite', 'isolateSubject',
 ] as const satisfies readonly (keyof AutomationActionsAdapter)[];
 
 const REQUIRED_AUTOMATION_ACTION_KEYS = [
@@ -255,6 +255,11 @@ export function useAutomationRuntime(): AutomationRuntime {
 
   return useMemo<AutomationRuntime>(() => ({
     actions: actions === null ? null : createAutomationActionsAdapter(actions),
+    retainProjectResult: async (projectId, ref, lease, guard) => {
+      if (!actions) throw new Error('Canvas actions are not ready.');
+      const { retainProjectBatchResult } = await import('@/ui/projects/retainProjectBatchResult');
+      return retainProjectBatchResult(actions, projectId, ref, lease, guard);
+    },
     editor: {
       addTextLayer: (request, authority) => addTextLayer(request, documentMutationOptions(authority)),
       applyLayerStylePreset: (presetId, authority) => applyLayerStylePreset(presetId, documentMutationOptions(authority)),
