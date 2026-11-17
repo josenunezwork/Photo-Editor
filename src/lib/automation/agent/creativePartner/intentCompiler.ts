@@ -300,7 +300,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   followUps: Object.freeze([
     [/^(?:undo|revert|reverse)(?: (?:that|it|this|the last(?: change| one)?|last change))?$/u, 'undo'],
     [/^(?:(?:go|step) back(?: one(?: step)?)?|(?:take (?:that|it)|put it|change it) back)$/u, 'undo'],
-    [/^(?:back|back to how it was|back to before|go back to before|not that)$/u, 'undo'],
+    [/^(?:back|back to how it was|back to before|go back to before|(?:no,? )?not that(?: one)?)$/u, 'undo'],
     [/^(?:(?:go |step |take it )?back to (?:the )?first(?: one| draft| edit| look)?|(?:the )?first (?:one|draft))$/u, 'first'],
     [/^(?:start (?:over|again|from scratch)|reset(?: (?:it|that|this|all|everything))?|(?:go )?back to (?:the )?original(?: photo)?)$/u, 'reset'],
     [/^(?:half (?:as much|(?:of )?(?:that|it|this))|cut (?:that|it|this) in half|halve (?:it|that))$/u, 'half'],

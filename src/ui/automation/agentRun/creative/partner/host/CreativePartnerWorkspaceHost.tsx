@@ -66,7 +66,7 @@ import {
   resolveActiveAskArea,
   subscribeAskAreaPendingRequestComplete,
 } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
 import { ProtectedAreaControls } from '@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls';
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
@@ -1039,18 +1039,31 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * writes no History, so History holds exactly the Keep, undone. When the edit cannot be drafted again exactly,
    * the photo simply stays as it was before the Keep.
    */
-  const undoKeep = (): boolean => {
+  const refersToKeepWord = (live: CreativePartnerCanvasSessionV1 | null, text: string): boolean => {
+    if (!live || !keptUndo.available) return false;
+    if (live.refersToKeep?.(text)) return true;
+    const currentView = live.client.getView();
+    return currentView.brief === null && currentView.currentDraft === null && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
+  };
+  const undoKeep = (fromButton = false): boolean => {
     if (!keptUndo.undo()) return false;
     setUndone(true);
     const live = sessionRef.current, kept = conversation.kept;
     conversation.kept = [];
-    // After the restored photo has rendered: an admission read in the same task as the Undo was refused in the
-    // browser (it read the photo mid-change), while the same admission a moment later binds it.
+    // Wait for the restored photo to render: admitting in the same task as Undo reads the photo mid-change and refuses.
     const document = useEditorStore.getState().document;
     window.setTimeout(() => {
       if (!mounted.current || useEditorStore.getState().document !== document) return;
       void admitSource().then(admitted => {
         if (!admitted || !mounted.current || sessionRef.current !== live || !live?.restoreUndoneKeep?.()) return;
+        setUndone(false);
+        if (fromButton) {
+          setMessages(current => {
+            const latest = current.map(entry => entry.role).lastIndexOf('user');
+            if (latest < 0 || current[latest]!.discarded || current[latest]!.unkept) return current;
+            return current.map((entry, index) => index === latest ? { ...entry, unkept: true } : entry);
+          });
+        }
         conversation.generation++;
         conversation.pending = kept; conversation.candidate = kept;
       });
@@ -1070,6 +1083,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
     if (input.type === 'submit' && checkingRef.current) return { code: 'refused' as const, reason: 'busy' as const };
+    // "Undo that" with no unkept step over the newest Keep means that Keep: Ask runs its own Undo of it.
+    if ((input.type === 'submit' || input.type === 'steer') && refersToKeepWord(live, input.text)) {
+      const generation = initialRequest.captureDraftGeneration();
+      retireInitialRequest();
+      if (undoKeep(false)) {
+        setFailure(null);
+        recordSubmission(input, generation);
+        setUndone(true);
+        conversation.pending = []; conversation.candidate = [];
+        return { code: 'accepted' as const };
+      }
+    }
     if (input.type === 'submit' && !live.client.getView().source) {
       const requestedDocument = useEditorStore.getState().document;
       const fast = live.provider.getView().route === 'local'
@@ -1146,18 +1171,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const generation = initialRequest.captureDraftGeneration();
     const dismissingView = input.type === 'dismiss-preview' ? live.client.getView() : null;
     if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
-    // "Undo that" with no unkept step over the newest Keep means that Keep: Ask runs its own Undo of it.
-    if ((input.type === 'submit' || input.type === 'steer') && keptUndo.available && live.refersToKeep?.(input.text) && undoKeep()) {
-      setFailure(null);
-      recordSubmission(input, generation);
-      setUndone(true);
-      conversation.pending = []; conversation.candidate = [];
-      return { code: 'accepted' as const };
-    }
     const result = live.client.dispatch(input);
     if (result.code === 'accepted' && input.type !== 'submit' && input.type !== 'steer') conversation.generation++;
     if (result.code === 'accepted' && input.type === 'set-strength') conversation.strength = input.percent;
     if (input.type === 'dismiss-preview' && result.code === 'accepted') {
+      setUndone(false);
       retireUnmetClauses(dismissingView);
       conversation.pending = [];
       setMessages(current => settleAskMessages(current, 'discard'));
@@ -1202,6 +1220,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const activeArea = resolveActiveAskArea(document);
     return document !== null && (autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
+      || refersToKeepWord(sessionRef.current, text)
       || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null));
   };
   useEffect(() => {
@@ -1616,7 +1635,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onKeep={async review => { await keepPhotoDraft(review); }}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         photo={photoPorts}
-        keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => { undoKeep(); } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
+        keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => { undoKeep(true); } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         onShowEditorPanels={() => {
           if (!useAgentWorkspaceStore.getState().sharedRowAvailable) draftReplacement.retireReview();
           showEditorPanels();

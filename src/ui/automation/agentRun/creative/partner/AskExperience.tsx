@@ -501,9 +501,18 @@ export function AskExperience(props: AskExperienceProps) {
     draftName.current = null;
     keptSummary.current = null;
   }
-  if (currentRequestDrafted && view.reply?.kind === 'draft') draftName.current = view.reply.text;
+  const lastSuccessfulDescription = [...messages].reverse().find(
+    message => message.role === 'user' && message.replyDrafted === true && message.reply && message.reply !== CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone,
+  )?.reply;
+  const graphSummary = view.currentDraft !== null
+    ? describeCreativeAssignmentGraphSummaryV1(view.currentDraft.graph, { maxItems: 4, capitalise: true })
+    : null;
+  if (currentRequestDrafted && view.reply?.kind === 'draft') {
+    draftName.current = view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone
+      ? (lastSuccessfulDescription ?? graphSummary)
+      : view.reply.text;
+  }
   if (view.currentDraft !== null) {
-    const graphSummary = describeCreativeAssignmentGraphSummaryV1(view.currentDraft.graph, { maxItems: 4, capitalise: true });
     const userMessageCount = messages.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0);
     const multiTurnOrUndo = userMessageCount > 1
       || draftName.current === null
@@ -514,7 +523,6 @@ export function AskExperience(props: AskExperienceProps) {
     draftName.current = null;
     keptSummary.current = null;
   }
-  const lastSuccessfulDescription = [...messages].reverse().find(message => message.role === 'user' && message.replyDrafted === true && message.reply)?.reply;
   // Before Ask has described the draft, the bar carries the words that asked for it: the newest request that was not
   // refused. A later request that failed never names the draft still on the photo.
   const draftRequestWords = [...messages].reverse().find(message => message.role === 'user' && message.replyDrafted !== false

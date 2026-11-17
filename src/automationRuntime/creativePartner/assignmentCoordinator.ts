@@ -136,7 +136,7 @@ interface DraftStep {
 }
 /**
  * A run renders words, a strength change, an accepted area transfer, a demonstration, or the kept
- * edit put back as the draft after Ask undid its Keep.
+ * edit put back as the draft after Ask undoes its Keep.
  */
 type RunModeV1 = Readonly<{ kind: 'text' }> | Readonly<{ kind: 'strength'; percent: number }> | Readonly<{ kind: 'demonstration' }> | Readonly<{ kind: 'region' }> | Readonly<{ kind: 'restore' }>;
 const TEXT_RUN: RunModeV1 = Object.freeze({ kind: 'text' });
@@ -235,10 +235,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   let keptIsNewest = false;
   /**
    * What the newest Keep put on the photo, held so that after Ask undoes it the same edit can come back
-   * as the draft. Only a Keep made over the untouched photo is held: after the Undo the photo is admitted
+   * as the draft. Only a Keep made over an unedited baseline is held: after the Undo the photo is admitted
    * afresh, and a graph is exact only against the photo it was drafted on.
    */
-  let undoableKeep: Readonly<{ graph: CreativeAssignmentGraphV1; steps: readonly DraftStep[]; clauses: readonly CreativeAssignmentClauseV1[]; text: string }> | null = null;
+  let undoableKeep: Readonly<{ width: number; height: number; graph: CreativeAssignmentGraphV1; steps: readonly DraftStep[]; clauses: readonly CreativeAssignmentClauseV1[]; text: string }> | null = null;
   /** MAGIC1 L2: the newest strength asked for while other work ran; only the latest is ever rendered. */
   let pendingStrength: number | null = null;
   let pendingCropReposition: Extract<import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentOperationValueV1, { kind: 'crop' }> | null = null;
@@ -1703,8 +1703,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             version: 'creative-assignment-graph-v1', sourceDigest: anchor.sourceDigest, operations: [], regions: [], protection: null,
           }) : null;
           const keptNow = state.view.currentDraft!.graph;
-          undoableKeep = !rebasedGraph && baselineGraph && baselineGraph.operations.length === 0 && baselineGraph.regions.length === 0
-            && keptNow.regions.length === 0 && keptNow.protection === null ? Object.freeze({ graph: keptNow, steps: Object.freeze(steps.slice(keptDepth)),
+          undoableKeep = state.view.source && baselineGraph && baselineGraph.operations.length === 0 && baselineGraph.regions.length === 0
+            && keptNow.regions.length === 0 && keptNow.protection === null ? Object.freeze({
+              width: state.view.source.width, height: state.view.source.height, graph: keptNow, steps: Object.freeze(steps.slice(keptDepth)),
               clauses: Object.freeze((state.view.brief?.clauses ?? []).filter(clause => clause.support === 'executable' && !clause.contextDependencies?.length)),
               text: steps[steps.length - 1]?.text ?? state.view.brief?.originalText ?? '' }) : null;
           if (rebasedGraph) {
@@ -1716,7 +1717,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           } else {
             baselineGraph = state.view.currentDraft!.graph;
             keptBrief = { graph: baselineGraph, brief: state.view.brief };
-            // MAGIC1 L1: the interpreter never steps back past a kept change; Ask's host undoes the Keep itself.
+            // The interpreter never steps back past a kept change; Ask's host undoes the Keep itself.
             keptDepth = steps.length; pendingStrength = null; pendingCropReposition = null;
           }
           keptIsNewest = true;
@@ -1793,6 +1794,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // that made it, so "warmer" builds on it and "undo that" walks back through it.
       const held = undoableKeep; undoableKeep = null;
       if (!held || state.disposed || interruption.hasPending() || state.publicationAttempt || !state.view.source || state.view.sourceStatus !== 'current'
+        || state.view.source.width !== held.width || state.view.source.height !== held.height
         || !state.graph || state.graph.operations.length > 0 || state.graph.regions.length > 0 || state.view.currentDraft || steps.length > 0) return false;
       const sourceDigest = state.graph.sourceDigest;
       const rebase = (graph: CreativeAssignmentGraphV1) => parseCreativeAssignmentGraphV1({ ...graph, sourceDigest });

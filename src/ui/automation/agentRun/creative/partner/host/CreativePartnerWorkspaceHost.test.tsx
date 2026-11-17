@@ -766,7 +766,7 @@ describe('Ask production workspace host', () => {
     expect(screen.getByText(ASK_COPY.replyUndone)).toBeTruthy();
   });
 
-  it('after Keep, "undo that" is the one History Undo of the Keep, and the kept edit comes back as the draft to refine', async () => {
+  it('after Keep, "undo" / "undo that" is the one History Undo of the Keep, and the kept edit comes back as the draft to refine', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     let view: CreativeAssignmentViewV1 = checked;
     let kept = false;
@@ -774,12 +774,13 @@ describe('Ask production workspace host', () => {
     const publish = (next: CreativeAssignmentViewV1) => { view = next; for (const listener of [...listeners]) listener(); };
     const fixture = sessionFixture();
     const restoreUndoneKeep = vi.fn(() => {
+      kept = false;
       publish({ ...checked, viewRevision: view.viewRevision + 1, reply: { kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] } });
       return true;
     });
     const session: CreativePartnerCanvasSessionV1 = { ...fixture.session,
       client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
-      refersToKeep: text => kept && text === 'undo that',
+      refersToKeep: text => kept && (text === 'undo' || text === 'undo that' || text === 'not that' || text === 'go back'),
       restoreUndoneKeep,
       keep: vi.fn(async review => {
         useEditorStore.getState().addLayer({ name: 'Ask edit' });
@@ -798,7 +799,7 @@ describe('Ask production workspace host', () => {
     const keepCommand = useEditorStore.getState().history.undoStack.at(-1);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth + 1);
     const composer = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
-    fireEvent.change(composer, { target: { value: 'undo that' } });
+    fireEvent.change(composer, { target: { value: 'undo' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
     // Exactly the Keep is undone: History is back to where it stood, with that one command to redo.
     const history = useEditorStore.getState().history;
@@ -815,6 +816,57 @@ describe('Ask production workspace host', () => {
     fireEvent.change(screen.getByRole('textbox', { name: ASK_COPY.correctionLabel }), { target: { value: 'warmer' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
     expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'steer', text: 'warmer', context: view.inputContext });
+  });
+
+  it('clicking Undo beside Kept. restores the draft in sheet-review and settles a later Discard cleanly', async () => {
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+    try {
+      const checked = await creativeAssignmentCheckedViewFixtureV1();
+      let view: CreativeAssignmentViewV1 = unboundView();
+      const listeners = new Set<() => void>();
+      const publish = (next: CreativeAssignmentViewV1) => { view = next; for (const listener of [...listeners]) listener(); };
+      const fixture = sessionFixture();
+      const dispatch = vi.fn<CreativePartnerCanvasSessionV1['client']['dispatch']>(input => {
+        if (input.type === 'submit') publish({ ...checked, viewRevision: view.viewRevision + 1, reply: { kind: 'draft', text: 'Warmer, +48 %.', parts: [] } });
+        if (input.type === 'dismiss-preview') publish({ ...checked, viewRevision: view.viewRevision + 1, currentDraft: null, displayedFrame: null, publicationReview: null, presentation: 'live-document', reply: null });
+        return { code: 'accepted' as const };
+      });
+      const restoreUndoneKeep = vi.fn(() => {
+        publish({ ...checked, viewRevision: view.viewRevision + 1, reply: { kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] } });
+        return true;
+      });
+      const session: CreativePartnerCanvasSessionV1 = { ...fixture.session,
+        client: { ...fixture.session.client, dispatch, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+        restoreUndoneKeep,
+        keep: vi.fn(async review => {
+          useEditorStore.getState().addLayer({ name: 'Ask edit' });
+          publish({ ...checked, viewRevision: view.viewRevision + 1, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null,
+            presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
+          return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+        }) };
+      actions.createCreativePartnerSession.mockResolvedValue(session);
+      act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+      const mounted = render(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      fireEvent.change(composer, { target: { value: 'Make it warmer' } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
+      await act(async () => { fireEvent.click(keep); });
+      const undo = await screen.findByRole('button', { name: ASK_COPY.undoKeep });
+      await act(async () => { fireEvent.click(undo); });
+      await waitFor(() => expect(restoreUndoneKeep).toHaveBeenCalledOnce());
+      expect(await screen.findByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone)).toBeTruthy();
+      expect(screen.queryByText(ASK_COPY.replyUndone)).toBeNull();
+      mounted.rerender(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const discard = await screen.findByRole('button', { name: ASK_COPY.discard });
+      fireEvent.click(discard);
+      expect(await screen.findByText(ASK_COPY.discarded)).toBeTruthy();
+      expect(screen.queryByText(ASK_COPY.replyUndone)).toBeNull();
+    } finally {
+      workspace.remove();
+    }
   });
 
   it('MAGIC1 A1 item 3: Undo is withdrawn once anything else lands in History', async () => {

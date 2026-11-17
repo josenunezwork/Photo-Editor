@@ -347,11 +347,13 @@ describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
     expect(f.view().currentDraft).toBeNull();
   };
 
-  it('Keep → "undo that" → the kept draft is back, and "warmer" builds on it', async () => {
+  it('Keep → "undo" / "undo that" → the kept draft is back, and "warmer" and "less" build on it', async () => {
     const f = fixture();
     await f.say('Make it warmer');
+    expect(f.controller.host.refersToKeep?.('undo')).toBe(false);
     expect(f.controller.host.refersToKeep?.('undo that')).toBe(false);
     f.keep();
+    expect(f.controller.host.refersToKeep?.('undo')).toBe(true);
     expect(f.controller.host.refersToKeep?.('undo that')).toBe(true);
     expect(f.controller.host.refersToKeep?.('not that')).toBe(true);
     expect(f.controller.host.refersToKeep?.('go back')).toBe(true);
@@ -367,7 +369,12 @@ describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
     expect(f.view().reply).toEqual({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] });
     // The restored draft is the conversation's newest step again, so its strength and follow-ups work.
     expect(f.view().strength).toEqual({ percent: 100 });
-    expect(f.controller.host.refersToKeep?.('undo that')).toBe(false);
+    expect(f.controller.host.refersToKeep?.('undo')).toBe(false);
+    await f.say('less');
+    expect(f.warmth()!).toBeLessThan(480);
+    expect(f.warmth()!).toBeGreaterThan(0);
+    await f.say('undo that');
+    expect(f.warmth()).toBe(480);
     await f.say('warmer');
     expect(f.warmth()!).toBeGreaterThan(480);
     await f.say('undo that');
@@ -382,6 +389,30 @@ describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
     expect(f.controller.host.restoreUndoneKeep?.()).toBe(true);
     await settled(f.controller);
     expect(f.controller.host.restoreUndoneKeep?.()).toBe(false);
+  });
+
+  it('restores a kept crop draft when Undo returns the photo to its pre-crop dimensions', async () => {
+    const f = fixture();
+    const uncropped = f.view().source!;
+    await f.say('crop to square');
+    expect(f.view().currentDraft!.graph.operations.some(op => op.kind === 'crop')).toBe(true);
+    const current = f.view();
+    const review = { reviewId: `review-${current.currentDraft!.branchId}`, branchId: current.currentDraft!.branchId, graphDigest: current.currentDraft!.graphDigest,
+      source: current.source!, finalFrameId: current.displayedFrame!.frameId, proofDigests: ['d'.repeat(64)], destination: 'active-document' as const, count: 1 as const };
+    f.controller.host.notify({ type: 'publication-review-prepared', review });
+    f.controller.host.notify({ type: 'publication-started', reviewId: review.reviewId, branchId: review.branchId });
+    f.controller.host.notify({ type: 'publication-settled', outcome: { code: 'committed', reviewId: review.reviewId, branchId: review.branchId,
+      anchor: { currentSource: { ...review.source, width: Math.min(uncropped.width, uncropped.height), height: Math.min(uncropped.width, uncropped.height),
+        revision: review.source.revision + 1, historyEpoch: review.source.historyEpoch + 1, sourceDigest: 'b'.repeat(64) },
+      publicationId: review.reviewId, commandId: `command-${review.reviewId}`, ownedGraphDigest: review.graphDigest } } });
+    expect(f.controller.host.refersToKeep?.('undo that')).toBe(true);
+    const restoredSource = { ...uncropped, revision: uncropped.revision + 2, historyEpoch: 0, sourceDigest: 'e'.repeat(64) };
+    f.controller.host.notify({ type: 'source-changed', source: restoredSource });
+    expect(f.controller.client.dispatch({ type: 'reconcile-source', source: restoredSource }).code).toBe('accepted');
+    expect(f.controller.host.restoreUndoneKeep?.()).toBe(true);
+    await settled(f.controller);
+    expect(f.view().presentation).toBe('exact-draft');
+    expect(f.view().currentDraft!.graph.operations.some(op => op.kind === 'crop')).toBe(true);
   });
 
   it('restores nothing over a Keep made on top of an earlier Keep, and never after a Discard', async () => {
