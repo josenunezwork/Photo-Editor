@@ -94,7 +94,9 @@ describe('source-bound subject proposals through the canvas host', () => {
   it('adopts the first typed mask and shows its draft together without a prior draft or History', async () => {
     const f = fixture(30, 20);
     const alpha = Uint8Array.from({ length: 600 }, (_, i) => i % 30 >= 10 && i % 30 < 20 && i >= 150 && i < 450 ? 255 : 0);
-    f.environment.renderer = { captureCompositeSample: () => ({ width: 30, height: 20, data: new Uint8Array(2400).fill(255) }),
+    // The subject is drawn into the sample so its outline has real edges for the cutout grade to find.
+    const sample = Uint8Array.from({ length: 2400 }, (_, i) => (i % 4 === 3 ? 255 : alpha[i >> 2] ? 40 : 235));
+    f.environment.renderer = { captureCompositeSample: () => ({ width: 30, height: 20, data: sample }),
       deepColorReadbackSupported: () => false } as unknown as Compositor;
     subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
     let capability: SubjectBackgroundCapabilityV1 | undefined;

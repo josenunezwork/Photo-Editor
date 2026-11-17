@@ -13,7 +13,8 @@ function fixture() {
   const stageMask = vi.fn(() => true), accept = vi.fn();
   const review = { controller: { stageLocalMask: stageMask, accept } } as unknown as CreativePartnerRegionReviewV1;
   const createReview = vi.fn((): CreativePartnerRegionReviewV1 | null => review), cancelReview = vi.fn();
-  const capture = vi.fn(() => new Uint8Array(2400).fill(255)), cutout = vi.fn(async () => alpha);
+  // The subject is drawn into the captured photo so its outline has real edges for the cutout grade to find.
+  const capture = vi.fn(() => Uint8Array.from({ length: 2400 }, (_, i) => (i % 4 === 3 ? 255 : alpha[i >> 2] ? 40 : 235))), cutout = vi.fn(async () => alpha);
   const host = createCreativePartnerSubjectBackground({ read: () => source, capture, cutout, isLocal: () => local, createReview, cancelReview });
   return { host, alpha, stageMask, accept, createReview, cancelReview, capture, cutout,
     change: () => { source = { ...source!, revision: source!.revision + 1 }; }, model: () => { local = false; } };
