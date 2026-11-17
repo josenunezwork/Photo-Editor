@@ -1604,10 +1604,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         photoPreviewUrl={photoPreviewUrl}
         onReply={retainReply}
         onCheckEngine={generalImageTasksAvailable && !generalImageOpen ? text => { if (!onDeviceServes(text)) void generalImageConnection.discover(); } : undefined}
-        onConnectEngine={generalImageTasksAvailable && connection.phase === 'found' && !generalImageOpen && !engineOffered ? text => {
+        onConnectEngine={generalImageTasksAvailable && connection.phase !== 'connected' && connection.phase !== 'checking' && !generalImageOpen && !engineOffered ? text => {
           changeDraft({ text, context: draftRef.current.context ?? sessionRef.current?.client.getView().inputContext ?? null });
           setEngineSetupRequest(value => value + 1);
-          void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') { setEngineSetupRequest(0); openEngine(text); } });
+          if (connection.phase === 'found') void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') { setEngineSetupRequest(0); openEngine(text); } });
+          else void generalImageConnection.discover();
         } : undefined}
         onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? openEngine : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}

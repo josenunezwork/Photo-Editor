@@ -6,6 +6,7 @@ import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
+import { describeImageEngineFallback } from './imageEngineFallbackCopy';
 import {
   findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1,
 } from './geometryAndNoise';
@@ -480,6 +481,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
  */
 function nearestCapabilityCopy(wording: string): string | null {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  const engineFallback = describeImageEngineFallback(wording);
+  if (engineFallback) return engineFallback;
   if (isStraightenRequestV1(wording)) return copy.noStraightenLine;
   if (/\b(?:crop|rotate|straighten|horizon|flip|aspect|square|16:9|4:5)\b/iu.test(wording)) return copy.nearestCrop;
   if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wire|powerline|distraction|watermark)\b/iu.test(wording)) return copy.nearestRetouch;
@@ -491,9 +494,12 @@ function nearestCapabilityCopy(wording: string): string | null {
 export function describeCreativeAssignmentHintV1(input: Readonly<{
   unserved: readonly Readonly<{ wording: string; support: CreativeAssignmentSupportV1; operation?: CreativeAssignmentOperationValueV1 | null }>[];
   conversation: CreativeAssignmentConversationV1 | null;
+  requestText?: string;
 }>): CreativeAssignmentReplyV1 | null {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const hint = (reason: Extract<CreativeAssignmentReplyV1, { kind: 'hint' }>['reason'], text: string): CreativeAssignmentReplyV1 => Object.freeze({ kind: 'hint', reason, text });
+  const engineFallback = input.requestText && describeImageEngineFallback(input.requestText);
+  if (engineFallback && input.unserved.some(clause => clause.support === 'unsupported' || clause.support === 'guided')) return hint('not-understood', engineFallback);
   for (const clause of input.unserved) {
     if (clause.support === 'unsupported' && clause.operation?.kind === 'color-range') {
       const requested = readColorTreatment(clause.wording);

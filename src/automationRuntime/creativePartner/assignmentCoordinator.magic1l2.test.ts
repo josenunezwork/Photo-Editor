@@ -1,3 +1,4 @@
+import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
@@ -281,4 +282,19 @@ describe('MAGIC1 L2 item 4: "more" at the edge of a range says so instead of ask
     const after = await sayNothing(f, 'warmer by 30%'.replace('by ', 'to '));
     expect(after.reply).toEqual({ kind: 'hint', reason: 'already-there', text: 'The draft already looks like that.' });
   });
+});
+
+it.each([
+  'Replace the black background with a sunlit kitchen counter; preserve the handbag and purse',
+  'Extend to square and fill naturally',
+  'Extend canvas to square and fill naturally',
+  'Add soft morning light from left and realistic cast shadow',
+])('keeps an unsupported engine request in its reply without drafting or publishing: %s', async words => {
+  const f = fixture();
+  await f.say(words);
+  expect(f.view().reply?.text).toBe(describeImageEngineFallback(words));
+  expect(f.view().currentDraft).toBeNull();
+  expect(f.stages.propose).not.toHaveBeenCalled();
+  expect(f.stages.render).not.toHaveBeenCalled();
+  f.controller.host.dispose();
 });

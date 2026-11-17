@@ -1,3 +1,4 @@
+import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { describe, expect, it } from 'vitest';
 import { ASK_COPY } from './askCopy';
 import { decideAskEnginePrompt, isGenerationOnlyRequest, type AskEnginePromptDecision, type AskEnginePromptInput } from './askEnginePrompt';
@@ -139,4 +140,18 @@ describe('decideAskEnginePrompt', () => {
     expect(isGenerationOnlyRequest('Add contrast')).toBe(false);
     expect(isGenerationOnlyRequest('Make it warmer')).toBe(false);
   });
+});
+
+it.each([
+  'Replace the black background with a sunlit kitchen counter; preserve the handbag and purse',
+  'Extend to square and fill naturally',
+  'Add soft morning light from left and realistic cast shadow',
+])('keeps specific engine needs and on-device alternatives after earlier connection prompts: %s', requestText => {
+  expect(isGenerationOnlyRequest(requestText)).toBe(true);
+  const reply = decideAskEnginePrompt({ canConnect: true, requestText, hasDraft: false, hasTools: false, onDeviceCannot: true, alreadyPrompted: true });
+  expect(reply).toMatchObject({ kind: 'full', words: requestText, message: ASK_COPY.enginePromptForRequest(requestText) });
+  if (reply.kind === 'full') {
+    expect(reply.message).toContain(requestText);
+    expect(reply.message).toContain(describeImageEngineFallback(requestText));
+  }
 });

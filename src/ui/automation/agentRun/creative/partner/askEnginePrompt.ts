@@ -1,4 +1,5 @@
 import { ASK_COPY } from './askCopy';
+import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 
 export interface AskEnginePromptInput {
   readonly canConnect: boolean;
@@ -33,6 +34,7 @@ const NON_GENERATION_NOUNS = /^(?:contrast|brightness|exposure|warmth|temperatur
 export function isGenerationOnlyRequest(text: string): boolean {
   const normalized = text.trim().replace(/\s+/g, ' ');
   if (!normalized) return false;
+  if (imageEngineFallbackKind(normalized)) return true;
   if (/\b(?:outpaint|inpaint|uncrop)\b/i.test(normalized)) return true;
   if (/\b(?:extend|expand|widen)\s+(?:the\s+)?(?:photo|image|picture|canvas|frame|background|sky|scene|edges?|sides?|left|right|top|bottom)\b/i.test(normalized)) return true;
   if (/\breplace\b.+\bwith\b/i.test(normalized)) return true;
@@ -49,13 +51,13 @@ export function isGenerationOnlyRequest(text: string): boolean {
 
 /**
  * Decides whether and how to offer connecting the optional image engine for a reply.
- * Never shows the full prompt beside an on-device draft or editor tool offer, and
- * collapses to a one-line link after the first prompt in a conversation or for the
+ * A partial alternative such as Canvas Size can accompany engine setup; ordinary tool offers stay quiet.
+ * Collapses to a one-line link after the first prompt in a conversation or for the
  * remaining generation part of a compound draft.
  */
 export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePromptDecision {
   const requestText = input.requestText.trim();
-  if (!input.canConnect || !requestText || input.hasTools) return { kind: 'none' };
+  if (!input.canConnect || !requestText || input.hasTools && (input.hasDraft || imageEngineFallbackKind(requestText) === null)) return { kind: 'none' };
 
   if (input.hasDraft) {
     const skippedGeneration = input.skippedParts?.find(part => isGenerationOnlyRequest(part))?.trim();
@@ -71,7 +73,7 @@ export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePro
   const generationRequest = isGenerationOnlyRequest(requestText);
   if (!input.onDeviceCannot && !generationRequest) return { kind: 'none' };
 
-  if (input.alreadyPrompted) {
+  if (input.alreadyPrompted && imageEngineFallbackKind(requestText) === null) {
     return {
       kind: 'one-line',
       words: requestText,

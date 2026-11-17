@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CROP_PRESETS } from '@/tools/cropPresets';
 import { TOOL_LABELS } from '@/model/toolRegistry';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
@@ -222,4 +222,15 @@ it('offers Straighten ahead of Free Transform when the Straighten tool command i
   for (const phrase of ['straighten', 'straighten it', 'level the horizon', 'fix the horizon']) {
     expect(askEditorCommands([...commands, straighten], phrase)[0]?.id).toBe('tool-options:crop:straighten');
   }
+});
+
+it.each(['extend to square and fill naturally', 'extend canvas to square and fill naturally', 'expand the image to the left'])('offers Canvas Size instead of a crop for %s without invoking it', words => {
+  const run = vi.fn();
+  const canvas = { ...commands.find(command => command.title === 'Canvas Size')!, run };
+  expect(askEditorCommands([...commands.filter(command => command.title !== 'Canvas Size'), canvas], words)).toEqual([canvas]);
+  expect(run).not.toHaveBeenCalled();
+});
+
+it.each(['replace the background with a sunlit kitchen counter', 'add soft morning light from left and realistic cast shadow'])('does not guess an unrelated tool for %s', words => {
+  expect(askEditorCommands(commands, words)).toEqual([]);
 });
