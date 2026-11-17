@@ -72,6 +72,7 @@ import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
+import { minifyLiteRtRuntime } from './scripts/minify-litert-runtime';
 
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
@@ -1537,7 +1538,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(resolve(import.meta.dirname, buildOutDir)), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,

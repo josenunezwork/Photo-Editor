@@ -800,6 +800,14 @@ describe('the pinned filter set is derived from the registry, not remembered', (
 });
 
 describe('manualChunks dispatches every source pin through the shared resolver', () => {
+  it('formats copied LiteRT loaders only during production builds', () => {
+    if (typeof config !== 'function') throw new Error('Expected a Vite config factory');
+    const resolved = config({ command: 'build', mode: 'production' });
+    if (resolved instanceof Promise) throw new Error('Expected a synchronous Vite config');
+    const plugin = resolved.plugins?.flat().find((candidate) => candidate && 'name' in candidate && candidate.name === 'minify-litert-runtime');
+    expect(plugin).toMatchObject({ apply: 'build', writeBundle: expect.any(Function) });
+  });
+
   it('keeps CommonJS interop worker-safe without evaluating the UI vendor bundle', () => {
     const source = readFileSync(resolve('vite.config.ts'), 'utf8');
     expect(source).toContain("if (id === '\\0commonjsHelpers.js') return 'worker-codec-core';");
