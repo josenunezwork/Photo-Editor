@@ -12,7 +12,7 @@ import type { WholePhotoScalePlan } from '@/lib/automation/generalImage/wholePho
 import {
   getGeneralImageKeepProgress,
   renderGeneralImageAreaPreviewPatch,
-  renderGeneralImageScaledPreviewAsync,
+  renderGeneralImageScaledPreviewPngAsync,
   subscribeGeneralImageKeepProgress,
 } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 
@@ -261,10 +261,7 @@ export function useGeneralImageScaledPreview(
     }
     let current = true;
     let nextUrl: string | null = null;
-    void renderGeneralImageScaledPreviewAsync(binding, pixels).then(rendered => {
-      if (!current || !rendered) return null;
-      return encodeGeneralImagePng(rendered.width, rendered.height, rendered.previewRgba);
-    }).then(png => {
+    void renderGeneralImageScaledPreviewPngAsync(binding, pixels).then(png => {
       if (!png) { if (current) setLoadedPreview({ binding, pixels, url: null }); return; }
       if (!current) return;
       nextUrl = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }));

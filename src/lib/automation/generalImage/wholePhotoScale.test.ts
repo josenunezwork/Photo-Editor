@@ -105,6 +105,35 @@ describe('wholePhotoScale planning and outbound pixel guards', () => {
     expect(planWholePhotoScale(Number.NaN, 1000)).toBeNull();
     expect(planWholePhotoScale(MAX_IMAGE_DATA_DIMENSION + 1, 1000)).toBeNull();
   });
+
+  it('keeps the OpenAI working size (it sets the output size and price) and sizes unmasked Gemini full-frame uploads to the canvas the worker sends', () => {
+    // 24.16 MP 3:2 photo geometry (`6016 x 4016`). The OpenAI request size becomes the provider's output `size` and its
+    // cost bound, so a smaller request would spend differently and return less detail; it keeps the prior budget.
+    const openaiPlan = planWholePhotoScale(6016, 4016, {
+      providerTarget: { provider: 'openai', model: 'gpt-image-2.5-sunburst', executionRevision: 'openai-image-png-v4', candidateCount: 1 },
+      hasSelectionMask: false,
+    });
+    expect(openaiPlan).not.toBeNull();
+    expect(openaiPlan!.requestWidth * openaiPlan!.requestHeight).toBeGreaterThan(2_000_000);
+    expect(openaiPlan!.requestWidth * openaiPlan!.requestHeight).toBeLessThanOrEqual(MAX_SCALED_WHOLE_PHOTO_REQUEST_PIXELS);
+
+    // Unmasked Gemini 1K full-frame maps directly onto the 3:2 1K canvas (`1264 x 848`) without sending 2.8 MP first:
+    const geminiUnmasked = planWholePhotoScale(6016, 4016, {
+      providerTarget: { provider: 'gemini', model: 'gemini-nano-banana-2.1', executionRevision: 'gemini-image-jpeg-full-frame-v4', candidateCount: 1 },
+      hasSelectionMask: false,
+    });
+    expect(geminiUnmasked).not.toBeNull();
+    expect(geminiUnmasked!.requestWidth).toBe(1264);
+    expect(geminiUnmasked!.requestHeight).toBe(848);
+
+    // Masked Gemini full-frame retains the higher working budget so small-mask focus magnification stays sharp:
+    const geminiMasked = planWholePhotoScale(6016, 4016, {
+      providerTarget: { provider: 'gemini', model: 'gemini-nano-banana-2.1', executionRevision: 'gemini-image-jpeg-full-frame-v4', candidateCount: 1 },
+      hasSelectionMask: true,
+    });
+    expect(geminiMasked).not.toBeNull();
+    expect(geminiMasked!.requestWidth * geminiMasked!.requestHeight).toBeGreaterThan(2_000_000);
+  });
 });
 
 describe('wholePhotoScale full-resolution composition and detail preservation', () => {

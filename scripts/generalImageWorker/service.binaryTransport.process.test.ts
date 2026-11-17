@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
-import { encodeImagePacket, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
+import { decodeImagePacket, encodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
@@ -36,6 +36,15 @@ it('authenticates versioned binary requests and refuses misses or mismatches bef
   expect(result.headers.get(IMAGE_PACKET_RASTERS_HEADER)).toBe(packet.ids[0]);
   expect((await result.json()).pixels.rgbaBase64).toBe(source.rgbaBase64);
   expect((await request('experiment', references.bytes)).status).toBe(200); expect(run).toHaveBeenCalledTimes(2);
+  const binaryResult = await fetch('http://127.0.0.1:36902/v1/experiment', {
+    method: 'POST',
+    headers: { ...headers, Accept: `${IMAGE_PACKET_TYPE}, application/json` },
+    body: new Blob([references.bytes as Uint8Array<ArrayBuffer>]),
+  });
+  expect(binaryResult.status).toBe(200);
+  expect(binaryResult.headers.get('content-type')).toBe(IMAGE_PACKET_TYPE);
+  const decodedResult = await decodeImagePacket(new Uint8Array(await binaryResult.arrayBuffer()), new ImagePacketCache()) as { pixels: { rgbaBase64: string } };
+  expect(decodedResult.pixels.rgbaBase64).toBe(source.rgbaBase64);
   const mismatch = await fetch('http://127.0.0.1:36902/v1/experiment', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/vnd.gimpshop.image-packet-v99' }, body: 'x' });
-  expect(mismatch.status).toBe(415); expect(await mismatch.json()).toEqual({ code: 'image-transport-mismatch' }); expect(run).toHaveBeenCalledTimes(2);
+  expect(mismatch.status).toBe(415); expect(await mismatch.json()).toEqual({ code: 'image-transport-mismatch' }); expect(run).toHaveBeenCalledTimes(3);
 });

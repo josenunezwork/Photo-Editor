@@ -1,4 +1,6 @@
-import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import { digestGeneralImagePixels, seedGeneralImagePixelDigest } from '@/lib/automation/generalImage/pixelDigest';
+import { generalImagePixelStringCacheBytes } from '@/lib/automation/generalImage/pixelStringCache';
+import { sha256Bytes } from '@/lib/automation/core/digest';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation, generalImageTestReconciliation } from '@/test/generalImageModelFixture';
@@ -1269,13 +1271,16 @@ describe('general image task controller', () => {
   });
 
   it.each(['stop', 'expiry', 'recipient-change', 'steer'] as const)('keeps original-reference initialization bounded after %s during digest', async change => {
-    const { controller: unused, worker, canvas, source } = fixture();
+    const { controller: unused, worker, canvas } = fixture();
     unused.dispose();
+    // A source no earlier test digested, hashed without the shared digest cache, so the controller's digest is the one held.
+    const sourceBytes = [61 + ['stop', 'expiry', 'recipient-change', 'steer'].indexOf(change), 7, 9, 255];
+    const source = asset('source', 'source', sourceBytes);
     let clock = 100;
     const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock, createTaskId: () => 'race-task' });
     const service = { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 };
     const recipientDigest = 'a'.repeat(64);
-    const admission = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, sourceAssetId: source.id, sourceSha256: await digestGeneralImagePixels(source), width: source.width, height: source.height, imageService: service, recipientDigest };
+    const admission = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, sourceAssetId: source.id, sourceSha256: await sha256Bytes(Uint8Array.from(sourceBytes)), width: source.width, height: source.height, imageService: service, recipientDigest };
     const originalReference = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, ready: true, executionRevision: service.executionRevision, recipientDigest, ...GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS };
     let releaseStatus!: (status: Awaited<ReturnType<GeneralImageWorkerPort['status']>>) => void;
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: service, originalReference }).mockImplementationOnce(() => new Promise(resolve => { releaseStatus = resolve; }));
@@ -1309,11 +1314,46 @@ describe('general image task controller', () => {
     }
   });
 
-  it('does not adopt original-reference initialization after Stop and a fresh Start', async () => {
+  it('releases the whole-raster string memos when a task is stopped, fails or is disposed, and keeps them while a result is open', async () => {
+    const memo = { width: 1, height: 1, rgbaBase64: 'AAAA/w==' };
     const { controller, worker, source } = fixture();
+    let releasePropose!: () => void;
+    vi.mocked(worker.propose).mockImplementationOnce(request => new Promise(resolve => {
+      releasePropose = () => resolve(generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    }));
+    const running = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    seedGeneralImagePixelDigest(memo, 'd'.repeat(64));
+    expect(generalImagePixelStringCacheBytes()).toBeGreaterThan(0);
+    controller.stop();
+    expect(controller.getSnapshot().phase).toBe('stopped');
+    expect(generalImagePixelStringCacheBytes()).toBe(0);
+    releasePropose(); await running;
+
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    await controller.start(input(source));
+    expect(controller.getSnapshot().phase).toBe('partial');
+    seedGeneralImagePixelDigest(memo, 'd'.repeat(64));
+    expect(generalImagePixelStringCacheBytes()).toBeGreaterThan(0);
+    controller.dispose();
+    expect(generalImagePixelStringCacheBytes()).toBe(0);
+
+    const failing = fixture();
+    vi.mocked(failing.worker.propose).mockRejectedValueOnce(new Error('offline'));
+    seedGeneralImagePixelDigest(memo, 'd'.repeat(64));
+    await failing.controller.start(input(failing.source));
+    expect(failing.controller.getSnapshot().phase).toBe('failed');
+    expect(generalImagePixelStringCacheBytes()).toBe(0);
+    failing.controller.dispose();
+  });
+
+  it('does not adopt original-reference initialization after Stop and a fresh Start', async () => {
+    const { controller, worker } = fixture();
+    const sourceBytes = [71, 7, 9, 255];
+    const source = asset('source', 'source', sourceBytes);
     const service = { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 };
     const recipientDigest = 'a'.repeat(64);
-    const admission = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, sourceAssetId: source.id, sourceSha256: await digestGeneralImagePixels(source), width: source.width, height: source.height, imageService: service, recipientDigest };
+    const admission = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, sourceAssetId: source.id, sourceSha256: await sha256Bytes(Uint8Array.from(sourceBytes)), width: source.width, height: source.height, imageService: service, recipientDigest };
     const originalReference = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, ready: true, executionRevision: service.executionRevision, recipientDigest, ...GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS };
     let releaseStatus!: (status: Awaited<ReturnType<GeneralImageWorkerPort['status']>>) => void;
     vi.mocked(worker.status).mockImplementationOnce(() => new Promise(resolve => { releaseStatus = resolve; }));

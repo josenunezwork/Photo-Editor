@@ -1,5 +1,5 @@
-import { sha256Bytes } from '@/lib/automation/core/digest';
-import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import { decodeGeneralImagePixels, isValidGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputTypes';
 import type { GeneralImageAsset, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
@@ -8,8 +8,8 @@ export interface GeneralImageWorkingContext extends Pick<GeneralImageWorkingScop
 }
 export const generalImageWorkingContextKey = (context: GeneralImageWorkingContext) => JSON.stringify({ taskId: context.taskId, intentEpoch: context.intentEpoch, goal: context.goal, userDirections: context.userDirections, requirements: context.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })), serviceContextDigest: context.serviceContextDigest });
 export async function generalImageWorkingPixelDigest(pixels: GeneralImagePixels): Promise<string | null> {
-  const bytes = decodeGeneralImagePixels(pixels); if (!bytes) return null;
-  try { return await sha256Bytes(bytes); } finally { bytes.fill(0); }
+  if (!isValidGeneralImagePixels(pixels)) return null;
+  try { return await digestGeneralImagePixels(pixels); } catch { return null; }
 }
 export async function generalImageWorkingScope(context: GeneralImageWorkingContext): Promise<GeneralImageWorkingScope | null> {
   const sourceSha256 = await generalImageWorkingPixelDigest(context.source); const protectionMaskSha256 = context.mask ? await generalImageWorkingPixelDigest(context.mask) : null;

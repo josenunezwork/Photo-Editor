@@ -1,4 +1,4 @@
-import { decodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
+import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 // 1. Contracts and request helpers — worker interfaces and bounded input helpers
@@ -125,6 +125,29 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
   if (response.headersSent) { response.end(); return; }
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': `${IMAGE_PACKET_HEADER}, ${IMAGE_PACKET_RASTERS_HEADER}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
   response.end(JSON.stringify(value));
+}
+async function sendPacketOrJson(request: IncomingMessage, response: ServerResponse, status: number, value: unknown, origin?: string): Promise<void> {
+  if (response.destroyed || response.writableEnded) return;
+  if (response.headersSent) { response.end(); return; }
+  const wantsBinary = status === 200
+    && typeof request.headers.accept === 'string'
+    && request.headers.accept.includes(IMAGE_PACKET_TYPE)
+    && hasRgbaBase64(value);
+  if (wantsBinary) {
+    const packet = await encodeImagePacket(value);
+    response.writeHead(200, {
+      'Content-Type': IMAGE_PACKET_TYPE,
+      'Content-Length': String(packet.bytes.byteLength),
+      [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION,
+      'Access-Control-Expose-Headers': `${IMAGE_PACKET_HEADER}, ${IMAGE_PACKET_RASTERS_HEADER}`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}),
+    });
+    response.end(Buffer.from(packet.bytes.buffer, packet.bytes.byteOffset, packet.bytes.byteLength));
+    return;
+  }
+  send(response, status, value, origin);
 }
 async function readBody(request: IncomingMessage, maximum: number, signal: AbortSignal, imageCache: ImagePacketCache): Promise<unknown> {
   const binary = request.headers['content-type'] === IMAGE_PACKET_TYPE;
@@ -1297,7 +1320,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         operation!.taskId = parsed.taskId; armTaskDeadline(grant);
         const refusal: { reason?: GeneralImageRegionRefusalReason } = {};
         const result = await region(parsed, grant, controller.signal, false, undefined, 4, false, refusal);
-        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) send(response, result ? 200 : 409, result ?? { code: 'region-unavailable', ...(refusal.reason ? { reason: refusal.reason } : {}) }, origin);
+        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) await sendPacketOrJson(request, response, result ? 200 : 409, result ?? { code: 'region-unavailable', ...(refusal.reason ? { reason: refusal.reason } : {}) }, origin);
         return;
       }
       if (path === '/v1/sam/segment') {
@@ -1379,7 +1402,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if((localRepair||currentRegion)&&enforced?.kind==='candidate'&&!workingOutput){send(response,502,{code:'invalid-worker-result'},origin);return;}
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch && (!child || child.current() && (enforced?.kind !== 'candidate' || !child.terminal))) {
           if (enforced?.kind === 'candidate') cacheOutput(enforced.pixels, response);
-          send(response, enforced ? 200 : 502, enforced ? {...enforced,...(workingOutput?{workingOutput}:{})} : { code: 'invalid-worker-result' }, origin);
+          await sendPacketOrJson(request, response, enforced ? 200 : 502, enforced ? {...enforced,...(workingOutput?{workingOutput}:{})} : { code: 'invalid-worker-result' }, origin);
         }
         return;
       }
@@ -1486,7 +1509,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.intentEpoch!==parsed.intentEpoch||child&&(!child.current()||child.terminal)){sendImageOutcome(409,{code:'task-unavailable'});return;}
       if(consumedInput&&(working!==inputRegistry||grant.working!==inputRegistry||!workingOutput)){sendImageOutcome(502,{code:'invalid-provider-result'});return;}
       cacheOutput(result.pixels, response);
-      sendImageOutcome(200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) });
+      if (!ndjsonStarted) {
+        await sendPacketOrJson(request, response, 200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, origin);
+      } else {
+        sendImageOutcome(200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) });
+      }
       function armTaskDeadline(granted: TaskGrant): void {
         requestDeadline = granted.expires;
         if (timer) clearTimeout(timer);

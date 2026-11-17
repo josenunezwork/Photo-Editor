@@ -12,23 +12,29 @@ const fit = (start: number, end: number, limit: number): readonly [number, numbe
   return [Math.max(0, Math.min(limit - size, Math.round((start + end) / 2 - size / 2))), size];
 };
 
-/**
- * Native crop rects around where a candidate visibly differs from its source: 4 px cells holding a pixel whose largest channel
- * delta exceeds 12 (pixels transparent in both images and, with a permission mask, pixels outside it are ignored) form
- * 8-connected clusters ranked by changed pixels times cell perimeter, so compact large edits and long thin seams both rank.
- * Each cluster is padded and sized into the automatic crop limits; near-duplicates (IoU above 0.5) collapse into the stronger one.
- */
-export function generalImageCandidateChangeRects(source: GeneralImagePixels, candidate: GeneralImagePixels, mask: GeneralImagePixels | null, k: number): readonly GeneralImageInspectionRect[] {
-  if (k <= 0 || source.width !== candidate.width || source.height !== candidate.height || mask && (mask.width !== source.width || mask.height !== source.height)) return [];
-  const before = decodeGeneralImagePixels(source); const after = decodeGeneralImagePixels(candidate); const support = mask ? decodeGeneralImagePixels(mask) : null;
-  if (!before || !after || mask && !support) return [];
-  const { width, height } = source; const columns = Math.ceil(width / CELL); const rows = Math.ceil(height / CELL);
+export function generalImageCandidateChangeRectsFromBytes(
+  width: number,
+  height: number,
+  before: Uint8Array,
+  after: Uint8Array,
+  support: Uint8Array | null,
+  k: number,
+): readonly GeneralImageInspectionRect[] {
+  if (k <= 0 || width < 1 || height < 1 || before.length !== width * height * 4 || after.length !== before.length || (support && support.length !== before.length)) return [];
+  const columns = Math.ceil(width / CELL); const rows = Math.ceil(height / CELL);
   const counts = new Uint32Array(columns * rows);
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const i = (y * width + x) * 4;
-    if (before[i + 3] === 0 && after[i + 3] === 0 || support && support[i + 3] === 0) continue;
-    const delta = Math.max(Math.abs(before[i]! - after[i]!), Math.abs(before[i + 1]! - after[i + 1]!), Math.abs(before[i + 2]! - after[i + 2]!), Math.abs(before[i + 3]! - after[i + 3]!));
-    if (delta > DELTA) counts[Math.floor(y / CELL) * columns + Math.floor(x / CELL)] += 1;
+  for (let y = 0; y < height; y += 1) {
+    const cellRow = Math.floor(y / CELL) * columns;
+    const rowOffset = y * width * 4;
+    for (let x = 0, i = rowOffset; x < width; x += 1, i += 4) {
+      if ((before[i + 3] === 0 && after[i + 3] === 0) || (support && support[i + 3] === 0)) continue;
+      const d0 = Math.abs(before[i]! - after[i]!);
+      const d1 = Math.abs(before[i + 1]! - after[i + 1]!);
+      const d2 = Math.abs(before[i + 2]! - after[i + 2]!);
+      const d3 = Math.abs(before[i + 3]! - after[i + 3]!);
+      const delta = Math.max(d0, d1, d2, d3);
+      if (delta > DELTA) counts[cellRow + (x >>> 2)] += 1;
+    }
   }
   const clusters: { score: number; rect: GeneralImageInspectionRect }[] = [];
   const stack: number[] = [];
@@ -59,4 +65,17 @@ export function generalImageCandidateChangeRects(source: GeneralImagePixels, can
     if (!rects.some(previous => iou(previous, rect) > 0.5)) rects.push(rect);
   }
   return rects;
+}
+
+/**
+ * Native crop rects around where a candidate visibly differs from its source: 4 px cells holding a pixel whose largest channel
+ * delta exceeds 12 (pixels transparent in both images and, with a permission mask, pixels outside it are ignored) form
+ * 8-connected clusters ranked by changed pixels times cell perimeter, so compact large edits and long thin seams both rank.
+ * Each cluster is padded and sized into the automatic crop limits; near-duplicates (IoU above 0.5) collapse into the stronger one.
+ */
+export function generalImageCandidateChangeRects(source: GeneralImagePixels, candidate: GeneralImagePixels, mask: GeneralImagePixels | null, k: number): readonly GeneralImageInspectionRect[] {
+  if (k <= 0 || source.width !== candidate.width || source.height !== candidate.height || mask && (mask.width !== source.width || mask.height !== source.height)) return [];
+  const before = decodeGeneralImagePixels(source); const after = decodeGeneralImagePixels(candidate); const support = mask ? decodeGeneralImagePixels(mask) : null;
+  if (!before || !after || mask && !support) return [];
+  return generalImageCandidateChangeRectsFromBytes(source.width, source.height, before, after, support, k);
 }

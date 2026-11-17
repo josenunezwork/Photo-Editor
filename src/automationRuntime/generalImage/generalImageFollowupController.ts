@@ -73,10 +73,27 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   };
   let unsubscribe = active.subscribe(record);
   const chosen = () => selected > 0 ? steps[selected - 1] ?? null : null;
-  function changed(pixels: GeneralImagePixels): number {
+  function changed(pixels: GeneralImagePixels, stepForPixels?: Step): number {
     const cached = changedCounts.get(pixels);
     if (cached !== undefined) return cached;
-    const count = publicationBase ? countGeneralImageChangedPixels(publicationBase, pixels) ?? 0 : 0;
+    if (!publicationBase) return 0;
+    if (publicationBase.width === pixels.width && publicationBase.height === pixels.height && publicationBase.rgbaBase64 === pixels.rgbaBase64) {
+      changedCounts.set(pixels, 0);
+      return 0;
+    }
+    if (
+      stepForPixels
+      && stepForPixels.candidate.pixels === pixels
+      && stepForPixels.candidate.verifiedFacts?.dimensionsMatchSource
+      && stepForPixels.source.width === publicationBase.width
+      && stepForPixels.source.height === publicationBase.height
+      && stepForPixels.source.rgbaBase64 === publicationBase.rgbaBase64
+    ) {
+      const verifiedCount = stepForPixels.candidate.verifiedFacts.changedPixels;
+      changedCounts.set(pixels, verifiedCount);
+      return verifiedCount;
+    }
+    const count = countGeneralImageChangedPixels(publicationBase, pixels) ?? 0;
     changedCounts.set(pixels, count); return count;
   }
   function snapshot(): GeneralImageTaskView {
@@ -85,7 +102,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const step = chosen();
     const activeRefreshing = step?.owner === active && ['planning', 'experimenting', 'reviewing'].includes(view.phase) && !view.selectedCandidateId;
     const fallback = !activeRefreshing && steps.length > 0 && (step?.owner !== active || !view.selectedCandidateId);
-    const candidate = !activeRefreshing && step ? { ...step.candidate, pixels: step.candidate.pixels, measurement: { ...step.candidate.measurement, changedPixels: step.strength === 1 ? changed(step.candidate.pixels) : step.strength === 0 ? changed(original!.assets.find(asset => asset.role === 'source')!) : Math.max(1, step.candidate.measurement.changedPixels) } } : null;
+    const candidate = !activeRefreshing && step ? { ...step.candidate, pixels: step.candidate.pixels, measurement: { ...step.candidate.measurement, changedPixels: step.strength === 1 ? changed(step.candidate.pixels, step) : step.strength === 0 ? changed(original!.assets.find(asset => asset.role === 'source')!) : Math.max(1, step.candidate.measurement.changedPixels) } } : null;
     const originalCandidate = selected === 0 && steps.length > 0 && original ? { ...steps[0]!.candidate, id: 'followup-original', pixels: original.assets.find(asset => asset.role === 'source')!, measurement: { ...steps[0]!.candidate.measurement, changedPixels: changed(original.assets.find(asset => asset.role === 'source')!) } } : null;
     const showing = candidate ?? originalCandidate;
     const activeOwnsCandidates = showing !== null && step?.owner === active && selected > 0 && view.selectedCandidateId === showing.id && view.candidates.some(item => item.id === showing.id);

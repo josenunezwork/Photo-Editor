@@ -63,7 +63,15 @@ const GEMINI_1K_CANVASES: readonly Readonly<{ width: number; height: number }>[]
   { width: 1376, height: 768 },
   { width: 1584, height: 672 },
 ];
+const GEMINI_NON_LITE_1K_CANVASES: readonly Readonly<{ width: number; height: number }>[] = [
+  ...GEMINI_1K_CANVASES,
+  { width: 512, height: 2048 },
+  { width: 2048, height: 512 },
+  { width: 384, height: 3072 },
+  { width: 3072, height: 384 },
+];
 const GEMINI_2K_CANVAS = Object.freeze({ width: 2528, height: 1696 });
+const GEMINI_FULL_FRAME_MAX_ASPECT_DRIFT = 1.25;
 const OPENAI_MAX_WIDTH = 3840;
 const OPENAI_MAX_HEIGHT = 2160;
 const MASK_EPSILON = 1 / 512;
@@ -198,6 +206,28 @@ function fitMaxPixelsPreservingAspect(
   return { width: bestW, height: bestH };
 }
 
+function fitGeminiFullFrameCanvas(
+  docWidth: number,
+  docHeight: number,
+  canvases: readonly Readonly<{ width: number; height: number }>[],
+  maxPixels: number,
+): Readonly<{ width: number; height: number }> {
+  const aspect = docWidth / docHeight;
+  const matching = canvases
+    .filter(canvas => {
+      if (canvas.width > docWidth || canvas.height > docHeight || canvas.width * canvas.height > maxPixels) return false;
+      if (generalImageByteLength(canvas.width, canvas.height) === null) return false;
+      const canvasAspect = canvas.width / canvas.height;
+      return Math.max(aspect / canvasAspect, canvasAspect / aspect) <= GEMINI_FULL_FRAME_MAX_ASPECT_DRIFT;
+    })
+    .slice()
+    .sort((a, b) => (
+      Math.abs(Math.log((a.width / a.height) / aspect)) - Math.abs(Math.log((b.width / b.height) / aspect))
+      || a.width * a.height - b.width * b.height
+    ));
+  return matching[0] ?? fitFixedCanvases(docWidth, docHeight, canvases, maxPixels);
+}
+
 /**
  * Plans the outbound working dimensions for a whole-photo engine request.
  * Photos already within protocol and provider bounds stay 1:1; larger photos scale down without exceeding `GENERAL_IMAGE_LIMITS.maxPixels`.
@@ -218,7 +248,9 @@ export function planWholePhotoScale(
   const hasMask = Boolean(options.hasSelectionMask);
   const provider = target?.provider ?? null;
   const revision = target?.executionRevision ?? '';
-  const isGeminiFixedCanvas = provider === 'gemini' && !revision.includes('full-frame');
+  const isLiteGemini = revision.endsWith('-lite-v1') || target?.model === 'gemini-3.1-flash-lite-image';
+  const isGeminiFullFrame = provider === 'gemini' && revision.includes('full-frame');
+  const isGeminiFixedCanvas = provider === 'gemini' && (!hasMask || !isGeminiFullFrame);
   const sourcePixels = documentWidth * documentHeight;
 
   const maxRequestPixels = candidateCount === 3
@@ -229,11 +261,16 @@ export function planWholePhotoScale(
 
   let chosen: Readonly<{ width: number; height: number }>;
   if (isGeminiFixedCanvas) {
-    const canvases = revision.includes('2k') ? [GEMINI_2K_CANVAS] : GEMINI_1K_CANVASES;
-    chosen = fitFixedCanvases(documentWidth, documentHeight, canvases, maxRequestPixels);
+    const canvases = revision.includes('2k')
+      ? [GEMINI_2K_CANVAS]
+      : (isLiteGemini ? GEMINI_1K_CANVASES : GEMINI_NON_LITE_1K_CANVASES);
+    chosen = isGeminiFullFrame
+      ? fitGeminiFullFrameCanvas(documentWidth, documentHeight, canvases, maxRequestPixels)
+      : fitFixedCanvases(documentWidth, documentHeight, canvases, maxRequestPixels);
   } else if (sourcePixels <= maxRequestPixels && candidateCount !== 3 && !hasMask && provider !== 'openai') {
     chosen = { width: documentWidth, height: documentHeight };
   } else {
+    // The OpenAI request size is also the provider's output size and price bound, so it keeps this budget.
     const requireOpenAi = provider === 'openai' || sourcePixels > GENERAL_IMAGE_LIMITS.maxPixels;
     chosen = fitMaxPixelsPreservingAspect(documentWidth, documentHeight, maxRequestPixels, requireOpenAi);
     if (chosen.width === 1 && chosen.height === 1 && (documentWidth > 1 || documentHeight > 1) && provider !== 'openai') {

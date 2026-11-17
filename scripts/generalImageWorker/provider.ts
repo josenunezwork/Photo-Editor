@@ -217,6 +217,9 @@ function imageEditGeometry(width: number, height: number): ImageEditGeometry | n
 }
 
 function paddedPixels(pixels: Uint8Array, sourceWidth: number, sourceHeight: number, geometry: ImageEditGeometry): Uint8Array {
+  if (geometry.width === sourceWidth && geometry.height === sourceHeight && geometry.x === 0 && geometry.y === 0) {
+    return pixels;
+  }
   const padded = new Uint8Array(geometry.width * geometry.height * 4);
   for (let row = 0; row < sourceHeight; row += 1) {
     padded.set(pixels.subarray(row * sourceWidth * 4, (row + 1) * sourceWidth * 4), ((row + geometry.y) * geometry.width + geometry.x) * 4);

@@ -30,7 +30,7 @@ import { parseGeneralImageMethodDefinition, parseGeneralImageMethodInvocation, p
 import { parseGeneralImageModelCallCapacityCapability, parseGeneralImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, parseGeneralImageRouting } from './modelRouting';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
-import { decodeGeneralImagePixels, generalImageByteLength } from './pixels';
+import { decodeGeneralImagePixels, generalImageByteLength, isValidGeneralImagePixels } from './pixels';
 import { parseGeneralImageCompositionPlan } from './compositionProtocol';
 import { GENERAL_IMAGE_METHOD_LIMITS } from './methodTypes';
 import { GENERAL_IMAGE_REGION_LIMITS } from './regionTypes';
@@ -129,7 +129,7 @@ export function parseGeneralImagePixels(value: unknown): GeneralImagePixels | nu
   const v = readExactDataRecord(value, { required: ['width', 'height', 'rgbaBase64'] });
   if (!v || typeof v.width !== 'number' || typeof v.height !== 'number' || typeof v.rgbaBase64 !== 'string') return null;
   const result = { width: v.width, height: v.height, rgbaBase64: v.rgbaBase64 };
-  return decodeGeneralImagePixels(result) ? result : null;
+  return isValidGeneralImagePixels(result) ? result : null;
 }
 function assetInfo(value: unknown, withPixels: boolean): GeneralImageAssetInfo | null {
   const v = readExactDataRecord(value, { required: ['id', 'name', 'role', 'width', 'height', ...(withPixels ? ['rgbaBase64'] : [])] });

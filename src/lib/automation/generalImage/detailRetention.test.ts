@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GENERAL_IMAGE_DETAIL_TILE, measureGeneralImageDetailRetention, measureGeneralImageDetailTiles } from './detailRetention';
+import { binomialBlur, GENERAL_IMAGE_DETAIL_TILE, measureGeneralImageDetailRetention, measureGeneralImageDetailTiles, summarizeGeneralImageDetailTiles } from './detailRetention';
 
 const W = 64, H = 32;
 function texture(): Uint8Array {
@@ -30,5 +30,30 @@ describe('general image detail retention', () => {
     const sharpened = source.map((v, i) => i % 4 === 3 ? v : Math.max(0, Math.min(255, Math.round(128 + 1.5 * (v - 128)))));
     expect(measureGeneralImageDetailRetention(source, sharpened, W, H)).toMatchObject({ tilesMeasured: 8, retainedPercent: 100, lossTiles: 0 });
     expect(() => measureGeneralImageDetailTiles(source, source.subarray(4), W, H)).toThrow();
+  });
+  it('matches full-buffer binomialBlur tile energies bit-for-bit across odd and small boundary dimensions', () => {
+    for (const [w, h] of [[1, 1], [3, 4], [19, 21], [53, 37]] as const) {
+      const ref = Uint8Array.from({ length: w * h * 4 }, (_, i) => i % 4 === 3 ? (i % 12 === 3 ? 0 : 255) : (i * 41 + 17) & 255);
+      const cand = Uint8Array.from({ length: w * h * 4 }, (_, i) => i % 4 === 3 ? ref[i]! : (ref[i]! ^ 0x1f) & 255);
+      const tiles = measureGeneralImageDetailTiles(ref, cand, w, h);
+      const lumaArr = (bytes: Uint8Array) => Float64Array.from({ length: w * h }, (_, idx) => (0.2126 * bytes[idx * 4]! + 0.7152 * bytes[idx * 4 + 1]! + 0.0722 * bytes[idx * 4 + 2]!) / 255);
+      const refL = lumaArr(ref), candL = lumaArr(cand);
+      const refBlur = binomialBlur(refL, w, h), candBlur = binomialBlur(candL, w, h);
+      const gw = Math.ceil(w / GENERAL_IMAGE_DETAIL_TILE), gh = Math.ceil(h / GENERAL_IMAGE_DETAIL_TILE);
+      const expectedRefE = new Float64Array(gw * gh), expectedCandE = new Float64Array(gw * gh);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = y * w + x;
+          if (ref[idx * 4 + 3] === 0) continue;
+          const cell = Math.floor(y / GENERAL_IMAGE_DETAIL_TILE) * gw + Math.floor(x / GENERAL_IMAGE_DETAIL_TILE);
+          const rb = refL[idx]! - refBlur[idx]!, cb = candL[idx]! - candBlur[idx]!;
+          expectedRefE[cell] += rb * rb;
+          expectedCandE[cell] += cb * cb;
+        }
+      }
+      expect(Array.from(tiles.referenceEnergy)).toEqual(Array.from(expectedRefE));
+      expect(Array.from(tiles.candidateEnergy)).toEqual(Array.from(expectedCandE));
+      expect(measureGeneralImageDetailRetention(ref, cand, w, h)).toEqual(summarizeGeneralImageDetailTiles(tiles));
+    }
   });
 });

@@ -33,6 +33,8 @@ const SUPPORTED_DEPTHS: Readonly<Record<number, readonly number[]>> = {
 };
 
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+/** Deflate expands at most about 1032:1, so one 16 KiB slice can emit at most about 16 MiB before the size check. */
+const INFLATE_SLICE_BYTES = 16 * 1024;
 
 interface PngHeader {
   width: number;
@@ -261,11 +263,25 @@ async function inflateImageData(bytes: Uint8Array, firstDataOffset: number, expe
     pull(controller) {
       while (dataOffset + 12 <= bytes.length) {
         const length = view.getUint32(dataOffset);
-        if (String.fromCharCode(...bytes.subarray(dataOffset + 4, dataOffset + 8)) !== 'IDAT') break;
+        if (
+          bytes[dataOffset + 4] !== 0x49 ||
+          bytes[dataOffset + 5] !== 0x44 ||
+          bytes[dataOffset + 6] !== 0x41 ||
+          bytes[dataOffset + 7] !== 0x54
+        ) {
+          break;
+        }
+        // Browsers inflate a whole input chunk before the reader can check the size, so bounded slices keep a
+        // small decompression bomb from expanding past the declared dimensions in one step.
         if (payloadOffset < length) {
-          const size = Math.min(1024, length - payloadOffset);
-          controller.enqueue(bytes.slice(dataOffset + 8 + payloadOffset, dataOffset + 8 + payloadOffset + size));
+          const size = Math.min(INFLATE_SLICE_BYTES, length - payloadOffset);
+          const start = dataOffset + 8 + payloadOffset;
+          const chunkView = bytes.subarray(start, start + size);
+          const payload = bytes.buffer instanceof ArrayBuffer
+            ? (chunkView as Uint8Array<ArrayBuffer>)
+            : new Uint8Array(chunkView);
           payloadOffset += size;
+          controller.enqueue(payload);
           return;
         }
         dataOffset += length + 12;
@@ -302,27 +318,71 @@ function unfilterPass(
   unit: number,
 ): number {
   let source = start;
+  const rowBytes = pass.rowBytes;
 
   for (let y = 0; y < pass.height; y += 1) {
     const filter = scanlines[source++]!;
     if (filter > 4) throw new Error('Invalid PNG scanline filter.');
-    const row = rawOffset + y * pass.rowBytes;
-    for (let x = 0; x < pass.rowBytes; x += 1) {
-      const left = x >= unit ? raw[row + x - unit]! : 0;
-      const up = y > 0 ? raw[row + x - pass.rowBytes]! : 0;
-      const corner = y > 0 && x >= unit ? raw[row + x - pass.rowBytes - unit]! : 0;
-      let predictor = 0;
-      if (filter === 1) predictor = left;
-      else if (filter === 2) predictor = up;
-      else if (filter === 3) predictor = Math.floor((left + up) / 2);
-      else if (filter === 4) {
+    const row = rawOffset + y * rowBytes;
+    if (filter === 0) {
+      raw.set(scanlines.subarray(source, source + rowBytes), row);
+      source += rowBytes;
+    } else if (filter === 1) {
+      for (let x = 0; x < unit && x < rowBytes; x += 1) {
+        raw[row + x] = scanlines[source++]!;
+      }
+      for (let x = unit; x < rowBytes; x += 1) {
+        raw[row + x] = scanlines[source++]! + raw[row + x - unit]!;
+      }
+    } else if (filter === 2) {
+      if (y === 0) {
+        raw.set(scanlines.subarray(source, source + rowBytes), row);
+        source += rowBytes;
+      } else {
+        const prev = row - rowBytes;
+        for (let x = 0; x < rowBytes; x += 1) {
+          raw[row + x] = scanlines[source++]! + raw[prev + x]!;
+        }
+      }
+    } else if (filter === 3) {
+      if (y === 0) {
+        for (let x = 0; x < unit && x < rowBytes; x += 1) {
+          raw[row + x] = scanlines[source++]!;
+        }
+        for (let x = unit; x < rowBytes; x += 1) {
+          raw[row + x] = scanlines[source++]! + (raw[row + x - unit]! >>> 1);
+        }
+      } else {
+        const prev = row - rowBytes;
+        for (let x = 0; x < unit && x < rowBytes; x += 1) {
+          raw[row + x] = scanlines[source++]! + (raw[prev + x]! >>> 1);
+        }
+        for (let x = unit; x < rowBytes; x += 1) {
+          raw[row + x] = scanlines[source++]! + ((raw[row + x - unit]! + raw[prev + x]!) >>> 1);
+        }
+      }
+    } else if (y === 0) {
+      for (let x = 0; x < unit && x < rowBytes; x += 1) {
+        raw[row + x] = scanlines[source++]!;
+      }
+      for (let x = unit; x < rowBytes; x += 1) {
+        raw[row + x] = scanlines[source++]! + raw[row + x - unit]!;
+      }
+    } else {
+      const prev = row - rowBytes;
+      for (let x = 0; x < unit && x < rowBytes; x += 1) {
+        raw[row + x] = scanlines[source++]! + raw[prev + x]!;
+      }
+      for (let x = unit; x < rowBytes; x += 1) {
+        const left = raw[row + x - unit]!;
+        const up = raw[prev + x]!;
+        const corner = raw[prev + x - unit]!;
         const estimate = left + up - corner;
         const dl = Math.abs(estimate - left);
         const du = Math.abs(estimate - up);
         const dc = Math.abs(estimate - corner);
-        predictor = dl <= du && dl <= dc ? left : du <= dc ? up : corner;
+        raw[row + x] = scanlines[source++]! + (dl <= du && dl <= dc ? left : du <= dc ? up : corner);
       }
-      raw[row + x] = scanlines[source++]! + predictor;
     }
   }
 

@@ -231,35 +231,78 @@ function fastFilterScanlines(pixels: Uint8Array, width: number, height: number):
   const out = new Uint8Array((stride + 1) * height);
   for (let y = 0; y < height; y += 1) {
     const row = y * stride;
+    const prevRow = row - stride;
     let winner = 0;
     let best = Infinity;
-    const residual = (index: number, filter: number) => {
-      const raw = pixels[row + index]!;
-      const left = index >= 4 ? pixels[row + index - 4]! : 0;
-      const up = y > 0 ? pixels[row + index - stride]! : 0;
-      const corner = y > 0 && index >= 4 ? pixels[row + index - stride - 4]! : 0;
-      return (raw - (filter === 0 ? 0 : filter === 1 ? left : filter === 2 ? up
-        : filter === 3 ? (left + up) >> 1 : paeth(left, up, corner))) & 255;
-    };
     for (let filter = 0; filter <= 4; filter += 1) {
+      if (y === 0 && (filter === 2 || filter === 4)) continue;
       let score = 0;
       for (let x = 0; x < width; x += 16) {
+        const base = x * 4;
         for (let channel = 0; channel < 4; channel += 1) {
-          const byte = residual(x * 4 + channel, filter);
-          score += Math.min(byte, 256 - byte);
+          const index = base + channel;
+          const raw = pixels[row + index]!;
+          let pred = 0;
+          if (filter === 1) pred = index >= 4 ? pixels[row + index - 4]! : 0;
+          else if (filter === 2) pred = pixels[prevRow + index]!;
+          else if (filter === 3) pred = ((index >= 4 ? pixels[row + index - 4]! : 0) + (y > 0 ? pixels[prevRow + index]! : 0)) >> 1;
+          else if (filter === 4) pred = paeth(index >= 4 ? pixels[row + index - 4]! : 0, pixels[prevRow + index]!, index >= 4 ? pixels[prevRow + index - 4]! : 0);
+          const byte = (raw - pred) & 255;
+          score += byte < 128 ? byte : 256 - byte;
         }
       }
       if (score < best) { best = score; winner = filter; }
     }
     const offset = y * (stride + 1);
     out[offset] = winner;
-    for (let index = 0; index < stride; index += 1) out[offset + 1 + index] = residual(index, winner);
+    const dst = offset + 1;
+    if (winner === 0) {
+      out.set(pixels.subarray(row, row + stride), dst);
+    } else if (winner === 1) {
+      out[dst] = pixels[row]!;
+      out[dst + 1] = pixels[row + 1]!;
+      out[dst + 2] = pixels[row + 2]!;
+      out[dst + 3] = pixels[row + 3]!;
+      for (let index = 4; index < stride; index += 1) {
+        out[dst + index] = (pixels[row + index]! - pixels[row + index - 4]!) & 255;
+      }
+    } else if (winner === 2) {
+      for (let index = 0; index < stride; index += 1) {
+        out[dst + index] = (pixels[row + index]! - pixels[prevRow + index]!) & 255;
+      }
+    } else if (winner === 3) {
+      if (y === 0) {
+        out[dst] = pixels[row]!;
+        out[dst + 1] = pixels[row + 1]!;
+        out[dst + 2] = pixels[row + 2]!;
+        out[dst + 3] = pixels[row + 3]!;
+        for (let index = 4; index < stride; index += 1) {
+          out[dst + index] = (pixels[row + index]! - (pixels[row + index - 4]! >> 1)) & 255;
+        }
+      } else {
+        out[dst] = (pixels[row]! - (pixels[prevRow]! >> 1)) & 255;
+        out[dst + 1] = (pixels[row + 1]! - (pixels[prevRow + 1]! >> 1)) & 255;
+        out[dst + 2] = (pixels[row + 2]! - (pixels[prevRow + 2]! >> 1)) & 255;
+        out[dst + 3] = (pixels[row + 3]! - (pixels[prevRow + 3]! >> 1)) & 255;
+        for (let index = 4; index < stride; index += 1) {
+          out[dst + index] = (pixels[row + index]! - ((pixels[row + index - 4]! + pixels[prevRow + index]!) >> 1)) & 255;
+        }
+      }
+    } else {
+      out[dst] = (pixels[row]! - pixels[prevRow]!) & 255;
+      out[dst + 1] = (pixels[row + 1]! - pixels[prevRow + 1]!) & 255;
+      out[dst + 2] = (pixels[row + 2]! - pixels[prevRow + 2]!) & 255;
+      out[dst + 3] = (pixels[row + 3]! - pixels[prevRow + 3]!) & 255;
+      for (let index = 4; index < stride; index += 1) {
+        out[dst + index] = (pixels[row + index]! - paeth(pixels[row + index - 4]!, pixels[prevRow + index]!, pixels[prevRow + index - 4]!)) & 255;
+      }
+    }
   }
   return out;
 }
 
-/** Fast deflate trades a little compression for export latency without changing a pixel. */
-export async function encodeRgba8PngFast(pixels: Rgba8Pixels): Promise<Blob> {
+/** Synchronous byte buffer variant of {@link encodeRgba8PngFast} for worker pipelines that transfer `ArrayBuffer`s. */
+export function encodeRgba8PngFastBytes(pixels: Rgba8Pixels): Uint8Array<ArrayBuffer> {
   if (pixels.data.byteLength !== checkedRgba8BufferByteLength(pixels.width, pixels.height, 'PNG image')) {
     throw new Error('Pixel buffer size does not match PNG image dimensions.');
   }
@@ -269,5 +312,19 @@ export async function encodeRgba8PngFast(pixels: Rgba8Pixels): Promise<Blob> {
   const view = new DataView(header.buffer);
   view.setUint32(0, pixels.width); view.setUint32(4, pixels.height);
   header[8] = BIT_DEPTH_8; header[9] = COLOR_TYPE_RGBA;
-  return new Blob([SIGNATURE, chunk('IHDR', header), chunk('IDAT', compressed), chunk('IEND', new Uint8Array(0))], { type: 'image/png' });
+  const ihdr = chunk('IHDR', header);
+  const idat = chunk('IDAT', compressed);
+  const iend = chunk('IEND', new Uint8Array(0));
+  const out = new Uint8Array(SIGNATURE.length + ihdr.length + idat.length + iend.length);
+  let offset = 0;
+  for (const part of [SIGNATURE, ihdr, idat, iend]) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+/** Fast deflate trades a little compression for export latency without changing a pixel. */
+export async function encodeRgba8PngFast(pixels: Rgba8Pixels): Promise<Blob> {
+  return new Blob([encodeRgba8PngFastBytes(pixels)], { type: 'image/png' });
 }

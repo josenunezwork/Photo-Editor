@@ -89,12 +89,12 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
     previewPhoto={() => createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actions?.sampleMergedPixels, 240), 240)}
     captureCurrentPhoto={async (selection, signal) => {
       if (!actions?.generalImage) return null;
-      const workerStatus = lastWorkerStatus.current;
+      const workerStatus = lastWorkerStatus.current ?? generalImageConnection.get().worker;
       const candidateCount = readGeneralImageCandidateCount();
       const providerTarget = workerStatus?.imageService
         ? { ...workerStatus.imageService, candidateCount }
         : workerStatus
-          ? { provider: workerStatus.provider, candidateCount }
+          ? { provider: 'python', candidateCount }
           : { candidateCount };
       const activeArea = selection !== 'ignore' ? resolveActiveAskArea(useEditorStore.getState().document) : null;
       const effectiveSelection = activeArea?.ignoredDocumentSelection ? 'ignore' : selection;

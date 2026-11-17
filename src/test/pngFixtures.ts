@@ -26,6 +26,8 @@ export interface PngFixture {
   transparency?: number[];
   /** Stored sample value at (x, y) for one channel, before any scaling. */
   sample: (x: number, y: number, channel: number) => number;
+  /** Filter type for a pass row; the default rotates through all five. */
+  filter?: (passRow: number) => number;
 }
 
 export function pngChunk(type: string, payload: Uint8Array): Uint8Array {
@@ -106,7 +108,7 @@ export function buildPng(fixture: PngFixture): Uint8Array {
         }
       }
       // Rotate through all five filters so no fixture proves only one of them.
-      scanlines.push(...filterRow(row, previous, unit, y % 5));
+      scanlines.push(...filterRow(row, previous, unit, fixture.filter ? fixture.filter(y) : y % 5));
       previous = row;
     }
   }

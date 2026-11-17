@@ -1,4 +1,4 @@
-import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import { digestGeneralImagePixelBytes, digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -16,17 +16,32 @@ export const candidateFixtureStatus = {
   imageVariants: { version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, executionRevision: GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, ready: true, humanSelection: true as const, maxVariants: 3 as const, selection: GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, revocation: GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION },
 } as const;
 
-export async function candidateFixtureOutcomes(request: GeneralImageImageVariantsRequest, planner: GeneralImageModelRequest): Promise<GeneralImageImageVariantOutcome[]> {
-  const sourceSha256 = await digestGeneralImagePixels(request.source), protectionMaskSha256 = request.mask ? await digestGeneralImagePixels(request.mask) : null;
+export async function streamCandidateFixtureOutcomes(
+  request: GeneralImageImageVariantsRequest,
+  planner: GeneralImageModelRequest,
+  onOutcome?: (outcome: GeneralImageImageVariantOutcome) => void,
+): Promise<GeneralImageImageVariantOutcome[]> {
+  const sourceBytes = decodeGeneralImagePixels(request.source)!;
+  const sourceSha256 = await digestGeneralImagePixelBytes(sourceBytes);
+  const protectionMaskSha256 = request.mask ? await digestGeneralImagePixels(request.mask) : null;
   const serviceContextDigest = await digestGeneralImageImageServiceContext(request.imageService);
   const scopeDigest = await digestGeneralImageWorkingScope({ taskId: request.taskId, intentEpoch: request.intentEpoch, width: request.source.width, height: request.source.height, sourceSha256, protectionMaskSha256, serviceContextDigest, goal: planner.goal, userDirections: planner.userDirections, requirements: planner.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })) });
-  return await Promise.all(request.variants.map(async (_, ordinal): Promise<GeneralImageImageVariantOutcome> => {
-    const rgba = new Uint8Array(decodeGeneralImagePixels(request.source)!);
-    for (let offset = 0; offset < rgba.length; offset += 4) rgba[offset] = Math.min(255, rgba[offset]! + (ordinal + 1) * 25);
+  const outcomes: GeneralImageImageVariantOutcome[] = [];
+  for (let ordinal = 0; ordinal < request.variants.length; ordinal += 1) {
+    const rgba = new Uint8Array(sourceBytes);
+    const delta = (ordinal + 1) * 25;
+    for (let offset = 0; offset < rgba.length; offset += 4) rgba[offset] = Math.min(255, rgba[offset]! + delta);
     const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, rgba)!;
-    const candidatePixelDigest = await digestGeneralImagePixels(pixels);
-    return { kind: 'candidate', receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: 'batch', variantId: `variant-${ordinal}`, ordinal, reservedMicros: request.maxCostMicrosPerCall, retainedMicros: request.maxCostMicrosPerCall, dispatch: 'sent', dispatchedAt: 0, settledAt: 1 }, result: { pixels, summary: 'Edited photo.', measurements: {}, chargedMicros: request.maxCostMicrosPerCall, costStatus: 'upper-bound', workingOutput: { version: 'general-image-working-input-v1', taskId: request.taskId, intentEpoch: request.intentEpoch, outputId: `output-${ordinal}`, kind: 'image-service', sourceSha256, protectionMaskSha256, scopeDigest, serviceContextDigest, width: pixels.width, height: pixels.height, candidatePixelDigest, candidatePngDigest: 'b'.repeat(64), effectiveMaskSha256: protectionMaskSha256 } } };
-  }));
+    const candidatePixelDigest = await digestGeneralImagePixelBytes(rgba);
+    const outcome: GeneralImageImageVariantOutcome = { kind: 'candidate', receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: 'batch', variantId: `variant-${ordinal}`, ordinal, reservedMicros: request.maxCostMicrosPerCall, retainedMicros: request.maxCostMicrosPerCall, dispatch: 'sent', dispatchedAt: 0, settledAt: 1 }, result: { pixels, summary: 'Edited photo.', measurements: {}, chargedMicros: request.maxCostMicrosPerCall, costStatus: 'upper-bound', workingOutput: { version: 'general-image-working-input-v1', taskId: request.taskId, intentEpoch: request.intentEpoch, outputId: `output-${ordinal}`, kind: 'image-service', sourceSha256, protectionMaskSha256, scopeDigest, serviceContextDigest, width: pixels.width, height: pixels.height, candidatePixelDigest, candidatePngDigest: 'b'.repeat(64), effectiveMaskSha256: protectionMaskSha256 } } };
+    outcomes.push(outcome);
+    onOutcome?.(outcome);
+  }
+  return outcomes;
+}
+
+export async function candidateFixtureOutcomes(request: GeneralImageImageVariantsRequest, planner: GeneralImageModelRequest): Promise<GeneralImageImageVariantOutcome[]> {
+  return streamCandidateFixtureOutcomes(request, planner);
 }
 
 export function candidateFixtureResult(request: GeneralImageImageVariantsRequest, outcomes: readonly GeneralImageImageVariantOutcome[]) {
