@@ -2,12 +2,18 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 
 /**
- * The preview edges we try, in order, when a detailed PNG cannot meet the
- * library metadata budget at its usual 192px size. Keeping this finite makes
- * capture work predictable while retaining a useful visual reference whenever
- * the image can be compressed within the cap.
+ * The preview edges we try, in order, when a detailed preview cannot meet the
+ * per-thumbnail cap at its usual 256px size. Keeping this finite makes capture
+ * work predictable while retaining a useful visual reference whenever the
+ * image can be compressed within the cap.
  */
-export const LIBRARY_THUMBNAIL_CANDIDATE_EDGES = [192, 160, 128, 96, 64, 48, 32] as const;
+export const LIBRARY_THUMBNAIL_CANDIDATE_EDGES = [256, 192, 160, 128, 96, 64, 48, 32] as const;
+
+/** The longest edge an imported photo's stored thumbnail is drawn at. */
+export const LIBRARY_THUMBNAIL_MAX_EDGE = LIBRARY_THUMBNAIL_CANDIDATE_EDGES[0];
+
+/** WebP quality for stored photo thumbnails; detailed photos land near 15 KB at 256px. */
+const LIBRARY_THUMBNAIL_QUALITY = 0.82;
 
 /** Measures a data URL exactly as IndexedDB metadata validation does. */
 export function libraryThumbnailByteLength(value: string): number {
@@ -60,6 +66,25 @@ export function firstFittingLibraryThumbnail(
 }
 
 /**
+ * Encodes a stored photo thumbnail: WebP where the browser can write it, else
+ * JPEG for an opaque image and PNG only when transparency must survive. WebP is
+ * a fraction of the PNG size for photographs, which is what keeps thousands of
+ * thumbnails in a project affordable.
+ */
+function encodeLibraryThumbnailCanvas(canvas: HTMLCanvasElement, opaque: boolean): string {
+  const webp = canvas.toDataURL('image/webp', LIBRARY_THUMBNAIL_QUALITY);
+  if (webp.startsWith('data:image/webp;')) return webp;
+  return opaque ? canvas.toDataURL('image/jpeg', LIBRARY_THUMBNAIL_QUALITY) : canvas.toDataURL('image/png');
+}
+
+function isOpaque(pixels: PixelBuffer): boolean {
+  for (let index = 3; index < pixels.data.length; index += 4) {
+    if (pixels.data[index] !== 255) return false;
+  }
+  return true;
+}
+
+/**
  * Downscales straight-alpha preview pixels through the bounded edge policy.
  * Degrades to `null` in DOM-less environments or when every candidate exceeds
  * `MAX_LIBRARY_THUMBNAIL_BYTES`.
@@ -79,11 +104,16 @@ export function pixelsToLibraryThumbnail(pixels: PixelBuffer | null): string | n
   }
 
   sourceContext.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
+  const opaque = isOpaque(pixels);
 
+  let previousWidth = 0;
   return firstFittingLibraryThumbnail((maxEdge) => {
     const scale = Math.min(1, maxEdge / Math.max(pixels.width, pixels.height));
     const width = Math.max(1, Math.round(pixels.width * scale));
     const height = Math.max(1, Math.round(pixels.height * scale));
+    // A source smaller than several edges would otherwise be encoded at the same size again.
+    if (width === previousWidth) return null;
+    previousWidth = width;
     const scaled = document.createElement('canvas');
     scaled.width = width;
     scaled.height = height;
@@ -93,8 +123,9 @@ export function pixelsToLibraryThumbnail(pixels: PixelBuffer | null): string | n
       return null;
     }
 
+    scaledContext.imageSmoothingQuality = 'high';
     scaledContext.drawImage(source, 0, 0, width, height);
-    return scaled.toDataURL('image/png');
+    return encodeLibraryThumbnailCanvas(scaled, opaque);
   });
 }
 

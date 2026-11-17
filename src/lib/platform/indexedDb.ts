@@ -42,6 +42,11 @@ export function idbRequestResult<T>(request: IDBRequest<T>, failureMessage: stri
   });
 }
 
+function requestError(event: Event | undefined): DOMException | null {
+  const target = event?.target as { error?: unknown } | null | undefined;
+  return target?.error instanceof DOMException ? target.error : null;
+}
+
 export function createIndexedDbEnvelope(config: IndexedDbEnvelopeConfig): IndexedDbEnvelope {
   const open = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
     const factory = config.indexedDb ?? globalThis.indexedDB;
@@ -97,7 +102,10 @@ export function createIndexedDbEnvelope(config: IndexedDbEnvelopeConfig): Indexe
       const completion = new Promise<void>((resolve, reject) => {
         tx.oncomplete = () => resolve();
         tx.onabort = () => reject(tx.error ?? new Error(config.messages.transactionAborted));
-        tx.onerror = () => reject(tx.error ?? new Error(config.messages.transactionFailed));
+        // A failed request reaches here before the transaction records its own
+        // error, so keep the request's error: its name (QuotaExceededError, say)
+        // is what callers branch on.
+        tx.onerror = (event) => reject(tx.error ?? requestError(event) ?? new Error(config.messages.transactionFailed));
       });
       try {
         const result = await work(tx);

@@ -300,6 +300,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
+  const addDocumentsToProject = useLibraryStore((state) => state.addDocumentsToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
   const openCull = useLibraryStore((state) => state.openCull);
   const closeCull = useLibraryStore((state) => state.closeCull);
@@ -1146,7 +1147,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       const summary = await ingestFilesToProject(
         sources,
         owner.projectId,
-        { addDocumentToProject },
+        { addDocumentToProject, addDocumentsToProject },
         {
           onProgress: (done, total) => {
             if (isCurrentIngest(owner)) setIngestProgress({ done, total });
@@ -1167,7 +1168,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     } finally {
       releaseIngest(owner);
     }
-  }, [actions, addDocumentToProject, importResults, isCurrentIngest, releaseIngest]);
+  }, [actions, addDocumentToProject, addDocumentsToProject, importResults, isCurrentIngest, releaseIngest]);
 
   // "Add files…": the File System Access multi-file picker (capturing a handle per
   // file so Chromium stores cheap handle refs) with the hidden <input multiple>

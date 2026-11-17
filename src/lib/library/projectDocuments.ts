@@ -33,6 +33,7 @@ import {
 import {
   DEFAULT_TILE_SIZE,
   IndexedDbTileStore,
+  TILE_AGGREGATE_BUDGET_ERROR,
   blitRgbaTiles,
   type RasterTile,
   type StoredRecoveryResourceRecord,
@@ -54,6 +55,17 @@ import {
   type TileIntegrityReconcileReport,
 } from './libraryDb';
 import { collectDocumentTileIds } from './tileIntegrity';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Storage Constants and Snapshot Types   — The durable tile database, size ceilings, resource ids and snapshot shapes.
+//   2. Capacity, Budgets and Headroom         — Size estimates, the typed capacity error, quota headroom and fidelity offers.
+//   3. Saving Snapshots                       — Fresh and refreshed snapshot writes, discard of refused output, and receipts.
+//   4. Reading Snapshots, Composites and Regions — Headers, full loads, fitted composites and bounded native regions.
+//   5. Deletion, Integrity and Export         — Strict deletion, tile integrity reconciliation and file export.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Storage Constants and Snapshot Types ────────────────────────────────────────────────────────────────────────
 
 /** The second, durable tile database — never purged by crash recovery. */
 export const PROJECT_SNAPSHOT_TILE_DATABASE = 'gimpshop-library-tiles';
@@ -309,6 +321,8 @@ function normalizedFlattenedDocument(document: Document): Document {
  * breach either the per-record or aggregate cap; otherwise `null`. Exported so
  * the budget policy can be unit-tested without allocating gigabytes of pixels.
  */
+// ── 2. Capacity, Budgets and Headroom ──────────────────────────────────────────────────────────────────────────────
+
 export function projectSnapshotBudgetError(estimatedBytes: number, aggregateBytes: number): string | null {
   if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > MAX_PROJECT_SNAPSHOT_RECORD_BYTES) {
     return 'Project document snapshot exceeds the per-record storage budget.';
@@ -393,6 +407,15 @@ async function inspectReclaimableLibraryBytes(): Promise<{ totalBytes: number; v
   } catch {
     return { totalBytes: 0, versionBytes: 0 };
   }
+}
+
+/**
+ * Thrown when a snapshot does not fit in the browser's storage or in this
+ * app's snapshot budget. Its name, not its message, is what callers such as
+ * an import test for: the message is a formatted sentence for the person.
+ */
+export class ProjectSnapshotCapacityError extends Error {
+  override readonly name = 'ProjectSnapshotCapacityError';
 }
 
 export function formatSnapshotSpaceExhaustedMessage(
@@ -559,6 +582,8 @@ export async function assessProjectSnapshotCapacity(
  * bytes onto {@link LibraryDocumentRef.storageBytes} so the analytics strip can
  * report "Total size on this device" without re-querying the tile database.
  */
+// ── 3. Saving Snapshots ────────────────────────────────────────────────────────────────────────────────────────────
+
 export interface SavedProjectDocumentSnapshot {
   tileDocumentId: string;
   estimatedBytes: number;
@@ -754,7 +779,7 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
         const availableBytes = Math.max(0, usableQuota - originEstimate.usageBytes);
         if (incrementalWriteBytes > availableBytes) {
           const reclaimable = await inspectReclaimableLibraryBytes();
-          throw new Error(formatSnapshotSpaceExhaustedMessage(
+          throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
             incrementalWriteBytes,
             availableBytes,
             reclaimable.totalBytes,
@@ -766,7 +791,7 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
         if (budgetError) {
           const availableBytes = Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregate);
           const reclaimable = await inspectReclaimableLibraryBytes();
-          throw new Error(formatSnapshotSpaceExhaustedMessage(
+          throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
             estimatedBytes,
             availableBytes,
             reclaimable.totalBytes,
@@ -786,17 +811,31 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
         version: 1,
       };
 
-      await snapshotStore.saveCasDocument(
-        record,
-        [...casWrites.values()],
-        uniqueHashes,
-        createOnly
-          ? {
-              mode: 'create-only',
-              ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
-            }
-          : undefined,
-      );
+      try {
+        await snapshotStore.saveCasDocument(
+          record,
+          [...casWrites.values()],
+          uniqueHashes,
+          createOnly
+            ? {
+                mode: 'create-only',
+                ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
+              }
+            : undefined,
+        );
+      } catch (error) {
+        // Another tab can fill the budget between the check above and this commit.
+        if (error instanceof Error && error.name === TILE_AGGREGATE_BUDGET_ERROR) {
+          const reclaimable = await inspectReclaimableLibraryBytes();
+          throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
+            estimatedBytes,
+            Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - await aggregateSnapshotBytes(tileDocumentId)),
+            reclaimable.totalBytes,
+            reclaimable.versionBytes,
+          ));
+        }
+        throw error;
+      }
       const receipt = { tileDocumentId, estimatedBytes, fidelity };
       if (reservation !== null) { Object.freeze(receipt); freshSnapshotReceipts.set(receipt, reservation); }
       return receipt;
@@ -834,6 +873,8 @@ export async function saveProjectDocumentSnapshot(input: ProjectDocumentSnapshot
  * IMP7 analytics strip renders "Total size on this device" as unknown rather
  * than zero in that case. Feature-detects IndexedDB and never throws.
  */
+// ── 4. Reading Snapshots, Composites and Regions ───────────────────────────────────────────────────────────────────
+
 export async function snapshotBytesForRefs(refs: readonly LibraryDocumentRef[]): Promise<number | null> {
   if (!idbAvailable()) {
     return null;
@@ -1393,6 +1434,8 @@ export async function loadProjectDocumentCompositeRegion(
     return null;
   }
 }
+
+// ── 5. Deletion, Integrity and Export ──────────────────────────────────────────────────────────────────────────────
 
 /** Strict physical delete used only after a fenced metadata-store claim. */
 export async function deleteProjectDocumentSnapshotStrict(tileDocumentId: string): Promise<void> {

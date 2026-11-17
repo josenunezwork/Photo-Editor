@@ -493,6 +493,16 @@ describe('standalonePrecachePaths', () => {
     expect(list).toContain('./assets/app.js');
   });
 
+  it('omits first-use method and canvas extension chunks from install while retaining assets lookalikes', () => {
+    const list = JSON.parse(standalonePrecachePaths(
+      ['app.js', 'project-method-lazy/nested.js'], [], [], {
+        projectMethod: ['project-method-abc123.js', 'project-method-contracts-def456.js'],
+        canvasExtension: ['canvas-extension-abc123.js'],
+      },
+    )) as string[];
+    expect(list).toEqual(['./', './index.html', './assets/app.js', './assets/project-method-lazy/nested.js']);
+  });
+
   it('matches the worker-build root without capturing a nested lookalike', () => {
     expect(isOnDemandWorkerAssetPath('worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);
     expect(isOnDemandWorkerAssetPath('./worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);

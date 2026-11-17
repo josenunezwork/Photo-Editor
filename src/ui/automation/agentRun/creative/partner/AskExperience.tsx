@@ -1,6 +1,6 @@
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
-import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
+import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
 import { ASK_SET_COPY } from './askSetCopy';
@@ -46,6 +46,9 @@ const EXPORT_COMMAND_ID = 'editor.file.export-as';
 
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
+
+/** The on-device version Ask sent for an engine-only request, and how far it has got. */
+type AskSubstitute = { sessionId: string; requestId: string; request: string; plan: ImageEngineFallbackPlan; index: number; sent: string; step: 'words' | 'then' | 'done'; revision: number };
 
 export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; onMakeConsistent?: () => void }>;
 
@@ -336,7 +339,9 @@ export function AskExperience(props: AskExperienceProps) {
   if (replySettledForPrompt && enginePrompt.kind === 'full' && latestMessage && firstEnginePromptRef.current.messageId === null) {
     firstEnginePromptRef.current.messageId = latestMessage.id;
   }
-  const engineReply = !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
+  const engineReply = !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0
+    // The engine keeps the photo's size, so an extension is answered on the device only.
+    && describeImageEngineFallbackPlan(engineWords)?.kind !== 'extension';
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
@@ -522,7 +527,28 @@ export function AskExperience(props: AskExperienceProps) {
     && (view.decision === null || view.decision.kind === 'partial')) && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
   const keptActionFailure = kept ? currentLocalFailure : null;
-  const replySettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
+  const viewSettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
+  // An engine-only request with no engine to send it to is answered on the device: Ask sends the on-device version
+  // through this box once per request, falls back to its next version if that one cannot be drafted, and labels the
+  // draft that comes back. It is an ordinary draft: nothing changes the document until the person chooses Keep.
+  const substitute = useRef<AskSubstitute | null>(null);
+  if (substitute.current && substitute.current.sessionId !== view.sessionId) substitute.current = null;
+  const substituteFor = substitute.current !== null && latestMessage !== undefined && latestMessage.id !== substitute.current.requestId
+    && latestMessage.text === substitute.current.sent ? substitute.current : null;
+  // Until the view answers the words Ask sent, it still shows the answer to the request before them; that answer must
+  // not be read, or recorded, as the answer to the new words.
+  const replySettled = viewSettled && !(substituteFor !== null && view.viewRevision === substituteFor.revision);
+  const fallbackPlan = latestMessage && !substituteFor ? describeImageEngineFallbackPlan(latestMessage.text) : null;
+  const substituteReady = replySettled && sendCount > 0 && !setReviewOpen && !taskWorkspaceActive && view.inputContext !== null
+    && !composing && draft.text.trim().length === 0 && view.publication !== 'committing' && view.publication !== 'uncertain';
+  const substituteDrafted = substituteFor !== null && currentRequestDrafted;
+  // The request a one-click extension answered: its reply says what happened and its button is gone.
+  const [extendedFor, setExtendedFor] = useState<string | null>(null);
+  const extendedLine = extendedFor !== null && extendedFor === latestMessage?.id ? ASK_COPY.extended : null;
+  const substituteReply = substituteDrafted ? ASK_COPY.onDeviceVersion(askReplyLineV1(view)) : null;
+  // The request itself is answered with what the engine would do and what the device does instead.
+  const fallbackLine = fallbackPlan && fallbackPlan.kind !== 'extension' && !currentRequestDrafted && view.reply?.kind === 'hint' && !engineReply
+    ? fallbackPlan.sentence : null;
   // A retained draft and its tools describe earlier work; the newest request still owns its answer. A hint is already
   // Ask's own sentence about the draft in view ("already at maximum"), so it is said verbatim, never as a request that
   // was not applied; a refusal or failure with no hint, or one the engine offer answers instead, is wrapped.
@@ -535,8 +561,8 @@ export function AskExperience(props: AskExperienceProps) {
   const toolOnlyReply = !engineFallbackReply && !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
   // Source admission can fail before a conversation exists; the visible status owns that refusal.
   const setReplyLine = setReviewOpen ? (latestMessage?.reply ?? null) : null;
-  const replyLine = setReviewOpen ? setReplyLine : props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
-    : !replySettled ? null : unservedReply ?? (currentFailure && hasTools && !noStraightenLineHint ? engineFallbackReply ?? currentFailure : null)
+  const replyLine = setReviewOpen ? setReplyLine : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
+    : !replySettled ? null : substituteReply ?? fallbackLine ?? unservedReply ?? (currentFailure && hasTools && !noStraightenLineHint ? engineFallbackReply ?? currentFailure : null)
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
@@ -545,6 +571,36 @@ export function AskExperience(props: AskExperienceProps) {
   const retainedReplyLine = replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? ASK_COPY.editorTools : null);
   const requestDrafted = !setReviewOpen && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
   useEffect(() => { if (!setReviewOpen && replySettled && retainedReplyLine && !kept && !undone && (view.reply || currentFailure)) onReply?.(retainedReplyLine, requestDrafted); }, [setReviewOpen, onReply, retainedReplyLine, requestDrafted, latestMessage?.id, kept, undone, view.reply, currentFailure, replySettled]);
+  // Declared after the reply is recorded, so the request's answer is stored on the request before the words Ask sends
+  // for it join the conversation.
+  useEffect(() => {
+    const context = view.inputContext;
+    if (!substituteReady || !latestMessage || !context) return;
+    const current = substitute.current;
+    const send = (state: AskSubstitute, type: 'submit' | 'steer', text: string) => {
+      state.sent = text; state.revision = view.viewRevision;
+      emit(type === 'submit' ? { type: 'submit', text, context } : { type: 'steer', text, context });
+    };
+    if (fallbackPlan && fallbackPlan.kind !== 'extension' && current?.requestId !== latestMessage.id && !currentRequestDrafted
+      && view.reply?.kind === 'hint' && !engineReply && view.actions.submit.enabled && fallbackPlan.alternatives[0]) {
+      const state: AskSubstitute = { sessionId: view.sessionId, requestId: latestMessage.id, request: latestMessage.text, plan: fallbackPlan,
+        index: 0, sent: '', step: 'words', revision: view.viewRevision };
+      substitute.current = state;
+      send(state, 'submit', fallbackPlan.alternatives[0].words);
+      return;
+    }
+    // Waits for the view to answer the words Ask sent, not the one it showed when they were sent.
+    if (!current || current !== substituteFor || current.step === 'done' || view.viewRevision === current.revision) return;
+    const chosen = current.plan.alternatives[current.index];
+    const next = current.plan.alternatives[current.index + 1];
+    if (currentRequestDrafted && current.step === 'words' && chosen?.then && view.actions.steer.enabled) {
+      current.step = 'then';
+      send(current, 'steer', chosen.then);
+    } else if (!currentRequestDrafted && current.step === 'words' && next && view.actions.submit.enabled) {
+      current.index += 1;
+      send(current, 'submit', next.words);
+    } else current.step = 'done';
+  });
   const replyKind = setReviewOpen ? (latestMessage?.replyDrafted === false ? 'hint' : 'reply') : undone ? 'undone' : kept ? 'kept' : view.reply?.kind === 'hint' ? 'hint' : 'reply';
   // MAGIC1 A2 item 4: beside the canvas the bar's Keep is the one primary Keep in view. The panel's Keep (the same
   // `useAskKeep`, so the same action and enablement) is a compact control on Ask's reply row: reached in reading and
@@ -583,7 +639,26 @@ export function AskExperience(props: AskExperienceProps) {
       {enginePrompt.linkLabel}
     </button>
   ) : null;
-  const replyAction = setReviewOpen ? null : enginePrompt.kind === 'full'
+  // The on-device version keeps the way to the engine one step away, never in front of Keep.
+  const substituteEngine = substituteDrafted && !kept && !undone && substituteFor
+    ? onConnectEngine ? <button key="engine-connect-secondary" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine(substituteFor.request)}>{ASK_COPY.connectEngine}</button>
+      : onOpenEngine ? <button key="engine-open-secondary" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine(substituteFor.request)}>{ASK_COPY.openInEngine}</button> : null
+    : null;
+  const extensionPlan = !setReviewOpen && !taskWorkspaceActive && replySettled && fallbackPlan?.kind === 'extension' && fallbackPlan.canvas
+    && !currentRequestDrafted && !kept && !undone && view.source !== null && extendedFor !== latestMessage?.id ? fallbackPlan : null;
+  const [extending, setExtending] = useState(false);
+  const extendCanvas = (plan: ImageEngineFallbackPlan) => {
+    if (extending || !plan.canvas) return;
+    const canvas = plan.canvas, requestId = latestMessage?.id ?? null;
+    setExtending(true);
+    // Loaded on the click: the canvas work is not part of Ask's first paint.
+    void import('./askCanvasExtension').then(({ extendAskCanvas }) => {
+      if (extendAskCanvas(canvas) === 'extended') { setFailure(null); setExtendedFor(requestId); onReconcileSource?.(); } else publishFailure(ASK_COPY.extendUnavailable);
+    }, () => publishFailure(ASK_COPY.extendUnavailable)).finally(() => setExtending(false));
+  };
+  const extensionAction = extensionPlan?.alternatives[0] ? <button key="extend-canvas" type="button" data-ask-extend-canvas="true"
+    className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={extending} onClick={() => extendCanvas(extensionPlan)}>{extensionPlan.alternatives[0].label}</button> : null;
+  const replyAction = setReviewOpen ? null : substituteEngine ? <>{panelKeep}{substituteEngine}</> : extensionAction ? extensionAction : enginePrompt.kind === 'full'
     ? <>{keptAction}<button key="engine-connect-button" type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder
       ? <>{keptAction}{engineOneLineLink}</>

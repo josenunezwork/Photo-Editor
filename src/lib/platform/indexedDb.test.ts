@@ -92,6 +92,17 @@ describe('createIndexedDbEnvelope', () => {
     await expect(fallback).rejects.toThrow(messages.transactionAborted);
   });
 
+  it('keeps the failing request\'s error when the transaction has not recorded one yet', async () => {
+    const quota = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    const tx = makeTransaction();
+    const db = { close: vi.fn(), transaction: vi.fn(() => tx) } as unknown as IDBDatabase;
+    const pending = makeEnvelope(db).transact('items', 'readwrite', async () => {
+      queueMicrotask(() => tx.onerror?.({ target: { error: quota } } as unknown as Event));
+      return 'value';
+    });
+    await expect(pending).rejects.toBe(quota);
+  });
+
   it('closes a caller-owned open connection on versionchange', async () => {
     const close = vi.fn();
     const db = { close, onversionchange: null } as unknown as IDBDatabase;

@@ -33,6 +33,9 @@ export const ASK_COPY = Object.freeze({
       : 'Try this with the image engine…';
   },
   connectEngine: 'Connect Image Engine…',
+  onDeviceVersion: (draft: string | null) => draft ? `On-device version: ${draft.charAt(0).toLowerCase()}${draft.slice(1)}` : 'This is the on-device version.',
+  extended: 'Extended on this device: the new space is filled from the photo’s own edges. Undo takes it back.',
+  extendUnavailable: 'Ask could not extend this photo here. Canvas Size can enlarge it by hand.',
   clickSpot: 'Click the spot',
   spotRepaired: 'Spot repaired',
   editorTools: 'That’s a tool in the editor.',

@@ -11,9 +11,9 @@ test('Library raw opens close on versionchange so a second tab can upgrade witho
     (window as typeof window & { __idbLifecycleDb?: IDBDatabase }).__idbLifecycleDb = db;
     return { stores: [...db.objectStoreNames].sort(), version: db.version };
   });
-  expect(opened.version).toBe(8);
+  expect(opened.version).toBe(9);
   expect(opened.stores).toEqual([
-    'creativeContinuity', 'creativeExamples', 'imageCohorts',
+    'creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts',
     'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections',
     'imageMethods', 'projects', 'providerKeys', 'recentAssets',
   ]);

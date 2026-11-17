@@ -10,6 +10,12 @@ const revision = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z
 const number = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 const integer = (v: unknown, max: number): v is number => number(v, 1, max) && Number.isSafeInteger(v);
 const oneOf = (v: unknown, values: readonly string[]): v is string => typeof v === 'string' && values.includes(v);
+/** Nouns that name people or animals: those subjects are never cut out as products. */
+const NON_PRODUCT_NOUN = /\b(person|people|persons|human|humans|man|men|woman|women|boy|boys|girl|girls|child|children|kid|kids|baby|babies|face|faces|portrait|model|models|selfie|dog|dogs|puppy|puppies|cat|cats|kitten|kittens|pet|pets|animal|animals|bird|birds|horse|horses)\b/i;
+/** One short product noun phrase in plain letters; null and absent both mean "no prompt". */
+export function isProductSubjectPrompt(v: unknown): v is string {
+  return typeof v === 'string' && /^[A-Za-z][A-Za-z -]{0,59}$/.test(v) && v.trim() === v && !NON_PRODUCT_NOUN.test(v);
+}
 function numericBinding(v: unknown, parameters: readonly GeneralImageMethodParameter[], min: number, max: number): boolean {
   if (number(v, min, max)) return true;
   const binding = readExactDataRecord(v, { required: ['parameter'] });
@@ -53,8 +59,8 @@ export function parseGeneralImageMethodRecipeArtifact(value: unknown, parameters
 }
 
 function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodParameter[]): GeneralImageMethodRecipeArtifact | null {
-  const v = readExactDataRecord(value, { required: ['kind', 'execution', 'capabilityRevision', 'referenceProfileDigest', 'targetProfile', 'limits', 'helpers', 'recipe', 'checks', 'onCheckFailure'] });
-  if (!v || v.kind !== 'recipe' || v.execution !== 'device-local' || !revision(v.capabilityRevision) || v.onCheckFailure !== 'needs-check' || !(v.referenceProfileDigest === null || hash(v.referenceProfileDigest))) return null;
+  const v = readExactDataRecord(value, { required: ['kind', 'execution', 'capabilityRevision', 'referenceProfileDigest', 'targetProfile', 'limits', 'helpers', 'recipe', 'checks', 'onCheckFailure'], optional: ['subjectPrompt'] });
+  if (!v || (v.subjectPrompt !== undefined && v.subjectPrompt !== null && !isProductSubjectPrompt(v.subjectPrompt)) || v.kind !== 'recipe' || v.execution !== 'device-local' || !revision(v.capabilityRevision) || v.onCheckFailure !== 'needs-check' || !(v.referenceProfileDigest === null || hash(v.referenceProfileDigest))) return null;
   const limits = readExactDataRecord(v.limits, { required: ['steps', 'pixels', 'bytes', 'memoryBytes', 'checks', 'milliseconds'] });
   if (!limits || !integer(limits.steps, LIMIT.steps) || !integer(limits.pixels, LIMIT.pixels) || !integer(limits.bytes, LIMIT.bytes) || !integer(limits.memoryBytes, LIMIT.memoryBytes) || !integer(limits.checks, LIMIT.checks) || !integer(limits.milliseconds, LIMIT.milliseconds)) return null;
   const target = readExactDataRecord(v.targetProfile, { required: ['width', 'height', 'background', 'tone', 'shadow'] });
@@ -99,6 +105,8 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
     if (!readExactDataRecord(check, { required: ['metric', 'revision', 'digest', 'scope', 'unit', 'required', ...(field ? [field] : [])] })) return null;
   }
   // Detach the validated JSON so later caller mutations cannot rewrite a stored contract.
-  const detached = JSON.parse(canonicalStableJson(value, { maxDepth: 16, maxNodes: 4000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 })) as GeneralImageMethodRecipeArtifact;
-  return { ...detached, recipe: fixedRecipe };
+  const detached = JSON.parse(canonicalStableJson(value, { maxDepth: 16, maxNodes: 4000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 })) as GeneralImageMethodRecipeArtifact & { subjectPrompt?: string | null };
+  // A structured-output author answers null for "no prompt"; the stored method simply has none, so its digest is unchanged.
+  const { subjectPrompt, ...rest } = detached;
+  return { ...rest, recipe: fixedRecipe, ...(subjectPrompt ? { subjectPrompt } : {}) };
 }

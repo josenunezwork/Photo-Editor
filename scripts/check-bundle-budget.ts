@@ -145,13 +145,15 @@ export const BOOT_GZIP_BUDGET_BYTES = 695 * KB;
 // Shift/Cmd range selection, keyboard Quick Look browsing and the stored-original check behind Edited badges.
 // ADR 0149 amendment: 1525 kB (measured 1521.4 kB) for the sticky selection bar, visible Add Photos, queued Cull keys,
 // truthful job outcomes and the read-only Original in Versions.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1525 * KB;
+// ADR 0153: 1535 kB (measured 1528.3 kB) for the project-thumbnail store every offline library read uses (ADR 0152).
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1535 * KB;
 // Ask is fetched on first open, so its aggregate does not add startup or
 // install-precache bytes. At the planning session's measured 374.7 kB gzip,
 // the 375 kB ceiling encourages shorter code instead of better on-device work.
 // The owner-delegated 450 kB ceiling leaves 75.3 kB for that work while retaining
 // a bounded first-open download. Entry, boot and install ceilings stay separate.
-export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 450 * KB;
+// ADR 0153: 455 kB (measured 450.03 kB) for Ask's on-device drafts of engine-only requests and the engine result fixes.
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 455 * KB;
 // Repriced 2026-11-14 after the same ADR 0101 retirement. The agentic build
 // retains the optional image engine and measures 652,004 bytes (652.00 kB)
 // on Node 26.12.1 / zlib 1.2.12. Measured + 12%, rounded to the nearest 5 kB,
@@ -181,13 +183,15 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 730 * KB;
 // ADR 0148: 800 kB (measured 797.70 kB). Optional review and export dialogs moved out of install precache
 // load on first use and are charged here; the install, boot and entry ceilings did not move. Amended to 805 kB
 // (measured 800.92 kB) for the cutout's dark-background recovery, which downloads only with the cutout.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 805 * KB;
+// ADR 0153: 815 kB (measured 805.08 kB) for saved-method execution, which loads on its first use (METH1).
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 815 * KB;
 // The same rule independently prices agentic's measured 543,103 bytes at
 // 565,000, leaving 21,897 (4.03%); keeping 549 kB leaves only 5,897 bytes.
 // Mode selection, first-use routing, privacy and source-shape checks stay binding.
 // Agentic receives the same 80 kB increase, preserving its 5 kB mode allowance.
 // ADR 0148 raises it with the standalone aggregate to 810 kB, keeping that 5 kB allowance.
-export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 810 * KB;
+// ADR 0153 raises it with the standalone aggregate to 820 kB, keeping the 5 kB mode allowance.
+export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 820 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.
@@ -619,6 +623,8 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   // independent arm — a preload of either emitted directory would put the graph
   // back on the cold path without any source moving.
   'project-automation-lazy',
+  'project-method-',
+  'canvas-extension-',
   'agent-provider-lazy',
   // Vite's separate worker build. Registry hygiene, reserved before any worker
   // exists: worker output is fetched by `new Worker(url)` and can never
@@ -751,6 +757,8 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // editor's own Jobs launcher and the Automation panel's provider harness,
   // not an open Agent Run workspace.
   'project-automation-lazy/',
+  'project-method-lazy/',
+  'canvas-extension-lazy/',
   'agent-provider-lazy/',
   // Everything Vite's SEPARATE worker build emits, reserved 2026-09-11 ahead
   // of the CPU-kernel Worker migration. Unlike every root above it, this one
@@ -886,6 +894,8 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   // the provider seat — see the reprice comment on
   // NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES.
   'project-automation-lazy',
+  'project-method-lazy',
+  'canvas-extension-lazy',
   'agent-provider-lazy',
   // Vite's separate worker build (see PRECACHE_ON_DEMAND_PATH_SEGMENTS above).
   // Reserved empty: no worker ships yet. Charged here rather than to the Agent

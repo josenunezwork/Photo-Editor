@@ -2,15 +2,17 @@ import { readFile } from 'node:fs/promises';
 import { runMethodFiles } from './catalogue/methodRun';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 
-const usage = 'npm run method -- run --method FILE --in DIR --out NEW_DIR [--parameters JSON]\nLocal PNG/JPEG inputs only. No providers. Inputs and existing outputs are never overwritten.\nWrites PNG, native .gimpshop and verified receipt.json. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
+const usage = 'npm run method -- run --method FILE --in DIR --out DIR [--parameters JSON] [--resume] [--jobs N] [--mattes DIR]\nLocal PNG/JPEG/WebP inputs, including nested product folders. No providers. --mattes holds mattes named <sha256 of the source file>.png; a method with a subject noun may also use the local SAM 3.1 runtime named in the engine settings. Inputs and existing outputs are never overwritten.\nWrites PNG, native .gimpshop, durable rows.ndjson, needs-check drafts and verified receipt.json. Jobs default to 2 and are capped by memory. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
 async function main() {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
   if (args.includes('--help')) { console.log(usage); return; }
   if (args.shift() !== 'run') throw new Error(usage);
   const flags = new Map<string, string>();
   while (args.length) {
-    const key = args.shift()!, value = args.shift();
-    if (!['--method', '--in', '--out', '--parameters'].includes(key) || flags.has(key) || !value) throw new Error(usage);
+    const key = args.shift()!;
+    if (key === '--resume' && !flags.has(key)) { flags.set(key, 'true'); continue; }
+    const value = args.shift();
+    if (!['--method', '--in', '--out', '--parameters', '--jobs', '--mattes'].includes(key) || flags.has(key) || !value) throw new Error(usage);
     flags.set(key, value);
   }
   if (!flags.has('--method') || !flags.has('--in') || !flags.has('--out')) throw new Error(usage);
@@ -19,7 +21,11 @@ async function main() {
   const rawParameters: unknown = JSON.parse(flags.get('--parameters') ?? '{}');
   if (!rawParameters || typeof rawParameters !== 'object' || Array.isArray(rawParameters)
     || Object.values(rawParameters).some(v => typeof v !== 'string' && typeof v !== 'boolean' && (typeof v !== 'number' || !Number.isFinite(v)))) throw new Error('Parameters must be a scalar JSON object.');
-  const receipt = await runMethodFiles({ method: JSON.parse(methodBytes.toString('utf8')), input: flags.get('--in')!, out: flags.get('--out')!, parameters: rawParameters as LocalMethodParameters });
+  const receipt = await runMethodFiles({ method: JSON.parse(methodBytes.toString('utf8')), input: flags.get('--in')!, out: flags.get('--out')!, parameters: rawParameters as LocalMethodParameters,
+    resume: flags.has('--resume'), jobs: flags.has('--jobs') ? Number(flags.get('--jobs')) : 2,
+    ...(flags.has('--mattes') ? { mattes: flags.get('--mattes')! } : {}),
+    onProgress: progress => { console.log(JSON.stringify({ type: 'photo', ...progress })); },
+  });
   console.log(JSON.stringify({ methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written, needsCheck: receipt.needsCheck, providerRequests: 0, providerSpend: 0 }));
   process.exitCode = receipt.needsCheck ? 2 : 0;
 }

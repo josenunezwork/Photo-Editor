@@ -96,3 +96,26 @@ describe('transactional document snapshots', () => {
     expect(readTiles).toBe(4);
   });
 });
+
+describe('snapshot save failures keep their cause', () => {
+  it('names an aggregate-budget refusal so a caller can tell it from other failures', async () => {
+    const store = new IndexedDbTileStore({ databaseName });
+    const { TILE_AGGREGATE_BUDGET_ERROR } = await import('./tileStore');
+
+    await expect(store.saveCasDocument({ ...record(1), resourceIds: [] }, [], [], { mode: 'create-only', maxAggregateBytes: 1 }))
+      .rejects.toMatchObject({ name: TILE_AGGREGATE_BUDGET_ERROR });
+  });
+
+  it('rejects with the failing request\'s own error, not a generic sentence', async () => {
+    const store = new IndexedDbTileStore({ databaseName });
+    await store.saveCasDocument({ ...record(1), resourceIds: [] }, [], []);
+    const add = IDBObjectStore.prototype.add;
+    // A write that fails as a request (here: a key that already exists) reaches the
+    // transaction's error handler before the transaction records an error.
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['put']>) {
+      return add.apply(this, args);
+    });
+
+    await expect(store.saveCasDocument({ ...record(2), resourceIds: [] }, [], [])).rejects.toMatchObject({ name: 'ConstraintError' });
+  });
+});

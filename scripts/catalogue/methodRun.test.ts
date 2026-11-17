@@ -10,6 +10,7 @@ import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { parseAutomationCommand } from '@/lib/automation/recipe/commands';
 import { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
+import { executeMethodWork, methodWorkerCount } from './methodWorker';
 import { assertMethodDestination, runMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 
 const roots: string[] = [];
@@ -20,7 +21,7 @@ async function setup() {
   const input = join(root, 'in'), out = join(root, 'out'); await mkdir(input);
   const source = localMethodPixels(), bytes = encodeRgba8Png({ ...source, data: source.rgba });
   await writeFile(join(input, 'product.png'), bytes);
-  return { root, input, out, source, bytes, method: await localMethodFixture() };
+  return { root, input, out, source, bytes, jobs: 1, execute: executeMethodWork, method: await localMethodFixture() };
 }
 it('executes identical method bytes through the command parser and CLI with verified PNG/native hashes, no provider, and unchanged originals', async () => {
   const fixture = await setup(), before = await readFile(join(fixture.input, 'product.png'));
@@ -37,19 +38,19 @@ it('executes identical method bytes through the command parser and CLI with veri
   expect(browser.status).toBe('checks-passed');
   if (!('outputs' in browser)) throw new Error('Missing output');
   // Native archives include intake witnesses, so compare visible PNG bytes across the two decoder identities.
-  const png = await readFile(join(fixture.out, '0001-result.png'));
+  const png = await readFile(join(fixture.out, '0001-product.png-result.png'));
   expect(png).toEqual(Buffer.from(browser.outputs[0]!.base64, 'base64'));
   for (const output of cli.rows[0]!.outputs) expect(hash(await readFile(join(fixture.out, output.path)))).toBe(output.sha256);
   if (browser.status !== 'checks-passed' || !('outputs' in browser)) throw new Error('No detached output');
   const browserPng = browser.outputs.find(output => output.name === 'result.png')!;
-  expect(await readFile(join(fixture.out, '0001-result.png'))).toEqual(Buffer.from(browserPng.base64, 'base64'));
+  expect(await readFile(join(fixture.out, '0001-product.png-result.png'))).toEqual(Buffer.from(browserPng.base64, 'base64'));
   for (const output of cli.rows[0]!.outputs) expect(hash(await readFile(join(fixture.out, output.path)))).toBe(output.sha256);
-  const native = unzipSync(await readFile(join(fixture.out, '0001-result.gimpshop')));
+  const native = unzipSync(await readFile(join(fixture.out, '0001-product.png-result.gimpshop')));
   const manifest = JSON.parse(new TextDecoder().decode(native['manifest.json']));
   expect(manifest.layers).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'source', visible: false, hasMask: true })]));
   expect(JSON.parse(new TextDecoder().decode(native['method.json']))).toEqual(fixture.method);
   expect((await decodeRgba8Png(native['layers/source.png']!)).data).toEqual(fixture.source.rgba);
-  const archiveBytes = await readFile(join(fixture.out, '0001-result.gimpshop'));
+  const archiveBytes = await readFile(join(fixture.out, '0001-product.png-result.gimpshop'));
   const parsedProject = await parseGimpshopProject(new File([Uint8Array.from(archiveBytes).buffer], 'result.gimpshop'));
   expect(parsedProject.document.layers.map(layer => layer.id)).toEqual(['result', 'source']);
   expect(parsedProject.document.layers[1]!.quad).toEqual(manifest.layers[1].quad);
@@ -67,10 +68,10 @@ it('continues after corrupt, unsupported and symlink inputs without touching the
   expect(await readFile(join(fixture.input, 'notes.txt'), 'utf8')).toBe('private');
 });
 it('refuses an existing destination without overwriting any previous output', async () => {
-  const fixture = await setup(); await mkdir(fixture.out); await writeFile(join(fixture.out, '0001-result.png'), 'prior');
+  const fixture = await setup(); await mkdir(fixture.out); await writeFile(join(fixture.out, '0001-product.png-result.png'), 'prior');
   await expect(runMethodFiles(fixture)).rejects.toThrow();
-  expect(await readFile(join(fixture.out, '0001-result.png'), 'utf8')).toBe('prior');
-  expect(await readdir(fixture.out)).toEqual(['0001-result.png']);
+  expect(await readFile(join(fixture.out, '0001-product.png-result.png'), 'utf8')).toBe('prior');
+  expect(await readdir(fixture.out)).toEqual(['0001-product.png-result.png']);
 });
 it('fences originals from output paths and detects changed bytes', async () => {
   const fixture = await setup(), path = join(fixture.input, 'product.png');
@@ -95,4 +96,121 @@ it('refuses an output that appears after destination admission', async () => {
   const bytes = new TextEncoder().encode('replacement');
   await expect(writeVerified(path, bytes, hash(bytes))).rejects.toThrow();
   expect(await readFile(path, 'utf8')).toBe('prior');
+});
+
+it('resumes a completed destination only after verifying source, method, parameters and output bytes', async () => {
+  const fixture = await setup();
+  const first = await runMethodFiles(fixture), execute = vi.fn(executeMethodWork);
+  const progress = vi.fn();
+  expect(await runMethodFiles({ ...fixture, resume: true, execute, onProgress: progress })).toEqual(first);
+  expect(execute).not.toHaveBeenCalled();
+  expect(progress).toHaveBeenCalledWith(expect.objectContaining({ skipped: true }));
+  await expect(runMethodFiles({ ...fixture, resume: true, parameters: { margin: 0.15 } })).rejects.toThrow('existing-output-hash-mismatch');
+  const changed = { ...fixture.method, name: 'Different method' };
+  await expect(runMethodFiles({ ...fixture, method: changed, resume: true })).rejects.toThrow('existing-output-hash-mismatch');
+  const output = join(fixture.out, first.rows[0]!.outputs[0]!.path);
+  await writeFile(output, 'corrupt');
+  await expect(runMethodFiles({ ...fixture, resume: true, execute })).rejects.toThrow('existing-output-hash-mismatch');
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readFile(output, 'utf8')).toBe('corrupt');
+});
+it('syncs each photo before progress and resumes at photo four after an interruption with a torn journal tail', async () => {
+  const fixture = await setup();
+  for (let i = 0; i < 4; i++) await writeFile(join(fixture.input, `${i}.png`), fixture.bytes);
+  await expect(runMethodFiles({ ...fixture, onProgress: async progress => {
+    const lines = (await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trim().split('\n');
+    expect(lines).toHaveLength(progress.completed);
+    if (progress.completed === 3) throw new Error('simulated-crash');
+  } })).rejects.toThrow('simulated-crash');
+  await writeFile(join(fixture.out, 'rows.ndjson'), '{"torn":', { flag: 'a' });
+  const execute = vi.fn(executeMethodWork), progress = vi.fn();
+  const result = await runMethodFiles({ ...fixture, resume: true, execute, onProgress: progress });
+  expect(result).toMatchObject({ count: 5, written: 5 });
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(progress.mock.calls.slice(0, 3).every(([item]) => item.skipped)).toBe(true);
+  expect((await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trim().split('\n')).toHaveLength(5);
+});
+it('mirrors nested product folders and creates a missing destination parent recursively', async () => {
+  const fixture = await setup();
+  await mkdir(join(fixture.input, 'product', 'detail'), { recursive: true });
+  await writeFile(join(fixture.input, 'product', 'detail', 'photo.png'), fixture.bytes);
+  const out = join(fixture.out, 'nested', 'run');
+  const result = await runMethodFiles({ ...fixture, out });
+  const row = result.rows.find(row => row.source === 'product/detail/photo.png')!;
+  expect(row.status).toBe('written');
+  expect(row.outputs.map(output => output.path)).toEqual(['product/detail/0001-photo.png-result.png', 'product/detail/0001-photo.png-result.gimpshop']);
+  for (const output of row.outputs) expect(hash(await readFile(join(out, output.path)))).toBe(output.sha256);
+});
+it('writes failed-check drafts only into needs-check and includes them in a sorted contact sheet', async () => {
+  const fixture = await setup();
+  const { localMethodIdentity } = await import('@/lib/automation/generalImage/methodLocalCatalog');
+  const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
+    targetProfile: { ...fixture.method.artifact.targetProfile, width: 119, height: 119 },
+    checks: [...fixture.method.artifact.checks, { ...await localMethodIdentity('subject-fill'), scope: 'subject' as const, unit: 'fraction' as const, required: true, tolerance: 0 }],
+  } };
+  const result = await runMethodFiles({ ...fixture, method });
+  expect(result).toMatchObject({ written: 0, needsCheck: 1 });
+  expect(result.rows[0]!.outputs).toHaveLength(2);
+  expect(result.rows[0]!.outputs.every(output => output.path.startsWith('needs-check/'))).toBe(true);
+  expect(await readdir(fixture.out)).not.toContain('0001-product.png-result.png');
+  const sheet = await readFile(join(fixture.out, 'needs-check.html'), 'utf8');
+  expect(sheet).toContain('needs-check/0001-product.png-result.png');
+  const { methodContactSheet } = await import('./methodRun');
+  const row = result.rows[0]!;
+  const sorted = methodContactSheet([{ ...row, source: 'far.png', thresholdDistance: 0.8 }, { ...row, source: 'near.png', thresholdDistance: 0.1 }]);
+  expect(sorted.indexOf('near.png')).toBeLessThan(sorted.indexOf('far.png'));
+});
+it('does not deliver a candidate when the original changes during execution', async () => {
+  const fixture = await setup();
+  const result = await runMethodFiles({ ...fixture, execute: async work => {
+    const result = await executeMethodWork(work);
+    await writeFile(join(fixture.input, 'product.png'), 'external-change');
+    return result;
+  } });
+  expect(result.rows[0]).toMatchObject({ status: 'needs-check', originalUnchanged: false, outputs: [], failures: ['original-changed-during-run'] });
+  expect(await readdir(fixture.out)).not.toContain('0001-product.png-result.png');
+});
+it('verifies an orphan output after a crash and never overwrites conflicting bytes', async () => {
+  const fixture = await setup();
+  await expect(runMethodFiles({ ...fixture, onProgress: () => { throw new Error('crash'); } })).rejects.toThrow('crash');
+  // A crash before the append leaves files without their row; deterministic encoding can recover them.
+  await writeFile(join(fixture.out, 'rows.ndjson'), '');
+  const firstBytes = await readFile(join(fixture.out, '0001-product.png-result.png'));
+  const result = await runMethodFiles({ ...fixture, resume: true });
+  expect(result.written).toBe(1);
+  expect(await readFile(join(fixture.out, '0001-product.png-result.png'))).toEqual(firstBytes);
+});
+it('caps workers to a bounded memory allowance and validates jobs', () => {
+  expect(methodWorkerCount(32, 100 * 1024 ** 3)).toBe(4);
+  expect(methodWorkerCount(2, 6 * 1024 ** 3)).toBe(1);
+  expect(methodWorkerCount(2, 11 * 1024 ** 3)).toBe(2);
+  expect(() => methodWorkerCount(0)).toThrow('Jobs');
+  expect(() => methodWorkerCount(1.5)).toThrow('Jobs');
+});
+it('accepts WebP through the existing colour-managed browser decoder', async () => {
+  const fixture = await setup();
+  const decoder = await import('../marketplaceBatch/decode');
+  const bytes = Buffer.from('RIFF0000WEBPpayload');
+  const decodeToSrgb = vi.fn(async () => ({ ok: true as const, source: { ...fixture.source, format: 'webp' as const, orientation: 1, alphaInput: true } }));
+  const result = await decoder.decodeSourceSrgb(bytes, async () => ({ decodeToSrgb, close: async () => {} }));
+  expect(decodeToSrgb).toHaveBeenCalledWith(bytes, 'webp');
+  expect(result.ok).toBe(true);
+  await writeFile(join(fixture.input, 'product.webp'), bytes);
+  const execute = vi.fn(executeMethodWork);
+  const managed = vi.spyOn(decoder, 'decodeSourceSrgb').mockImplementation(async input => input[0] === 82 ? result : decoder.decodeSource(input));
+  try { expect((await runMethodFiles({ ...fixture, execute })).written).toBe(2); }
+  finally { managed.mockRestore(); }
+});
+it('refuses symlink output folders during resume', async () => {
+  const fixture = await setup();
+  await runMethodFiles(fixture);
+  await mkdir(join(fixture.root, 'elsewhere'));
+  await symlink(join(fixture.root, 'elsewhere'), join(fixture.out, 'linked'));
+  const journal = JSON.parse((await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trim());
+  journal.outputs[0].path = 'linked/result.png';
+  await writeFile(join(fixture.out, 'rows.ndjson'), JSON.stringify(journal) + '\n');
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...fixture, resume: true, execute })).rejects.toThrow('existing-output-hash-mismatch');
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readdir(join(fixture.root, 'elsewhere'))).toEqual([]);
 });

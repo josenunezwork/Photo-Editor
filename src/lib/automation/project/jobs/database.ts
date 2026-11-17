@@ -1,4 +1,3 @@
-import { sha256Text } from '@/lib/automation/core/digest';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal } from './projectMethodTypes';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
@@ -664,6 +663,7 @@ export class AutomationJobsDatabase {
   readonly policy: AutomationJobsPolicy;
   private readonly options: AutomationJobsDatabaseOptions;
   private readonly envelope: AutomationIdbEnvelope;
+  private methodStorage?: ReturnType<typeof import('./projectMethodStorage').createProjectMethodStorage>;
 
   constructor(options: AutomationJobsDatabaseOptions = {}) {
     this.options = options;
@@ -1356,99 +1356,43 @@ export class AutomationJobsDatabase {
     });
   }
 
-  /** The exact prior row is stored before the Library transaction, never in portable method metadata. */
+  private async loadMethodStorage() {
+    if (this.methodStorage) return this.methodStorage;
+    const { createProjectMethodStorage } = await import('./projectMethodStorage');
+    return this.methodStorage ??= createProjectMethodStorage({
+      transact: this.transact.bind(this),
+      load: this.load.bind(this),
+      now: () => this.now,
+      requestResult,
+      canonicalJson,
+      bumpedTime,
+      isLeaseCurrent,
+      validateRecord: record => assertRecordStorable(record, this.policy),
+    });
+  }
+
   async writeMethodPublicationData(input: ProjectMethodPublicationData): Promise<boolean> {
     const data = structuredClone(input);
-    if (data.priorRef.originalHandle || !['handle', 'snapshot'].includes(data.priorSourceKind)) return false;
-    const digest = await sha256Text(canonicalJson(data));
-    if (!data.operationId || !data.commandId || !data.nextTileDocumentId || !Number.isSafeInteger(data.nextRevision) || data.nextRevision < 0
-      || data.id !== `publication:${data.jobId}:${data.ordinal}`) return false;
-    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
-      const job = decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(data.jobId)));
-      const item = decodeAutomationJobItem(await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([data.jobId, data.ordinal])));
-      const target = job?.plan.projectMethod?.targets[data.ordinal];
-      if (!job || job.plan.target.kind !== 'project' || job.plan.target.projectId !== data.projectId || !target || item?.methodKeep?.state !== 'intent'
-        || item.methodKeep.operationId !== data.operationId || data.priorRef.id !== target.documentRefId
-        || data.priorRef.source.kind !== 'snapshot' || (target.headTileDocumentId === null ? data.priorSourceKind !== 'handle' : data.priorSourceKind !== 'snapshot' || data.priorRef.source.tileDocumentId !== target.headTileDocumentId)
-        || (data.priorRef.revisionAtAdd ?? null) !== target.revisionAtAdd || (data.priorRef.versions?.length ?? 0) !== target.versionCount) return false;
-      const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
-      if (await requestResult(publications.get(data.id))) return false;
-      await requestResult(publications.add({ ...data, digest })); return true;
-    });
+    return (await this.loadMethodStorage()).writeMethodPublicationData(data);
   }
 
   async readMethodPublicationData(operationId: string): Promise<ProjectMethodPublicationData | null> {
-    const stored = await this.transact(AUTOMATION_METHOD_PUBLICATIONS_STORE, 'readonly', async ({ store }) =>
-      await requestResult(store(AUTOMATION_METHOD_PUBLICATIONS_STORE).index('byOperationId').get(operationId)) as (ProjectMethodPublicationData & { digest: string }) | undefined);
-    if (!stored) return null;
-    const { digest, ...data } = stored;
-    return data.operationId === operationId && !data.priorRef.originalHandle && await sha256Text(canonicalJson(data)) === digest ? data : null;
+    return (await this.loadMethodStorage()).readMethodPublicationData(operationId);
   }
 
-  /** Candidate bytes and their successful item receipt settle together, without a Library write. */
   async stageMethodCandidate(jobId: string, fence: AutomationJobFence, input: ProjectMethodCandidateRecord): Promise<AutomationJobMutationResult> {
     const candidate = structuredClone(input);
-    const checked = await this.load(jobId);
-    const module = await import('./projectMethodCandidate');
-    if (!checked.job || checked.job.plan.kind !== PROJECT_METHOD_JOB_KIND || candidate.jobId !== jobId
-      || !await module.validateMethodCandidate(checked.job.plan, candidate)) return { status: 'invalid-transition' };
-    const bytes = module.methodCandidateByteLength(candidate);
-    if (bytes > 1024 * 1024 * 1024) return { status: 'invalid-transition' };
-    const planJson = canonicalJson(checked.job.plan);
-    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
-      const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE), candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
-      const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId))), now = this.now;
-      if (!record || !isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
-      const summary = record.batchSummary;
-      const item = decodeAutomationJobItem(await requestResult(items.get([jobId, candidate.ordinal])));
-      if (canonicalJson(record.plan) !== planJson || !summary || summary.activeOrdinal !== candidate.ordinal || !item || item.status !== 'running'
-        || item.exportCount || candidate.id !== `method:${jobId}:${candidate.ordinal}`) return { status: 'invalid-transition' };
-      const ledgerRows = await requestResult(items.getAll()) as AutomationJobItem[];
-      const storedBytes = ledgerRows.reduce((sum, row) => sum + (decodeAutomationJobItem(row)?.methodResult?.storageBytes ?? 0), 0);
-      if (await requestResult(candidates.getKey(candidate.id)) || storedBytes + bytes > 4 * 1024 * 1024 * 1024) return { status: 'invalid-transition' };
-      const methodResult = { candidateId: candidate.id, payloadDigest: candidate.payloadDigest, storageBytes: bytes, executionJson: canonicalJson(candidate.receipt) };
-      const nextItem = { ...item, status: 'succeeded' as const, endedAt: now, methodResult };
-      if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
-      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary,
-        completed: summary.completed + 1, processed: summary.processed + 1, nextOrdinal: candidate.ordinal + 1, activeOrdinal: null, activeTimeMs: null } }, this.policy);
-      await requestResult(candidates.add(candidate)); await requestResult(items.put(nextItem)); await requestResult(jobs.put(next));
-      return { status: 'updated', job: next };
-    });
+    return (await this.loadMethodStorage()).stageMethodCandidate(jobId, fence, candidate);
   }
 
   async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {
-    const snapshot = await this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readonly', async ({ store }) => ({
-      job: decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(jobId))),
-      item: decodeAutomationJobItem(await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([jobId, ordinal]))),
-      candidate: await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(`method:${jobId}:${ordinal}`)) as ProjectMethodCandidateRecord | undefined,
-    }));
-    const { job, item, candidate } = snapshot;
-    if (!job || !item?.methodResult || !candidate || candidate.jobId !== jobId || candidate.ordinal !== ordinal
-      || item.methodResult.candidateId !== candidate.id || item.methodResult.payloadDigest !== candidate.payloadDigest
-      || item.methodResult.executionJson !== canonicalJson(candidate.receipt)) return null;
-    return await (await import('./projectMethodCandidate')).validateMethodCandidate(job.plan, candidate) ? candidate : null;
+    return (await this.loadMethodStorage()).readMethodCandidate(jobId, ordinal);
   }
 
-  /** Compare-and-set journals fence duplicate clicks and uncertain cross-database publication. */
-  /**
-   * Withdraws a Keep intent whose publication never started. The publication receipt is written before the Library head
-   * can change, so its absence in the same transaction proves the head did not move; any receipt keeps the intent.
-   */
-  async releaseMethodKeepIntent(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
-    const expectedJson = canonicalJson(expected);
+  /** Withdraws an intent that published nothing; see the storage method for the receipt rule. */
+  async releaseMethodKeepIntent(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal, confirmedNoOp = false): Promise<AutomationJobMutationResult> {
     if (expected.state !== 'intent' || expected.publication) return { status: 'invalid-transition' };
-    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
-      const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE);
-      const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
-      const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
-      if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !item?.methodKeep
-        || canonicalJson(item.methodKeep) !== expectedJson) return { status: 'invalid-transition' };
-      if (await requestResult(store(AUTOMATION_METHOD_PUBLICATIONS_STORE).index('byOperationId').get(expected.operationId))) return { status: 'invalid-transition' };
-      const { methodKeep: _withdrawn, ...rest } = item;
-      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, this.now) }, this.policy);
-      await requestResult(items.put(rest)); await requestResult(jobs.put(next));
-      return { status: 'updated', job: next };
-    });
+    return (await this.loadMethodStorage()).releaseMethodKeepIntent(jobId, ordinal, canonicalJson(expected), expected.operationId, confirmedNoOp);
   }
 
   async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null, journal: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
@@ -1457,24 +1401,7 @@ export class AutomationJobsDatabase {
     assertDurableAutomationMetadataSafe(parsed);
     const captured = JSON.parse(canonicalJson(parsed)) as ProjectMethodKeepJournal;
     const expectedJson = canonicalJson(expected);
-    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
-      const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE);
-      const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
-      const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
-      if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)
-        || !item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson) return { status: 'invalid-transition' };
-      if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(item.methodResult.candidateId))) return { status: 'invalid-transition' };
-      const from = item.methodKeep;
-      const allowed = !from ? captured.state === 'intent' : from.operationId === captured.operationId && (
-        from.state === 'intent' && ['kept', 'uncertain'].includes(captured.state)
-        || from.state === 'uncertain' && !from.publication && captured.state === 'kept'
-        || from.state === 'kept' && captured.state === 'undo-intent'
-        || from.state === 'undo-intent' && ['undone', 'uncertain'].includes(captured.state));
-      if (!allowed || from?.publication && canonicalJson(from.publication) !== canonicalJson(captured.publication)) return { status: 'invalid-transition' };
-      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, this.now) }, this.policy);
-      await requestResult(items.put({ ...item, methodKeep: captured })); await requestResult(jobs.put(next));
-      return { status: 'updated', job: next };
-    });
+    return (await this.loadMethodStorage()).writeMethodKeepJournal(jobId, ordinal, expectedJson, captured);
   }
 
   /** Atomically claims the next pending target and records its durable boundary. */

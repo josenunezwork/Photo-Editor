@@ -57,10 +57,12 @@ export function isGenerationOnlyRequest(text: string): boolean {
  */
 export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePromptDecision {
   const requestText = input.requestText.trim();
+  // The engine keeps the photo's size, so it cannot extend one; Ask's on-device extension is the whole answer.
+  if (imageEngineFallbackKind(requestText) === 'extension') return { kind: 'none' };
   if (!input.canConnect || !requestText || input.hasTools && (input.hasDraft || imageEngineFallbackKind(requestText) === null)) return { kind: 'none' };
 
   if (input.hasDraft) {
-    const skippedGeneration = input.skippedParts?.find(part => isGenerationOnlyRequest(part))?.trim();
+    const skippedGeneration = input.skippedParts?.find(part => isGenerationOnlyRequest(part) && imageEngineFallbackKind(part) !== 'extension')?.trim();
     if (!skippedGeneration) return { kind: 'none' };
     return {
       kind: 'one-line',

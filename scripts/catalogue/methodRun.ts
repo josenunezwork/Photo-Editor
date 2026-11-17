@@ -1,18 +1,26 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
-import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
-import { prepareCatalogueMethod } from './localMethod';
+import { createMethodWorker, executeMethodWork, methodWorkerCount, type MethodWork, type MethodWorkResult } from './methodWorker';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-export interface MethodRunOptions { readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters }
+export interface MethodRunOptions {
+  readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
+  readonly resume?: boolean; readonly jobs?: number;
+  /** A directory of agent-supplied mattes named by the original file's sha256 (`--mattes`). */
+  readonly mattes?: string;
+  readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
+  /** In-process execution is available for small hosts and deterministic tests. */
+  readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
+}
 export interface MethodRunRow {
   readonly source: string; readonly sourceSha256: string | null; readonly originalUnchanged: boolean | null;
   readonly status: 'written' | 'needs-check'; readonly failures: readonly string[];
   readonly outputs: readonly { readonly path: string; readonly sha256: string; readonly verified: true }[];
   readonly execution?: unknown;
+  readonly thresholdDistance?: number | null;
 }
 export function assertMethodDestination(input: string, destination: string) {
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate.');
@@ -31,55 +39,187 @@ export async function verifyMethodOriginal(path: string, digest: string, maximum
   if (hash(await readOriginal(path, maximumBytes)) !== digest) throw new Error('original-changed-during-run');
 }
 export async function writeVerified(path: string, bytes: Uint8Array, digest: string) {
-  await writeFile(path, bytes, { flag: 'wx' });
-  if (hash(await readFile(path)) !== digest) throw new Error('output-readback-hash-mismatch');
+  const file = await open(path, 'wx');
+  try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
+  if (hash(await readOriginal(path, bytes.byteLength)) !== digest) throw new Error('output-readback-hash-mismatch');
+  const parent = await open(dirname(path), constants.O_RDONLY);
+  try { await parent.sync(); } finally { await parent.close(); }
 }
-/** The only write authority is a fresh, disjoint destination. Every image runs independently and serially. */
+async function exists(path: string) {
+  try { return await lstat(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+}
+async function directory(path: string): Promise<void> {
+  const info = await exists(path);
+  if (info) { if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Output directories must not be symlinks.'); return; }
+  await directory(dirname(path));
+  try { await mkdir(path); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  const created = await lstat(path);
+  if (!created.isDirectory() || created.isSymbolicLink()) throw new Error('Output directories must not be symlinks.');
+}
+async function canonicalDestination(path: string): Promise<string> {
+  const info = await exists(path);
+  if (info) {
+    if (info.isSymbolicLink() || !info.isDirectory()) throw new Error('Output must be a regular directory.');
+    return realpath(path);
+  }
+  return join(await canonicalDestination(dirname(path)), basename(path));
+}
+async function sourceEntries(root: string, prefix = ''): Promise<string[]> {
+  const entries = await readdir(join(root, prefix), { withFileTypes: true });
+  const nested = await Promise.all(entries.map(entry => entry.isDirectory()
+    ? sourceEntries(root, join(prefix, entry.name)) : Promise.resolve([join(prefix, entry.name)])));
+  return nested.flat().sort();
+}
+async function readOutput(destination: string, path: string) {
+  if (!path || path !== relative(destination, resolve(destination, path)) || path.startsWith('..' + sep)) throw new Error('Invalid journal output path.');
+  let parent = dirname(path);
+  while (parent !== '.') {
+    const info = await lstat(join(destination, parent));
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Invalid journal output directory.');
+    parent = dirname(parent);
+  }
+  return readOriginal(join(destination, path), Number.MAX_SAFE_INTEGER);
+}
+async function deliver(destination: string, path: string, bytes: Uint8Array, digest: string, resume: boolean) {
+  await directory(dirname(join(destination, path)));
+  if (resume && await exists(join(destination, path))) {
+    if (hash(await readOutput(destination, path)) !== digest) throw new Error('existing-output-hash-mismatch');
+    return;
+  }
+  await writeVerified(join(destination, path), bytes, digest);
+}
+function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>) {
+  if (!('checks' in result.receipt)) return null;
+  let distance = 0;
+  for (const check of result.receipt.checks.filter(check => check.required && check.status !== 'pass')) {
+    const definition = invocation.method.artifact.checks.find(item => item.metric === check.metric);
+    if (!definition || check.value === null) return null;
+    const binding = 'maximum' in definition ? definition.maximum : 'tolerance' in definition ? definition.tolerance : 0;
+    const threshold = typeof binding === 'number' ? binding : invocation.parameters[binding.parameter] as number;
+    distance = Math.max(distance, Math.max(0, check.value - threshold) / Math.max(Math.abs(threshold), 0.000001));
+  }
+  return distance;
+}
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+export function methodContactSheet(rows: readonly MethodRunRow[]) {
+  const drafts = rows.filter(row => row.status === 'needs-check' && row.outputs.some(output => output.path.endsWith('.png')))
+    .sort((a, b) => (a.thresholdDistance ?? Infinity) - (b.thresholdDistance ?? Infinity) || a.source.localeCompare(b.source));
+  return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Photos to check</title>'
+    + '<style>body{font:16px system-ui;margin:32px;background:#eee;color:#222}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}figure{margin:0;padding:16px;background:white}img{width:100%;height:220px;object-fit:contain}figcaption{overflow-wrap:anywhere}p{margin:8px 0}</style>'
+    + '<h1>Photos to check</h1><p>Drafts, closest to the method’s threshold first. Originals are preserved. These drafts are separate from the accepted output.</p><main>'
+    + drafts.map(row => { const png = row.outputs.find(output => output.path.endsWith('.png'))!;
+      const href = png.path.split(sep).map(encodeURIComponent).join('/');
+      return `<figure><a href="${href}"><img src="${href}" alt="Draft for ${escapeHtml(row.source)}"></a><figcaption>${escapeHtml(row.source)}<p>${escapeHtml(row.failures.join('; '))}</p><p>Threshold distance: ${row.thresholdDistance ?? 'unavailable'}</p></figcaption></figure>`;
+    }).join('') + '</main>';
+}
+/** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 export async function runMethodFiles(options: MethodRunOptions) {
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters);
+  const jobs = methodWorkerCount(options.jobs);
   if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
   const input = await realpath(options.input);
   if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
-  const output = resolve(options.out), destination = join(await realpath(dirname(output)), basename(output));
+  const destination = await canonicalDestination(resolve(options.out));
   assertMethodDestination(input, destination);
-  const entries = (await readdir(input, { withFileTypes: true })).filter(entry => !entry.isDirectory()).map(entry => entry.name).sort();
-  // mkdir without recursive refuses even an empty existing directory and any symlink at the destination.
-  await mkdir(destination);
-  const rows: MethodRunRow[] = [];
-  for (const [index, name] of entries.entries()) {
-    const path = join(input, name), outputs: MethodRunRow['outputs'][number][] = [];
-    let sourceSha256: string | null = null, originalUnchanged: boolean | null = null, execution: unknown;
-    try {
-      const bytes = await readOriginal(path, invocation.method.artifact.limits.bytes);
-      sourceSha256 = hash(bytes);
-      if (!['.png', '.jpg', '.jpeg'].includes(extname(name).toLowerCase())) throw new Error('unsupported-input-format');
-      const result = await prepareCatalogueMethod({ method: invocation.method, bytes, parameters: invocation.parameters });
-      execution = result.receipt;
-      await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
-      originalUnchanged = true;
-      if (result.status !== 'checks-passed') throw new Error(result.receipt.failures.join('; '));
-      const encoded = await encodeLocalMethodOutputs(result.candidate, invocation.method, result.receipt);
-      // Source is checked again immediately before delivery, after native encoding has yielded.
-      await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
-      for (const output of encoded) {
-        const relative = `${String(index + 1).padStart(4, '0')}-${output.name}`;
-        await writeVerified(join(destination, relative), output.bytes, output.sha256);
-        outputs.push({ path: relative, sha256: output.sha256, verified: true });
-      }
-      await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
-      rows.push({ source: name, sourceSha256, originalUnchanged, status: 'written', failures: [], outputs, execution });
-    } catch (error) {
-      if (sourceSha256) {
-        try { await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes); originalUnchanged = true; }
-        catch { originalUnchanged = false; }
-      }
-      rows.push({ source: name, sourceSha256, originalUnchanged, status: 'needs-check', failures: [error instanceof Error ? error.message : 'local-execution-failed'], outputs, execution });
+  const entries = await sourceEntries(input);
+  const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
+  if (await exists(destination) && !options.resume) throw new Error('Destination exists; use --resume to verify and continue.');
+  await directory(destination);
+  const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
+    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input };
+  const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
+  await deliver(destination, 'run.json', bindingBytes, hash(bindingBytes), !!options.resume);
+  const journalPath = join(destination, 'rows.ndjson');
+  const previous = new Map<string, MethodRunRow>();
+  if (options.resume && await exists(journalPath)) {
+    const bytes = await readOriginal(journalPath, Number.MAX_SAFE_INTEGER);
+    const complete = bytes.lastIndexOf(10) + 1;
+    for (const line of Buffer.from(bytes.subarray(0, complete)).toString('utf8').split('\n').filter(Boolean)) {
+      const row = JSON.parse(line) as MethodRunRow;
+      if (!entries.includes(row.source) || !Array.isArray(row.outputs) || !['written', 'needs-check'].includes(row.status)) throw new Error('Invalid journal row.');
+      previous.set(row.source, row);
     }
+    // A killed append can leave only an incomplete final record; committed rows remain intact.
+    if (complete !== bytes.length) { const file = await open(journalPath, constants.O_WRONLY | constants.O_NOFOLLOW); try { await file.truncate(complete); await file.sync(); } finally { await file.close(); } }
+  }
+  const journal = await open(journalPath, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW);
+  const folderCounts = new Map<string, number>();
+  const numbers = entries.map(name => { const folder = dirname(name), number = (folderCounts.get(folder) ?? 0) + 1; folderCounts.set(folder, number); return number; });
+  const rows: MethodRunRow[] = new Array(entries.length);
+  let next = 0, completed = 0, stopped = false;
+  let append = Promise.resolve();
+  const workers: ReturnType<typeof createMethodWorker>[] = [];
+  try {
+    const runWorker = async () => {
+      const worker = !options.execute ? createMethodWorker() : undefined;
+      if (worker) workers.push(worker);
+      const execute = options.execute ?? worker?.execute ?? executeMethodWork;
+      while (!stopped) {
+        const index = next++; if (index >= entries.length) return;
+        const name = entries[index]!, path = join(input, name), outputs: MethodRunRow['outputs'][number][] = [];
+        let sourceSha256: string | null = null, originalUnchanged: boolean | null = null, execution: unknown;
+        let row: MethodRunRow, skipped = false;
+        try {
+          const bytes = await readOriginal(path, invocation.method.artifact.limits.bytes);
+          sourceSha256 = hash(bytes);
+          const prior = previous.get(name);
+          if (prior?.sourceSha256 === sourceSha256) {
+            for (const output of prior.outputs) if (hash(await readOutput(destination, output.path)) !== output.sha256) throw new Error('resume-output-hash-mismatch');
+          }
+          const outputBase = join(prior?.status === 'needs-check' ? 'needs-check' : '', dirname(name), `${String(numbers[index]).padStart(4, '0')}-${basename(name)}-result`);
+          if (prior && prior.sourceSha256 === sourceSha256 && prior.originalUnchanged === true && prior.outputs.length === 2
+            && ['.png', '.gimpshop'].every(extension => prior.outputs.some(output => output.path === outputBase + extension && output.verified === true && /^[a-f0-9]{64}$/.test(output.sha256)))) {
+            await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
+            row = prior; skipped = true;
+          } else {
+            if (prior && prior.sourceSha256 !== sourceSha256) throw new Error('resume-source-hash-mismatch');
+            if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extname(name).toLowerCase())) throw new Error('unsupported-input-format');
+            const result = await execute({ method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}) });
+            execution = result.receipt;
+            await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
+            originalUnchanged = true;
+            const prefix = result.status === 'checks-passed' ? '' : 'needs-check';
+            // Numbering is per folder, so unrelated products do not move existing output paths.
+            const number = numbers[index]!;
+            for (const output of result.outputs) {
+              const outputPath = join(prefix, dirname(name), `${String(number).padStart(4, '0')}-${basename(name)}-${output.name}`);
+              await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
+              await deliver(destination, outputPath, output.bytes, output.sha256, !!options.resume);
+              outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
+            }
+            await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
+            row = { source: name, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check', failures: result.receipt.failures,
+              outputs, execution, thresholdDistance: thresholdDistance(result, invocation) };
+          }
+        } catch (error) {
+          if (sourceSha256) {
+            try { await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes); originalUnchanged = true; }
+            catch { originalUnchanged = false; }
+          }
+          row = { source: name, sourceSha256, originalUnchanged, status: 'needs-check', failures: [error instanceof Error ? error.message : 'local-execution-failed'], outputs, execution };
+        }
+        rows[index] = row;
+        append = append.then(async () => {
+          if (!skipped) { await journal.writeFile(JSON.stringify(row) + '\n'); await journal.sync(); }
+          completed++;
+          await options.onProgress?.({ completed, count: entries.length, skipped, row });
+        });
+        try { await append; } catch (error) { stopped = true; throw error; }
+      }
+    };
+    const results = await Promise.allSettled(Array.from({ length: Math.min(jobs, entries.length) }, runWorker));
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed?.status === 'rejected') throw failed.reason;
+  } finally {
+    await Promise.all(workers.map(worker => worker.close()));
+    await journal.close();
   }
   const receipt = { schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
     localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length, written: rows.filter(row => row.status === 'written').length,
     needsCheck: rows.filter(row => row.status === 'needs-check').length, rows };
+  const sheet = new TextEncoder().encode(methodContactSheet(rows));
+  await deliver(destination, 'needs-check.html', sheet, hash(sheet), !!options.resume);
   const receiptBytes = new TextEncoder().encode(JSON.stringify(receipt, null, 2) + '\n');
-  await writeVerified(join(destination, 'receipt.json'), receiptBytes, hash(receiptBytes));
+  await deliver(destination, 'receipt.json', receiptBytes, hash(receiptBytes), !!options.resume);
   return receipt;
 }

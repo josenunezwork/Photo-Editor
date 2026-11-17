@@ -158,6 +158,7 @@ export function ProjectsSection() {
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const selectHubProject = useLibraryStore((state) => state.selectHubProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
+  const addDocumentsToProject = useLibraryStore((state) => state.addDocumentsToProject);
   const actions = useCanvasActions();
   const duplicate = useProjectDuplicateWorkflow();
   const creation = useProjectCreationWorkflow('hub');
@@ -429,7 +430,7 @@ export function ProjectsSection() {
       const summary = await ingestFilesToProject(
         sources,
         request.projectId,
-        { addDocumentToProject },
+        { addDocumentToProject, addDocumentsToProject },
         {
           onProgress: (done, total) => {
             if (!isCurrentIngest(request)) return;

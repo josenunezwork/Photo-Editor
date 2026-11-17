@@ -335,6 +335,41 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('agent-ask-draft-extra')).toBe('assets/[name]-[hash].js');
   });
 
+  it('fetches canvas extension separately from the Ask workspace', () => {
+    expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts'))
+      .toBe('canvas-extension');
+    expect(emittedChunkFileName('canvas-extension')).toBe('canvas-extension-lazy/[name]-[hash].js');
+  });
+
+  it('defers the Jobs target ledger reader separately from the review UI', () => {
+    expect(manualChunkForPinnedSource('/project/src/lib/automation/project/jobs/targetResultsSnapshot.ts'))
+      .toBe('target-results-snapshot');
+    expect(emittedChunkFileName('target-results-snapshot')).toBe('target-review-lazy/[name]-[hash].js');
+  });
+
+  it('keeps method execution and output encoding off the installed paths in every build mode', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const file of ['projectMethodCandidate', 'projectMethodExecutor', 'projectMethodKeep', 'projectMethodLibrary', 'projectMethodStorage']) {
+        expect(manualChunkForPinnedSource(`/project/src/lib/automation/project/jobs/${file}.ts`, mode))
+          .toBe('project-method');
+      }
+      for (const file of ['methodAutomation', 'methodInvocation', 'methodLocalCatalog', 'methodLocalRunner']) {
+        expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`, mode))
+          .toBe('project-method');
+      }
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodOutputs.ts', mode))
+        .toBe('project-method');
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodProtocol.ts', mode))
+        .toBe(mode === 'agentic' ? 'agent-image-task' : 'project-method-contracts');
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodLocalOperations.ts', mode))
+        .toBe('agent-set-pixels');
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/project/jobs/projectMethodTypes.ts', mode))
+        .toBeUndefined();
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/recipe/localMethodCommand.ts', mode))
+        .toBeUndefined();
+    }
+  });
+
   it('defers the other-photo review and recipe saver until its sheet opens', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const file of ['AskSetSheet.tsx', 'askSetRecipe.ts']) {
@@ -924,11 +959,32 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/binaryTransport.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/candidateChangeRects.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/collateralFacts.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionRepairProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionRepairTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/compositionProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/criticCoverageKernel.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/detailRetention.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodAutomation.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodInvocation.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLocalCatalog.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalFraming.ts': ['agent-set-pixels', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalOperations.ts': ['agent-set-pixels', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalPixels.ts': ['agent-set-pixels', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLocalRunner.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLocalSubject.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodOutputs.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodRecipeProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodRecipeTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodReferenceWitness.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodRegionPreparationProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodRegionPreparationTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodSampleProof.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodSampleSelection.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodSupportSetPreparationTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodVersionModel.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelPreparation.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelPreparation.worker.ts': ['pixelPreparation.worker', 'agent-image-task'],
@@ -1009,6 +1065,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskStrength.tsx': ['agent-ask-draft', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts': ['canvas-extension', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProgress.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts': ['agent-ask-replay', 'agent-run'],

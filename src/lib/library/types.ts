@@ -89,6 +89,15 @@ export interface LibraryDocumentRef {
 }
 
 /**
+ * A ref as stored in a project row. `thumbnailRev` names the record in the
+ * thumbnail store that holds its thumbnail; it never appears on refs handed to
+ * callers, and anything set there is replaced when the row is written.
+ */
+export interface StoredLibraryDocumentRef extends LibraryDocumentRef {
+  thumbnailRev?: string;
+}
+
+/**
  * The four capture facts the Library reads from an ingested photo, and nothing
  * else: no GPS, no lens data, no maker notes. Produced by the bounded parser in
  * `bulkIngest`'s lazy chunk (`captureMetadata.ts`); every field is optional
