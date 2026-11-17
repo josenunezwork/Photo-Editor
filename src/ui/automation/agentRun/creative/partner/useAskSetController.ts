@@ -635,9 +635,11 @@ export function useAskSetController(options: {
           let cutoutSeed: AskSetWorkingCutoutSeed | null = null;
           let cutoutMethod: SubjectCutoutMethod | null = null;
           let hasFace = false;
+          let portraitEvidence = false;
 
           if (segmentationMod) {
             try {
+              const { hasPortraitFaceEvidenceV1 } = await import('@/lib/automation/agent/creativePartner/regions/faceRegionMask');
               let detectedFace = false;
               const outcome = await segmentationMod.computeSubjectCutout(
                 {
@@ -652,11 +654,13 @@ export function useAskSetController(options: {
                   retainRuntime: true,
                   onFaceGrid: face => {
                     detectedFace = face !== null;
+                    portraitEvidence = hasPortraitFaceEvidenceV1(face);
                   },
                 },
               );
               if (abort.signal.aborted) return;
               hasFace = detectedFace || Boolean(outcome?.faceGrid);
+              portraitEvidence ||= hasPortraitFaceEvidenceV1(outcome?.faceGrid);
               if (outcome?.alpha) {
                 cutoutMethod = outcome.method;
                 const rawSeed = outcome.seedAlpha;
@@ -736,8 +740,8 @@ export function useAskSetController(options: {
           const beforeUrl = makePngUrl(analyzed.beforePng);
 
           const filteredBySubject =
-            (compiled.subjectFilter === 'product' && hasFace)
-            || (compiled.subjectFilter === 'portrait' && !hasFace);
+            (compiled.subjectFilter === 'product' && portraitEvidence)
+            || (compiled.subjectFilter === 'portrait' && !portraitEvidence);
           const isRefSource = entry.id === unchangedReferenceTileId;
 
           if (filteredBySubject || isRefSource) {
@@ -816,7 +820,8 @@ export function useAskSetController(options: {
           }
 
           const afterUrl = makePngUrl(rendered.afterPng);
-          const defaultNote = describeDefaultTileNote(compiled, analyzed.matteConfidence);
+          const subjectUncertain = compiled.subjectFilter === 'product' && hasFace && !portraitEvidence;
+          const defaultNote = subjectUncertain ? COPY.noteSubjectUncertain : describeDefaultTileNote(compiled, analyzed.matteConfidence);
           internal.defaultNote = defaultNote;
 
           patchTile(entry.id, prev => ({
@@ -824,7 +829,7 @@ export function useAskSetController(options: {
             status: 'ready',
             beforeUrl,
             afterUrl,
-            checked: analyzed.matteConfidence !== 'low',
+            checked: analyzed.matteConfidence !== 'low' && !subjectUncertain,
             skipped: false,
             hasFace,
             matteConfidence: analyzed.matteConfidence,

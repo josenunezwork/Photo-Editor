@@ -15,6 +15,16 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { useAskSetController } from './useAskSetController';
+import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+
+const segmentation = vi.hoisted(() => ({ face: null as FaceConfidenceGridV1 | null }));
+vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
+  warmSubjectCutoutRuntime: async () => undefined,
+  computeSubjectCutout: async (_source: unknown, _signal: unknown, _inference: unknown, options: { onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void }) => {
+    options.onFaceGrid?.(segmentation.face);
+    return null;
+  },
+}));
 
 const storage = vi.hoisted(() => ({ available: 0 }));
 vi.mock('@/lib/library/projectDocumentAccess', () => ({ loadProjectDocuments: async () => ({
@@ -26,12 +36,33 @@ const project: LibraryProject = { id: 'project', name: 'Photos', createdAt: 1, u
     layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${i + 1}` } })) };
 
 beforeEach(() => {
+  segmentation.face = null;
   useAgentWorkspaceStore.setState({ projectScopeId: null });
   useEditorStore.setState({ document: null });
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
   rememberProjectPhotoSelection(project.id, []);
   vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:preview'; } static revokeObjectURL() {} });
+});
+
+it.each([false, true])('requires corroborated portrait evidence before skipping a product candidate (%s)', async portraitEvidence => {
+  segmentation.face = { grid: new Float32Array(256 * 256), portraitEvidence,
+    preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: 20, sourceHeight: 20,
+      padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 } };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('put every product on white')));
+  expect(result.current.view.tiles).toHaveLength(3);
+  for (const tile of result.current.view.tiles) {
+    expect(tile.skipped).toBe(portraitEvidence);
+    expect(tile.checked).toBe(false);
+    expect(tile.note).toBe(portraitEvidence ? COPY.noteSkippedPortrait : COPY.noteSubjectUncertain);
+  }
+});
+
+it('reports uncertain portrait classification instead of claiming absence from missing evidence', async () => {
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make all portraits warmer')));
+  expect(result.current.view.tiles.every(tile => tile.skipped && tile.note === COPY.noteSkippedNotPortrait)).toBe(true);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 

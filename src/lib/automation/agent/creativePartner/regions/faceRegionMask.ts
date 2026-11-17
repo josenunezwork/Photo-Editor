@@ -9,6 +9,12 @@ const MODEL_CELLS = MODEL_EDGE * MODEL_EDGE;
 export interface FaceConfidenceGridV1 {
   readonly grid: Float32Array;
   readonly preprocess: LocalSegmentationPreprocessV1;
+  readonly portraitEvidence?: boolean;
+}
+
+/** A treatment region can be tiny; a portrait label needs a substantial face with head/body context. */
+export function hasPortraitFaceEvidenceV1(face: FaceConfidenceGridV1 | null | undefined): boolean {
+  return face?.portraitEvidence === true;
 }
 
 function classProbability(logits: ArrayLike<number>, offset: number, mask: number): number {
@@ -64,6 +70,7 @@ export function deriveFaceConfidenceGridFromLogitsV1(
   const retained = new Uint8Array(MODEL_CELLS);
   const queue = new Int32Array(MODEL_CELLS);
   let totalFaceCells = 0;
+  let portraitEvidence = false;
 
   for (let y = y0; y < y1; y += 1) {
     for (let x = x0; x < x1; x += 1) {
@@ -72,6 +79,8 @@ export function deriveFaceConfidenceGridFromLogitsV1(
       let head = 0;
       let tail = 0;
       let peak = 0;
+      let probabilitySum = 0;
+      let minX = MODEL_EDGE, minY = MODEL_EDGE, maxX = 0, maxY = 0;
       visited[start] = 1;
       queue[tail++] = start;
       while (head < tail) {
@@ -80,6 +89,9 @@ export function deriveFaceConfidenceGridFromLogitsV1(
         if (p > peak) peak = p;
         const cx = cur % MODEL_EDGE;
         const cy = (cur - cx) / MODEL_EDGE;
+        probabilitySum += p;
+        minX = Math.min(minX, cx); maxX = Math.max(maxX, cx);
+        minY = Math.min(minY, cy); maxY = Math.max(maxY, cy);
         if (cx > x0 && active[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; queue[tail++] = cur - 1; }
         if (cx + 1 < x1 && active[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = 1; queue[tail++] = cur + 1; }
         if (cy > y0 && active[cur - MODEL_EDGE] && !visited[cur - MODEL_EDGE]) { visited[cur - MODEL_EDGE] = 1; queue[tail++] = cur - MODEL_EDGE; }
@@ -88,6 +100,20 @@ export function deriveFaceConfidenceGridFromLogitsV1(
       if (tail >= minComponentCells && peak >= 0.62) {
         for (let i = 0; i < tail; i += 1) retained[queue[i]!] = 1;
         totalFaceCells += tail;
+        const fw = maxX - minX + 1, fh = maxY - minY + 1;
+        if (tail >= validArea * .01 && probabilitySum / tail >= .75 && fw / fh >= .4 && fw / fh <= 1.8
+          && tail / (fw * fh) >= .35) {
+          let contextCells = 0;
+          for (let sy = Math.max(y0, minY - Math.ceil(fh * .4)); sy < Math.min(y1, maxY + fh + 1); sy++) {
+            for (let sx = Math.max(x0, minX - Math.ceil(fw * .4)); sx < Math.min(x1, maxX + Math.ceil(fw * .4) + 1); sx++) {
+              // Face-skin alone confuses warm food and packaging with a face. Hair above or body/clothes
+              // below must corroborate the component before it can exclude a photo from a product request.
+              const mask = sy < minY + fh * .4 ? 0b000010 : sy > maxY ? 0b010100 : 0;
+              if (mask && classProbability(logits, (sy * MODEL_EDGE + sx) * 6, mask) >= .70) contextCells++;
+            }
+          }
+          if (contextCells >= tail * .25) portraitEvidence = true;
+        }
       }
     }
   }
@@ -210,7 +236,7 @@ export function deriveFaceConfidenceGridFromLogitsV1(
     field[i] = v <= 0.015 ? 0 : v >= 0.995 ? 1 : v;
   }
 
-  return Object.freeze({ grid: field, preprocess });
+  return Object.freeze({ grid: field, preprocess, portraitEvidence });
 }
 
 /** Bilinearly upsamples a 256×256 feathered face confidence grid to an arbitrary document or working size. */
