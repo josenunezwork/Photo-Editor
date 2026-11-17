@@ -51,3 +51,12 @@ it('terminates a stalled browser probe and releases the caller', async () => {
   expect(await pending).toBeNull();
   expect(terminate).toHaveBeenCalledOnce();
 });
+
+
+it('stays quiet when the browser cannot create workers', async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('Worker', undefined);
+  vi.stubGlobal('fetch', fetcher);
+  expect(await probeEngineConnection({ kind: 'discover' })).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+});

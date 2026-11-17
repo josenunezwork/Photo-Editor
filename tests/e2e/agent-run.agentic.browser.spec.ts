@@ -39,6 +39,7 @@ import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
 /** The `connect-src` origins ADR 0046 permits in this artifact, and only these. */
 const OPENAI_ORIGIN = 'https://api.openai.com';
 const GEMINI_ORIGIN = 'https://generativelanguage.googleapis.com';
+const ENGINE_DISCOVERY_URL = 'http://127.0.0.1:48732/v1/discover';
 
 /**
  * A synthetic key: 48 repetitions of one character. It satisfies the store's
@@ -257,16 +258,25 @@ function cspDirective(policy: string, name: string): string[] {
 }
 
 async function openAskProviderControls(page: Page, fresh = true): Promise<Locator> {
+  const foreign = watchForeignRequests(page, new URL(test.info().project.use.baseURL as string).origin);
   if (fresh) await prepareProLayeredDocument(page);
   await agentRunShortcut(page).click();
   const host = page.locator('[data-creative-partner-host="true"]');
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
+  expect(foreign, 'Opening Ask must make no foreign request').toEqual([]);
+  // More Options explicitly checks the engine; provider setup adds no further recipient or request.
+  const discovery = page.waitForRequest(ENGINE_DISCOVERY_URL);
   await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
+  const request = await discovery;
+  expect(request.method()).toBe('GET');
+  expect(request.postData()).toBeNull();
+  expect(request.headers().authorization).toBeUndefined();
+  expect(foreign).toEqual([ENGINE_DISCOVERY_URL]);
   await expect(host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true })).toBeVisible();
   return host;
 }
 
-test('Ask shows no stored provider keys and opening setup sends nothing', async ({ page }) => {
+test('Ask shows no stored provider keys and provider setup adds no request beyond the explicit engine check', async ({ page }) => {
   const errors = collectBrowserErrors(page);
   const foreign = watchForeignRequests(page, new URL(test.info().project.use.baseURL as string).origin);
   const host = await openAskProviderControls(page);
@@ -275,7 +285,7 @@ test('Ask shows no stored provider keys and opening setup sends nothing', async 
   for (const provider of ['openai-browser', 'gemini-browser']) {
     await expect(disclosure.getByTestId(`agent-browser-provider-state-${provider}`)).toHaveText('No key');
   }
-  expect(foreign).toEqual([]);
+  expect(foreign).toEqual([ENGINE_DISCOVERY_URL]);
   errors.assertClean();
 });
 

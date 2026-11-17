@@ -1,9 +1,9 @@
-import { runEngineProbe, type EngineProbeInput, type EngineProbeResult } from './runEngineProbe';
+import type { EngineProbeInput, EngineProbeResult } from './runEngineProbe';
 
 /** A worker keeps expected loopback failures out of the page's resource-error console. */
 export function probeEngineConnection(input: EngineProbeInput): Promise<EngineProbeResult> {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) return Promise.resolve(null);
-  if (typeof Worker === 'undefined') return runEngineProbe(input);
+  if (typeof Worker === 'undefined') return Promise.resolve(null);
   return new Promise(resolve => {
     let worker: Worker;
     try { worker = new Worker(new URL('./generalImageConnection.worker.ts', import.meta.url), { type: 'module' }); }

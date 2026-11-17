@@ -309,8 +309,9 @@ export function AskExperience(props: AskExperienceProps) {
   const liveDraftActive = view.currentDraft !== null && view.publication !== 'committed' && view.publication !== 'uncertain';
   const skippedParts = view.reply?.kind === 'draft' ? (view.reply.skipped ?? []) : [];
   const projectReply = latestMessage && props.projectRequest?.matches(latestMessage.text) ? latestMessage.reply ?? null : null;
+  const canOfferEngine = !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive;
   const enginePromptInput = {
-    canConnect: !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined,
+    canConnect: canOfferEngine && onConnectEngine !== undefined,
     requestText: engineWords,
     hasDraft: currentRequestDrafted,
     hasTools,
@@ -320,13 +321,13 @@ export function AskExperience(props: AskExperienceProps) {
   };
   const enginePrompt = decideAskEnginePrompt(enginePromptInput);
   const needsEngineCheck = latestMessage !== undefined && decideAskEnginePrompt({ ...enginePromptInput, requestText: latestMessage.text,
-    canConnect: !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive && onCheckEngine !== undefined }).kind !== 'none';
+    canConnect: canOfferEngine && onCheckEngine !== undefined }).kind !== 'none';
   const checkedEngineFor = useRef(0);
   const replySettledForPrompt = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   useEffect(() => {
-    if (!replySettledForPrompt || !needsEngineCheck || !onCheckEngine || sendCount === 0 || checkedEngineFor.current === sendCount) return;
+    if (!latestMessage || !replySettledForPrompt || !needsEngineCheck || !onCheckEngine || sendCount === 0 || checkedEngineFor.current === sendCount) return;
     checkedEngineFor.current = sendCount;
-    onCheckEngine(latestMessage!.text);
+    onCheckEngine(latestMessage.text);
   }, [latestMessage, needsEngineCheck, onCheckEngine, replySettledForPrompt, sendCount]);
   if (replySettledForPrompt && enginePrompt.kind === 'full' && latestMessage && firstEnginePromptRef.current.messageId === null) {
     firstEnginePromptRef.current.messageId = latestMessage.id;

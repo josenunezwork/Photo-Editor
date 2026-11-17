@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 export type EngineProbeInput = Readonly<{ kind: 'discover' }> | Readonly<{ kind: 'connect'; challenge: string }> | Readonly<{ kind: 'status'; address: string }>;
@@ -7,9 +8,11 @@ export type EngineProbeResult = Readonly<{ kind: 'status'; worker: GeneralImageW
 export async function runEngineProbe(input: EngineProbeInput): Promise<EngineProbeResult> {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) return null;
   try {
-    const { createGeneralImageWorkerClient, GENERAL_IMAGE_WORKER_ORIGIN } = await import('@/lib/automation/generalImage/client');
     const signal = AbortSignal.timeout(2500);
-    if (input.kind === 'status') return { kind: 'status', worker: await createGeneralImageWorkerClient(input.address).status(signal) };
+    if (input.kind === 'status') {
+      const { createGeneralImageWorkerClient } = await import('@/lib/automation/generalImage/client');
+      return { kind: 'status', worker: await createGeneralImageWorkerClient(input.address).status(signal) };
+    }
     const body = input.kind === 'connect' ? JSON.stringify({ challenge: input.challenge }) : undefined;
     const response = await fetch(`${GENERAL_IMAGE_WORKER_ORIGIN}/v1/${input.kind}`, {
       method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {}, body,

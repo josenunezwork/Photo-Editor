@@ -1048,7 +1048,7 @@ export function workerOutputFileName(kind: WorkerOutputFileKind): string {
 
 /** Ask and the image engine construct these workers; editor workers keep their own aggregate. */
 export function workerEntryFileName(chunk: { readonly name: string }): string {
-  return ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker'].includes(chunk.name)
+  return ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker', 'generalImageConnection.worker'].includes(chunk.name)
     ? 'agent-lazy/[name]-[hash].js'
     : workerOutputFileName('entry');
 }
