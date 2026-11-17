@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { loadProjectDocumentComposite, loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
+import { loadProjectDocumentFittedComposite, loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
 import {
   admittedVersionReviewBuffer, admittedVersionReviewDimensions, fittedVersionReviewSize,
+  VERSION_REVIEW_PREVIEW_EDGE,
   type VersionReviewBodyProps, type VersionReviewChoice, type VersionReviewMetadata, type VersionReviewPreview,
   type VersionReviewSource,
 } from './versionReviewModel';
@@ -43,30 +44,33 @@ async function readPreview(source: VersionReviewSource, canvas: HTMLCanvasElemen
     || (source.height !== undefined && source.height !== metadata.height)
     || (source.fidelity !== undefined && source.fidelity !== metadata.fidelity)) return { status: 'corrupt', metadata };
   if (!admittedVersionReviewDimensions(metadata.width, metadata.height)) return { status: 'oversize', metadata };
-  const pixels = await loadProjectDocumentComposite(source.tileDocumentId);
+  const fitted = await loadProjectDocumentFittedComposite(source.tileDocumentId, VERSION_REVIEW_PREVIEW_EDGE);
   if (!current()) return null;
-  if (!pixels) return { status: 'missing', metadata };
-  if (pixels.width !== metadata.width || pixels.height !== metadata.height
-    || pixels.data.byteLength !== metadata.width * metadata.height * 4) return { status: 'corrupt', metadata };
-  if (!admittedVersionReviewBuffer(pixels.data.buffer.byteLength, metadata.width, metadata.height)) return { status: 'oversize', metadata };
-  if (!canvas || typeof createImageBitmap !== 'function') return { status: 'display-unavailable', metadata };
+  if (!fitted) return { status: 'missing', metadata };
+  if (fitted.sourceWidth !== metadata.width || fitted.sourceHeight !== metadata.height) {
+    return { status: 'corrupt', metadata };
+  }
   const size = fittedVersionReviewSize(metadata.width, metadata.height);
-  let bitmap: ImageBitmap | null = null;
+  const { pixels } = fitted;
+  if (pixels.width !== size.width || pixels.height !== size.height
+    || pixels.data.byteLength !== size.width * size.height * 4) return { status: 'corrupt', metadata };
+  if (!admittedVersionReviewBuffer(pixels.data.buffer.byteLength, size.width, size.height)) return { status: 'oversize', metadata };
+  if (!canvas) return { status: 'display-unavailable', metadata };
   try {
-    const image = new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height);
-    bitmap = await createImageBitmap(image, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' });
-    if (!current()) return null;
-    if (bitmap.width !== size.width || bitmap.height !== size.height) return { status: 'display-unavailable', metadata };
     canvas.width = size.width; canvas.height = size.height;
     const context = canvas.getContext('2d');
     if (!context) { clearCanvas(canvas); return { status: 'display-unavailable', metadata }; }
-    context.drawImage(bitmap, 0, 0);
+    const clamped = new Uint8ClampedArray(pixels.data);
+    const image = typeof ImageData === 'function'
+      ? new ImageData(clamped, size.width, size.height)
+      : ({ data: clamped, width: size.width, height: size.height } as ImageData);
+    context.putImageData(image, 0, 0);
     return { status: 'ready', metadata };
   } catch {
     if (!current()) return null;
     clearCanvas(canvas);
     return { status: 'display-unavailable', metadata };
-  } finally { bitmap?.close(); }
+  }
 }
 
 /** Two fitted canvases retain display pixels; the serialized task retains at most one full composite. */

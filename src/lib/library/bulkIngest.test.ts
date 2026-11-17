@@ -279,7 +279,7 @@ describe('sequencing and summary', () => {
     expect(progress.mock.calls).toEqual([[1, 3], [2, 3], [3, 3]]);
   });
 
-  it('reports a storage-budget breach as a clean skip', async () => {
+  it('reports a storage-budget breach as a clean skip with its space diagnostic intact', async () => {
     parsePhotoshopBufferMock.mockReturnValue({
       header: { width: 8, height: 6 },
       document: { width: 8, height: 6, name: 'shot', revision: 1, layers: [] },
@@ -287,13 +287,14 @@ describe('sequencing and summary', () => {
       layerAssets: {},
       maskAssets: {},
     } as never);
-    saveSnapshotMock.mockRejectedValue(new Error('Project document snapshots exceed the aggregate storage budget.'));
+    const diagnostic = 'Not enough browser storage: needs 48.0 MB (36.0 MB more than the 12.0 MB available); up to 240.0 MB can be freed by removing saved snapshots or versions in Projects.';
+    saveSnapshotMock.mockRejectedValue(new Error(diagnostic));
 
     const { deps } = captureRefs();
 
     const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }], 'p1', deps);
 
-    expect(summary).toEqual({ added: 0, skipped: [{ name: 'huge.psd', reason: 'storage budget' }], total: 1, stopped: false });
+    expect(summary).toEqual({ added: 0, skipped: [{ name: 'huge.psd', reason: diagnostic }], total: 1, stopped: false });
   });
 
   it('adds nothing when the signal is already aborted', async () => {

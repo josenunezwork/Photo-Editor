@@ -15,7 +15,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, Pin, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -295,6 +295,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const openProjectAutomation = useLibraryStore((state) => state.openProjectAutomation);
   const searchHitRefId = useLibraryStore((state) => state.hubSearchHitRefId);
   const restoreDocumentVersion = useLibraryStore((state) => state.restoreDocumentVersion);
+  const setDocumentVersionPinned = useLibraryStore((state) => state.setDocumentVersionPinned);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
 
   const actions = useCanvasActions();
@@ -2021,10 +2022,44 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                                         <span className="numeric text-[10px] text-muted">
                                           {formatProjectBytes(version.estimatedBytes)}
                                         </span>
-                                        <span className="text-[9px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'}>
+                                        <span className="text-[9px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'} data-doc-version-pinned={version.pinned ? 'true' : undefined}>
                                           {version.fidelity === 'editable' ? 'Editable' : version.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
+                                          {version.pinned ? ` · ${PROJECT_DETAIL_COPY.versionPinnedBadge}` : ''}
                                         </span>
                                       </span>
+                                      <Tooltip
+                                        content={working
+                                          ? PROJECT_BUSY_REFUSAL
+                                          : version.pinned
+                                            ? PROJECT_DETAIL_COPY.unpinVersionTooltip
+                                            : PROJECT_DETAIL_COPY.pinVersionTooltip}
+                                        side="top"
+                                      >
+                                        <button
+                                          aria-label={refusedProjectControlName(
+                                            version.pinned
+                                              ? PROJECT_DETAIL_COPY.unpinVersion(description)
+                                              : PROJECT_DETAIL_COPY.pinVersion(description),
+                                            working ? PROJECT_BUSY_REFUSAL : null,
+                                          )}
+                                          aria-pressed={Boolean(version.pinned)}
+                                          className={`focus-ring inline-flex h-6 w-6 items-center justify-center rounded border transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${
+                                            version.pinned
+                                              ? 'border-accent/40 bg-accent/15 text-accent hover:bg-accent/25'
+                                              : 'border-transparent text-secondary hover:border-border hover:bg-hover hover:text-primary'
+                                          }`}
+                                          data-doc-version-pin={version.id}
+                                          disabled={working}
+                                          onClick={() => {
+                                            void setDocumentVersionPinned(project.id, ref.id, version.id, !version.pinned).catch(() => {
+                                              actions?.showToast(PROJECT_DETAIL_COPY.pinVersionFailed, 'error');
+                                            });
+                                          }}
+                                          type="button"
+                                        >
+                                          <Pin aria-hidden="true" className="h-3 w-3" />
+                                        </button>
+                                      </Tooltip>
                                       <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Open a copy in a new tab'} side="top">
                                         <button
                                           aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.openVersionCopy(description), working ? PROJECT_BUSY_REFUSAL : null)}

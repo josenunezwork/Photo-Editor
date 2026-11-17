@@ -32,12 +32,14 @@ interface Visit {
   dispose: () => void;
 }
 
+const MAX_REVIEWABLE_VERSIONS = 256;
+
 function sourceIdentity(ref: LibraryDocumentRef): string {
   return JSON.stringify([ref.id, ref.title, ref.addedAt, ref.width, ref.height, ref.layerCount, ref.revisionAtAdd,
     ref.source.kind, ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
     ref.source.kind === 'snapshot' ? ref.source.fidelity : null,
     (ref.versions ?? []).map(version => [version.id, version.tileDocumentId, version.savedAt, version.estimatedBytes,
-      version.revisionAtSave, version.fidelity, version.title, version.width, version.height, version.layerCount])]);
+      version.revisionAtSave, version.fidelity, version.title, version.width, version.height, version.layerCount, Boolean(version.pinned)])]);
 }
 function libraryShown(projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
   return library.hubSection === 'projects' && library.hubProjectId === projectId
@@ -148,7 +150,7 @@ export function useProjectVersionReviewWorkflow(projectId: string, bindings: Por
     const refs = projects.length === 1 ? projects[0].documents.filter(ref => ref.id === refId) : [];
     const ref = refs.length === 1 ? refs[0] : null;
     const versions = ref?.versions ?? [];
-    if (!ref || ref.source.kind !== 'snapshot' || versions.length === 0 || versions.length > 5
+    if (!ref || ref.source.kind !== 'snapshot' || versions.length === 0 || versions.length > MAX_REVIEWABLE_VERSIONS
       || new Set(versions.map(version => version.id)).size !== versions.length) { setNotice(COPY.invalid); return false; }
     const reservation = bindings.reserve();
     if (!reservation) { setNotice(COPY.busy); return false; }

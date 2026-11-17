@@ -145,6 +145,8 @@ export interface LibraryDocumentVersion {
   width?: number;
   height?: number;
   layerCount?: number;
+  /** When true, this version is pinned (“keep forever”) and never auto-evicted. */
+  pinned?: boolean;
 }
 
 export type LibraryDocumentSource =

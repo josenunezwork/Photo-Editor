@@ -523,6 +523,192 @@ describe('importProjectArchive', () => {
     expect(result.skipped).toHaveLength(1);
     expect(result.skipped[0]?.title).toBe('Away');
   });
+
+  it('preserves every collection field across both snapshot and linked-file archive entries on real restore', async () => {
+    const { IDBFactory } = await import('fake-indexeddb');
+    const { encodeRgba8Png } = await import('@/lib/export/pngWriter');
+    const { ingestFilesToProject } = await import('@/lib/library/bulkIngest');
+    const { saveProjectDocumentSnapshotDetailed } = await import('@/lib/library/projectDocuments');
+    const { appendProjectDocument, loadProject, saveProject } = await import('@/lib/library/libraryDb');
+
+    const previousIdb = globalThis.indexedDB;
+    const previousImageData = globalThis.ImageData;
+    globalThis.indexedDB = new IDBFactory();
+    if (typeof globalThis.ImageData === 'undefined') {
+      globalThis.ImageData = class FakeImageData {
+        readonly data: Uint8ClampedArray;
+        readonly width: number;
+        readonly height: number;
+        constructor(data: Uint8ClampedArray, width: number, height: number) {
+          this.data = data;
+          this.width = width;
+          this.height = height;
+        }
+      } as unknown as typeof ImageData;
+    }
+    try {
+      const handlePngA = encodeRgba8Png(solidBuffer(3, 2, 17));
+      const handlePngB = encodeRgba8Png(solidBuffer(5, 4, 83));
+      const handlePngC = encodeRgba8Png(solidBuffer(2, 3, 141));
+      const sourceProject = makeProject({
+        name: 'Autumn Portraits',
+        notes: 'Deliver one warm edit and one monochrome version.',
+        colorTag: 'orange',
+        documents: [
+          snapshotRef({
+            id: 'snap-pick',
+            title: 'Sunset — hero',
+            width: 4,
+            height: 2,
+            layerCount: 1,
+            addedAt: 10_000,
+            rating: 5,
+            flag: 'pick',
+          }),
+          handleRef({
+            id: 'handle-rated-pick',
+            title: 'Portrait: elderly woman',
+            width: 3,
+            height: 2,
+            layerCount: 1,
+            addedAt: 20_000,
+            rating: 4,
+            flag: 'pick',
+          }),
+          handleRef({
+            id: 'handle-reject',
+            title: 'Studio / gray-haired man',
+            width: 5,
+            height: 4,
+            layerCount: 1,
+            addedAt: 30_000,
+            rating: 2,
+            flag: 'reject',
+          }),
+          handleRef({
+            id: 'handle-plain',
+            title: 'Unrated candidate',
+            width: 2,
+            height: 3,
+            layerCount: 1,
+            addedAt: 40_000,
+          }),
+        ],
+      });
+
+      const built = await buildProjectArchiveWithManifest(sourceProject, {
+        loadSnapshot: async (tileDocumentId) =>
+          tileDocumentId === 'tile-1' ? oneLayerSnapshot('Sunset — hero') : null,
+        resolveHandleFile: async (ref) => {
+          const bytes = ref.id === 'handle-rated-pick'
+            ? handlePngA
+            : ref.id === 'handle-reject'
+              ? handlePngB
+              : handlePngC;
+          return new File([bytes.slice().buffer as ArrayBuffer], `${ref.id}.png`, { type: 'image/png' });
+        },
+        encodePixels: fakeEncode,
+      });
+
+      const parsed = parseProjectArchive(built.bytes);
+      const result = await importProjectArchive(parsed, {
+        existingProjectNames: ['Autumn Portraits'],
+        createProject: async (input) => {
+          const created: LibraryProject = {
+            id: 'restored-proj',
+            name: input.name,
+            createdAt: 50_000,
+            updatedAt: 50_000,
+            documents: [],
+            ...(input.notes !== undefined ? { notes: input.notes } : {}),
+            ...(input.colorTag !== undefined ? { colorTag: input.colorTag } : {}),
+          };
+          await saveProject(created);
+          return created;
+        },
+        addDocumentToProject: async (projectId, ref) => {
+          await appendProjectDocument(projectId, ref, Date.now());
+        },
+        archiveToSnapshot: (bytes) => syncArchiveToSnapshot(bytes, { decodePng: fakeDecode }),
+        saveSnapshot: (snapshotInput) => saveProjectDocumentSnapshotDetailed(snapshotInput),
+        ingestFiles: (sources, projectId) =>
+          ingestFilesToProject(sources, projectId, {
+            addDocumentToProject: async (targetId, ref) => {
+              await appendProjectDocument(targetId, ref, Date.now());
+            },
+          }),
+      });
+
+      expect(result.added).toBe(4);
+      expect(result.skipped).toEqual([]);
+
+      const restored = await loadProject(result.projectId);
+      expect(restored).not.toBeNull();
+      expect(restored?.name).toBe('Autumn Portraits (2)');
+      expect(restored?.notes).toBe('Deliver one warm edit and one monochrome version.');
+      expect(restored?.colorTag).toBe('orange');
+      expect(restored?.documents).toHaveLength(4);
+      expect(restored?.documents.map((doc) => ({
+        title: doc.title,
+        width: doc.width,
+        height: doc.height,
+        layerCount: doc.layerCount,
+        addedAt: doc.addedAt,
+        rating: doc.rating,
+        flag: doc.flag,
+        sourceKind: doc.source.kind,
+        fidelity: doc.source.kind === 'snapshot' ? doc.source.fidelity : undefined,
+      }))).toEqual([
+        {
+          title: 'Sunset — hero',
+          width: 4,
+          height: 2,
+          layerCount: 1,
+          addedAt: 10_000,
+          rating: 5,
+          flag: 'pick',
+          sourceKind: 'snapshot',
+          fidelity: 'editable',
+        },
+        {
+          title: 'Portrait: elderly woman',
+          width: 3,
+          height: 2,
+          layerCount: 1,
+          addedAt: 20_000,
+          rating: 4,
+          flag: 'pick',
+          sourceKind: 'snapshot',
+          fidelity: 'editable',
+        },
+        {
+          title: 'Studio / gray-haired man',
+          width: 5,
+          height: 4,
+          layerCount: 1,
+          addedAt: 30_000,
+          rating: 2,
+          flag: 'reject',
+          sourceKind: 'snapshot',
+          fidelity: 'editable',
+        },
+        {
+          title: 'Unrated candidate',
+          width: 2,
+          height: 3,
+          layerCount: 1,
+          addedAt: 40_000,
+          rating: undefined,
+          flag: undefined,
+          sourceKind: 'snapshot',
+          fidelity: 'editable',
+        },
+      ]);
+    } finally {
+      globalThis.indexedDB = previousIdb;
+      globalThis.ImageData = previousImageData;
+    }
+  });
 });
 
 describe('isProjectArchiveFile', () => {

@@ -203,7 +203,7 @@ import {
 } from '@/lib/shell/hubOpenTransition';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, IconButton, Tooltip } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { buildRulerTicks } from '@/lib/shell/rulers';
 import {
@@ -1982,6 +1982,7 @@ export function CanvasView() {
     projectName: string;
     addedDocuments: ArchiveResultItem[];
     skipped: ArchiveResultItem[];
+    sourceFile?: File;
   } | null>(null);
   const [confirmDeleteEmptyImport, setConfirmDeleteEmptyImport] = useState(false);
   const [inlineTextEdit, setInlineTextEditState] = useState<InlineTextEditState | null>(null);
@@ -9724,6 +9725,7 @@ export function CanvasView() {
         projectName: importedName,
         addedDocuments: result.addedDocuments,
         skipped: result.skipped,
+        sourceFile: file,
       });
       if (result.added > 0 && result.skipped.length === 0) {
         showToast(`Imported “${importedName}”.`, 'success');
@@ -9747,6 +9749,21 @@ export function CanvasView() {
       showToast(errorMessage(error, 'Could not delete the empty imported project.'), 'error');
     }
   }, [archiveImportResult, showToast]);
+
+  const retryEmptyArchiveImport = useCallback(async () => {
+    if (!archiveImportResult?.sourceFile) {
+      return;
+    }
+    const { projectId, sourceFile } = archiveImportResult;
+    setConfirmDeleteEmptyImport(false);
+    setArchiveImportResult(null);
+    try {
+      await useLibraryStore.getState().deleteProject(projectId);
+    } catch {
+      /* best-effort cleanup before retry */
+    }
+    await importProjectArchiveFile(sourceFile);
+  }, [archiveImportResult, importProjectArchiveFile]);
 
   const {
     captureLibrarySnapshot,
@@ -11147,13 +11164,18 @@ export function CanvasView() {
               </li>
             ))}
           </ul>
-          <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
+          <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap'}>
             <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setArchiveImportResult(null)} type="button">
               Open Empty Project
             </button>
             <button className={`focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`} onClick={() => setConfirmDeleteEmptyImport(true)} type="button">
               Delete Empty Project
             </button>
+            {archiveImportResult.sourceFile ? (
+              <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => void retryEmptyArchiveImport()} type="button">
+                Retry Import
+              </button>
+            ) : null}
           </div>
         </Dialog>
       ) : null}

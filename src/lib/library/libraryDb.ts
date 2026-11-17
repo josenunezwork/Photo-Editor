@@ -64,6 +64,7 @@ import type {
   ProjectDocumentVersionNextV1,
   RestoreProjectDocumentVersionConflictV1,
   RestoreProjectDocumentVersionExpectationV1,
+  VersionSaveEvictionOptionsV1,
 } from './libraryVersionActions';
 
 export type {
@@ -72,6 +73,7 @@ export type {
   CapacitySafeVersionResultV1,
   RestoreProjectDocumentVersionConflictV1,
   RestoreProjectDocumentVersionExpectationV1,
+  VersionSaveEvictionOptionsV1,
 } from './libraryVersionActions';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -127,8 +129,8 @@ export const MAX_PROJECT_DECISION_NOTE_CHARS = 160;
 export const MAX_LIBRARY_PROJECT_DECISIONS = 24;
 /** Residency cap for the recent-asset side-table. */
 export const MAX_RECENT_ASSETS = 24;
-/** Hard cap on retained per-document versions (oldest-`savedAt` LRU evicted). */
-export const MAX_DOCUMENT_VERSIONS = 5;
+/** Cap on unpinned auto-retained per-document versions; pinned versions are kept forever. */
+export const MAX_DOCUMENT_VERSIONS = 20;
 /**
  * Load-guard cap on a stored EXIF `make`/`model` string (IMP17). Deliberately
  * looser than the parser's own 64-byte write cap, and deliberately declared here
@@ -1109,13 +1111,18 @@ export async function pushProjectDocumentVersion(
   next: ProjectDocumentVersionNextV1,
   versionId: string,
   savedAt: number,
+  options?: VersionSaveEvictionOptionsV1,
 ): Promise<ProjectMutationResult> {
   const nextSnapshot = { ...next };
-  const { planProjectDocumentVersionV1 } = await loadLibraryVersionActions();
-  return mutateProjectTileReferences(
+  const optionsSnapshot = options ? { ...options } : undefined;
+  const [{ planProjectDocumentVersionV1 }, maintenance] = await Promise.all([
+    loadLibraryVersionActions(),
+    loadLibraryMaintenance(),
+  ]);
+  return maintenance.mutateProjectTileReferencesWithTileIntegrity(
     projectId,
     (project) => planProjectDocumentVersionV1(
-      project, refId, nextSnapshot, versionId, savedAt, MAX_DOCUMENT_VERSIONS,
+      project, refId, nextSnapshot, versionId, savedAt, MAX_DOCUMENT_VERSIONS, optionsSnapshot,
     ),
     'version-eviction',
     savedAt,
@@ -1224,6 +1231,9 @@ export function restoreProjectDocumentVersion(
   versionId: string,
   archivedHeadId: string,
   savedAt: number,
+  expected?: undefined,
+  assertMayRestore?: undefined,
+  restoredThumbnail?: string | null,
 ): Promise<ProjectMutationResult>;
 export function restoreProjectDocumentVersion(
   projectId: string,
@@ -1233,6 +1243,7 @@ export function restoreProjectDocumentVersion(
   savedAt: number,
   expected: RestoreProjectDocumentVersionExpectationV1,
   assertMayRestore?: () => boolean,
+  restoredThumbnail?: string | null,
 ): Promise<RestoreProjectDocumentVersionResultV1>;
 export async function restoreProjectDocumentVersion(
   projectId: string,
@@ -1242,11 +1253,13 @@ export async function restoreProjectDocumentVersion(
   savedAt: number,
   expected?: RestoreProjectDocumentVersionExpectationV1,
   assertMayRestore?: () => boolean,
+  restoredThumbnail?: string | null,
 ): Promise<RestoreProjectDocumentVersionResultV1> {
   // Snapshot primitive expectations before yielding. A caller changing its
   // review object while the lock is pending must not change what was approved.
   const expectation = expected === undefined ? undefined : { ...expected };
   const mayRestore = assertMayRestore;
+  const thumbnailSnapshot = restoredThumbnail;
   const { planRestoreProjectDocumentVersionV1 } = await loadLibraryVersionActions();
   let conflict: RestoreProjectDocumentVersionConflictV1 | null = null;
   const result = await mutateProjectTileReferences(projectId, (project) => {
@@ -1258,6 +1271,7 @@ export async function restoreProjectDocumentVersion(
       savedAt,
       expectation,
       mayRestore,
+      thumbnailSnapshot,
     );
     conflict = plan.conflict;
     return plan.project;
@@ -1759,7 +1773,11 @@ async function loadLibraryMaintenance(): Promise<LibraryMaintenance> {
     projectSyncConsentKey: projectSyncConsentKeyV1, projectSyncOperationKey: projectSyncOperationKeyV2,
     projectSyncWriteReplayKey: projectSyncWriteReplayKeyV2,
     seriesCleanupKey,
-    jsonBytes: creativeContinuityJsonBytes, journalDroppedTiles,
+    jsonBytes: creativeContinuityJsonBytes,
+    assertProjectStorable,
+    assertCanAddTileReferences,
+    cancelMaintenanceForReferences,
+    journalDroppedTiles,
     pendingError: (project, operationId, cause) => new ProjectDeletionCleanupPendingError(project, operationId, cause),
   });
   return libraryMaintenance;
@@ -1779,6 +1797,15 @@ export async function deleteProjectWithTileIntegrity(
   expectedDeletedAt?: number,
 ): Promise<LibraryProject | null> {
   return (await loadLibraryMaintenance()).deleteProjectWithTileIntegrity(id, now, expectedIncarnation, requireDeleted, expectedDeletedAt);
+}
+
+export async function removeProjectDocumentWithTileIntegrity(
+  projectId: string,
+  documentId: string,
+  updatedAt: number,
+  now = Date.now(),
+): Promise<ProjectMutationResult> {
+  return (await loadLibraryMaintenance()).removeProjectDocumentWithTileIntegrity(projectId, documentId, updatedAt, now);
 }
 
 /**
@@ -1978,7 +2005,8 @@ function isLibraryDocumentVersion(value: unknown): value is LibraryDocumentVersi
     && isOptionalTitle(version.title)
     && isOptionalDimension(version.width)
     && isOptionalDimension(version.height)
-    && isOptionalLayerCount(version.layerCount);
+    && isOptionalLayerCount(version.layerCount)
+    && (version.pinned === undefined || typeof version.pinned === 'boolean');
 }
 
 /** Optional bounded capture string: absent, or a non-empty, length-capped string. */

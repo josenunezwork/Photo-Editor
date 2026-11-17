@@ -1,3 +1,5 @@
+import { deflateSync, inflateSync } from 'fflate';
+
 import {
   computeCompressedPayloadChecksum,
   validRecoveryResourceDimensions,
@@ -143,7 +145,7 @@ export interface TileDocumentSnapshot {
   resources: Map<string, { manifest: LayerTileCheckpoint; tiles: RasterTile[] }>;
 }
 
-type StoredTileEncoding = 'solid-rgba8' | 'mask8' | 'mask8-rle' | 'rgba8-rle';
+type StoredTileEncoding = 'solid-rgba8' | 'mask8' | 'mask8-rle' | 'rgba8-rle' | 'rgba8-deflate';
 
 interface StoredTile extends RasterTile {
   encoding?: StoredTileEncoding;
@@ -158,7 +160,8 @@ function isStoredTileEncoding(value: unknown): value is StoredTileEncoding {
   return value === 'solid-rgba8'
     || value === 'mask8'
     || value === 'mask8-rle'
-    || value === 'rgba8-rle';
+    || value === 'rgba8-rle'
+    || value === 'rgba8-deflate';
 }
 
 function encodePackBits(source: Uint8Array, maxBytes: number): Uint8Array | null {
@@ -421,6 +424,14 @@ function encodeStoredTile(tile: RasterTile, fingerprint: string): StoredTile {
     }
   }
 
+  const deflated = deflateSync(raw, { level: 1 });
+  if (deflated.byteLength > 0 && deflated.byteLength < raw.byteLength) {
+    const owned = deflated.byteOffset === 0 && deflated.buffer.byteLength === deflated.byteLength
+      ? deflated
+      : deflated.slice();
+    return { ...tile, data: owned, encoding: 'rgba8-deflate', fingerprint };
+  }
+
   return { ...tile, data: raw.slice(), fingerprint };
 }
 
@@ -486,6 +497,15 @@ function decodeStoredTileData(tile: StoredTile): Uint8Array | null {
     case 'rgba8-rle': {
       return decodeRgbaPackBits(rawData, pixelCount);
     }
+    case 'rgba8-deflate': {
+      if (rawData.byteLength <= 0 || rawData.byteLength >= expectedByteLength) return null;
+      try {
+        const inflated = inflateSync(rawData, { out: new Uint8Array(expectedByteLength + 1) });
+        return inflated.byteLength === expectedByteLength ? inflated.slice(0, expectedByteLength) : null;
+      } catch {
+        return null;
+      }
+    }
     default:
       return null;
   }
@@ -501,6 +521,11 @@ const DOCUMENT_STORE = 'documents';
 const MANIFEST_STORE = 'manifests';
 const TILE_STORE = 'tiles';
 const RESOURCE_STORE = 'resources';
+const CAS_RESOURCE_PREFIX = '__cas__:';
+
+function casResourceKey(contentHash: string): string {
+  return `${CAS_RESOURCE_PREFIX}${contentHash}`;
+}
 
 const inFlightResourcesByDb = new Map<string, Map<string, number>>();
 
@@ -1161,6 +1186,92 @@ export class IndexedDbTileStore {
     };
   }
 
+  /**
+   * Streams validated tiles of a stored layer in bounded chunks without retaining
+   * the full decoded tile array in memory at once. Used to build fitted display
+   * previews for high-megapixel snapshots.
+   */
+  async scanLayerTiles(
+    documentId: string,
+    layerId: string,
+    begin: (meta: { width: number; height: number; tileSize: number }) => (tile: RasterTile) => void,
+  ): Promise<{ width: number; height: number; tileSize: number } | null> {
+    const manifest = await this.loadManifest(documentId, layerId);
+    if (!manifest) {
+      return null;
+    }
+
+    const expectedAddresses = tilesForRect(
+      manifest.width,
+      manifest.height,
+      { x: 0, y: 0, w: manifest.width, h: manifest.height },
+      manifest.tileSize,
+    ).map(tileAddressKey);
+    const manifestAddresses = Object.keys(manifest.fingerprints);
+    if (
+      expectedAddresses.length !== manifestAddresses.length
+      || expectedAddresses.some((address) => !(address in manifest.fingerprints))
+    ) {
+      return null;
+    }
+
+    const meta = { width: manifest.width, height: manifest.height, tileSize: manifest.tileSize };
+    const visit = begin(meta);
+    const CHUNK_SIZE = 64;
+
+    for (let offset = 0; offset < manifestAddresses.length; offset += CHUNK_SIZE) {
+      const slice = manifestAddresses.slice(offset, offset + CHUNK_SIZE);
+      const db = await this.open();
+      let chunkTiles: Array<StoredTile | undefined>;
+      try {
+        const transaction = db.transaction(TILE_STORE, 'readonly');
+        const store = transaction.objectStore(TILE_STORE);
+        chunkTiles = await Promise.all(slice.map((address) => {
+          const [column, row] = address.split(':').map(Number);
+          const key = tileStorageKey(documentId, layerId, { column: column ?? 0, row: row ?? 0 });
+          return idbRequest<StoredTile | undefined>(store.get(key));
+        }));
+      } finally {
+        db.close();
+      }
+
+      for (let index = 0; index < chunkTiles.length; index += 1) {
+        const tile = chunkTiles[index];
+        if (!tile) return null;
+        const address = slice[index] ?? '';
+        const [column, row] = address.split(':').map(Number);
+        const expectedWidth = Math.min(manifest.tileSize, manifest.width - (column ?? 0) * manifest.tileSize);
+        const expectedHeight = Math.min(manifest.tileSize, manifest.height - (row ?? 0) * manifest.tileSize);
+        if (
+          !Number.isInteger(column)
+          || !Number.isInteger(row)
+          || column! < 0
+          || row! < 0
+          || tile.column !== column
+          || tile.row !== row
+          || tile.width !== expectedWidth
+          || tile.height !== expectedHeight
+          || tile.fingerprint !== manifest.fingerprints[address]
+        ) {
+          return null;
+        }
+        const data = decodeStoredTileData(tile);
+        if (!data || data.byteLength !== tile.width * tile.height * 4 || tileFingerprint(data) !== manifest.fingerprints[address]) {
+          return null;
+        }
+        visit({
+          column: tile.column,
+          data,
+          height: tile.height,
+          row: tile.row,
+          width: tile.width,
+        });
+      }
+    }
+
+    return meta;
+  }
+
   pinInFlightResources(hashes: Iterable<string>): () => void {
     const pinned = [...new Set(hashes)].filter((hash) => hash.length > 0);
     if (pinned.length === 0) return () => undefined;
@@ -1502,6 +1613,232 @@ export class IndexedDbTileStore {
     };
   }
 
+  /**
+   * Lists the content-addressed resource hashes stored in `TILE_STORE` (Library
+   * snapshots keep `gimpshop-library-tiles` at schema v2 and share identical
+   * rasters across versions). Keys only: no stored pixels are read.
+   */
+  async listCasResourceHashes(): Promise<Set<string>> {
+    const db = await this.open();
+    try {
+      const store = db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE);
+      const range = typeof IDBKeyRange !== 'undefined'
+        ? IDBKeyRange.bound(CAS_RESOURCE_PREFIX, '__cas__;', false, true)
+        : undefined;
+      const keys = await idbRequest<IDBValidKey[]>(range ? store.getAllKeys(range) : store.getAllKeys());
+      const hashes = new Set<string>();
+      for (const key of keys) {
+        if (typeof key === 'string' && key.startsWith(CAS_RESOURCE_PREFIX)) hashes.add(key.slice(CAS_RESOURCE_PREFIX.length));
+      }
+      return hashes;
+    } finally {
+      db.close();
+    }
+  }
+
+  /** Stored byte lengths of the named resources; a missing or invalid record is left out. */
+  async casResourceByteLengths(hashes: Iterable<string>): Promise<Map<string, number>> {
+    const wanted = [...new Set(hashes)].filter((hash) => typeof hash === 'string' && hash.length > 0);
+    const sizes = new Map<string, number>();
+    if (wanted.length === 0) return sizes;
+    const db = await this.open();
+    try {
+      const store = db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE);
+      const values = await Promise.all(wanted.map((hash) => idbRequest<unknown>(store.get(casResourceKey(hash)))));
+      values.forEach((value, index) => {
+        const hash = wanted[index]!;
+        if (isAdmissibleStoredResourceRecord(value, hash)) sizes.set(hash, value.byteLength);
+      });
+      return sizes;
+    } finally {
+      db.close();
+    }
+  }
+
+  async loadCasResource(contentHash: string): Promise<LoadedRecoveryResourceRecord | null> {
+    if (typeof contentHash !== 'string' || contentHash.length === 0) return null;
+    const db = await this.open();
+    let stored: unknown;
+    try {
+      stored = await idbRequest<unknown>(
+        db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE).get(casResourceKey(contentHash)),
+      );
+    } finally {
+      db.close();
+    }
+    if (!isAdmissibleStoredResourceRecord(stored, contentHash)) {
+      return null;
+    }
+    const compressed = stored.data instanceof Uint8Array
+      ? stored.data.slice()
+      : new Uint8Array(await stored.data.arrayBuffer());
+    if (
+      compressed.byteLength !== stored.byteLength
+      || computeCompressedPayloadChecksum(compressed) !== stored.compressedChecksum
+    ) {
+      return null;
+    }
+    return {
+      contentHash: stored.contentHash,
+      format: stored.format,
+      width: stored.width,
+      height: stored.height,
+      rawByteLength: stored.rawByteLength,
+      byteLength: stored.byteLength,
+      compression: stored.compression,
+      compressedChecksum: stored.compressedChecksum,
+      compressed,
+    };
+  }
+
+  async saveCasDocument<Payload>(
+    record: TileDocumentRecord<Payload>,
+    casWrites: readonly StoredRecoveryResourceRecord[],
+    requiredHashes: readonly string[],
+    options: TileDocumentSaveOptions = {},
+  ): Promise<void> {
+    options = { ...options };
+    if (options.maxAggregateBytes !== undefined && (!Number.isSafeInteger(options.maxAggregateBytes) || options.maxAggregateBytes < 0)) {
+      throw new Error('The tile document aggregate budget is invalid.');
+    }
+    if (record.documentId.length === 0) {
+      throw new Error('Every tile resource must belong to its document checkpoint.');
+    }
+    if (new Set(record.resourceIds).size !== record.resourceIds.length) {
+      throw new Error('A tile document checkpoint cannot contain duplicate resource ids.');
+    }
+    const uniqueHashes = [...new Set(requiredHashes)];
+    if (uniqueHashes.some((hash) => typeof hash !== 'string' || hash.length === 0)) {
+      throw new Error('Every snapshot pixel resource reference requires a content hash.');
+    }
+    const writeByHash = new Map<string, StoredRecoveryResourceRecord>();
+    for (const entry of casWrites) {
+      if (!isAdmissibleStoredResourceRecord(entry, entry.contentHash)) {
+        throw new Error('Invalid snapshot pixel resource record.');
+      }
+      writeByHash.set(entry.contentHash, entry);
+    }
+
+    const db = await this.open();
+    const previousRecord = await idbRequest<TileDocumentRecord | undefined>(
+      db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).get(record.documentId),
+    );
+    if (options.mode === 'create-only' && previousRecord !== undefined) {
+      db.close();
+      throw new Error('The requested tile document identity already exists.');
+    }
+
+    const prefix = `${record.documentId}:`;
+    const missingFromWriteBatch = uniqueHashes.filter((hash) => !writeByHash.has(hash));
+
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction([DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE], 'readwrite');
+      const documents = transaction.objectStore(DOCUMENT_STORE);
+      const manifests = transaction.objectStore(MANIFEST_STORE);
+      const tiles = transaction.objectStore(TILE_STORE);
+      let admissionError: Error | undefined;
+
+      const writeAll = (legacyManifestKeys: readonly IDBValidKey[], legacyTileKeys: readonly IDBValidKey[]) => {
+        const storedRecord = {
+          ...record,
+          resourceIds: [...record.resourceIds],
+          resourceHashes: uniqueHashes,
+        };
+        if (options.mode === 'create-only') {
+          documents.add(storedRecord, record.documentId);
+        } else {
+          documents.put(storedRecord, record.documentId);
+          for (const key of legacyManifestKeys) {
+            if (typeof key === 'string' && key.startsWith(prefix)) manifests.delete(key);
+          }
+          for (const key of legacyTileKeys) {
+            if (typeof key === 'string' && key.startsWith(prefix)) tiles.delete(key);
+          }
+        }
+        for (const entry of writeByHash.values()) {
+          tiles.put(entry, casResourceKey(entry.contentHash));
+        }
+      };
+
+      const range = typeof IDBKeyRange !== 'undefined'
+        ? IDBKeyRange.bound(prefix, `${record.documentId};`, false, true)
+        : undefined;
+      const manifestCheck = options.mode === 'create-only' && range
+        ? manifests.getKey(range)
+        : manifests.getAllKeys();
+      const tileCheck = options.mode === 'create-only' && range
+        ? tiles.getKey(range)
+        : tiles.getAllKeys();
+      const inventoryCheck = options.maxAggregateBytes !== undefined ? documents.getAll() : null;
+      const expectedReads = 2 + (inventoryCheck ? 1 : 0) + missingFromWriteBatch.length;
+      let reads = 0;
+      const absentCasHashes: string[] = [];
+
+      const admit = () => {
+        reads += 1;
+        if (reads !== expectedReads) return;
+        try {
+          if (absentCasHashes.length > 0) {
+            throw new Error(`Cannot commit snapshot with missing pixel resource "${absentCasHashes[0]}".`);
+          }
+          if (options.mode === 'create-only') {
+            const hasOrphanManifest = range
+              ? manifestCheck.result !== undefined
+              : (manifestCheck.result as IDBValidKey[]).some((k) => typeof k === 'string' && k.startsWith(prefix));
+            const hasOrphanTile = range
+              ? tileCheck.result !== undefined
+              : (tileCheck.result as IDBValidKey[]).some((k) => typeof k === 'string' && k.startsWith(prefix));
+            if (hasOrphanManifest || hasOrphanTile) {
+              throw new Error('The requested tile document identity has existing resources.');
+            }
+          }
+          if (inventoryCheck && options.maxAggregateBytes !== undefined) {
+            const bytes = (inventoryCheck.result as TileDocumentRecord[]).reduce(
+              (total, item) => (
+                item.documentId === record.documentId
+                  ? total
+                  : total + (Number.isFinite(item.estimatedBytes) && item.estimatedBytes >= 0 ? item.estimatedBytes : Infinity)
+              ),
+              record.estimatedBytes,
+            );
+            if (!Number.isFinite(bytes) || bytes > options.maxAggregateBytes) {
+              throw new Error('The tile document aggregate budget is exceeded.');
+            }
+          }
+          const legacyManifests = Array.isArray(manifestCheck.result) ? manifestCheck.result : [];
+          const legacyTiles = Array.isArray(tileCheck.result) ? tileCheck.result : [];
+          writeAll(legacyManifests, legacyTiles);
+        } catch (error) {
+          admissionError = error instanceof Error ? error : new Error('Tile document admission failed.');
+          transaction.abort();
+        }
+      };
+
+      manifestCheck.onsuccess = admit;
+      tileCheck.onsuccess = admit;
+      if (inventoryCheck) inventoryCheck.onsuccess = admit;
+      for (const hash of missingFromWriteBatch) {
+        const check = tiles.getKey(casResourceKey(hash));
+        check.onsuccess = () => {
+          if (check.result === undefined) {
+            absentCasHashes.push(hash);
+          }
+          admit();
+        };
+      }
+
+      transaction.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      transaction.onerror = () => {
+        db.close();
+        reject(admissionError ?? transaction.error ?? new Error('Unable to save snapshot document.'));
+      };
+      transaction.onabort = transaction.onerror;
+    });
+  }
+
   async deleteDocument(documentId: string): Promise<void> {
     const db = await this.open();
     const databaseName = this.databaseName;
@@ -1510,6 +1847,7 @@ export class IndexedDbTileStore {
     const tileKeys = await idbRequest<IDBValidKey[]>(db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE).getAllKeys());
     const matching = manifests.filter((key) => typeof key === 'string' && key.startsWith(documentId + ':')) as string[];
     const matchingTileKeys = tileKeys.filter((key) => typeof key === 'string' && key.startsWith(documentId + ':'));
+    const casTileKeys = tileKeys.filter((key): key is string => typeof key === 'string' && key.startsWith(CAS_RESOURCE_PREFIX));
 
     await new Promise<void>((resolve, reject) => {
       const storeNames = hasResources
@@ -1519,19 +1857,20 @@ export class IndexedDbTileStore {
       const documentStore = transaction.objectStore(DOCUMENT_STORE);
       const manifestStore = transaction.objectStore(MANIFEST_STORE);
       const tileStore = transaction.objectStore(TILE_STORE);
-      if (!hasResources) {
+      if (!hasResources && casTileKeys.length === 0) {
         documentStore.delete(documentId);
         for (const key of matching) manifestStore.delete(key);
         for (const key of matchingTileKeys) tileStore.delete(key);
       } else {
-        const resourceStore = transaction.objectStore(RESOURCE_STORE);
+        const resourceStore = hasResources ? transaction.objectStore(RESOURCE_STORE) : null;
         const allDocumentsReq = documentStore.getAll();
-        const allResourceKeysReq = resourceStore.getAllKeys();
+        const allResourceKeysReq = resourceStore ? resourceStore.getAllKeys() : null;
+        const expectedReads = allResourceKeysReq ? 2 : 1;
         let reads = 0;
 
         const finishDelete = () => {
           reads += 1;
-          if (reads !== 2) return;
+          if (reads !== expectedReads) return;
           documentStore.delete(documentId);
           for (const key of matching) manifestStore.delete(key);
           for (const key of matchingTileKeys) tileStore.delete(key);
@@ -1540,15 +1879,23 @@ export class IndexedDbTileStore {
             (doc) => doc.documentId !== documentId,
           );
           const referenced = collectReferencedResourceHashes(remainingDocs, databaseName);
-          for (const key of allResourceKeysReq.result) {
-            if (typeof key === 'string' && !referenced.has(key)) {
-              resourceStore.delete(key);
+          if (resourceStore && allResourceKeysReq) {
+            for (const key of allResourceKeysReq.result) {
+              if (typeof key === 'string' && !referenced.has(key)) {
+                resourceStore.delete(key);
+              }
+            }
+          }
+          for (const key of casTileKeys) {
+            const hash = key.slice(CAS_RESOURCE_PREFIX.length);
+            if (!referenced.has(hash)) {
+              tileStore.delete(key);
             }
           }
         };
 
         allDocumentsReq.onsuccess = finishDelete;
-        allResourceKeysReq.onsuccess = finishDelete;
+        if (allResourceKeysReq) allResourceKeysReq.onsuccess = finishDelete;
       }
 
       transaction.oncomplete = () => {
@@ -1574,6 +1921,7 @@ export class IndexedDbTileStore {
     const hasResources = db.objectStoreNames.contains(RESOURCE_STORE);
     const prefix = `${documentId}:`;
     const range = IDBKeyRange.bound(prefix, `${documentId};`, false, true);
+    const casRange = IDBKeyRange.bound(CAS_RESOURCE_PREFIX, '__cas__;', false, true);
 
     return new Promise<boolean>((resolve, reject) => {
       const storeNames = hasResources
@@ -1585,11 +1933,12 @@ export class IndexedDbTileStore {
       const tiles = transaction.objectStore(TILE_STORE);
       const resources = hasResources ? transaction.objectStore(RESOURCE_STORE) : null;
       const documentRequest = documents.get(documentId);
-      const allDocumentsRequest = hasResources ? documents.getAll() : null;
+      const allDocumentsRequest = documents.getAll();
       const manifestKeys = manifests.getAllKeys(range);
       const tileKeys = tiles.getAllKeys(range);
+      const casKeys = tiles.getAllKeys(casRange);
       const resourceKeys = resources ? resources.getAllKeys() : null;
-      const expectedReads = hasResources ? 5 : 3;
+      const expectedReads = hasResources ? 6 : 5;
       let matched = false;
       let reads = 0;
 
@@ -1602,11 +1951,19 @@ export class IndexedDbTileStore {
         for (const key of manifestKeys.result) manifests.delete(key);
         for (const key of tileKeys.result) tiles.delete(key);
 
-        if (resources && allDocumentsRequest && resourceKeys) {
-          const remainingDocs = (allDocumentsRequest.result as TileDocumentRecord<unknown>[]).filter(
-            (doc) => doc !== record && doc.documentId !== documentId,
-          );
-          const referenced = collectReferencedResourceHashes(remainingDocs, databaseName);
+        const remainingDocs = (allDocumentsRequest.result as TileDocumentRecord<unknown>[]).filter(
+          (doc) => doc !== record && doc.documentId !== documentId,
+        );
+        const referenced = collectReferencedResourceHashes(remainingDocs, databaseName);
+        for (const key of casKeys.result) {
+          if (typeof key === 'string' && key.startsWith(CAS_RESOURCE_PREFIX)) {
+            const hash = key.slice(CAS_RESOURCE_PREFIX.length);
+            if (!referenced.has(hash)) {
+              tiles.delete(key);
+            }
+          }
+        }
+        if (resources && resourceKeys) {
           for (const key of resourceKeys.result) {
             if (typeof key === 'string' && !referenced.has(key)) {
               resources.delete(key);
@@ -1616,9 +1973,10 @@ export class IndexedDbTileStore {
       };
 
       documentRequest.onsuccess = decide;
-      if (allDocumentsRequest) allDocumentsRequest.onsuccess = decide;
+      allDocumentsRequest.onsuccess = decide;
       manifestKeys.onsuccess = decide;
       tileKeys.onsuccess = decide;
+      casKeys.onsuccess = decide;
       if (resourceKeys) resourceKeys.onsuccess = decide;
       transaction.oncomplete = () => {
         db.close();

@@ -42,13 +42,14 @@ import {
   pushProjectDocumentVersion,
   pushProjectDocumentVersionIfCapacityV1,
   restoreProjectDocumentVersion,
-  removeProjectDocument,
+  removeProjectDocumentWithTileIntegrity,
   replaceProjectWithTileIntegrity,
   saveProject,
   saveRecentAsset,
   type CapacitySafeVersionOptionsV1,
   type CapacitySafeVersionResultV1,
   type ProjectMutationResult,
+  type VersionSaveEvictionOptionsV1,
 } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type {
@@ -381,12 +382,21 @@ interface LibraryState {
       tileDocumentId: string;
       estimatedBytes: number;
       fidelity?: SnapshotFidelity;
+      thumbnail?: string | null;
       title?: string;
       width?: number;
       height?: number;
       layerCount?: number;
       revision?: number;
     },
+    options?: VersionSaveEvictionOptionsV1,
+  ) => Promise<ProjectMutationResult>;
+  /** Pins (“keep forever”) or unpins a saved document version so retention pruning never removes it. */
+  setDocumentVersionPinned: (
+    projectId: string,
+    refId: string,
+    versionId: string,
+    pinned: boolean,
   ) => Promise<ProjectMutationResult>;
   /**
    * The capacity-safe sibling of `pushDocumentVersion`, for a caller saving a
@@ -407,6 +417,7 @@ interface LibraryState {
       tileDocumentId: string;
       estimatedBytes: number;
       fidelity?: SnapshotFidelity;
+      thumbnail?: string | null;
       title?: string;
       width?: number;
       height?: number;
@@ -429,6 +440,7 @@ interface LibraryState {
       tileDocumentId: string;
       estimatedBytes: number;
       fidelity?: SnapshotFidelity;
+      thumbnail?: string | null;
       title?: string;
       width?: number;
       height?: number;
@@ -887,7 +899,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   removeDocumentFromProject: async (projectId, documentId) => {
     const now = Date.now();
-    const result = await removeProjectDocument(projectId, documentId, now, now);
+    const result = await removeProjectDocumentWithTileIntegrity(projectId, documentId, now, now);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     return result;
   },
@@ -946,10 +958,47 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return result;
   },
 
-  pushDocumentVersion: async (projectId, refId, next) => {
+  pushDocumentVersion: async (projectId, refId, next, options) => {
     const now = Date.now();
     const versionId = createId('library-doc-version');
-    const result = await pushProjectDocumentVersion(projectId, refId, next, versionId, now);
+    const result = await pushProjectDocumentVersion(projectId, refId, next, versionId, now, options);
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return result;
+  },
+
+  setDocumentVersionPinned: async (projectId, refId, versionId, pinned) => {
+    const now = Date.now();
+    const result = await mutateProject(projectId, (project) => {
+      const ref = project.documents.find((document) => document.id === refId);
+      const target = ref?.versions?.find((version) => version.id === versionId);
+      if (!ref || !target || Boolean(target.pinned) === pinned) {
+        return null;
+      }
+      return {
+        ...project,
+        updatedAt: bumpedUpdatedAt(project, now),
+        documents: project.documents.map((document) => {
+          if (document.id !== refId || !document.versions) {
+            return document;
+          }
+          return {
+            ...document,
+            versions: document.versions.map((version) => {
+              if (version.id !== versionId) {
+                return version;
+              }
+              const updated = { ...version };
+              if (pinned) {
+                updated.pinned = true;
+              } else {
+                delete updated.pinned;
+              }
+              return updated;
+            }),
+          };
+        }),
+      };
+    });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     return result;
   },
@@ -989,7 +1038,38 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   restoreDocumentVersion: async (projectId, refId, versionId) => {
     const now = Date.now();
     const archivedHeadId = createId('library-doc-version');
-    const result = await restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now);
+    let restoredThumbnail: string | undefined;
+    if (typeof document !== 'undefined') {
+      const target = get().projects
+        .find((project) => project.id === projectId)
+        ?.documents.find((candidate) => candidate.id === refId)
+        ?.versions?.find((version) => version.id === versionId);
+      if (target) {
+        try {
+          const [{ loadProjectDocumentFittedComposite }, { pixelsToLibraryThumbnail }] = await Promise.all([
+            loadProjectDocuments(),
+            import('@/lib/library/thumbnailSizing'),
+          ]);
+          const fitted = await loadProjectDocumentFittedComposite(target.tileDocumentId, 192);
+          const rendered = pixelsToLibraryThumbnail(fitted?.pixels ?? null);
+          if (rendered !== null) {
+            restoredThumbnail = rendered;
+          }
+        } catch {
+          // Thumbnail regeneration is best-effort and never blocks restoring a version.
+        }
+      }
+    }
+    const result = await restoreProjectDocumentVersion(
+      projectId,
+      refId,
+      versionId,
+      archivedHeadId,
+      now,
+      undefined,
+      undefined,
+      restoredThumbnail,
+    );
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     return result;
   },

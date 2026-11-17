@@ -33,6 +33,12 @@ export const PROJECT_DETAIL_COPY = {
   openDocumentFailed: 'Could not open the document.',
   openVersionFailed: 'Could not open the version.',
   openVersionCopy: (description: string): string => `Open a copy of ${description}`,
+  pinVersion: (description: string): string => `Keep ${description} forever`,
+  unpinVersion: (description: string): string => `Stop keeping ${description} forever`,
+  pinVersionTooltip: 'Keep forever (never auto-remove)',
+  unpinVersionTooltip: 'Pinned — click to allow replacing when full',
+  versionPinnedBadge: 'Pinned',
+  pinVersionFailed: 'Could not update version pin.',
   restoreVersion: (description: string): string => `Restore ${description}`,
   restoreVersionBody: (description: string, currentTitle: string): string =>
     `Restore ${description} for “${currentTitle}”? The current version will become a saved version.`,
