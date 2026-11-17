@@ -2,12 +2,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { probeEngineConnection } from './generalImageConnectionProbe';
 import { runEngineProbe } from './runEngineProbe';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it('keeps discovery and connection fixed to loopback and omits browser credentials', async () => {
-  const fetcher = vi.fn(async () => new Response(JSON.stringify({ version: 'engine-connect-v1' })));
+  const fetcher = vi.fn(async () => new Response(JSON.stringify({ version: 'engine-connect-v1', challenge: 'b'.repeat(64) })));
   vi.stubGlobal('fetch', fetcher);
   await runEngineProbe({ kind: 'discover' });
   await runEngineProbe({ kind: 'connect', challenge: 'b'.repeat(64) });
@@ -59,4 +60,52 @@ it('stays quiet when the browser cannot create workers', async () => {
   vi.stubGlobal('fetch', fetcher);
   expect(await probeEngineConnection({ kind: 'discover' })).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('uses a separate worker for paired status so discovery never loads the task protocols', async () => {
+  const urls: string[] = [];
+  vi.stubGlobal('Worker', class {
+    onmessage?: (event: { data: null }) => void;
+    constructor(url: URL) { urls.push(url.pathname); }
+    terminate() {}
+    postMessage() { queueMicrotask(() => this.onmessage?.({ data: null })); }
+  });
+  await probeEngineConnection({ kind: 'discover' });
+  await probeEngineConnection({ kind: 'connect', challenge: 'b'.repeat(64) });
+  await probeEngineConnection({ kind: 'status', address: `${GENERAL_IMAGE_WORKER_ORIGIN}#${'c'.repeat(64)}` });
+  expect(urls.map(url => url.split('/').pop())).toEqual(['generalImageConnection.worker.ts', 'generalImageConnection.worker.ts', 'generalImageStatus.worker.ts']);
+});
+
+it.each([
+  new Response('{'),
+  new Response(JSON.stringify({ version: 'engine-connect-v2', challenge: 'b'.repeat(64) })),
+  new Response('{}', { headers: { 'Content-Length': '4097' } }),
+  new Response(' '.repeat(4097)),
+  new Response(new Uint8Array([0xff])),
+])('silently refuses invalid or oversized discovery responses', async response => {
+  vi.stubGlobal('fetch', vi.fn(async () => response));
+  expect(await runEngineProbe({ kind: 'discover' })).toBeNull();
+});
+
+it('cancels an oversized discovery stream before reading its remainder', async () => {
+  const cancel = vi.fn();
+  const body = new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(4097)); }, cancel });
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+  expect(await runEngineProbe({ kind: 'discover' })).toBeNull();
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it('refuses an unapproved paired-status recipient before fetch', async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  expect(await runEngineProbe({ kind: 'status', address: `https://remote.example/#${'c'.repeat(64)}` })).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('returns the paired status union using the same capability discovery as the task client', async () => {
+  const fetcher = vi.fn(async () => new Response(JSON.stringify(candidateFixtureStatus)));
+  vi.stubGlobal('fetch', fetcher);
+  expect(await runEngineProbe({ kind: 'status', address: `${GENERAL_IMAGE_WORKER_ORIGIN}#${'c'.repeat(64)}` })).toMatchObject({ kind: 'status', worker: candidateFixtureStatus });
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect(fetcher.mock.calls[0]).toEqual([expect.stringContaining(`${GENERAL_IMAGE_WORKER_ORIGIN}/v1/status?features=`), expect.objectContaining({ method: 'GET', body: null, credentials: 'omit', redirect: 'error', headers: { Authorization: `Bearer ${'c'.repeat(64)}` } })]);
 });
