@@ -57,7 +57,8 @@ export function ProjectGridThumbnail({
       if (targetEdge <= attempted || currentEdge >= targetEdge) return;
       attempted = targetEdge;
       void module.queueGridThumbnail(async () => {
-        if (!active) return;
+        // Scrolling can hide a tile while it waits behind a large photo's decode.
+        if (!active || !visible) { attempted = 0; return; }
         const rendered = await module.renderSharpGridThumbnail(photo, targetEdge);
         if (!active || !rendered) return;
         if (cacheKey) setSharp({ key: cacheKey, url: rendered.displayUrl });
@@ -86,6 +87,8 @@ export function ProjectGridThumbnail({
       {source ? (
         <img
           alt=""
+          decoding="async"
+          loading="lazy"
           className={'h-full w-full ' + (square ? 'object-cover' : 'object-contain')}
           data-project-card-cover={coverProjectId}
           data-project-doc-thumbnail={coverProjectId ? undefined : photo.id}
