@@ -51,6 +51,9 @@ describe('MAGIC1 L2 item 1: conversational words at a clause edge never change w
     expect(creativeAssignmentFollowUpV1('and a bit less')).toEqual({ kind: 'less', small: true });
     expect(creativeAssignmentFollowUpV1('ok undo that please')).toEqual({ kind: 'undo', small: false });
     expect(creativeAssignmentFollowUpV1('can you go back')).toEqual({ kind: 'undo', small: false });
+    expect(creativeAssignmentFollowUpV1('not that')).toEqual({ kind: 'undo', small: false });
+    expect(creativeAssignmentFollowUpV1('Not that.')).toEqual({ kind: 'undo', small: false });
+    expect(creativeAssignmentFollowUpV1('not that strong')).toEqual({ kind: 'less', small: false });
     expect(creativeAssignmentFollowUpV1('also more')).toEqual({ kind: 'more', small: false });
   });
 

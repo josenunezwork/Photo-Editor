@@ -1033,6 +1033,30 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     } catch { if (mounted.current) setFailure(COPY.admitFailed); return false; }
     finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
   };
+  /**
+   * Undo of a Keep, from its button or from words ("undo that"): the editor's one Undo of that History command,
+   * then the restored photo is admitted afresh and the kept edit comes back as an unkept draft to refine. A draft
+   * writes no History, so History holds exactly the Keep, undone. When the edit cannot be drafted again exactly,
+   * the photo simply stays as it was before the Keep.
+   */
+  const undoKeep = (): boolean => {
+    if (!keptUndo.undo()) return false;
+    setUndone(true);
+    const live = sessionRef.current, kept = conversation.kept;
+    conversation.kept = [];
+    // After the restored photo has rendered: an admission read in the same task as the Undo was refused in the
+    // browser (it read the photo mid-change), while the same admission a moment later binds it.
+    const document = useEditorStore.getState().document;
+    window.setTimeout(() => {
+      if (!mounted.current || useEditorStore.getState().document !== document) return;
+      void admitSource().then(admitted => {
+        if (!admitted || !mounted.current || sessionRef.current !== live || !live?.restoreUndoneKeep?.()) return;
+        conversation.generation++;
+        conversation.pending = kept; conversation.candidate = kept;
+      });
+    }, UNDO_ADMISSION_DELAY_MS);
+    return true;
+  };
   const onInput = (input: CreativeAssignmentInputV1, scopeSettled?: () => boolean, expectedSession?: CreativePartnerCanvasSessionV1) => {
     replayAbort.current?.abort();
     const live = sessionRef.current;
@@ -1122,6 +1146,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const generation = initialRequest.captureDraftGeneration();
     const dismissingView = input.type === 'dismiss-preview' ? live.client.getView() : null;
     if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
+    // "Undo that" with no unkept step over the newest Keep means that Keep: Ask runs its own Undo of it.
+    if ((input.type === 'submit' || input.type === 'steer') && keptUndo.available && live.refersToKeep?.(input.text) && undoKeep()) {
+      setFailure(null);
+      recordSubmission(input, generation);
+      setUndone(true);
+      conversation.pending = []; conversation.candidate = [];
+      return { code: 'accepted' as const };
+    }
     const result = live.client.dispatch(input);
     if (result.code === 'accepted' && input.type !== 'submit' && input.type !== 'steer') conversation.generation++;
     if (result.code === 'accepted' && input.type === 'set-strength') conversation.strength = input.percent;
@@ -1492,6 +1524,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     else if (outcome.code === 'committed' && mounted.current) {
       retireUnmetClauses(keepingView);
       clearAskMarkedArea();
+      conversation.kept = conversation.pending;
       conversation.pending = [];
       conversation.strength = null;
       conversation.generation++;
@@ -1583,16 +1616,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onKeep={async review => { await keepPhotoDraft(review); }}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         photo={photoPorts}
-        keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => {
-          if (!keptUndo.undo()) return;
-          setUndone(true);
-          // After the restored photo has rendered: an admission read in the same task as the Undo was refused in the
-          // browser (it read the photo mid-change), while the same admission a moment later binds it.
-          const document = useEditorStore.getState().document;
-          window.setTimeout(() => {
-            if (mounted.current && useEditorStore.getState().document === document) void admitSource();
-          }, UNDO_ADMISSION_DELAY_MS);
-        } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
+        keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => { undoKeep(); } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         onShowEditorPanels={() => {
           if (!useAgentWorkspaceStore.getState().sharedRowAvailable) draftReplacement.retireReview();
           showEditorPanels();

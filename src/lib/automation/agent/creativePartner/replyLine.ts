@@ -42,7 +42,10 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
   nothingToUndo: 'There is no draft change to undo yet; try “Make it warmer” or “Brighter”.',
+  /** Said only when Ask cannot undo the Keep itself: something else has landed in History since. */
   alreadyKept: 'That change is already kept. You can undo it in History.',
+  /** Ask undid the Keep (one History step) and put the kept edit back on the photo as a draft. */
+  keptUndone: 'Undone, so nothing is kept. Your edit is back as a draft to keep refining, then Keep or Discard.',
   whichQuality: (direction: 'more' | 'less', qualities: readonly string[]) =>
     `${direction === 'more' ? 'More' : 'Less'} of which: ${joinWords(qualities, 'or')}?`,
   lookElsewhere: (label: string) => `Choose ${label} in Looks; Ask can’t draft that look on the photo yet.`,
@@ -628,6 +631,10 @@ export function describeCreativeAssignmentUnchangedHintV1(operations: readonly C
 /** MAGIC1 L2 item 3: the reply for a draft that now equals the kept photo. Keep is refused for it. */
 export function describeCreativeAssignmentBackToPhotoReplyV1(): CreativeAssignmentReplyV1 {
   return Object.freeze({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToPhoto, parts: Object.freeze([]) });
+}
+
+export function describeCreativeAssignmentKeptUndoneReplyV1(): CreativeAssignmentReplyV1 {
+  return Object.freeze({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: Object.freeze([]) });
 }
 
 /** States what remains applied when an over-budget request produces no new executable change. */

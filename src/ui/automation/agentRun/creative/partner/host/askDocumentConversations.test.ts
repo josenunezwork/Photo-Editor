@@ -21,7 +21,7 @@ describe('Ask photo conversations', () => {
     expect(a.text).toBe('a little less');
     expect(a.pending).toEqual(['make it warmer']);
     expect(store.previousSequence()).toEqual(['fix the lighting']);
-    expect(Object.keys(a).sort()).toEqual(['candidate', 'generation', 'keptUndo', 'messages', 'pending', 'sequence', 'strength', 'text']);
+    expect(Object.keys(a).sort()).toEqual(['candidate', 'generation', 'kept', 'keptUndo', 'messages', 'pending', 'sequence', 'strength', 'text']);
   });
 
   it('forgets a closed photo even when recovery later restores its document id', () => {

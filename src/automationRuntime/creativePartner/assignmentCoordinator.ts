@@ -42,7 +42,7 @@ import {
   type CreativeAssignmentConversationV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
-  describeAlreadySatisfiedReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentClauseBudgetHintV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
+  describeAlreadySatisfiedReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentKeptUndoneReplyV1, describeCreativeAssignmentClauseBudgetHintV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
   describeCreativeAssignmentHintV1, describeCreativeAssignmentInspectionV1, describeCreativeAssignmentUnchangedHintV1, retainedReplyTargetV1,
 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
@@ -134,9 +134,13 @@ interface DraftStep {
   readonly percent: number;
   readonly text: string;
 }
-/** A run renders words, a strength change, an accepted area transfer or a demonstration. */
-type RunModeV1 = Readonly<{ kind: 'text' }> | Readonly<{ kind: 'strength'; percent: number }> | Readonly<{ kind: 'demonstration' }> | Readonly<{ kind: 'region' }>;
+/**
+ * A run renders words, a strength change, an accepted area transfer, a demonstration, or the kept
+ * edit put back as the draft after Ask undid its Keep.
+ */
+type RunModeV1 = Readonly<{ kind: 'text' }> | Readonly<{ kind: 'strength'; percent: number }> | Readonly<{ kind: 'demonstration' }> | Readonly<{ kind: 'region' }> | Readonly<{ kind: 'restore' }>;
 const TEXT_RUN: RunModeV1 = Object.freeze({ kind: 'text' });
+const RESTORE_RUN: RunModeV1 = Object.freeze({ kind: 'restore' });
 /** Steps remembered for "less", "more" and "undo that"; older ones are forgotten, never undone. */
 const DRAFT_STEP_LIMIT = 16;
 
@@ -224,6 +228,17 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   let steps: DraftStep[] = [];
   let keptDepth = 0;
   let triedDirections: string[] = [];
+  /**
+   * "Undo that" refers to the newest Keep: no unkept step stands over it, and no Discard or new photo
+   * has forgotten the conversation since. Ask's host then undoes the Keep through History.
+   */
+  let keptIsNewest = false;
+  /**
+   * What the newest Keep put on the photo, held so that after Ask undoes it the same edit can come back
+   * as the draft. Only a Keep made over the untouched photo is held: after the Undo the photo is admitted
+   * afresh, and a graph is exact only against the photo it was drafted on.
+   */
+  let undoableKeep: Readonly<{ graph: CreativeAssignmentGraphV1; steps: readonly DraftStep[]; clauses: readonly CreativeAssignmentClauseV1[]; text: string }> | null = null;
   /** MAGIC1 L2: the newest strength asked for while other work ran; only the latest is ever rendered. */
   let pendingStrength: number | null = null;
   let pendingCropReposition: Extract<import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentOperationValueV1, { kind: 'crop' }> | null = null;
@@ -249,7 +264,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       triedDirections: Object.freeze([...triedDirections]),
     });
   }
-  function forgetSteps(): void { steps = []; keptDepth = 0; pendingStrength = null; pendingCropReposition = null; triedDirections = []; }
+  function forgetSteps(): void { steps = []; keptDepth = 0; pendingStrength = null; pendingCropReposition = null; triedDirections = []; keptIsNewest = false; }
 
   const refused = (reason: CreativeAssignmentRefusalV1): CreativeAssignmentDispatchResultV1 => Object.freeze({ code: 'refused', reason });
   // Acknowledged installation refusals are a narrower closed set than dispatch refusals; the host
@@ -897,7 +912,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // R70: a carried unmet clause is still listed and still unmet, but it is not unresolved work
       // this submission left behind, so it never turns this result into a Partial Draft.
       const unresolved = unresolvedNow(completeness.unresolvedRequiredClauseIds);
-      if (directGraph && mode.kind !== 'strength' && mode.kind !== 'region') finalEvaluation = Object.freeze({ disposition: 'no-change', branchId: selected.draft.branchId,
+      if (directGraph && mode.kind !== 'strength' && mode.kind !== 'region' && mode.kind !== 'restore') finalEvaluation = Object.freeze({ disposition: 'no-change', branchId: selected.draft.branchId,
         clauseIds: unresolved, evidence: selected.evidence });
       // MAGIC1 L2: a strength draft is the same request at another strength, never a question.
       if (mode.kind === 'strength' && finalEvaluation.disposition === 'no-change') finalEvaluation = Object.freeze({ disposition: 'stop',
@@ -968,6 +983,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           reply = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: step.before, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
         }
       } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
+      else if (mode.kind === 'restore') reply = describeCreativeAssignmentKeptUndoneReplyV1();
       // MAGIC1 L2 item 3: a draft that makes the kept photo again says so; the actions map refuses Keep.
       if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, baselineGraph) && !scopedUndo) reply = describeCreativeAssignmentBackToPhotoReplyV1();
       const advised = finalEvaluation.disposition === 'ask' ? finalEvaluation.decision : null;
@@ -1686,6 +1702,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const rebasedGraph = destructiveKept ? parseCreativeAssignmentGraphV1({
             version: 'creative-assignment-graph-v1', sourceDigest: anchor.sourceDigest, operations: [], regions: [], protection: null,
           }) : null;
+          const keptNow = state.view.currentDraft!.graph;
+          undoableKeep = !rebasedGraph && baselineGraph && baselineGraph.operations.length === 0 && baselineGraph.regions.length === 0
+            && keptNow.regions.length === 0 && keptNow.protection === null ? Object.freeze({ graph: keptNow, steps: Object.freeze(steps.slice(keptDepth)),
+              clauses: Object.freeze((state.view.brief?.clauses ?? []).filter(clause => clause.support === 'executable' && !clause.contextDependencies?.length)),
+              text: steps[steps.length - 1]?.text ?? state.view.brief?.originalText ?? '' }) : null;
           if (rebasedGraph) {
             baselineGraph = rebasedGraph;
             keptBrief = null;
@@ -1695,9 +1716,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           } else {
             baselineGraph = state.view.currentDraft!.graph;
             keptBrief = { graph: baselineGraph, brief: state.view.brief };
-            // MAGIC1 L1: a kept change is History's; "undo that" no longer steps back past it.
+            // MAGIC1 L1: the interpreter never steps back past a kept change; Ask's host undoes the Keep itself.
             keptDepth = steps.length; pendingStrength = null; pendingCropReposition = null;
           }
+          keptIsNewest = true;
           update({ source: anchor, sourceStatus: 'current', publication: 'committed', publicationReview: null, strength: null,
             ...(rebasedGraph ? { currentDraft: null, retainedDrafts: [], brief: state.view.brief ? Object.freeze({ ...state.view.brief, clauses: Object.freeze([]) }) : null } : {}),
             presentation: 'live-document', displayedFrame: null, execution: stopped ? 'stopped' : 'idle',
@@ -1762,6 +1784,33 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         return true;
       }
       return startCropReposition(crop);
+    }, refersToKeep(text: string): boolean {
+      return !state.disposed && keptIsNewest && unkeptStep() === null && !interruption.hasPending() && !state.publicationAttempt
+        && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
+    }, restoreUndoneKeep(): boolean {
+      // Called once Ask's host has undone the Keep and admitted the restored photo afresh, which left an
+      // empty graph and no steps. The kept edit returns as an unkept draft (no History) with the steps
+      // that made it, so "warmer" builds on it and "undo that" walks back through it.
+      const held = undoableKeep; undoableKeep = null;
+      if (!held || state.disposed || interruption.hasPending() || state.publicationAttempt || !state.view.source || state.view.sourceStatus !== 'current'
+        || !state.graph || state.graph.operations.length > 0 || state.graph.regions.length > 0 || state.view.currentDraft || steps.length > 0) return false;
+      const sourceDigest = state.graph.sourceDigest;
+      const rebase = (graph: CreativeAssignmentGraphV1) => parseCreativeAssignmentGraphV1({ ...graph, sourceDigest });
+      const graph = rebase(held.graph);
+      const restored: DraftStep[] = [];
+      for (const step of held.steps) {
+        const before = rebase(step.before), reference = rebase(step.reference), after = rebase(step.after);
+        const basisBefore = rebase(step.basis.before), basisAfter = rebase(step.basis.after);
+        if (!before || !reference || !after || !basisBefore || !basisAfter) return false;
+        restored.push(Object.freeze({ ...step, before, reference, after, basis: Object.freeze({ ...step.basis, before: basisBefore, after: basisAfter }) }));
+      }
+      if (!graph) return false;
+      if (state.view.brief) update({ brief: Object.freeze({ ...state.view.brief, clauses: held.clauses }) });
+      steps = restored; keptDepth = 0; triedDirections = []; keptIsNewest = false;
+      start({ type: 'submit', text: held.text, context: context() }, graph, null, RESTORE_RUN);
+      if (interruption.hasPending()) return true;
+      forgetSteps();
+      return false;
     }, dispose() {
       if (state.disposed) return;
       stop();

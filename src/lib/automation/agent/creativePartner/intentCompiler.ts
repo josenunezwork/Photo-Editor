@@ -103,7 +103,8 @@ export const CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 = Object.freeze(order) as re
  *   "Less", "more", "half as much" refer to it, so "a bit less" then "more" means more warmth again,
  *   and it survives a Keep, so after a Keep "a bit less" starts a new draft from the kept value.
  * - `lastStep` is the newest change still unkept in the draft — what "undo that" steps back. Null once
- *   it is kept: stepping a kept change back is History's job, never Ask's.
+ *   it is kept: the interpreter never steps a kept change back. Ask's host does, when "undo that" refers
+ *   to the Keep: it runs the one History Undo of that Keep and puts the kept edit back as the draft.
  * - `firstStep` is the earliest unkept change in the draft, which "go back to the first one" restores.
  * - `baselineGraph` is the kept graph before unkept draft steps, which "start over" restores.
  */
@@ -299,7 +300,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   followUps: Object.freeze([
     [/^(?:undo|revert|reverse)(?: (?:that|it|this|the last(?: change| one)?|last change))?$/u, 'undo'],
     [/^(?:(?:go|step) back(?: one(?: step)?)?|(?:take (?:that|it)|put it|change it) back)$/u, 'undo'],
-    [/^(?:back|back to how it was|back to before|go back to before)$/u, 'undo'],
+    [/^(?:back|back to how it was|back to before|go back to before|not that)$/u, 'undo'],
     [/^(?:(?:go |step |take it )?back to (?:the )?first(?: one| draft| edit| look)?|(?:the )?first (?:one|draft))$/u, 'first'],
     [/^(?:start (?:over|again|from scratch)|reset(?: (?:it|that|this|all|everything))?|(?:go )?back to (?:the )?original(?: photo)?)$/u, 'reset'],
     [/^(?:half (?:as much|(?:of )?(?:that|it|this))|cut (?:that|it|this) in half|halve (?:it|that))$/u, 'half'],

@@ -17,6 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerProtectionControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createBlankDocument } from '@/model/Document';
@@ -763,6 +764,57 @@ describe('Ask production workspace host', () => {
     // Ask continues from the restored photo, as Continue From This Photo would, and says what happened.
     await waitFor(() => expect(fixture.admitSource).toHaveBeenCalledTimes(1));
     expect(screen.getByText(ASK_COPY.replyUndone)).toBeTruthy();
+  });
+
+  it('after Keep, "undo that" is the one History Undo of the Keep, and the kept edit comes back as the draft to refine', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    let view: CreativeAssignmentViewV1 = checked;
+    let kept = false;
+    const listeners = new Set<() => void>();
+    const publish = (next: CreativeAssignmentViewV1) => { view = next; for (const listener of [...listeners]) listener(); };
+    const fixture = sessionFixture();
+    const restoreUndoneKeep = vi.fn(() => {
+      publish({ ...checked, viewRevision: view.viewRevision + 1, reply: { kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] } });
+      return true;
+    });
+    const session: CreativePartnerCanvasSessionV1 = { ...fixture.session,
+      client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+      refersToKeep: text => kept && text === 'undo that',
+      restoreUndoneKeep,
+      keep: vi.fn(async review => {
+        useEditorStore.getState().addLayer({ name: 'Ask edit' });
+        kept = true;
+        publish({ ...checked, viewRevision: checked.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
+          presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+      }) };
+    actions.createCreativePartnerSession.mockResolvedValue(session);
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
+    const before = useEditorStore.getState();
+    const undoDepth = before.history.undoStack.length, layers = before.document!.layers.length;
+    await act(async () => { fireEvent.click(keep); });
+    const keepCommand = useEditorStore.getState().history.undoStack.at(-1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth + 1);
+    const composer = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
+    fireEvent.change(composer, { target: { value: 'undo that' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    // Exactly the Keep is undone: History is back to where it stood, with that one command to redo.
+    const history = useEditorStore.getState().history;
+    expect(history.undoStack).toHaveLength(undoDepth);
+    expect(history.redoStack.at(-1)).toBe(keepCommand);
+    expect(useEditorStore.getState().document!.layers).toHaveLength(layers);
+    expect(fixture.dispatch).not.toHaveBeenCalled();
+    await waitFor(() => expect(restoreUndoneKeep).toHaveBeenCalledOnce());
+    expect(fixture.admitSource).toHaveBeenCalledOnce();
+    expect((await screen.findAllByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(ASK_COPY.replyUndone)).toBeNull();
+    // The restored draft writes nothing to History, and the next words build on it through Ask.
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth);
+    fireEvent.change(screen.getByRole('textbox', { name: ASK_COPY.correctionLabel }), { target: { value: 'warmer' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'steer', text: 'warmer', context: view.inputContext });
   });
 
   it('MAGIC1 A1 item 3: Undo is withdrawn once anything else lands in History', async () => {

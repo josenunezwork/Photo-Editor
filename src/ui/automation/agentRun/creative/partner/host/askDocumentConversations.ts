@@ -15,6 +15,8 @@ export interface AskDocumentConversation {
   sequence: readonly string[];
   candidate: readonly string[];
   pending: readonly string[];
+  /** The requests behind the newest Keep, replayed again if Ask undoes that Keep and drafts it once more. */
+  kept: readonly string[];
 }
 
 /** Drops steps later undone, reset, or completely covered by an opaque background replacement. */
@@ -64,7 +66,7 @@ export class AskDocumentConversations {
     if (id !== this.active) { this.previous = this.active; this.active = id; }
     let conversation = this.documents.get(id);
     if (!conversation) {
-      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [] };
+      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [], kept: [] };
       this.documents.set(id, conversation);
     }
     if (storageKey && this.restoredKeys.get(id) !== storageKey) {

@@ -153,6 +153,13 @@ export interface CreativeAssignmentControllerV1 {
     installContext?(event: Extract<CreativeAssignmentHostEventV1, { type: 'context-installed' }>): CreativeAssignmentContextInstallationResultV1;
     /** Repositions an unkept whole-photo crop draft on the canvas without recording a chat message. */
     repositionCrop?(crop: Extract<CreativeAssignmentOperationValueV1, { kind: 'crop' }>): boolean;
+    /** Whether these words ("undo that", "go back") refer to the newest Keep rather than to a draft step. */
+    refersToKeep?(text: string): boolean;
+    /**
+     * After the host has undone the newest Keep and admitted the restored photo, puts the kept edit back
+     * as an unkept draft. False, changing nothing, when that Keep cannot be drafted exactly again.
+     */
+    restoreUndoneKeep?(): boolean;
     dispose(): void;
   }>;
 }

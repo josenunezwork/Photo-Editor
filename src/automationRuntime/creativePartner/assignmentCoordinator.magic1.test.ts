@@ -337,3 +337,70 @@ describe('MAGIC1 L2: the strength input', () => {
     expect(f.view().strength).toEqual({ percent: 100 });
   });
 });
+
+describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
+  /** What Ask's host does after its one History Undo of the Keep: the restored photo is admitted afresh. */
+  const readmit = (f: ReturnType<typeof fixture>) => {
+    const source = { ...f.view().source!, revision: f.view().source!.revision + 1, historyEpoch: 0, sourceDigest: 'c'.repeat(64) };
+    f.controller.host.notify({ type: 'source-changed', source });
+    expect(f.controller.client.dispatch({ type: 'reconcile-source', source }).code).toBe('accepted');
+    expect(f.view().currentDraft).toBeNull();
+  };
+
+  it('Keep → "undo that" → the kept draft is back, and "warmer" builds on it', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    expect(f.controller.host.refersToKeep?.('undo that')).toBe(false);
+    f.keep();
+    expect(f.controller.host.refersToKeep?.('undo that')).toBe(true);
+    expect(f.controller.host.refersToKeep?.('not that')).toBe(true);
+    expect(f.controller.host.refersToKeep?.('go back')).toBe(true);
+    expect(f.controller.host.refersToKeep?.('warmer')).toBe(false);
+    readmit(f);
+    expect(f.controller.host.restoreUndoneKeep?.()).toBe(true);
+    await settled(f.controller);
+    expect(f.view().presentation).toBe('exact-draft');
+    expect(f.view().publication).toBe('none');
+    expect(f.view().decision).toBeNull();
+    expect(f.view().currentDraft!.graph.sourceDigest).toBe('c'.repeat(64));
+    expect(f.warmth()).toBe(480);
+    expect(f.view().reply).toEqual({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] });
+    // The restored draft is the conversation's newest step again, so its strength and follow-ups work.
+    expect(f.view().strength).toEqual({ percent: 100 });
+    expect(f.controller.host.refersToKeep?.('undo that')).toBe(false);
+    await f.say('warmer');
+    expect(f.warmth()!).toBeGreaterThan(480);
+    await f.say('undo that');
+    expect(f.warmth()).toBe(480);
+    await f.say('undo that');
+    expect(f.warmth()).toBe(0);
+    await f.say('warmer');
+    f.keep();
+    expect(f.view().publication).toBe('committed');
+    // Held once: a second restore without a new Keep changes nothing.
+    readmit(f);
+    expect(f.controller.host.restoreUndoneKeep?.()).toBe(true);
+    await settled(f.controller);
+    expect(f.controller.host.restoreUndoneKeep?.()).toBe(false);
+  });
+
+  it('restores nothing over a Keep made on top of an earlier Keep, and never after a Discard', async () => {
+    const f = fixture();
+    await f.say('warmer');
+    f.keep();
+    await f.say('more contrast');
+    f.keep();
+    readmit(f);
+    const renders = f.stages.render.mock.calls.length;
+    expect(f.controller.host.restoreUndoneKeep?.()).toBe(false);
+    expect(f.stages.render.mock.calls.length).toBe(renders);
+    expect(f.view().currentDraft).toBeNull();
+    const g = fixture();
+    await g.say('warmer');
+    g.keep();
+    await g.say('more contrast');
+    g.controller.client.dispatch({ type: 'dismiss-preview' });
+    // After a Discard the newest change is not the Keep, so "undo that" stays with Ask's hint.
+    expect(g.controller.host.refersToKeep?.('undo that')).toBe(false);
+  });
+});
