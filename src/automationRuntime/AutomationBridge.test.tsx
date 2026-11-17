@@ -1,3 +1,4 @@
+import { localMethodFixture, localMethodPixels } from '../../tests/fixtures/localMethod';
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import { StrictMode, useLayoutEffect } from 'react';
@@ -279,6 +280,29 @@ describe('AutomationBridge DOM-event gateway', () => {
     expect(settledSynchronously).toBe(true);
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({ id: 'status-1', ok: true });
+  });
+
+  it('runs a detached method through both the window API and DOM gateway without an editor document', async () => {
+    render(<Harness />);
+    const pixels = localMethodPixels();
+    const request = { methodJson: JSON.stringify(await localMethodFixture()), source: {
+      width: pixels.width, height: pixels.height, rgbaBase64: btoa(Array.from(pixels.rgba, byte => String.fromCharCode(byte)).join('')),
+      identity: 'source', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' as const,
+    } };
+    const direct = await installedApi().runLocalMethod(request);
+    const eventResult = await new Promise<unknown>(resolve => {
+      const collect = (event: Event) => {
+        const detail = (event as CustomEvent).detail;
+        if (detail.id !== 'local-method-1') return;
+        window.removeEventListener(AUTOMATION_RESULT_EVENT, collect); resolve(detail);
+      };
+      window.addEventListener(AUTOMATION_RESULT_EVENT, collect);
+      window.dispatchEvent(new CustomEvent(AUTOMATION_COMMAND_EVENT, { detail: { command: 'run-local-method', id: 'local-method-1', payload: request } }));
+    });
+    expect(direct.status).toBe('checks-passed');
+    expect(eventResult).toEqual({ id: 'local-method-1', ok: true, result: direct });
+    expect(canvasActions.current).toBeNull();
+    expect(submitProjectBatch.current).not.toHaveBeenCalled();
   });
 
   it('routes list-editor-commands through the same catalog the window API serves', () => {

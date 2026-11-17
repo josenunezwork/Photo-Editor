@@ -98,7 +98,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, editorCommandFeedback, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
+import { LOCAL_METHOD_RUN_FAILURE, MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, editorCommandFeedback, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
@@ -1399,6 +1399,16 @@ export function AutomationPanel() {
 
       setAgentCommandResult(agentCommandResultText({ deleted, id: command.id, ok: true }));
       actions?.showToast(deleted ? 'Deleted custom recipe from Agent Command' : 'No custom recipe matched Agent Command', deleted ? 'success' : 'error');
+      return;
+    }
+
+    if (command.command === 'run-local-method') {
+      setRunning(true);
+      try {
+        const { runAutomationLocalMethod } = await import('@/lib/automation/generalImage/methodAutomation');
+        setAgentCommandResult(agentCommandResultText(await runAutomationLocalMethod(command.request)));
+      } catch (error) { setAgentCommandErrors([errorMessage(error, LOCAL_METHOD_RUN_FAILURE)]); }
+      finally { setRunning(false); }
       return;
     }
 

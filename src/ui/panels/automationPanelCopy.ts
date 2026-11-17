@@ -16,3 +16,5 @@ export function matchingSavedProjectAutomationJobResult(jobId: string): string {
 
 export const MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST =
   'Matching saved project automation job found. Open Jobs for its current status and results.';
+
+export const LOCAL_METHOD_RUN_FAILURE = 'The saved method could not run.';

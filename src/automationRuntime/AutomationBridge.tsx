@@ -1,3 +1,5 @@
+import type { AutomationLocalMethodRequest } from '@/lib/automation/recipe/localMethodCommand';
+import type { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
 import { parseProjectManagementRequest, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
 import type { ProjectManagementResult } from '@/ui/automation/shared/automationProjectManagement';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -244,6 +246,7 @@ export interface GimpshopAutomationApi {
   runOpenAiMockSourceImageSmoke: () => Promise<OpenAiAutomationBrowserApiResult>;
   runRecipeById: (id: string, variables?: AutomationRecipeVariables) => Promise<AutomationRunResult>;
   runRecipeJson: (json: string, variables?: AutomationRecipeVariables) => Promise<AutomationRunResult>;
+  runLocalMethod: (request: AutomationLocalMethodRequest) => ReturnType<typeof runAutomationLocalMethod>;
   runAiTreatmentArtifact: (artifactJson: string) => Promise<AutomationRunResult>;
   runRecipeJsonVariants: (json: string, jobs: AutomationVariantJob[]) => Promise<AutomationVariantRunResult>;
   /** Enqueues durable work; receipt is not a completion or export report. */
@@ -843,6 +846,10 @@ function createAutomationBridgeInstance({
 
       return executor.runRecipe(parsed.recipe, variables);
     },
+    runLocalMethod: async (request) => {
+      const { runAutomationLocalMethod } = await import('@/lib/automation/generalImage/methodAutomation');
+      return runAutomationLocalMethod(request);
+    },
     runAiTreatmentArtifact: async (artifactJson) => {
       const parsed = parseAutomationCommand({
         command: 'run-ai-treatment-artifact',
@@ -958,6 +965,7 @@ function createAutomationBridgeInstance({
     'plan-creative-brief': (command) => api.planCreativeBrief(command.brief),
     'preview-editor-command': (command) => api.previewEditorCommand(command.request),
     'run-openai-mock-edit': (command) => runOpenAiMockEdit(command, 'dom-event'),
+    'run-local-method': (command) => api.runLocalMethod(command.request),
     'run-project-batch': (command) => api.runProjectBatch(command),
     'validate-recipe': (command) => api.validateRecipe(command.json),
   };
@@ -1095,6 +1103,7 @@ function createAutomationBridgeFacade(
     runOpenAiMockSourceImageSmoke: () => api().runOpenAiMockSourceImageSmoke(),
     runRecipeById: (id, variables) => api().runRecipeById(id, variables),
     runRecipeJson: (json, variables) => api().runRecipeJson(json, variables),
+    runLocalMethod: (request) => api().runLocalMethod(request),
     runAiTreatmentArtifact: (artifactJson) => api().runAiTreatmentArtifact(artifactJson),
     runRecipeJsonVariants: (json, jobs) => api().runRecipeJsonVariants(json, jobs),
     runProjectBatch: (payload) => api().runProjectBatch(payload),
