@@ -20,11 +20,11 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, triggerRef, onTo
     type="button">{enabled ? COPY.finish : COPY.select}</button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onRename, onAskSet }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onRename, onAskSet }: {
   onRename: () => void;
   onAskSet?: () => void;
   inspecting: boolean; inspectionId: string; inspectionTriggerRef: RefObject<HTMLButtonElement>; onInspect: () => void;
-  enabled: boolean; total: number; hidden: number; busy: boolean; canExport: boolean;
+  enabled: boolean; total: number; hidden: number; shown?: number; busy: boolean; canExport: boolean;
   triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
   onSelectShown: () => void; onClear: () => void; onReveal: () => void;
   onCull: () => void; onExport: () => void; onCreateProject: (opener: HTMLButtonElement) => void; onRemove: () => void;
@@ -56,7 +56,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, 
         }} ref={inspectionTriggerRef} type="button">{PROJECT_SELECTION_INSPECTOR_COPY.title}</button> : null}
       {enabled || total > 0 ? <>
         <span aria-live="polite" aria-atomic="true" className="text-[11px] text-secondary">{COPY.selected(total, hidden)}</span>
-        <button className={BUTTON} disabled={busy || !enabled} onClick={onSelectShown} type="button">{COPY.selectShown}</button>
+        <button className={BUTTON} disabled={busy || shown === 0} onClick={onSelectShown} type="button">{COPY.selectShown}</button>
         <button className={BUTTON} disabled={unavailable} onClick={event => {
           if (!enabled && isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
           onClear();

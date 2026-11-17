@@ -48,7 +48,7 @@ import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
-import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, projectVersionDescription } from './projectDetailCopy';
 import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
@@ -717,5 +717,36 @@ describe('photo manager grid', () => {
     expect(pressedIds()).toEqual(expectedRange);
     expect(document.activeElement).toBe(tile('ref-19'));
     expect(tile('ref-19').tabIndex).toBe(0);
+  });
+
+  it('enables Select Shown during an active range selection without entering selection mode', () => {
+    const docs = Array.from({ length: 5 }, (_, index) => ({
+      ...versionedDocument(),
+      id: `ref-${(index + 1).toString()}`,
+      title: `Photo ${(index + 1).toString()}`,
+      addedAt: 100 - index,
+    }));
+    const shown = project('project-1', docs);
+    useLibraryStore.setState({ projects: [shown] });
+    renderDetail(shown);
+
+    const tile = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`)!;
+    const pressedIds = () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-photo-target][aria-pressed="true"]')).map(
+        button => button.dataset.projectPhotoTarget,
+      );
+
+    fireEvent.click(tile('ref-1'));
+    fireEvent.click(tile('ref-2'), { shiftKey: true });
+    expect(pressedIds()).toEqual(['ref-1', 'ref-2']);
+    expect(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.select }).getAttribute('aria-pressed')).toBe('false');
+
+    const selectShown = screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }) as HTMLButtonElement;
+    expect(selectShown.disabled).toBe(false);
+    fireEvent.click(selectShown);
+    expect(pressedIds()).toEqual(['ref-1', 'ref-2', 'ref-3', 'ref-4', 'ref-5']);
+
+    fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'No matching photo' } });
+    expect((screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

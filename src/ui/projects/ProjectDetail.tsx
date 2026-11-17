@@ -1689,7 +1689,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           subset.begin(ids, selection.ids.size - visibleSelectedCount, opener);
         }}
         onRename={() => photoRename.begin(captureSelectedDocuments())}
-        enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount}
+        enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount} shown={visibleDocuments.length}
         busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onSelectShown={() => selection.selectShown(visibleDocuments)} onClear={selection.clear}
         onReveal={photoQuery.clear}
