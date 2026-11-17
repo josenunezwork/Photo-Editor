@@ -442,6 +442,23 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/candidateChangeRects.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/criticCoverageKernel.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/collateralFacts.ts' },
+  // The saved project-method library and its proof/version models load with Make These Consistent; on the generalImage/
+  // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it.
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrary.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrarySidecar.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLearning.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodModelCopy.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodQualification.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodReferenceWitness.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleSelection.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodUnavailable.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodVersionModel.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/modelRouting.ts' },
+  // Keep's Library adapter runs only from the method review, never from the background Jobs runner.
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodLibrary.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodResources.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodKeep.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetController.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx' },
