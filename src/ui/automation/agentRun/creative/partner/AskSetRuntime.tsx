@@ -40,6 +40,7 @@ export function AskSetRuntime(props: {
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
     onKeepAll={() => { void controller.keepAll(); }} onToggleSkipTile={controller.toggleSkipTile}
     onUndoTile={id => { void controller.undoTile(id); }} onInspectTile100={id => { void controller.inspectTile100(id); }}
+    onFixTileAtPoint={(id, point) => { void controller.fixTileAtPoint(id, point); }}
     onCloseInspection={controller.closeInspection} onChangeScope={controller.changeScope}
     onChangeFidelity={controller.setFidelity} onStop={controller.stop} onClose={controller.close} />;
 }

@@ -89,6 +89,16 @@ export const ASK_SET_REVIEW_COPY = {
   noteUndone: 'Reverted to previous state',
   noteUndoRefused: 'Not undone: this photo changed after it was kept. Its versions are in the project.',
   noteUndoNoSlot: 'Not undone: this photo has no free version slot. Remove a version in the project first.',
+  noteUndoUnavailable: 'Not undone: this kept photo has no Undo here. Its versions are in the project.',
+  pointHint: 'Click the product',
+  pointFixLabel: (ordinal: number, name: string) => `Redo the cutout of #${ordinal} ${name} from the product you click`,
+  inspectShowBefore: 'Show Before',
+  inspectPointHint: (showingBefore: boolean) => showingBefore
+    ? 'Click the product to redo its cutout.'
+    : 'Show Before, then click the product to redo its cutout.',
+  noteFixingCutout: 'Redoing the cutout where you clicked…',
+  notePointFixed: (note: string) => `${note} · cutout redone where you clicked`,
+  notePointNotFixed: 'Still needs a check — try clicking the middle of the product',
   noteCapacityFull: 'Version limit reached — existing versions preserved',
   keepSmallerVersion: 'Keep Smaller Version',
   smallerVersionMeaning: (reason: string) => `${reason} Keep Smaller Version fits a rendered copy within that limit before applying the draft. The full-size original stays available in Versions; Undo restores it.`,
@@ -115,6 +125,8 @@ export const ASK_SET_REVIEW_COPY = {
       : `Prepared ${summary} across ${countNoun(total, 'photo')}. Review Before and After tiles, then Keep or Keep All.`,
   replyAdjustedTiles: (ordinals: readonly number[], words: string) =>
     `Updated ${ordinals.map(n => `#${n}`).join(', ')} (${words}).`,
+  replyKeptUnchanged: (ordinals: readonly number[]) =>
+    `${ordinals.map(n => `#${n}`).join(', ')} stay${ordinals.length === 1 ? 's' : ''} as kept. Undo first to change ${ordinals.length === 1 ? 'it' : 'them'}.`,
   replySkippedTiles: (ordinals: readonly number[]) =>
     `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
   replyIncludedTiles: (ordinals: readonly number[]) =>

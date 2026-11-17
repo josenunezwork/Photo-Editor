@@ -14,22 +14,25 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
-import { useAskSetController } from './useAskSetController';
+import { replanSetToneAdjustments, useAskSetController, type AskSetReplanTileData } from './useAskSetController';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 
-const segmentation = vi.hoisted(() => ({ face: null as FaceConfidenceGridV1 | null }));
+const segmentation = vi.hoisted(() => ({
+  face: null as FaceConfidenceGridV1 | null,
+  cutout: null as null | ((source: { width: number; height: number; hint?: { point?: { x: number; y: number } | null } }) => unknown),
+}));
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
   warmSubjectCutoutRuntime: async () => undefined,
-  computeSubjectCutout: async (_source: unknown, _signal: unknown, _inference: unknown, options: { onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void }) => {
+  computeSubjectCutout: async (source: { width: number; height: number }, _signal: unknown, _inference: unknown, options: { onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void }) => {
     options.onFaceGrid?.(segmentation.face);
-    return null;
+    return segmentation.cutout?.(source) ?? null;
   },
 }));
 
-const storage = vi.hoisted(() => ({ available: 0, materialize: vi.fn() }));
+const storage = vi.hoisted(() => ({ available: 0, materialize: vi.fn(), composite: null as null | ((id: string) => Uint8Array) }));
 vi.mock('@/ui/projects/saveProjectEdit', () => ({ saveProjectEdit: vi.fn(async (_project: string, ref: LibraryDocumentRef) => ref) }));
 vi.mock('@/lib/library/projectDocumentAccess', () => ({ loadProjectDocuments: async () => ({
-  loadProjectDocumentComposite: async () => ({ width: 20, height: 20, data: new Uint8Array(1600).fill(160) }),
+  loadProjectDocumentComposite: async (id: string) => ({ width: 20, height: 20, data: storage.composite?.(id) ?? new Uint8Array(1600).fill(160) }),
   projectSnapshotStorageHeadroom: async () => storage.available,
   projectDocumentToFile: storage.materialize,
 }) }));
@@ -39,6 +42,8 @@ const project: LibraryProject = { id: 'project', name: 'Photos', createdAt: 1, u
 
 beforeEach(() => {
   segmentation.face = null;
+  segmentation.cutout = null;
+  storage.composite = null;
   useAgentWorkspaceStore.setState({ projectScopeId: null });
   useEditorStore.setState({ document: null });
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
@@ -295,4 +300,187 @@ it('marks unavailable framing as needing a check and excludes it from Keep All',
     expect(tile.checked).toBe(false);
     expect(tile.note).toBe(SET_FRAMING_COPY.incompleteSubject);
   }
+});
+
+/** Opaque, varied product-like pixels so tone matching measures a real subject luminance. */
+function texturedPhoto(level: number): Uint8Array {
+  const data = new Uint8Array(1600);
+  for (let i = 0; i < 400; i += 1) {
+    const wobble = ((i * 7) % 23) - 11;
+    data[i * 4] = Math.max(0, Math.min(255, level + wobble));
+    data[i * 4 + 1] = Math.max(0, Math.min(255, Math.round(level * 0.85) - wobble));
+    data[i * 4 + 2] = Math.max(0, Math.min(255, Math.round(level * 0.7) + wobble));
+    data[i * 4 + 3] = 255;
+  }
+  return data;
+}
+
+function distinctPreviewUrls() {
+  let next = 0;
+  vi.stubGlobal('URL', class extends URL { static createObjectURL() { next += 1; return `blob:preview-${next}`; } static revokeObjectURL() {} });
+}
+
+function snapshotKeepActions() {
+  const apply = vi.fn(async (_request: { readonly operations: readonly unknown[] }) => createBlankDocument(20, 20, 'Kept'));
+  const visit = vi.fn(async (_source: unknown, callback: () => Promise<unknown>) => callback());
+  return { apply, actions: { applyAskSetFullSize: apply, withTransientLibrarySnapshotDocument: visit } as unknown as CanvasActions };
+}
+
+it('refuses Keep until the set’s tone target is frozen, then keeps exactly the settled draft', async () => {
+  storage.available = Infinity;
+  storage.composite = id => texturedPhoto(id === 'tile-1' ? 50 : id === 'tile-2' ? 140 : 205);
+  distinctPreviewUrls();
+  const realRender = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const render = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async (input, signal) => {
+    if (render.mock.calls.length === 3) await gate;
+    return realRender(input, signal);
+  });
+  const { apply, actions } = snapshotKeepActions();
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  const intent = compile('make these consistent');
+  expect(intent.toneMatch).not.toBe('none');
+  let drafting: Promise<void> = Promise.resolve();
+  act(() => { drafting = result.current.startSetDraft(intent); });
+  await waitFor(() => expect(result.current.view.tiles[1]?.status).toBe('ready'));
+  expect(result.current.view.preparing).toBe(true);
+  const provisionalUrl = result.current.view.tiles[1]!.afterUrl;
+
+  await act(() => result.current.keepTile('photo-2'));
+  await act(() => result.current.keepAll());
+  expect(apply).not.toHaveBeenCalled();
+  expect(result.current.view.tiles[1]?.status).toBe('ready');
+
+  await act(async () => { release(); await drafting; });
+  expect(result.current.view.preparing).toBe(false);
+  // The final plan moves #2's tone and redraws it; a photo kept mid-preparation would now disagree with its tile.
+  expect(result.current.view.tiles[1]?.afterUrl).not.toBe(provisionalUrl);
+  const settledOperations = render.mock.calls[3]![0].operations;
+
+  await act(() => result.current.keepTile('photo-2'));
+  expect(apply).toHaveBeenCalledOnce();
+  expect(apply.mock.calls[0]![0].operations).toEqual(settledOperations);
+  expect(result.current.view.tiles[1]?.status).toBe('kept');
+});
+
+it('leaves a kept tile untouched by the whole-set tone re-plan, toggles and follow-ups', async () => {
+  const makeReplanTile = (id: string, exposureEv: number): AskSetReplanTileData => ({
+    workingWidth: 20,
+    workingHeight: 20,
+    workingRgba: texturedPhoto(120),
+    statsSample: null,
+    statistics: null,
+    cutout: null,
+    toneAdjustment: { id, identity: false, exposureEv, wbGains: [1, 1, 1] },
+    operations: [{ kind: 'exposure', exposureMilliEv: Math.round(exposureEv * 1000) }],
+    undoDraftStack: [],
+    steerWords: [],
+  });
+  const keptInternal = makeReplanTile('photo-1', 0.1);
+  const readyInternal = makeReplanTile('photo-2', 0.1);
+  const initialKeptOps = keptInternal.operations;
+  const patched: string[] = [];
+  const renderPreview = vi.fn(async () => ({ afterPng: new Uint8Array([9]), warmthScore: 0.1, brightnessScore: 0.4 }));
+  const targetTone = (id: string) => ({ id, identity: false, exposureEv: 0.45, wbGains: [1.05, 1, 0.95] as const });
+
+  await replanSetToneAdjustments({
+    adjustments: new Map([['photo-1', targetTone('photo-1')], ['photo-2', targetTone('photo-2')]]),
+    provisionalAdjustments: new Map([['photo-1', keptInternal.toneAdjustment!], ['photo-2', readyInternal.toneAdjustment!]]),
+    internalMap: new Map([['photo-1', keptInternal], ['photo-2', readyInternal]]),
+    isTileFrozen: id => id === 'photo-1',
+    compiled: compile('make these consistent'),
+    referenceProfile: null,
+    signal: new AbortController().signal,
+    renderPreview,
+    makePngUrl: () => 'blob:replanned',
+    patchTile: id => { patched.push(id); },
+  });
+  expect(keptInternal.toneAdjustment?.exposureEv).toBe(0.1);
+  expect(keptInternal.operations).toBe(initialKeptOps);
+  expect(readyInternal.toneAdjustment).toEqual(targetTone('photo-2'));
+  expect(renderPreview).toHaveBeenCalledOnce();
+  expect(patched).toEqual(['photo-2']);
+
+  storage.available = Infinity;
+  distinctPreviewUrls();
+  const render = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview');
+  const { apply, actions } = snapshotKeepActions();
+  const reply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions, onReply: reply }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  await act(() => result.current.keepTile('photo-1'));
+  const kept = result.current.view.tiles[0]!;
+  expect(kept.status).toBe('kept');
+  const rendersAfterKeep = render.mock.calls.length;
+
+  act(() => result.current.toggleChecked('photo-1', true));
+  act(() => result.current.toggleSkipTile('photo-1'));
+  await act(() => result.current.handleFollowUp('make #1 brighter'));
+  expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptUnchanged([1]), false);
+  await act(() => result.current.handleFollowUp('skip #1'));
+  expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptUnchanged([1]), false);
+  await act(() => result.current.handleFollowUp('include #1'));
+  expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptUnchanged([1]), false);
+  await act(() => result.current.handleFollowUp('make them all brighter'));
+  await act(() => result.current.handleFollowUp('undo #1'));
+
+  const after = result.current.view.tiles[0]!;
+  expect(after.status).toBe('kept');
+  expect(after.afterUrl).toBe(kept.afterUrl);
+  expect(after.checked).toBe(false);
+  expect(after.skipped).toBe(false);
+  expect(after.note).toBe(COPY.noteUndoUnavailable);
+  expect(render.mock.calls.length - rendersAfterKeep).toBe(2);
+  expect(apply).toHaveBeenCalledOnce();
+});
+
+it('redoes a needs-check cutout from the pointed product and makes the draft ready without keeping it', async () => {
+  distinctPreviewUrls();
+  const sceneRgba = new Uint8Array(20 * 20 * 4);
+  const productAlpha = new Uint8Array(20 * 20);
+  for (let y = 0; y < 20; y += 1) {
+    for (let x = 0; x < 20; x += 1) {
+      const i = y * 20 + x;
+      const inside = x >= 6 && x < 14 && y >= 5 && y < 15;
+      productAlpha[i] = inside ? 255 : 0;
+      sceneRgba.set(inside ? [48, 40, 32, 255] : [236, 236, 238, 255], i * 4);
+    }
+  }
+  storage.composite = () => sceneRgba.slice();
+
+  const points: unknown[] = [];
+  segmentation.cutout = source => {
+    points.push(source.hint?.point ?? null);
+    // Unguided contrast cutouts are low-confidence on whole-set review; a point-guided contrast cutout passes once checked.
+    return { alpha: productAlpha.slice(), seedAlpha: productAlpha.slice(), method: 'contrast' as const };
+  };
+  const apply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions: { applyAskSetFullSize: apply } as unknown as CanvasActions }));
+  await act(() => result.current.startSetDraft(compile('put every product on white')));
+  expect(result.current.view.tiles.every(tile => tile.matteConfidence === 'low' && !tile.checked)).toBe(true);
+  expect(points).toEqual([null, null, null]);
+  const missed = result.current.view.tiles[2]!;
+
+  act(() => result.current.stop());
+  await act(() => result.current.fixTileAtPoint('photo-2', { x: 0.5, y: 0.5 }));
+  expect(points.at(-1)).toEqual({ x: 0.5, y: 0.5 });
+  const fixed = result.current.view.tiles[1]!;
+  expect(fixed.status).toBe('ready');
+  expect(fixed.matteConfidence).toBe('high');
+  expect(fixed.checked).toBe(true);
+  expect(fixed.busyAction).toBeNull();
+  expect(fixed.afterUrl).not.toBe(result.current.view.tiles[0]?.afterUrl);
+  expect(fixed.note.endsWith(COPY.notePointFixed(''))).toBe(true);
+  expect(apply).not.toHaveBeenCalled();
+  expect(result.current.view.tiles[0]?.matteConfidence).toBe('low');
+
+  // Clicking outside the product fails the point containment check and leaves the earlier draft untouched.
+  await act(() => result.current.fixTileAtPoint('photo-3', { x: 0.05, y: 0.05 }));
+  const stillLow = result.current.view.tiles[2]!;
+  expect(stillLow.matteConfidence).toBe('low');
+  expect(stillLow.afterUrl).toBe(missed.afterUrl);
+  expect(stillLow.checked).toBe(false);
+  expect(stillLow.note).toBe(COPY.notePointNotFixed);
+  expect(stillLow.busyAction).toBeNull();
 });
