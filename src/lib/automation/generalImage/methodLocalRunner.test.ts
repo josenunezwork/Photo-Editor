@@ -103,12 +103,13 @@ it('does not pass pale glass and a faint rectangular remnant as a qualified prod
   expect(result.status).toBe('needs-check'); expect(result).not.toHaveProperty('candidate');
 });
 
-it('withholds a rendered candidate when a required output check fails', async () => {
+it('retains a detached draft when a required output check fails', async () => {
   const method = await whiteMethod(); method.artifact.targetProfile.height = 119;
   const fillCheck = method.artifact.checks.find(check => check.metric === 'subject-fill')!;
   (fillCheck as { tolerance: number }).tolerance = 0;
   const result = await runLocalMethod(method, product());
   expect(result.status).toBe('needs-check'); expect(result).not.toHaveProperty('candidate');
+  expect(result).toHaveProperty('draft.preview.rgba');
   expect(result.receipt.checks).toContainEqual(expect.objectContaining({ metric: 'subject-fill', required: true, status: 'fail' }));
 });
 

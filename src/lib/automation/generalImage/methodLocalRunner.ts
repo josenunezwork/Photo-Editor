@@ -72,14 +72,15 @@ export interface LocalMethodReceipt {
   };
 }
 export type LocalMethodResult = { readonly status: 'checks-passed'; readonly candidate: LocalMethodCandidate; readonly receipt: LocalMethodReceipt }
-  | { readonly status: 'needs-check'; readonly receipt: LocalMethodReceipt };
+  | { readonly status: 'needs-check'; readonly draft?: LocalMethodCandidate; readonly receipt: LocalMethodReceipt };
 
 /** This API has no provider, export, storage or document-publication ports. */
 export async function runLocalMethod(raw: unknown, input: LocalMethodSource, parameters: Readonly<Record<string, number | boolean | string>> = {}): Promise<LocalMethodResult> {
   const { rgba: _pixels, evidence: _evidence, toneEvidence: _tone, ...sourceWitness } = input;
   let receipt: LocalMethodReceipt = { methodDigest: null, invocationDigest: null, catalogDigest: null, pixelDigest: null, source: sourceWitness, failures: [], checks: [] };
   let requestedChecks: readonly GeneralImageMethodRecipeCheck[] = [];
-  const refuse = (...failures: string[]): LocalMethodResult => ({ status: 'needs-check', receipt: { ...receipt, failures,
+  let draft: LocalMethodCandidate | undefined;
+  const refuse = (...failures: string[]): LocalMethodResult => ({ status: 'needs-check', ...(draft ? { draft } : {}), receipt: { ...receipt, failures,
     checks: receipt.checks.length ? receipt.checks : requestedChecks.map(check => ({ metric: check.metric, required: check.required, value: null, status: 'unavailable', reason: failures.join('; ') })) } });
   const start = performance.now();
   input = { ...input, ...(input.evidence ? { evidence: { ...input.evidence, alpha: input.evidence.alpha?.slice() } } : {}), ...(input.toneEvidence ? { toneEvidence: { ...input.toneEvidence } } : {}) };
@@ -208,15 +209,15 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
         reason: value === null ? 'measurement-unavailable' : value > threshold ? 'outside-method-threshold' : null };
     });
     receipt = { ...receipt, checks, derived: { transform, operations }, outputPixelDigest: await sha256Bytes(rendered.rgba) };
-    if (performance.now() - start > artifact.limits.milliseconds) return refuse('execution-time-limit');
-    const failures = checks.filter(c => c.required && c.status !== 'pass').map(c => `${c.metric}:${c.reason}`);
-    if (failures.length) return refuse(...failures);
     const candidate: LocalMethodCandidate = { source, width: target.width, height: target.height, mask, transform, background, shadow,
       shadowAlpha: preserveShadow ? extractGroundedContactShadowAlpha8(source.width, source.height, source.rgba, mask, { hasFace: false }) : null,
       effects, preview: { width: rendered.width, height: rendered.height, rgba: rendered.rgba } };
+    draft = candidate;
     const maskDigest = await sha256Bytes(mask);
     receipt = { ...receipt, maskDigest, planDigest: await sha256Text(canonicalStableJson({ methodDigest: receipt.methodDigest, invocationDigest: receipt.invocationDigest, pixelDigest, maskDigest, transform, background, shadow, effects })) };
     if (performance.now() - start > artifact.limits.milliseconds) return refuse('execution-time-limit');
+    const failures = checks.filter(c => c.required && c.status !== 'pass').map(c => `${c.metric}:${c.reason}`);
+    if (failures.length) return refuse(...failures);
     return { status: 'checks-passed', candidate, receipt };
   } catch (error) { return refuse(error instanceof Error ? error.message : 'local-execution-unavailable'); }
 }
