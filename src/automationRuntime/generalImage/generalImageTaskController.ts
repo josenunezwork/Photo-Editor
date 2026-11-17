@@ -1965,7 +1965,13 @@ export function createGeneralImageTaskController(
     if (disposed || abort === null || abort.signal.aborted || view.taskId !== identity.taskId || view.intentRevision !== identity.intentEpoch) return;
     const release = generalImageVariantsRevokeRelease(state, value);
     if (!release || state.imagesAccounted && !release.admitted) { set({ summary: VARIANTS_COPY.revokeUnconfirmed }); journal('failure', VARIANTS_COPY.revokeUnconfirmed); return; }
-    if (!state.imagesAccounted) { state.imagesAccounted = true; assignmentReserved -= release.assignmentMicros; taskImageCeilings -= release.ceilingMicros; taskImageCalls -= release.calls; }
+    if (!state.imagesAccounted) {
+      state.imagesAccounted = true; assignmentReserved -= release.assignmentMicros; taskImageCeilings -= release.ceilingMicros; taskImageCalls -= release.calls;
+      for (const receipt of release.actualReceipts ?? []) {
+        set({imageReceipts:[...(view.imageReceipts ?? []),receipt]}); journal('plan',generalImageSpendCopy(receipt));
+        if (receipt.reservedMicros !== undefined && receipt.chargedMicros > receipt.reservedMicros) imageServiceBlocked = 'billing';
+      }
+    }
     state.acknowledged = true; variantRevoke = null;
     variantReviews.clear(); variantBatch.pins.clear(); if (!variantBatch.active) variantBatch.state = null;
     set({ imageCostMicros: assignmentReserved, imageVariantsPending: false, pendingDirection: null, summary: VARIANTS_COPY.revoked });

@@ -308,3 +308,14 @@ describe('human image choices over authenticated loopback', () => {
     }
   });
 });
+
+it.each([40,120])('reconciles actual variant usage at %i per image and blocks the budget after an over-cap result',async chargedMicros=>{
+ const f=await fixture();
+ vi.mocked(f.backend.imageEdit).mockImplementation(async()=>({pixels:px(100),summary:'Tint',measurements:{},chargedMicros,costStatus:'actual',reservedMicros:100,usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}}));
+ const admitted:ImageVariantsBatch[]=[],generate=ImageVariantsBatch.prototype.generate;
+ vi.spyOn(ImageVariantsBatch.prototype,'generate').mockImplementation(function(this:ImageVariantsBatch,ports){admitted.push(this);return generate.call(this,ports);});
+ const batch=await f.generate();
+ expect(batch.outcomes.every(arm=>arm.kind==='candidate'&&arm.result.costStatus==='actual'&&arm.receipt.reservedMicros===100&&arm.receipt.retainedMicros===chargedMicros)).toBe(true);
+ expect(admitted[0]!.budget.cost).toBe(chargedMicros*2);
+ expect(admitted[0]!.budget.imageBlocked).toBe(chargedMicros>100);
+});

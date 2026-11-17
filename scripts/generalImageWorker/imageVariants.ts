@@ -117,7 +117,7 @@ export class ImageVariantsBatch {
       const reservedMicros = record?.result?.costStatus === 'upper-bound' ? Math.max(1, record.result.chargedMicros) : request.maxCostMicrosPerCall;
       const retainedMicros = dispatch === 'notSent' ? 0 : record?.result?.costStatus === 'actual' ? record.result.chargedMicros : reservedMicros;
       if (record?.result) this.budget.cost -= request.maxCostMicrosPerCall - retainedMicros;
-      return Object.freeze({taskId:request.taskId,intentEpoch:request.intentEpoch,batchId:this.batchId,variantId:arm.id,ordinal,reservedMicros,retainedMicros,dispatch,dispatchedAt:record?.dispatchedAt??null,settledAt:Date.now()});
+      return Object.freeze({taskId:request.taskId,intentEpoch:request.intentEpoch,batchId:this.batchId,variantId:arm.id,ordinal,...(record?.result?.costStatus==='actual'?{actual:{chargedMicros:record.result.chargedMicros,costStatus:record.result.costStatus,reservedMicros,usage:record.result.usage}}:{}),reservedMicros,retainedMicros,dispatch,dispatchedAt:record?.dispatchedAt??null,settledAt:Date.now()});
     }));
     const outcomes: GeneralImageImageVariantOutcome[] = [];
     for (let ordinal = 0; ordinal < settled.length; ordinal++) {
