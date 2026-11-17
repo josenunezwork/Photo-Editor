@@ -1184,6 +1184,10 @@ export function decodeAutomationJobItem(value: unknown): AutomationJobItem | nul
   if (value.projectResult !== undefined && (value.status !== 'succeeded' || !isObject(value.projectResult)
     || !hasOnlyKeys(value.projectResult, ['tileDocumentId', 'projectUpdatedAt'])
     || !isNonEmptyString(value.projectResult.tileDocumentId) || !isFiniteNumber(value.projectResult.projectUpdatedAt))) return null;
+  try {
+    if (value.methodResult !== undefined) assertDurableAutomationMetadataSafe(value.methodResult);
+    if (value.methodFailureJson !== undefined) assertDurableAutomationMetadataSafe(value.methodFailureJson);
+  } catch { return null; }
   if (value.methodFailureJson !== undefined && (value.status !== 'skipped' || value.needsCheck !== true || !isNonEmptyString(value.methodFailureJson, 32768))) return null;
   if (value.methodResult !== undefined && (!decodeProjectMethodResult(value.methodResult) || value.status !== 'succeeded' || value.exportCount !== 0)) return null;
   if (value.methodKeep !== undefined && (!decodeProjectMethodKeep(value.methodKeep) || !value.methodResult)) return null;
@@ -1272,6 +1276,7 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
   const outcome = value.outcome === null ? null : decodeOutcome(value.outcome);
   const batchSummary = value.batchSummary === undefined ? undefined : decodeAutomationJobBatchSummary(value.batchSummary);
   if (value.batchSummary !== undefined && !batchSummary) return null;
+  if (plan.kind === PROJECT_METHOD_JOB_KIND && (!batchSummary || batchSummary.total !== plan.projectMethod?.targets.length)) return null;
   if (status === 'running') {
     if (!lease || outcome !== null) return null;
   } else if (TERMINAL_VALUES.has(status as AutomationTerminalStatus)) {

@@ -110,3 +110,33 @@ it('retains detached candidates and Keep receipts during ordinary Jobs garbage c
   expect((await s.database.load('method-job')).job).not.toBeNull();
   expect(await s.database.readMethodCandidate('method-job', 0)).not.toBeNull();
 });
+
+it('detects changed detached pixels on read before publication', async () => {
+  const s = await setup(); await s.coordinator.runNext();
+  await new Promise<void>((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result; const tx = db.transaction('methodCandidates', 'readwrite'); const store = tx.objectStore('methodCandidates');
+      const get = store.get('method:method-job:0');
+      get.onsuccess = () => { const record = get.result as import('./projectMethodTypes').ProjectMethodCandidateRecord;
+        record.candidate.preview.rgba[0] = record.candidate.preview.rgba[0]! ^ 255; store.put(record); };
+      tx.oncomplete = () => { db.close(); resolve(); }; tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+  expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
+  expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['storage-refused']);
+  expect(s.publication.publish).not.toHaveBeenCalled();
+});
+
+it('keeps method jobs inert without a local source adapter and refuses missing checkpoint summaries', async () => {
+  const { AutomationJobCoordinator } = await import('./coordinator');
+  const { decodeAutomationJobRecord } = await import('./types');
+  const s = await setup();
+  const reader = new AutomationJobCoordinator({ database: s.database, ownerId: 'reader', getProject: async () => s.project, getRuntime: () => null });
+  expect(await reader.runNext()).toMatchObject({ status: 'idle' });
+  const job = (await s.database.load('method-job')).job!;
+  expect(job.status).toBe('queued');
+  const { batchSummary: _summary, ...withoutSummary } = job;
+  expect(decodeAutomationJobRecord(withoutSummary)).toBeNull();
+});

@@ -1,3 +1,4 @@
+import type { ProjectMethodNativePixels } from './projectMethodNativePixels';
 import { readExactDataRecord, readDenseDataArray } from '@/lib/automation/core/exactData';
 import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -5,7 +6,7 @@ import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
 export interface ProjectMethodTarget {
   readonly documentRefId: string;
-  readonly headTileDocumentId: string;
+  readonly headTileDocumentId: string | null;
   readonly revisionAtAdd: number | null;
   readonly versionCount: number;
   readonly sourceJson: string;
@@ -41,6 +42,7 @@ export interface ProjectMethodCandidateRecord {
   readonly jobId: string;
   readonly ordinal: number;
   readonly candidate: LocalMethodCandidate;
+  readonly nativePixels: ProjectMethodNativePixels;
   readonly receipt: LocalMethodReceipt;
   readonly payloadDigest: string;
 }
@@ -60,7 +62,7 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
     let source: unknown;
     try { source = t && typeof t.sourceJson === 'string' && t.sourceJson.length <= 4096 ? JSON.parse(t.sourceJson) : null; } catch { return null; }
     const s = t && readExactDataRecord(source, { required: ['id', 'sourceIdentity', 'revision', 'originalByteDigest', 'pixelDigest', 'width', 'height', 'decoder', 'orientation', 'profile', 'originalProfile'] });
-    if (!t || !id(t.documentRefId) || !id(t.headTileDocumentId) || !(t.revisionAtAdd === null || integer(t.revisionAtAdd)) || !integer(t.versionCount)
+    if (!t || !id(t.documentRefId) || !(t.headTileDocumentId === null || id(t.headTileDocumentId)) || !(t.revisionAtAdd === null || integer(t.revisionAtAdd)) || !integer(t.versionCount)
       || !s || !id(s.id) || !id(s.sourceIdentity) || !jsonText(s.revision, 256) || !hash(s.originalByteDigest) || !hash(s.pixelDigest)
       || !integer(s.width) || !integer(s.height) || s.width < 1 || s.height < 1 || s.width * s.height > 268435456
       || !jsonText(s.decoder, 256) || !integer(s.orientation) || s.orientation < 1 || s.orientation > 8 || s.profile !== 'srgb'
@@ -72,7 +74,7 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
 }
 export function decodeProjectMethodResult(value: unknown): ProjectMethodResultReceipt | null {
   const v = readExactDataRecord(value, { required: ['candidateId', 'payloadDigest', 'storageBytes', 'executionJson'] });
-  return v && id(v.candidateId) && hash(v.payloadDigest) && integer(v.storageBytes) && v.storageBytes <= 256 * 1024 * 1024 && jsonText(v.executionJson, 32768) ? v as unknown as ProjectMethodResultReceipt : null;
+  return v && id(v.candidateId) && hash(v.payloadDigest) && integer(v.storageBytes) && v.storageBytes <= 1024 * 1024 * 1024 && jsonText(v.executionJson, 32768) ? v as unknown as ProjectMethodResultReceipt : null;
 }
 export function decodeProjectMethodKeep(value: unknown): ProjectMethodKeepJournal | null {
   const v = readExactDataRecord(value, { required: ['operationId', 'state'], optional: ['publication'] });

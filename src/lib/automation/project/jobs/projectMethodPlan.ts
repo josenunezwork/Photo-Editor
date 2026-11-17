@@ -1,6 +1,7 @@
+import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
-import { parseStoredMethodSampleProof, verifyMethodSampleProof, type MethodSampleProof, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { parseStoredMethodSampleProof, parseMethodSampleWitness, verifyMethodSampleProof, type MethodSampleProof, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { decodeAutomationJobPlan, type AutomationJobSubmission, type AutomationJobPlan } from './types';
@@ -17,16 +18,17 @@ export interface ProjectMethodEnqueueRequest {
 }
 export function projectMethodTargetCurrent(project: LibraryProject | null, scope: ProjectMethodScope, target: ProjectMethodTarget): boolean {
   const ref = project?.documents.find(row => row.id === target.documentRefId);
-  return !!project && project.createdAt === scope.projectCreatedAt && !!ref && ref.source.kind === 'snapshot'
-    && ref.source.tileDocumentId === target.headTileDocumentId && (ref.revisionAtAdd ?? null) === target.revisionAtAdd
+  return !!project && project.createdAt === scope.projectCreatedAt && !!ref && (target.headTileDocumentId === null ? ref.source.kind === 'handle' : ref.source.kind === 'snapshot' && ref.source.tileDocumentId === target.headTileDocumentId) && (ref.revisionAtAdd ?? null) === target.revisionAtAdd
     && (ref.versions?.length ?? 0) === target.versionCount;
 }
 export async function readProjectMethodPlan(plan: AutomationJobPlan) {
   const scope = plan.projectMethod;
-  if (plan.kind !== PROJECT_METHOD_JOB_KIND || !scope || plan.target.kind !== 'project') throw new Error('Invalid project method job.');
+  if (plan.kind !== PROJECT_METHOD_JOB_KIND || !scope || plan.target.kind !== 'project') throw new Error(COPY.invalidJob);
   const version = parseStoredGeneralImageMethodVersion(JSON.parse(scope.versionJson));
   const proof = parseStoredMethodSampleProof(JSON.parse(scope.proofJson));
-  if (!version || version.definition.schema !== 'general-image-method-v6' || !proof || !await verifyMethodSampleProof(version, proof)) throw new Error('The saved method proof no longer matches this version.');
+  if (!version || version.definition.schema !== 'general-image-method-v6' || !proof || plan.recipeId !== version.methodId
+    || plan.recipeVersion !== String(version.version) || plan.recipeSnapshot.name !== version.definition.name
+    || scope.targets.some(target => !parseMethodSampleWitness(JSON.parse(target.sourceJson))) || !await verifyMethodSampleProof(version, proof)) throw new Error(COPY.staleProof);
   return { scope, version, proof, projectId: plan.target.projectId };
 }
 export async function createProjectMethodSubmission(request: ProjectMethodEnqueueRequest): Promise<AutomationJobSubmission> {
@@ -36,20 +38,20 @@ export async function createProjectMethodSubmission(request: ProjectMethodEnqueu
   const selected = structuredClone(request.targets);
   const targets: ProjectMethodTarget[] = selected.map(target => {
     const ref = project.documents.find(row => row.id === target.documentRefId);
-    if (!ref || ref.source.kind !== 'snapshot') throw new Error('Save this photo to the project before running a method.');
-    return { documentRefId: target.documentRefId, sourceJson: methodJobJson(target.source), headTileDocumentId: ref.source.tileDocumentId, revisionAtAdd: ref.revisionAtAdd ?? null, versionCount: ref.versions?.length ?? 0 };
+    if (!ref || ref.source.kind === 'placeholder') throw new Error(COPY.snapshotRequired);
+    return { documentRefId: target.documentRefId, sourceJson: methodJobJson(target.source), headTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null, revisionAtAdd: ref.revisionAtAdd ?? null, versionCount: ref.versions?.length ?? 0 };
   });
   const version = parseStoredGeneralImageMethodVersion(JSON.parse(versionJson));
-  if (!version || version.definition.schema !== 'general-image-method-v6') throw new Error('This method cannot run on the device.');
+  if (!version || version.definition.schema !== 'general-image-method-v6') throw new Error(COPY.notLocal);
   const plan = decodeAutomationJobPlan({ schemaVersion: 1, kind: PROJECT_METHOD_JOB_KIND, recipeId: version.methodId,
     recipeVersion: String(version.version), recipeSnapshot: { id: version.methodId, name: version.definition.name,
       description: version.definition.purpose, loop: 'product-cleanup', tags: ['project-method'], steps: [{ type: 'fit-to-window' }] },
     target: { kind: 'project', projectId: project.id, projectName: project.name }, parameters: {},
     attachments: targets.map(target => ({ kind: 'project-document', id: `method:${target.documentRefId}`, projectId: project.id,
       documentRefId: target.documentRefId, name: project.documents.find(row => row.id === target.documentRefId)!.title })),
-    steps: [{ id: 'run-batch', label: 'Prepare Method Results', sideEffect: 'none' }, { id: 'record-report', label: 'Record Results', sideEffect: 'none' }],
+    steps: [{ id: 'run-batch', label: COPY.prepareLabel, sideEffect: 'none' }, { id: 'record-report', label: COPY.recordLabel, sideEffect: 'none' }],
     projectMethod: { versionJson, proofJson, projectCreatedAt: project.createdAt, targets } });
-  if (!plan) throw new Error('Invalid project method selection.');
+  if (!plan) throw new Error(COPY.invalidSelection);
   await readProjectMethodPlan(plan);
   return { ...(request.id ? { id: request.id } : {}), dedupeKey: request.dedupeKey, plan };
 }

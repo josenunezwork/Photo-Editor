@@ -1,3 +1,4 @@
+import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { projectMethodSource } from './projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
@@ -28,6 +29,7 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
   /** One resource History command and one guarded Library version for this exact detached candidate. */
   readonly publish: (request: ProjectMethodPublicationRequest) => Promise<ProjectMethodPublicationReceipt>;
   /** Refuses if the head or the top History command has moved; never undoes later edits. */
+  readonly canUndo?: (request: ProjectMethodUndoRequest) => boolean;
   readonly undo: (request: ProjectMethodUndoRequest) => Promise<boolean>;
 }
 export type ProjectMethodKeepOutcome = 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain';
@@ -67,10 +69,10 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
     const journal: ProjectMethodKeepJournal = { ...intent, state: 'kept', publication };
     const after = await ports.getProject(projectId);
     const ref = after?.documents.find(row => row.id === target.documentRefId);
-    if (!decodeProjectMethodKeep(journal) || publication.operationId !== intent.operationId || publication.priorHeadTileDocumentId !== target.headTileDocumentId
+    if (!decodeProjectMethodKeep(journal) || publication.operationId !== intent.operationId || target.headTileDocumentId !== null && publication.priorHeadTileDocumentId !== target.headTileDocumentId
       || after?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot' || ref.source.tileDocumentId !== publication.headTileDocumentId
       || ref.revisionAtAdd !== publication.documentRevision || ref.versions?.length !== target.versionCount + 1
-      || !ref.versions.some(v => v.id === publication.versionId && v.tileDocumentId === target.headTileDocumentId)) throw new Error('Publication receipt is uncertain.');
+      || !ref.versions.some(v => v.id === publication.versionId && v.tileDocumentId === publication.priorHeadTileDocumentId)) throw new Error(COPY.uncertainPublication);
     if ((await ports.database.writeMethodKeepJournal(jobId, ordinal, intent, journal)).status !== 'updated') return 'uncertain';
     return 'kept';
   } catch {
@@ -95,11 +97,42 @@ export async function undoProjectMethodResult(jobId: string, ordinal: number, po
     const ref = project?.documents.find(row => row.id === item.documentRefId);
     if (!project || project.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot'
       || ref.source.tileDocumentId !== journal.publication.headTileDocumentId || ref.revisionAtAdd !== journal.publication.documentRevision) return 'unavailable';
+    const request = { projectId, projectCreatedAt: scope.projectCreatedAt, documentRefId: item.documentRefId, receipt: journal.publication };
+    if (ports.canUndo && !ports.canUndo(request)) return 'unavailable';
     intent = { ...journal, state: 'undo-intent' };
     if ((await ports.database.writeMethodKeepJournal(jobId, ordinal, journal, intent)).status !== 'updated') return 'uncertain';
-    if (!await ports.undo({ projectId, projectCreatedAt: scope.projectCreatedAt, documentRefId: item.documentRefId, receipt: journal.publication })) return 'uncertain';
+    if (!await ports.undo(request)) return 'uncertain';
     const restored = await ports.getProject(projectId);
     if (!projectMethodTargetCurrent(restored, scope, scope.targets[ordinal]!)) return 'uncertain';
     return (await ports.database.writeMethodKeepJournal(jobId, ordinal, intent, { ...intent, state: 'undone' })).status === 'updated' ? 'undone' : 'uncertain';
   } catch { return intent ? 'uncertain' : 'unavailable'; }
+}
+
+/** Read-only reconciliation of a lost Keep acknowledgement; this never dispatches publication again. */
+export async function reconcileProjectMethodKeep(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts): Promise<'kept' | 'uncertain' | 'unavailable'> {
+  try {
+    const job = (await ports.database.load(jobId)).job;
+    if (!job || job.lease) return 'unavailable';
+    const { scope, projectId } = await readProjectMethodPlan(job.plan);
+    const item = (await ports.database.listItems(jobId)).items.find(row => row.ordinal === ordinal);
+    const journal = item?.methodKeep;
+    if (!journal || !item.methodResult) return 'unavailable';
+    if (journal.state === 'kept') return 'kept';
+    if (!['intent', 'uncertain'].includes(journal.state) || journal.publication) return 'uncertain';
+    const data = await ports.database.readMethodPublicationData(journal.operationId);
+    const candidate = await ports.database.readMethodCandidate(jobId, ordinal);
+    const target = scope.targets[ordinal];
+    const project = await ports.getProject(projectId);
+    const ref = project?.documents.find(row => row.id === item.documentRefId);
+    if (!data || !candidate || !target || data.jobId !== jobId || data.ordinal !== ordinal || data.projectId !== projectId
+      || data.priorRef.id !== item.documentRefId || data.priorRef.source.kind !== 'snapshot'
+      || target.headTileDocumentId !== null && data.priorRef.source.tileDocumentId !== target.headTileDocumentId
+      || project?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot' || ref.source.tileDocumentId !== data.nextTileDocumentId
+      || ref.revisionAtAdd !== data.nextRevision || ref.versions?.length !== target.versionCount + 1
+      || !ref.versions.some(version => version.id === data.operationId && version.tileDocumentId === (data.priorRef.source.kind === 'snapshot' ? data.priorRef.source.tileDocumentId : ''))) return 'uncertain';
+    const publication: ProjectMethodPublicationReceipt = { operationId: data.operationId, commandId: data.commandId, versionId: data.operationId,
+      headTileDocumentId: data.nextTileDocumentId, priorHeadTileDocumentId: data.priorRef.source.tileDocumentId, documentRevision: data.nextRevision };
+    return (await ports.database.writeMethodKeepJournal(jobId, ordinal, journal, { operationId: journal.operationId, state: 'kept', publication })).status === 'updated'
+      ? 'kept' : 'uncertain';
+  } catch { return 'uncertain'; }
 }

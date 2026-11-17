@@ -15,24 +15,24 @@ export interface ProjectMethodExecutionPorts {
   readonly readSource: (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
 }
 function requireWrite(result: AutomationJobMutationResult): void {
-  if (result.status !== 'updated') throw new Error(`Project method checkpoint refused: ${result.status}`);
+  if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
 }
 export async function runProjectMethodJob(job: AutomationJobRecord, fence: AutomationJobFence, database: AutomationJobsDatabase,
   ports: ProjectMethodExecutionPorts, getProject: (id: string) => Promise<LibraryProject | null>, guard: AutomationRunGuard): Promise<void> {
   const { scope, version, proof, projectId } = await readProjectMethodPlan(job.plan);
   let fresh = (await database.load(job.id)).job;
-  if (!fresh || fresh.status !== 'running') throw new Error('Project method lease is unavailable.');
+  if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
   const ledger = await database.listItems(job.id);
   if (ledger.corruptCount || ledger.items.length !== scope.targets.length || !fresh.batchSummary || fresh.batchSummary.resumeSafety !== 'safe'
-    || ledger.items.some((item, i) => item.ordinal !== i || item.documentRefId !== scope.targets[i]?.documentRefId
-      || (i < fresh!.batchSummary!.nextOrdinal ? !['succeeded', 'skipped'].includes(item.status) : item.status !== 'pending'))) throw new Error('Project method ledger needs reconciliation.');
+    || ledger.items.some((item, i) => (item.status === 'succeeded' && !item.methodResult) || item.ordinal !== i || item.documentRefId !== scope.targets[i]?.documentRefId
+      || (i < fresh!.batchSummary!.nextOrdinal ? !['succeeded', 'skipped'].includes(item.status) : item.status !== 'pending'))) throw new Error(COPY.ledgerCheck);
   if (fresh.steps[0]?.status === 'pending') requireWrite(await database.updateStep(job.id, fence, 'run-batch', { status: 'running' }));
   for (let ordinal = fresh.batchSummary.nextOrdinal; ordinal < scope.targets.length; ordinal++) {
     await guard.checkpoint?.(); guard.assertActive();
     fresh = (await database.load(job.id)).job;
-    if (!fresh || fresh.status !== 'running') throw new Error('Project method lease is unavailable.');
+    if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
     if (fresh.control.kind === 'pause') { requireWrite(await database.transition(job.id, fence, { status: 'paused' })); return; }
-    if (fresh.control.kind === 'cancel') { requireWrite(await database.finalizeProjectBatchCancellation(job.id, fence, 'Cancelled at a method target boundary.')); return; }
+    if (fresh.control.kind === 'cancel') { requireWrite(await database.finalizeProjectBatchCancellation(job.id, fence, COPY.cancelled)); return; }
     requireWrite(await database.beginItem(job.id, fence, ordinal));
     const target = scope.targets[ordinal]!;
     let result: Awaited<ReturnType<typeof runLocalMethod>> | null = null;
@@ -52,7 +52,9 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       requireWrite(await database.skipItem(job.id, fence, ordinal, reason, true, result ? methodJobJson(result.receipt) : undefined));
       continue;
     }
-    const record = await createMethodCandidateRecord(job.id, ordinal, result);
+    let record: Awaited<ReturnType<typeof createMethodCandidateRecord>>;
+    try { record = await createMethodCandidateRecord(job.id, ordinal, result); }
+    catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
     try {
       const stored = await database.stageMethodCandidate(job.id, fence, record);
       if (stored.status === 'invalid-transition') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true));
@@ -64,7 +66,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     }
   }
   fresh = (await database.load(job.id)).job;
-  if (!fresh?.batchSummary) throw new Error('Project method summary is unavailable.');
+  if (!fresh?.batchSummary) throw new Error(COPY.summaryUnavailable);
   if (fresh.steps[0]?.status === 'running') requireWrite(await database.updateStep(job.id, fence, 'run-batch', { status: 'succeeded' }));
   if (fresh.steps[1]?.status === 'pending') requireWrite(await database.updateStep(job.id, fence, 'record-report', { status: 'running' }));
   requireWrite(await database.appendArtifact(job.id, fence, { kind: 'report', id: `report:${job.id}`, name: COPY.reportName,

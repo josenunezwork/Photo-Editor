@@ -6,13 +6,14 @@ import type { LibraryProject } from '@/lib/library/types';
 import { AutomationJobsDatabase } from './database';
 import { AutomationJobCoordinator } from './coordinator';
 import { createProjectMethodSubmission } from './projectMethodPlan';
-export async function methodJobTestSetup(now?: () => number) {
+export async function methodJobTestSetup(now?: () => number, handleSource = false) {
   const version = await sampleTestVersion();
   const { proof, sources } = await sampleTestProof(version);
   const project: LibraryProject = { id: 'project', name: 'Photos', createdAt: 1, updatedAt: 1, documents: sources.map((source, index) => ({
     thumbnail: null, id: source.identity, title: `Photo ${index}`, addedAt: 1, width: source.width, height: source.height, layerCount: 1,
     revisionAtAdd: 1, source: { kind: 'snapshot' as const, tileDocumentId: `head-${index}`, fidelity: 'editable' as const }, versions: [],
   })) };
+  if (handleSource) project.documents[0]!.source = { kind: 'handle', handle: { kind: 'file', name: 'photo.png' } as FileSystemFileHandle };
   const witnesses = await Promise.all(sources.map(source => methodSampleWitness(source.identity, source)));
   const submission = await createProjectMethodSubmission({ id: 'method-job', dedupeKey: 'run-1', project, version, proof,
     targets: witnesses.map((source, index) => ({ documentRefId: sources[index]!.identity, source: source! })) });
@@ -31,12 +32,12 @@ export async function methodJobTestSetup(now?: () => number) {
       const ref = project.documents.find(row => row.id === request.target.documentRefId)!;
       if (!request.assertCurrent(project)) throw new Error('stale');
       const before = structuredClone(ref); beforeRefs.set(request.operationId, before);
-      ref.versions = [...(ref.versions ?? []), { id: request.operationId, tileDocumentId: request.target.headTileDocumentId,
+      ref.versions = [...(ref.versions ?? []), { id: request.operationId, tileDocumentId: request.target.headTileDocumentId!,
         estimatedBytes: 0, revisionAtSave: ref.revisionAtAdd ?? 0, savedAt: 2 }];
       ref.source = { kind: 'snapshot', tileDocumentId: request.operationId, fidelity: 'editable' };
       commands++;
       return { operationId: request.operationId, commandId: `command-${commands}`, versionId: request.operationId,
-        headTileDocumentId: request.operationId, priorHeadTileDocumentId: request.target.headTileDocumentId,
+        headTileDocumentId: request.operationId, priorHeadTileDocumentId: request.target.headTileDocumentId!,
         documentRevision: ref.revisionAtAdd ?? 0 };
     }),
     undo: vi.fn(async (request: import('./projectMethodKeep').ProjectMethodUndoRequest) => {

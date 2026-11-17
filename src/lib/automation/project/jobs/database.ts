@@ -1,3 +1,4 @@
+import { sha256Text } from '@/lib/automation/core/digest';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal } from './projectMethodTypes';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
@@ -1358,6 +1359,8 @@ export class AutomationJobsDatabase {
   /** The exact prior row is stored before the Library transaction, never in portable method metadata. */
   async writeMethodPublicationData(input: ProjectMethodPublicationData): Promise<boolean> {
     const data = structuredClone(input);
+    if (data.priorRef.originalHandle || !['handle', 'snapshot'].includes(data.priorSourceKind)) return false;
+    const digest = await sha256Text(canonicalJson(data));
     if (!data.operationId || !data.commandId || !data.nextTileDocumentId || !Number.isSafeInteger(data.nextRevision) || data.nextRevision < 0
       || data.id !== `publication:${data.jobId}:${data.ordinal}`) return false;
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
@@ -1366,17 +1369,20 @@ export class AutomationJobsDatabase {
       const target = job?.plan.projectMethod?.targets[data.ordinal];
       if (!job || job.plan.target.kind !== 'project' || job.plan.target.projectId !== data.projectId || !target || item?.methodKeep?.state !== 'intent'
         || item.methodKeep.operationId !== data.operationId || data.priorRef.id !== target.documentRefId
-        || data.priorRef.source.kind !== 'snapshot' || data.priorRef.source.tileDocumentId !== target.headTileDocumentId
+        || data.priorRef.source.kind !== 'snapshot' || (target.headTileDocumentId === null ? data.priorSourceKind !== 'handle' : data.priorSourceKind !== 'snapshot' || data.priorRef.source.tileDocumentId !== target.headTileDocumentId)
         || (data.priorRef.revisionAtAdd ?? null) !== target.revisionAtAdd || (data.priorRef.versions?.length ?? 0) !== target.versionCount) return false;
       const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
       if (await requestResult(publications.get(data.id))) return false;
-      await requestResult(publications.add(data)); return true;
+      await requestResult(publications.add({ ...data, digest })); return true;
     });
   }
 
   async readMethodPublicationData(operationId: string): Promise<ProjectMethodPublicationData | null> {
-    return this.transact(AUTOMATION_METHOD_PUBLICATIONS_STORE, 'readonly', async ({ store }) =>
-      await requestResult(store(AUTOMATION_METHOD_PUBLICATIONS_STORE).index('byOperationId').get(operationId)) as ProjectMethodPublicationData | undefined ?? null);
+    const stored = await this.transact(AUTOMATION_METHOD_PUBLICATIONS_STORE, 'readonly', async ({ store }) =>
+      await requestResult(store(AUTOMATION_METHOD_PUBLICATIONS_STORE).index('byOperationId').get(operationId)) as (ProjectMethodPublicationData & { digest: string }) | undefined);
+    if (!stored) return null;
+    const { digest, ...data } = stored;
+    return data.operationId === operationId && !data.priorRef.originalHandle && await sha256Text(canonicalJson(data)) === digest ? data : null;
   }
 
   /** Candidate bytes and their successful item receipt settle together, without a Library write. */
@@ -1387,7 +1393,7 @@ export class AutomationJobsDatabase {
     if (!checked.job || checked.job.plan.kind !== PROJECT_METHOD_JOB_KIND || candidate.jobId !== jobId
       || !await module.validateMethodCandidate(checked.job.plan, candidate)) return { status: 'invalid-transition' };
     const bytes = module.methodCandidateByteLength(candidate);
-    if (bytes > 256 * 1024 * 1024) return { status: 'invalid-transition' };
+    if (bytes > 1024 * 1024 * 1024) return { status: 'invalid-transition' };
     const planJson = canonicalJson(checked.job.plan);
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
       const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE), candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
@@ -1399,7 +1405,7 @@ export class AutomationJobsDatabase {
         || item.exportCount || candidate.id !== `method:${jobId}:${candidate.ordinal}`) return { status: 'invalid-transition' };
       const ledgerRows = await requestResult(items.getAll()) as AutomationJobItem[];
       const storedBytes = ledgerRows.reduce((sum, row) => sum + (decodeAutomationJobItem(row)?.methodResult?.storageBytes ?? 0), 0);
-      if (await requestResult(candidates.getKey(candidate.id)) || storedBytes + bytes > 2 * 1024 * 1024 * 1024) return { status: 'invalid-transition' };
+      if (await requestResult(candidates.getKey(candidate.id)) || storedBytes + bytes > 4 * 1024 * 1024 * 1024) return { status: 'invalid-transition' };
       const methodResult = { candidateId: candidate.id, payloadDigest: candidate.payloadDigest, storageBytes: bytes, executionJson: canonicalJson(candidate.receipt) };
       const nextItem = { ...item, status: 'succeeded' as const, endedAt: now, methodResult };
       if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
@@ -1429,16 +1435,18 @@ export class AutomationJobsDatabase {
     if (!parsed) return { status: 'invalid-transition' };
     assertDurableAutomationMetadataSafe(parsed);
     const captured = JSON.parse(canonicalJson(parsed)) as ProjectMethodKeepJournal;
+    const expectedJson = canonicalJson(expected);
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
       const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE);
       const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
       const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
       if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)
-        || !item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== canonicalJson(expected)) return { status: 'invalid-transition' };
+        || !item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson) return { status: 'invalid-transition' };
       if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(item.methodResult.candidateId))) return { status: 'invalid-transition' };
       const from = item.methodKeep;
       const allowed = !from ? captured.state === 'intent' : from.operationId === captured.operationId && (
         from.state === 'intent' && ['kept', 'uncertain'].includes(captured.state)
+        || from.state === 'uncertain' && !from.publication && captured.state === 'kept'
         || from.state === 'kept' && captured.state === 'undo-intent'
         || from.state === 'undo-intent' && ['undone', 'uncertain'].includes(captured.state));
       if (!allowed || from?.publication && canonicalJson(from.publication) !== canonicalJson(captured.publication)) return { status: 'invalid-transition' };
@@ -1956,7 +1964,7 @@ export class AutomationJobsDatabase {
           && (!record.batchSummary || record.batchSummary.resumeSafety !== 'safe')) {
           return { status: 'invalid-transition' };
         }
-        if (record.plan.kind === 'project-batch-v1'
+        if ((record.plan.kind === 'project-batch-v1' || record.plan.kind === PROJECT_METHOD_JOB_KIND)
           && record.attempts.length >= this.policy.maxAttemptsPerJob) {
           return { status: 'invalid-transition' };
         }

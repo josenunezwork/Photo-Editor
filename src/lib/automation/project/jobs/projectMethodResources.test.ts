@@ -1,3 +1,4 @@
+import { prepareProjectMethodNativePixels } from './projectMethodNativePixels';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -32,8 +33,9 @@ it('keeps full source/mask/transform/nodes in one History command and exactly re
   const subject = after.layers.at(-1)!;
   expect(subject.effects).toEqual(c.effects); expect(subject.hasMask).toBe(true);
   expect(subject.sourceSize).toEqual({ w: c.source.width, h: c.source.height });
-  expect(pixels.get(subject.id)).toEqual(c.source.rgba);
-  expect(masks.get(subject.id)).toEqual(Float32Array.from(c.mask, x => x / 255));
+  const native = prepareProjectMethodNativePixels(c);
+  expect(pixels.get(subject.id)).toEqual(native.foreground);
+  expect(masks.get(subject.id)).toEqual(native.alpha);
   const uploaded = pixels.get(subject.id)!.slice();
   c.source.rgba.fill(0);
   useEditorStore.getState().undo();
@@ -57,4 +59,14 @@ it('refuses a stale active document before allocating resources', async () => {
   useEditorStore.getState().setDocument(createDocument({ name: 'Other', width: 10, height: 10 }));
   expect(applyProjectMethodCandidate(c, before, renderer)).toBeNull();
   expect(renderer.uploadAndVerifyPixelsToLayerChecked).not.toHaveBeenCalled();
+});
+
+it('uses opaque decontaminated foreground with one editable soft-alpha mask', async () => {
+  const { before, c, renderer, pixels, masks } = await setup();
+  const index = 25 * c.source.width + 25;
+  c.source.rgba[index * 4 + 3] = 128; c.mask[index] = 128;
+  const kept = applyProjectMethodCandidate(c, before, renderer)!;
+  const subject = kept.after.layers.at(-1)!;
+  expect(pixels.get(subject.id)![index * 4 + 3]).toBe(255);
+  expect(masks.get(subject.id)![index]).toBeCloseTo(128 / 255);
 });
