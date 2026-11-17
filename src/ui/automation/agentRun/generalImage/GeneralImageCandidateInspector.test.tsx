@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { rememberGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
+import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
+import { renderGeneralImageInspectionPair } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -7,6 +10,8 @@ import { GENERAL_IMAGE_INSPECTOR_COPY as COPY } from './generalImageInspectorCop
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE } from './generalImageCompareCopy';
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+
+vi.mock('@/ui/canvas/agent/generalImage/generalImageCanvasHost', () => ({ renderGeneralImageInspectionPair: vi.fn(async () => ({ before: new Uint8Array([1]), after: new Uint8Array([2]) })) }));
 
 const source = encodeGeneralImagePixels(2, 1, Uint8Array.from([1, 2, 3, 1, 4, 5, 6, 255]))!;
 const candidate = encodeGeneralImagePixels(2, 1, Uint8Array.from([9, 2, 3, 1, 4, 5, 6, 255]))!;
@@ -65,4 +70,29 @@ describe('GeneralImageCandidateInspector', () => {
     view.rerender(<GeneralImageCandidateInspector {...props} />);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+});
+
+
+it('opens a synchronized native pair from the retained capture, releases URLs, and retires detail on close', async () => {
+  const owned = urls();
+  const nativeSource = { ...source };
+  const capture: GeneralImageCapture = { asset: { ...nativeSource, id: 'source', role: 'source', name: 'Photo' }, sourceKey: 'photo', binding: { documentId: 'doc', revision: 1, generation: 1 }, scaledPhoto: { documentWidth: 4000, documentHeight: 2000, requestWidth: 2, requestHeight: 1, scaleX: 2000, scaleY: 2000, linearScale: 0.0005, pixelRetention: 0.00000025, downscaled: true } };
+  rememberGeneralImageInspectionCapture(capture);
+  const view = render(<GeneralImageCandidateInspector {...props} source={capture.asset} />, { wrapper: TooltipProvider });
+  await open();
+  expect(screen.getByText(COPY.nativeDimensions(4000, 2000))).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: COPY.fit }));
+  const before = await screen.findByRole('region', { name: COPY.before });
+  const after = screen.getByRole('region', { name: COPY.after });
+  await screen.findByRole('img', { name: COPY.before });
+  expect((before.firstElementChild as HTMLElement).style.width).toBe('4000px');
+  before.scrollLeft = 600; before.scrollTop = 400;
+  fireEvent.scroll(before);
+  expect(after.scrollLeft).toBe(600); expect(after.scrollTop).toBe(400);
+  await waitFor(() => expect(vi.mocked(renderGeneralImageInspectionPair)).toHaveBeenLastCalledWith(capture, candidate, { x: 600, y: 400, width: 480, height: 300 }));
+  await screen.findByRole('img', { name: COPY.after });
+  after.scrollLeft = 700; fireEvent.scroll(after);
+  expect(before.scrollLeft).toBe(700);
+  view.unmount();
+  expect(owned.revokeObjectURL.mock.calls.length).toBe(owned.createObjectURL.mock.calls.length);
 });

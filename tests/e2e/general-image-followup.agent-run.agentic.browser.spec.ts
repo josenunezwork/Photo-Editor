@@ -22,13 +22,13 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }])
     expect(new Set(chipSizes.map(size => size.width)).size).toBe(1);
     await expect(followups.getByText(new RegExp(`^${FOLLOWUP.cost(String.raw`\$\d+\.\d{2}`, String.raw`\$\d+\.\d{2}`)}$`))).toBeVisible();
     const before = await status(page);
-    await followups.getByRole('button', { name: new RegExp(`^${FOLLOWUP.smaller}`) }).click();
+    await followups.getByRole('button', { name: new RegExp(`^${FOLLOWUP.detail}`) }).click();
     await expect(followups.getByRole('button', { name: FOLLOWUP.step(2), exact: true })).toHaveAttribute('aria-pressed', 'true');
     const firstSource = attempts[0]!.assets.find(asset => asset.role === 'source')!;
     const secondSource = attempts[1]!.assets.find(asset => asset.role === 'source')!;
     expect(Buffer.from(secondSource.rgbaBase64, 'base64')[0]).toBe(Buffer.from(firstSource.rgbaBase64, 'base64')[0]! + 40);
     const composer = panel.getByRole('textbox', { name: ACTION.direction, exact: true });
-    await composer.fill(FOLLOWUP.left);
+    await composer.fill(FOLLOWUP.lighting);
     await page.keyboard.press('Enter');
     await expect(followups.getByRole('button', { name: FOLLOWUP.step(3), exact: true })).toHaveAttribute('aria-pressed', 'true');
     const thirdSource = attempts[2]!.assets.find(asset => asset.role === 'source')!;
@@ -70,7 +70,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }])
 test('Discard releases the whole unkept chain', async ({ page }) => {
   const { followups } = await prepare(page);
   const before = await status(page);
-  await followups.getByRole('button', { name: new RegExp(`^${FOLLOWUP.smaller}`) }).click();
+  await followups.getByRole('button', { name: new RegExp(`^${FOLLOWUP.detail}`) }).click();
   await expect(followups.getByRole('button', { name: FOLLOWUP.step(2), exact: true })).toBeVisible();
   await page.getByRole('button', { name: RESULT.discard, exact: true }).click();
   await expect(page.locator('[data-general-image-followups]')).toHaveCount(0);
