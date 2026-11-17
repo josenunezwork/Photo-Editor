@@ -1,5 +1,5 @@
 import { generalImageSessionSetup } from './generalImageSessionSetup';
-import { probeEngineConnection } from './generalImageConnectionProbe';
+import type { EngineProbeInput, EngineProbeResult } from './runEngineProbe';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
@@ -11,6 +11,11 @@ let pending: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const publish = (value: EngineConnection) => { current = { ...value, working: value.working ?? current.working }; for (const listener of listeners) listener(); };
 const validSecret = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
+// The build flag must guard the import itself: Vite emits workers before Rollup removes unused code.
+const probeEngineConnection = (input: EngineProbeInput): Promise<EngineProbeResult> => __AGENTIC_PROVIDERS__
+  ? import('./generalImageConnectionProbe').then(module => module.probeEngineConnection(input))
+  : Promise.resolve(null);
 
 async function probe(): Promise<void> {
   // The worker transport cannot run in offline-only builds; keep its protocols behind that boundary.
