@@ -1,12 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeSubjectCutout, resetRetainedSubjectCutoutRuntime } from './subjectCutout';
+import * as plainCutout from '@/lib/marketplace/plainBackgroundCutout';
+import * as contrastCutout from '@/lib/marketplace/contrastSubjectCutout';
+import * as busyCutout from '@/lib/marketplace/busySceneCutout';
+import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import { assessCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import * as refinement from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { subjectCutoutGrid, refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 
-const runtime = vi.hoisted(() => ({ instances: 0, initialize: vi.fn(), segmentSelectionSet: vi.fn(), dispose: vi.fn(), alpha: null as Uint8Array | null }));
+const runtime = vi.hoisted(() => ({ instances: 0, initialize: vi.fn(), segmentSelectionSet: vi.fn(), dispose: vi.fn(), face: null as FaceConfidenceGridV1 | null, both: false, alpha: null as Uint8Array | null }));
 vi.mock('@/ui/canvas/segmentation-lazy/localSegmentationRuntime', () => ({ LocalSegmentationRuntime: class {
   constructor() { runtime.instances += 1; }
+  get segmentSubjectAndFace() { return runtime.both ? async () => ({ face: runtime.face, subject: runtime.alpha ? {} : null }) : undefined; }
   initialize = runtime.initialize; segmentSelectionSet = runtime.segmentSelectionSet; dispose = runtime.dispose;
 } }));
 vi.mock('@/lib/automation/spatial/localSegmentation', async importOriginal => ({
@@ -15,7 +20,7 @@ vi.mock('@/lib/automation/spatial/localSegmentation', async importOriginal => ({
 }));
 const source = { documentId: 'photo', width: 20, height: 20,
   rgba: Uint8Array.from({ length: 1600 }, (_, i) => i % 4 === 3 ? 255 : (Math.floor(i / 4) % 2) * 255) };
-beforeEach(() => { resetRetainedSubjectCutoutRuntime(); vi.clearAllMocks(); runtime.instances = 0; runtime.alpha = null; runtime.initialize.mockResolvedValue(undefined); runtime.segmentSelectionSet.mockResolvedValue([]); });
+beforeEach(() => { resetRetainedSubjectCutoutRuntime(); vi.clearAllMocks(); runtime.instances = 0; runtime.alpha = null; runtime.face = null; runtime.both = false; runtime.initialize.mockResolvedValue(undefined); runtime.segmentSelectionSet.mockResolvedValue([]); });
 
 describe('shared subject inference outcomes', () => {
   it('refines an admitted model mask but leaves plain-background fallback on its own path', async () => {
@@ -180,4 +185,69 @@ it('refuses a multi-product shelf with more-than-one-product and isolates the ch
   expect(clicked?.alpha[100 * width + 150]).toBe(255);
   expect(clicked?.alpha[100 * width + 70]).toBe(0);
   expect(clicked?.alpha[100 * width + 230]).toBe(0);
+});
+
+
+afterEach(() => vi.restoreAllMocks());
+
+it('keeps raw face safety for distant people and pets and never swaps them to a busy matte', async () => {
+  const width = 100, height = 100, rgba = new Uint8Array(40_000).fill(255), alpha = new Uint8Array(10_000);
+  for (let y = 20; y < 80; y += 1) for (let x = 30; x < 70; x += 1) {
+    alpha[y * width + x] = 255; rgba.set([40, 40, 40, 255], (y * width + x) * 4);
+  }
+  runtime.both = true; runtime.alpha = alpha;
+  runtime.face = { grid: new Float32Array(256 * 256), portraitEvidence: false,
+    preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: width, sourceHeight: height, padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 } };
+  const choose = vi.spyOn(plainCutout, 'chooseMarketplaceCutout');
+  const busy = vi.spyOn(busyCutout, 'segmentBusySceneSubject');
+  vi.spyOn(contrastCutout, 'contrastSubjectCutout').mockReturnValue(null);
+  vi.spyOn(refinement, 'assessSubjectMattePlacementV1').mockReturnValue('low');
+  const cutout = await computeSubjectCutout({ width, height, rgba, documentId: 'distant-person' }, new AbortController().signal);
+  expect(choose).toHaveBeenCalledWith(expect.anything(), alpha, { hasFace: true });
+  expect(busy).not.toHaveBeenCalled();
+  expect(cutout?.method).toBe('portrait');
+  expect(cutout?.alpha).toEqual(alpha);
+});
+
+it('retains a sane old contrast matte when busy recovery has no result, but respects an explicit ambiguity', async () => {
+  const width = 100, height = 100, rgba = new Uint8Array(40_000).fill(255), alpha = new Uint8Array(10_000);
+  for (let y = 20; y < 80; y += 1) for (let x = 30; x < 70; x += 1) alpha[y * width + x] = 255;
+  vi.spyOn(plainCutout, 'chooseMarketplaceCutout').mockReturnValue(null);
+  vi.spyOn(contrastCutout, 'contrastSubjectCutout').mockReturnValue({ alpha, width, height, coverage: 0.24, borderContact: 0, paletteShare: 0.5 });
+  vi.spyOn(busyCutout, 'isBusySceneOrMultiObject').mockReturnValue(true);
+  const busy = vi.spyOn(busyCutout, 'segmentBusySceneSubject').mockReturnValue(null);
+  vi.spyOn(refinement, 'refineSubjectCutout').mockReturnValue(alpha);
+  const pixels = { width, height, rgba, documentId: 'contrast-fallback' };
+  expect(await computeSubjectCutout(pixels, new AbortController().signal)).toMatchObject({ alpha, seedAlpha: alpha, method: 'contrast' });
+  busy.mockReturnValue({ status: 'ambiguous', reason: 'more-than-one-product', candidateCount: 3, runnerUpRatio: 1 });
+  const refusal = vi.fn();
+  expect(await computeSubjectCutout(pixels, new AbortController().signal, undefined, { onRefusalReason: refusal })).toBeNull();
+  expect(refusal).toHaveBeenCalledWith('more-than-one-product');
+});
+
+it.each([false, true])('reports actual region guidance only for a valid region (%s)', async valid => {
+  const width = 100, height = 100, rgba = new Uint8Array(40_000).fill(255), alpha = new Uint8Array(10_000), regionMask = new Uint8Array(10_000);
+  for (let y = 20; y < 80; y += 1) for (let x = 30; x < 70; x += 1) alpha[y * width + x] = 255;
+  if (valid) for (let y = 10; y < 90; y += 1) for (let x = 20; x < 80; x += 1) regionMask[y * width + x] = 255;
+  vi.spyOn(plainCutout, 'chooseMarketplaceCutout').mockReturnValue({ alpha, method: 'plain-background' });
+  const cutout = await computeSubjectCutout({ width, height, rgba, documentId: 'region', hint: { regionMask } }, new AbortController().signal);
+  expect(Boolean(cutout?.guidedByRegion)).toBe(valid);
+});
+
+
+it.each([false, true])('limits weak-face enclosure upgrades to a compact detached product (%s)', async compact => {
+  const width = 100, height = 100, rgba = new Uint8Array(40_000).fill(255), alpha = new Uint8Array(10_000), enclosing = new Uint8Array(10_000);
+  for (let y = 35; y < 65; y += 1) for (let x = 35; x < 65; x += 1) alpha[y * width + x] = 255;
+  for (let y = 25; y < 75; y += 1) for (let x = 25; x < 75; x += 1) enclosing[y * width + x] = 255;
+  if (!compact) for (let y = 0; y < 25; y += 1) enclosing[y * width + 50] = 255;
+  runtime.both = true; runtime.alpha = alpha;
+  runtime.face = { grid: new Float32Array(256 * 256), portraitEvidence: false,
+    preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: width, sourceHeight: height, padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 } };
+  vi.spyOn(plainCutout, 'chooseMarketplaceCutout').mockReturnValue({ alpha, method: 'portrait' });
+  vi.spyOn(contrastCutout, 'contrastSubjectCutout').mockReturnValue({ alpha: enclosing, width, height, coverage: 0.25, borderContact: 0, paletteShare: 0.8 });
+  vi.spyOn(refinement, 'refineSubjectCutout').mockImplementation((_source, candidate) => candidate);
+  vi.spyOn(refinement, 'assessSubjectMattePlacementV1').mockReturnValue('low');
+  const result = await computeSubjectCutout({ width, height, rgba, documentId: 'enclosure' }, new AbortController().signal);
+  expect(result?.method).toBe(compact ? 'contrast' : 'portrait');
+  expect(result?.alpha).toEqual(compact ? enclosing : alpha);
 });

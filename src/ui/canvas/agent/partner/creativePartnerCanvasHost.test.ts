@@ -5,6 +5,7 @@ import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgro
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { rasterizeRectangle } from '@/model/Selection';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -438,7 +439,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     }).code).toBe('accepted');
     await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
     expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
-    expect(subjectCutout.compute.mock.calls[0]?.[3]).toEqual({ retainRuntime: true });
+    expect(subjectCutout.compute.mock.calls[0]?.[3]).toEqual({ retainRuntime: true, onRefusalReason: expect.any(Function) });
 
     // Steering follow-ups reuse the bound background region without re-running cutout inference.
     expect(f.session.client.dispatch({
@@ -1510,4 +1511,23 @@ it('refuses label-colour treatments before rendering and rechecks a new project 
     await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('unsupported'));
     expect(f.adapter.native.prepare).not.toHaveBeenCalled();
   } finally { useLibraryStore.setState({ hubProjectId: previous.hubProjectId, projects: previous.projects }); }
+});
+
+
+it('does not turn an ordinary editor marquee into a confirmed subject', async () => {
+  const f = fixture(60, 40);
+  const selection = rasterizeRectangle({ x: 10, y: 5, w: 40, h: 30 }, { width: 60, height: 40, antialias: false });
+  const document = { ...f.document, selection };
+  f.environment.document = document;
+  useEditorStore.setState({ document });
+  const rgba = new Uint8Array(60 * 40 * 4).fill(255);
+  f.environment.renderer = { captureCompositeSample: () => ({ width: 60, height: 40, data: rgba }),
+    deepColorReadbackSupported: () => false } as unknown as Compositor;
+  subjectCutout.compute.mockResolvedValue(null);
+  await f.session.admitSource(document);
+  f.session.client.dispatch({ type: 'submit', text: 'make the background white', context: f.session.client.getView().inputContext });
+  await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+  expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+  expect(f.session.client.getView().currentDraft).toBeNull();
+  expect(useEditorStore.getState().document?.selection).toBe(selection);
 });

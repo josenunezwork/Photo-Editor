@@ -65,7 +65,6 @@ export async function isolateRecipeSubject(
     width: before.width,
     height: before.height,
     sourceTier: 'S1' as const,
-    ...(hasSelectionRegion ? { guidedByRegion: true } : {}),
   };
   let preview: ReturnType<Compositor['captureCompositeSample']> | null = null;
   const preparation = createSubjectBackgroundPreparation({
@@ -119,7 +118,7 @@ export async function isolateRecipeSubject(
     }
     if (preparation.isSubjectLowConfidence()) return needsCheck(COPY.needsCheck);
     // A catalogue recipe cannot infer whether the person or a carried/displayed product is the intended subject.
-    if (!hasSelectionRegion && preparation.hasFace()) return needsCheck(COPY.person);
+    if (!working.guidedByRegion && preparation.hasFace()) return needsCheck(COPY.person);
     const alpha = await preparation.getRefined('subject', signal);
     check();
     if (!isCurrent()) throw new Error('The photo changed during subject isolation.');

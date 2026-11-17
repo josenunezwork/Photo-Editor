@@ -47,7 +47,7 @@ beforeEach(() => {
   vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:preview'; } static revokeObjectURL() {} });
 });
 
-it.each([false, true])('requires corroborated portrait evidence before skipping a product candidate (%s)', async portraitEvidence => {
+it.each([false, true])('preserves person safety for every detected face (%s)', async portraitEvidence => {
   segmentation.face = { grid: new Float32Array(256 * 256), portraitEvidence,
     preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: 20, sourceHeight: 20,
       padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 } };
@@ -55,9 +55,9 @@ it.each([false, true])('requires corroborated portrait evidence before skipping 
   await act(() => result.current.startSetDraft(compile('put every product on white')));
   expect(result.current.view.tiles).toHaveLength(3);
   for (const tile of result.current.view.tiles) {
-    expect(tile.skipped).toBe(portraitEvidence);
+    expect(tile.skipped).toBe(true);
     expect(tile.checked).toBe(false);
-    expect(tile.note).toBe(portraitEvidence ? COPY.noteSkippedPortrait : COPY.noteSubjectUncertain);
+    expect(tile.note).toBe(COPY.noteSkippedPortrait);
   }
 });
 

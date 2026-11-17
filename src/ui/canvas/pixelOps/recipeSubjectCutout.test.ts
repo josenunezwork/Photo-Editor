@@ -137,21 +137,21 @@ describe('recipe subject cutout', () => {
     expect(useEditorStore.getState().document).toBe(f.document);
     expect(useEditorStore.getState().history).toBe(history);
   });
-  it('marks preparation guidedByRegion when the person selected a product area before running the recipe', async () => {
+  it.each([false, true])('only bypasses the person check when the returned matte used the region (%s)', async guidedByRegion => {
     const f = fixture();
     const selData = new Float32Array(12);
     selData[5] = 1; selData[6] = 1;
-    useEditorStore.getState().setDocument({
-      ...f.document,
-      selection: { id: 'sel-product', width: 4, height: 3, data: selData, feather: 0, bounds: { x: 1, y: 1, w: 2, h: 1 } },
-    });
-    let observedSource: unknown = null;
-    matte.working.mockImplementationOnce(async () => {
-      observedSource = matte.lastPorts.read();
-      return { width: 4, height: 3, alpha: new Uint8Array(12) };
-    });
+    useEditorStore.getState().setDocument({ ...f.document,
+      selection: { id: 'selected-product', width: 4, height: 3, data: selData, feather: 0, bounds: { x: 1, y: 1, w: 2, h: 1 } } });
+    const history = useEditorStore.getState().history;
+    matte.face.mockReturnValue(true);
+    matte.working.mockResolvedValueOnce({ width: 4, height: 3, alpha: new Uint8Array(12), guidedByRegion });
     const result = await isolateRecipeSubject(() => f.renderer, undefined, AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE);
-    expect(result).toMatchObject({ status: 'ready', outcome: { status: 'applied' } });
-    expect(observedSource).toMatchObject({ guidedByRegion: true });
+    if (guidedByRegion) expect(result).toMatchObject({ status: 'ready', outcome: { status: 'applied' } });
+    else {
+      expect(result).toEqual({ status: 'needs-check', reason: COPY.person });
+      expect(f.bridge.createMask).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().history).toBe(history);
+    }
   });
 });

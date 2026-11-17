@@ -1,6 +1,6 @@
 import { computeSubjectCutout as computeLocal, warmSubjectCutoutRuntime as warmLocal } from './subjectCutoutLocal';
 import type { SubjectCutoutSource, ComputeSubjectCutoutOptions } from './subjectCutoutLocal';
-export { resetRetainedSubjectCutoutRuntime, takeSubjectCutoutRefusalReason } from './subjectCutoutLocal';
+export { resetRetainedSubjectCutoutRuntime } from './subjectCutoutLocal';
 export type { SubjectCutoutSource, ComputeSubjectCutoutOptions, SubjectCutoutHint, SubjectCutoutRefusalReason } from './subjectCutoutLocal';
 
 export async function warmSubjectCutoutRuntime(signal: AbortSignal): Promise<void> {

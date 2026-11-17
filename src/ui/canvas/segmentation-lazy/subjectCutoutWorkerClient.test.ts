@@ -56,3 +56,22 @@ it('ignores an obsolete worker error after cancellation replaces that worker', a
   live.onmessage!({ data: { id: live.postMessage.mock.calls[0]![0].id, ok: true, result: null } } as MessageEvent);
   await expect(replacement).resolves.toBeNull();
 });
+
+
+it('delivers overlapping same-document refusals to their own request callbacks without a document mailbox', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
+  const local = await import('@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal');
+  expect('takeSubjectCutoutRefusalReason' in local).toBe(false);
+  const source = { width: 2, height: 2, documentId: 'shared-photo', rgba: new Uint8Array(16) };
+  const askReason = vi.fn(), selectReason = vi.fn(), signal = new AbortController().signal;
+  const ask = runSubjectCutoutWorker(source, signal, undefined, askReason);
+  const select = runSubjectCutoutWorker(source, signal, undefined, selectReason);
+  const worker = FakeWorker.instances[0]!;
+  const [askRequest, selectRequest] = worker.postMessage.mock.calls.map(call => call[0]);
+  worker.onmessage!({ data: { id: selectRequest!.id, ok: true, result: null, refusalReason: null } } as MessageEvent);
+  worker.onmessage!({ data: { id: askRequest!.id, ok: true, result: null, refusalReason: 'more-than-one-product' } } as MessageEvent);
+  await Promise.all([ask, select]);
+  expect(askReason).toHaveBeenCalledExactlyOnceWith('more-than-one-product');
+  expect(selectReason).toHaveBeenCalledExactlyOnceWith(null);
+});

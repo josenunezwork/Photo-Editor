@@ -12,11 +12,6 @@ export interface FaceConfidenceGridV1 {
   readonly portraitEvidence?: boolean;
 }
 
-/** A treatment region can be tiny; a portrait label needs a substantial face with head/body context. */
-export function hasPortraitFaceEvidenceV1(face: FaceConfidenceGridV1 | null | undefined): boolean {
-  return face?.portraitEvidence === true;
-}
-
 function classProbability(logits: ArrayLike<number>, offset: number, mask: number): number {
   let maxLogit = -Infinity;
   for (let c = 0; c < 6; c += 1) {

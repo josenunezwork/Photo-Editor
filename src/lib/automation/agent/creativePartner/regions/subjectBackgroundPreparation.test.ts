@@ -354,3 +354,31 @@ it('keeps a contrast recovery available as a draft with its image-resolution see
   expect(refineFullFromSource).toHaveBeenCalledWith(source, alpha, { width, height }, expect.any(AbortSignal));
   cache.dispose();
 });
+
+
+it('retains raw face evidence for small or distant people even without portrait confidence', async () => {
+  const f = fixture();
+  const source = { identity: {}, width: 30, height: 20, revision: 1, sourceTier: 'S0' as const };
+  const faceGrid = { grid: new Float32Array(256 * 256), portraitEvidence: false,
+    preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1' as const, sourceWidth: 30, sourceHeight: 20, resizedWidth: 256, resizedHeight: 171, padLeft: 0, padTop: 42 } };
+  const cache = createSubjectBackgroundPreparation({ read: () => source, capture: () => f.rgba,
+    cutout: async () => ({ alpha: f.alpha, method: 'portrait', faceGrid }) });
+  const work = cache.getWorking(new AbortController().signal); await vi.runAllTimersAsync(); await work;
+  expect(cache.hasFace()).toBe(true);
+  cache.dispose(); f.cache.dispose();
+});
+
+
+it.each([false, true])('derives confidence from returned region guidance, not selection metadata (%s)', async guidedByRegion => {
+  const width = 400, height = 300, rgba = new Uint8Array(width * height * 4).fill(255), alpha = new Uint8Array(width * height);
+  for (let y = 60; y < 240; y += 1) for (let x = 120; x < 280; x += 1) {
+    alpha[y * width + x] = 255; rgba.set([40, 40, 40, 255], (y * width + x) * 4);
+  }
+  const source = { identity: {}, width, height, revision: 1, sourceTier: 'S0' as const };
+  const cache = createSubjectBackgroundPreparation({ read: () => source, capture: () => rgba,
+    cutout: async () => ({ alpha, method: 'contrast', guidedByRegion }) });
+  const work = cache.getWorking(new AbortController().signal); await vi.runAllTimersAsync();
+  expect((await work)?.guidedByRegion).toBe(guidedByRegion);
+  expect(cache.isSubjectLowConfidence()).toBe(!guidedByRegion);
+  cache.dispose();
+});
