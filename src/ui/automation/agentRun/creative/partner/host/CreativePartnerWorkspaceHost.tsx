@@ -20,7 +20,7 @@ import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
-import { describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
@@ -1001,10 +1001,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (outcome.used) { setFailure(null); recordMessage(text.trim()); }
     return outcome.used;
   };
-  const admitSource = async (requestText?: string): Promise<boolean> => {
+  const admitSource = async (requestText?: string, expectedDocument?: Document): Promise<boolean> => {
     const live = sessionRef.current;
-    const document = useEditorStore.getState().document;
-    if (!live || !document || checkingRef.current) return false;
+    const document = expectedDocument ?? useEditorStore.getState().document;
+    if (!live || !document || useEditorStore.getState().document !== document || checkingRef.current) return false;
     checkingRef.current = true;
     draftReplacement.retireReview();
     setChecking(true);
@@ -1017,7 +1017,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
       if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
       const result = await live.admitSource(document);
-      if (!mounted.current || sessionRef.current !== live) return false;
+      if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
       if (result.code !== 'admitted') {
         if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
           setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
@@ -1034,10 +1034,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
   };
   /**
-   * Undo of a Keep, from its button or from words ("undo that"): the editor's one Undo of that History command,
-   * then the restored photo is admitted afresh and the kept edit comes back as an unkept draft to refine. A draft
-   * writes no History, so History holds exactly the Keep, undone. When the edit cannot be drafted again exactly,
-   * the photo simply stays as it was before the Keep.
+   * Undo of a Keep, from its button or from words ("undo that"): expected-command Undo of that History command,
+   * then — only after replay settles and returns a verified preimage — the restored photo is admitted afresh and
+   * the kept edit comes back as an unkept draft to refine. A draft writes no History, so History holds exactly the
+   * Keep, undone. If a pending stroke or slider edit flushed onto History ahead of the Keep, Undo refuses plainly
+   * without touching that edit.
    */
   const refersToKeepWord = (live: CreativePartnerCanvasSessionV1 | null, text: string): boolean => {
     if (!live || !keptUndo.available) return false;
@@ -1045,17 +1046,46 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const currentView = live.client.getView();
     return currentView.brief === null && currentView.currentDraft === null && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
   };
-  const undoKeep = (fromButton = false): boolean => {
-    if (!keptUndo.undo()) return false;
+  const consumeSubmittedKeepUndoWords = (
+    input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>,
+    generation: number,
+  ) => {
+    conversation.generation++;
+    conversation.strength = null;
+    recordMessage(input.text);
+    if (initialRequest.ownsDraftGeneration(generation) && draftRef.current.text === input.text) {
+      publishDraft({ text: '', context: null });
+      setAskWorkspaceComposerOccupied(false);
+    }
+  };
+  const settleUndoneKeep = (
+    live: CreativePartnerCanvasSessionV1 | null,
+    settled: import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>,
+    fromButton: boolean,
+    hadSubmittedWords: boolean,
+  ): void => {
+    if (settled.code === 'refused') {
+      if (!mounted.current) return;
+      setFailure(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept);
+      if (hadSubmittedWords) setMessages(current => retainAskReply(current, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept, false));
+      return;
+    }
+    conversation.keptUndo.priorKeeps = Math.max(0, conversation.keptUndo.priorKeeps - 1);
+    if (!mounted.current) return;
+    setFailure(null);
     setUndone(true);
-    const live = sessionRef.current, kept = conversation.kept;
-    conversation.kept = [];
+    const preimage = settled.preimage;
+    if (!preimage) return;
+    const receipt = settled.payload;
     // Wait for the restored photo to render: admitting in the same task as Undo reads the photo mid-change and refuses.
-    const document = useEditorStore.getState().document;
     window.setTimeout(() => {
-      if (!mounted.current || useEditorStore.getState().document !== document) return;
-      void admitSource().then(admitted => {
-        if (!admitted || !mounted.current || sessionRef.current !== live || !live?.restoreUndoneKeep?.()) return;
+      if (!mounted.current || useEditorStore.getState().document !== preimage) return;
+      void admitSource(undefined, preimage).then(admitted => {
+        if (!admitted || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== preimage) return;
+        const restored = receipt?.restorable !== undefined
+          ? live?.restoreUndoneKeep?.(receipt.restorable)
+          : live?.restoreUndoneKeep?.();
+        if (!restored) return;
         setUndone(false);
         if (fromButton) {
           setMessages(current => {
@@ -1064,11 +1094,28 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             return current.map((entry, index) => index === latest ? { ...entry, unkept: true } : entry);
           });
         }
+        const requests = receipt?.requests ?? [];
         conversation.generation++;
-        conversation.pending = kept; conversation.candidate = kept;
+        conversation.pending = requests; conversation.candidate = requests;
       });
     }, UNDO_ADMISSION_DELAY_MS);
-    return true;
+  };
+  const undoKeep = (
+    fromButton = false,
+    submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number }>,
+  ): void => {
+    const live = sessionRef.current;
+    const outcome = keptUndo.undoOutcome();
+    if (submitted) {
+      consumeSubmittedKeepUndoWords(submitted.input, submitted.generation);
+      if (outcome.code !== 'refused') { conversation.pending = []; conversation.candidate = []; }
+    }
+    if (outcome.code === 'hydrating') {
+      setFailure(null);
+      void outcome.settled.then(settled => settleUndoneKeep(live, settled, fromButton, Boolean(submitted)));
+      return;
+    }
+    settleUndoneKeep(live, outcome, fromButton, Boolean(submitted));
   };
   const onInput = (input: CreativeAssignmentInputV1, scopeSettled?: () => boolean, expectedSession?: CreativePartnerCanvasSessionV1) => {
     replayAbort.current?.abort();
@@ -1087,13 +1134,20 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if ((input.type === 'submit' || input.type === 'steer') && refersToKeepWord(live, input.text)) {
       const generation = initialRequest.captureDraftGeneration();
       retireInitialRequest();
-      if (undoKeep(false)) {
-        setFailure(null);
-        recordSubmission(input, generation);
-        setUndone(true);
-        conversation.pending = []; conversation.candidate = [];
-        return { code: 'accepted' as const };
-      }
+      undoKeep(false, { input, generation });
+      return { code: 'accepted' as const };
+    }
+    if ((input.type === 'submit' || input.type === 'steer')
+      && !keptUndo.available && conversation.keptUndo.priorKeeps > 0
+      && live.client.getView().currentDraft === null
+      && (!live.client.getView().source || live.client.getView().sourceStatus !== 'current')
+      && creativeAssignmentFollowUpV1(input.text)?.kind === 'undo') {
+      const generation = initialRequest.captureDraftGeneration();
+      retireInitialRequest();
+      consumeSubmittedKeepUndoWords(input, generation);
+      setFailure(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept);
+      setMessages(current => retainAskReply(current, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept, false));
+      return { code: 'accepted' as const };
     }
     if (input.type === 'submit' && !live.client.getView().source) {
       const requestedDocument = useEditorStore.getState().document;
@@ -1220,7 +1274,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const activeArea = resolveActiveAskArea(document);
     return document !== null && (autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
-      || refersToKeepWord(sessionRef.current, text)
+      || creativeAssignmentFollowUpV1(text)?.kind === 'undo'
       || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null));
   };
   useEffect(() => {
@@ -1543,14 +1597,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     else if (outcome.code === 'committed' && mounted.current) {
       retireUnmetClauses(keepingView);
       clearAskMarkedArea();
-      conversation.kept = conversation.pending;
+      const keptRequests = conversation.pending;
+      const restorable = conversation.keptUndo.priorKeeps > 0 ? null : live.peekRestorableKeep ? live.peekRestorableKeep() : undefined;
+      conversation.keptUndo.priorKeeps += 1;
       conversation.pending = [];
       conversation.strength = null;
       conversation.generation++;
       setMessages(current => settleAskMessages(current, 'keep'));
       askSetLook.keep(null, null);
       const layerId = useEditorStore.getState().document?.activeLayerId;
-      if (layerId) keptUndo.admit(historyBefore, layerId);
+      if (layerId) keptUndo.admit(historyBefore, layerId, { restorable, requests: keptRequests });
       const nativeEffects = live.readKeptLookEffects?.() ?? undefined;
       const keptDocument = useEditorStore.getState().document;
       if (keptGraph && keptDocument) {

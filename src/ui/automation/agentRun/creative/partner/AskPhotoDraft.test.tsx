@@ -239,4 +239,23 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     mounted.rerender(<AskExperience {...props({ ...restoredView, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document' }, { messages: history })} />);
     expect(document.querySelector('[data-ask-kept-summary="true"]')?.textContent).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone);
   });
+
+  it('answers a bare "undo" with Ask’s own hint even when Undo is in the command catalog and an engine is available', () => {
+    const onOpenEngine = vi.fn();
+    const undoCommand = { id: 'editor.edit.undo', title: 'Undo', group: 'Edit', enabled: false, disabledReason: 'Nothing to undo', run: vi.fn() };
+    const hintView = creativeAssignmentViewFixtureV1({
+      refusal: 'needs-clarification',
+      reply: { kind: 'hint', reason: 'nothing-to-undo', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo },
+    });
+    render(<AskExperience {...props(hintView, {
+      messages: [{ id: 'u1', role: 'user', text: 'undo', requestOrdinal: 1 }],
+      editorCommands: [undoCommand],
+      getEditorCommands: () => [undoCommand],
+      onOpenEngine,
+    })} />);
+    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo);
+    expect(document.querySelector('[data-ask-editor-tools]')).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+    expect(onOpenEngine).not.toHaveBeenCalled();
+  });
 });

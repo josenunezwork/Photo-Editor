@@ -42,7 +42,7 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
   const lifetime = useRef(true);
   const [batch, setBatch] = useState<{ ids: readonly string[]; message: string; ready: boolean } | null>(null);
   const [working, setWorking] = useState(false);
-  useLayoutEffect(() => { lifetime.current = true; return () => { lifetime.current = false; }; }, []);
+  useLayoutEffect(() => { lifetime.current = true; return () => { lifetime.current = false; conversations.closeExcept(new Set()); }; }, [conversations]);
   useLayoutEffect(() => {
     conversations.closeExcept(new Set([id, ...tabs.flatMap(tab => tab.session?.document ? [tab.session.document.id] : [])]));
   }, [conversations, id, tabs]);

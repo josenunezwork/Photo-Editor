@@ -21,15 +21,18 @@ describe('Ask photo conversations', () => {
     expect(a.text).toBe('a little less');
     expect(a.pending).toEqual(['make it warmer']);
     expect(store.previousSequence()).toEqual(['fix the lighting']);
-    expect(Object.keys(a).sort()).toEqual(['candidate', 'generation', 'kept', 'keptUndo', 'messages', 'pending', 'sequence', 'strength', 'text']);
+    expect(Object.keys(a).sort()).toEqual(['candidate', 'generation', 'keptUndo', 'messages', 'pending', 'sequence', 'strength', 'text']);
   });
 
   it('forgets a closed photo even when recovery later restores its document id', () => {
     const store = new AskDocumentConversations();
-    store.visit('a').pending = ['make it warmer'];
+    const opened = store.visit('a');
+    opened.pending = ['make it warmer'];
+    opened.keptUndo.offer = { documentId: 'a', layerId: 'layer-1', command: new WeakRef({ label: 'Keep', do: () => {}, undo: () => {} }) };
     store.visit('b'); store.closeExcept(new Set(['b']));
+    expect(opened.keptUndo.offer).toBeNull();
     expect(store.previousSequence()).toEqual([]);
-    expect(store.visit('a')).toMatchObject({ messages: [], pending: [], sequence: [] });
+    expect(store.visit('a')).toMatchObject({ messages: [], pending: [], sequence: [], keptUndo: { offer: null } });
     expect(new AskDocumentConversations().visit('b').pending).toEqual([]);
   });
 

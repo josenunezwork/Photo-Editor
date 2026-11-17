@@ -1772,7 +1772,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return controller.host.repositionCrop?.(nextCrop) ?? false;
     },
     refersToKeep: text => !disposed && (controller.host.refersToKeep?.(text) ?? false),
-    restoreUndoneKeep: () => !disposed && !recovering && !publishing && (controller.host.restoreUndoneKeep?.() ?? false),
+    peekRestorableKeep: () => disposed ? null : (controller.host.peekRestorableKeep?.() ?? null),
+    restoreUndoneKeep: snapshot => !disposed && !recovering && !publishing && (controller.host.restoreUndoneKeep?.(snapshot) ?? false),
     async keep(review) {
       releaseReviewedPreview();
       const view = controller.client.getView();

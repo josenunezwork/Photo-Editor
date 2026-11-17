@@ -143,6 +143,30 @@ export type CreativeAssignmentContextInstallationResultV1 =
   | Readonly<{ code: 'installed' }>
   | Readonly<{ code: 'unchanged' }>
   | Readonly<{ code: 'refused'; reason: CreativeAssignmentContextInstallationRefusalV1 }>;
+
+export interface CreativeAssignmentRestorableStepV1 {
+  readonly basis: Readonly<{
+    readonly before: CreativeAssignmentGraphV1;
+    readonly after: CreativeAssignmentGraphV1;
+    readonly wordings: readonly string[];
+  }>;
+  readonly before: CreativeAssignmentGraphV1;
+  readonly reference: CreativeAssignmentGraphV1;
+  readonly after: CreativeAssignmentGraphV1;
+  readonly percent: number;
+  readonly text: string;
+}
+
+export interface CreativeAssignmentRestorableKeepV1 {
+  readonly width: number;
+  readonly height: number;
+  readonly graph: CreativeAssignmentGraphV1;
+  readonly steps: readonly CreativeAssignmentRestorableStepV1[];
+  readonly clauses: readonly CreativeAssignmentBriefV1['clauses'][number][];
+  readonly originalText: string;
+  readonly text: string;
+}
+
 export interface CreativeAssignmentControllerV1 {
   readonly client: CreativeAssignmentClientV1;
   /** Host composition reports facts. This channel is not passed to regular UI. */
@@ -155,11 +179,13 @@ export interface CreativeAssignmentControllerV1 {
     repositionCrop?(crop: Extract<CreativeAssignmentOperationValueV1, { kind: 'crop' }>): boolean;
     /** Whether these words ("undo that", "go back") refer to the newest Keep rather than to a draft step. */
     refersToKeep?(text: string): boolean;
+    /** Immutable graph and draft steps captured by an unedited-baseline Keep so a tab switch can retain them with its Undo receipt. */
+    peekRestorableKeep?(): CreativeAssignmentRestorableKeepV1 | null;
     /**
      * After the host has undone the newest Keep and admitted the restored photo, puts the kept edit back
      * as an unkept draft. False, changing nothing, when that Keep cannot be drafted exactly again.
      */
-    restoreUndoneKeep?(): boolean;
+    restoreUndoneKeep?(snapshot?: CreativeAssignmentRestorableKeepV1 | null): boolean;
     dispose(): void;
   }>;
 }

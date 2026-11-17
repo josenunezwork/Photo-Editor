@@ -14,7 +14,7 @@ import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1, verif
 import type { CreativeAssignmentHostEventV1, CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type {
   CreativeAssignmentControllerV1, CreativeAssignmentCoveragePortV1, CreativeAssignmentDispatchResultV1,
-  CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1,
+  CreativeAssignmentRestorableKeepV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1,
   CreativeAssignmentContextInstallationRefusalV1, CreativeAssignmentContextInstallationResultV1,
 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type {
@@ -234,11 +234,16 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
    */
   let keptIsNewest = false;
   /**
+   * Number of Keeps committed on this photo's timeline. Tracked independently of `baselineGraph` because a
+   * geometry or denoise Keep rebases `baselineGraph` to empty even though an earlier Keep already changed the photo.
+   */
+  let priorKeeps = 0;
+  /**
    * What the newest Keep put on the photo, held so that after Ask undoes it the same edit can come back
    * as the draft. Only a Keep made over an unedited baseline is held: after the Undo the photo is admitted
    * afresh, and a graph is exact only against the photo it was drafted on.
    */
-  let undoableKeep: Readonly<{ width: number; height: number; graph: CreativeAssignmentGraphV1; steps: readonly DraftStep[]; clauses: readonly CreativeAssignmentClauseV1[]; text: string }> | null = null;
+  let undoableKeep: CreativeAssignmentRestorableKeepV1 | null = null;
   /** MAGIC1 L2: the newest strength asked for while other work ran; only the latest is ever rendered. */
   let pendingStrength: number | null = null;
   let pendingCropReposition: Extract<import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentOperationValueV1, { kind: 'crop' }> | null = null;
@@ -1703,11 +1708,30 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             version: 'creative-assignment-graph-v1', sourceDigest: anchor.sourceDigest, operations: [], regions: [], protection: null,
           }) : null;
           const keptNow = state.view.currentDraft!.graph;
-          undoableKeep = state.view.source && baselineGraph && baselineGraph.operations.length === 0 && baselineGraph.regions.length === 0
-            && keptNow.regions.length === 0 && keptNow.protection === null ? Object.freeze({
-              width: state.view.source.width, height: state.view.source.height, graph: keptNow, steps: Object.freeze(steps.slice(keptDepth)),
-              clauses: Object.freeze((state.view.brief?.clauses ?? []).filter(clause => clause.support === 'executable' && !clause.contextDependencies?.length)),
-              text: steps[steps.length - 1]?.text ?? state.view.brief?.originalText ?? '' }) : null;
+          const executableClauses = (state.view.brief?.clauses ?? []).filter(
+            clause => clause.support === 'executable' && !clause.contextDependencies?.length,
+          );
+          const executableIds = new Set(executableClauses.map(clause => clause.clauseId));
+          const firstKeep = priorKeeps === 0 && baselineGraph !== null
+            && baselineGraph.operations.length === 0 && baselineGraph.regions.length === 0;
+          const latestText = steps[steps.length - 1]?.text ?? state.view.brief?.originalText ?? '';
+          undoableKeep = state.view.source && firstKeep && keptNow.regions.length === 0 && keptNow.protection === null && latestText.trim().length > 0
+            ? Object.freeze({
+                width: state.view.source.width,
+                height: state.view.source.height,
+                graph: keptNow,
+                steps: Object.freeze(steps.slice(keptDepth)),
+                clauses: Object.freeze(executableClauses.map(clause => Object.freeze({
+                  ...clause,
+                  dependsOn: Object.freeze(clause.dependsOn.filter(id => executableIds.has(id))),
+                  conflictsWith: Object.freeze(clause.conflictsWith.filter(id => executableIds.has(id))),
+                  assessment: 'unattempted' as const,
+                }))),
+                originalText: state.view.brief?.originalText ?? latestText,
+                text: latestText,
+              })
+            : null;
+          priorKeeps += 1;
           if (rebasedGraph) {
             baselineGraph = rebasedGraph;
             keptBrief = null;
@@ -1788,12 +1812,16 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     }, refersToKeep(text: string): boolean {
       return !state.disposed && keptIsNewest && unkeptStep() === null && !interruption.hasPending() && !state.publicationAttempt
         && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
-    }, restoreUndoneKeep(): boolean {
+    }, peekRestorableKeep(): CreativeAssignmentRestorableKeepV1 | null {
+      return state.disposed ? null : undoableKeep;
+    }, restoreUndoneKeep(snapshot?: CreativeAssignmentRestorableKeepV1 | null): boolean {
       // Called once Ask's host has undone the Keep and admitted the restored photo afresh, which left an
       // empty graph and no steps. The kept edit returns as an unkept draft (no History) with the steps
       // that made it, so "warmer" builds on it and "undo that" walks back through it.
-      const held = undoableKeep; undoableKeep = null;
-      if (!held || state.disposed || interruption.hasPending() || state.publicationAttempt || !state.view.source || state.view.sourceStatus !== 'current'
+      const held = snapshot !== undefined ? snapshot : undoableKeep;
+      undoableKeep = null;
+      if (!held || priorKeeps > 1 || state.disposed || interruption.hasPending() || state.publicationAttempt || !state.contextCurrent
+        || !state.view.source || state.view.sourceStatus !== 'current'
         || state.view.source.width !== held.width || state.view.source.height !== held.height
         || !state.graph || state.graph.operations.length > 0 || state.graph.regions.length > 0 || state.view.currentDraft || steps.length > 0) return false;
       const sourceDigest = state.graph.sourceDigest;
@@ -1807,8 +1835,18 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         restored.push(Object.freeze({ ...step, before, reference, after, basis: Object.freeze({ ...step.basis, before: basisBefore, after: basisAfter }) }));
       }
       if (!graph) return false;
-      if (state.view.brief) update({ brief: Object.freeze({ ...state.view.brief, clauses: held.clauses }) });
-      steps = restored; keptDepth = 0; triedDirections = []; keptIsNewest = false;
+      const restoredBrief = parseCreativeAssignmentBriefV1({
+        version: 'creative-assignment-v1',
+        assignmentId: state.view.assignmentId,
+        originalText: state.view.brief?.originalText ?? held.originalText,
+        intentRevision: state.intentRevision,
+        involvement: state.view.involvement.effective,
+        context: selectedContext?.manifest ?? null,
+        clauses: held.clauses,
+      });
+      if (!restoredBrief) return false;
+      update({ brief: restoredBrief });
+      steps = restored; keptDepth = 0; triedDirections = []; keptIsNewest = false; priorKeeps = 0;
       start({ type: 'submit', text: held.text, context: context() }, graph, null, RESTORE_RUN);
       if (interruption.hasPending()) return true;
       forgetSteps();

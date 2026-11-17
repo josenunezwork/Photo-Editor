@@ -434,4 +434,26 @@ describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
     // After a Discard the newest change is not the Keep, so "undo that" stays with Ask's hint.
     expect(g.controller.host.refersToKeep?.('undo that')).toBe(false);
   });
+
+  it('restores nothing over a Keep made on top of an earlier crop Keep whose baseline graph was reset to empty', async () => {
+    const f = fixture();
+    const uncropped = f.view().source!;
+    await f.say('crop to square');
+    const first = f.view();
+    const cropReview = { reviewId: `review-${first.currentDraft!.branchId}`, branchId: first.currentDraft!.branchId, graphDigest: first.currentDraft!.graphDigest,
+      source: first.source!, finalFrameId: first.displayedFrame!.frameId, proofDigests: ['d'.repeat(64)], destination: 'active-document' as const, count: 1 as const };
+    f.controller.host.notify({ type: 'publication-review-prepared', review: cropReview });
+    f.controller.host.notify({ type: 'publication-started', reviewId: cropReview.reviewId, branchId: cropReview.branchId });
+    f.controller.host.notify({ type: 'publication-settled', outcome: { code: 'committed', reviewId: cropReview.reviewId, branchId: cropReview.branchId,
+      anchor: { currentSource: { ...cropReview.source, width: Math.min(uncropped.width, uncropped.height), height: Math.min(uncropped.width, uncropped.height),
+        revision: cropReview.source.revision + 1, historyEpoch: cropReview.source.historyEpoch + 1, sourceDigest: 'b'.repeat(64) },
+      publicationId: cropReview.reviewId, commandId: `command-${cropReview.reviewId}`, ownedGraphDigest: cropReview.graphDigest } } });
+    await f.say('warmer');
+    f.keep();
+    readmit(f);
+    const renders = f.stages.render.mock.calls.length;
+    expect(f.controller.host.restoreUndoneKeep?.()).toBe(false);
+    expect(f.stages.render.mock.calls.length).toBe(renders);
+    expect(f.view().currentDraft).toBeNull();
+  });
 });

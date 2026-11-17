@@ -1,4 +1,5 @@
 import { readAskPhotoConversation } from '@/lib/library/askPhotoConversations';
+import type { CreativeAssignmentRestorableKeepV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { isBackgroundBlurOnlyRequestV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -6,17 +7,25 @@ import type { GeneralImageKeptUndoMemory } from '@/ui/automation/agentRun/genera
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 
+/** Bound to the Keep's own Undo offer so paging retains it and offer retirement or tab close releases it. */
+export interface AskKeptUndoReceipt {
+  readonly restorable: CreativeAssignmentRestorableKeepV1 | null | undefined;
+  readonly requests: readonly string[];
+}
+
+export interface AskDocumentKeptUndoMemory extends GeneralImageKeptUndoMemory<AskKeptUndoReceipt> {
+  priorKeeps: number;
+}
+
 export interface AskDocumentConversation {
   strength: number | null;
   generation: number;
-  readonly keptUndo: GeneralImageKeptUndoMemory;
+  readonly keptUndo: AskDocumentKeptUndoMemory;
   text: string;
   messages: readonly AskMessage[];
   sequence: readonly string[];
   candidate: readonly string[];
   pending: readonly string[];
-  /** The requests behind the newest Keep, replayed again if Ask undoes that Keep and drafts it once more. */
-  kept: readonly string[];
 }
 
 /** Drops steps later undone, reset, or completely covered by an opaque background replacement. */
@@ -66,7 +75,7 @@ export class AskDocumentConversations {
     if (id !== this.active) { this.previous = this.active; this.active = id; }
     let conversation = this.documents.get(id);
     if (!conversation) {
-      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [], kept: [] };
+      conversation = { strength: null, generation: 0, keptUndo: { offer: null, priorKeeps: 0 }, text: '', messages: [], sequence: [], candidate: [], pending: [] };
       this.documents.set(id, conversation);
     }
     if (storageKey && this.restoredKeys.get(id) !== storageKey) {
@@ -81,7 +90,8 @@ export class AskDocumentConversations {
   }
 
   closeExcept(ids: ReadonlySet<string>): void {
-    for (const id of this.documents.keys()) if (!ids.has(id)) {
+    for (const [id, conversation] of this.documents) if (!ids.has(id)) {
+      conversation.keptUndo.offer = null;
       this.documents.delete(id);
       this.restoredKeys.delete(id);
     }
