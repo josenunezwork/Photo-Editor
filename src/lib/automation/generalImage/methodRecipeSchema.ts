@@ -14,7 +14,7 @@ const helper = (op: string, fields: Record<string, unknown>) => object({ op: enu
 const check = (metric: string, scope: string, unit: string, fields: Record<string, unknown> = {}) => object({ metric: enumeration(metric), revision, digest: hash, scope: enumeration(scope), unit: enumeration(unit), required: { type: 'boolean' }, ...fields });
 
 /** Storage/inspection schema only; method-create never advertises this artifact before a local runner exists. */
-export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = object({
+const REQUIRED_ARTIFACT_SCHEMA = object({
   kind: enumeration('recipe'), execution: enumeration('device-local'), capabilityRevision: revision,
   referenceProfileDigest: { anyOf: [hash, { type: 'null' }] },
   targetProfile: object({ width: integer(16384), height: integer(16384), background: { type: 'string', pattern: '^#[a-fA-F0-9]{6}$' }, shadow: enumeration('keep', 'remove'), tone: { anyOf: [
@@ -43,3 +43,7 @@ export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = object({
   ] } },
   onCheckFailure: enumeration('needs-check'),
 });
+/** The product noun for the local segmenter. Optional in storage, so methods saved before it existed keep their shape and digest. */
+export const METHOD_SUBJECT_PROMPT_SCHEMA = { type: 'string', pattern: '^[A-Za-z][A-Za-z -]{0,59}$' };
+export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = { ...REQUIRED_ARTIFACT_SCHEMA, properties: { ...REQUIRED_ARTIFACT_SCHEMA.properties, subjectPrompt: METHOD_SUBJECT_PROMPT_SCHEMA } };
+

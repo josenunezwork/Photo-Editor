@@ -9,6 +9,8 @@ const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('h
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
   readonly resume?: boolean; readonly jobs?: number;
+  /** A directory of agent-supplied mattes named by the original file's sha256 (`--mattes`). */
+  readonly mattes?: string;
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
   /** In-process execution is available for small hosts and deterministic tests. */
   readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
@@ -120,6 +122,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const destination = await canonicalDestination(resolve(options.out));
   assertMethodDestination(input, destination);
   const entries = await sourceEntries(input);
+  const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   if (await exists(destination) && !options.resume) throw new Error('Destination exists; use --resume to verify and continue.');
   await directory(destination);
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
@@ -171,7 +174,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
           } else {
             if (prior && prior.sourceSha256 !== sourceSha256) throw new Error('resume-source-hash-mismatch');
             if (!['.png', '.jpg', '.jpeg', '.webp'].includes(extname(name).toLowerCase())) throw new Error('unsupported-input-format');
-            const result = await execute({ method: invocation.method, bytes, parameters: invocation.parameters });
+            const result = await execute({ method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}) });
             execution = result.receipt;
             await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
             originalUnchanged = true;

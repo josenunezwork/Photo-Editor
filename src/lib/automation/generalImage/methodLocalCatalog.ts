@@ -33,12 +33,12 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '48ad831c44a31b2ab4ca58d60be6bfe6ed44d43751776fdbf236aa625749f3eb';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '9d26e66389ed00a4bf8e800817ee5fa39f33fb0f6751e9db05533ff7dabffcb7';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',
-  'subject-evidence': 'Source alpha or plain studio separation, then bounded busy-scene separation; refuse multiple products and low-confidence or clipped subjects.',
-  'cutout-subject': 'Only a fresh source-bound host matte with measured confidence; no model or download.',
+  'subject-evidence': 'Source alpha or plain studio separation, then bounded busy-scene separation, then a digest-bound agent matte or the local SAM 3.1 matte for the method subject noun admitted only by independent piece, frame, size, edge, person and model-confidence checks; refuse multiple products and low-confidence or clipped subjects.',
+  'cutout-subject': 'Only a fresh source-bound host matte with measured confidence; local models only, nothing downloaded or sent.',
   'frame-subject': 'Uniform limiting-axis fill 1-2*margin and centre; retain complete source and editable transform.',
   'background-fill': 'Linear-light subject decontamination and background replacement from fresh admitted evidence.',
   shadow: 'Retain grounded contact shadow or remove it; no invented shadow.',

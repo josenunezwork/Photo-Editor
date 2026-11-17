@@ -3,12 +3,19 @@ import { freemem } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
-import { prepareCatalogueMethod } from './localMethod';
+import { openCatalogueSubjectSupport, prepareCatalogueMethod, type CatalogueSubjectSupport } from './localMethod';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 
-export interface MethodWork { readonly method: unknown; readonly parameters: LocalMethodParameters; readonly bytes: Uint8Array }
-export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>) {
-  const result = await prepareCatalogueMethod({ ...work, colorDecoder });
+export interface MethodWork {
+  readonly method: unknown; readonly parameters: LocalMethodParameters; readonly bytes: Uint8Array;
+  /** Agent-supplied mattes named by the original file's sha256 (`--mattes`). */
+  readonly matteDirectory?: string;
+}
+export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
+  subjectSupport?: () => Promise<CatalogueSubjectSupport>) {
+  const { matteDirectory: _matteDirectory, ...input } = work;
+  const subject = subjectSupport ? await subjectSupport() : undefined;
+  const result = await prepareCatalogueMethod({ ...input, colorDecoder, ...(subject ? { subject } : {}) });
   const candidate = result.status === 'checks-passed' ? result.candidate : 'draft' in result ? result.draft : undefined;
   return { status: result.status, receipt: result.receipt,
     outputs: candidate && 'methodDigest' in result.receipt ? await encodeLocalMethodOutputs(candidate, work.method as Parameters<typeof encodeLocalMethodOutputs>[1], result.receipt) : [] };
@@ -43,12 +50,18 @@ export function createMethodWorker() {
 
 if (process.argv.includes('--method-worker')) {
   let decoder: Promise<BrowserColorDecoder> | undefined;
-  const close = async () => { try { await (await decoder)?.close(); } finally { process.exit(); } };
+  // One subject support per worker process: the local SAM child starts on first use and is closed with the worker.
+  let subject: ReturnType<typeof openCatalogueSubjectSupport> | undefined;
+  const close = async () => {
+    try { await (await subject)?.close(); await (await decoder)?.close(); } finally { process.exit(); }
+  };
   process.once('disconnect', () => { void close(); });
   process.once('SIGTERM', () => { void close(); });
   process.once('SIGINT', () => { void close(); });
   process.on('message', (work: MethodWork) => {
-    void executeMethodWork(work, () => decoder ??= startBrowserColorDecoder()).then(
+    void executeMethodWork(work, () => decoder ??= startBrowserColorDecoder(),
+      async () => (await (subject ??= openCatalogueSubjectSupport({ method: work.method,
+        ...(work.matteDirectory ? { matteDirectory: work.matteDirectory } : {}) }))).support).then(
       result => { if (process.connected) process.send?.({ result }); },
       error => { if (process.connected) process.send?.({ error: error instanceof Error ? error.message : 'method-worker-failed' }); },
     );

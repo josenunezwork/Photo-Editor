@@ -7,7 +7,7 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodRecipeTone, GeneralImageMethodRecipeArtifact, GeneralImageMethodRecipeCheck, GeneralImageMethodRecipeHelper } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
-import { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA } from '@/lib/automation/generalImage/methodRecipeSchema';
+import { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA, METHOD_SUBJECT_PROMPT_SCHEMA } from '@/lib/automation/generalImage/methodRecipeSchema';
 import { readGeminiJpegGeometry } from './geminiJpegDecode';
 import { localMethodCatalog, LOCAL_METHOD_HELPER_DESCRIPTIONS } from '@/lib/automation/generalImage/methodLocalCatalog';
 
@@ -112,8 +112,11 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
     if (value !== null && typeof value === 'object') return object(Object.fromEntries(Object.entries(value).map(([key, v]) => [key, exact(v)])));
     return { type: value === null ? 'null' : typeof value, enum: [value] };
   };
-  const artifact = schema.properties.artifact as { properties: Record<string, unknown> };
+  const artifact = schema.properties.artifact as { properties: Record<string, unknown>; required: string[] };
   artifact.properties.capabilityRevision = exact(catalog.revision);
+  // Strict structured output needs every property required, so "no prompt" is spelled null and dropped on parse.
+  artifact.properties.subjectPrompt = { anyOf: [METHOD_SUBJECT_PROMPT_SCHEMA, { type: 'null' }] };
+  if (!artifact.required.includes('subjectPrompt')) artifact.required.push('subjectPrompt');
   for (const [field, identityKey, installed] of [
     ['helpers', 'op', catalog.helpers], ['checks', 'metric', catalog.checks],
   ] as const) {
@@ -128,7 +131,7 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
   artifact.properties.recipe = object({ id: string(80), name: string(80), description: string(500), loop: { type: 'string', enum: ['social-variants', 'product-cleanup', 'thumbnail-cover', 'watermark-branding', 'proofing-handoff'] }, tags: { type: 'array', maxItems: 32, items: string(80) }, steps: { type: 'array', minItems: 1, maxItems: catalog.limits.steps, items: catalog.recipeSteps.length ? { anyOf: catalog.recipeSteps.map(exact) } : { type: 'string', enum: ['unavailable'] }, ...(catalog.recipeSteps.length ? {} : { maxItems: 0 }) } });
   return schema as unknown as Record<string, unknown>;
 }
-export const METHOD_AUTHORING_INSTRUCTIONS = 'Author a reusable device-local project method from only the admitted samples, request and references. Return one general-image-method-v6 JSON definition matching the schema. Use only the exact host catalog helper/check identities, supported fixed recipe steps and limits. Include all required checks as required:true. Never invent a capability, code, executable expression, proof, receipt, publication or provider action. No image generation. Preserve tone without comparable same-product or neutral reference evidence. Explain applicability and exclusions honestly; unseen targets have not been inspected. Use subject-evidence, frame-subject (margin 0.1 means 80% limiting-axis fill), background-fill and shadow for white studio editing. The targetProfile sets exact output dimensions and background; reference-tone additionally requires the supplied frozen comparable reference profile and fresh evidence on each source. For white studio editing require subject-position, subject-fill, background-evenness and background-residual checks; reference-tone also requires tone-clipping. Required evidence failures return needs-check locally. The embedded recipe needs a host-supported fixed step; fit-to-window only changes the view, while the helpers perform the edits. Do not substitute measurement-only review for requested edits the catalog supports. The proposal grants no execution, saving or publication authority.';
+export const METHOD_AUTHORING_INSTRUCTIONS = 'Author a reusable device-local project method from only the admitted samples, request and references. Return one general-image-method-v6 JSON definition matching the schema. Use only the exact host catalog helper/check identities, supported fixed recipe steps and limits. Include all required checks as required:true. Never invent a capability, code, executable expression, proof, receipt, publication or provider action. No image generation. Preserve tone without comparable same-product or neutral reference evidence. Explain applicability and exclusions honestly; unseen targets have not been inspected. Use subject-evidence, frame-subject (margin 0.1 means 80% limiting-axis fill), background-fill and shadow for white studio editing. The targetProfile sets exact output dimensions and background; reference-tone additionally requires the supplied frozen comparable reference profile and fresh evidence on each source. For white studio editing require subject-position, subject-fill, background-evenness and background-residual checks; reference-tone also requires tone-clipping. Required evidence failures return needs-check locally. The embedded recipe needs a host-supported fixed step; fit-to-window only changes the view, while the helpers perform the edits. Do not substitute measurement-only review for requested edits the catalog supports. Set artifact.subjectPrompt to one short noun phrase naming the product every sample shows (for example bottle, sneaker, handbag) so the local segmenter can find it on a busy background; use null when the samples show different kinds of product. Never name a person or an animal. The proposal grants no execution, saving or publication authority.';
 
 /** Every adapter rechecks the exact disclosed copies before a count, generation or CLI image argument. */
 export function prepareMethodAuthoringContract(admission: MethodAuthoringAdmission, images: readonly MethodAuthoringImage[], stage: MethodAuthoringStage) {
