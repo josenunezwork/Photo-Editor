@@ -41,6 +41,34 @@ export function sharedCodecWorkers(root: string): Plugin {
   };
 }
 
+/**
+ * Vite's worker pass builds every `new Worker(new URL(...))` it transforms into a private IIFE copy and emits it even
+ * when tree-shaking later drops the reference. The page pass owns the reviewed photo workers, so a worker graph that
+ * reaches one (the engine probe reaches `pixelPreparationClient` through the image-worker client) gets a constructor
+ * that throws into the caller's existing fallback instead of a duplicate worker file.
+ */
+export function sharedCodecWorkersInWorkerPass(root: string): Plugin {
+  return {
+    name: 'shared-codec-workers:worker-pass',
+    apply: 'build',
+    enforce: 'pre',
+    transform(source, id) {
+      if (!id.startsWith(`${root}/src/`) || (!source.includes('new Worker(new URL(') && !source.includes('?worker&url'))) return null;
+      const reviewed = (specifier: string) => ENTRIES.has(resolve(dirname(id), specifier.endsWith('.ts') ? specifier : `${specifier}.ts`).slice(root.length + 1));
+      if ([...source.matchAll(/(['"])([^'"]+\.worker(?:\.ts)?)\?worker&url\1/g)].some(match => reviewed(match[2]!))) {
+        this.error(`${id.slice(root.length + 1)} imports a reviewed photo worker URL inside a worker; start that worker from the page instead.`);
+      }
+      let changed = false;
+      const code = source.replace(/new Worker\(new URL\((['"])([^'"]+\.worker\.ts)\1,\s*import\.meta\.url\)/g, (match, _quote: string, specifier: string) => {
+        if (!reviewed(specifier)) return match;
+        changed = true;
+        return "new Worker((() => { throw new Error('Photo workers start from the page.'); })()";
+      });
+      return changed ? { code, map: null } : null;
+    },
+  };
+}
+
 export function isSharedCodecWorkerEntry(id: string | null): boolean {
   return id !== null && [...ENTRIES.keys()].some(path => id.endsWith(`/${path}`));
 }

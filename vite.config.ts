@@ -1,4 +1,4 @@
-import { sharedCodecWorkers, isSharedCodecWorkerEntry, sharedPhotoWorkerOutputRoot } from './scripts/shared-codec-workers';
+import { sharedCodecWorkers, sharedCodecWorkersInWorkerPass, isSharedCodecWorkerEntry, sharedPhotoWorkerOutputRoot } from './scripts/shared-codec-workers';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -1509,6 +1509,8 @@ export default defineConfig(({ command }) => {
   // to the lane that writes the worker, not to this routing policy. Both
   // routes are in place and gated either way.
   worker: {
+    // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
+    plugins: () => [sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname))],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently
