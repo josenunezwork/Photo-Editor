@@ -3803,6 +3803,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const runtimeProject = remapImportedProjectIds(header.document);
     const runtimeDocument = {
       ...runtimeProject.document,
+      name: title.trim() || runtimeProject.document.name,
       selection: runtimeProject.document.selection
         ? {
             ...runtimeProject.document.selection,
