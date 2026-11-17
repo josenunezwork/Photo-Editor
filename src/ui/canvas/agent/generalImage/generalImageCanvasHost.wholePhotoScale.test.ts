@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   decodeGeneralImagePixels,
@@ -13,6 +14,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import {
   createGeneralImageCanvasPort,
   renderGeneralImageScaledPreview,
+  renderGeneralImageNativePreviewPngAsync,
   subscribeGeneralImageKeepProgress,
 } from './generalImageCanvasHost';
 import { generalImagePixelsAreAdmissible } from './generalImageCanvasSafety';
@@ -202,6 +204,11 @@ describe('generalImageCanvasHost whole-photo scaling on 12 MP and 48 MP photos',
     // Live screen-stage preview renders before Keep without writing History.
     const preview = renderGeneralImageScaledPreview(capture!.binding, candidateFull, 'replacement');
     expect(preview).not.toBeNull();
+    const nativePng = await renderGeneralImageNativePreviewPngAsync(capture!.binding, candidateFull, { x: 12, y: 14, width: 32, height: 24 });
+    expect(nativePng).not.toBeNull();
+    const native = await decodeRgba8Png(nativePng!);
+    expect(Array.from(native.data.slice(0, 4))).toEqual(proceduralBasePixel(12, 14));
+    expect(Array.from(native.data.slice(4, 8))).toEqual(proceduralBasePixel(13, 14));
     expect(Math.max(preview!.width, preview!.height)).toBeLessThanOrEqual(1600);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 

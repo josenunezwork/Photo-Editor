@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { createBlankDocument } from '@/model/Document';
@@ -349,7 +349,8 @@ describe('on-photo wait sheen, emerging partial preview, reduced motion, and rev
   });
 });
 
-it('matches a scaled whole-photo result to its full-size document when request dimensions were rounded', () => {
+it('matches a scaled whole-photo result to its full-size document when request dimensions were rounded', async () => {
+  const preview = vi.spyOn(generalImageCanvasHost, 'renderGeneralImageScaledPreviewPngAsync').mockResolvedValue(new Uint8Array([1]));
   const doc = createBlankDocument(300, 101, 'Panorama');
   act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 0, panY: 0 } }));
   const fourByOnePixels = { width: 4, height: 1, rgbaBase64: btoa(String.fromCharCode(...new Uint8Array(4 * 1 * 4).fill(255))) };
@@ -381,7 +382,9 @@ it('matches a scaled whole-photo result to its full-size document when request d
       onDiscard={vi.fn()}
     />,
   );
-  expect(workspace.querySelector('[data-general-image-canvas-result="candidate-scaled"]')).not.toBeNull();
+  await waitFor(() => expect(workspace.querySelector('[data-general-image-canvas-result="candidate-scaled"]')).not.toBeNull());
+  expect(screen.getByAltText(COPY.resultAlt).className).not.toContain('checkerboard');
+  preview.mockRestore();
 });
 
 it('shows Keep progress on the photo only after 300 ms, updates percentage, and clears immediately when Keep completes', () => {

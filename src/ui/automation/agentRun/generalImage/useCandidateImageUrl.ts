@@ -2,10 +2,8 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { useEffect, useState } from 'react';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import {
-  createGeneralImagePreview,
   decodeGeneralImagePixels,
   encodeGeneralImagePng,
-  getQuickGeneralImagePreviewUrl,
 } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
@@ -45,19 +43,4 @@ export function useCandidateImageUrl(pixels: GeneralImagePixels | null): string 
     };
   }, [pixels]);
   return pixels ? urls.get(pixels)?.url ?? (loaded?.pixels === pixels ? loaded.url : null) : null;
-}
-
-/** A bounded first look can draw while the detailed scaled composition is still being prepared. */
-export function useCandidatePreviewUrl(pixels: GeneralImagePixels | null): string | null {
-  const quickUrl = pixels ? getQuickGeneralImagePreviewUrl(pixels) : null;
-  const [loaded, setLoaded] = useState<{ pixels: GeneralImagePixels; url: string } | null>(null);
-  useEffect(() => {
-    if (!pixels || quickUrl) return undefined;
-    let current = true;
-    void createGeneralImagePreview(pixels, 'candidate', 'candidate').then(preview => {
-      if (current) setLoaded({ pixels, url: preview.dataUrl });
-    }, () => { if (current) setLoaded(null); });
-    return () => { current = false; };
-  }, [pixels, quickUrl]);
-  return quickUrl ?? (loaded?.pixels === pixels ? loaded.url : null);
 }

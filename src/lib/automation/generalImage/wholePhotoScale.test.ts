@@ -7,6 +7,7 @@ import {
   MAX_MULTI_CANDIDATE_WHOLE_PHOTO_REQUEST_PIXELS,
   MAX_SCALED_WHOLE_PHOTO_REQUEST_PIXELS,
   buildWholePhotoChangePlan,
+  renderScaledPreviewWithPlan,
   compositeWholePhotoFullBuffer,
   downsampleWholePhotoRgba,
   planWholePhotoScale,
@@ -388,4 +389,16 @@ describe('wholePhotoScale full-resolution composition and detail preservation', 
     const unchangedPlan = buildWholePhotoChangePlan(directDownsampled, directDownsampled, reqW, reqH, docW, docH);
     expect(unchangedPlan.activeDocumentBounds).toBeNull();
   });
+});
+
+it('leaves protected source detail visible through the screen preview instead of covering it with a scaled photo', () => {
+  const width = 100, height = 100;
+  const source = new Uint8Array(width * height * 4); source.fill(128);
+  for (let i = 3; i < source.length; i += 4) source[i] = 255;
+  const candidate = source.slice();
+  for (let y = 40; y < 60; y++) for (let x = 40; x < 60; x++) candidate[(y * width + x) * 4] = 240;
+  const result = renderScaledPreviewWithPlan(source, width, height, source, candidate, width, height, true)!;
+  expect(result.previewRgba[3]).toBe(0);
+  expect(result.previewRgba[(50 * width + 50) * 4 + 3]).toBe(255);
+  expect(renderScaledPreviewWithPlan(source, width, height, source, source, width, height, true)!.previewRgba.every(value => value === 0)).toBe(true);
 });

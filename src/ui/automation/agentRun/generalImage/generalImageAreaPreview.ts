@@ -12,6 +12,7 @@ import type { WholePhotoScalePlan } from '@/lib/automation/generalImage/wholePho
 import {
   getGeneralImageKeepProgress,
   renderGeneralImageAreaPreviewPatch,
+  renderGeneralImageNativePreviewPngAsync,
   renderGeneralImageScaledPreviewPngAsync,
   subscribeGeneralImageKeepProgress,
 } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
@@ -165,7 +166,7 @@ export function useGeneralImageAreaPreview(
       setLoadedPatch(null);
       return undefined;
     }
-    const rendered = renderGeneralImageAreaPreviewPatch(binding, pixels, 'replacement');
+    const rendered = renderGeneralImageAreaPreviewPatch(binding, pixels, 'replacement', true);
     if (!rendered) {
       setLoadedPatch(null);
       return undefined;
@@ -292,4 +293,39 @@ export function useGeneralImageKeepProgress(enabled: boolean): number | null {
     return subscribeGeneralImageKeepProgress(setProgress);
   }, [enabled]);
   return progress;
+}
+
+/** At actual size, only the visible native pixels need a detailed draft; the rest stays a bounded preview. */
+export function useGeneralImageNativePreview(
+  capture: GeneralImageCapture | null | undefined,
+  pixels: GeneralImagePixels | null,
+  viewport: Readonly<{ zoom: number; panX: number; panY: number }>,
+  bounds: Readonly<{ width: number; height: number }>,
+): Readonly<{ url: string | null; rect: AreaEditRect | null }> {
+  const plan = capture?.scaledPhoto;
+  const binding = capture?.binding;
+  const { zoom, panX, panY } = viewport;
+  const width = bounds.width, height = bounds.height;
+  const rect = useMemo(() => {
+    if (!plan?.downscaled || zoom < 1 || width <= 0 || height <= 0) return null;
+    const x = Math.max(0, Math.floor(-panX / zoom)), y = Math.max(0, Math.floor(-panY / zoom));
+    const right = Math.min(plan.documentWidth, Math.ceil((width - panX) / zoom), x + MAX_AREA_PREVIEW_EDGE);
+    const bottom = Math.min(plan.documentHeight, Math.ceil((height - panY) / zoom), y + MAX_AREA_PREVIEW_EDGE);
+    return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
+  }, [plan, zoom, panX, panY, width, height]);
+  const [loaded, setLoaded] = useState<Readonly<{ binding: typeof binding; pixels: GeneralImagePixels; rect: AreaEditRect; url: string }> | null>(null);
+  useEffect(() => {
+    if (!binding || !pixels || !rect) return undefined;
+    let current = true;
+    let url: string | null = null;
+    const timer = setTimeout(() => {
+      void renderGeneralImageNativePreviewPngAsync(binding, pixels, rect).then(png => {
+        if (!png || !current) return;
+        url = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }));
+        setLoaded({ binding, pixels, rect, url });
+      }, () => {});
+    }, 100);
+    return () => { current = false; clearTimeout(timer); if (url) URL.revokeObjectURL(url); };
+  }, [binding, pixels, rect]);
+  return { url: loaded !== null && loaded.binding === binding && loaded.pixels === pixels && loaded.rect === rect ? loaded.url : null, rect };
 }

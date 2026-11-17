@@ -150,6 +150,8 @@ describe('generalImageCanvasHost area edits', () => {
     // Preview before Keep is bit-identical outside the feather and writes zero History.
     const previewPatch = renderGeneralImageAreaPreviewPatch(capture!.binding, candidatePixels, 'replacement');
     expect(previewPatch).not.toBeNull();
+    const overlayPreview = renderGeneralImageAreaPreviewPatch(capture!.binding, candidatePixels, 'replacement', true)!;
+    expect(overlayPreview.compositedCropRgba[3]).toBe(0);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
     const published = await port.publish({
