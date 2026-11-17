@@ -432,6 +432,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const scopeNavigation = useAgentWorkspaceStore(state => state.focusRequest);
   const documentTabsCount = useDocumentTabsStore(state => state.tabs.filter(tab => tab.kind === 'document').length);
   const availableSet = useMemo(() => {
+    // The remembered photo selection lives outside React; reopening Ask (a new focus request) re-reads it.
+    void scopeNavigation;
     const linkedProjectId = currentDocumentId ? getProjectDocumentLink(currentDocumentId)?.projectId ?? null : null;
     const pid = projectScopeId ?? linkedProjectId ?? hubProjectId;
     const project = pid ? libraryProjects.find(item => item.id === pid) ?? null : null;

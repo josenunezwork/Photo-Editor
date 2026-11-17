@@ -186,25 +186,25 @@ const HUB_RECIPE_SOURCES = [
 ] as const;
 
 const WORKER_SHARED_SOURCE_OVERRIDES: Readonly<Record<string, string>> = {
-  "src/engine/ops/layerEffectCacheBudget.ts": "worker-codec-core",
-  "src/lib/automation/agent/trust/agentAuthorityProfile.ts": "worker-codec-core",
-  "src/lib/automation/core/canonicalJson.ts": "worker-codec-core",
-  "src/lib/automation/core/digest.ts": "worker-codec-core",
-  "src/lib/automation/core/exactData.ts": "worker-codec-core",
-  "src/lib/document/documentTabs.ts": "worker-codec-core",
-  "src/lib/homography.ts": "worker-codec-core",
-  "src/lib/image/documentColorSettings.ts": "worker-codec-core",
-  "src/lib/layer/layerQuad.ts": "worker-codec-core",
-  "src/lib/layer/layerTransform.ts": "worker-codec-core",
-  "src/lib/platform/indexedDb.ts": "worker-codec-core",
-  "src/lib/retainedBufferBytes.ts": "worker-codec-core",
-  "src/model/EmbeddedSource.ts": "worker-codec-core",
-  "src/model/Layer.ts": "worker-codec-core",
-  "src/model/LutAsset.ts": "worker-codec-core",
-  "src/model/Selection.ts": "worker-codec-core",
-  "src/lib/automation/core/budgets.ts": "worker-codec-core",
-  "src/lib/automation/guards.ts": "worker-codec-core",
-  "src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts": "agent-preparation-shared"
+  'src/engine/ops/layerEffectCacheBudget.ts': 'worker-codec-core',
+  'src/lib/automation/agent/trust/agentAuthorityProfile.ts': 'worker-codec-core',
+  'src/lib/automation/core/canonicalJson.ts': 'worker-codec-core',
+  'src/lib/automation/core/digest.ts': 'worker-codec-core',
+  'src/lib/automation/core/exactData.ts': 'worker-codec-core',
+  'src/lib/document/documentTabs.ts': 'worker-codec-core',
+  'src/lib/homography.ts': 'worker-codec-core',
+  'src/lib/image/documentColorSettings.ts': 'worker-codec-core',
+  'src/lib/layer/layerQuad.ts': 'worker-codec-core',
+  'src/lib/layer/layerTransform.ts': 'worker-codec-core',
+  'src/lib/platform/indexedDb.ts': 'worker-codec-core',
+  'src/lib/retainedBufferBytes.ts': 'worker-codec-core',
+  'src/model/EmbeddedSource.ts': 'worker-codec-core',
+  'src/model/Layer.ts': 'worker-codec-core',
+  'src/model/LutAsset.ts': 'worker-codec-core',
+  'src/model/Selection.ts': 'worker-codec-core',
+  'src/lib/automation/core/budgets.ts': 'worker-codec-core',
+  'src/lib/automation/guards.ts': 'worker-codec-core',
+  'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 'agent-preparation-shared'
 };
 
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {

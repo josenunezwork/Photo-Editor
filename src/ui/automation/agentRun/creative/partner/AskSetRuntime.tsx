@@ -20,11 +20,12 @@ export function AskSetRuntime(props: {
   const controller = useAskSetController({ actions: props.actions, onReply: props.onReply });
   const { startSetDraft } = controller;
   useEffect(() => { void startSetDraft(props.request.intent); }, [props.request, startSetDraft]);
-  useLayoutEffect(() => { props.bind(controller); });
-  useEffect(() => () => props.bind(null), [props.bind]);
-  useEffect(() => { props.onOpenChange(controller.view.open); }, [controller.view.open, props.onOpenChange]);
+  const { bind, onOpenChange, onStatusChange } = props;
+  useLayoutEffect(() => { bind(controller); });
+  useEffect(() => () => bind(null), [bind]);
+  useEffect(() => { onOpenChange(controller.view.open); }, [controller.view.open, onOpenChange]);
   const status = askSetProgress(controller.view);
-  useEffect(() => { props.onStatusChange(status); }, [status, props.onStatusChange]);
+  useEffect(() => { onStatusChange(status); }, [status, onStatusChange]);
   if (!props.visible) return null;
   return <AskSetReviewSurface view={controller.view} engineCost={props.engineCost}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
