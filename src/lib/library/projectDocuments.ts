@@ -56,6 +56,17 @@ import {
 } from './libraryDb';
 import { collectDocumentTileIds } from './tileIntegrity';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Storage Constants and Snapshot Types   — The durable tile database, size ceilings, resource ids and snapshot shapes.
+//   2. Capacity, Budgets and Headroom         — Size estimates, the typed capacity error, quota headroom and fidelity offers.
+//   3. Saving Snapshots                       — Fresh and refreshed snapshot writes, discard of refused output, and receipts.
+//   4. Reading Snapshots, Composites and Regions — Headers, full loads, fitted composites and bounded native regions.
+//   5. Deletion, Integrity and Export         — Strict deletion, tile integrity reconciliation and file export.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Storage Constants and Snapshot Types ────────────────────────────────────────────────────────────────────────
+
 /** The second, durable tile database — never purged by crash recovery. */
 export const PROJECT_SNAPSHOT_TILE_DATABASE = 'gimpshop-library-tiles';
 
@@ -310,6 +321,8 @@ function normalizedFlattenedDocument(document: Document): Document {
  * breach either the per-record or aggregate cap; otherwise `null`. Exported so
  * the budget policy can be unit-tested without allocating gigabytes of pixels.
  */
+// ── 2. Capacity, Budgets and Headroom ──────────────────────────────────────────────────────────────────────────────
+
 export function projectSnapshotBudgetError(estimatedBytes: number, aggregateBytes: number): string | null {
   if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > MAX_PROJECT_SNAPSHOT_RECORD_BYTES) {
     return 'Project document snapshot exceeds the per-record storage budget.';
@@ -569,6 +582,8 @@ export async function assessProjectSnapshotCapacity(
  * bytes onto {@link LibraryDocumentRef.storageBytes} so the analytics strip can
  * report "Total size on this device" without re-querying the tile database.
  */
+// ── 3. Saving Snapshots ────────────────────────────────────────────────────────────────────────────────────────────
+
 export interface SavedProjectDocumentSnapshot {
   tileDocumentId: string;
   estimatedBytes: number;
@@ -858,6 +873,8 @@ export async function saveProjectDocumentSnapshot(input: ProjectDocumentSnapshot
  * IMP7 analytics strip renders "Total size on this device" as unknown rather
  * than zero in that case. Feature-detects IndexedDB and never throws.
  */
+// ── 4. Reading Snapshots, Composites and Regions ───────────────────────────────────────────────────────────────────
+
 export async function snapshotBytesForRefs(refs: readonly LibraryDocumentRef[]): Promise<number | null> {
   if (!idbAvailable()) {
     return null;
@@ -1417,6 +1434,8 @@ export async function loadProjectDocumentCompositeRegion(
     return null;
   }
 }
+
+// ── 5. Deletion, Integrity and Export ──────────────────────────────────────────────────────────────────────────────
 
 /** Strict physical delete used only after a fenced metadata-store claim. */
 export async function deleteProjectDocumentSnapshotStrict(tileDocumentId: string): Promise<void> {

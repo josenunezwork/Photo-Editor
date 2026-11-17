@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9244cccd032d0bdccc1f10a6c4782395792728e1",
-  "editorRevision": "9244cccd032d0bdccc1f10a6c4782395792728e1",
+  "qualifiedBase": "1664a46ab60e25daff462e509b1b1cb6cb71f42a",
+  "editorRevision": "1664a46ab60e25daff462e509b1b1cb6cb71f42a",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "1d70ce8bef92aa0655b7b641978842a4a5a3d839d27be574b304c238c975483b",
-      "bytes": 116675
+      "sha256": "e131f4ecb778be9459c5087b82d4a9a9d7cedbb0776606b465a949c76d7fb068",
+      "bytes": 117117
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -7711,8 +7711,8 @@
     },
     {
       "path": "src/lib/library/projectDocuments.ts",
-      "sha256": "ef00aba77c50a915a4643b67aa1a8abf9160d34a352adb0c920f89c9a07485d4",
-      "bytes": 61065
+      "sha256": "4de02ad199614f19f7edd7bcb569e9cdb7e6354248bbd7c40582d0038f25d2fa",
+      "bytes": 63467
     },
     {
       "path": "src/lib/library/projectGridThumbnails.ts",
