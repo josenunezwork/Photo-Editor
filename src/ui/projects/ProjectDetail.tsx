@@ -5,6 +5,13 @@ import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
 import { projectEditorSession, projectEditorThumbnail, projectSessionHasUnsavedEdit } from './projectEditorSession';
 import { projectEditExportFile } from './projectEditExport';
+import { exportConfiguredProjectPhoto } from './convertBatchExportFile';
+import { useProjectBatchExportReview } from './ProjectBatchExportReviewDialog';
+import {
+  planConfiguredBatchExportNames,
+  readRememberedBatchExportSettings,
+  type BatchExportSettings,
+} from '@/lib/library/batchExportSettings';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -398,6 +405,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     ? triageResult.photos.flatMap(pick => { const ref = photoQuery.visibleDocuments.find(photo => photo.id === pick.id); return ref ? [ref] : []; })
     : photoQuery.visibleDocuments;
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
+  const batchExportReview = useProjectBatchExportReview(project.id, project.name);
+  const lastBatchExportSettingsRef = useRef<BatchExportSettings | null>(null);
   const selection = useProjectDocumentSelection(project.id, project.documents, {
     claim: () => {
       if (documentWorkRef.current) return false;
@@ -1003,12 +1012,49 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     const currentProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
     return selection.capture(sortDocuments(currentProject?.documents ?? [], docSort));
   };
-  const selectedExport: ProjectSelectionExport = async (refs, request, progress) => {
-    if (!actions) return null;
-    const choice = hasEdits(refs) ? await exportChoice.choose() : 'originals';
-    if (!choice || !request.current()) return null;
-    return batchExport.run(project, PROJECT_BATCH_EXPORT_COPY.selected, refs,
-      { resolveFile: ref => projectEditExportFile(project.id, ref, choice, actions, resolveDocumentFile), download: (file, fileName) => downloadBlob(file, fileName) }, request, progress);
+  const runSelectedExportWithSettings = (
+    settings: BatchExportSettings,
+  ): ProjectSelectionExport => async (refs, request, progress) => {
+    if (!actions || !request.current()) return null;
+    const plannedById = new Map(
+      planConfiguredBatchExportNames(refs, project.name, settings).map(entry => [entry.id, entry.fileName]),
+    );
+    return batchExport.run(
+      project,
+      PROJECT_BATCH_EXPORT_COPY.selected,
+      refs,
+      {
+        planFileNames: documents => planConfiguredBatchExportNames(documents, project.name, settings),
+        resolveFile: ref =>
+          exportConfiguredProjectPhoto(
+            project.id,
+            ref,
+            plannedById.get(ref.id) ?? ref.title,
+            settings,
+            actions,
+            resolveDocumentFile,
+          ),
+        download: (file, fileName) => downloadBlob(file, fileName),
+      },
+      request,
+      progress,
+    );
+  };
+  const selectedExport: ProjectSelectionExport = (refs, request, progress) =>
+    runSelectedExportWithSettings(lastBatchExportSettingsRef.current ?? readRememberedBatchExportSettings())(
+      refs,
+      request,
+      progress,
+    );
+  const beginSelectedExportReview = () => {
+    if (!actions || documentWorkRef.current) return;
+    const refs = captureSelectedDocuments();
+    if (refs.length === 0) return;
+    void batchExportReview.review(refs, hasEdits(refs)).then(settings => {
+      if (!settings || !selection.isCurrentView()) return;
+      lastBatchExportSettingsRef.current = settings;
+      selection.run({ kind: 'export' }, refs, runSelectedExportWithSettings(settings));
+    });
   };
   const retrySelectedAvailable = (selection.result?.operation.kind !== 'export' || actions !== null)
     && (selection.result?.outcomes.some(outcome => outcome.status === 'unconfirmed'
@@ -1647,7 +1693,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           const refs = captureSelectedDocuments();
           if (refs.length) openCull(project.id, 0, refs.map(ref => ref.id));
         }}
-        onExport={() => { if (actions) selection.run({ kind: 'export' }, captureSelectedDocuments(), selectedExport); }}
+        onExport={beginSelectedExportReview}
         onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
@@ -2336,6 +2382,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       </Dialog> : null}
 
       {exportChoice.dialog}
+      {batchExportReview.dialog}
       {saveEditRefId && actions ? <ProjectEditSaveDialog project={project} refId={saveEditRefId} actions={actions} onClose={() => setSaveEditRefId(null)} /> : null}
       {restoreTarget ? <ProjectVersionRestoreDialog target={restoreTarget} restore={confirmRestoreVersion}
         close={closeRestoreVersion} viewVersions={viewRestoreVersions} /> : null}
