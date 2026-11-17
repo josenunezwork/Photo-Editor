@@ -40,6 +40,21 @@ it('opens complete setup directly when Ask requests it', () => {
   expect(screen.getByRole('button', { name: COPY.copyDoctor })).toBeTruthy();
 });
 
+it('keeps task status compact and restores full setup after Back to Ask', () => {
+  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, imageService: null };
+  const view = render(<GeneralImageConnectionStatus active={false} working={false} compact onConnected={vi.fn()} />);
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe(COPY.connected);
+  expect(status.getAttribute('aria-description')).toBe(COPY.imageServiceOff);
+  expect(screen.getByText(COPY.connected).getAttribute('title')).toContain(COPY.imageServiceOff);
+  expect(screen.queryAllByRole('button')).toHaveLength(0);
+
+  view.rerender(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  expect(screen.getByText(COPY.imageServiceOff)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  expect(screen.getByText(COPY.imageServiceSetup)).toBeTruthy();
+});
+
 it('never calls an interrupted transport connected or working', () => {
   absent.phase = 'interrupted';
   render(<GeneralImageConnectionStatus active={false} working onConnected={vi.fn()} />);

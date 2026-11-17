@@ -3,7 +3,7 @@ import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/ask
 import { generalImageConnection } from './generalImageConnection';
 import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineImageServiceOff } from './generalImageConnectionCopy';
 
-export function GeneralImageConnectionStatus({ working, onConnected, active = true, setupRequest = 0 }: Readonly<{ working: boolean; onConnected: () => void; active?: boolean; setupRequest?: number }>) {
+export function GeneralImageConnectionStatus({ working, onConnected, active = true, setupRequest = 0, compact = false }: Readonly<{ working: boolean; onConnected: () => void; active?: boolean; setupRequest?: number; compact?: boolean }>) {
   const state = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const [connecting, setConnecting] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
@@ -25,8 +25,11 @@ export function GeneralImageConnectionStatus({ working, onConnected, active = tr
   const imageServiceOff = engineImageServiceOff(state);
   const showSetup = next === 'setup' || imageServiceOff;
   return <div data-engine-connection={phase} className="grid gap-1 px-3 py-1 text-[11px] leading-4 text-secondary">
-    <p role="status" className="flex items-center gap-1.5"><span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${live ? 'bg-ask' : 'bg-muted'}`} />
-      {sentence}</p>
+    <p role="status" className="flex min-w-0 items-center gap-1.5" aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
+      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${live ? 'bg-ask' : 'bg-muted'}`} />
+      <span className={compact ? 'truncate' : undefined} title={compact ? imageServiceOff ? `${sentence}. ${COPY.imageServiceOff}` : sentence : undefined}>{sentence}</span></p>
+    {/* The task header carries only its status; Back to Ask returns to the full connection setup in More Options. */}
+    {!compact ? <>
     {next === 'connect' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={connecting} onClick={() => {
       setConnecting(true);
       void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') onConnected(); }).finally(() => setConnecting(false));
@@ -43,6 +46,7 @@ export function GeneralImageConnectionStatus({ working, onConnected, active = tr
       {copyOutcome === 'failed' ? <p role="status">{COPY.copyFailed}</p> : null}
     </div> : null}
     {(showSetup && setupOpen) || phase === 'model-missing' || next === 'check' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void generalImageConnection.discover()}>{COPY.checkAgain}</button> : null}
+    </> : null}
   </div>;
 }
 
