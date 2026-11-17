@@ -25,6 +25,6 @@ it.each([
   const send = vi.fn(async () => {});
   const session: Followups = { snapshot: () => ({ count: 1, selected: 1, strength: 1, busy: false, notice: null, goal, remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000 }), preview: () => null, pixels: () => null, send, select: vi.fn(), strength: vi.fn(), discard: vi.fn() };
   render(<GeneralImageFollowups session={session} />);
-  fireEvent.click(screen.getByRole('button', { name: suggestion, exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: suggestion }));
   expect(send).toHaveBeenCalledWith(suggestion);
 });
