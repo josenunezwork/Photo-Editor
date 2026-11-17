@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { photoMeasurementSourceKey } from './photoMeasurementCache';
 import { applyTriageFlagChange, captureTriageFlagChange } from './projectTriageFlags';
 import type { LibraryProject, LibraryDocumentRef } from './types';
 
@@ -50,5 +51,42 @@ describe('one undoable project triage flag action', () => {
     expect(performance.now() - started).toBeLessThan(500);
     expect(updated.documents.every(photo => photo.flag === 'pick')).toBe(true);
     expect(undone.documents.every(photo => photo.flag === undefined)).toBe(true);
+  });
+  it('refuses ambiguous target ids during capture, apply and undo while flagging unique siblings', () => {
+    const first: LibraryDocumentRef = {
+      id: 'dup', title: 'First', width: 6000, height: 4000, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'tile-1' }, flag: 'pick',
+    };
+    const second: LibraryDocumentRef = {
+      id: 'dup', title: 'Second', width: 6000, height: 4000, layerCount: 1,
+      thumbnail: null, addedAt: 2, source: { kind: 'snapshot', tileDocumentId: 'tile-2' },
+    };
+    const unique: LibraryDocumentRef = {
+      id: 'unique', title: 'Unique', width: 6000, height: 4000, layerCount: 1,
+      thumbnail: null, addedAt: 3, source: { kind: 'snapshot', tileDocumentId: 'tile-3' },
+    };
+    const legacy: LibraryProject = { id: 'legacy', name: 'Legacy', createdAt: 1, updatedAt: 1, notes: '', documents: [first, second, unique] };
+
+    expect(captureTriageFlagChange(legacy, ['dup'], 'reject')).toBeNull();
+    expect(captureTriageFlagChange(legacy, ['unique', 'unique'], 'reject')).toBeNull();
+
+    const forgedFromSecond = {
+      createdAt: 1,
+      flag: 'reject' as const,
+      targets: [{ id: 'dup', sourceKey: photoMeasurementSourceKey(second), previous: undefined, fileKey: null }],
+    };
+    expect(applyTriageFlagChange(legacy, forgedFromSecond)).toBeNull();
+    const bothRejected: LibraryProject = {
+      ...legacy,
+      documents: [{ ...first, flag: 'reject' }, { ...second, flag: 'reject' }, unique],
+    };
+    expect(applyTriageFlagChange(bothRejected, forgedFromSecond, true)).toBeNull();
+
+    const uniqueChange = captureTriageFlagChange(legacy, ['unique'], 'reject')!;
+    expect(uniqueChange).not.toBeNull();
+    expect(applyTriageFlagChange(legacy, { ...uniqueChange, targets: [...uniqueChange.targets, ...uniqueChange.targets] })).toBeNull();
+    const afterUnique = applyTriageFlagChange(legacy, uniqueChange)!;
+    expect(afterUnique.documents.map(photo => photo.flag)).toEqual(['pick', undefined, 'reject']);
+    expect(applyTriageFlagChange(afterUnique, uniqueChange, true)!.documents).toEqual(legacy.documents);
   });
 });

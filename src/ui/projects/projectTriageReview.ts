@@ -36,7 +36,8 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
     abort.signal.throwIfAborted();
     const fresh = await loadProjectStrict(projectId);
     if (!fresh || fresh.createdAt !== project.createdAt) throw new Error('Project changed.');
-    const liveById = new Map(fresh.documents.map(ref => [ref.id, ref]));
+    const liveById = new Map<string, (typeof fresh.documents)[number]>();
+    for (const ref of fresh.documents) if (!liveById.has(ref.id)) liveById.set(ref.id, ref);
     for (const photo of photos) {
       if (!photo.evidence) continue;
       const live = liveById.get(photo.id);
@@ -55,13 +56,15 @@ export async function flagProjectTriage(undo = false): Promise<void> {
   const project = await loadProjectStrict(view.projectId);
   if (!project || project.createdAt !== view.createdAt || useProjectTriageStore.getState().view !== view) return;
   const change = undo ? view.undo : view.offer;
-  if (!change) return;
+  if (undo && !change) return;
   useProjectTriageStore.setState({ view: { ...view, busy: true } });
   try {
-    const refsById = new Map(project.documents.map(photo => [photo.id, photo]));
+    if (!change) throw new Error('Flag targets unavailable.');
+    const refsById = new Map<string, (typeof project.documents)[number] | null>();
+    for (const photo of project.documents) refsById.set(photo.id, refsById.has(photo.id) ? null : photo);
     for (const target of change.targets) {
       const ref = refsById.get(target.id);
-      if (ref?.source.kind === 'handle' && photoMeasurementFileKey(await ref.source.handle.getFile()) !== target.fileKey) throw new Error('Photo changed.');
+      if (!ref || (ref.source.kind === 'handle' && photoMeasurementFileKey(await ref.source.handle.getFile()) !== target.fileKey)) throw new Error('Photo changed.');
     }
     if (useProjectTriageStore.getState().view?.token !== view.token) return;
     const result = await mutateProject(view.projectId, current => applyTriageFlagChange(current, change, undo));

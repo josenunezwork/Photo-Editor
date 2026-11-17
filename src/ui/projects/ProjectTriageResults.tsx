@@ -12,7 +12,8 @@ export function ProjectTriageResults({ projectId, createdAt, documents, onSelect
   const result = view?.result ?? null;
   const chosen = useMemo(() => {
     if (!result) return [];
-    const byId = new Map(documents.map(photo => [photo.id, photo]));
+    const byId = new Map<string, LibraryDocumentRef>();
+    for (const photo of documents) if (!byId.has(photo.id)) byId.set(photo.id, photo);
     return result.photos.flatMap(pick => { const ref = byId.get(pick.id); return ref ? [ref] : []; });
   }, [documents, result]);
   if (!view) return null;
