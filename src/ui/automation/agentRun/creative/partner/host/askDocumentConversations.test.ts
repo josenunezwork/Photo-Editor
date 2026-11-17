@@ -1,3 +1,4 @@
+import { askPhotoConversationKey, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { describe, expect, it, vi } from 'vitest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -121,4 +122,17 @@ it('restores the photo’s chosen strength after recompiling its request sequenc
   const session = { client: { getView: () => checked, dispatch, subscribe: () => () => {} } } as unknown as CreativePartnerCanvasSessionV1;
   expect(await replayAskPhotoRequests(session, ['make it warmer'], new AbortController().signal, () => true, undefined, 75)).toBe(true);
   expect(dispatch).toHaveBeenLastCalledWith({ type: 'set-strength', percent: 75, context: checked.inputContext });
+});
+
+it('restores only the stable project photo’s words after a fresh workspace and an empty-photo visit', () => {
+  const key = askPhotoConversationKey('portrait-project', 1, 'portrait-ref');
+  writeAskPhotoConversation(key, [{ id: 'r', role: 'user', text: 'make it warmer', reply: 'Warmed', unkept: true }]);
+  const mounted = new AskDocumentConversations();
+  mounted.visit('');
+  const opened = mounted.visit('new-document-id', key);
+  expect(opened.messages).toEqual([{ id: 'r', role: 'user', text: 'make it warmer', reply: 'Warmed' }]);
+  expect(opened.pending).toEqual([]);
+  expect(opened.keptUndo.offer).toBeNull();
+  expect(new AskDocumentConversations().visit('another-document-id', key).messages).toEqual(opened.messages);
+  expect(new AskDocumentConversations().visit('another-document-id').messages).toEqual([]);
 });

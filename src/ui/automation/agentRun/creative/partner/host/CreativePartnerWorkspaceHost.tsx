@@ -1,3 +1,4 @@
+import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
 import { PHOTO_TRIAGE_COPY, parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -29,7 +30,7 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { engineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
-import { retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
+import { nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
@@ -234,7 +235,7 @@ interface AskSetLookBinding {
 interface AskProjectWorkspaceBinding {
   /**
    * The photo-independent project thread, present only while no photo is open. An open photo keeps its own
-   * per-document conversation; the project still lends it the brief, export routing and triage.
+   * photo conversation; the project still lends it the brief, export routing and triage.
    */
   readonly thread: ReturnType<typeof useAskProjectConversation> | null;
   readonly controls: ReactNode;
@@ -276,11 +277,11 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     setExportPlan(photos.length ? { id: planId.current, project: current, request, photos } : null);
     return message;
   };
-  // A photo's conversation is per document; the project thread is the one opened from the project with no photo.
+  // The project thread is visible only when no photo is open.
   const projectThreadVisible = project !== null && documentId === '';
   const rules = mapProjectBriefRules(project?.brief);
-  const projectControls = project ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
-    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary"><span>{storageFailed ? ASK_PROJECT_COPY.storageFailed : ASK_PROJECT_COPY.local}</span>
+  const projectControls = project && (projectThreadVisible || project.brief) ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
+    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary">{projectThreadVisible ? <span>{storageFailed ? ASK_PROJECT_COPY.storageFailed : ASK_PROJECT_COPY.local}</span> : null}
       {projectThreadVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { setStorageFailed(!projectConversation.clear()); setExportPlan(null); }}>{ASK_PROJECT_COPY.startFresh}</button> : null}</div>
     {project.brief ? <div className="grid gap-1 text-[11px] text-secondary" data-ask-project-brief="true"><span className="w-fit rounded-full border border-border px-2 py-1">{ASK_PROJECT_COPY.following}</span>
       {rules.protectLabelColours ? <p>{ASK_PROJECT_COPY.labels}</p> : null}
@@ -471,7 +472,24 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (message && !projectWorkspace?.thread) setDocumentMessages(current => [...current, message]);
     changeDraft({ text: '', context: null });
   };
-  useLayoutEffect(() => { conversation.messages = messages; conversation.text = draft.text; }, [conversation, messages, draft.text]);
+  const projectThreadVisible = projectWorkspace?.thread != null;
+  useLayoutEffect(() => {
+    // Only the composer may follow the empty workspace into its first photo; the project thread stays separate.
+    if (!projectThreadVisible) conversation.messages = messages;
+    conversation.text = draft.text;
+  }, [conversation, messages, draft.text, projectThreadVisible]);
+  const [photoStorageFailed, setPhotoStorageFailed] = useState(false);
+  const previousStorageKey = useRef(documentWorkspace.storageKey);
+  useLayoutEffect(() => {
+    const key = documentWorkspace.storageKey;
+    const changed = previousStorageKey.current !== key;
+    previousStorageKey.current = key;
+    if (changed && key && messages.length === 0) {
+      const restored = readAskPhotoConversation(key);
+      if (restored.length) { setDocumentMessages(restored); return; }
+    }
+    if (!projectThreadVisible) setPhotoStorageFailed(key ? !writeAskPhotoConversation(key, messages) : false);
+  }, [messages, documentWorkspace.storageKey, projectThreadVisible]);
   const retainReply = useCallback((reply: string, drafted: boolean) => {
     if (restoringRef.current) return;
     setMessages(current => {
@@ -957,7 +975,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const recordMessage = (text: string) => {
     setUndone(false);
-    setMessages(current => [...current, { id: `ask-message-${current.length + 1}`, role: 'user', text, ...(projectWorkspace?.thread && projectWorkspace.photoId ? { photoIds: [projectWorkspace.photoId] } : {}),
+    setMessages(current => [...current, { id: nextAskMessageId(current), role: 'user', text, ...(projectWorkspace?.thread && projectWorkspace.photoId ? { photoIds: [projectWorkspace.photoId] } : {}),
       requestOrdinal: current.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1 }]);
   };
   const recordSubmission = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>, generation: number) => {
@@ -1308,7 +1326,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         const settled = settleAskMessages(current, 'discard');
         if (!reuseText) return settled;
         const requestOrdinal = settled.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1;
-        return [...settled, { id: `ask-message-${settled.length + 1}`, role: 'user', text: reuseText, requestOrdinal }];
+        return [...settled, { id: nextAskMessageId(settled), role: 'user', text: reuseText, requestOrdinal }];
       });
     };
     if (record && live.client.getView().currentDraft && JSON.stringify(conversation.pending) === JSON.stringify(requests)) {
@@ -1597,7 +1615,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample({ awaitFullHydration: true }).then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={multiplePhotos ? currentDocumentName ?? undefined : undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ project: projectWorkspace?.controls, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onConnected={() => { setEngineSetupRequest(0); openEngine(draftRef.current.text); }} /> : null,
+        slots={{ project: <>{currentDocumentId && !projectWorkspace?.thread ? <p className="mb-3 text-[11px] text-secondary">{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}{projectWorkspace?.controls}</>, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onConnected={() => { setEngineSetupRequest(0); openEngine(draftRef.current.text); }} /> : null,
           engineStatus: generalImageTasksAvailable && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (engineWordsPending) openEngine(draft.text); }} /> : null,
           engineEstimate: generalImageTasksAvailable && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={() => changeDraft({ text: '', context: null })} initialGoal={draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">

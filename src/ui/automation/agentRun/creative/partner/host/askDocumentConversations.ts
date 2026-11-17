@@ -1,3 +1,4 @@
+import { readAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { isBackgroundBlurOnlyRequestV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -50,10 +51,11 @@ export function collapseAskPhotoRequests(requests: readonly string[]): readonly 
 /** Only words and control values survive paging. Native frames, reviews and provider grants belong to the active photo. */
 export class AskDocumentConversations {
   private readonly documents = new Map<string, AskDocumentConversation>();
+  private readonly restoredKeys = new Map<string, string>();
   private active: string | null = null;
   private previous: string | null = null;
 
-  visit(id: string): AskDocumentConversation {
+  visit(id: string, storageKey: string | null = null): AskDocumentConversation {
     if (this.active === '' && id && !this.documents.has(id)) {
       const unbound = this.documents.get('');
       if (unbound) this.documents.set(id, unbound);
@@ -65,6 +67,10 @@ export class AskDocumentConversations {
       conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [] };
       this.documents.set(id, conversation);
     }
+    if (storageKey && this.restoredKeys.get(id) !== storageKey) {
+      if (!conversation.messages.length) conversation.messages = readAskPhotoConversation(storageKey);
+      this.restoredKeys.set(id, storageKey);
+    }
     return conversation;
   }
 
@@ -73,7 +79,10 @@ export class AskDocumentConversations {
   }
 
   closeExcept(ids: ReadonlySet<string>): void {
-    for (const id of this.documents.keys()) if (!ids.has(id)) this.documents.delete(id);
+    for (const id of this.documents.keys()) if (!ids.has(id)) {
+      this.documents.delete(id);
+      this.restoredKeys.delete(id);
+    }
     if (this.previous && !ids.has(this.previous)) this.previous = null;
   }
 }
