@@ -170,6 +170,7 @@ export class GeneralImageMethods {
     const entry = this.entries.find(item => !item.retired && this.admitted(item.version) && item.version.methodId === version.methodId && item.version.contentDigest === version.contentDigest);
     if (!entry || !this.admitted(entry.version)) return null;
     version = entry.version;
+    if (version.definition.artifact.kind === 'recipe') return null;
     if (version.definition.artifact.kind === 'image-service' ? !serviceContextDigest || !/^[a-f0-9]{64}$/.test(serviceContextDigest) : serviceContextDigest !== undefined) return null;
     const supportSet = version.definition.schema === 'general-image-method-v5';
     if (supportSet && (assets.some(asset => asset.role === 'reference') || assets.filter(asset => asset.role === 'source').length !== 1 || assets.filter(asset => asset.role === 'mask').length > 1)) return null;

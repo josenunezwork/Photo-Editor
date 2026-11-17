@@ -22,7 +22,7 @@ export function isCollectionExecutionReady(status: GeneralImageWorkerStatus | nu
 }
 
 export function isCollectionMethodEligible(method: GeneralImageMethodVersion, status: GeneralImageWorkerStatus | null): boolean {
-  if (method.definition.artifact.kind === 'composition') return false;
+  if (method.definition.artifact.kind === 'composition' || method.definition.artifact.kind === 'recipe') return false;
   if (method.definition.referenceSlots.length) return canPrepareCollectionReferenceMethod(method, status);
   if (method.definition.schema === 'general-image-method-v3') return status?.runtime === 'ready'
     && matchesGeneralImageMethodRegionPreparationCapability(method.definition, status.methodRegionPreparation);

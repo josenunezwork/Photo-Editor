@@ -2,10 +2,12 @@ import type { GeneralImageMethodRegionPreparation, GeneralImageMethodRegionPrepa
 import type { GeneralImageMethodSupportSetPreparation } from './methodSupportSetPreparationTypes';
 import type { GeneralImageMethodLearningObservation } from './methodLearning';
 import type { GeneralImageMethodQualification } from './methodQualification';
+import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
 import type { GeneralImageCompositionPlan } from './compositionTypes';
 
 export const GENERAL_IMAGE_METHOD_SCHEMA = 'general-image-method-v1' as const;
 export const GENERAL_IMAGE_METHOD_SCHEMA_V2 = 'general-image-method-v2' as const;
+export const GENERAL_IMAGE_METHOD_SCHEMA_V6 = 'general-image-method-v6' as const;
 export const GENERAL_IMAGE_METHOD_SCHEMA_V5 = 'general-image-method-v5' as const;
 export const GENERAL_IMAGE_METHOD_SCHEMA_V4 = 'general-image-method-v4' as const;
 export const GENERAL_IMAGE_METHOD_SCHEMA_V3 = 'general-image-method-v3' as const;
@@ -18,6 +20,7 @@ export type GeneralImageMethodParameter =
 export interface GeneralImageMethodReferenceSlot { readonly name: string; readonly required: boolean }
 export type GeneralImageMethodCompositionField = 'brightness' | 'contrast' | 'stdDevX' | 'stdDevY' | 'overlap' | 'text' | 'color' | 'fontSize' | 'x' | 'y' | 'scale' | 'rotation' | 'name';
 export type GeneralImageMethodArtifact =
+  | GeneralImageMethodRecipeArtifact
   | Readonly<{ kind: 'python'; program: string }>
   | Readonly<{ kind: 'composition'; plan: GeneralImageCompositionPlan; bindings: readonly Readonly<{ field: GeneralImageMethodCompositionField; parameter: string }>[] }>
   | Readonly<{ kind: 'image-service'; target: 'task-allowed-area' | 'region-required'; promptParts: readonly GeneralImageMethodPromptPart[] }>;
@@ -33,7 +36,8 @@ interface GeneralImageMethodDefinitionBase {
   readonly artifact: GeneralImageMethodArtifact;
 }
 export type GeneralImageMethodDefinition = GeneralImageMethodDefinitionBase & (
-  | Readonly<{ schema: typeof GENERAL_IMAGE_METHOD_SCHEMA | typeof GENERAL_IMAGE_METHOD_SCHEMA_V2; regionPreparation?: never }>
+  | Readonly<{ schema: typeof GENERAL_IMAGE_METHOD_SCHEMA | typeof GENERAL_IMAGE_METHOD_SCHEMA_V2; regionPreparation?: never; artifact: Exclude<GeneralImageMethodArtifact, GeneralImageMethodRecipeArtifact> }>
+  | Readonly<{ schema: typeof GENERAL_IMAGE_METHOD_SCHEMA_V6; regionPreparation?: never; referenceSlots: readonly []; artifact: GeneralImageMethodRecipeArtifact }>
   | Readonly<{ schema: typeof GENERAL_IMAGE_METHOD_SCHEMA_V3; regionPreparation: GeneralImageMethodRegionPreparation; referenceSlots: readonly []; artifact: Extract<GeneralImageMethodArtifact, { kind: 'python' }> | (Extract<GeneralImageMethodArtifact, { kind: 'image-service' }> & Readonly<{ target: 'region-required' }>) }>
   | Readonly<{ schema: typeof GENERAL_IMAGE_METHOD_SCHEMA_V5; regionPreparation: GeneralImageMethodSupportSetPreparation; referenceSlots: readonly []; artifact: Extract<GeneralImageMethodArtifact, { kind: 'python' }> | (Extract<GeneralImageMethodArtifact, { kind: 'image-service' }> & Readonly<{ target: 'region-required' }>) }>
   | Readonly<{ schema: typeof GENERAL_IMAGE_METHOD_SCHEMA_V4; regionPreparation: GeneralImageMethodRegionPreparation; referenceSlots: readonly [Readonly<{ name: string; required: true }>]; artifact: Extract<GeneralImageMethodArtifact, { kind: 'python' }> }>
@@ -52,7 +56,7 @@ export interface GeneralImageMethodVersion {
   readonly provenance: Readonly<{ model: string; route: 'routine' | 'repair' }>;
 }
 export interface GeneralImageMethodMetadata {
-  readonly schema?: typeof GENERAL_IMAGE_METHOD_SCHEMA_V4 | typeof GENERAL_IMAGE_METHOD_SCHEMA_V5;
+  readonly schema?: typeof GENERAL_IMAGE_METHOD_SCHEMA_V6 | typeof GENERAL_IMAGE_METHOD_SCHEMA_V4 | typeof GENERAL_IMAGE_METHOD_SCHEMA_V5;
   readonly methodId: string;
   readonly version: number;
   readonly contentDigest: string;

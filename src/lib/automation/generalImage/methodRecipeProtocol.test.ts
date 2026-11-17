@@ -1,0 +1,75 @@
+import Ajv from 'ajv';
+import { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA } from './methodRecipeSchema';
+import { describe, expect, it, vi } from 'vitest';
+import { parseGeneralImageMethodRecipeArtifact } from './methodRecipeProtocol';
+import type { GeneralImageMethodRecipeArtifact, GeneralImageMethodRecipeHelper, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
+import type { GeneralImageMethodParameter } from './methodTypes';
+
+const hash = 'a'.repeat(64);
+const parameters: readonly GeneralImageMethodParameter[] = [{ name: 'preserve', type: 'boolean', default: true }, { name: 'tolerance', type: 'number', min: 0, max: 0.1, default: 0.025 }];
+function artifact(): GeneralImageMethodRecipeArtifact {
+  return { kind: 'recipe', execution: 'device-local', capabilityRevision: 'project-method-local-v1', referenceProfileDigest: hash,
+    targetProfile: { width: 1200, height: 1200, background: '#ffffff', shadow: 'keep', tone: { mode: 'reference', evidence: 'neutral-reference', linearRgb: [0.5, 0.5, 0.5], luminance: 0.5 } },
+    limits: { steps: 64, pixels: 100000000, bytes: 400000000, memoryBytes: 4000000000, checks: 32, milliseconds: 120000 },
+    helpers: [{ op: 'measure-source', revision: 'measure-source-v1', digest: hash, measurement: 'subject-bounds' }],
+    recipe: { id: 'portable', name: 'Portable', description: 'Complete fixed recipe', loop: 'product-cleanup', tags: [], steps: [{ type: 'fit-to-window' }] },
+    checks: [{ metric: 'output-size', revision: 'output-size-v1', digest: hash, scope: 'output', unit: 'pixels', required: true }], onCheckFailure: 'needs-check' };
+}
+const helpers: readonly GeneralImageMethodRecipeHelper[] = [
+  { op: 'measure-source', revision: 'measure-source-v1', digest: hash, measurement: 'tone' },
+  { op: 'subject-evidence', revision: 'subject-evidence-v1', digest: hash, policy: 'admitted-matte' },
+  { op: 'cutout-subject', revision: 'cutout-subject-v1', digest: hash, policy: 'admitted-matte', minimumConfidence: 0.9 },
+  { op: 'frame-subject', revision: 'frame-subject-v1', digest: hash, margin: { parameter: 'tolerance' } },
+  { op: 'background-fill', revision: 'background-fill-v1', digest: hash, mode: 'plain-or-admitted-matte' },
+  { op: 'shadow', revision: 'shadow-v1', digest: hash, preserve: { parameter: 'preserve' } },
+  { op: 'reference-tone', revision: 'reference-tone-v1', digest: hash, profileDigest: hash, evidence: 'neutral-reference', maximumEv: 1 },
+];
+const checks: readonly GeneralImageMethodRecipeCheck[] = [
+  { metric: 'subject-position', revision: 'subject-position-v1', digest: hash, scope: 'subject', unit: 'fraction', tolerance: { parameter: 'tolerance' }, required: true },
+  { metric: 'subject-fill', revision: 'subject-fill-v1', digest: hash, scope: 'subject', unit: 'fraction', tolerance: 0.04, required: true },
+  { metric: 'background-evenness', revision: 'background-evenness-v1', digest: hash, scope: 'background', unit: 'channel-rms', maximum: 4, required: true },
+  { metric: 'background-residual', revision: 'background-residual-v1', digest: hash, scope: 'background', unit: 'channel-rms', maximum: 4, required: true },
+  { metric: 'tone-clipping', revision: 'tone-clipping-v1', digest: hash, scope: 'output', unit: 'fraction', maximum: 0.01, required: true },
+  { metric: 'source-preservation', revision: 'source-preservation-v1', digest: hash, scope: 'subject', unit: 'fraction', maximum: 0.02, required: false },
+  { metric: 'output-size', revision: 'output-size-v1', digest: hash, scope: 'output', unit: 'pixels', required: true },
+];
+describe('closed local method operations', () => {
+  it('shares a valid closed wire schema for the complete artifact', () => {
+    const validate = new Ajv().compile(GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA);
+    const value = { ...artifact(), helpers, checks };
+    expect(validate(value), JSON.stringify(validate.errors)).toBe(true);
+    expect(parseGeneralImageMethodRecipeArtifact(value, parameters)).toEqual(value);
+    expect(validate({ ...value, program: 'run()' })).toBe(false);
+    expect(validate({ ...value, helpers: [{ ...helpers[0], op: 'eval' }] })).toBe(false);
+  });
+  it.each(helpers)('roundtrips $op with its exact revision', helper => {
+    const value = { ...artifact(), helpers: [helper] };
+    expect(parseGeneralImageMethodRecipeArtifact(value, parameters)).toEqual(value);
+  });
+  it.each(checks)('roundtrips $metric with its measurement unit and scope', check => {
+    const value = { ...artifact(), checks: [check] };
+    expect(parseGeneralImageMethodRecipeArtifact(value, parameters)).toEqual(value);
+  });
+  it('requires explicit reference evidence and rejects mismatched reference identity', () => {
+    const value = artifact();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...value, referenceProfileDigest: null }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...value, helpers: [{ ...helpers[6], profileDigest: 'b'.repeat(64) }] }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...value, targetProfile: { ...value.targetProfile, tone: { mode: 'reference', evidence: 'product-colour', linearRgb: [0.5, 0.5, 0.5], luminance: 0.5 } } }, parameters)).toBeNull();
+  });
+  it('rejects expressions, a numeric boolean binding, duplicate checks and unknown measured fields', () => {
+    const value = artifact();
+    for (const helper of [{ ...helpers[3], margin: { expression: 'margin * 2' } }, { ...helpers[5], preserve: { parameter: 'tolerance' } }]) {
+      expect(parseGeneralImageMethodRecipeArtifact({ ...value, helpers: [helper] }, parameters)).toBeNull();
+    }
+    expect(parseGeneralImageMethodRecipeArtifact({ ...value, checks: [checks[0], checks[0]] }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...value, checks: [{ ...checks[0], metric: 'semantic-quality' }] }, parameters)).toBeNull();
+  });
+  it('rejects getter-backed and sparse input without evaluating getters', () => {
+    const getter = vi.fn(() => 'recipe');
+    const value = artifact(); Object.defineProperty(value, 'kind', { enumerable: true, get: getter });
+    expect(parseGeneralImageMethodRecipeArtifact(value, parameters)).toBeNull();
+    expect(getter).not.toHaveBeenCalled();
+    const sparse = artifact();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...sparse, helpers: new Array(2) }, parameters)).toBeNull();
+  });
+});

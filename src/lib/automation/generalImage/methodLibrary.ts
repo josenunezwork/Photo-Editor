@@ -1,3 +1,4 @@
+import { readUnavailableMethodRow, verifyUnavailableMethodRow, type GeneralImageUnavailableMethod, type GeneralImageUnavailableMethodRow } from './methodUnavailable';
 import { isRecord } from '@/lib/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
@@ -17,7 +18,7 @@ export type { GeneralImageMethodEvidence } from './methodTypes';
 export interface GeneralImageMethodFence { readonly incarnation: string; readonly epoch: string }
 type LibraryFailure = 'stale' | 'invalid' | 'project-missing' | 'quota' | 'corrupt' | 'unavailable';
 export interface GeneralImageReadOnlyMethodHistory { readonly version: GeneralImageMethodVersion; readonly evidence: GeneralImageMethodEvidence; readonly reason: 'requires-prepared-reference-support' | 'requires-support-set-support' }
-export type GeneralImageMethodList = Readonly<{ status: 'ready'; readOnlyHistory?: readonly GeneralImageReadOnlyMethodHistory[]; learning: readonly GeneralImageProjectMethodLearning[]; selectedLearning: readonly GeneralImageSelectedMethodLearning[]; methods: readonly GeneralImageMethodVersion[]; evidence: readonly Readonly<{ methodId: string; contentDigest: string; summary: GeneralImageMethodEvidence }>[]; selectedEvidence: readonly GeneralImageSelectedMethodEvidence[]; fence: GeneralImageMethodFence }> | Readonly<{ status: 'unavailable' | 'project-missing' | 'corrupt' }>;
+export type GeneralImageMethodList = Readonly<{ status: 'ready'; unavailableMethods?: readonly GeneralImageUnavailableMethod[]; readOnlyHistory?: readonly GeneralImageReadOnlyMethodHistory[]; learning: readonly GeneralImageProjectMethodLearning[]; selectedLearning: readonly GeneralImageSelectedMethodLearning[]; methods: readonly GeneralImageMethodVersion[]; evidence: readonly Readonly<{ methodId: string; contentDigest: string; summary: GeneralImageMethodEvidence }>[]; selectedEvidence: readonly GeneralImageSelectedMethodEvidence[]; fence: GeneralImageMethodFence }> | Readonly<{ status: 'unavailable' | 'project-missing' | 'corrupt' }>;
 export type GeneralImageMethodSave = Readonly<{ status: 'saved' | 'existing' | LibraryFailure }>;
 export type GeneralImageMethodDelete = Readonly<{ status: 'deleted' | 'missing' | 'invalid' | 'stale' | 'project-missing' | 'unavailable' }>;
 declare const learningRecordBrand: unique symbol;
@@ -31,6 +32,7 @@ export type GeneralImageMethodLearningWrite = Readonly<{ status: 'appended' | 'r
 interface IssuedLearningSnapshot {
   readonly projectId: string; readonly fence: GeneralImageMethodFence; readonly baseBytes: string; readonly signature: string | null;
 }
+const unavailableSnapshots = new WeakMap<object, readonly GeneralImageUnavailableMethodRow[]>();
 const issuedLearning = new WeakMap<object, IssuedLearningSnapshot>();
 interface ParsedMethodRow {
   readonly version: GeneralImageMethodVersion; readonly evidence: GeneralImageMethodEvidence; readonly evidenceDigest: string | null;
@@ -54,7 +56,7 @@ export function verifyProjectMethodEvidence(items: readonly GeneralImageSelected
     });
   } catch { return false; }
 }
-const evidenceDigest = (version: GeneralImageMethodVersion, evidence: GeneralImageMethodEvidence) => evidence.preparation !== undefined
+const evidenceDigest = (version: Pick<GeneralImageMethodVersion, 'methodId' | 'contentDigest'>, evidence: GeneralImageMethodEvidence) => evidence.preparation !== undefined
   ? sha256Text(canonicalStableJson([version.methodId, version.contentDigest, evidence.basis, evidence.requirementCount, evidence.sourceDigest ?? null,
     evidence.serviceContextDigest ?? null, evidence.qualification ?? null, evidence.preparation], EVIDENCE_CANONICAL_BUDGET), { domain: 'general-image-method-evidence-v4' })
   : evidence.qualification !== undefined
@@ -143,7 +145,14 @@ export async function listProjectMethods(projectId: string, preparedReferenceCap
     });
     if (!result) return { status: 'corrupt' };
     if (result.rows.length > GENERAL_IMAGE_METHOD_LIMITS.projectMethods * GENERAL_IMAGE_METHOD_LIMITS.projectVersions) return { status: 'corrupt' };
-    const parsed = result.rows.map(row => parseRow(row, projectId));
+    const unavailable = result.rows.map(row => readUnavailableMethodRow(row, projectId)).filter((row): row is GeneralImageUnavailableMethodRow => row !== null);
+    if ((await Promise.all(unavailable.map(async row => {
+      const evidence = parseEvidence(row.record.evidence, true);
+      return evidence !== null && (!evidence.qualification || evidence.qualification.methodContentDigest === row.summary.contentDigest)
+        && (!evidence.preparation || evidence.preparation.methodContentDigest === row.summary.contentDigest) && (row.record.evidenceDigest === undefined ? !evidence.sourceDigest : digest(row.record.evidenceDigest) && await evidenceDigest(row.summary, evidence) === row.record.evidenceDigest)
+        && await verifyUnavailableMethodRow(row);
+    }))).some(valid => !valid)) return { status: 'corrupt' };
+    const parsed = result.rows.filter(row => !unavailable.some(item => item.record.id === (row as { id?: unknown }).id)).map(row => parseRow(row, projectId));
     if (parsed.some(item => item === null)) return { status: 'corrupt' };
     const checked = parsed as readonly ParsedMethodRow[];
     const storedMethods = checked.map(row => row.version);
@@ -154,8 +163,8 @@ export async function listProjectMethods(projectId: string, preparedReferenceCap
     if ((await Promise.all(storedMethods.map(async item => await digestGeneralImageMethodDefinition(item.definition) === item.contentDigest))).some(valid => !valid)) return { status: 'corrupt' };
     if ((await Promise.all(checked.map(async row => row.evidenceDigest === null || await evidenceDigest(row.version, row.evidence) === row.evidenceDigest))).some(valid => !valid)) return { status: 'corrupt' };
     if ((await Promise.all(checked.flatMap(row => [row.evidence.preparation, row.evidence.qualification?.preparation]).map(async preparation => preparation?.proofRevision !== 'sam-source-reference-v1' || await digestGeneralImageMethodReferenceWitness(preparation.referenceWitness) === preparation.referenceWitnessDigest))).some(valid => !valid)) return { status: 'corrupt' };
-    const snapshotRows = checked.map(row => `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}`).sort().join('\n');
-    const stillCurrent = await runImageMethodTransaction(projectId, 'readonly', (incarnation, rows) => incarnation === result.fence.incarnation && epochOf(rows, projectId) === result.fence.epoch && methodRows(rows, projectId).map(value => { const row = parseRow(value, projectId); return row ? `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}` : 'corrupt'; }).sort().join('\n') === snapshotRows);
+    const snapshotRows = [...checked.map(row => `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}`), ...unavailable.map(row => row.bytes)].sort().join('\n');
+    const stillCurrent = await runImageMethodTransaction(projectId, 'readonly', (incarnation, rows) => incarnation === result.fence.incarnation && epochOf(rows, projectId) === result.fence.epoch && methodRows(rows, projectId).map(value => { const unavailable = readUnavailableMethodRow(value, projectId); if (unavailable) return unavailable.bytes; const row = parseRow(value, projectId); return row ? `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}` : 'corrupt'; }).sort().join('\n') === snapshotRows);
     if (!stillCurrent) return { status: 'corrupt' };
     // Versions without an exact ready capability stay outside live lists and qualification issuance.
     const readOnlyHistory = checked.filter(row => !readable.includes(row)).map(row => Object.freeze({ version: row.version, evidence: row.evidence, reason: row.version.definition.schema === 'general-image-method-v5' ? 'requires-support-set-support' as const : 'requires-prepared-reference-support' as const }));
@@ -182,8 +191,10 @@ export async function listProjectMethods(projectId: string, preparedReferenceCap
     });
     const selectedLearning = learning.flatMap(item => item.qualified && !item.warning && item.observations.length
       ? [Object.freeze({ methodId: item.methodId, contentDigest: item.contentDigest, observations: item.observations })] : []);
-    return { status: 'ready', readOnlyHistory: Object.freeze(readOnlyHistory), learning: Object.freeze(learning), selectedLearning: Object.freeze(selectedLearning), methods: Object.freeze(methods), evidence: Object.freeze(hydrated.map(row => ({ methodId: row.version.methodId,
+    const list: GeneralImageMethodList = { status: 'ready', ...(unavailable.length ? { unavailableMethods: Object.freeze(unavailable.map(row => row.summary)) } : {}), readOnlyHistory: Object.freeze(readOnlyHistory), learning: Object.freeze(learning), selectedLearning: Object.freeze(selectedLearning), methods: Object.freeze(methods), evidence: Object.freeze(hydrated.map(row => ({ methodId: row.version.methodId,
       contentDigest: row.version.contentDigest, summary: row.evidence }))), selectedEvidence: Object.freeze(selectedEvidence), fence: result.fence };
+    unavailableSnapshots.set(list, unavailable);
+    return list;
   } catch { return { status: 'unavailable' }; }
 }
 
@@ -222,7 +233,9 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
     return await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store): GeneralImageMethodSave => {
       if (!incarnation) return { status: 'project-missing' };
       if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch || !stillAuthorized()) return { status: 'stale' };
-      const current = methodRows(rows, projectId).map(row => parseRow(row, projectId));
+      const retained = methodRows(rows, projectId).map(row => readUnavailableMethodRow(row, projectId)).filter((row): row is GeneralImageUnavailableMethodRow => row !== null);
+      if (retained.map(row => row.bytes).sort().join('\n') !== (unavailableSnapshots.get(snapshot) ?? []).map(row => row.bytes).sort().join('\n')) return { status: 'stale' };
+      const current = methodRows(rows, projectId).filter(row => !retained.some(item => item.record.id === (row as { id?: unknown }).id)).map(row => parseRow(row, projectId));
       if (current.some(item => !item)) return { status: 'corrupt' };
       const checked = current as readonly ParsedMethodRow[];
       const methods = checked.map(row => row.version);
@@ -235,9 +248,10 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
         store.put({ ...existing.record, evidence, evidenceDigest: evidenceHash });
         return { status: 'existing' };
       }
-      if (methods.some(item => item.methodId === version.methodId && item.version === version.version)) return { status: 'corrupt' };
-      const uniqueMethods = new Set(methods.map(item => item.methodId));
-      if ((!uniqueMethods.has(version.methodId) && uniqueMethods.size >= GENERAL_IMAGE_METHOD_LIMITS.projectMethods) || methods.filter(item => item.methodId === version.methodId).length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions) return { status: 'quota' };
+      if ([...methods, ...retained.map(row => row.summary)].some(item => item.methodId === version.methodId && item.version === version.version)) return { status: 'corrupt' };
+      const identities = [...methods, ...retained.map(row => row.summary)];
+      const uniqueMethods = new Set(identities.map(item => item.methodId));
+      if ((!uniqueMethods.has(version.methodId) && uniqueMethods.size >= GENERAL_IMAGE_METHOD_LIMITS.projectMethods) || identities.filter(item => item.methodId === version.methodId).length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions) return { status: 'quota' };
       store.put({ id: key(projectId, version.methodId, version.contentDigest), projectId, version, evidence, evidenceDigest: evidenceHash });
       return { status: 'saved' };
     });

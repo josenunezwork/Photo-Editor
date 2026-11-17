@@ -1,3 +1,4 @@
+export { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA as generalImageStoredRecipeMethodArtifactSchema } from '@/lib/automation/generalImage/methodRecipeSchema';
 import { isRecord } from '@/lib/guards';
 
 /** Provider output stays a closed data grammar; execution admission lives in the shared contract. */
