@@ -13,8 +13,8 @@ import {
 import {
   appendSetPhotoFollowUpWords,
   compileSetPhotoOperations,
-  type AskSetCompiledIntent,
-} from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+} from '@/lib/automation/agent/creativePartner/setPhotoOperations';
+import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
@@ -33,10 +33,11 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
+import { askSetStorageFit } from './askSetStorage';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. Types and Pure Helpers       — Tile/session views, set detection, working-pixel decode and tile notes.
+//   1. Types and Pure Helpers       — Tile/session views, working-pixel decode and tile notes.
 //   2. Set Controller Hook          — Tile state, preview URLs and working-pixel reads for one set session.
 //   3. Draft Preparation            — Worker-bound previews, mattes, set tone matching and reference looks.
 //   4. Keep and Per-Photo Undo      — One History command or one saved version per photo; non-destructive Undo.
@@ -108,6 +109,7 @@ export interface AskSetSessionView {
   readonly fidelity: SnapshotFidelity;
   readonly preparing: boolean;
   readonly preparedCount: number;
+  readonly storageNotice?: string | null;
   readonly keepingAll: boolean;
   readonly keepProgress: { readonly done: number; readonly total: number } | null;
   readonly firstPreviewMs: number | null;
@@ -140,52 +142,6 @@ interface InternalTileData {
 
 const WORKING_DECODE_MAX_EDGE = 768;
 const PREVIEW_THUMB_MAX_EDGE = 320;
-
-export function detectAvailableAskSetContext(): {
-  readonly availableCount: number;
-  readonly scope: AskSetResolvedScope | null;
-  readonly projectId: string | null;
-  readonly projectName: string | null;
-} {
-  const openDoc = useEditorStore.getState().document;
-  const linkedProjectId = openDoc ? getProjectDocumentLink(openDoc.id)?.projectId ?? null : null;
-  const library = useLibraryStore.getState();
-  const projectId = linkedProjectId ?? library.hubProjectId;
-  const project = projectId ? library.projects.find(item => item.id === projectId) ?? null : null;
-  if (project) {
-    const selectedIds = projectPhotoSelection(project.id);
-    const validSelected = selectedIds.filter(id =>
-      project.documents.some(doc => doc.id === id && doc.source.kind !== 'placeholder'),
-    );
-    if (validSelected.length > 0) {
-      return {
-        availableCount: validSelected.length,
-        scope: 'selection',
-        projectId: project.id,
-        projectName: project.name,
-      };
-    }
-    const validDocs = project.documents.filter(doc => doc.source.kind !== 'placeholder');
-    if (validDocs.length > 0) {
-      return {
-        availableCount: validDocs.length,
-        scope: 'project',
-        projectId: project.id,
-        projectName: project.name,
-      };
-    }
-  }
-  const tabs = useDocumentTabsStore.getState().tabs.filter(tab => tab.kind === 'document');
-  if (tabs.length > 1) {
-    return {
-      availableCount: tabs.length,
-      scope: 'tabs',
-      projectId: null,
-      projectName: null,
-    };
-  }
-  return { availableCount: 0, scope: null, projectId: null, projectName: null };
-}
 
 async function decodeFileWorkingPixels(
   file: File,
@@ -298,6 +254,7 @@ export function useAskSetController(options: {
   const [fidelity, setFidelity] = useState<SnapshotFidelity>('flattened');
   const [preparing, setPreparing] = useState(false);
   const [preparedCount, setPreparedCount] = useState(0);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const [keepingAll, setKeepingAll] = useState(false);
   const [keepProgress, setKeepProgress] = useState<{ readonly done: number; readonly total: number } | null>(null);
   const [firstPreviewMs, setFirstPreviewMs] = useState<number | null>(null);
@@ -319,6 +276,7 @@ export function useAskSetController(options: {
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const prepAbortRef = useRef<AbortController | null>(null);
   const keepAbortRef = useRef<AbortController | null>(null);
+  const pendingReferenceRef = useRef<AskSetCompiledIntent | null>(null);
   const followUpStateRef = useRef<SetFollowUpConversationState>({
     lastFocusedOrdinals: [],
     pendingClarification: null,
@@ -402,6 +360,8 @@ export function useAskSetController(options: {
       prepAbortRef.current = abort;
       setInspection(null);
 
+      pendingReferenceRef.current = null;
+      setStorageNotice(null);
       const t0 = performance.now();
       const openDoc = useEditorStore.getState().document;
       const linkedProjectId = openDoc ? getProjectDocumentLink(openDoc.id)?.projectId ?? null : null;
@@ -543,6 +503,18 @@ export function useAskSetController(options: {
           onReplyRef.current?.(COPY.engineNotice(compiled.engineStepWords), false);
         }
         return;
+      }
+
+      if (compiled.referenceLook?.target === 'current' && !openDoc) {
+        const selected = rawTargets.flatMap((target, index) => target.projectRefId && selectedIds.has(target.projectRefId) ? [index + 1] : []);
+        if (selected.length !== 1) {
+          pendingReferenceRef.current = compiled;
+          setPreparing(false);
+          onReplyRef.current?.(COPY.replyClarifyOnce('this one', [], rawTargets.length), false);
+          return;
+        }
+        compiled = { ...compiled, referenceLook: { ...compiled.referenceLook, target: { ordinal: selected[0]! } } };
+        setIntent(compiled);
       }
 
       onReplyRef.current?.(COPY.preparingProgress(0, rawTargets.length), true);
@@ -1026,7 +998,7 @@ export function useAskSetController(options: {
           internal.undoReceipt = {
             tabUndo: { tabId: internal.tabId, command: useEditorStore.getState().history.undoStack.at(-1) ?? null },
           };
-          setTiles(current =>
+          commitTiles(current =>
             current.map(item =>
               item.id === tileId
                 ? {
@@ -1281,7 +1253,7 @@ export function useAskSetController(options: {
   );
 
   const keepAll = useCallback(async () => {
-    if (!intent || keepingAll || preparing) return;
+    if (!intent || keepingAll || preparing || keepAbortRef.current) return;
     const eligible = tilesRef.current.filter(
       tile => tile.checked && !tile.skipped && !tile.isReferenceSource && tile.status === 'ready',
     );
@@ -1293,12 +1265,33 @@ export function useAskSetController(options: {
     setKeepProgress({ done: 0, total: eligible.length });
 
     try {
+      const targets = eligible.map(tile => {
+        const internal = internalMapRef.current.get(tile.id);
+        const project = useLibraryStore.getState().projects.find(item => item.id === tile.projectId);
+        return { ref: project?.documents.find(item => item.id === tile.projectRefId) ?? null,
+          backgroundFill: Boolean(intent.backgroundFill), hasOperations: Boolean(internal?.operations.length) };
+      });
+      const { projectSnapshotStorageHeadroom } = await loadProjectDocuments();
+      const available = targets.some(target => target.ref) ? await projectSnapshotStorageHeadroom() : Infinity;
+      const fits = available === null ? 0 : askSetStorageFit(targets, fidelity, available);
+      if (available === null || fits < eligible.length) {
+        const notice = available === null ? COPY.storageUnavailable : COPY.storageBeforeKeep(fits, eligible.length);
+        setStorageNotice(notice);
+        onReplyRef.current?.(notice, false);
+        return;
+      }
+      setStorageNotice(null);
+      if (controller.signal.aborted) return;
+      let keptCount = 0;
+      onReplyRef.current?.(COPY.keepingAll(0, eligible.length), false);
       for (let i = 0; i < eligible.length; i += 1) {
         if (controller.signal.aborted) break;
+        if (await keepSingleTileInternal(eligible[i]!.id, intent, fidelity)) keptCount += 1;
         setKeepProgress({ done: i + 1, total: eligible.length });
-        await keepSingleTileInternal(eligible[i]!.id, intent, fidelity);
+        onReplyRef.current?.(COPY.keepingAll(i + 1, eligible.length), false);
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
+      onReplyRef.current?.(COPY.replyKeptSet(keptCount, eligible.length), false);
     } finally {
       keepAbortRef.current = null;
       setKeepingAll(false);
@@ -1316,7 +1309,9 @@ export function useAskSetController(options: {
           lastFocusedOrdinals: [tile.ordinal],
         };
       }
-      await undoSingleTileInternal(tileId);
+      if (await undoSingleTileInternal(tileId)) {
+        if (tile) onReplyRef.current?.(COPY.replyUndoneTiles([tile.ordinal]), false);
+      }
     },
     [keepingAll, undoSingleTileInternal],
   );
@@ -1477,6 +1472,20 @@ export function useAskSetController(options: {
   const handleFollowUp = useCallback(
     async (text: string, onAccepted?: () => void): Promise<boolean> => {
       if (!open || !intent || tilesRef.current.length === 0) return false;
+
+      const pendingReference = pendingReferenceRef.current;
+      if (pendingReference?.referenceLook) {
+        const reply = /^(?:(?:photo|tile|number)\s*)?#?(\d{1,2})[.!]?$/iu.exec(text.trim());
+        if (!reply) return true;
+        onAccepted?.();
+        const ordinal = Number(reply[1]);
+        if (ordinal < 1 || ordinal > tilesRef.current.length) {
+          onReplyRef.current?.(COPY.replyOutOfRange(ordinal, tilesRef.current.length), false);
+          return true;
+        }
+        await runPreparation({ ...pendingReference, referenceLook: { ...pendingReference.referenceLook, target: { ordinal } } }, scope);
+        return true;
+      }
 
       const descriptors: AskSetTileDescriptor[] = tilesRef.current.map(tile => ({
         ordinal: tile.ordinal,
@@ -1656,7 +1665,7 @@ export function useAskSetController(options: {
 
       return false;
     },
-    [commitTiles, intent, open, rerenderSingleTile, undoSingleTileInternal],
+    [commitTiles, intent, open, rerenderSingleTile, runPreparation, scope, undoSingleTileInternal],
   );
 
   const changeScope = useCallback(
@@ -1702,6 +1711,7 @@ export function useAskSetController(options: {
     fidelity,
     preparing,
     preparedCount,
+    storageNotice,
     keepingAll,
     keepProgress,
     firstPreviewMs,

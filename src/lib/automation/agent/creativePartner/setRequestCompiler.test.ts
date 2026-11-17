@@ -3,8 +3,8 @@ import { analysePhotoStatistics } from './photoStatistics';
 import {
   appendSetPhotoFollowUpWords,
   compileSetPhotoOperations,
-  readAskSetRequest,
-} from './setRequestCompiler';
+} from './setPhotoOperations';
+import { readAskSetRequest } from './setRequestCompiler';
 
 function uniformStats(rgb: readonly [number, number, number], highlightRgb?: readonly [number, number, number]) {
   const width = 64, height = 64;

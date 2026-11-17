@@ -22,7 +22,8 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { keptAskLook, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import { detectAvailableAskSetContext, useAskSetController } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
+import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
+import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { engineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
@@ -113,7 +114,6 @@ import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
 const AskProjectExport = retryableSurface(async () => ({ default: (await import('./AskProjectExport')).AskProjectExport }), 'Project Export', 'inline');
 
 const AskSetSheet = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetSheet')).AskSetSheet }), 'Apply to Other Photos', 'inline');
-const AskSetReviewSurface = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetReviewSurface')).AskSetReviewSurface }), 'Set Review', 'inline');
 
 /** Bounded metadata sweep. Reading saved records never decodes a photo or resumes work. */
 const SAVED_SERIES_PROJECT_LIMIT = 24;
@@ -294,10 +294,6 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const [setSheetOpen, setSetSheetOpen] = useState(false);
   const setReplyBridgeRef = useRef<((reply: string, drafted: boolean) => void) | null>(null);
   const openEngineRef = useRef<((words: string) => void) | undefined>(undefined);
-  const askSet = useAskSetController({
-    actions,
-    onReply: (reply, drafted) => { setReplyBridgeRef.current?.(reply, drafted); },
-  });
   const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
   const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
   const setEstimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
@@ -306,6 +302,8 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     spendingLimitMicros: engineSetup ? engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros : null,
     onOpenEngine: generalImageTasksAvailable ? (words: string) => openEngineRef.current?.(words) : undefined,
   }), [engineSetup, setEstimate.costMicros]);
+  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && !hubOpen,
+    onReply: (reply, drafted) => { setReplyBridgeRef.current?.(reply, drafted); }, engineCost: setEngineCost });
   const askSetLook = useMemo<AskSetLookBinding>(() => ({
     ...kept,
     // A Keep that captured no look withdraws the offer beside "Kept." and leaves the last look in More Options.
@@ -318,21 +316,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     }} /></Suspense></div> : null}
     <div className="min-h-0 flex-1"><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={`${documentId}:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openEngineRef={openEngineRef} />}</AskDocumentWorkspace></div>
     {setSheetOpen && kept.look && actions ? <Suspense fallback={null}><AskSetSheet look={kept.look} actions={actions} onClose={() => setSetSheetOpen(false)} /></Suspense> : null}
-    {props.active && !hubOpen && askSet.view.open ? <Suspense fallback={null}><AskSetReviewSurface
-      view={askSet.view}
-      engineCost={setEngineCost}
-      onToggleChecked={askSet.toggleChecked}
-      onKeepTile={id => { void askSet.keepTile(id); }}
-      onKeepAll={() => { void askSet.keepAll(); }}
-      onToggleSkipTile={askSet.toggleSkipTile}
-      onUndoTile={id => { void askSet.undoTile(id); }}
-      onInspectTile100={id => { void askSet.inspectTile100(id); }}
-      onCloseInspection={askSet.closeInspection}
-      onChangeScope={askSet.changeScope}
-      onChangeFidelity={askSet.setFidelity}
-      onStop={askSet.stop}
-      onClose={askSet.close}
-    /></Suspense> : null}
+    {setReviewSurface}
   </div>;
 }
 
@@ -340,7 +324,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
 
 /** Presentation owns unsent words; the Canvas session owns all native work. */
 function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, projectWorkspace, askSet, setReplyBridgeRef, openEngineRef }: CreativePartnerWorkspaceHostProps
-  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useAskSetController>; setReplyBridgeRef: React.MutableRefObject<((reply: string, drafted: boolean) => void) | null>; openEngineRef: React.MutableRefObject<((words: string) => void) | undefined> }>) {
+  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useDeferredAskSet>['askSet']; setReplyBridgeRef: React.MutableRefObject<((reply: string, drafted: boolean) => void) | null>; openEngineRef: React.MutableRefObject<((words: string) => void) | undefined> }>) {
   const workspaceRef = useRef(documentWorkspace);
   workspaceRef.current = documentWorkspace;
   const conversation = documentWorkspace.conversation;
@@ -1251,7 +1235,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const effectiveSetCount = Math.max(availableSet.availableCount, liveSetContext.availableCount);
       if (askSet.view.open) {
         const explicitCompiled = readAskSetRequest(input.text, {
-          hasOpenDocument: true,
+          hasOpenDocument: currentDocumentId !== null,
           availableSetCount: effectiveSetCount,
         });
         const isStructuralNewSet = Boolean(
@@ -1557,6 +1541,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         canAdmitProjectSet={availableSet.availableCount > 0}
         projectSetLabel={availableSet.label}
         setReviewOpen={askSet.view.open}
+        setReviewStatus={askSet.status}
         subjectBackgroundEligible={subjectBackgroundEligible}
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen ? openEngine : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}

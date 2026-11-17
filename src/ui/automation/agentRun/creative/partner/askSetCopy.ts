@@ -85,6 +85,8 @@ export const ASK_SET_REVIEW_COPY = {
   noteUndoNoSlot: 'Not undone: this photo has no free version slot. Remove a version in the project first.',
   noteCapacityFull: 'Version limit reached — existing versions preserved',
   noteSaveFailed: 'Could not save version on this device',
+  storageUnavailable: 'Could not check storage on this device. Nothing was kept. Try again.',
+  storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep All again. Existing versions stay available.`,
   engineNotice: (words: string) => `“${words}” needs the optional image engine. Nothing leaves this device unless you send it.`,
   engineCost: (totalPhotos: number, totalFormattedCost: string | null) =>
     totalFormattedCost
@@ -92,6 +94,7 @@ export const ASK_SET_REVIEW_COPY = {
       : `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: connect the image engine to estimate cost before sending.`,
   engineOverBudget: 'Estimated set cost exceeds your engine spending limit. Adjust Engine Options before sending.',
   openEngineButton: 'Review in Image Engine…',
+  replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}. Undo is beside each kept photo.`,
   replyDraftedSet: (summary: string, total: number, needsCheck: number) =>
     needsCheck > 0
       ? `Prepared ${summary} across ${countNoun(total, 'photo')}. ${countNoun(needsCheck, 'photo')} need${needsCheck === 1 ? 's' : ''} an edge check and stay${needsCheck === 1 ? 's' : ''} unticked for Keep All.`

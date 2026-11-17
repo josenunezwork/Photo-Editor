@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
+import { askSetProgress } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import type {
@@ -328,9 +329,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   if (!view.open || !view.intent) return null;
 
   const readyTiles = view.tiles.filter(t => t.status === 'ready' && !t.skipped && !t.isReferenceSource);
-  const needsCheckCount = readyTiles.filter(t => t.matteConfidence === 'low').length;
-  const skippedCount = view.tiles.filter(t => t.skipped).length;
-  const keptCount = view.tiles.filter(t => t.status === 'kept').length;
   const keepAllCount = readyTiles.filter(t => t.checked).length;
 
   const engineWords = view.intent.engineStepWords;
@@ -378,11 +376,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </span>
           </div>
           <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">
-            {view.keepingAll && view.keepProgress
-              ? COPY.keepingAll(view.keepProgress.done, view.keepProgress.total)
-              : view.preparing
-                ? COPY.preparingProgress(view.preparedCount, view.tiles.length)
-                : COPY.readyCounts(readyTiles.length, needsCheckCount, skippedCount, keptCount)}
+            {askSetProgress(view)}
           </p>
         </div>
 
@@ -445,6 +439,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           </button>
         </div>
       </header>
+
+      {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
 
       {view.preparing && view.tiles.length > 0 ? (
         <div className="h-1 w-full shrink-0 bg-input" aria-hidden="true">
