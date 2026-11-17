@@ -101,6 +101,7 @@ import type { GeneralImageCompositionPlan } from '@/lib/automation/generalImage/
 import { GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_DELIVERY_NO_GATE, generalImageBestEffortPick, generalImageDeliveryGateError, generalImageDeliveryRank, generalImageDeliveryStaticIneligibility, generalImageMaskBounds, generalImageRelaxedAccept, type GeneralImageBestEffortCause } from './generalImageBestEffortDelivery';
 import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOutcome, type GeneralImageRegionRefusalReason, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import {
+  copyGeneralImagePreviewMemo,
   createGeneralImagePreviewCrop,
   createGeneralImagePreview,
   decodeGeneralImageBytes, decodeGeneralImagePixels,
@@ -314,7 +315,9 @@ function pixelsEqualShape(source: GeneralImageAsset, candidate: GeneralImagePixe
 }
 
 function detachAsset(asset: GeneralImageAsset): GeneralImageAsset {
-  return Object.freeze({ ...asset });
+  const detached = Object.freeze({ ...asset });
+  copyGeneralImagePreviewMemo(asset, detached);
+  return detached;
 }
 
 
