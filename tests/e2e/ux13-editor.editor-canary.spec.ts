@@ -202,6 +202,7 @@ test('UX13 square crop keeps numeric width and height locked and Undo restores t
   const ratio = page.getByRole('combobox', { name: 'Crop aspect ratio', exact: true });
   await ratio.click();
   await page.getByRole('option', { name: 'Square', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Crop preview', exact: true })).toBeVisible();
   await settleRender(page);
   const canvasBox = await mainCanvas(page).boundingBox();
   if (!canvasBox) throw new Error('The crop fixture needs a visible compositor canvas.');

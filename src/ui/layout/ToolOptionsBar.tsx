@@ -12,6 +12,7 @@ import { CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS } from '@/tools/cropPresets';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
 import type { BlendMode } from '@/model/types';
+import type { Document } from '@/model/Document';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { activeLayerOf, type TextContent } from '@/model/Layer';
 import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops } from '@/tools/paint/gradient';
@@ -1911,13 +1912,24 @@ function AspectRatioSelect<T extends CropAspectRatioPreset>({
   value: T;
   crop?: boolean;
 }) {
+  const pendingCrop = useRef<{ value: T; source: Document | null } | null>(null);
   return (
     <div className="flex w-[132px] items-center gap-2">
       <span className="text-[11px] text-secondary">Ratio</span>
       <div className="min-w-0 flex-1">
         <Select
           label={label}
-          onChange={(nextValue) => onChange(nextValue as T)}
+          onChange={(nextValue) => {
+            if (!crop) onChange(nextValue as T);
+            else pendingCrop.current = { value: nextValue as T, source: useEditorStore.getState().document };
+          }}
+          onClosed={() => {
+            const pending = pendingCrop.current;
+            pendingCrop.current = null;
+            const live = useEditorStore.getState();
+            // Crop entry requires a visible canvas; the popup hides it until its exit completes.
+            if (pending && live.activeTool === 'crop' && live.document === pending.source) onChange(pending.value);
+          }}
           options={crop ? [...CROP_PRESETS] : CROP_PRESETS.filter(preset => preset.value !== 'original' && preset.value !== '4:5' && preset.value !== '9:16')}
           value={value}
         />
