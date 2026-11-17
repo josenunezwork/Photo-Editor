@@ -73,7 +73,7 @@ export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
   downloadCountBadge: (count: number | null) =>
     count === null ? 'Downloads unavailable' : countNoun(count, 'download'),
   attentionSummary: (count: number) =>
-    `${countNoun(count, 'target')} need visual or ledger review.`,
+    `${countNoun(count, 'target')} ${count === 1 ? 'needs' : 'need'} visual or ledger review.`,
 });
 
 const STATUS_LABELS = Object.freeze({

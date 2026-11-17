@@ -1,4 +1,4 @@
-import { useId, type CSSProperties, type RefObject } from 'react';
+import { useId, useLayoutEffect, type CSSProperties, type RefObject } from 'react';
 import { Columns2, Minus, Plus, SplitSquareHorizontal } from 'lucide-react';
 
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
@@ -151,6 +151,11 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
     prepare: props.prepare,
   });
 
+  useLayoutEffect(() => {
+    previews.repaint();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Repaint only when layout mode swaps canvas elements.
+  }, [viewport.mode]);
+
   const headMeta = 'metadata' in previews.head ? previews.head.metadata : undefined;
   const versionMeta = 'metadata' in previews.version ? previews.version.metadata : undefined;
   const pixelated = viewport.effectiveScale > 1.05;
@@ -284,7 +289,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               time={COPY.added(props.target.addedAt)}
             />
             <div
-              className={`focus-ring relative h-[max(20rem,calc(100dvh-18.5rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              className={`focus-ring relative h-[max(16rem,calc(100dvh-22rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
               data-version-review-stage="head"
               onKeyDown={viewport.handleStageKeyDown}
               onPointerCancel={viewport.handlePointerUp}
@@ -319,7 +324,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               time={COPY.saved(previews.chosen.savedAt)}
             />
             <div
-              className={`focus-ring relative h-[max(20rem,calc(100dvh-18.5rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              className={`focus-ring relative h-[max(16rem,calc(100dvh-22rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
               data-version-review-stage="version"
               onKeyDown={viewport.handleStageKeyDown}
               onPointerCancel={viewport.handlePointerUp}
@@ -367,7 +372,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </div>
           <div
             aria-label={COPY.compareModeLabel}
-            className={`focus-ring relative h-[max(20rem,calc(100dvh-20rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
+            className={`focus-ring relative h-[max(16rem,calc(100dvh-24rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
             data-version-review-stage="split"
             onKeyDown={viewport.handleStageKeyDown}
             onPointerCancel={viewport.handlePointerUp}

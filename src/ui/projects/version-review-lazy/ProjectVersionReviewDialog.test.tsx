@@ -194,6 +194,9 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     expect(headWrapper.style.width).toBe('6016px');
 
     fireEvent.click(screen.getByRole('button', { name: VERSION_REVIEW_COPY.split }));
+    const splitCanvases = screen.getAllByRole('img') as HTMLCanvasElement[];
+    expect(splitCanvases[0]?.width).toBe(fitted.width);
+    expect(splitCanvases[1]?.width).toBe(fitted.width);
     const slider = screen.getByRole('slider', { name: VERSION_REVIEW_COPY.splitSliderLabel });
     fireEvent.change(slider, { target: { value: '30' } });
     expect((slider as HTMLInputElement).value).toBe('30');

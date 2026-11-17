@@ -23,7 +23,6 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
-  DIALOG_FOOTER_CLASS,
 } from '@/ui/primitives/dialogLayout';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -85,7 +84,7 @@ export function ProjectBatchExportReviewDialog({
     <Dialog
       description={COPY.description(documents.length)}
       footer={
-        <div className={DIALOG_FOOTER_CLASS}>
+        <>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onCancel} type="button">
             {COPY.cancel}
           </button>
@@ -98,7 +97,7 @@ export function ProjectBatchExportReviewDialog({
           >
             {COPY.confirm(documents.length)}
           </button>
-        </div>
+        </>
       }
       onOpenChange={(shown) => {
         if (!shown) onCancel();
