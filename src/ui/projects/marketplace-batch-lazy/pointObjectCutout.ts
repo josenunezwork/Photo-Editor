@@ -1,5 +1,6 @@
 import { createSelectionFromNormalizedMask, growSelection, shrinkSelection } from '@/model/Selection';
 import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
+import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { computeSubjectCutout } from './subjectCutout';
 
 export interface PointObjectCutoutResult {
@@ -356,18 +357,26 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
   let chosenWorkMask: Float32Array | null = null;
 
   if (cutout && cutout.alpha.length === work.width * work.height) {
+    const cutoutLowConfidence = assessSubjectMatteConfidenceV1({
+      width: work.width,
+      height: work.height,
+      rgba: work.rgba,
+      subjectAlpha: cutout.alpha,
+      method: cutout.method,
+      hasFace: Boolean('faceGrid' in cutout && cutout.faceGrid),
+    }) === 'low';
     const clickedSubjectAlpha = cutout.alpha[wy * work.width + wx]!;
     if (clickedSubjectAlpha < 96) {
       const boundedProp = fuzzyCandidates.find(
         (cand) =>
           cand.stats.coverage >= 0.002
-          && cand.stats.coverage <= 0.22
-          && cand.stats.borderTouches <= 1
-          && cand.stats.compactness <= 16,
+          && cand.stats.coverage <= (cutoutLowConfidence ? 0.45 : 0.22)
+          && cand.stats.borderTouches <= (cutoutLowConfidence ? 2 : 1)
+          && cand.stats.compactness <= (cutoutLowConfidence ? 24 : 16),
       );
       if (boundedProp) {
         chosenWorkMask = boundedProp.mask;
-      } else {
+      } else if (!cutoutLowConfidence) {
         const bgMask = new Float32Array(work.width * work.height);
         for (let i = 0; i < cutout.alpha.length; i += 1) {
           bgMask[i] = (255 - cutout.alpha[i]!) / 255;

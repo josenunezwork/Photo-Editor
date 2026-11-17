@@ -115,8 +115,8 @@ describe('Ask controlled continuity and admission', () => {
     show({ ...ready, announcement: { id: 'ready-2', code: 'draft-ready' } }, second);
     show({ ...ready, refusal: 'unsupported' }, second);
     show({ ...ready, refusal: 'unsupported', viewRevision: ready.viewRevision + 1 }, second);
-    expect(sequence).toEqual([ASK_ANNOUNCEMENT_COPY.working, reply.text, ASK_ANNOUNCEMENT_COPY.working,
-      reply.text, ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.unsupported)]);
+    expect(sequence).toEqual([ASK_ANNOUNCEMENT_COPY.working, `${reply.text}.`, ASK_ANNOUNCEMENT_COPY.working,
+      `${reply.text}.`, ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.unsupported)]);
     expect(sequence).not.toContain(ASK_ANNOUNCEMENT_COPY['draft-ready']);
     for (const code of ['clause-withdrawn', 'paused', 'stopped', 'source-changed', 'recovery-required', 'committed'] as const) {
       show({ ...ready, announcement: { id: code, code } }, second);
@@ -518,14 +518,17 @@ describe('Ask controlled continuity and admission', () => {
     expect(document.activeElement).toBe(field);
   });
 
-  it('retains unmet requirements after a partial Keep and exposes source reconciliation explicitly', async () => {
+  it('clears unmet requirements on Keep and exposes source reconciliation explicitly', async () => {
     const ready = await creativeAssignmentCheckedViewFixtureV1();
     const unmet = { ...ready.brief!.clauses[0], wording: 'Remove the car', clauseId: 'unsupported-1', support: 'unsupported' as const, assessment: 'unserved' as const, operation: null };
-    const view = { ...ready, publication: 'committed' as const, brief: { ...ready.brief!, clauses: [...ready.brief!.clauses, unmet] } };
+    const unkept = { ...ready, brief: { ...ready.brief!, clauses: [...ready.brief!.clauses, unmet] } };
+    const view = { ...unkept, publication: 'committed' as const };
     const onReconcileSource = vi.fn();
-    const input = props({ view, draft: { text: 'keep the framing', context: ready.inputContext }, onReconcileSource });
+    const input = props({ view: unkept, draft: { text: 'keep the framing', context: ready.inputContext }, onReconcileSource });
     const rendered = render(<AskExperience {...input} />);
     expect(within(screen.getByRole('region', { name: ASK_COPY.remaining })).getByText(unmet.wording)).not.toBeNull();
+    rendered.rerender(<AskExperience {...input} view={view} />);
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
     rendered.rerender(<AskExperience {...input} view={{ ...view, sourceStatus: 'changed', actions: { ...view.actions, 'reconcile-source': { enabled: true } } }} />);
     expect((screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.reconcile }));
@@ -789,6 +792,11 @@ describe('Ask after a request (UX10)', () => {
     render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ execution: 'rendering' }), messages })} />);
     expect(screen.getByText('Preparing Your Draft…').className).not.toContain('sr-only');
     expect(screen.getByRole('status').className).toContain('sr-only');
+  });
+
+  it('keeps readyToAdmit off the visible stage band above an existing conversation so it never overlaps Request 1', () => {
+    render(<AskExperience {...props({ view: noSource(), canAdmitCurrentPhoto: true, messages })} />);
+    expect(screen.getByText(ASK_COPY.readyToAdmit).className).toContain('sr-only');
   });
 
   it('answers a request the quick edits cannot make with one sentence and one button that opens the engine with the words', () => {
@@ -1055,7 +1063,7 @@ it('does not retain the old reply while a successor is queued or still rendering
   expect(onReply).not.toHaveBeenCalled();
   mounted.rerender(<AskExperience {...input} view={{ ...input.view, successor: null, execution: 'idle',
     reply: { kind: 'draft', text: 'New reply', parts: [] } }} />);
-  expect(onReply).toHaveBeenCalledExactlyOnceWith('New reply', true);
+  expect(onReply).toHaveBeenCalledExactlyOnceWith('New reply.', true);
 });
 
 it('puts the first-screen invitation and chips in the body and preserves the composer after a request', () => {
@@ -1235,7 +1243,7 @@ it('auto-arms one-gesture live region marking for part-targeted requests without
       })}
     />,
   );
-  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Drag over the eyes');
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Drag over the eyes.');
   expect(screen.getByRole('status').classList.contains('sr-only')).toBe(true);
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
   expect(screen.queryByText(ASK_COPY.editorToolsAlternative)).toBeNull();
@@ -1243,7 +1251,7 @@ it('auto-arms one-gesture live region marking for part-targeted requests without
   expect(getAskAreaRawState().toolMode).toBe('brush');
   expect(getAskAreaRawState().pendingRequest).toMatchObject({
     text: 'sharpen the eyes',
-    prompt: 'Drag over the eyes',
+    prompt: 'Drag over the eyes.',
   });
 
   // Cancelling returns to idle and reveals Brush on Photo so the person can re-arm without retyping.
@@ -1254,6 +1262,42 @@ it('auto-arms one-gesture live region marking for part-targeted requests without
   expect(getAskAreaRawState().toolMode).toBe('brush');
   expect(getAskAreaRawState().pendingRequest?.text).toBe('sharpen the eyes');
   expect(onDraftChange).not.toHaveBeenCalled();
+});
+
+it('auto-arms one-click Point mode to confirm the subject when a background replacement matte has low confidence', () => {
+  act(() => {
+    resetAskAreaState();
+  });
+  const base = creativeAssignmentViewFixtureV1();
+  const clause = { ...base.brief!.clauses[0]!, wording: 'make the background white', support: 'needs-target' as const };
+  const view = {
+    ...base,
+    brief: { ...base.brief!, clauses: [clause] },
+    refusal: null,
+    reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: 'Click the subject on the photo to confirm what to keep.' },
+  };
+  render(
+    <AskExperience
+      {...props({
+        view,
+        messages: [{ id: 'one', role: 'user', text: 'make the background white' }],
+        onConnectEngine: vi.fn(),
+      })}
+    />,
+  );
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Click the subject on the photo to confirm what to keep.');
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(getAskAreaRawState().toolMode).toBe('point');
+  expect(getAskAreaRawState().pendingRequest).toMatchObject({
+    text: 'make the background white',
+    prompt: 'Click the subject on the photo to confirm what to keep.',
+    mode: 'point',
+  });
+  act(() => {
+    cancelAskAreaPendingRequest();
+  });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.pointSubjectOnPhoto }));
+  expect(getAskAreaRawState().toolMode).toBe('point');
 });
 
 it('keeps background starters reachable as plain buttons before thumbnails arrive, fills thumbnails on arrival, shows progress with Stop when chosen early, and explains no-subject with aria-disabled', () => {
@@ -1480,4 +1524,97 @@ it('offers Export PNG beside Undo after keeping a transparent background cutout'
   expect(screen.getByRole('button', { name: ASK_COPY.undoKeep })).toBeTruthy();
   fireEvent.click(exportBtn);
   expect(runExport).toHaveBeenCalledOnce();
+});
+
+it('never shows an engine prompt beside a live draft unless the unserved request is generation-only', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const onConnectEngine = vi.fn();
+  const onOpenEngine = vi.fn();
+
+  // Unserved non-generation request ("not that much", "clean it up for my shop", "oil painting") beside a live draft: no Connect Image Engine button.
+  const mounted = render(
+    <AskExperience
+      {...props({
+        view: {
+          ...checked,
+          refusal: 'unsupported',
+          reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood },
+        },
+        messages: [
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm2', role: 'user', text: 'not that much', replyDrafted: false },
+        ],
+        onConnectEngine,
+      })}
+    />,
+  );
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(screen.queryByText(/optional image engine/i)).toBeNull();
+
+  // Even when an engine is offered, a non-generation refusal beside a live draft does not auto-open or offer the engine.
+  mounted.rerender(
+    <AskExperience
+      {...props({
+        view: {
+          ...checked,
+          refusal: 'unsupported',
+          reply: null,
+        },
+        messages: [
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm2', role: 'user', text: 'clean it up for my shop', replyDrafted: false },
+        ],
+        onOpenEngine,
+      })}
+    />,
+  );
+  expect(onOpenEngine).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+
+  // A generation-only request ("add a red balloon") beside a live draft is still eligible for the engine prompt.
+  mounted.rerender(
+    <AskExperience
+      {...props({
+        view: {
+          ...checked,
+          refusal: 'unsupported',
+          reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood },
+        },
+        messages: [
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm2', role: 'user', text: 'add a red balloon', replyDrafted: false },
+        ],
+        onConnectEngine,
+      })}
+    />,
+  );
+  expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
+});
+
+it('lets project evidence questions submit without an open photo while photo edits still need one', () => {
+  const onInput = vi.fn();
+  const input = props({ view: noSource(), onInput, draft: { text: 'pick the best 5 portraits', context: null } });
+  const rendered = render(<AskExperience {...input} canReviewProject />);
+  const send = rendered.container.querySelector('form button[type="submit"]')!;
+  expect((send as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(send);
+  expect(onInput).toHaveBeenCalledWith({ type: 'submit', text: 'pick the best 5 portraits', context: null });
+  rendered.rerender(<AskExperience {...input} canReviewProject draft={{ text: 'Make it warmer', context: null }} />);
+  expect((rendered.container.querySelector('form button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+  rendered.rerender(<AskExperience {...input} />);
+  expect((rendered.container.querySelector('form button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('routes a project question to triage before a project export claims it', () => {
+  const onInput = vi.fn();
+  const exportSubmit = vi.fn();
+  const projectRequest = { matches: () => true, submit: exportSubmit };
+  const input = props({ view: noSource(), onInput, draft: { text: 'pick the best 5 portraits', context: null } });
+  const rendered = render(<AskExperience {...input} canReviewProject projectRequest={projectRequest} />);
+  fireEvent.click(rendered.container.querySelector('form button[type="submit"]')!);
+  expect(onInput).toHaveBeenCalledWith({ type: 'submit', text: 'pick the best 5 portraits', context: null });
+  expect(exportSubmit).not.toHaveBeenCalled();
+  rendered.rerender(<AskExperience {...input} canReviewProject projectRequest={projectRequest} draft={{ text: 'export everything as square 2000 px JPEGs', context: null }} />);
+  fireEvent.click(rendered.container.querySelector('form button[type="submit"]')!);
+  expect(exportSubmit).toHaveBeenCalledWith('export everything as square 2000 px JPEGs');
 });

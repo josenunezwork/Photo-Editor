@@ -1,3 +1,4 @@
+import { isProjectManagementCommand, PROJECT_MANAGEMENT_SCHEMAS } from '@/lib/automation/recipe/projectManagement';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -29,9 +30,9 @@ describe('mcpToolCatalogV1', () => {
     const tools = mcpToolCatalogV1();
     const commandTools = tools.filter((tool) => tool.command !== null);
 
-    expect(visibleFallbackRows).toHaveLength(31);
+    expect(visibleFallbackRows).toHaveLength(52);
     expect(commandTools).toHaveLength(visibleFallbackRows.length);
-    expect(tools).toHaveLength(33);
+    expect(tools).toHaveLength(54);
     expect(tools.filter((tool) => tool.command === null).map((tool) => tool.name))
       .toEqual([...MCP_TRANSPORT_TOOL_NAMES]);
   });
@@ -68,7 +69,7 @@ describe('mcpToolCatalogV1', () => {
 
     // 24 members of AutomationCommandPayloadBinding. A new binding fails to
     // compile in mcpToolCatalog.ts before it can reach this assertion.
-    expect(bindings).toHaveLength(24);
+    expect(bindings).toHaveLength(25);
     for (const row of manifest) {
       expect(bindings).toContain(row.payload);
     }
@@ -81,7 +82,7 @@ describe('mcpToolCatalogV1', () => {
   it('binds each command tool to its own manifest payload schema', () => {
     for (const row of visibleFallbackRows) {
       const tool = mcpToolByName(row.command ?? '');
-      expect(tool?.inputSchema).toBe(mcpPayloadSchemaV1(row.payload));
+      expect(tool?.inputSchema).toBe(row.command && isProjectManagementCommand(row.command) ? PROJECT_MANAGEMENT_SCHEMAS[row.command] : mcpPayloadSchemaV1(row.payload));
     }
   });
 
@@ -102,6 +103,12 @@ describe('mcpToolCatalogV1', () => {
       'validate-recipe',
       'list-projects',
       'get-project-analytics',
+      'get-project-photo-measurements',
+      'list-project-documents',
+      'query-project-documents',
+      'list-versions',
+      'get-project-brief',
+      'get-project-batch-status',
       MCP_REQUEST_STATUS_TOOL_NAME,
     ]);
 

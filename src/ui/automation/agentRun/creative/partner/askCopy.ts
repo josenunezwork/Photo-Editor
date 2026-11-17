@@ -60,6 +60,7 @@ export const ASK_COPY = Object.freeze({
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
   markArea: 'Mark Area',
   brushAreaOnPhoto: 'Brush on Photo',
+  pointSubjectOnPhoto: 'Click Subject on Photo',
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
   composerExample: 'Try “make it brighter”',
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',
@@ -158,8 +159,8 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'stale-context': 'The saved context this draft used changed, so the draft was withdrawn. Your words are kept.',
   'ownership-changed': 'Your photo changed. Continue from the photo you see now.',
   'proof-unavailable': 'The exact draft has not finished checking. Keep is unavailable.',
-  capacity: 'This photo or draft exceeds the currently supported resource limit.',
-  // R110: the clause budget is not a resource limit, and the answer to it is not the same answer.
+  capacity: 'This draft already holds as many separate adjustments as one preview can carry. Keep this draft first, then ask for the next change.',
+  // The clause budget is a per-request limit on simultaneous changes, distinct from the draft adjustment ceiling.
   'clause-budget': 'This asks for more changes than one request can carry. Send the rest in a follow-up.',
   cancelled: 'The action was cancelled. Your request is retained.',
   busy: 'Wait for this step to finish, then try again.',
@@ -354,6 +355,7 @@ const ASK_LAYER_REASON_COPY = {
 /** Admission names the unsupported part; layer count alone never refuses a request. */
 export function askSourceRefusalCopy(result: { reason: CreativeAssignmentRefusalV1 } & Partial<CreativePartnerSourceRefusalDetailV1>): string {
   if (result.source === 'translucent') return ASK_COPY.quickEditsNeedOpaque;
+  if (result.reason === 'capacity' && !result.source) return 'This photo is too large for quick edits on this device.';
   if (result.source !== 'layered') return ASK_REFUSAL_COPY[result.reason];
   const reason = result.layerReason ? ASK_LAYER_REASON_COPY[result.layerReason] : 'a layer structure quick edits cannot handle';
   const count = result.layers === undefined ? '' : ` with ${countNoun(result.layers, 'layer')}`;

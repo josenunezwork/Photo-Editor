@@ -23,6 +23,11 @@ export interface PickObjectAtPointOptions {
     source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly documentId: string },
     signal: AbortSignal,
   ) => Promise<CutoutResult | null>;
+  /**
+   * When set, a click that found no object is refused (null) instead of falling back to a rough disc,
+   * and this is called so the caller can say so.
+   */
+  readonly onFallbackRefused?: () => void;
 }
 
 function defaultFeatherRadius(width: number, height: number): number {
@@ -172,12 +177,20 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
   }
   const { isolatePointedObjectMask } = await import('@/ui/projects/marketplace-batch-lazy/pointObjectCutout');
   if (signal.aborted) return null;
-  return isolatePointedObjectMask({
+  let fellBack = false;
+  const mask = await isolatePointedObjectMask({
     ...options,
     defaultFeatherRadiusPx: defaultFeatherRadius(docWidth, docHeight),
     featherMask: (mask, width, height, featherRadiusPx) =>
       ensureFeatheredAreaMask(mask, width, height, { featherRadiusPx }),
-    fallbackSpot: (wx, wy, radiusPx, width, height) =>
-      rasterizeRoughBrushStroke([{ x: wx, y: wy }], radiusPx, width, height),
+    fallbackSpot: (wx, wy, radiusPx, width, height) => {
+      fellBack = true;
+      return rasterizeRoughBrushStroke([{ x: wx, y: wy }], radiusPx, width, height);
+    },
   });
+  if (fellBack && options.onFallbackRefused) {
+    if (!signal.aborted) options.onFallbackRefused();
+    return null;
+  }
+  return mask;
 }

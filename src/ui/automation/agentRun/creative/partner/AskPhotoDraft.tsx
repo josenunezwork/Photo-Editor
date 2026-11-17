@@ -1,10 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type KeyboardEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { useEditorStore } from '@/state/editorStore';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 import type { AskKeepControl } from './useAskKeep';
 
 /** The canvas area the engine's result layer also uses; DOM over the photo, never part of it. */
 const CANVAS_AREA_ID = 'canvas-workspace';
+/** Matches `RulerOverlay`'s `w-7` vertical strip so the centered draft bar clears the left ruler. */
+const VERTICAL_RULER_WIDTH_PX = 28;
 function useCanvasArea(): HTMLElement | null {
   const [host, setHost] = useState<HTMLElement | null>(() =>
     typeof globalThis.document !== 'undefined' ? globalThis.document.getElementById(CANVAS_AREA_ID) : null,
@@ -25,10 +28,15 @@ export function askDraftBarLayout(width: number) {
   };
 }
 
+export function stripDraftBarTrailingPeriod(name: string): string {
+  return name.trim().replace(/(?<!\.\.)\.$/u, '');
+}
+
 export function askDraftBarReply(name: string, overflow: boolean): string {
-  if (!overflow) return name;
-  const clauses = name.split(/[,;]\s*/u).filter(Boolean);
-  return clauses.length > 1 ? `${clauses[0]} ${ASK_COPY.draftMoreParts(clauses.length - 1)}` : name;
+  const clean = stripDraftBarTrailingPeriod(name);
+  if (!overflow) return clean;
+  const clauses = clean.split(/[,;]\s*/u).filter(Boolean);
+  return clauses.length > 1 ? `${clauses[0]} ${ASK_COPY.draftMoreParts(clauses.length - 1)}` : clean;
 }
 
 function useCanvasWidth(host: HTMLElement | null): number {
@@ -66,8 +74,11 @@ export interface AskDraftBarProps {
  * the view bar, the bell, Jobs and the Next strip (all at the bottom). Keep is `useAskKeep`'s, the panel's own.
  */
 export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, strength = null }: AskDraftBarProps) {
+  const displayName = stripDraftBarTrailingPeriod(name);
   const host = useCanvasArea();
-  const layout = askDraftBarLayout(useCanvasWidth(host));
+  const showRulers = useEditorStore(state => Boolean(state.document && state.showRulers));
+  const rulerInsetPx = showRulers ? VERTICAL_RULER_WIDTH_PX : 0;
+  const layout = askDraftBarLayout(Math.max(0, useCanvasWidth(host) - rulerInsetPx));
   const statusId = useId();
   const fullNameRef = useRef<HTMLParagraphElement | null>(null);
   const [nameOverflow, setNameOverflow] = useState(false);
@@ -79,7 +90,7 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(label);
     return () => observer?.disconnect();
-  }, [host, name, layout.stacked, layout.slider, layout.percent]);
+  }, [host, displayName, layout.stacked, layout.slider, layout.percent]);
   const holdingRef = useRef(holding);
   holdingRef.current = holding;
   // A hold never outlives the bar.
@@ -107,17 +118,18 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   const actionFit = ' shrink-0 whitespace-nowrap';
   return createPortal(<section aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true"
     style={{ top: 'var(--canvas-draft-top, 48px)',
-      width: 'calc(100% - 32px)', maxWidth: 960,
+      ...(rulerInsetPx > 0 ? { left: `calc(50% + ${rulerInsetPx / 2}px)` } : {}),
+      width: `calc(100% - ${32 + rulerInsetPx}px)`, maxWidth: 960,
       '--ask-strength-slider-width': `${layout.slider}px`,
       '--ask-strength-value-display': layout.percent ? 'block' : 'none',
     } as CSSProperties}
-    className={`pointer-events-auto absolute left-1/2 z-[9] grid max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
+    className={`pointer-events-auto absolute left-1/2 z-[9] grid -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
     <div className="relative grid min-w-0 leading-4" data-ask-name-truncated={nameOverflow || undefined}>
       <p ref={fullNameRef} aria-hidden="true" data-ask-full-draft-name="true"
-        className="pointer-events-none invisible absolute inset-x-0 top-0 break-words text-[12px] font-medium leading-4">{name}</p>
-      <p className="line-clamp-2 break-words text-[12px] font-medium text-primary" data-ask-draft-name="true" title={name}>
-        <span aria-hidden={nameOverflow || undefined}>{askDraftBarReply(name, nameOverflow)}</span>
-        {nameOverflow ? <span className="sr-only">{name}</span> : null}
+        className="pointer-events-none invisible absolute inset-x-0 top-0 break-words text-[12px] font-medium leading-4">{displayName}</p>
+      <p className="line-clamp-2 break-words text-[12px] font-medium text-primary" data-ask-draft-name="true" title={displayName}>
+        <span aria-hidden={nameOverflow || undefined}>{askDraftBarReply(displayName, nameOverflow)}</span>
+        {nameOverflow ? <span className="sr-only">{displayName}</span> : null}
       </p>
       <p id={statusId} className={statusKind === 'draft' && !keep.pending ? 'w-fit rounded border border-ask bg-ask-muted px-1 text-[11px] text-primary' : 'truncate text-[11px] text-secondary'} data-ask-draft-status={statusKind}>{status}</p>
     </div>

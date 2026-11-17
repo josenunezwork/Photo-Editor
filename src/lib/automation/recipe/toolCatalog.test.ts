@@ -21,7 +21,7 @@ describe('automation tool catalog', () => {
     const full = automationFullToolDefinitions();
     const lazy = automationToolDefinitionsForRound(0, [], full);
 
-    expect(full).toHaveLength(19);
+    expect(full).toHaveLength(39);
     expect(lazy).toHaveLength(9);
     expect(lazy).toEqual(automationToolDefinitionsForRound(1, [], full));
     expect(new TextEncoder().encode(JSON.stringify(lazy)).byteLength)

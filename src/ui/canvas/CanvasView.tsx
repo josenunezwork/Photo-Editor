@@ -55,7 +55,7 @@ import { rendererFirstUse } from '@/engine/rendererFirstUse';
 import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
 // Type-only: a value import would pull the inspector's perceptual-analysis code into the boot chunk.
 import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
-import type { LayerResourceSnapshot, ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
+import type { ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
 import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';

@@ -4,17 +4,17 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { AskDocumentConversations, type AskDocumentConversation } from './askDocumentConversations';
+import { AskDocumentConversations, collapseAskPhotoRequests, type AskDocumentConversation } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY as COPY } from './askDocumentCopy';
 
 export interface AskDocumentPort {
-  prepare(requests: readonly string[]): Promise<boolean>;
+  prepare(requests: readonly string[], reuseText?: string): Promise<boolean>;
   keep(): Promise<boolean>;
 }
 export interface AskDocumentWorkspaceBinding {
   readonly conversation: AskDocumentConversation;
   readonly previousRequests: () => readonly string[];
-  readonly onAllPhotos: () => void;
+  readonly onAllPhotos: (requestText?: string) => void;
   readonly register: (port: AskDocumentPort) => () => void;
   readonly batchControls: ReactNode;
 }
@@ -50,9 +50,9 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
     }
     return null;
   };
-  const run = async (keep: boolean) => {
+  const run = async (keep: boolean, requestText?: string) => {
     if (running.current || !actions) return;
-    const requests = conversation.sequence.length ? [...conversation.sequence] : conversations.previousSequence();
+    const requests = conversation.sequence.length ? collapseAskPhotoRequests(conversation.sequence) : conversations.previousSequence();
     if (!keep && !requests.length) { setBatch({ ids: [], message: COPY.noPrevious, ready: false }); return; }
     const targets = keep ? [...(batch?.ids ?? [])] : useDocumentTabsStore.getState().tabs.filter(tab => tab.session?.document).map(tab => tab.id);
     const origin = useDocumentTabsStore.getState().activeTabId;
@@ -68,7 +68,7 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
         const entry = source ? conversations.visit(source.id) : null;
         const ticket = tickets.current.get(target);
         const authorized = !keep || source === ticket?.source.deref() && entry?.generation === ticket?.generation;
-        if (live && authorized && (keep ? await live.keep() : await live.prepare(requests))) {
+        if (live && authorized && (keep ? await live.keep() : await live.prepare(requests, target !== origin ? requestText : undefined))) {
           completed.push(target);
           if (!keep && source && entry) tickets.current.set(target, { source: new WeakRef(source), generation: entry.generation });
         }
@@ -91,6 +91,6 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
       }}>{COPY.reviewEach}</button>
     </div> : null}
   </section> : null;
-  return <>{children({ conversation, previousRequests: () => conversations.previousSequence(), onAllPhotos: () => { void run(false); },
+  return <>{children({ conversation, previousRequests: () => conversations.previousSequence(), onAllPhotos: text => { void run(false, text); },
     register: value => { const held = { id, value }; port.current = held; return () => { if (port.current === held) port.current = null; }; }, batchControls: controls })}</>;
 }

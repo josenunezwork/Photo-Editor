@@ -126,8 +126,8 @@ export function readWholeFrameLook(text: string): Readonly<{ text: string; inclu
 const WHOLE_PHOTO_ONLY_KINDS = new Set(['crop', 'straighten', 'denoise']);
 
 /** Scope changes retain operation identity and values so steering never compounds the look. */
-export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>(input: T, region: CreativeAssignmentRegionV1, protect: boolean): T {
-  if (protect && input.brief.clauses.some(clause => lookRequestsMood(clause.wording))) return input;
+export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>(input: T, region: CreativeAssignmentRegionV1, protect: boolean, forceProtection = false): T {
+  if (protect && !forceProtection && input.brief.clauses.some(clause => lookRequestsMood(clause.wording))) return input;
   const scope = (value: CreativeAssignmentScopeV1, kind?: string): CreativeAssignmentScopeV1 => protect
     ? value.kind === 'whole-photo' && (!kind || !WHOLE_PHOTO_ONLY_KINDS.has(kind)) ? { kind: 'region', regionId: region.regionId } : value
     : value.kind === 'region' && value.regionId === region.regionId ? { kind: 'whole-photo' } : value;

@@ -57,4 +57,16 @@ tests/fixtures/photos/*
 /.artifacts/healfeel/
 /.artifacts/askgeo/
 /.artifacts/askbgwhite/
+
+# Local real-photo review evidence stays on this device.
+/.artifacts/asktriage/
+
+# Lane evidence (bundle cuts, guard and speed runs, gate flake logs) stays local; lint scans tracked .mjs here.
+/.artifacts/bootcut2/
+/.artifacts/bootcut3/
+/.artifacts/bootweight/
+/.artifacts/engguard/
+/.artifacts/filterspeed/
+/.artifacts/gateflakes/
+/.artifacts/askwalk/
 /.artifacts/askset/

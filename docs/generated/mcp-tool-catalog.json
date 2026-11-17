@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-14T21:26:11.471Z",
+  "generatedAt": "2026-11-17T00:03:34.664Z",
   "instructions": "GIMPshop Web is a browser photo editor. This endpoint is a relay, not an executor.\n\nCalling a command tool does not run it. The command is parked in a bounded queue and appears in the visible Agent Command inbox of the AI & Automation panel, labeled as external. A person loads and runs it there, through the same preview, confirmation, allowlist, and policy gates a hand-pasted command passes. There is no auto-run, not even for read-only commands.\n\nEvery call returns immediately with a request id. Poll it with gimpshop-request-status; withdraw not-yet-run work with gimpshop-request-cancel. Arrival is poll-only and the browser polls only while the AI & Automation panel is open, so a command submitted to an unattended tab expires unseen. Treat “expired” as “nobody was looking”, not as a failure to retry blindly.\n\nOmitted commands. 4 automation methods are reachable only from the in-page browser API and cannot ride this transport (runOpenAiMockSmoke(), runOpenAiMockSourceImageSmoke(), listRecentFiles(), openProjectDocument(projectId, documentId)); 2 retired provider commands remain parseable only so callers get a stable removal error (get-openai-edit-status, run-openai-edit). Omission is transport truth, not policy.\n\nTool annotations describe whether a command reads or changes state. They are not permissions. Which editor commands an agent may reach, and which are destructive or manual-only, is decided in the browser by the capability catalog, the parity decisions, and the execution gates — see docs/CAPABILITY_MATRIX.md. A refusal from those gates is the authoritative answer.",
   "omittedCommands": [
     {
@@ -1035,6 +1035,970 @@
         "type": "object"
       },
       "name": "get-project-analytics"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "get-project-photo-measurements",
+      "description": "GIMPshop Web automation command “get-project-photo-measurements”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectPhotoMeasurements(projectId).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "description": "A Library project id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "name": "get-project-photo-measurements"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "list-project-documents",
+      "description": "GIMPshop Web automation command “list-project-documents”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listProjectDocuments(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "thumbnails": {
+            "type": "boolean"
+          },
+          "query": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "flag": {
+                "enum": [
+                  "any",
+                  "pick",
+                  "reject",
+                  "unflagged"
+                ]
+              },
+              "rating": {
+                "enum": [
+                  "any",
+                  "unrated",
+                  1,
+                  2,
+                  3,
+                  4,
+                  5
+                ]
+              },
+              "camera": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "capture": {
+                "enum": [
+                  "any",
+                  "known",
+                  "unknown"
+                ]
+              },
+              "from": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "source": {
+                "enum": [
+                  "any",
+                  "snapshot",
+                  "handle",
+                  "remote-pending",
+                  "remote-handle"
+                ]
+              },
+              "structure": {
+                "enum": [
+                  "any",
+                  "editable",
+                  "flattened",
+                  "unspecified"
+                ]
+              },
+              "versions": {
+                "enum": [
+                  "any",
+                  "recorded",
+                  "none"
+                ]
+              }
+            },
+            "required": []
+          },
+          "sort": {
+            "enum": [
+              "added",
+              "capture",
+              "rating",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "name": "list-project-documents"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "add-photos-to-project",
+      "description": "GIMPshop Web automation command “add-photos-to-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: addPhotosToProject(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "photos": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "dataUrl": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100000000
+                },
+                "storage": {
+                  "enum": [
+                    "snapshot",
+                    "local-original"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "dataUrl"
+              ]
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "photos"
+        ]
+      },
+      "name": "add-photos-to-project"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "rename-documents",
+      "description": "GIMPshop Web automation command “rename-documents”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: renameDocuments(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true
+          },
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId",
+          "documentIds",
+          "pattern"
+        ]
+      },
+      "name": "rename-documents"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "save-document-version",
+      "description": "GIMPshop Web automation command “save-document-version”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: saveDocumentVersion(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId",
+          "documentId"
+        ]
+      },
+      "name": "save-document-version"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "export-documents",
+      "description": "GIMPshop Web automation command “export-documents”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: exportDocuments(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true
+          },
+          "preset": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "enum": [
+                  "jpeg",
+                  "png",
+                  "webp"
+                ]
+              },
+              "longEdge": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8192
+              },
+              "quality": {
+                "type": "number",
+                "minimum": 0.01,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "format",
+              "longEdge"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "documentIds",
+          "preset"
+        ]
+      },
+      "name": "export-documents"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "delete-project",
+      "description": "GIMPshop Web automation command “delete-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: deleteProject(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "name": "delete-project"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "set-project-brief",
+      "description": "GIMPshop Web automation command “set-project-brief”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: setProjectBrief(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "brief": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "objective": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "keep": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "string",
+                  "maxLength": 240
+                }
+              },
+              "avoid": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "string",
+                  "maxLength": 240
+                }
+              },
+              "successChecks": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "string",
+                  "maxLength": 240
+                }
+              }
+            },
+            "required": [
+              "objective",
+              "keep",
+              "avoid",
+              "successChecks"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "brief"
+        ]
+      },
+      "name": "set-project-brief"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "query-project-documents",
+      "description": "GIMPshop Web automation command “query-project-documents”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: queryProjectDocuments(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "thumbnails": {
+            "type": "boolean"
+          },
+          "query": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "flag": {
+                "enum": [
+                  "any",
+                  "pick",
+                  "reject",
+                  "unflagged"
+                ]
+              },
+              "rating": {
+                "enum": [
+                  "any",
+                  "unrated",
+                  1,
+                  2,
+                  3,
+                  4,
+                  5
+                ]
+              },
+              "camera": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "capture": {
+                "enum": [
+                  "any",
+                  "known",
+                  "unknown"
+                ]
+              },
+              "from": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "source": {
+                "enum": [
+                  "any",
+                  "snapshot",
+                  "handle",
+                  "remote-pending",
+                  "remote-handle"
+                ]
+              },
+              "structure": {
+                "enum": [
+                  "any",
+                  "editable",
+                  "flattened",
+                  "unspecified"
+                ]
+              },
+              "versions": {
+                "enum": [
+                  "any",
+                  "recorded",
+                  "none"
+                ]
+              }
+            },
+            "required": []
+          },
+          "sort": {
+            "enum": [
+              "added",
+              "capture",
+              "rating",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "name": "query-project-documents"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "set-document-rating",
+      "description": "GIMPshop Web automation command “set-document-rating”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: setDocumentRating(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true
+          },
+          "rating": {
+            "enum": [
+              null,
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "documentIds",
+          "rating"
+        ]
+      },
+      "name": "set-document-rating"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "set-document-flag",
+      "description": "GIMPshop Web automation command “set-document-flag”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: setDocumentFlag(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true
+          },
+          "flag": {
+            "enum": [
+              null,
+              "pick",
+              "reject"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "documentIds",
+          "flag"
+        ]
+      },
+      "name": "set-document-flag"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "undo-rename-documents",
+      "description": "GIMPshop Web automation command “undo-rename-documents”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: undoRenameDocuments(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "undoToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId",
+          "undoToken"
+        ]
+      },
+      "name": "undo-rename-documents"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "list-versions",
+      "description": "GIMPshop Web automation command “list-versions”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listVersions(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId",
+          "documentId"
+        ]
+      },
+      "name": "list-versions"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "restore-version",
+      "description": "GIMPshop Web automation command “restore-version”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: restoreVersion(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "versionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId",
+          "documentId",
+          "versionId"
+        ]
+      },
+      "name": "restore-version"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "archive-project",
+      "description": "GIMPshop Web automation command “archive-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: archiveProject(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "name": "archive-project"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "unarchive-project",
+      "description": "GIMPshop Web automation command “unarchive-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: unarchiveProject(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "name": "unarchive-project"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "restore-project",
+      "description": "GIMPshop Web automation command “restore-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: restoreProject(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "name": "restore-project"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "get-project-brief",
+      "description": "GIMPshop Web automation command “get-project-brief”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectBrief(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "name": "get-project-brief"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "rename-project",
+      "description": "GIMPshop Web automation command “rename-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: renameProject(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId",
+          "name"
+        ]
+      },
+      "name": "rename-project"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "command": "run-project-selection",
+      "description": "GIMPshop Web automation command “run-project-selection”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runProjectSelection(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true
+          },
+          "recipe": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000000
+          },
+          "variables": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 10000
+            }
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 96
+          }
+        },
+        "required": [
+          "projectId",
+          "documentIds",
+          "recipe"
+        ]
+      },
+      "name": "run-project-selection"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "get-project-batch-status",
+      "description": "GIMPshop Web automation command “get-project-batch-status”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectBatchStatus(request).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "jobId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "projectId",
+          "jobId"
+        ]
+      },
+      "name": "get-project-batch-status"
     },
     {
       "annotations": {

@@ -1,5 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
-import { consolidateCreativeAssignmentClausesV1, pruneNeutralCarriedOperationsV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
+import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { readBackgroundReplacementRequestV1 } from './backgroundReplacement';
@@ -146,7 +146,12 @@ export function isBackgroundBlurOnlyRequestV1(wording: string, origin: CreativeA
 
 /** Build a graph only from regions privately admitted for this source by the native host. */
 export function interpretSubjectBackgroundRequestV1(
-  request: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentStageRequestV1 & Readonly<{ text: string; studioLightBackground?: boolean; nearWhiteBackground?: boolean }>,
+  request: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentStageRequestV1 & Readonly<{
+    text: string;
+    studioLightBackground?: boolean;
+    nearWhiteBackground?: boolean;
+    supersededBackgroundRegionIds?: ReadonlySet<string>;
+  }>,
   bindings: readonly Readonly<{ target: SubjectBackgroundTarget; region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1 }>[],
 ): import('@/lib/automation/agent/creativePartner/intentCompiler').CreativeAssignmentSubmittedInterpretationV1 | import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRefusedV1 {
   const descriptions = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, {
@@ -155,6 +160,7 @@ export function interpretSubjectBackgroundRequestV1(
   });
   if (!descriptions || descriptions.length !== bindings.length) return { code: 'refused', reason: 'invalid-input' };
   const regions = [...request.graph.regions];
+  const localMatchRegionIds = new Set(regions.filter(r => r.provenance === 'local-match').map(r => r.regionId));
   let operations = [...request.graph.operations];
   let clauses = [...request.brief.clauses];
   const submittedClauseIds: string[] = [];
@@ -165,19 +171,46 @@ export function interpretSubjectBackgroundRequestV1(
     if (!binding || !subjectBackgroundCapabilityAdmitsV1(request.subjectBackgroundCapability, request.attempt.origin, binding.region)) return { code: 'refused', reason: 'stale-region' };
     if (!regions.some(region => region.regionId === binding.region.regionId)) regions.push(binding.region);
     const regionId = binding.region.regionId;
+    const isBackgroundRegion = (candidateId: string): boolean =>
+      candidateId === regionId
+      || (request.supersededBackgroundRegionIds?.has(candidateId) ?? false);
     const replacingBackground = description.target === 'background' && description.operations.some(op => op.kind === 'color-fill');
     if (replacingBackground) {
-      operations = operations.filter(op => !(op.scope.kind === 'region' && op.scope.regionId === regionId && op.kind !== 'color-fill'));
-      clauses = clauses.filter(c => !(c.scope.kind === 'region' && c.scope.regionId === regionId && c.operation?.kind !== 'color-fill'));
+      operations = operations.filter(op => !(
+        op.scope.kind === 'region'
+        && (isBackgroundRegion(op.scope.regionId) || (localMatchRegionIds.has(op.scope.regionId) && op.kind === 'gaussian-blur'))
+        && op.kind !== 'color-fill'
+      ));
+      clauses = clauses.filter(c => !(
+        c.scope.kind === 'region'
+        && (isBackgroundRegion(c.scope.regionId) || (localMatchRegionIds.has(c.scope.regionId) && c.operation?.kind === 'gaussian-blur'))
+        && c.operation?.kind !== 'color-fill'
+      ));
     } else if (description.target === 'background') {
-      operations = operations.filter(op => !(op.scope.kind === 'region' && op.scope.regionId === regionId && op.kind === 'color-fill'));
-      clauses = clauses.filter(c => !(c.scope.kind === 'region' && c.scope.regionId === regionId && c.operation?.kind === 'color-fill'));
+      operations = operations.filter(op => !(
+        op.scope.kind === 'region'
+        && (isBackgroundRegion(op.scope.regionId) || localMatchRegionIds.has(op.scope.regionId))
+        && op.kind === 'color-fill'
+      ));
+      clauses = clauses.filter(c => !(
+        c.scope.kind === 'region'
+        && (isBackgroundRegion(c.scope.regionId) || localMatchRegionIds.has(c.scope.regionId))
+        && c.operation?.kind === 'color-fill'
+      ));
     }
     for (const value of description.operations) {
       submittedSlotKeys.add(`region:${regionId}:${value.kind}`);
-      const previous = clauses.findIndex(clause => clause.operation?.kind === value.kind && clause.scope.kind === 'region' && clause.scope.regionId === regionId);
+      const previous = clauses.findIndex(clause =>
+        clause.operation?.kind === value.kind
+        && clause.scope.kind === 'region'
+        && (clause.scope.regionId === regionId || (description.target === 'background' && isBackgroundRegion(clause.scope.regionId))),
+      );
       const clauseId = previous < 0 ? `intent-${request.attempt.intentRevision}-${index}` : clauses[previous]!.clauseId;
-      const slot = operations.findIndex(operation => operation.kind === value.kind && operation.scope.kind === 'region' && operation.scope.regionId === regionId);
+      const slot = operations.findIndex(operation =>
+        operation.kind === value.kind
+        && operation.scope.kind === 'region'
+        && (operation.scope.regionId === regionId || (description.target === 'background' && isBackgroundRegion(operation.scope.regionId))),
+      );
       const operation = { ...value, scope: { kind: 'region' as const, regionId }, instanceId: slot < 0 ? `owned-${request.attempt.intentRevision}-${index}` : operations[slot]!.instanceId };
       if (slot < 0) operations.push(operation); else operations[slot] = operation;
       const clause = { clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical' as const, operation: { ...value }, scope: { kind: 'region' as const, regionId }, support: 'executable' as const, assessment: 'unattempted' as const, dependsOn: [], conflictsWith: [] };
@@ -187,6 +220,9 @@ export function interpretSubjectBackgroundRequestV1(
     }
   }
   pruneNeutralCarriedOperationsV1(operations, submittedSlotKeys, CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1);
+  if (request.attempt.origin === 'local') {
+    foldCompatibleCarriedOperationsV1(operations, submittedSlotKeys, clauses, new Set(submittedClauseIds));
+  }
   const referencedIds = new Set<string>([
     ...operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
     ...(request.graph.protection ? [request.graph.protection.regionId] : []),

@@ -1,3 +1,4 @@
+import { parseProjectManagementRequest, isProjectManagementCommand, type ProjectManagementPanelCommand } from './projectManagement';
 import { parseTonePolicy, type TonePolicy } from './tonePolicySchema';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
@@ -68,6 +69,7 @@ export interface AutomationRunOpenAiEditPayload {
 }
 
 export type AutomationPanelCommand =
+  | ProjectManagementPanelCommand
   | { command: 'create-and-run-recipe-json'; document: AutomationCreateBlankDocumentPayload; json: string; variables: AutomationRecipeVariables }
   | { command: 'create-and-run-recipe-json-variants'; document: AutomationCreateBlankDocumentPayload; jobs: AutomationVariantJob[]; json: string }
   | { command: 'create-blank-document'; document: AutomationCreateBlankDocumentPayload }
@@ -76,6 +78,7 @@ export type AutomationPanelCommand =
   | { command: 'get-task-pack-command'; id: string }
   | { command: 'get-manifest' }
   | { command: 'get-project-analytics'; projectId: string }
+  | { command: 'get-project-photo-measurements'; projectId: string }
   | { command: 'list-projects' }
   | { command: 'create-project'; name: string }
   | { command: 'update-project-metadata'; colorTag?: string | null; notes?: string; projectId: string }
@@ -838,6 +841,13 @@ export function parseAutomationCommand(value: unknown): { command: AutomationPan
       return { command: json && errors.length === 0 ? { command: descriptor.command, jobs, json } : null, errors };
     }
 
+    case 'project-management': {
+      if (!isProjectManagementCommand(descriptor.command)) return { command: null, errors: ['Unknown project management command.'] };
+      try {
+        const request = parseProjectManagementRequest(descriptor.command, payload);
+        return { command: { command: descriptor.command, request } as ProjectManagementPanelCommand, errors: [] };
+      } catch (error) { return { command: null, errors: [errorMessage(error, 'Invalid project management request.')] }; }
+    }
     case 'project-batch': {
       const request = runProjectBatchFromUnknown(payload, errors);
 

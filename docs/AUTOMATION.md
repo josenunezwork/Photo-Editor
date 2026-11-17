@@ -2,6 +2,38 @@
 
 GIMPshop Web's automation layer is built around closed, locally validated contracts. Recipes describe repeatable editor work; Ask prepares checked drafts, and AI Treatment has its own review and execution rules ([ADR 0101](adr/0101-ask-only-ai-surface.md)). This reference explains those boundaries for contributors and integrators. It does not establish deployment status, provider availability, or a production-service guarantee; use [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md), the relevant ADR, and current configuration for those decisions.
 
+## Local project management
+
+The generated agent capability manifest describes the closed project commands and their input/output
+schemas. Use `list-project-documents` or `query-project-documents` to resolve explicit IDs, then pass
+those IDs to rating, flag, pattern rename, export or `run-project-selection`. Query rating is a minimum
+star threshold, matching the UI. Pages default to 50 and cap at 100; follow `nextOffset` until null.
+
+Browser methods use one request object (`listProjectDocuments({projectId, thumbnails:true})`,
+`renameDocuments({projectId, documentIds, pattern:"Pick {n}"})`). DOM events, function tools and the
+visible Agent Command inbox use `{command, payload}` with the same closed request schema. Pattern
+rename returns one `undoToken`; call `undo-rename-documents` with it to undo the complete transaction.
+A changed title refuses Undo instead of overwriting later work.
+
+The same-device CLI is `npm run automation:project -- --url http://127.0.0.1:38100 --profile LOCAL_DIR --command command.json --out NEW_DIR`.
+It reuses device-local Library state in that profile. A pipeline with an existing Playwright page can
+call `runProjectCliCommand(page, command, outputDirectory)` from `scripts/automation-project.ts` and
+observe that same live UI. It never scrapes panel text for results. For photo import, the Node-only
+payload `{projectId, paths:["/local/photo.jpg"], storage:"local-original"}` becomes browser image data
+URLs. Omit `storage` for snapshots. Explicit local-original storage retains camera bytes in this
+origin's private local filesystem, outside the decoded snapshot budget, using the existing linked-file
+source type. It does not grant browser access to arbitrary paths. These original bytes are retained
+independently of project removal, like external linked originals, and disappear on browser site-data
+clear. A snapshot import that exceeds the existing storage cap reports a skip rather than downscaling.
+
+Use `save-document-version` only for the exact linked snapshot currently open in the editor. It captures
+editable pixels with identity, revision, history and source fences and refuses the version limit rather
+than evicting a prior version. `restore-version` keeps the outgoing head. Browser `export-documents`
+returns requested download names and per-photo failures; the CLI waits for those downloads, refuses
+existing output files, saves bytes and returns `filesWritten`. An export preset such as
+`{format:"jpeg", longEdge:2000, quality:0.92}` is a long-edge ceiling, with no enlargement. A durable
+selection-batch receipt is not proof of completion or that exported files were saved.
+
 ## Coding-agent CLI batch work
 
 Start with `automation-agent-kit/AGENT_RULES.md`, a generated agent-neutral rules

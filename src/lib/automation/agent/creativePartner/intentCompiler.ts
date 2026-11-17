@@ -3,7 +3,7 @@ import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequ
 import { measuredEnhancement } from './measuredEnhancement';
 import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
-import { consolidateCreativeAssignmentClausesV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
+import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
 import { repairAskSpellingV1 } from './spellingRepair';
 import { readSteeringFollowUpPhraseV1 } from './steeringPhrases';
 import { readWholeFrameLook } from './lightBackground';
@@ -572,10 +572,9 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   if (!before || !after) return failure('unsupported');
   const rawChanges = creativeAssignmentFieldChangesV1(before, after);
   if (rawChanges.length === 0) return failure('unsupported');
-  // CP1 § 5: "same but less" resolves to the last single discussed property, or asks which.
+  // Steering words scale all adjustments changed by the last request together so compound requests stay steerable.
   const wordings = conversation?.lastChange?.wordings ?? [];
   const scale = CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1;
-  if (kind !== 'undo' && new Set(wordings).size > 1) return failure('needs-clarification');
   // Subordinate highlight headroom pre-pulls stay steady when scaling a single-intent colour change.
   const keepColourFocus = kind !== 'undo' && wordings.length === 1
     && rawChanges.some(c => c.kind === 'temperature' || c.kind === 'vibrance')
@@ -1126,7 +1125,11 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     const wish = readMeasuredWish(wording);
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics;
     if (statistics && (cast || wish)) {
-      const corrections = cast ? colourCastOperations(statistics, cast) : measuredEnhancement(statistics, wish!);
+      const existingTemp = findOperation(request.graph, 'temperature', scope);
+      const existingWb = existingTemp?.kind === 'temperature'
+        ? { temperaturePermille: existingTemp.temperaturePermille, tintPermille: existingTemp.tintPermille }
+        : undefined;
+      const corrections = cast ? colourCastOperations(statistics, cast, existingWb) : measuredEnhancement(statistics, wish!);
       return corrections.map(correction => {
         const current = valuesOf(findOperation(request.graph, correction.kind, scope)) ?? NEUTRAL[correction.kind];
         const values = { ...current };
@@ -1620,6 +1623,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
         else if (slot >= 0) probeOps[slot] = built; else probeOps.push(built);
       }
       pruneNeutralCarriedOperationsV1(probeOps, probeKeys, CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1);
+      if (route === 'local') foldCompatibleCarriedOperationsV1(probeOps, probeKeys);
       sortOperations(graph, probeOps);
       if (probeOps.length <= 8 && parseCreativeAssignmentGraphV1({ ...graph, operations: probeOps })) {
         chosenWords.push(candidateWord);
@@ -1693,6 +1697,8 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     submittedIds.add(id);
   }
   pruneNeutralCarriedOperationsV1(operations, submittedSlotKeys, CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1);
+  const preFoldRegionIds = new Set(operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []));
+  if (route === 'local') foldCompatibleCarriedOperationsV1(operations, submittedSlotKeys, clauses, submittedIds);
   if (operations.length > 8) return refuse('capacity');
   // Subject-aware vignette placement lands before the ledger consolidates clauses, so both carry the same values.
   if (route === 'local' && request.photoStatistics?.subjectBounds) {
@@ -1716,6 +1722,10 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     syncCarriedExecutableToGraph: route === 'local',
   });
   let nextRegions = graph.regions;
+  const postFoldRegionIds = new Set<string>([
+    ...operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
+    ...(graph.protection ? [graph.protection.regionId] : []),
+  ]);
   if (followKind === 'undo' || followKind === 'first' || followKind === 'reset') {
     const targetRegions = (followKind === 'undo'
       ? input.conversation?.lastStep?.before
@@ -1723,11 +1733,14 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
         ? input.conversation?.firstStep?.after
         : input.conversation?.baselineGraph)?.regions ?? [];
     const usedIds = new Set<string>([
-      ...operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
-      ...(graph.protection ? [graph.protection.regionId] : []),
+      ...postFoldRegionIds,
       ...targetRegions.map(r => r.regionId),
     ]);
     nextRegions = graph.regions.filter(r => r.provenance !== 'local-match' || usedIds.has(r.regionId));
+  } else if (preFoldRegionIds.size > postFoldRegionIds.size) {
+    nextRegions = graph.regions.filter(
+      r => r.provenance !== 'local-match' || !preFoldRegionIds.has(r.regionId) || postFoldRegionIds.has(r.regionId),
+    );
   }
   sortOperations({ ...graph, regions: nextRegions }, operations);
   const nextGraph = parseCreativeAssignmentGraphV1({ ...graph, regions: nextRegions, operations });

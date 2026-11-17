@@ -1,6 +1,6 @@
 import { AUTOMATION_LLM_TOOL_MANIFEST, automationApiSafeToolName, automationApiToolDefinitions, automationCanonicalToolName } from './llmToolManifest';
 import { AI_TREATMENT_PROVIDER_DTO_SCHEMA } from '@/lib/automation/project/aiTreatmentPlanningContract';
-import { PROJECT_INTENT_PROVIDER_DTO_SCHEMA } from '@/lib/automation/project/projectIntentPlanningSchema';
+import { PROJECT_INTENT_DISCLOSED_TOOL_NAMES, PROJECT_INTENT_PROVIDER_DTO_SCHEMA } from '@/lib/automation/project/projectIntentPlanningSchema';
 
 export interface AutomationFunctionToolDefinition {
   description: string;
@@ -196,7 +196,7 @@ export function projectIntentPlanningToolDefinitionsForRound(
       name: automationApiSafeToolName('gimpshop.describe_tool'),
       parameters: {
         additionalProperties: false,
-        properties: { tool: { enum: AUTOMATION_LLM_TOOL_MANIFEST.tools.map((tool) => tool.name), type: 'string' } },
+        properties: { tool: { enum: [...PROJECT_INTENT_DISCLOSED_TOOL_NAMES], type: 'string' } },
         required: ['tool'],
         type: 'object',
       },

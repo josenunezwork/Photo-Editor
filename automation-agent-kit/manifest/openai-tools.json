@@ -4374,5 +4374,845 @@
       }
     },
     "x_gimpshopToolName": "gimpshop.run_project_batch"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_get_project_batch_status",
+    "description": "Read the durable state and per-document outcomes of a local project batch without replaying it.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "jobId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "jobId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.get_project_batch_status"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_list_project_documents",
+    "description": "Read a page of local photo metadata, edited state, version counts and optional small thumbnails.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "thumbnails": {
+          "type": "boolean"
+        },
+        "query": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "flag": {
+              "enum": [
+                "any",
+                "pick",
+                "reject",
+                "unflagged"
+              ]
+            },
+            "rating": {
+              "enum": [
+                "any",
+                "unrated",
+                1,
+                2,
+                3,
+                4,
+                5
+              ]
+            },
+            "camera": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "capture": {
+              "enum": [
+                "any",
+                "known",
+                "unknown"
+              ]
+            },
+            "from": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "to": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "source": {
+              "enum": [
+                "any",
+                "snapshot",
+                "handle",
+                "remote-pending",
+                "remote-handle"
+              ]
+            },
+            "structure": {
+              "enum": [
+                "any",
+                "editable",
+                "flattened",
+                "unspecified"
+              ]
+            },
+            "versions": {
+              "enum": [
+                "any",
+                "recorded",
+                "none"
+              ]
+            }
+          },
+          "required": []
+        },
+        "sort": {
+          "enum": [
+            "added",
+            "capture",
+            "rating",
+            "title"
+          ]
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.list_project_documents"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_query_project_documents",
+    "description": "Resolve the same title, rating threshold, flag, capture, camera and source filters as the project UI. Returns an explicit page of IDs, never hidden selection authority.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "thumbnails": {
+          "type": "boolean"
+        },
+        "query": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "flag": {
+              "enum": [
+                "any",
+                "pick",
+                "reject",
+                "unflagged"
+              ]
+            },
+            "rating": {
+              "enum": [
+                "any",
+                "unrated",
+                1,
+                2,
+                3,
+                4,
+                5
+              ]
+            },
+            "camera": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "capture": {
+              "enum": [
+                "any",
+                "known",
+                "unknown"
+              ]
+            },
+            "from": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "to": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "source": {
+              "enum": [
+                "any",
+                "snapshot",
+                "handle",
+                "remote-pending",
+                "remote-handle"
+              ]
+            },
+            "structure": {
+              "enum": [
+                "any",
+                "editable",
+                "flattened",
+                "unspecified"
+              ]
+            },
+            "versions": {
+              "enum": [
+                "any",
+                "recorded",
+                "none"
+              ]
+            }
+          },
+          "required": []
+        },
+        "sort": {
+          "enum": [
+            "added",
+            "capture",
+            "rating",
+            "title"
+          ]
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.query_project_documents"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_add_photos_to_project",
+    "description": "Add local PNG, JPEG or WebP data URLs (snapshot by default, explicit local-original keeps original bytes in device storage) through the project UI ingestion path; report added IDs and independent skips with reasons.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "photos": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "dataUrl": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100000000
+              },
+              "storage": {
+                "enum": [
+                  "snapshot",
+                  "local-original"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "dataUrl"
+            ]
+          }
+        }
+      },
+      "required": [
+        "projectId",
+        "photos"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.add_photos_to_project"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_set_document_rating",
+    "description": "Set or clear the star rating for an explicit selection of project documents.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "rating": {
+          "enum": [
+            null,
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "documentIds",
+        "rating"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.set_document_rating"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_set_document_flag",
+    "description": "Pick, reject or clear the cull flag for an explicit selection of project documents.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "flag": {
+          "enum": [
+            null,
+            "pick",
+            "reject"
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "documentIds",
+        "flag"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.set_document_flag"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_rename_documents",
+    "description": "Rename one photo or a selection atomically with a pattern; {n} is a one-based sequence. Returns one guarded Undo token.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "documentIds",
+        "pattern"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.rename_documents"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_undo_rename_documents",
+    "description": "Undo one atomic rename if the project incarnation and every renamed title still match.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "undoToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "undoToken"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.undo_rename_documents"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_save_document_version",
+    "description": "Save the edited open document to its exact linked project photo as an editable version. Refuses mismatched or changed documents.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "documentId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.save_document_version"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_list_versions",
+    "description": "List local saved version metadata without tile IDs or image bytes.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "documentId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.list_versions"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_restore_version",
+    "description": "Restore one saved head through the Library store, retaining the outgoing head as a version.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "versionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "documentId",
+        "versionId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.restore_version"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_export_documents",
+    "description": "Render a selection locally with an explicit format, long edge and quality. Returns requested download names; the CLI confirms files written.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "preset": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "format": {
+              "enum": [
+                "jpeg",
+                "png",
+                "webp"
+              ]
+            },
+            "longEdge": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8192
+            },
+            "quality": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "format",
+            "longEdge"
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "documentIds",
+        "preset"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.export_documents"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_archive_project",
+    "description": "Archive a local project while retaining all photos and versions.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.archive_project"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_unarchive_project",
+    "description": "Return an archived project to the active Library.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.unarchive_project"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_delete_project",
+    "description": "Move a project to Recently deleted, retaining its data. Permanent deletion is unavailable.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.delete_project"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_restore_project",
+    "description": "Restore a project from Recently deleted.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.restore_project"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_get_project_brief",
+    "description": "Read the local standing project brief.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.get_project_brief"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_set_project_brief",
+    "description": "Set the validated local standing brief; null clears it. Does not start editing or contact a provider.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "brief": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "objective": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "keep": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "avoid": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "successChecks": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            }
+          },
+          "required": [
+            "objective",
+            "keep",
+            "avoid",
+            "successChecks"
+          ]
+        }
+      },
+      "required": [
+        "projectId",
+        "brief"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.set_project_brief"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_rename_project",
+    "description": "Rename a saved local project through the same Library store action as the UI.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "projectId",
+        "name"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.rename_project"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_run_project_selection",
+    "description": "Queue the existing durable project batch for explicit document IDs in project order; returns a job receipt, not completion.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "recipe": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000000
+        },
+        "variables": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 10000
+          }
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 96
+        }
+      },
+      "required": [
+        "projectId",
+        "documentIds",
+        "recipe"
+      ]
+    },
+    "x_gimpshopToolName": "gimpshop.run_project_selection"
   }
 ]

@@ -16,4 +16,10 @@ describe('Ask source refusal', () => {
     expect(askSourceRefusalCopy({ reason: 'unsupported', source: 'translucent' })).toBe(ASK_COPY.quickEditsNeedOpaque);
     expect(askSourceRefusalCopy({ reason: 'busy' })).toBe(ASK_REFUSAL_COPY.busy);
   });
+  it('explains draft and photo capacity in plain words without saying "resource limit"', () => {
+    expect(ASK_REFUSAL_COPY.capacity).not.toMatch(/resource limit/i);
+    expect(ASK_REFUSAL_COPY.capacity).toMatch(/Keep this draft first/i);
+    expect(askSourceRefusalCopy({ reason: 'capacity' })).not.toMatch(/resource limit/i);
+    expect(askSourceRefusalCopy({ reason: 'capacity' })).toMatch(/too large/i);
+  });
 });

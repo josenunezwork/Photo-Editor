@@ -10,7 +10,10 @@ import {
   parseProjectIntentPlanningDto,
   projectIntentCapabilityIndex,
   projectIntentDescribeToolResult,
+  projectIntentDisclosesTool,
 } from './projectIntentPlanningContract';
+import { AUTOMATION_AGENT_CAPABILITIES } from '@/lib/automation/recipe/agentCapabilities';
+import { PROJECT_INTENT_CAPABILITY_DISCLOSURE_MAX_BYTES, projectIntentPlanningInstruction } from './projectIntentDisclosure';
 import { PROJECT_INTENT_PROVIDER_DTO_SCHEMA as PROJECT_INTENT_PROVIDER_DTO_SCHEMA_NEUTRAL } from './projectIntentPlanningSchema';
 import { automationFullToolDefinitions, projectIntentPlanningToolDefinitionsForRound } from '@/lib/automation/recipe/toolCatalog';
 
@@ -28,7 +31,7 @@ describe('project intent planning contract', () => {
   it('offers only a local describe selector and terminal intent submission, materially smaller than generic tools', () => {
     const tools = projectIntentPlanningToolDefinitionsForRound(0, []);
     expect(tools.map((tool) => tool.name)).toEqual(['gimpshop_describe_tool', 'gimpshop_submit_project_intent']);
-    expect((tools[0]?.parameters as { properties: { tool: { enum: string[] } } }).properties.tool.enum).toEqual(AUTOMATION_LLM_TOOL_MANIFEST.tools.map((tool) => tool.name));
+    expect((tools[0]?.parameters as { properties: { tool: { enum: string[] } } }).properties.tool.enum).toEqual(AUTOMATION_LLM_TOOL_MANIFEST.tools.filter(projectIntentDisclosesTool).map((tool) => tool.name));
     expect(new TextEncoder().encode(JSON.stringify(tools)).byteLength).toBeLessThan(new TextEncoder().encode(JSON.stringify(automationFullToolDefinitions())).byteLength);
     expect(JSON.stringify(PROJECT_INTENT_PROVIDER_DTO_SCHEMA)).not.toMatch(/projectId|targetId|version|classification|confirmed|allowUi|canary|witness|snapshot|idempotency|fingerprint|provider/i);
     expect(PROJECT_INTENT_PROVIDER_DTO_SCHEMA).toBe(PROJECT_INTENT_PROVIDER_DTO_SCHEMA_NEUTRAL);
@@ -96,10 +99,26 @@ describe('project intent planning contract', () => {
     expect(batch).toEqual(projectIntentDescribeToolResult('gimpshop.run_project_batch').contract?.parameters);
   });
 
+  it('never discloses a Library-acting or ID-taking capability to planning-only Project Intent', () => {
+    const libraryTools = new Set(AUTOMATION_AGENT_CAPABILITIES.filter((capability) => capability.sideEffect === 'project-library')
+      .map((capability) => ('toolName' in capability && capability.toolName) || `gimpshop.${capability.command.replaceAll('-', '_')}`));
+    const disclosed = projectIntentCapabilityIndex().map((entry) => entry.toolName);
+    expect(libraryTools.size).toBeGreaterThan(20);
+    expect(disclosed.filter((name) => libraryTools.has(name))).toEqual([]);
+    for (const tool of AUTOMATION_LLM_TOOL_MANIFEST.tools.filter((candidate) => disclosed.includes(candidate.name) && candidate.name !== 'gimpshop.run_project_batch')) {
+      expect((tool.inputSchema as { required?: string[] }).required ?? []).not.toContain('projectId');
+      expect((tool.inputSchema as { required?: string[] }).required ?? []).not.toContain('documentIds');
+    }
+    expect(projectIntentDescribeToolResult('gimpshop.delete_project')).toEqual({ ok: false, readOnly: true });
+    const instruction = projectIntentPlanningInstruction('Warm every portrait.', 2, projectIntentCapabilityIndex());
+    const disclosure = instruction.split('\n').find((line) => line.startsWith('Compact capabilities: '))!.slice('Compact capabilities: '.length);
+    expect(new TextEncoder().encode(disclosure).byteLength).toBeLessThanOrEqual(PROJECT_INTENT_CAPABILITY_DISCLOSURE_MAX_BYTES);
+  });
+
   it('reaches and classifies all 19 canonical tools from local manifest metadata', () => {
     const index = projectIntentCapabilityIndex();
     expect(index).toHaveLength(19);
-    expect(index.map((entry) => entry.toolName)).toEqual(AUTOMATION_LLM_TOOL_MANIFEST.tools.map((tool) => tool.name));
+    expect(index.map((entry) => entry.toolName)).toEqual(AUTOMATION_LLM_TOOL_MANIFEST.tools.filter(projectIntentDisclosesTool).map((tool) => tool.name));
     expect(index.find((entry) => entry.toolName === 'gimpshop.get_status')?.executable).toBe(false);
     expect(index.find((entry) => entry.toolName === 'gimpshop.run_project_batch')?.classification.replay).toBe('batch-safe');
     expect(JSON.stringify(index)).not.toMatch(/allowUi|confirmed|idempotencyKey|projectId|targetId/);

@@ -73,7 +73,7 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     const view = await drafted({ reply: { kind: 'draft', text: 'Back to your photo.', parts: [] }, strength: { percent: 0 } });
     const zero: CreativeAssignmentViewV1 = { ...view, actions: { ...view.actions, keep: { enabled: false, reason: 'invalid-input' } } };
     render(<AskExperience {...props(zero)} />);
-    expect(within(bar()).getByTitle('Back to your photo.')).not.toBeNull();
+    expect(within(bar()).getByTitle('Back to your photo')).not.toBeNull();
     const keep = within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
     expect(keep.disabled).toBe(true);
     const status = within(bar()).getByText(ASK_COPY.samePhoto);
@@ -142,12 +142,17 @@ describe('MAGIC1 A2 item 1: one dispatch per frame', () => {
 });
 
 describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', () => {
-  it('shows the reply line in the conversation and as the bar’s name', async () => {
-    render(<AskExperience {...props(await drafted())} />);
+  it('shows the reply line as a sentence in the conversation and without a trailing period on the bar', async () => {
+    const rendered = render(<AskExperience {...props(await drafted())} />);
     expect(within(bar()).getByTitle('Warmer, +48 %')).not.toBeNull();
     const reply = document.querySelector('[data-ask-reply="true"]')!;
-    expect(reply.textContent).toBe('Warmer, +48 %');
+    expect(reply.textContent).toBe('Warmer, +48 %.');
     expect(screen.queryByText('Here’s a draft.')).toBeNull();
+
+    const withPeriod = await drafted({ reply: { kind: 'draft', text: 'Made the background white.', parts: [] } });
+    rendered.rerender(<AskExperience {...props(withPeriod)} />);
+    expect(within(bar()).getByTitle('Made the background white')).not.toBeNull();
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Made the background white.');
   });
 
   it('a hint is Ask’s line; the bar keeps naming the draft and Keep is unchanged', async () => {
@@ -219,6 +224,39 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
     rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: false, onUndo, undone: true } })} />);
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
+  });
+
+  it('summarises the whole multi-change draft beside Kept. even when the last turn was an undo', async () => {
+    const view = await drafted();
+    const multiDraft: CreativeAssignmentViewV1 = {
+      ...view,
+      reply: { kind: 'draft', text: 'Undid the extra warming.', parts: [] },
+      currentDraft: {
+        ...view.currentDraft!,
+        graph: {
+          ...view.currentDraft!.graph,
+          operations: [
+            { kind: 'brightness-contrast', instanceId: 'bc-1', scope: { kind: 'whole-photo' }, brightnessPermille: 180, contrastPermille: 150 },
+            { kind: 'temperature', instanceId: 'temp-1', scope: { kind: 'whole-photo' }, temperaturePermille: 220, tintPermille: 0 },
+            { kind: 'clarity', instanceId: 'cl-1', scope: { kind: 'whole-photo' }, amountPermille: 140, radiusPixels: 24 },
+            { kind: 'vignette', instanceId: 'vig-1', scope: { kind: 'whole-photo' }, vignettePermille: -150 },
+          ],
+        },
+      },
+    };
+    const rendered = render(<AskExperience {...props(multiDraft)} />);
+    const kept: CreativeAssignmentViewV1 = {
+      ...multiDraft,
+      publication: 'committed',
+      publicationReview: null,
+      displayedFrame: null,
+      presentation: 'live-document',
+      strength: null,
+      announcement: { id: 'kept-multi', code: 'committed' },
+    };
+    rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: true, onUndo: vi.fn() } })} />);
+    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent)
+      .toBe('Brighter, warmer, more contrast, more clarity, +1 more');
   });
 
   it('keeps the bar seat stable when a visible toast stack arrives and leaves', async () => {

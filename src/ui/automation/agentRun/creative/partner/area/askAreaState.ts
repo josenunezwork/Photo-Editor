@@ -24,6 +24,7 @@ export interface AskPendingAreaRequest {
   readonly key: string;
   readonly text: string;
   readonly prompt: string;
+  readonly mode?: Exclude<AskAreaToolMode, 'idle'>;
 }
 
 export interface AskAreaSnapshot extends ActiveAskArea {
@@ -134,10 +135,11 @@ export function toggleAskAreaToolMode(toolMode: Exclude<AskAreaToolMode, 'idle'>
   setAskAreaToolMode(state.toolMode === toolMode ? 'idle' : toolMode);
 }
 
-/** Arms a one-gesture live drag on the canvas for a part-targeted request without switching editor tools. */
+/** Arms a one-gesture live click or drag on the canvas for a targeted request without switching editor tools. */
 export function beginAskAreaPendingRequest(request: AskPendingAreaRequest): void {
+  const mode = request.mode ?? 'brush';
   if (
-    state.toolMode === 'brush'
+    state.toolMode === mode
     && state.pendingRequest?.key === request.key
     && state.pendingRequest.text === request.text
     && state.pendingRequest.prompt === request.prompt
@@ -146,7 +148,7 @@ export function beginAskAreaPendingRequest(request: AskPendingAreaRequest): void
   }
   state = {
     ...state,
-    toolMode: 'brush',
+    toolMode: mode,
     finding: false,
     pendingRequest: request,
   };
@@ -197,6 +199,17 @@ export function subscribeAskAreaPendingRequestComplete(
   return () => {
     pendingCompleteListeners.delete(listener);
   };
+}
+
+/**
+ * A one-click subject confirmation found no clean edge: keep the request waiting, switch it to Brush
+ * and say so, rather than completing it with a rough disc.
+ */
+export function refuseAskAreaPointConfirm(prompt: string): void {
+  const pending = state.pendingRequest;
+  if (!pending || pending.mode !== 'point') return;
+  state = { ...state, toolMode: 'brush', finding: false, pendingRequest: { ...pending, prompt, mode: 'brush' } };
+  emit();
 }
 
 export function setAskAreaFinding(finding: boolean): void {

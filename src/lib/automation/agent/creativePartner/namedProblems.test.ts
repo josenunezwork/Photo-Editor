@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analysePhotoStatistics } from './photoStatistics';
-import { colourCastOperations, measuredColourCastCorrection, readColourCastRequest, readPhotoComplaint } from './namedProblems';
+import { CAST_MAX_TEMPERATURE, CAST_SMALL_TEMPERATURE, colourCastOperations, measuredColourCastCorrection, readColourCastRequest, readPhotoComplaint } from './namedProblems';
 
 const photo = (r: number, g = r, b = r) => analysePhotoStatistics(new Uint8Array(Array.from({ length: 100 }, () => [r, g, b, 255]).flat()))!;
 
@@ -33,4 +33,24 @@ it('corrects the two axes of a red cast without turning it magenta', () => {
   const op = colourCastOperations(photo(145, 115, 100), 'red').find(op => op.kind === 'temperature')!;
   expect(op.temperaturePermille).toBeLessThan(0);
   expect(op.tintPermille).toBeLessThan(0);
+});
+
+it('caps a named blue-cast correction by the measured neutral bias and moderate ceiling without overshooting', () => {
+  const slightBlue = photo(116, 120, 126);
+  const slightOp = measuredColourCastCorrection(slightBlue, 'blue');
+  expect(slightOp.kind).toBe('temperature');
+  if (slightOp.kind === 'temperature') {
+    const t = slightOp.temperaturePermille / 1000;
+    const afterRed = (116 / 255) * (1 + 0.3 * t);
+    const afterBlue = (126 / 255) * (1 - 0.3 * t);
+    // Never pushes measured neutrals past neutral into warm/yellow.
+    expect(afterRed).toBeLessThanOrEqual(afterBlue + 1e-6);
+  }
+
+  const strongCyanWindow = photo(96, 120, 155);
+  const strongOp = measuredColourCastCorrection(strongCyanWindow, 'blue');
+  expect(strongOp).toMatchObject({ kind: 'temperature', temperaturePermille: CAST_MAX_TEMPERATURE });
+
+  const afterWarmDraft = measuredColourCastCorrection(strongCyanWindow, 'blue', { temperaturePermille: 230, tintPermille: 0 });
+  expect(afterWarmDraft).toMatchObject({ kind: 'temperature', temperaturePermille: CAST_SMALL_TEMPERATURE });
 });

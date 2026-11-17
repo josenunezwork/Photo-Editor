@@ -8,7 +8,8 @@ void main() {
   gl_Position = vec4(pos, 0.0, 1.0);
 }`;
 
-const coarseCellFragmentShader = `#version 300 es
+function coarseCellFragmentShader(): string {
+  return `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -21,16 +22,36 @@ out vec4 outColor;
 ${colorManagementGLSL}
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
-  int px = min(uSize.x - 1, int(floor((float(cell.x) + 0.5) * float(uSize.x) / float(uGrid.x))));
-  int py = min(uSize.y - 1, int(floor((float(cell.y) + 0.5) * float(uSize.y) / float(uGrid.y))));
-  vec4 src = texelFetch(uSource, ivec2(px, uSize.y - 1 - py), 0);
-  vec3 srgb = clamp(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), 0.0, 1.0);
-  ivec2 seedCoord = (uSeedSize.x == uGrid.x && uSeedSize.y == uGrid.y) ? cell : ivec2(px, py);
+  int cxPx = min(uSize.x - 1, int(floor((float(cell.x) + 0.5) * float(uSize.x) / float(uGrid.x))));
+  int cyPx = min(uSize.y - 1, int(floor((float(cell.y) + 0.5) * float(uSize.y) / float(uGrid.y))));
+  ivec2 seedCoord = (uSeedSize.x == uGrid.x && uSeedSize.y == uGrid.y) ? cell : ivec2(cxPx, cyPx);
   float alpha = texelFetch(uSeed, seedCoord, 0).r;
-  outColor = vec4(srgb, alpha);
-}`;
 
-const refinePassFragmentShader = `#version 300 es
+  if (uSize.x >= uGrid.x * 12 && uSize.y >= uGrid.y * 12) {
+    int subStepX = max(1, uSize.x / (uGrid.x * 5));
+    int subStepY = max(1, uSize.y / (uGrid.y * 5));
+    ivec3 sumRgb = ivec3(0);
+    for (int syOff = -1; syOff <= 1; syOff++) {
+      int sy = clamp(cyPx + syOff * subStepY, 0, uSize.y - 1);
+      for (int sxOff = -1; sxOff <= 1; sxOff++) {
+        int sx = clamp(cxPx + sxOff * subStepX, 0, uSize.x - 1);
+        vec4 s = texelFetch(uSource, ivec2(sx, uSize.y - 1 - sy), 0);
+        vec3 sSrgb = clamp(linear_to_srgb(clamp(s.rgb, 0.0, 1.0)), 0.0, 1.0);
+        sumRgb += ivec3(floor(sSrgb * 255.0 + 0.5));
+      }
+    }
+    ivec3 avgByte = (sumRgb + ivec3(4)) / 9;
+    outColor = vec4(vec3(avgByte) / 255.0, alpha);
+  } else {
+    vec4 src = texelFetch(uSource, ivec2(cxPx, uSize.y - 1 - cyPx), 0);
+    vec3 srgb = clamp(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), 0.0, 1.0);
+    outColor = vec4(srgb, alpha);
+  }
+}`;
+}
+
+function refinePassFragmentShader(): string {
+  return `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -51,32 +72,66 @@ void main() {
   float fx = gx - float(x0);
   float fy = gy - float(y0);
 
+  int yyMin = max(0, y0 - 2);
+  int yyMax = min(uGrid.y - 1, y0 + 2);
+  int xxMin = max(0, x0 - 2);
+  int xxMax = min(uGrid.x - 1, x0 + 2);
+
+  bool stencilAllZero = true;
+  bool stencilAllOpaque = true;
+  for (int dy = 0; dy < 5; dy++) {
+    int yy = yyMin + dy;
+    if (yy > yyMax) break;
+    for (int dx = 0; dx < 5; dx++) {
+      int xx = xxMin + dx;
+      if (xx > xxMax) break;
+      float cv = floor(texelFetch(uCoarse, ivec2(xx, yy), 0).a * 255.0 + 0.5);
+      if (cv != 0.0) stencilAllZero = false;
+      if (cv != 255.0) stencilAllOpaque = false;
+    }
+  }
+  if (stencilAllZero) {
+    outAlpha = 0.0;
+    return;
+  }
+  if (stencilAllOpaque) {
+    outAlpha = 1.0;
+    return;
+  }
+
   float c00 = floor(texelFetch(uCoarse, ivec2(x0, y0), 0).a * 255.0 + 0.5);
   float c01 = floor(texelFetch(uCoarse, ivec2(x1, y0), 0).a * 255.0 + 0.5);
   float c10 = floor(texelFetch(uCoarse, ivec2(x0, y1), 0).a * 255.0 + 0.5);
   float c11 = floor(texelFetch(uCoarse, ivec2(x1, y1), 0).a * 255.0 + 0.5);
-  if (c00 == 0.0 && c01 == 0.0 && c10 == 0.0 && c11 == 0.0) {
-    outAlpha = 0.0;
-    return;
-  }
   float smoothAlpha = mix(mix(c00, c01, fx), mix(c10, c11, fx), fy);
-  if (smoothAlpha <= 0.0) {
-    outAlpha = 0.0;
-    return;
-  }
-  if (smoothAlpha >= 255.0) {
-    outAlpha = 1.0;
-    return;
-  }
 
   vec3 srcLin = clamp(texelFetch(uSource, ivec2(coord.x, uSize.y - 1 - coord.y), 0).rgb, 0.0, 1.0);
   vec3 srcSrgb255 = floor(clamp(linear_to_srgb(srcLin), 0.0, 1.0) * 255.0 + 0.5);
   vec3 pixLin = srgb_to_linear(srcSrgb255 / 255.0);
 
-  int yyMin = max(0, y0 - 1);
-  int yyMax = min(uGrid.y - 1, y0 + 2);
-  int xxMin = max(0, x0 - 1);
-  int xxMax = min(uGrid.x - 1, x0 + 2);
+  float bSpaceW = 0.0;
+  vec3 bSpaceLin = vec3(0.0);
+  for (int dy = 0; dy < 5; dy++) {
+    int yy = yyMin + dy;
+    if (yy > yyMax) break;
+    float dy2 = (float(yy) - gy) * (float(yy) - gy);
+    for (int dx = 0; dx < 5; dx++) {
+      int xx = xxMin + dx;
+      if (xx > xxMax) break;
+      vec4 cell = texelFetch(uCoarse, ivec2(xx, yy), 0);
+      float sampleAlpha = floor(cell.a * 255.0 + 0.5);
+      float bgFrac = 1.0 - sampleAlpha / 255.0;
+      if (bgFrac <= 0.0) continue;
+      float spatial = (float(xx) - gx) * (float(xx) - gx) + dy2;
+      float spBin = min(32.0, floor(spatial * 2.0 + 0.5));
+      float sw = exp(-spBin / 3.0) * bgFrac;
+      vec3 cellSrgb255 = floor(cell.rgb * 255.0 + 0.5);
+      bSpaceW += sw;
+      bSpaceLin += sw * srgb_to_linear(cellSrgb255 / 255.0);
+    }
+  }
+  bool hasBgRef = bSpaceW > 0.00001;
+  vec3 refBg = hasBgRef ? (bSpaceLin / bSpaceW) : vec3(0.0);
 
   float weighted = 0.0;
   float total = 0.0;
@@ -84,12 +139,14 @@ void main() {
   float bw = 0.0;
   vec3 fLin = vec3(0.0);
   vec3 bLin = vec3(0.0);
+  float fTrueW = 0.0;
+  vec3 fTrueLin = vec3(0.0);
 
-  for (int dy = 0; dy < 4; dy++) {
+  for (int dy = 0; dy < 5; dy++) {
     int yy = yyMin + dy;
     if (yy > yyMax) break;
     float dy2 = (float(yy) - gy) * (float(yy) - gy);
-    for (int dx = 0; dx < 4; dx++) {
+    for (int dx = 0; dx < 5; dx++) {
       int xx = xxMin + dx;
       if (xx > xxMax) break;
       vec4 cell = texelFetch(uCoarse, ivec2(xx, yy), 0);
@@ -99,7 +156,8 @@ void main() {
       int distBin = min(6099, int(dot(diffSrgb, diffSrgb)) >> 5);
       float spatial = (float(xx) - gx) * (float(xx) - gx) + dy2;
       float spBin = min(32.0, floor(spatial * 2.0 + 0.5));
-      float weight = exp(-float(distBin) * 32.0 / 3200.0) * exp(-spBin / 3.0);
+      float spWeight = exp(-spBin / 3.0);
+      float weight = exp(-float(distBin) * 32.0 / 3200.0) * spWeight;
       total += weight;
       weighted += weight * sampleAlpha;
       vec3 cellLin = srgb_to_linear(cellSrgb255 / 255.0);
@@ -110,20 +168,65 @@ void main() {
       bw += bg;
       fLin += fg * cellLin;
       bLin += bg * cellLin;
+      if (fraction > 0.0 && hasBgRef) {
+        float distinct = clamp(length(cellLin - refBg) / 0.08, 0.02, 1.0);
+        float tw = spWeight * fraction * distinct;
+        fTrueW += tw;
+        fTrueLin += tw * cellLin;
+      }
     }
   }
 
-  float val = total > 0.00001 ? weighted / total : smoothAlpha;
-  if (fw > 0.0 && bw > 0.0) {
-    vec3 bMean = bLin / bw;
-    vec3 line = fLin / fw - bMean;
+  float val = (smoothAlpha == 0.0 || smoothAlpha == 255.0)
+    ? smoothAlpha
+    : (total > 0.00001 ? weighted / total : smoothAlpha);
+  bool useTrueEndpoints = hasBgRef && fTrueW > 0.00001;
+  if ((fw > 0.0 && bw > 0.0) || useTrueEndpoints) {
+    vec3 bMean = (bw > bSpaceW * 0.1 && bw > 0.0) ? (bLin / bw) : refBg;
+    vec3 fMean = (fw > 0.0) ? (fLin / fw) : (fTrueLin / fTrueW);
+    if (useTrueEndpoints) {
+      vec3 rawLine = fMean - bMean;
+      float rawContrast = dot(rawLine, rawLine);
+      vec3 trueMean = fTrueLin / fTrueW;
+      vec3 trueLine = trueMean - refBg;
+      float trueContrast = dot(trueLine, trueLine);
+      if (rawContrast <= (20.0 / 255.0) * (20.0 / 255.0) && trueContrast > (20.0 / 255.0) * (20.0 / 255.0)) {
+        fMean = trueMean;
+      }
+    }
+    vec3 line = fMean - bMean;
     float contrast = dot(line, line);
     if (contrast > (20.0 / 255.0) * (20.0 / 255.0)) {
-      val = 255.0 * clamp(dot(pixLin - bMean, line) / contrast, 0.0, 1.0);
+      float proj = clamp(dot(pixLin - bMean, line) / contrast, 0.0, 1.0);
+      float dBg = length(pixLin - bMean);
+      float dFg = length(fMean - pixLin);
+      float affinity = clamp(((dBg - dFg) / max(0.04, dBg + dFg)) * 0.5 + 0.5, 0.0, 1.0);
+      float lineAlpha = 255.0 * proj;
+      if (smoothAlpha <= 0.5) {
+        float recover = clamp((affinity - 0.74) / 0.18, 0.0, 1.0)
+          * clamp((dBg - 0.085) / 0.08, 0.0, 1.0);
+        float spatialSupport = clamp((weighted / max(0.00001, total)) / 92.0, 0.0, 1.0);
+        val = lineAlpha * recover * spatialSupport;
+      } else if (smoothAlpha >= 254.5) {
+        float pocket = clamp((0.32 - affinity) / 0.22, 0.0, 1.0)
+          * clamp((sqrt(contrast) - 0.09) / 0.09, 0.0, 1.0);
+        val = 255.0 * (1.0 - pocket) + lineAlpha * pocket;
+      } else {
+        float sNorm = smoothAlpha / 255.0;
+        if (sNorm < 0.28 && dBg < 0.032 && affinity < 0.30) {
+          val = 0.0;
+        } else if (sNorm < 0.28) {
+          float fleckGuard = max(sNorm * 0.55, clamp((dBg - 0.024) / 0.045, 0.0, 1.0));
+          val = lineAlpha * fleckGuard;
+        } else {
+          val = lineAlpha;
+        }
+      }
     }
   }
   outAlpha = floor(clamp(val, 0.0, 255.0) + 0.5) / 255.0;
 }`;
+}
 
 const featherHorizontalFragmentShader = `#version 300 es
 precision highp float;
@@ -338,8 +441,8 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
     if (!refineProg && pendingRefine) { refineProg = finalizePendingProgram(gl, pendingRefine); pendingRefine = null; }
     if (!featherHProg && pendingFeatherH) { featherHProg = finalizePendingProgram(gl, pendingFeatherH); pendingFeatherH = null; }
     if (!featherVProg && pendingFeatherV) { featherVProg = finalizePendingProgram(gl, pendingFeatherV); pendingFeatherV = null; }
-    coarseProg ??= compileProgram(gl, coarseCellFragmentShader);
-    refineProg ??= compileProgram(gl, refinePassFragmentShader);
+    coarseProg ??= compileProgram(gl, coarseCellFragmentShader());
+    refineProg ??= compileProgram(gl, refinePassFragmentShader());
     featherHProg ??= compileProgram(gl, featherHorizontalFragmentShader);
     featherVProg ??= compileProgram(gl, featherVerticalPackFragmentShader);
     return Boolean(vao && coarseProg && refineProg && featherHProg && featherVProg);
@@ -532,8 +635,8 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
       if (vao && coarseProg && refineProg && featherHProg && featherVProg) return;
       withCreativePartnerCaptureGlStateV1(gl, () => {
         vao ??= gl.createVertexArray();
-        if (!coarseProg && !pendingCoarse) pendingCoarse = startProgramCompile(gl, coarseCellFragmentShader);
-        if (!refineProg && !pendingRefine) pendingRefine = startProgramCompile(gl, refinePassFragmentShader);
+        if (!coarseProg && !pendingCoarse) pendingCoarse = startProgramCompile(gl, coarseCellFragmentShader());
+        if (!refineProg && !pendingRefine) pendingRefine = startProgramCompile(gl, refinePassFragmentShader());
         if (!featherHProg && !pendingFeatherH) pendingFeatherH = startProgramCompile(gl, featherHorizontalFragmentShader);
         if (!featherVProg && !pendingFeatherV) pendingFeatherV = startProgramCompile(gl, featherVerticalPackFragmentShader);
         gl.flush?.();

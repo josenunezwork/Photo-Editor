@@ -6,6 +6,21 @@ type SubjectCutoutResult = Awaited<ReturnType<typeof computeSubjectCutout>>;
 export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & ({ kind: 'warm' } | { kind: 'cutout'; source: SubjectCutoutSource });
 export type SubjectCutoutWorkerResponse = { id: number } & ({ ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null } | { ok: false; error: string });
 
+/**
+ * A fresh instance of the subject-cutout worker. Project photo measurements post their own
+ * `photo-measurement` messages to one, so they ship no second copy of the segmentation code.
+ */
+export function createSubjectCutoutWorker(): Worker {
+  // LiteRT uses importScripts. Vite serves ESM in development, so import that module inside a classic worker.
+  if (!import.meta.env.DEV || typeof URL.createObjectURL !== 'function') return new Worker(workerUrl);
+  const url = new URL(workerUrl, document.baseURI).toString();
+  const bootstrap = URL.createObjectURL(new Blob([
+    `const queued = []; self.onmessage = event => queued.push(event); import(${JSON.stringify(url)}).then(() => { const handle = self.onmessage; for (const event of queued) handle(event); }).catch(error => { throw error; });`,
+  ], { type: 'text/javascript' }));
+  try { return new Worker(bootstrap); }
+  finally { URL.revokeObjectURL(bootstrap); }
+}
+
 let worker: Worker | null = null;
 let serial = 0;
 const pending = new Map<number, { resolve: (result: SubjectCutoutResult) => void; reject: (error: Error) => void; cleanup: () => void; onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void }>();
@@ -24,15 +39,7 @@ export function runSubjectCutoutWorker(
 ): Promise<SubjectCutoutResult> {
   signal.throwIfAborted();
   if (!worker) {
-    // LiteRT uses importScripts. Vite serves ESM in development, so import that module inside a classic worker.
-    if (import.meta.env.DEV && typeof URL.createObjectURL === 'function') {
-      const url = new URL(workerUrl, document.baseURI).toString();
-      const bootstrap = URL.createObjectURL(new Blob([
-        `const queued = []; self.onmessage = event => queued.push(event); import(${JSON.stringify(url)}).then(() => { const handle = self.onmessage; for (const event of queued) handle(event); }).catch(error => { throw error; });`,
-      ], { type: 'text/javascript' }));
-      worker = new Worker(bootstrap);
-      URL.revokeObjectURL(bootstrap);
-    } else worker = new Worker(workerUrl);
+    worker = createSubjectCutoutWorker();
     worker.onmessage = ({ data }: MessageEvent<SubjectCutoutWorkerResponse>) => {
       const request = pending.get(data.id);
       if (!request) return;

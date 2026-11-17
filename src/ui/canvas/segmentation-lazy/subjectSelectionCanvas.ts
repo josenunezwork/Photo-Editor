@@ -42,8 +42,12 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       if (!renderer || document !== source.identity) return null;
       const sample = renderer.captureCompositeSample(withoutSelection(document), 1500);
       // Shader compilation is synchronous; idle preparation leaves it for the explicit selection command.
-      if (!warming) renderer.warmSubjectCutoutGpuRefiner();
-      markDirty();
+      // Offscreen composite sampling preserves GL state, so idle warming must not mark the canvas dirty
+      // and trip its own frame-activity guard into an abort-and-reschedule loop.
+      if (!warming) {
+        renderer.warmSubjectCutoutGpuRefiner();
+        markDirty();
+      }
       return sample;
     },
     capturePreviewAsync: async (source, signal) => {
@@ -51,14 +55,18 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       if (!renderer || document !== source.identity) return null;
       if (typeof renderer.captureCompositeSampleAsync !== 'function') {
         const sample = renderer.captureCompositeSample(withoutSelection(document), 1500);
-        if (!warming) renderer.warmSubjectCutoutGpuRefiner();
-        markDirty();
+        if (!warming) {
+          renderer.warmSubjectCutoutGpuRefiner();
+          markDirty();
+        }
         return sample;
       }
       const sample = await renderer.captureCompositeSampleAsync(withoutSelection(document), 1500, signal);
       if (!sample || signal.aborted || useEditorStore.getState().document !== source.identity) return null;
-      if (!warming) renderer.warmSubjectCutoutGpuRefiner();
-      markDirty();
+      if (!warming) {
+        renderer.warmSubjectCutoutGpuRefiner();
+        markDirty();
+      }
       return sample;
     },
     refineFullFromSource: async (source, seed, grid, signal) => {

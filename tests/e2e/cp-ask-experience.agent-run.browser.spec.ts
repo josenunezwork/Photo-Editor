@@ -275,13 +275,12 @@ test('CP19 public Ask: an unmet clause from an earlier request never demotes the
   expect(kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)).toEqual(['color-temperature']);
   expect(kept.layers[0]!.effects[0]!.params.temperature).toBeGreaterThan(0);
   expect(kept.layers[0]!.sourceHash).toBe(source.layers[0]!.sourceHash);
-  // One reversible edit was kept — the announcement says kept, not partial — and the clause the
-  // person never withdrew is still there to answer or withdraw.
+  // One reversible edit was kept — the announcement says kept, not partial — and the unmet-clause
+  // card clears on Keep so unserved earlier phrases never linger below Kept.
   await expect(host.locator('[data-ask-decision="kept"]')).toHaveCount(1);
   await expect(host.getByRole('heading', { name: ASK_COPY.kept, exact: true })).toBeVisible();
   await expect(host.getByText(ASK_ANNOUNCEMENT_COPY.committed, { exact: true })).toHaveCount(1);
-  await expect(remaining.getByText(unsupported, { exact: true })).toBeVisible();
-  await expect(remaining.getByRole('heading', { name: ASK_COPY.remaining, exact: true })).toBeVisible();
+  await expect(remaining).toHaveCount(0);
   await attachCpEvidence(testInfo, 'carried-clause-receipts.json', JSON.stringify({ source, kept }), 'application/json');
   errors.assertClean();
 });
