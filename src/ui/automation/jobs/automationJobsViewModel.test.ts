@@ -1,3 +1,4 @@
+import { JOB_OUTCOME_COPY, automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
@@ -616,7 +617,7 @@ describe('automation jobs view model', () => {
     ];
 
     expect(automationJobOutcomeSummary(source)).toEqual({
-      text: 'Succeeded: 4 targets settled: 3 targets processed · 1 target skipped · 2 browser download requests initiated.',
+      text: automationJobOutcomeLabel(source),
       hasMetrics: true,
     });
   });
@@ -642,7 +643,7 @@ describe('automation jobs view model', () => {
     };
     expect(
       automationJobOutcomeSummary(terminalBatch('succeeded'))?.text,
-    ).toContain('succeeded');
+    ).toBe(JOB_OUTCOME_COPY.legacyDone);
     expect(
       automationJobOutcomeSummary(terminalBatch('failed'))?.text,
     ).toContain('failed');
@@ -1374,3 +1375,12 @@ describe('a cancel request the runner outran', () => {
     expect(automationJobLateCancelNotice(paused)).toBeNull();
   });
 });
+
+ it('uses the photo outcome in both the Jobs list and completion announcement', () => {
+   const source = job('succeeded');
+   source.batchSummary = { total: 20, completed: 20, processed: 14, skipped: 6, needsCheck: 2,
+     exported: 0, nextOrdinal: 20, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
+   expect(automationJobOutcomeSummary(source)?.text).toBe(automationJobOutcomeLabel(source));
+   expect(automationJobLiveStatus(source)).toBe(automationJobOutcomeLabel(source));
+   expect(automationJobOutcomeSummary(source)?.text).not.toContain('Succeeded');
+ });

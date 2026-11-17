@@ -231,6 +231,10 @@ describe('AutomationJobCoordinator', () => {
     const items = (await database.listItems(queued.id)).items;
     expect(items[0]).toMatchObject({ status: 'skipped', exportCount: 0, skipReason: 'Needs a check: uncertain matte' });
     expect(items[1]).toMatchObject({ status: 'succeeded' });
+    expect(items[0]?.needsCheck).toBe(true);
+    const review = await database.readTargetResultsSnapshot(queued.id);
+    expect(review.status === 'available' && review.snapshot.rows[0]?.needsCheck).toBe(true);
+    expect((await database.load(queued.id)).job?.batchSummary).toMatchObject({ processed: 1, skipped: 1, needsCheck: 1 });
     expect(run).toHaveBeenCalledTimes(2);
   });
 

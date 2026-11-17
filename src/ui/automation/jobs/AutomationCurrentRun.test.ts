@@ -1,3 +1,4 @@
+import { automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { describe, expect, it } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
@@ -165,7 +166,7 @@ describe('automationCurrentRunPresentation', () => {
     ).toMatchObject({
       kind: 'available',
       category: 'terminal',
-      statusLabel: 'Succeeded',
+      statusLabel: automationJobOutcomeLabel(projectBatch('succeeded')),
     });
     expect(
       automationCurrentRunPresentation(projectBatch('succeeded'), 'ready'),
@@ -179,4 +180,12 @@ describe('automationCurrentRunPresentation', () => {
   expect(automationCurrentRunWorkflow(job)).toBe('recipe');
   job.plan.attachments = [{ kind: 'project-document', id: 'a', projectId: 'p', documentRefId: 'a', name: 'A', approvedCanary: true }];
   expect(automationCurrentRunWorkflow(job)).toBe('reviewed');
+});
+
+it('heads a finished recipe with changed, skipped and check counts', () => {
+  const source = projectBatch('succeeded');
+  source.batchSummary = { ...source.batchSummary!, total: 4, completed: 4, processed: 2, skipped: 2, needsCheck: 1 };
+  expect(automationCurrentRunPresentation(source, 'ready')).toMatchObject({
+    statusLabel: automationJobOutcomeLabel(source), liveStatus: automationJobOutcomeLabel(source),
+  });
 });

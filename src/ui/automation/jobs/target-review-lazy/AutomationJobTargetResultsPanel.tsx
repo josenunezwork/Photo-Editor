@@ -80,7 +80,7 @@ export function AutomationJobTargetResults({
             {review?.result && review.result.status !== 'available' ? <p className="text-secondary" role="status">{automationJobTargetResultsUnavailable(review.result)}</p> : null}
             {feedback ? <p className="text-secondary" role="status">{feedback}</p> : null}
             {snapshot ? <CapturedTargetResults key={review?.jobId} snapshot={snapshot}
-              previews={review?.previews} fallbackBeforeUrls={review?.fallbackBeforeUrls}
+              initialNeedsReview={review?.attentionOnly ?? false} previews={review?.previews} fallbackBeforeUrls={review?.fallbackBeforeUrls}
               targetSources={review?.targetSources}
               loading={review?.loading ?? false} onDownloadMatching={onDownloadMatching} /> : null}
           </div>
@@ -93,8 +93,9 @@ export function AutomationJobTargetResults({
   );
 }
 
-function CapturedTargetResults({ snapshot, previews, fallbackBeforeUrls, targetSources, loading, onDownloadMatching }: {
+function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbackBeforeUrls, targetSources, loading, onDownloadMatching }: {
   readonly snapshot: AutomationJobTargetResultsSnapshot;
+  readonly initialNeedsReview: boolean;
   readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
   readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
   readonly targetSources?: ReadonlyMap<number, BatchTargetNativeSource>;
@@ -102,7 +103,7 @@ function CapturedTargetResults({ snapshot, previews, fallbackBeforeUrls, targetS
   readonly onDownloadMatching: AutomationJobTargetResultsProps['onDownloadMatching'];
 }) {
   const copy = TARGET_RESULTS_REVIEW_COPY;
-  const [needsReview, setNeedsReview] = useState(false);
+  const [needsReview, setNeedsReview] = useState(initialNeedsReview);
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const attentionRows = snapshot.rows.filter(automationJobTargetResultNeedsReview);
   const hasHardFailure = attentionRows.some((row) => !(row.evidence === 'matched' && row.status === 'skipped'));
@@ -179,7 +180,7 @@ function CapturedTargetResults({ snapshot, previews, fallbackBeforeUrls, targetS
     </button>
     {loadState === 'failed' ? <p className="text-secondary" role="status">{copy.investigationFailed}</p> : null}
     {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring rounded" key="workspace" ref={workspaceRef} role="group" tabIndex={-1}>
-      <Workspace snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onDownloadMatching={onDownloadMatching} />
+      <Workspace initialFilter={needsReview ? 'needs-review' : 'all'} snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onDownloadMatching={onDownloadMatching} />
     </div> : page ? <div className="space-y-3" key="basic" ref={bindBasicReview}>
               {attentionRows.length > 0 ? (
                 <div

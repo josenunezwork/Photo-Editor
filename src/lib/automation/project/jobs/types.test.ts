@@ -515,3 +515,18 @@ describe('CR9 — the library-version receipt is evidence with exact states', ()
     }
   });
 });
+
+ it('preserves optional check counts and rejects impossible subsets while accepting legacy records', () => {
+  const summary = { total: 3, completed: 3, processed: 1, skipped: 2, exported: 0, nextOrdinal: 3,
+    activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
+  const record = { ...attentionRecord('succeeded'), batchSummary: summary };
+  expect(decodeAutomationJobRecord(record)?.batchSummary?.needsCheck).toBeUndefined();
+  expect(decodeAutomationJobRecord({ ...record, batchSummary: { ...summary, needsCheck: 1 } })?.batchSummary?.needsCheck).toBe(1);
+  for (const needsCheck of [-1, 3, 0.5, '1'])
+    expect(decodeAutomationJobRecord({ ...record, batchSummary: { ...summary, needsCheck } })).toBeNull();
+  const item = { jobId: 'job', ordinal: 0, attachmentId: 'a', documentRefId: 'd', status: 'skipped',
+    startedAt: 1, endedAt: 2, exportCount: 0, skipReason: 'Needs a check', needsCheck: true };
+  expect(decodeAutomationJobItem(item)?.needsCheck).toBe(true);
+  expect(decodeAutomationJobItem({ ...item, needsCheck: false })).toBeNull();
+  expect(decodeAutomationJobItem({ ...item, status: 'succeeded', skipReason: null })).toBeNull();
+ });

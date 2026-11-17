@@ -34,7 +34,7 @@ export function AutomationJobControlOutcome({ outcome, latest = false, pending =
       {saved ? <>
         <h3 className="mt-2 font-medium text-primary">{AUTOMATION_JOB_CONTROL_OUTCOME_COPY.savedHeading}</h3>
         <dl className="mt-1 grid gap-x-3 gap-y-1 text-secondary sm:grid-cols-[auto_1fr]">
-          <dt>{AUTOMATION_JOB_CONTROL_OUTCOME_COPY.status}</dt><dd>{automationJobStatusLabel(saved.status)}</dd>
+          <dt>{AUTOMATION_JOB_CONTROL_OUTCOME_COPY.status}</dt><dd>{saved.outcomeLabel ?? automationJobStatusLabel(saved.status)}</dd>
           <dt>{AUTOMATION_JOB_CONTROL_OUTCOME_COPY.control}</dt><dd>{saved.control === 'none'
             ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.noControl : saved.control === 'pause'
               ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.pauseControl : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.cancelControl}</dd>

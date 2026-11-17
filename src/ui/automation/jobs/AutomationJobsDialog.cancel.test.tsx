@@ -1,3 +1,4 @@
+import { automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 // @vitest-environment jsdom
 /**
  * R107 — the Cancel confirmation on a live batch.
@@ -144,8 +145,11 @@ describe('cancelling a live batch', () => {
         const narration = document.querySelector<HTMLElement>(
           '[data-automation-job="batch-job"] [data-automation-job-narration="status"]',
         );
-        expect(narration?.textContent).toContain(status === 'succeeded' ? 'Succeeded.' : `${status[0]!.toUpperCase()}${status.slice(1)}.`);
-        expect(narration?.textContent).toContain('1 of 2 targets settled: 1 processed target · 0 skipped targets.');
+        if (status === 'succeeded') expect(narration?.textContent).toContain(automationJobOutcomeLabel(batch(status)));
+        else {
+          expect(narration?.textContent).toContain(`${status[0]!.toUpperCase()}${status.slice(1)}.`);
+          expect(narration?.textContent).toContain('1 of 2 targets settled: 1 processed target · 0 skipped targets.');
+        }
       });
     },
   );
@@ -350,4 +354,17 @@ describe('cancelling a live batch', () => {
       screen.getByText('Cancel request pending at the next safe checkpoint.'),
     ).toBeTruthy();
   });
+});
+
+it.each([
+  ['succeeded', 'bg-warn-surface'], ['failed', 'bg-danger-surface'], ['cancelled', 'bg-hover'],
+] as const)('keeps the %s outcome badge frame and its outcome colour', (status, colour) => {
+  const source = batch(status);
+  source.batchSummary = { ...source.batchSummary!, completed: 2, processed: 1, skipped: 1,
+    nextOrdinal: 2, activeOrdinal: null, activeTimeMs: null };
+  useAutomationJobsStore.setState({ jobs: [source] });
+  render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+  const badge = screen.getAllByText(automationJobOutcomeLabel(source)).find(node => node.tagName === 'SPAN');
+  expect(badge?.className).toContain('rounded border');
+  expect(badge?.className).toContain(colour);
 });

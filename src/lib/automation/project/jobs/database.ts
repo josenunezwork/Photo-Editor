@@ -1626,13 +1626,13 @@ export class AutomationJobsDatabase {
       return { status: 'updated', job: next };
     });
   }
-  async skipItem(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string): Promise<AutomationJobMutationResult> {
-    assertTextSafe(reason, 'item skip reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'skipped', 0, reason);
+  async skipItem(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string, needsCheck = false): Promise<AutomationJobMutationResult> {
+    assertTextSafe(reason, 'item skip reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'skipped', 0, reason, undefined, undefined, undefined, needsCheck);
   }
   async markItemUncertain(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string): Promise<AutomationJobMutationResult> {
     assertTextSafe(reason, 'item uncertainty reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'uncertain', 0, reason);
   }
-  private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1, projectResult?: AutomationProjectResultReceipt): Promise<AutomationJobMutationResult> {
+  private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1, projectResult?: AutomationProjectResultReceipt, needsCheck = false): Promise<AutomationJobMutationResult> {
     // Canonical replay uses WebCrypto and therefore cannot run inside the
     // short-lived IDB write transaction. Capture the complete adaptive state,
     // validate it before opening that transaction, then require those exact
@@ -1681,9 +1681,9 @@ export class AutomationJobsDatabase {
         || item.libraryVersion.priorTileId !== libraryVersion.priorTileId
         || item.libraryVersion.state !== 'prepared')) return { status: 'invalid-transition' };
       if (status === 'succeeded' && (record.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || record.plan.kind === CREATIVE_SERIES_JOB_KIND) && !libraryVersion) return { status: 'invalid-transition' };
-      const nextItem: AutomationJobItem = { ...item, status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}), ...(status === 'succeeded' && projectResult ? { projectResult } : {}) };
+      const nextItem: AutomationJobItem = { ...item, status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(needsCheck ? { needsCheck: true as const } : {}), ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}), ...(status === 'succeeded' && projectResult ? { projectResult } : {}) };
       const completed = status === 'uncertain' ? summary.completed : summary.completed + 1;
-      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, completed, processed: summary.processed + (status === 'succeeded' ? 1 : 0), skipped: summary.skipped + (status === 'skipped' ? 1 : 0), exported: summary.exported + additionalExports, nextOrdinal: status === 'uncertain' ? summary.nextOrdinal : ordinal + 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: status === 'uncertain' ? 'uncertain' as const : summary.resumeSafety } }, this.policy);
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, completed, processed: summary.processed + (status === 'succeeded' ? 1 : 0), skipped: summary.skipped + (status === 'skipped' ? 1 : 0), ...(summary.needsCheck !== undefined || needsCheck ? { needsCheck: (summary.needsCheck ?? 0) + (needsCheck ? 1 : 0) } : {}), exported: summary.exported + additionalExports, nextOrdinal: status === 'uncertain' ? summary.nextOrdinal : ordinal + 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: status === 'uncertain' ? 'uncertain' as const : summary.resumeSafety } }, this.policy);
       await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next)); return { status: 'updated', job: next };
     });
   }

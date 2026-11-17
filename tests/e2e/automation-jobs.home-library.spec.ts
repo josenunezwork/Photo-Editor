@@ -1,3 +1,4 @@
+import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { automationJobBatchProgressLabel } from '@/ui/automation/jobs/automationJobsViewModel';
@@ -1100,7 +1101,7 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   await expect(job).toBeVisible({ timeout: 15_000 });
   await expect(job).toContainText('Project: Automation Queue Journey');
   await expect(job).toContainText(
-    /Queued|Running|Succeeded|Failed|Cancelled|Interrupted|Paused/,
+    /Queued|Running|Done|Failed|Cancelled|Interrupted|Paused/,
   );
   await expect(
     jobs.locator('[aria-label="Local automation privacy"]'),
@@ -2047,17 +2048,17 @@ test('discloses local pixel checks lazily, unsure first, without touching the jo
 
   const large = jobs.locator('[data-automation-job="large-artifacts"]');
   await expect(large).toBeVisible();
-  // The truthful outcome sentence is unchanged, and the disclosure is its
+  // The outcome sentence precedes the disclosure, which is its
   // immediate next sibling rather than anything above it. This fixture's job
   // carries no report artifact, so `automationJobOutcomeSummary` states the
-  // non-metric outcome; the adjacent-sibling selector is what proves the
+  // durable photo counts; the adjacent-sibling selector is what proves the
   // ordering, so a disclosure that floated above the sentence would go red.
   await expect(large).toContainText(
-    'Project batch succeeded with 1 selected target.',
+    automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, true),
   );
   await expect(
     large.locator(
-      'p:has-text("Project batch succeeded with 1 selected target.") + details > summary',
+      `p:has-text("${automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, true)}") + details > summary`,
     ),
   ).toHaveText('Pixel checks');
 

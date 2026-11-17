@@ -1,3 +1,4 @@
+import { automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import type { AutomationJobMutationResult } from '@/lib/automation/project/jobs/database';
 import { automationJobNeedsAttention, type AutomationJobRecord, type AutomationJobStatus } from '@/lib/automation/project/jobs/types';
 
@@ -21,6 +22,7 @@ export type AutomationJobControlKind = AutomationJobControlCommand['kind'] | 'ch
 
 export interface AutomationJobSavedControlState {
   readonly status: AutomationJobStatus;
+  readonly outcomeLabel?: string;
   readonly control: AutomationJobRecord['control']['kind'];
   readonly pinned: boolean;
   readonly notBeforeAt: number | null;
@@ -53,7 +55,7 @@ export interface AutomationJobControlOutcomeRecord {
 export const AUTOMATION_JOB_CONTROL_OUTCOME_LIMIT = 32;
 
 export function automationJobSavedControlState(job: AutomationJobRecord): AutomationJobSavedControlState {
-  return { status: job.status, control: job.control.kind, pinned: job.pinned,
+  return { status: job.status, outcomeLabel: automationJobOutcomeLabel(job), control: job.control.kind, pinned: job.pinned,
     notBeforeAt: job.notBeforeAt ?? null, updatedAt: job.updatedAt,
     attentionReviewedAt: job.attentionReviewedAt ?? null, needsAttention: automationJobNeedsAttention(job) };
 }

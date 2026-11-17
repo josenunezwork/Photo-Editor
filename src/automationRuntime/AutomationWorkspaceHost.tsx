@@ -122,7 +122,7 @@ type JobsFocusReturn =
 
 export type AutomationJobsOpenRequest =
   | { readonly kind: 'agent-capability' }
-  | { readonly kind: 'job-attention'; readonly jobId: string }
+  | { readonly kind: 'job-attention' | 'job-results'; readonly jobId: string }
   /** CR8 — a session pixel-check notification opening its exact named record. */
   | { readonly kind: 'job-critic'; readonly jobId: string }
   | { readonly kind: 'project-l'; readonly token: string };
@@ -133,7 +133,7 @@ export function automationJobsOpenRequest(event: Event): AutomationJobsOpenReque
   if (!detail || typeof detail !== 'object') return null;
   const opener = (detail as { opener?: unknown }).opener;
   if (opener === 'agent-capability') return { kind: 'agent-capability' };
-  if (opener === 'job-attention' || opener === 'job-critic') {
+  if (opener === 'job-attention' || opener === 'job-critic' || opener === 'job-results') {
     const jobId = (detail as { jobId?: unknown }).jobId;
     return typeof jobId === 'string' && jobId.length > 0 ? { kind: opener, jobId } : null;
   }
@@ -148,7 +148,7 @@ export interface AutomationJobsExactTarget {
   /** A host-owned nonce prevents an older lazy dialog from consuming a newer request. */
   readonly requestToken: string;
   /** The host uses the matched request source when consuming session notices. */
-  readonly source?: 'job-attention' | 'job-critic';
+  readonly source?: 'job-attention' | 'job-critic' | 'job-results';
 }
 
 export function automationJobsExactTargetMatches(
@@ -297,7 +297,7 @@ export function AutomationWorkspaceHost() {
       if (!request) return;
       if (request.kind === 'project-l') {
         jobsFocusReturnRef.current = request;
-      } else if (request.kind === 'job-attention' || request.kind === 'job-critic') {
+      } else if (request.kind === 'job-attention' || request.kind === 'job-critic' || request.kind === 'job-results') {
         const opener = document.activeElement;
         jobsFocusReturnRef.current = {
           kind: 'review',
@@ -309,7 +309,7 @@ export function AutomationWorkspaceHost() {
           ? { kind: 'workspace', element: goal }
           : { kind: 'launcher' };
       }
-      replaceJobsExactTarget(request.kind === 'job-attention' || request.kind === 'job-critic'
+      replaceJobsExactTarget(request.kind === 'job-attention' || request.kind === 'job-critic' || request.kind === 'job-results'
         ? { jobId: request.jobId, requestToken: crypto.randomUUID(), source: request.kind }
         : null);
       setFocusJobsAttention(false);

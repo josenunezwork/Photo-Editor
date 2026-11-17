@@ -54,7 +54,7 @@ export function JobHistoryReview({ owner, liveUpdatedAt, onRestoreFocus }: JobHi
         </header>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-[12px]">
           <Dialog.Description className="leading-5 text-secondary">{copy.description}</Dialog.Description>
-          {job ? <p className="text-secondary">{jobHistoryCapture('job', job.capturedAt)} {jobHistoryStatus(job.status)}</p> : null}
+          {job ? <p className="text-secondary">{jobHistoryCapture('job', job.capturedAt)} {job.outcomeLabel ?? jobHistoryStatus(job.status)}</p> : null}
           {events ? <p className="text-secondary">{jobHistoryCapture('events', events.capturedAt)}</p> : null}
           {job && job.updatedAt !== liveUpdatedAt ? <p className="rounded border border-warn-border bg-warn-surface p-3 text-primary" role="status">{copy.changed}</p> : null}
           <div className="flex flex-wrap gap-2">

@@ -10,8 +10,7 @@ import {
 import { GEMINI_PLANNING_PROFILE_ROUTES } from '@/lib/automation/provider/providerDefaults';
 import type { ProjectIntentCompanionPlanRequest } from '@/lib/automation/provider/projectIntentCompanion';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
-import { automationJobsBatchOutcomeSummary } from '@/ui/automation/jobs/automationJobsCopy';
-import { automationJobStatusLabel } from '@/ui/automation/jobs/automationJobsViewModel';
+import { automationJobPhotoCountsLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { projectAutomationDiscardLocalWorkCopy } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import {
   openProjectPhotoDetails,
@@ -5419,7 +5418,7 @@ test('imports a strict text-treatment plan, reviews a real canary, and queues on
   expect(expectedJobName).toBe(`AI Treatment · Resize, Text · ${planMarker}`);
   const job = jobs.getByRole('article').filter({ hasText: expectedJobName });
   await expect(job).toBeVisible({ timeout: 30_000 });
-  await expect(job).toContainText(/Queued|Running|Succeeded/);
+  await expect(job).toContainText(/Queued|Running|Done/);
   const technicalDetails = job.getByText('Technical Details').locator('..');
   await technicalDetails.locator('summary').click();
   await expect(technicalDetails).toContainText('Selected Targets');
@@ -5431,7 +5430,7 @@ test('imports a strict text-treatment plan, reviews a real canary, and queues on
   await expect
     .poll(async () => (await job.textContent()) ?? '', { timeout: 60_000 })
     .toContain(
-      automationJobsBatchOutcomeSummary(automationJobStatusLabel('succeeded'), { processed: 1, skipped: 0, exported: 1 }),
+      automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, true),
     );
   browserErrors.assertClean();
 });
@@ -5654,7 +5653,7 @@ test('imports a compound frozen-look plan, reviews ordered steps, and queues its
   await expect
     .poll(async () => (await job.textContent()) ?? '', { timeout: 60_000 })
     .toContain(
-      automationJobsBatchOutcomeSummary(automationJobStatusLabel('succeeded'), { processed: 1, skipped: 0, exported: 1 }),
+      automationJobPhotoCountsLabel({ processed: 1, skipped: 0 }, true),
     );
   browserErrors.assertClean();
 });

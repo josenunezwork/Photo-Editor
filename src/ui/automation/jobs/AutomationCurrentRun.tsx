@@ -1,3 +1,4 @@
+import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_COPY, openAutomationJobSkippedPhotos } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import type {
   AutomationJobRecord,
   AutomationJobStatus,
@@ -12,7 +13,6 @@ import {
   automationJobLateCancelNotice,
   automationJobLiveStatus,
   automationJobSelectedTargetCount,
-  automationJobStatusLabel,
 } from './automationJobsViewModel';
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
 import { AUTOMATION_CURRENT_RUN_STALE_COPY } from './automationCurrentRunCopy';
@@ -86,7 +86,7 @@ export function automationCurrentRunPresentation(
     selected: automationJobSelectedTargetCount(job),
     skipped: progress?.skipped ?? null,
     status: job.status,
-    statusLabel: automationJobStatusLabel(job.status),
+    statusLabel: automationJobOutcomeLabel(job),
     total: progress?.total ?? 0,
   };
 }
@@ -268,6 +268,9 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             {presentation.statusLabel}
           </span>
         </div>
+        {job && automationJobHasSkippedPhotos(job) ? <button type="button"
+          className="focus-ring mt-3 min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+          onClick={() => openAutomationJobSkippedPhotos(job.id)}>{JOB_OUTCOME_COPY.reviewSkipped}</button> : null}
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-[12px] sm:grid-cols-5">
           <div>
             <dt className="text-muted">Selected</dt>

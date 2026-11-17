@@ -907,7 +907,7 @@ test('CP3 §12 AI & Batch Treatment in the agentic artifact: import-only plannin
   const job = jobs.getByRole('article').filter({ hasText: 'Social Pack Starter' });
   await expect(job).toBeVisible({ timeout: 60_000 });
   await expect(job).toContainText('Project: Agentic Batch Treatment');
-  await expect(job).toContainText(/Queued|Running|Succeeded|Failed|Cancelled|Interrupted|Paused/);
+  await expect(job).toContainText(/Queued|Running|Done|Failed|Cancelled|Interrupted|Paused/);
   // Escape dismisses the inbox and hands the planner back. The header Close
   // control is present, but clicking it while the planner is mounted behind
   // the inbox did not dismiss it (red item R57-2).
@@ -1358,7 +1358,7 @@ test('CP3 saving another project brief in the agentic artifact leaves the curren
 
 /** The status words a Jobs row displays; used to record what this case observed. */
 const AGENTIC_JOB_STATUS_WORDS =
-  /(Queued|Running|Paused|Succeeded|Failed|Cancelled|Interrupted)/u;
+  /(Queued|Running|Paused|Done|Failed|Cancelled|Interrupted)/u;
 
 async function agenticJobStatus(row: Locator): Promise<string> {
   // A row that is between two sections for one frame is not an error; returning
@@ -1493,7 +1493,7 @@ test('CP3 §12 Jobs control in the agentic artifact: a real Batch Treatment paus
   expect(
     observed,
     `this case must act on a live job; observed: ${observed.join(' → ')}`,
-  ).not.toContain('Succeeded');
+  ).not.toContain('Done');
   // The pause settles at a completed target boundary, which is what makes a
   // resume defensible; the row says so in the product's own words.
   await expect(row).toContainText('Resume continues only the remaining targets.', live);

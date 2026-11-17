@@ -118,7 +118,7 @@ describe('Jobs control outcomes with native durable controls', () => {
       inspection: { phase: 'captured', state: { pinned: true, status: 'queued', control: 'none', notBeforeAt: null, attentionReviewedAt: null, needsAttention: false } },
     });
     expect(Object.keys(h.result.current.latest?.inspection?.state ?? {}).sort()).toEqual([
-      'attentionReviewedAt', 'control', 'needsAttention', 'notBeforeAt', 'pinned', 'status', 'updatedAt',
+      'attentionReviewedAt', 'control', 'needsAttention', 'notBeforeAt', 'outcomeLabel', 'pinned', 'status', 'updatedAt',
     ]);
   });
 

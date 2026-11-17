@@ -12,7 +12,7 @@ export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
   readFailed: 'Could not read the local target results. Refresh Results to try again.',
   missing: 'This job is no longer available in local storage.',
   corruptJob: 'This job’s durable metadata is inconsistent. Target outcomes cannot be verified.',
-  unsupported: 'Target Results is available for ordinary project batches.',
+  unsupported: 'Target Results is available for project recipe and set jobs.',
   download: 'Download Target Results CSV',
   preparing: 'Preparing Target Results…',
   preparationFailed: 'Could not prepare the target results CSV. No download was requested.',

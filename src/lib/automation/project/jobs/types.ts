@@ -246,6 +246,8 @@ export interface AutomationJobItem {
   /** Browser download requests observed after this target's recipe completed. */
   exportCount: number;
   skipReason: string | null;
+  /** A skipped recipe explicitly asked for a human check. */
+  needsCheck?: true;
   /** Immutable local measurement/decision receipt written before target execution. */
   resolvedDecision?: AutomationJobResolvedDecision;
   /** Fenced after-state receipt written after the local mutation and before export. */
@@ -429,6 +431,8 @@ export interface AutomationJobBatchSummary {
   completed: number;
   processed: number;
   skipped: number;
+  /** Subset of skipped targets; absent in older records. */
+  needsCheck?: number;
   exported: number;
   nextOrdinal: number;
   activeOrdinal: number | null;
@@ -1160,10 +1164,11 @@ function decodeOutcome(value: unknown): AutomationJobOutcome | null {
 }
 
 export function decodeAutomationJobItem(value: unknown): AutomationJobItem | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'projectResult', 'reviewDecision', 'libraryReviewJournal'])
+  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'needsCheck', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'projectResult', 'reviewDecision', 'libraryReviewJournal'])
     || !isNonEmptyString(value.jobId) || !isNonNegativeInteger(value.ordinal) || !isNonEmptyString(value.attachmentId)
     || !isNonEmptyString(value.documentRefId) || !['pending', 'running', 'succeeded', 'skipped', 'uncertain'].includes(String(value.status))
     || !isNonNegativeInteger(value.exportCount) || !(value.skipReason === null || isSafeDisplayText(value.skipReason, 2_000))) return null;
+  if (value.needsCheck !== undefined && (value.needsCheck !== true || value.status !== 'skipped')) return null;
   if (value.projectResult !== undefined && (value.status !== 'succeeded' || !isObject(value.projectResult)
     || !hasOnlyKeys(value.projectResult, ['tileDocumentId', 'projectUpdatedAt'])
     || !isNonEmptyString(value.projectResult.tileDocumentId) || !isFiniteNumber(value.projectResult.projectUpdatedAt))) return null;
@@ -1221,10 +1226,11 @@ export function decodeAutomationJobItem(value: unknown): AutomationJobItem | nul
 }
 
 function decodeAutomationJobBatchSummary(value: unknown): AutomationJobBatchSummary | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['total', 'completed', 'processed', 'skipped', 'exported', 'nextOrdinal', 'activeOrdinal', 'activeTimeMs', 'resumeSafety'])
+  if (!isObject(value) || !hasOnlyKeys(value, ['total', 'completed', 'processed', 'skipped', 'needsCheck', 'exported', 'nextOrdinal', 'activeOrdinal', 'activeTimeMs', 'resumeSafety'])
     || ![value.total, value.completed, value.processed, value.skipped, value.exported, value.nextOrdinal].every(isNonNegativeInteger)
     || !((): boolean => { const s = value as unknown as AutomationJobBatchSummary; return s.total <= 10_000 && s.completed <= s.total && s.processed <= s.total && s.skipped <= s.total && s.processed + s.skipped === s.completed && s.nextOrdinal <= s.total && (s.activeOrdinal === null || (isNonNegativeInteger(s.activeOrdinal) && s.activeOrdinal < s.total)) && (s.activeTimeMs === null || isFiniteNumber(s.activeTimeMs) && s.activeTimeMs >= 0); })()
     || !['safe', 'uncertain'].includes(String(value.resumeSafety))) return null;
+  if (value.needsCheck !== undefined && (!isNonNegativeInteger(value.needsCheck) || value.needsCheck > Number(value.skipped))) return null;
   const summary = value as unknown as AutomationJobBatchSummary;
   if ((summary.activeOrdinal === null) !== (summary.activeTimeMs === null)) return null;
   if (summary.activeOrdinal !== null && summary.resumeSafety !== 'safe') return null;
