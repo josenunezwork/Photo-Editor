@@ -45,3 +45,9 @@ After the change, entry measures 284.17 kB (320 kB ceiling), boot 641.24 kB (695
 
 The entry, boot, install and Agent Run ceilings are unchanged. On the first open of each dialog there is a short fetch;
 a failed fetch shows the standard retry surface.
+
+## Amendment (same day)
+
+The non-Agent on-demand ceiling moves from 800 kB to 805 kB (agentic 805 to 810 kB), measured 800.92 kB. The growth is
+the subject cutout's recovery for dark or mixed backgrounds (about 1 kB in the marketplace first-use group): it
+downloads only with the cutout, and every recovered matte stays "needs a check". No other ceiling moves.

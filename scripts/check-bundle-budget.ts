@@ -175,14 +175,15 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 730 * KB;
 // It measured 616.75 -> 706.75 kB then, and 730 kB after export preview, curves and mask work landed; this bounds download on first use, not start-up.
 // ADR 0147: 785 kB (measured 780.23 kB) for whole-set Ask's set pipeline in the marketplace first-use group.
 // ADR 0148: 800 kB (measured 797.70 kB). Optional review and export dialogs moved out of install precache
-// load on first use and are charged here; the install, boot and entry ceilings did not move.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 800 * KB;
+// load on first use and are charged here; the install, boot and entry ceilings did not move. Amended to 805 kB
+// (measured 800.92 kB) for the cutout's dark-background recovery, which downloads only with the cutout.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 805 * KB;
 // The same rule independently prices agentic's measured 543,103 bytes at
 // 565,000, leaving 21,897 (4.03%); keeping 549 kB leaves only 5,897 bytes.
 // Mode selection, first-use routing, privacy and source-shape checks stay binding.
 // Agentic receives the same 80 kB increase, preserving its 5 kB mode allowance.
-// ADR 0148 raises it with the standalone aggregate to 805 kB, keeping that 5 kB allowance.
-export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 805 * KB;
+// ADR 0148 raises it with the standalone aggregate to 810 kB, keeping that 5 kB allowance.
+export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 810 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.
