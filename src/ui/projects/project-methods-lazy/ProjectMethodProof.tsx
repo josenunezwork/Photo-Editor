@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { localThumbnail } from './projectMethodFlow';
 import { methodSampleTrialView } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ProjectSampleTrial } from './projectMethodFlow';
@@ -42,7 +43,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, accepted, rejected,
         <figcaption className="text-[11px] text-secondary">{COPY.before}</figcaption>
         <div className="grid h-[240px] place-items-center overflow-hidden rounded border border-border bg-input">
           {crops && result?.status === 'checks-passed' ? <RgbaView crop={crops.before} label={`${title} ${COPY.before} ${COPY.actual}`} pixels={result.candidate.source} />
-            : ref?.thumbnail ? <img alt={`${title} ${COPY.before}`} className="max-h-full max-w-full object-contain" src={ref.thumbnail} /> : null}
+            : localThumbnail(ref) ? <img alt={`${title} ${COPY.before}`} className="max-h-full max-w-full object-contain" src={localThumbnail(ref)!} /> : null}
         </div>
       </figure>
       <figure className="grid gap-1">

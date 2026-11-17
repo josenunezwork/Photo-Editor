@@ -86,7 +86,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       // A proven non-publication withdraws its intent so the photo can be kept later; the store refuses the withdrawal
       // if a publication receipt exists, and then the intent stays the no-replay fence.
       if (error instanceof ProjectMethodNotPublishedError) {
-        try { if ((await ports.database.releaseMethodKeepIntent(jobId, ordinal, intent)).status === 'updated') return 'not-kept'; } catch { /* Fall through to uncertain. */ }
+        try { if ((await ports.database.releaseMethodKeepIntent(jobId, ordinal, intent, error.markerWritten)).status === 'updated') return 'not-kept'; } catch { /* Fall through to uncertain. */ }
       }
       try { await ports.database.writeMethodKeepJournal(jobId, ordinal, intent, { ...intent, state: 'uncertain' }); } catch { /* The intent remains the no-replay fence. */ }
       return 'uncertain';

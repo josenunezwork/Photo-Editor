@@ -9,7 +9,10 @@ export const PROJECT_METHOD_FILE_DECODER = 'browser-srgb-file-v1';
 /** Reads one project photo on this device. Nothing here prompts for access or leaves the device. */
 export async function readProjectMethodSource(project: LibraryProject, documentRefId: string,
   options: { readonly ensureReadPermission?: (handle: FileSystemFileHandle) => Promise<boolean> } = {}): Promise<LocalMethodSource> {
-  const ref = project.documents.find(row => row.id === documentRefId);
+  // Older rows can share a ref ID; reading the first match could bind a method to the wrong photo.
+  const matches = project.documents.filter(row => row.id === documentRefId);
+  if (matches.length > 1) throw new Error('project-photo-ambiguous');
+  const ref = matches[0];
   if (!ref) throw new Error('project-photo-missing');
   if (ref.source.kind === 'snapshot') {
     const pixels = await loadProjectDocumentSnapshotResource(ref.source.tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);

@@ -11,6 +11,19 @@ import { keepProjectMethodResults, undoProjectMethodResult, reconcileProjectMeth
 const initial = useEditorStore.getState();
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
 afterEach(() => { useEditorStore.setState(initial, true); vi.unstubAllGlobals(); });
+/** Legacy rows can already hold a shared ref ID; current writers refuse to create one, so the test writes the row directly. */
+async function putLegacyRow(project: unknown) {
+  await new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('gimpshop-library');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('projects', 'readwrite');
+      tx.objectStore('projects').put(project);
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onerror = () => { open.result.close(); reject(tx.error); };
+    };
+  });
+}
 async function setup(handleSource = false) {
   const s = await methodJobTestSetup(undefined, handleSource); await s.coordinator.runNext(); await saveProject(s.project);
   const source = s.sources[0]!;
@@ -116,4 +129,75 @@ it('reconciles a committed head after a lost acknowledgement without repeating K
   expect((await loadProject(s.project.id))!.documents[0]!.versions).toHaveLength(1);
   spy.mockRestore();
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+});
+
+it('refuses a source or Keep when a legacy ref ID is shared by two photos, and never replaces both rows', async () => {
+  const s = await setup();
+  const { readProjectMethodSource } = await import('./projectMethodSourceReader');
+  const stored = (await loadProject(s.project.id))!;
+  const duplicate = { ...structuredClone(stored.documents[1]!), id: stored.documents[0]!.id, title: 'Other photo' };
+  await putLegacyRow({ ...stored, updatedAt: stored.updatedAt + 1, documents: [...stored.documents, duplicate] });
+  const withDuplicate = (await loadProject(s.project.id))!;
+  expect(withDuplicate.documents.filter(ref => ref.id === stored.documents[0]!.id)).toHaveLength(2);
+  await expect(readProjectMethodSource(withDuplicate, stored.documents[0]!.id)).rejects.toThrow('project-photo-ambiguous');
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['stale-source']);
+  expect((await loadProject(s.project.id))!.documents.filter(ref => ref.id === stored.documents[0]!.id).map(ref => ref.title)).toEqual([stored.documents[0]!.title, 'Other photo']);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+it('refuses Undo when a duplicate ref ID appears after Keep', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  s.setOpen(false);
+  const stored = (await loadProject(s.project.id))!;
+  const duplicate = { ...structuredClone(stored.documents[0]!), title: 'Other photo' };
+  await putLegacyRow({ ...stored, updatedAt: stored.updatedAt + 1, documents: [...stored.documents, duplicate] });
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).not.toBe('undone');
+  expect((await loadProject(s.project.id))!.documents.filter(ref => ref.id === stored.documents[0]!.id).every(ref => ref.versions?.length === 1)).toBe(true);
+});
+it('a refused Keep in an open photo keeps the person\'s Redo history and is not itself redoable', async () => {
+  const s = await setup();
+  const document = useEditorStore.getState().document!;
+  useEditorStore.getState().commitDocumentChange('Person edit', document, { ...document, name: 'Edited' });
+  useEditorStore.getState().undo();
+  const redo = useEditorStore.getState().history.redoStack.slice();
+  expect(redo).toHaveLength(1);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
+  expect(useEditorStore.getState().history.redoStack).toEqual(redo);
+  useEditorStore.getState().redo();
+  expect(useEditorStore.getState().document?.name).toBe('Edited');
+  useEditorStore.getState().undo();
+  // With no Redo history, a refusal after the edit was applied leaves neither Undo nor Redo entries behind.
+  useEditorStore.setState(state => ({ history: { ...state.history, redoStack: [] } }));
+  s.captureSnapshot.mockRejectedValueOnce(new Error('capture refused'));
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+});
+it('fences Keep against the captured row, so a concurrent rename is neither overwritten nor rolled back, and Keep can be retried', async () => {
+  const s = await setup();
+  const write = s.database.writeMethodPublicationData.bind(s.database);
+  vi.spyOn(s.database, 'writeMethodPublicationData').mockImplementationOnce(async data => {
+    const ok = await write(data);
+    await mutateProject(s.project.id, project => ({ ...project, updatedAt: project.updatedAt + 1,
+      documents: project.documents.map((ref, i) => i === 0 ? { ...ref, title: 'Renamed elsewhere' } : ref) }));
+    return ok;
+  });
+  // The confirmed no-op retires the prepared receipt and intent together, so the result stays keepable.
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
+  const after = (await loadProject(s.project.id))!.documents[0]!;
+  expect(after.title).toBe('Renamed elsewhere');
+  expect(after.versions).toHaveLength(0);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  expect((await loadProject(s.project.id))!.documents[0]!.title).toBe('Renamed elsewhere');
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  expect((await loadProject(s.project.id))!.documents[0]!.title).toBe('Renamed elsewhere');
+});
+it('keeps the no-replay fence when the Library write outcome is ambiguous', async () => {
+  const s = await setup();
+  const library = await import('@/lib/library/libraryDb');
+  const spy = vi.spyOn(library, 'mutateProjectTileReferences').mockRejectedValueOnce(new Error('write outcome unknown'));
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
+  spy.mockRestore();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
 });

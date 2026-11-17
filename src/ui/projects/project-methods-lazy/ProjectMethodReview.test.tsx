@@ -58,3 +58,12 @@ it('keeps only the photos the person selected', async () => {
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
   expect(keep.mock.calls[0]![1]).toEqual([2]);
 });
+
+it('never renders a stored thumbnail that is not a bounded local image', async () => {
+  const remote = { ...project, documents: project.documents.map((ref, i) => ({ ...ref, thumbnail: i === 1 ? 'https://example.test/thumb.png' : 'data:image/png;base64,iVBORw0KGgo=' })) } as LibraryProject;
+  render(<ProjectMethodReview actions={{} as CanvasActions} jobId="job" project={remote} />);
+  await screen.findByRole('checkbox', { name: COPY.select('Photo c') });
+  const sources = [...document.querySelectorAll('img')].map(img => img.getAttribute('src'));
+  expect(sources).not.toContain('https://example.test/thumb.png');
+  expect(sources.length).toBeGreaterThan(0);
+});

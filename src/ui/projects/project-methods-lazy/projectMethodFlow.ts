@@ -11,8 +11,14 @@ import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/pro
 import type { AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 
 export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
+
+/** A stored thumbnail is shown or decoded only when it is a bounded local data URL; any other string could fetch. */
+export function localThumbnail(ref: Pick<LibraryDocumentRef, 'thumbnail'> | undefined): string | null {
+  return ref && isBoundedLocalLibraryThumbnail(ref.thumbnail) ? ref.thumbnail : null;
+}
 
 // ── Samples ─────────────────────────────────────────────────────────────────
 export interface ThumbnailPixels { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }

@@ -4,7 +4,7 @@ import { keepProjectMethodResults, undoProjectMethodResult, type ProjectMethodKe
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
+import { localThumbnail, passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
 import { projectMethodKeepPorts } from './projectMethodKeepHost';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
@@ -91,7 +91,7 @@ export function ProjectMethodReview({ jobId, project, actions, onOpenInAsk, onRu
         return <li className="grid gap-1.5 rounded border border-border bg-panel-raised p-2" data-project-method-result={row.documentRefId} data-project-method-result-state={row.state} key={row.ordinal}>
           <div className="grid h-[180px] place-items-center overflow-hidden rounded bg-input">
             {preview && row.state !== 'needs-check' && row.state !== 'undone' ? <RgbaView className="max-h-full max-w-full" label={`${title} ${COPY.after}`} pixels={preview} />
-              : ref?.thumbnail ? <img alt={title} className="max-h-full max-w-full object-contain" src={ref.thumbnail} /> : null}
+              : localThumbnail(ref) ? <img alt={title} className="max-h-full max-w-full object-contain" src={localThumbnail(ref)!} /> : null}
           </div>
           <div className="flex min-w-0 items-center gap-1.5">
             {row.state === 'changed' ? <input aria-label={COPY.select(title)} checked={selected.has(row.ordinal)} className="h-4 w-4 shrink-0 accent-[var(--action)]" disabled={!terminal || busy}

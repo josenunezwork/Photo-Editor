@@ -17,7 +17,8 @@ export interface ProjectMethodEnqueueRequest {
   readonly targets: readonly { readonly documentRefId: string; readonly source: MethodSampleWitness }[];
 }
 export function projectMethodTargetCurrent(project: LibraryProject | null, scope: ProjectMethodScope, target: ProjectMethodTarget): boolean {
-  const ref = project?.documents.find(row => row.id === target.documentRefId);
+  const matches = project?.documents.filter(row => row.id === target.documentRefId) ?? [];
+  const ref = matches.length === 1 ? matches[0] : undefined;
   return !!project && project.createdAt === scope.projectCreatedAt && !!ref && (target.headTileDocumentId === null ? ref.source.kind === 'handle' : ref.source.kind === 'snapshot' && ref.source.tileDocumentId === target.headTileDocumentId) && (ref.revisionAtAdd ?? null) === target.revisionAtAdd
     && (ref.versions?.length ?? 0) === target.versionCount;
 }
