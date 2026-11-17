@@ -101,6 +101,7 @@ function sharedShift(delta: Float64Array, valid: Int32Array, weights: Float64Arr
  */
 export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number, mode: 'local' | 'tone' | 'structural' = 'structural'): GenerativeDetailRestoration {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || source.length !== width * height * 4 || candidate.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Generative detail restoration dimensions are invalid.');
+  if (mode === 'local' && mask !== null) mode = 'structural';
   if (mode === 'tone') return transferTone(source, candidate, mask, width, height);
   const output = new Uint8Array(candidate);
   const cell = Math.max(4, Math.min(16, Math.round(Math.sqrt(width * height) / 240)));
@@ -185,6 +186,7 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
     }
     if (mode !== 'local') score[index] = Math.max(score[index]!, smoothstep(0.3, 0.6, total / count));
   }
+  if (mode === 'local') cleanLocalChanges(score, magnitude, gw, gh);
   // Dilation exceeds the feather radius so every measured change keeps the exact candidate.
   const blend = feather(feather(dilate(score, gw, gh, 3), gw, gh), gw, gh);
 
@@ -210,6 +212,35 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
     }
   }
   return { pixels: output, measurements: summary(restored / active, generated / active) };
+}
+
+/** Isolated weak islands are carrier drift; retain substantial connected changes before expanding the seam. */
+function cleanLocalChanges(score: Float64Array, magnitude: Float64Array, width: number, height: number): void {
+  const ids = new Int32Array(score.length).fill(-1), queue = new Int32Array(score.length);
+  const masses: number[] = [], peaks: number[] = [], sizes: number[] = [];
+  let largest = 0;
+  for (let start = 0; start < score.length; start++) {
+    if (ids[start] !== -1 || score[start]! < 0.05) continue;
+    const id = masses.length;
+    let head = 0, tail = 1, mass = 0, peak = 0;
+    queue[0] = start; ids[start] = id;
+    while (head < tail) {
+      const at = queue[head++]!, x = at % width, y = Math.floor(at / width);
+      mass += score[at]! * magnitude[at]! ** 2; peak = Math.max(peak, score[at]!);
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny++) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx++) {
+          const next = ny * width + nx;
+          if (ids[next] !== -1 || score[next]! < 0.05) continue;
+          ids[next] = id; queue[tail++] = next;
+        }
+      }
+    }
+    masses.push(mass); peaks.push(peak); sizes.push(tail); largest = Math.max(largest, mass);
+  }
+  for (let i = 0; i < score.length; i++) {
+    const id = ids[i]!;
+    if (id < 0 || peaks[id]! < 0.75 || sizes[id]! < 2 || masses[id]! < largest * 0.03) score[i] = 0;
+  }
 }
 
 /** Transport prompts describe the intended edit; preservation prefixes make that intent explicit without changing the wire format. */

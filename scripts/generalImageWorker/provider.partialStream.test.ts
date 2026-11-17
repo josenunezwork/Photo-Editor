@@ -122,3 +122,25 @@ it('retains the completed stream receipt and partial fees before validating fina
  await expect(backend.imageEdit(request,new AbortController().signal)).rejects.toMatchObject({kind:'billing',dispatch:'notSent'});
  expect(fetcher).toHaveBeenCalledOnce();
 });
+
+it('keeps source geometry in partial tone previews as well as the completed image', async () => {
+  const width = 128, height = 128, source = new Uint8Array(width * height * 4), carrier = new Uint8Array(1024 * 1024 * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const s = x < 64 ? 70 : 170, c = x < 75 ? 90 : 190;
+    source.set([s, s, s, 255], (y * width + x) * 4);
+    carrier.set([c, c, c, 255], ((y + 448) * 1024 + x + 448) * 4);
+  }
+  const b64_json = Buffer.from(encodeRgba8Png({ width: 1024, height: 1024, data: carrier })).toString('base64');
+  const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, imageService: { maxCostMicrosPerCall: 250_000 }, workerId: 'test', fetcher: async () => sseResponse([
+    { type: 'image_edit.partial_image', partial_image_index: 0, b64_json },
+    { type: 'image_edit.completed', b64_json },
+  ]) });
+  const partials: GeneralImagePartialPreview[] = [];
+  const result = await backend.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'tone', intentEpoch: 0, source: { id: 'source', role: 'source', name: 'source', width, height, rgbaBase64: Buffer.from(source).toString('base64') }, mask: null, prompt: 'TONE EDIT: Add morning light, preserve geometry.', maxCostMicros: 250_000 }, new AbortController().signal, frame => partials.push(frame));
+  expect(partials).toHaveLength(1);
+  for (const pixels of [partials[0]!.pixels, result.pixels]) {
+    const bytes = decodeGeneralImagePixels(pixels)!, at = (64 * width + 64) * 4, displaced = (64 * width + 75) * 4;
+    expect(bytes[at]! - bytes[at - 4]!).toBeGreaterThan(50);
+    expect(Math.abs(bytes[displaced]! - bytes[displaced - 4]!)).toBeLessThan(5);
+  }
+});

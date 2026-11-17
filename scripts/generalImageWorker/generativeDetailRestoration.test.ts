@@ -165,3 +165,24 @@ it.each([
 ])('chooses preservation intent for %s', (prompt, expected) => {
   expect(generativePreservationMode(prompt)).toBe(expected);
 });
+
+it('cleans scattered weak local changes while retaining multiple substantial removals', () => {
+  const source = texture(), candidate = soften(source);
+  fill(candidate, 80, 112, () => [220, 35, 35]);
+  fill(candidate, 144, 176, () => [220, 35, 35]);
+  for (let y = 12; y < 24; y++) for (let x = 12; x < 24; x++) for (let c = 0; c < 3; c++) candidate[at(x, y) + c] = source[at(x, y) + c]! + 18;
+  const output = restoreGenerativeDetail(source, candidate, null, size, size, 'local').pixels;
+  expect(exactShare(output, source, region((x, y) => x < 40 && y < 40))).toBe(1);
+  expect(sameRgb(output, candidate, at(96, 96))).toBe(true);
+  expect(sameRgb(output, candidate, at(160, 160))).toBe(true);
+});
+
+it('uses explicit local mask support even when the intended edit dominates that support', () => {
+  const source = texture(), mask = new Uint8Array(source.length), candidate = new Uint8Array(source);
+  for (let y = 80; y < 176; y++) for (let x = 80; x < 176; x++) {
+    mask[at(x, y) + 3] = 255; candidate.set([220, 35, 35], at(x, y));
+  }
+  const output = restoreGenerativeDetail(source, candidate, mask, size, size, 'local').pixels;
+  expect(sameRgb(output, candidate, at(128, 128))).toBe(true);
+  expect(exactShare(output, source, far)).toBe(1);
+});

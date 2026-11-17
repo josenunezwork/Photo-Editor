@@ -160,15 +160,28 @@ describe('mask composition goldens', () => {
     maskGateRegions: { gateMode: 'report', taskRegions: regions(false) },
     maskGatePrompt: { gateMode: 'report', prompt: 'fix x=40-70, y=40-70' },
   };
-  it('matches golden pixel and measurement hashes taken at 6f5da005e', () => {
+  it('keeps structural pixel goldens and records restoration revision 2', () => {
+    // Structural pixel hashes stay fixed; receipt hashes include the restoration revision.
     const golden: Record<string, string> = {
-      maskPlain: '0a859e87e852e0dc 23d1938d8f57b3c2',
-      maskNoMask: 'b1fa0790bca091c9 cbbe0cb1e0ad56c8',
-      maskRegions: '0a859e87e852e0dc 0151c6bc4fa78e45',
-      maskGate: '0a859e87e852e0dc 430b079e7a41ceb0', // gate 'report' now also measures collateral_s_smear and collateral_g_edge_shift (r2 smear lens); pixels and facts unchanged
-      maskGateRegions: '0a859e87e852e0dc 8dcc5b3b61cfc820', // + smear-lens keys, as maskGate
-      maskGatePrompt: '0a859e87e852e0dc 71d2c7000459baa8', // + smear-lens keys, as maskGate
+      maskPlain: '0a859e87e852e0dc 84714d2c74ccacce',
+      maskNoMask: 'b1fa0790bca091c9 4c69fce73d6f0bfa',
+      maskRegions: '0a859e87e852e0dc ca79c9c9bc25c019',
+      maskGate: '0a859e87e852e0dc 7858758fb8a47356', // gate 'report' now also measures collateral_s_smear and collateral_g_edge_shift (r2 smear lens); pixels and facts unchanged
+      maskGateRegions: '0a859e87e852e0dc d930f8d057663dcc', // + smear-lens keys, as maskGate
+      maskGatePrompt: '0a859e87e852e0dc 14d90826db031c38', // + smear-lens keys, as maskGate
     };
     for (const [name, c] of Object.entries(cases)) expect([name, compose(c)]).toEqual([name, golden[name]]);
   });
+});
+
+it('uses tone preservation after Gemini frame mapping rather than publishing displaced edges', () => {
+  const width = 128, height = 128, source = new Uint8Array(width * height * 4), frame = new Uint8Array(source.length);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const s = x < 64 ? 70 : 170, c = x < 75 ? 90 : 190, at = (y * width + x) * 4;
+    source.set([s, s, s, 255], at); frame.set([c, c, c, 255], at);
+  }
+  const result = composeGeminiCarrierResult({ frame, source, mask: null, width, height, target: { source, mask: null, width, height }, focus: null, fullFrame: true, gateMode: 'off', targetRects: null, prompt: 'TONE EDIT: Add morning light. Keep geometry fixed.' });
+  const at = (64 * width + 64) * 4, displaced = (64 * width + 75) * 4;
+  expect(result.pixels[at]! - result.pixels[at - 4]!).toBeGreaterThan(50);
+  expect(Math.abs(result.pixels[displaced]! - result.pixels[displaced - 4]!)).toBeLessThan(5);
 });

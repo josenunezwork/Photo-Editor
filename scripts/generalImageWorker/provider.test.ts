@@ -873,6 +873,19 @@ describe('provider source frame', () => {
     candidate[((8 * geometry.width) + 8) * 4 + 3] = 0;
     expect(() => cropAndRestore(candidate, source, null, w, h, geometry)).toThrow('transparent gaps');
   });
+  it('refuses opaque letterbox bars inserted inside the source frame', () => {
+    const source = opaque(w, h), candidate = opaque(geometry.width, geometry.height);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (y < 4 || y >= h - 4) candidate.set([0, 0, 0, 255], ((y + 8) * geometry.width + x + 8) * 4);
+    }
+    expect(() => cropAndRestore(candidate, source, null, w, h, geometry)).toThrow('letterboxing');
+  });
+  it('allows a plain replacement backdrop surrounding an object silhouette', () => {
+    const source = opaque(w, h), candidate = new Uint8Array(geometry.width * geometry.height * 4);
+    for (let at = 3; at < candidate.length; at += 4) candidate[at] = 255;
+    for (let y = 20; y < 76; y++) for (let x = 48; x < 80; x++) candidate.set([30, 80, 45, 255], ((y + 8) * geometry.width + x + 8) * 4);
+    expect(() => cropAndRestore(candidate, source, null, w, h, geometry)).not.toThrow();
+  });
   it('refuses a baked opaque checkerboard on each of the four source edges', () => {
     const source = opaque(w, h);
     for (const edge of ['top', 'bottom', 'left', 'right']) {

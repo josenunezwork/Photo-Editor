@@ -265,6 +265,36 @@ function assertSourceFrame(candidate: Uint8Array, source: Uint8Array, width: num
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     if (source[(y * width + x) * 4 + 3] === 255 && candidate[pixel(x, y) + 3] !== 255) throw new ImageServiceFailure('invalid', 'sent', 'The image result left transparent gaps inside the photograph.');
   }
+  if (width >= 32 && height >= 32) {
+    const uniformPair = (horizontal: boolean): boolean => {
+      const length = horizontal ? width : height, extent = horizontal ? height : width;
+      const first = pixel(0, 0);
+      let sourceDifference = 0;
+      for (let side = 0; side < 2; side++) for (let inset = 0; inset < 2; inset++) for (let i = 0; i < length; i++) {
+        const across = side ? extent - 1 - inset : inset, x = horizontal ? i : across, y = horizontal ? across : i;
+        const at = pixel(x, y), original = (y * width + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          if (Math.abs(candidate[at + c]! - candidate[first + c]!) > 1) return false;
+          sourceDifference += Math.abs(source[original + c]! - candidate[at + c]!);
+        }
+      }
+      if (sourceDifference / (length * 12) <= 8) return false;
+      // A bar ends at a full-width discontinuity; a plain backdrop ends first at the object's silhouette.
+      for (let inset = 2; inset < Math.min(256, extent / 4); inset++) {
+        for (let side = 0; side < 2; side++) {
+          const across = side ? extent - 1 - inset : inset;
+          let changed = 0;
+          for (let i = 0; i < length; i++) {
+            const at = horizontal ? pixel(i, across) : pixel(across, i);
+            if (Math.max(Math.abs(candidate[at]! - candidate[first]!), Math.abs(candidate[at + 1]! - candidate[first + 1]!), Math.abs(candidate[at + 2]! - candidate[first + 2]!)) > 4) changed++;
+          }
+          if (changed) return changed > length * 0.8;
+        }
+      }
+      return false;
+    };
+    if (uniformPair(true) || uniformPair(false)) throw new ImageServiceFailure('invalid', 'sent', 'The image result contains letterboxing inside the photograph.');
+  }
   const checkerLine = (length: number, read: (i: number) => number): boolean => {
     let neutral = 0, transitions = 0, previous = -1;
     const levels = new Map<number, number>();
@@ -411,7 +441,8 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
             try {
               const partialDecoded = await decodePngPixels(partialBytes);
               const cropped = cropAndRestore(partialDecoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry);
-              const partialPixels = encodeGeneralImagePixels(request.source.width, request.source.height, cropped);
+              const restored = restoreGenerativeDetail(sourcePixels, cropped, localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt));
+              const partialPixels = encodeGeneralImagePixels(request.source.width, request.source.height, restored.pixels);
               if (partialPixels && !signal.aborted) {
                 lastPartialIndex = event.partial_image_index;
                 onPartial!({ index: event.partial_image_index, total: OPENAI_PARTIAL_IMAGE_COUNT, pixels: partialPixels });
