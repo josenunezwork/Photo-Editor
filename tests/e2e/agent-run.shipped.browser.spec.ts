@@ -743,7 +743,9 @@ test('ships AI & Batch Treatment as an import-only surface and queues a real Bat
   await expect(jobs.getByRole('button', { name: 'Close automation jobs' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(jobs).toHaveCount(0);
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
+  // Jobs replaces the planner rather than stacking on it, so Escape returns to the project itself.
+  await expect(planner).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Project title' })).toHaveValue('Shipped Batch Treatment');
 
   expect(traffic.companion(), 'the shipped artifact has no companion route').toEqual([]);
   expect(traffic.foreign(), 'no Hub automation surface may leave this origin').toEqual([]);

@@ -256,9 +256,9 @@ export function AutomationWorkspaceHost() {
     if (!job || !['succeeded', 'failed', 'cancelled'].includes(job.status)) return;
     setSubmittedJobId(null);
     if (job.status !== 'succeeded' || job.plan.kind !== 'project-batch-v1' || job.plan.target.kind !== 'project') return;
-    const returnTarget = jobsFocusReturnRef.current;
-    if (projectId !== job.plan.target.projectId && !(jobsOpen && returnTarget?.kind === 'project'
-      && returnTarget.projectId === job.plan.target.projectId)) return;
+    // Open the review only for someone still on that project: a person who opened Jobs is reading a job card
+    // (report, artifacts, Review Target Results) and must not be moved away from it.
+    if (jobsOpen || projectId !== job.plan.target.projectId) return;
     closeProjectAutomation();
     replaceJobsExactTarget({ jobId: job.id, requestToken: crypto.randomUUID(), source: 'job-results' });
     setFocusJobsAttention(false);
