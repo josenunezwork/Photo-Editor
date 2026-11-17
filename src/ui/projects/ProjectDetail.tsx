@@ -6,7 +6,6 @@ import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectEditExportFile } from './projectEditExport';
-import { exportConfiguredProjectPhoto } from './convertBatchExportFile';
 import { useProjectBatchExportReview } from './ProjectBatchExportReviewDialog';
 import {
   planConfiguredBatchExportNames,
@@ -1028,8 +1027,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       refs,
       {
         planFileNames: documents => planConfiguredBatchExportNames(documents, project.name, settings),
-        resolveFile: ref =>
-          exportConfiguredProjectPhoto(
+        // Export conversion reaches the PNG codec chunk; load it on first export, not with Projects.
+        resolveFile: async ref =>
+          (await import('./convertBatchExportFile')).exportConfiguredProjectPhoto(
             project.id,
             ref,
             plannedById.get(ref.id) ?? ref.title,

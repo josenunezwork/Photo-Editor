@@ -7,7 +7,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
-import { resolveProjectCollectionSaveStatus, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
 
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
 import { PROJECT_SAVE_DETAILS_COPY as COPY } from './projectSaveDetailsCopy';

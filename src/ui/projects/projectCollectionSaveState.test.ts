@@ -8,8 +8,8 @@ import {
   documentTabHasUnsavedWork,
   readProjectCollectionSave,
   recordProjectCollectionSave,
-  resolveProjectCollectionSaveStatus,
 } from './projectCollectionSaveState';
+import { resolveProjectCollectionSaveStatus } from './projectCollectionSaveStatus';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { PROJECT_OPEN_SESSION_COPY, projectOpenSessionState } from './projectOpenSessionCopy';
 import { projectOpenSessionIndex } from './projectOpenSessionModel';
