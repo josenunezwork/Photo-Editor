@@ -24,6 +24,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { transformWithEsbuild } from 'vite';
 
 import config, {
   MANUAL_CHUNK_SOURCE_PINS,
@@ -157,6 +158,15 @@ function emittedRootFor(chunkName: string): string {
 }
 
 const viteConfigSource = readFileSync(resolve(import.meta.dirname, '..', 'vite.config.ts'), 'utf8');
+
+it.each([false, true])('emits engine probe worker imports only for agentic builds (%s)', async agentic => {
+  const source = readFileSync(resolve(import.meta.dirname, '../src/ui/automation/agentRun/generalImage/generalImageConnection.ts'), 'utf8');
+  const { code } = await transformWithEsbuild(source, 'generalImageConnection.ts', {
+    define: { __AGENTIC_PROVIDERS__: JSON.stringify(agentic) },
+  });
+  expect(code.includes('./generalImageConnectionProbe')).toBe(agentic);
+  if (agentic) expect(code).toContain('import("./generalImageConnectionProbe")');
+});
 
 /**
  * Roots whose emitted directory `vite.config.ts` does NOT enumerate for the
