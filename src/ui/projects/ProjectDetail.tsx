@@ -1929,12 +1929,15 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                     onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); photoRename.begin([ref]); } }}>{ref.title}</button>
                   {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={ref.id}>{cardMeta}</span> : null}
                   <Popover.Root open={photoDetailsRefId === ref.id} onOpenChange={open => {
-                    setPhotoDetailsRefId(open ? ref.id : null);
+                    // A closing panel clears only itself, and does not pull focus back when another photo's panel just
+                    // opened (that focus move would dismiss the new panel).
+                    setPhotoDetailsRefId(current => open ? ref.id : current === ref.id ? null : current);
                     if (!open) setVersionsPopover(current => current?.refId === ref.id ? null : current);
                   }}>
                     <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} type="button"
                       className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"><MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" /></button></Popover.Trigger>
-                    <Popover.Portal container={tileCull.paneRef.current}><Popover.Content onOpenAutoFocus={event => { if (versionsOpen) event.preventDefault(); }} data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)} className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded border border-border bg-panel-raised p-3 shadow-xl">
+                    <Popover.Portal container={tileCull.paneRef.current}><Popover.Content onOpenAutoFocus={event => { if (versionsOpen) event.preventDefault(); }}
+                      onCloseAutoFocus={event => { if (photoDetailsRefId !== null && photoDetailsRefId !== ref.id) event.preventDefault(); }} data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)} className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded border border-border bg-panel-raised p-3 shadow-xl">
                     <div className="flex min-w-0 flex-col gap-1">
                       {shouldShowSourceBadge(ref) ? <span className="text-[10px] text-muted">{documentSourceBadge(ref)}</span> : null}
                       <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"

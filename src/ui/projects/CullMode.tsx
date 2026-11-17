@@ -480,6 +480,9 @@ export function CullMode() {
 
   // Drain one queued keyboard action per committed render once the preceding save settles,
   // so every rapid marking key applies against the destination reached by earlier keys.
+  // It runs after every commit on purpose; each run shifts one queued key, so the re-render it requests is bounded by
+  // the queue length.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate every-commit drain, bounded by the queue length
   useLayoutEffect(() => {
     if (actionQueueRef.current.length === 0 || persistencePendingRef.current) {
       return;
@@ -506,9 +509,18 @@ export function CullMode() {
     }
   });
 
+  // The listener reads the latest render through refs updated at commit. Re-binding it in a passive effect left a
+  // window after a save advanced to the next photo where a fast key still ran the previous render's action and wrote
+  // its rating or flag to the photo just left.
+  const keyHandlersRef = useRef({ executeKeyboardAction, isComplete, onClose });
+  useLayoutEffect(() => {
+    keyHandlersRef.current = { executeKeyboardAction, isComplete, onClose };
+  });
+
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const { executeKeyboardAction, isComplete, onClose } = keyHandlersRef.current;
       // Never swallow keys typed into an input / textarea / select / contenteditable
       // (a rename field, a notes box a Radix dialog floats above cull, …). The whole
       // cull key model is single-character shortcuts, none of which should fire while
@@ -571,7 +583,7 @@ export function CullMode() {
     // handler (which would otherwise pop back to the grid instead of closing us).
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [executeKeyboardAction, isComplete, onClose]);
+  }, []);
 
   // Capture the trigger (the `data-cull-open` button) that had focus when cull
   // opened, then restore focus to it on unmount so keyboard users land back where
