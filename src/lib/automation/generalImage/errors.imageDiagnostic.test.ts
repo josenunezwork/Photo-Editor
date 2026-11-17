@@ -30,3 +30,10 @@ describe('closed image response diagnostics', () => {
     expect(new GeneralImageImageServiceError('invalid', 'sent', geometry).diagnostic).toEqual(geometry);
   });
 });
+
+it('admits only closed actionable image failure reasons', () => {
+  const value = { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'token-count-rejected' };
+  expect(parseGeneralImageImageServiceFailure(value)).toEqual(value);
+  expect(parseGeneralImageImageServiceFailure({ ...value, reason: 'PRIVATE PROVIDER TEXT' })).toBeNull();
+  expect(parseGeneralImageImageServiceFailure({ ...value, message: 'PRIVATE PROVIDER TEXT' })).toBeNull();
+});

@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_SERVICE_FAILURE_COPY } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import { describe, expect, it } from 'vitest';
@@ -166,4 +167,9 @@ it('distinguishes completed uncertain advice from a result with no model review'
   const current = { ...view, phase: 'partial' as const };
   expect(generalImageRecoveryReview({ ...candidate, review: 'unreviewed' }, current)).toBe(COPY.reviewConcern);
   expect(generalImageRecoveryReview({ ...candidate, review: 'unreviewed', reviewRevision: null }, current)).toBe(COPY.reviewMissing);
+});
+
+it('shows the closed image preflight reason instead of raw controller error text', () => {
+  const view = { phase: 'failed', imageServiceFailure: 'token-count-rejected', error: 'PRIVATE PROVIDER BODY' } as GeneralImageTaskView;
+  expect(generalImageFailureCause(view)).toBe(GENERAL_IMAGE_SERVICE_FAILURE_COPY['token-count-rejected']);
 });

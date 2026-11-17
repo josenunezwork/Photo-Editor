@@ -42,3 +42,14 @@ it('prices the whole n=3 request and refuses all three arms together', async () 
   await expect(f.backend.imageEditMany!(request, 3, new AbortController().signal)).rejects.toMatchObject({ kind: 'billing', dispatch: 'notSent' });
   expect(f.paid).not.toHaveBeenCalled();
 });
+
+it('reproduces the image model rejection at Responses token counting without dispatching generation or leaking the provider body', async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ error: { message: 'PRIVATE PROVIDER BODY', code: 'unsupported_model' } }), { status: 400 }));
+  const backend = createGeneralImageProviderBackend({ workerId: 'worker', environment: { OPENAI_API_KEY: 'fixture' }, fetcher, imageService: { maxCostMicrosPerCall: 500_000 } });
+  const error: unknown = await backend.imageEdit(request, new AbortController().signal).catch(value => value);
+  expect(error).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'token-count-rejected' });
+  expect(String(error)).not.toContain('PRIVATE');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls[0]?.[0]).toBe('https://api.openai.com/v1/responses/input_tokens');
+  expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({ model: 'gpt-image-2.5-sunburst' });
+});

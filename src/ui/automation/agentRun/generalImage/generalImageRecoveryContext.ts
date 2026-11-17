@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_SERVICE_FAILURE_COPY } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
@@ -56,6 +57,7 @@ export function generalImageRetryHelps(view: GeneralImageTaskView | null): boole
  * of a model turn that ended a request as `partial`. Null otherwise.
  */
 export function generalImageFailureCause(view: GeneralImageTaskView): string | null {
+  if (view.imageServiceFailure && (view.phase === 'failed' || view.phase === 'partial')) return GENERAL_IMAGE_SERVICE_FAILURE_COPY[view.imageServiceFailure];
   if (view.phase === 'partial') return view.modelRefusalCause ? MODEL_COPY.refusal[view.modelRefusalCause] : null;
   if (view.phase !== 'failed') return null;
   return (view.terminalReason ? GENERAL_IMAGE_FAILURE_CAUSE_COPY[view.terminalReason] : undefined) ?? GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN;

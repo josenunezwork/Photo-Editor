@@ -103,10 +103,23 @@ export function parseGeneralImageImageResponseDiagnostic(value: unknown): Genera
 }
 
 /** Closed provider failure information never contains raw provider messages. */
+export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
+  'invalid-input': 'The image service could not read this photo or mask. Choose New Request and try another photo or selection.',
+  'token-count-unavailable': 'The image request could not be priced because token counting is unavailable. Check the engine’s provider connection before starting another request.',
+  'token-count-rejected': 'The provider refused the image pricing preflight. Update the engine’s image-provider setup before starting another request.',
+  'price-unavailable': 'This image model has no verified price bound. Update the engine’s image-provider setup before starting another request.',
+  'allowance-insufficient': 'The image request exceeds its per-image allowance. Choose New Request and review the image spending limit.',
+});
+export type GeneralImageServiceFailureReason = keyof typeof GENERAL_IMAGE_SERVICE_FAILURE_COPY;
+export function isGeneralImageServiceFailureReason(value: unknown): value is GeneralImageServiceFailureReason {
+  return typeof value === 'string' && Object.hasOwn(GENERAL_IMAGE_SERVICE_FAILURE_COPY, value);
+}
+
 export class GeneralImageImageServiceError extends Error {
   declare readonly diagnostic?: GeneralImageImageResponseDiagnostic;
-  constructor(readonly kind: GeneralImageImageServiceFailureKind, readonly dispatch: GeneralImageDispatchState, diagnostic?: GeneralImageImageResponseDiagnostic) {
-    super('The image service could not complete the request.');
+  constructor(readonly kind: GeneralImageImageServiceFailureKind, readonly dispatch: GeneralImageDispatchState, diagnostic?: GeneralImageImageResponseDiagnostic, readonly reason?: GeneralImageServiceFailureReason) {
+    super(reason && isGeneralImageServiceFailureReason(reason) ? GENERAL_IMAGE_SERVICE_FAILURE_COPY[reason] : 'The image service could not complete the request.');
+    if (reason !== undefined && !isGeneralImageServiceFailureReason(reason)) throw new TypeError('Invalid image service failure reason.');
     this.name = 'GeneralImageImageServiceError';
     if (diagnostic !== undefined) {
       const parsed = parseGeneralImageImageResponseDiagnostic(diagnostic);
@@ -116,10 +129,11 @@ export class GeneralImageImageServiceError extends Error {
   }
 }
 
-export interface GeneralImageImageServiceFailure { readonly code: 'image-service-failed'; readonly kind: GeneralImageImageServiceFailureKind; readonly dispatch: GeneralImageDispatchState; readonly diagnostic?: GeneralImageImageResponseDiagnostic }
+export interface GeneralImageImageServiceFailure { readonly code: 'image-service-failed'; readonly kind: GeneralImageImageServiceFailureKind; readonly dispatch: GeneralImageDispatchState; readonly diagnostic?: GeneralImageImageResponseDiagnostic; readonly reason?: GeneralImageServiceFailureReason }
 export function parseGeneralImageImageServiceFailure(value: unknown): GeneralImageImageServiceFailure | null {
-  const v = readExactDataRecord(value, { required: ['code', 'kind', 'dispatch'], optional: ['diagnostic'] });
+  const v = readExactDataRecord(value, { required: ['code', 'kind', 'dispatch'], optional: ['diagnostic', 'reason'] });
+  if (v && Object.hasOwn(v, 'reason') && !isGeneralImageServiceFailureReason(v.reason)) return null;
   const hasDiagnostic = v !== null && Object.hasOwn(v, 'diagnostic');
   const diagnostic = hasDiagnostic ? parseGeneralImageImageResponseDiagnostic(v!.diagnostic) : null;
-  return v && (!hasDiagnostic || diagnostic !== null) && v.code === 'image-service-failed' && typeof v.kind === 'string' && ['billing', 'auth', 'model-unavailable', 'input', 'rate', 'content', 'invalid', 'unknown'].includes(v.kind) && (v.dispatch === 'sent' || v.dispatch === 'notSent' || v.dispatch === 'unknown') ? { code: 'image-service-failed', kind: v.kind as GeneralImageImageServiceFailureKind, dispatch: v.dispatch, ...(diagnostic ? { diagnostic } : {}) } : null;
+  return v && (!hasDiagnostic || diagnostic !== null) && v.code === 'image-service-failed' && typeof v.kind === 'string' && ['billing', 'auth', 'model-unavailable', 'input', 'rate', 'content', 'invalid', 'unknown'].includes(v.kind) && (v.dispatch === 'sent' || v.dispatch === 'notSent' || v.dispatch === 'unknown') ? { code: 'image-service-failed', kind: v.kind as GeneralImageImageServiceFailureKind, dispatch: v.dispatch, ...(diagnostic ? { diagnostic } : {}), ...(isGeneralImageServiceFailureReason(v.reason) ? { reason: v.reason } : {}) } : null;
 }

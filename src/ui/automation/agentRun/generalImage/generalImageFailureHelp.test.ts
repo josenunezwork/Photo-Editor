@@ -150,3 +150,8 @@ describe('generalImageFailureHelp', () => {
     )).toBe(RECOVERY_COPY.guidance.retirementFailed);
   });
 });
+
+it('asks for a changed request after deterministic image input failure even when the old request is repeatable', () => {
+  const view = makeView({ imageServiceFailure: 'token-count-rejected', terminalReason: 'provider-unavailable' });
+  expect(generalImageFailureHelp(view, { selected: null, canRetry: true, canRetryExpired: false, canTryOnDevice: false })?.action).toBe('change-request');
+});
