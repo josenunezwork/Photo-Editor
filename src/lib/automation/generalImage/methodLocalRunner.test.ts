@@ -54,6 +54,7 @@ describe('local frozen method execution', () => {
     expect(result).toMatchObject({ status: 'needs-check' });
     expect(result.receipt.failures).toContain('more-than-one-product');
     expect(result).not.toHaveProperty('candidate');
+    expect(result).not.toHaveProperty('draft');
     expect(result.receipt.checks.every(c => c.status === 'unavailable')).toBe(true);
   });
   it('refuses unknown helpers and embedded export before any work can escape', async () => {
