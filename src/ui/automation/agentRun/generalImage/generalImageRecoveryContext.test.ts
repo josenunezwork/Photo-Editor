@@ -173,3 +173,8 @@ it('shows the closed image preflight reason instead of raw controller error text
   const view = { phase: 'failed', imageServiceFailure: 'token-count-rejected', error: 'PRIVATE PROVIDER BODY' } as GeneralImageTaskView;
   expect(generalImageFailureCause(view)).toBe(GENERAL_IMAGE_SERVICE_FAILURE_COPY['token-count-rejected']);
 });
+
+it('does not offer an identical retry after a deterministic image input refusal', () => {
+  const view = { taskId: 'task', phase: 'failed', notice: null, transitionPending: false, imageServiceFailure: 'token-count-rejected' } as GeneralImageTaskView;
+  expect(generalImageRetryHelps(view)).toBe(false);
+});

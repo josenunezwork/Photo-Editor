@@ -47,7 +47,7 @@ export function generalImagePresentedPhase(view: GeneralImageTaskView): GeneralI
  * model service); with a result in hand, starting over goes through New Request instead.
  */
 export function generalImageRetryHelps(view: GeneralImageTaskView | null): boolean {
-  if (view === null || view.taskId === null || view.notice !== null || view.transitionPending) return false;
+  if (view === null || view.taskId === null || view.notice !== null || view.transitionPending || view.imageServiceFailure) return false;
   if (view.phase === 'partial') return generalImageNothingDelivered(view) && !!view.modelRefusalCause && !UNCURED_BY_RETRY.has(view.modelRefusalCause);
   return view.phase === 'failed' && !(view.modelRefusalCause && UNCURED_BY_RETRY.has(view.modelRefusalCause));
 }
