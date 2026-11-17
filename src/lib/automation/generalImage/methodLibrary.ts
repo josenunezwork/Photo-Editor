@@ -1,3 +1,4 @@
+import { isIssuedMethodSampleProof, parseStoredMethodSampleProof, verifyMethodSampleProof, type MethodProofContext, type MethodSampleProof } from './methodSampleProof';
 import { readUnavailableMethodRow, verifyUnavailableMethodRow, type GeneralImageUnavailableMethod, type GeneralImageUnavailableMethodRow } from './methodUnavailable';
 import { isRecord } from '@/lib/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -42,7 +43,7 @@ const validId = (value: unknown): value is string => typeof value === 'string' &
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 // The host's project selection binds intent; this registry only verifies that the prior-trial token came from a checked local record.
 const issuedEvidence = new WeakMap<object, string>();
-const EVIDENCE_CANONICAL_BUDGET = { maxDepth: 12, maxNodes: 400, maxStringCodeUnits: 14000, maxUtf8Bytes: 50000 };
+const EVIDENCE_CANONICAL_BUDGET = { maxDepth: 12, maxNodes: 5000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
 const evidenceIdentity = (item: GeneralImageSelectedMethodEvidence) => canonicalStableJson({ methodId: item.methodId, contentDigest: item.contentDigest,
   sourceDigest: item.sourceDigest, serviceContextDigest: item.serviceContextDigest ?? null, qualification: item.qualification ?? null, ...(item.preparation ? { preparation: item.preparation } : {}) }, EVIDENCE_CANONICAL_BUDGET);
 export function verifyProjectMethodEvidence(items: readonly GeneralImageSelectedMethodEvidence[]): boolean {
@@ -56,7 +57,9 @@ export function verifyProjectMethodEvidence(items: readonly GeneralImageSelected
     });
   } catch { return false; }
 }
-const evidenceDigest = (version: Pick<GeneralImageMethodVersion, 'methodId' | 'contentDigest'>, evidence: GeneralImageMethodEvidence) => evidence.preparation !== undefined
+const evidenceDigest = (version: Pick<GeneralImageMethodVersion, 'methodId' | 'contentDigest'>, evidence: GeneralImageMethodEvidence) => evidence.sampleProof !== undefined
+  ? sha256Text(canonicalStableJson([version.methodId, version.contentDigest, evidence.basis, evidence.requirementCount, evidence.sampleProof], EVIDENCE_CANONICAL_BUDGET), { domain: 'general-image-method-evidence-v5' })
+  : evidence.preparation !== undefined
   ? sha256Text(canonicalStableJson([version.methodId, version.contentDigest, evidence.basis, evidence.requirementCount, evidence.sourceDigest ?? null,
     evidence.serviceContextDigest ?? null, evidence.qualification ?? null, evidence.preparation], EVIDENCE_CANONICAL_BUDGET), { domain: 'general-image-method-evidence-v4' })
   : evidence.qualification !== undefined
@@ -77,7 +80,12 @@ const methodRows = (rows: readonly unknown[], projectId: string) => rows.filter(
 
 // Qualification retains its original example; sourceDigest may describe a later accepted reuse.
 function parseEvidence(value: unknown, storageOnly = false, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodEvidence | null {
-  const record = readExactDataRecord(value, { required: ['basis', 'requirementCount'], optional: ['sourceDigest', 'serviceContextDigest', 'qualification', 'preparation'] });
+  const record = readExactDataRecord(value, { required: ['basis', 'requirementCount'], optional: ['sourceDigest', 'serviceContextDigest', 'qualification', 'preparation', 'sampleProof'] });
+  if (record?.sampleProof !== undefined) {
+    const sampleProof = parseStoredMethodSampleProof(record.sampleProof);
+    return sampleProof && record.basis === 'human' && record.requirementCount === sampleProof.trials.length
+      && Object.keys(record).length === 3 ? { basis: 'human', requirementCount: sampleProof.trials.length, sampleProof } : null;
+  }
   const qualification = record?.qualification === undefined ? undefined : (storageOnly ? parseStoredGeneralImageMethodQualification(record.qualification) : parseGeneralImageMethodQualification(record.qualification, preparedReferenceCapability, supportSetCapability));
   const preparation = record?.preparation === undefined ? undefined : (storageOnly ? parseStoredGeneralImageMethodRegionPreparationSummary(record.preparation) : parseGeneralImageMethodRegionPreparationSummary(record.preparation, preparedReferenceCapability, supportSetCapability));
   if (!record || qualification === null || preparation === null ||
@@ -123,7 +131,7 @@ function parseRow(value: unknown, projectId: string): ParsedMethodRow | null {
   const row = readExactDataRecord(value, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest', 'learningObservations'] });
   const version = row ? parseStoredGeneralImageMethodVersion(row.version) : null;
   const evidence = row ? parseEvidence(row.evidence, true) : null;
-  return row && row.projectId === projectId && version && evidence && validPreparationEvidence(version, evidence) && (version.definition.artifact.kind === 'image-service' || evidence.serviceContextDigest === undefined)
+  return row && row.projectId === projectId && version && evidence && (evidence.sampleProof ? version.definition.schema === 'general-image-method-v6' && evidence.sampleProof.methodContentDigest === version.contentDigest && digest(row.evidenceDigest) : validPreparationEvidence(version, evidence)) && (version.definition.artifact.kind === 'image-service' || evidence.serviceContextDigest === undefined)
     && (!evidence.qualification || evidence.qualification.methodContentDigest === version.contentDigest
       && (version.definition.artifact.kind !== 'image-service' || evidence.serviceContextDigest !== undefined)) && (row.evidenceDigest === undefined || digest(row.evidenceDigest)) && (!evidence.sourceDigest || digest(row.evidenceDigest)) && row.id === key(projectId, version.methodId, version.contentDigest) ? { version, evidence, evidenceDigest: typeof row.evidenceDigest === 'string' ? row.evidenceDigest : null, record: row,
       baseBytes: methodLibraryBaseBytes(row), learning: readMethodLibrarySidecar(row, version) } : null;
@@ -161,6 +169,7 @@ export async function listProjectMethods(projectId: string, preparedReferenceCap
       : row.version.definition.schema !== 'general-image-method-v4' || matchesGeneralImageMethodPreparedReferenceCapability(row.version.definition, preparedReference));
     const methods = readable.map(row => row.version);
     if ((await Promise.all(storedMethods.map(async item => await digestGeneralImageMethodDefinition(item.definition) === item.contentDigest))).some(valid => !valid)) return { status: 'corrupt' };
+    if ((await Promise.all(checked.map(async row => !row.evidence.sampleProof || await verifyMethodSampleProof(row.version, row.evidence.sampleProof)))).some(valid => !valid)) return { status: 'corrupt' };
     if ((await Promise.all(checked.map(async row => row.evidenceDigest === null || await evidenceDigest(row.version, row.evidence) === row.evidenceDigest))).some(valid => !valid)) return { status: 'corrupt' };
     if ((await Promise.all(checked.flatMap(row => [row.evidence.preparation, row.evidence.qualification?.preparation]).map(async preparation => preparation?.proofRevision !== 'sam-source-reference-v1' || await digestGeneralImageMethodReferenceWitness(preparation.referenceWitness) === preparation.referenceWitnessDigest))).some(valid => !valid)) return { status: 'corrupt' };
     const snapshotRows = [...checked.map(row => `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}`), ...unavailable.map(row => row.bytes)].sort().join('\n');
@@ -199,7 +208,7 @@ export async function listProjectMethods(projectId: string, preparedReferenceCap
 }
 
 /** Caller admits only a method with a host-owned successful trial. */
-export async function saveProjectMethod(projectId: string, fenceInput: GeneralImageMethodFence, value: GeneralImageMethodVersion, stillAuthorized: () => boolean, valueEvidence: GeneralImageMethodEvidence, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<GeneralImageMethodSave> {
+export async function saveProjectMethod(projectId: string, fenceInput: GeneralImageMethodFence, value: GeneralImageMethodVersion, stillAuthorized: () => boolean, valueEvidence: GeneralImageMethodEvidence, preparedReferenceCapability?: unknown, supportSetCapability?: unknown, recipeContext?: MethodProofContext): Promise<GeneralImageMethodSave> {
   const fence = { ...fenceInput };
   const preparedReference = parseGeneralImageMethodPreparedReferenceCapability(preparedReferenceCapability);
   const supportSet = parseGeneralImageMethodSupportSetCapability(supportSetCapability);
@@ -207,19 +216,24 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
   if (value?.definition?.schema === 'general-image-method-v4' && !matchesGeneralImageMethodPreparedReferenceCapability(value.definition, preparedReference)) return { status: 'invalid' };
   if (!validId(projectId) || !validId(fence?.incarnation) || !validId(fence?.epoch)) return { status: 'invalid' };
   // Parsing clones the qualification, so the original object must carry host-issued identity first.
-  const originalEvidence = readExactDataRecord(valueEvidence, { required: ['basis', 'requirementCount'], optional: ['sourceDigest', 'serviceContextDigest', 'qualification', 'preparation'] });
-  if (!originalEvidence || !isIssuedGeneralImageMethodQualification(originalEvidence.qualification)) return { status: 'invalid' };
-  const version = parseGeneralImageMethodVersion(value, preparedReference, supportSet);
+  const originalEvidence = readExactDataRecord(valueEvidence, { required: ['basis', 'requirementCount'], optional: ['sourceDigest', 'serviceContextDigest', 'qualification', 'preparation', 'sampleProof'] });
+  const localRecipe = value?.definition?.schema === 'general-image-method-v6';
+  if (!originalEvidence || (localRecipe ? !recipeContext || !isIssuedMethodSampleProof(originalEvidence.sampleProof)
+    : !isIssuedGeneralImageMethodQualification(originalEvidence.qualification))) return { status: 'invalid' };
+  const version = localRecipe ? parseStoredGeneralImageMethodVersion(value) : parseGeneralImageMethodVersion(value, preparedReference, supportSet);
   const evidence = parseEvidence(valueEvidence, false, preparedReference, supportSet);
-  if (!version || !evidence?.sourceDigest || !evidence.qualification || !validPreparationEvidence(version, evidence)
+  if (!version || !evidence || (!localRecipe && (!evidence.sourceDigest || !evidence.qualification || !validPreparationEvidence(version, evidence)))
     || evidence.preparation !== undefined && !isIssuedGeneralImageMethodRegionPreparationSummary(originalEvidence.preparation)
     || typeof stillAuthorized !== 'function') return { status: 'invalid' };
-  if (evidence.qualification.methodContentDigest !== version.contentDigest
+  if (evidence.qualification && evidence.qualification.methodContentDigest !== version.contentDigest
     || version.definition.artifact.kind === 'image-service' && !evidence.serviceContextDigest
     || version.definition.artifact.kind !== 'image-service' && evidence.serviceContextDigest !== undefined) return { status: 'invalid' };
   try {
+    const recipeContextBytes = recipeContext ? canonicalStableJson(recipeContext, { ...EVIDENCE_CANONICAL_BUDGET, maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 }) : null;
+    if (localRecipe && (!evidence.sampleProof || !recipeContextBytes
+      || !await verifyMethodSampleProof(version, evidence.sampleProof, JSON.parse(recipeContextBytes) as MethodProofContext))) return { status: 'invalid' };
     if (await digestGeneralImageMethodDefinition(version.definition) !== version.contentDigest) return { status: 'invalid' };
-    if ((await Promise.all([evidence.preparation, evidence.qualification.preparation].map(async preparation => preparation?.proofRevision !== 'sam-source-reference-v1' || await digestGeneralImageMethodReferenceWitness(preparation.referenceWitness) === preparation.referenceWitnessDigest))).some(valid => !valid)) return { status: 'invalid' };
+    if ((await Promise.all([evidence.preparation, evidence.qualification?.preparation].map(async preparation => preparation?.proofRevision !== 'sam-source-reference-v1' || await digestGeneralImageMethodReferenceWitness(preparation.referenceWitness) === preparation.referenceWitnessDigest))).some(valid => !valid)) return { status: 'invalid' };
     // Check digests before the transaction and compare the exact snapshot inside it.
     const snapshot = await listProjectMethods(projectId, preparedReference, supportSet);
     if (snapshot.status !== 'ready') return { status: snapshot.status };
@@ -227,12 +241,13 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
     const evidenceHash = await evidenceDigest(version, evidence);
     const snapshotVersions = [...snapshot.methods, ...(snapshot.readOnlyHistory ?? []).map(item => item.version)];
     const snapshotEvidenceRows = [...snapshot.evidence, ...(snapshot.readOnlyHistory ?? []).map(item => ({ methodId: item.version.methodId, contentDigest: item.version.contentDigest, summary: item.evidence }))];
-    const snapshotHashes = await Promise.all(snapshotEvidenceRows.map(async item => item.summary.sourceDigest ? `${item.methodId}:${item.contentDigest}:${await evidenceDigest(snapshotVersions.find(method => method.methodId === item.methodId && method.contentDigest === item.contentDigest)!, item.summary)}` : `${item.methodId}:${item.contentDigest}:legacy`));
+    const snapshotHashes = await Promise.all(snapshotEvidenceRows.map(async item => item.summary.sourceDigest || item.summary.sampleProof ? `${item.methodId}:${item.contentDigest}:${await evidenceDigest(snapshotVersions.find(method => method.methodId === item.methodId && method.contentDigest === item.contentDigest)!, item.summary)}` : `${item.methodId}:${item.contentDigest}:legacy`));
     const snapshotBytes = snapshotVersions.map(item => JSON.stringify(item)).sort().join('\n');
     const snapshotEvidence = snapshotEvidenceRows.map(item => JSON.stringify(item)).sort().join('\n');
     return await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store): GeneralImageMethodSave => {
       if (!incarnation) return { status: 'project-missing' };
       if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch || !stillAuthorized()) return { status: 'stale' };
+      if (recipeContext && canonicalStableJson(recipeContext, { ...EVIDENCE_CANONICAL_BUDGET, maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 }) !== recipeContextBytes) return { status: 'stale' };
       const retained = methodRows(rows, projectId).map(row => readUnavailableMethodRow(row, projectId)).filter((row): row is GeneralImageUnavailableMethodRow => row !== null);
       if (retained.map(row => row.bytes).sort().join('\n') !== (unavailableSnapshots.get(snapshot) ?? []).map(row => row.bytes).sort().join('\n')) return { status: 'stale' };
       const current = methodRows(rows, projectId).filter(row => !retained.some(item => item.record.id === (row as { id?: unknown }).id)).map(row => parseRow(row, projectId));
@@ -244,10 +259,14 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
       if (methods.map(item => JSON.stringify(item)).sort().join('\n') !== snapshotBytes) return { status: 'corrupt' };
       const existing = checked.find(item => item.version.methodId === version.methodId && item.version.contentDigest === version.contentDigest);
       if (existing) {
+        if (localRecipe) return { status: canonicalStableJson(existing.version, { ...EVIDENCE_CANONICAL_BUDGET, maxDepth: 24 }) === canonicalStableJson(version, { ...EVIDENCE_CANONICAL_BUDGET, maxDepth: 24 }) ? 'existing' : 'invalid' };
         // A stored version keeps its metadata when only accepted evidence changes.
         store.put({ ...existing.record, evidence, evidenceDigest: evidenceHash });
         return { status: 'existing' };
       }
+      if (localRecipe && (version.version === 1 ? version.parentDigest !== null
+        : !methods.some(item => item.methodId === version.methodId && item.contentDigest === version.parentDigest)
+          || version.version !== Math.max(0, ...methods.filter(item => item.methodId === version.methodId).map(item => item.version)) + 1)) return { status: 'invalid' };
       if ([...methods, ...retained.map(row => row.summary)].some(item => item.methodId === version.methodId && item.version === version.version)) return { status: 'corrupt' };
       const identities = [...methods, ...retained.map(row => row.summary)];
       const uniqueMethods = new Set(identities.map(item => item.methodId));
@@ -256,6 +275,11 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
       return { status: 'saved' };
     });
   } catch { return { status: 'unavailable' }; }
+}
+
+/** The selection is rechecked inside the storage transaction; acceptance alone never writes a method. */
+export async function saveProjectRecipeMethod(projectId: string, fence: GeneralImageMethodFence, context: MethodProofContext, proof: MethodSampleProof, stillAuthorized: () => boolean): Promise<GeneralImageMethodSave> {
+  return saveProjectMethod(projectId, fence, context.version, stillAuthorized, { basis: 'human', requirementCount: proof.trials.length, sampleProof: proof }, undefined, undefined, context);
 }
 
 export async function deleteProjectMethod(projectId: string, fenceInput: GeneralImageMethodFence, methodId: string, contentDigest: string): Promise<GeneralImageMethodDelete> {

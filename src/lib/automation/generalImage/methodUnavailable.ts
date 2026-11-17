@@ -34,6 +34,7 @@ export function readUnavailableMethodRow(value: unknown, projectId: string): Gen
     if (!head || typeof head.kind !== 'string' || !/^[a-z][a-z0-9-]{0,79}$/.test(head.kind)) return null;
     const unknownSchema = Number(definition.schema.slice('general-image-method-v'.length)) > 6;
     const localRecipe = definition.schema === 'general-image-method-v6' && head.kind === 'recipe';
+    if (localRecipe && readExactDataRecord(row.evidence, { required: ['basis', 'requirementCount', 'sampleProof'] })) return null;
     if (localRecipe ? !parseStoredGeneralImageMethodVersion(row.version) : !unknownSchema && ['python', 'composition', 'image-service', 'recipe'].includes(head.kind)) return null;
     const { regionPreparation: _preparation, ...base } = definition;
     // Reuse envelope and scalar validation without interpreting future artifact data.

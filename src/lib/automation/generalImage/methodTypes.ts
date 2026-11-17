@@ -1,6 +1,7 @@
 import type { GeneralImageMethodRegionPreparation, GeneralImageMethodRegionPreparationReceipt, GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
 import type { GeneralImageMethodSupportSetPreparation } from './methodSupportSetPreparationTypes';
 import type { GeneralImageMethodLearningObservation } from './methodLearning';
+import type { MethodSampleProof } from './methodSampleProof';
 import type { GeneralImageMethodQualification } from './methodQualification';
 import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
 import type { GeneralImageCompositionPlan } from './compositionTypes';
@@ -121,6 +122,7 @@ export interface GeneralImageSelectedMethodEvidence {
   readonly preparation?: GeneralImageMethodRegionPreparationSummary;
 }
 export interface GeneralImageMethodEvidence {
+  readonly sampleProof?: MethodSampleProof;
   readonly basis: 'model' | 'human';
   readonly requirementCount: number;
   readonly sourceDigest?: string;
