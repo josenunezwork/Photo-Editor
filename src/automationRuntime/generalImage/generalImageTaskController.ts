@@ -117,6 +117,7 @@ import {
   type PreparedGeneralImageKeep,
 } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import { releaseGeneralImagePixelStringCache } from '@/lib/automation/generalImage/pixelStringCache';
 import { clampServiceCandidateOutsideMask } from '@/lib/automation/generalImage/areaEdit';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
@@ -684,6 +685,8 @@ export function createGeneralImageTaskController(
     const terminal = next.phase !== undefined && ['ready', 'partial', 'unsupported', 'failed', 'published', 'stopped', 'expired'].includes(next.phase);
     if (terminal || next.intentRevision !== undefined && next.intentRevision !== view.intentRevision || next.source !== undefined && next.source !== view.source || next.notice?.kind === 'worker-unavailable' || next.notice?.kind === 'worker-changed') { retireDiagnostics(); next = { ...next, diagnosticRasters: Object.freeze([]), diagnosticRasterPreviews: Object.freeze([]) }; }
     const observationTerminal = next.phase !== undefined && ['unsupported', 'failed', 'published', 'stopped', 'expired'].includes(next.phase) || next.notice?.kind === 'worker-unavailable' || next.notice?.kind === 'worker-changed';
+    // A finished or cancelled task drops the whole-raster string memos; an open result keeps them for Keep and follow-ups.
+    if (next.phase !== undefined && ['unsupported', 'failed', 'published', 'stopped', 'expired'].includes(next.phase)) releaseGeneralImagePixelStringCache();
     const observationChanged = next.selectedCandidateId !== undefined && next.selectedCandidateId !== view.selectedCandidateId
       || next.intentRevision !== undefined && next.intentRevision !== view.intentRevision || next.source !== undefined && next.source !== view.source
       || next.pendingDirection !== undefined && next.pendingDirection !== view.pendingDirection
@@ -3443,6 +3446,6 @@ export function createGeneralImageTaskController(
         stopTeardown = false;
       }
     },
-    dispose() { if (disposed) return; gateAbort.abort(); clearVariantRevoke(); criteriaReconciliation.clear(); candidateDiagnostics.retire(); syncCandidateDiagnostics(); retireDiagnostics(); syncDiagnostics(); disposed = true; workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; endDeadline(); listeners.clear(); },
+    dispose() { if (disposed) return; releaseGeneralImagePixelStringCache(); gateAbort.abort(); clearVariantRevoke(); criteriaReconciliation.clear(); candidateDiagnostics.retire(); syncCandidateDiagnostics(); retireDiagnostics(); syncDiagnostics(); disposed = true; workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; endDeadline(); listeners.clear(); },
   };
 }

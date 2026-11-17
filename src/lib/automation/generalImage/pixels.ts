@@ -1,11 +1,10 @@
 import { generalImageBase64Alphabet } from './base64Shape';
+import { knownPixelStringPreview, knownValidPixelStringLength, rememberPixelStringPreview, rememberValidPixelString } from './pixelStringCache';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { measureGeneralImageDetailRetention } from './detailRetention';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
 
-const validBase64 = new Map<string, number>();
-const VALID_BASE64_CACHE_LIMIT = 12;
 const ASYNC_PIXEL_YIELD_BYTES = 262_144;
 const ASYNC_SLICE_BUDGET_MS = 6;
 
@@ -58,7 +57,7 @@ export function isValidGeneralImageBase64(value: string, expectedLength: number)
   ) {
     return false;
   }
-  if (validBase64.get(value) === expectedLength) return true;
+  if (knownValidPixelStringLength(value) === expectedLength) return true;
   const remainder = expectedLength % 3;
   if (remainder === 0) {
     if (value.endsWith('=')) return false;
@@ -96,8 +95,7 @@ export function decodeGeneralImageBytes(value: string, expectedLength: number): 
 
 /** Canonical immutable strings can skip the alphabet scan; decoded arrays are always fresh and caller-owned. */
 function rememberValidBase64(value: string, length: number): void {
-  validBase64.set(value, length);
-  while (validBase64.size > VALID_BASE64_CACHE_LIMIT) validBase64.delete(validBase64.keys().next().value!);
+  rememberValidPixelString(value, length);
 }
 
 export function decodeGeneralImagePixels(pixels: GeneralImagePixels): Uint8Array | null {
@@ -279,18 +277,12 @@ export async function prepareGeneralImageKeepAsync(
   return Object.freeze({ changedPixels, candidateBytes: after, overlay });
 }
 
-const MAX_QUICK_PREVIEW_URLS = 6;
-const quickPreviewUrls = new Map<string, Readonly<{ width: number; height: number; dataUrl: string }>>();
-
 export function seedQuickGeneralImagePreviewUrl(width: number, height: number, rgbaBase64: string, dataUrl: string): void {
-  quickPreviewUrls.set(rgbaBase64, { width, height, dataUrl });
-  while (quickPreviewUrls.size > MAX_QUICK_PREVIEW_URLS) {
-    quickPreviewUrls.delete(quickPreviewUrls.keys().next().value!);
-  }
+  rememberPixelStringPreview(rgbaBase64, { width, height, dataUrl });
 }
 
 export function getQuickGeneralImagePreviewUrl(pixels: GeneralImagePixels): string | null {
-  const hit = quickPreviewUrls.get(pixels.rgbaBase64);
+  const hit = knownPixelStringPreview(pixels.rgbaBase64);
   return hit && hit.width === pixels.width && hit.height === pixels.height ? hit.dataUrl : null;
 }
 

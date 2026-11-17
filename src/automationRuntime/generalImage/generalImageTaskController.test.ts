@@ -1,4 +1,5 @@
-import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import { digestGeneralImagePixels, seedGeneralImagePixelDigest } from '@/lib/automation/generalImage/pixelDigest';
+import { generalImagePixelStringCacheBytes } from '@/lib/automation/generalImage/pixelStringCache';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -1311,6 +1312,39 @@ describe('general image task controller', () => {
     } finally {
       releaseDigest(); digest.mockRestore(); controller.dispose();
     }
+  });
+
+  it('releases the whole-raster string memos when a task is stopped, fails or is disposed, and keeps them while a result is open', async () => {
+    const memo = { width: 1, height: 1, rgbaBase64: 'AAAA/w==' };
+    const { controller, worker, source } = fixture();
+    let releasePropose!: () => void;
+    vi.mocked(worker.propose).mockImplementationOnce(request => new Promise(resolve => {
+      releasePropose = () => resolve(generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    }));
+    const running = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    seedGeneralImagePixelDigest(memo, 'd'.repeat(64));
+    expect(generalImagePixelStringCacheBytes()).toBeGreaterThan(0);
+    controller.stop();
+    expect(controller.getSnapshot().phase).toBe('stopped');
+    expect(generalImagePixelStringCacheBytes()).toBe(0);
+    releasePropose(); await running;
+
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    await controller.start(input(source));
+    expect(controller.getSnapshot().phase).toBe('partial');
+    seedGeneralImagePixelDigest(memo, 'd'.repeat(64));
+    expect(generalImagePixelStringCacheBytes()).toBeGreaterThan(0);
+    controller.dispose();
+    expect(generalImagePixelStringCacheBytes()).toBe(0);
+
+    const failing = fixture();
+    vi.mocked(failing.worker.propose).mockRejectedValueOnce(new Error('offline'));
+    seedGeneralImagePixelDigest(memo, 'd'.repeat(64));
+    await failing.controller.start(input(failing.source));
+    expect(failing.controller.getSnapshot().phase).toBe('failed');
+    expect(generalImagePixelStringCacheBytes()).toBe(0);
+    failing.controller.dispose();
   });
 
   it('does not adopt original-reference initialization after Stop and a fresh Start', async () => {

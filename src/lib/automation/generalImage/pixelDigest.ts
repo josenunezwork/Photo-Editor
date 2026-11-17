@@ -1,16 +1,12 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeGeneralImagePixels } from './pixels';
+import { knownPixelStringDigest, rememberPixelStringDigest } from './pixelStringCache';
 import { GENERAL_IMAGE_LIMITS, type GeneralImagePixels } from './types';
 
-const digestByBase64 = new Map<string, Readonly<{ width: number; height: number; sha256: string }>>();
-const DIGEST_CACHE_LIMIT = 8;
 
 export function seedGeneralImagePixelDigest(pixels: GeneralImagePixels, sha256: string): void {
   if (!/^[a-f0-9]{64}$/.test(sha256)) return;
-  digestByBase64.set(pixels.rgbaBase64, { width: pixels.width, height: pixels.height, sha256 });
-  while (digestByBase64.size > DIGEST_CACHE_LIMIT) {
-    digestByBase64.delete(digestByBase64.keys().next().value!);
-  }
+  rememberPixelStringDigest(pixels.rgbaBase64, { width: pixels.width, height: pixels.height, sha256 });
 }
 
 /** Matches existing method-trial source witnesses: SHA-256 of decoded straight RGBA bytes. */
@@ -19,7 +15,7 @@ export function digestGeneralImagePixelBytes(bytes: Uint8Array): Promise<string>
   return sha256Bytes(bytes);
 }
 export async function digestGeneralImagePixels(pixels: GeneralImagePixels): Promise<string> {
-  const cached = digestByBase64.get(pixels.rgbaBase64);
+  const cached = knownPixelStringDigest(pixels.rgbaBase64);
   if (cached && cached.width === pixels.width && cached.height === pixels.height) {
     return cached.sha256;
   }
