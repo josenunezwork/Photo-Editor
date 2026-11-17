@@ -45,6 +45,7 @@ vi.mock('@/lib/library/bulkIngest', () => ({
 import { ingestFilesToProject } from '@/lib/library/bulkIngest';
 import { writeProjectGridView } from './projectGridViewState';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
+import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
@@ -301,6 +302,18 @@ describe('Project Detail confirmation recovery', () => {
     await user.click(screen.getByRole('button', { name: 'Remove Document' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Remove Document' })).toBeNull());
     expect(remove).toHaveBeenNthCalledWith(2, 'project-1', 'ref-1');
+  });
+
+  it('shows Original and enables review after the first linked-photo edit', async () => {
+    const user = userEvent.setup();
+    const ref = { ...versionedDocument(), versions: [], originalHandle: { kind: 'file', name: 'photo.jpg' } as FileSystemFileHandle };
+    renderDetail(project('project-1', [ref]));
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
+    await user.click(screen.getByRole('button', { name: 'Versions of Portrait (1)' }));
+    expect(screen.getByText(PROJECT_VERSION_REVIEW_COPY.original, { exact: true })).toBeTruthy();
+    expect(screen.getByText(PROJECT_VERSION_REVIEW_COPY.originalMeaning)).toBeTruthy();
+    expect(screen.getByRole('button', { name: PROJECT_VERSION_REVIEW_COPY.launch })).not.toHaveProperty('disabled', true);
+    expect(document.querySelector('[data-doc-versions-empty]')).toBeNull();
   });
 
   it('keeps the selected version identity and description after a list update and rejected restore', async () => {

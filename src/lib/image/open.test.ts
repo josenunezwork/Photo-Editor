@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import type { ResourceManager } from '@/engine/ResourceManager';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
@@ -36,6 +37,21 @@ afterEach(() => {
 });
 
 describe('file-open raster provenance', () => {
+  it.each([false, true])('refuses an injected 8192px limit before decoding or uploading an oversized automated source (progressive: %s)', async progressive => {
+    const file = new File([uint8ArrayToArrayBuffer(minimalPng())], 'large.png', { type: 'image/png' });
+    const decode = vi.fn();
+    vi.stubGlobal('createImageBitmap', decode);
+    const upload = vi.fn();
+    const resources = resourcesStub();
+    await expect(decodeToDocument(file, resources, upload, { maxTextureSize: 8192, allowTextureLimitResize: false,
+      progressive, uploadPreviewToLayer: upload,
+      probe: { file, width: 8192, height: 5461, source: { width: 8495, height: 5663 } },
+    })).rejects.toThrow(TextureLimitError);
+    expect(decode).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(resources.createLayerSourceTexture).not.toHaveBeenCalled();
+  });
+
   it('keeps texture-limit resampling ahead of exact PNG decode', async () => {
     vi.stubGlobal('Image', FakeImageElement);
     vi.stubGlobal('ImageData', class {

@@ -198,6 +198,8 @@ export function createOpenFileResult(opened: boolean): OpenFileResult {
 }
 
 export interface OpenImageFileOptions {
+  /** A transient edit must refuse resampling until Keep Smaller Version is chosen. */
+  allowTextureLimitResize?: boolean;
   confirmDiscard?: boolean;
   /** The initiating surface owns whether successful opening leaves the Hub. */
   preserveHubOnOpen?: boolean;
@@ -313,7 +315,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   withTransientImageDocument: <T>(
     file: File,
     callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options?: { isolateDocument?: boolean },
+    options?: { isolateDocument?: boolean; allowTextureLimitResize?: boolean },
   ) => Promise<T>;
   /** Runs a variant on an isolated document/history branch and restores it. */
   withRevertedDocumentState: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;

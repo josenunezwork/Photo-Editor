@@ -1,3 +1,4 @@
+import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
@@ -103,6 +104,21 @@ describe('project batch executor', () => {
       runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') },
     });
     expect(result.run.result.files[0]?.result.needsCheck).toBe('Needs a check');
+    expect(exportComposite).not.toHaveBeenCalled();
+    expect(retainProjectResult).not.toHaveBeenCalled();
+    expect(result.retainedResult).toBeUndefined();
+  });
+
+  it('skips a texture-limited source as needs a check without exporting or saving a smaller version', async () => {
+    const reason = 'Image is 8495 × 5663 px, above this GPU’s 8192 px texture limit.';
+    const exportComposite = vi.fn(), retainProjectResult = vi.fn();
+    const runtime = { retainProjectResult, actions: { exportComposite,
+      withTransientImageDocument: vi.fn(async () => { throw new TextureLimitError(reason); }),
+    }, editor: { hasDocument: () => true } } as unknown as AutomationRuntime;
+    const result = await executeProjectBatchTarget(prepareProjectBatchExecution(plan(['a']), project()), 'a', {
+      runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'a.png') },
+    });
+    expect(result.run.result.files[0]?.result).toMatchObject({ needsCheck: reason, steps: [], exportFiles: [] });
     expect(exportComposite).not.toHaveBeenCalled();
     expect(retainProjectResult).not.toHaveBeenCalled();
     expect(result.retainedResult).toBeUndefined();

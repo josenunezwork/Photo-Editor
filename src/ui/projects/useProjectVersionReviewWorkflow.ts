@@ -56,7 +56,8 @@ function resolveSource(target: VersionReviewTarget, library = useLibraryStore.ge
   const projects = library.projects.filter(project => project.id === target.projectId);
   if (projects.length !== 1 || projects[0].createdAt !== target.createdAt) return null;
   const refs = projects[0].documents.filter(ref => ref.id === target.refId);
-  if (refs.length !== 1 || sourceIdentity(refs[0]) !== target.identity) return null;
+  if (refs.length !== 1 || sourceIdentity(refs[0]) !== target.identity
+    || refs[0].originalHandle !== target.versions.find(version => version.originalHandle)?.originalHandle) return null;
   return { project: projects[0], ref: refs[0] };
 }
 
@@ -131,7 +132,7 @@ export function useProjectVersionReviewWorkflow(projectId: string, bindings: Por
   const handoff = (visit: Visit, id: string, kind: 'open' | 'restore') => {
     if (!current(visit) || visit.pending || visit.next) return;
     const choice = visit.view.target.versions.find(version => version.id === id);
-    if (!choice) return;
+    if (!choice || choice.originalHandle) return;
     const target = visit.view.target;
     const opener = visit.opener.deref();
     retire(visit);
@@ -150,19 +151,22 @@ export function useProjectVersionReviewWorkflow(projectId: string, bindings: Por
     const refs = projects.length === 1 ? projects[0].documents.filter(ref => ref.id === refId) : [];
     const ref = refs.length === 1 ? refs[0] : null;
     const versions = ref?.versions ?? [];
-    if (!ref || ref.source.kind !== 'snapshot' || versions.length === 0 || versions.length > MAX_REVIEWABLE_VERSIONS
+    if (!ref || ref.source.kind !== 'snapshot' || (versions.length === 0 && !ref.originalHandle) || versions.length > MAX_REVIEWABLE_VERSIONS
       || new Set(versions.map(version => version.id)).size !== versions.length) { setNotice(COPY.invalid); return false; }
     const reservation = bindings.reserve();
     if (!reservation) { setNotice(COPY.busy); return false; }
+    let originalChoiceId = 'linked-original';
+    while (versions.some(version => version.id === originalChoiceId)) originalChoiceId += '-original';
     const target: VersionReviewTarget = {
       projectId, createdAt: projects[0].createdAt, refId, identity: sourceIdentity(ref), addedAt: ref.addedAt,
       head: { tileDocumentId: ref.source.tileDocumentId, title: ref.title, width: ref.width, height: ref.height,
         revision: ref.revisionAtAdd, fidelity: ref.source.fidelity },
-      versions: [...versions].sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id)).map((version, index) => ({
+      versions: [...(ref.originalHandle ? [{ id: originalChoiceId, tileDocumentId: '', title: ref.title,
+        originalHandle: ref.originalHandle, savedAt: ref.addedAt, description: COPY.original }] : []), ...[...versions].sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id)).map((version, index) => ({
         id: version.id, tileDocumentId: version.tileDocumentId, title: version.title ?? ref.title,
         width: version.width, height: version.height, revision: version.revisionAtSave, fidelity: version.fidelity,
         savedAt: version.savedAt, description: projectVersionDescription(version, index + 1, versions.length),
-      })),
+      }))],
     };
     const visit: Visit = { active: true, pending: true, released: false, reservation, next: null,
       open: bindings.open, restore: bindings.restore,

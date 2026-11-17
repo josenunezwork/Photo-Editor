@@ -230,7 +230,40 @@ it('requires the smaller-version action after a texture refusal and never lets K
   expect(smallerVisit).not.toHaveBeenCalled();
   await act(() => result.current.keepTile(tile.id));
   expect(storage.materialize).toHaveBeenCalledWith(project.documents[0]);
-  expect(smallerVisit).toHaveBeenCalledOnce();
+  expect(smallerVisit).toHaveBeenCalledExactlyOnceWith(expect.any(File), expect.any(Function), { allowTextureLimitResize: true });
+  expect(apply).toHaveBeenCalledOnce();
+  expect(result.current.view.tiles[0]?.status).toBe('kept');
+});
+
+it('requires an explicit smaller-version choice for a linked photo after its texture-limit refusal', async () => {
+  storage.available = Infinity;
+  const file = new File(['photo'], 'linked.jpg', { type: 'image/jpeg' });
+  const handle = { getFile: vi.fn(async () => file) } as unknown as FileSystemFileHandle;
+  const linked = { ...project, documents: [{ ...project.documents[0]!, source: { kind: 'handle' as const, handle } }] };
+  useLibraryStore.setState({ projects: [linked] });
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 20, height: 20, close: vi.fn() })));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn(),
+    getImageData: () => ({ data: new Uint8ClampedArray(1600).fill(160) }) } as unknown as CanvasRenderingContext2D);
+  const opened = createBlankDocument(20, 20, 'Smaller');
+  const apply = vi.fn(async () => opened);
+  const visit = vi.fn(async (_file: File, callback: () => Promise<unknown>, options?: { allowTextureLimitResize?: boolean }) => {
+    if (!options?.allowTextureLimitResize) throw new Error('Image exceeds the 8192 px texture limit.');
+    return callback();
+  });
+  const actions = { applyAskSetFullSize: apply, withTransientImageDocument: visit,
+    withTransientLibrarySnapshotDocument: vi.fn() } as unknown as CanvasActions;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  const tile = result.current.view.tiles[0]!;
+  expect(tile.status).toBe('ready');
+  await act(() => result.current.keepTile(tile.id));
+  expect(visit).toHaveBeenLastCalledWith(file, expect.any(Function), { allowTextureLimitResize: false });
+  expect(result.current.view.tiles[0]?.smallerVersionAvailable).toBe(true);
+  expect(apply).not.toHaveBeenCalled();
+  await act(() => result.current.keepAll());
+  expect(visit).toHaveBeenCalledTimes(1);
+  await act(() => result.current.keepTile(tile.id));
+  expect(visit).toHaveBeenLastCalledWith(file, expect.any(Function), { allowTextureLimitResize: true });
   expect(apply).toHaveBeenCalledOnce();
   expect(result.current.view.tiles[0]?.status).toBe('kept');
 });

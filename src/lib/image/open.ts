@@ -8,6 +8,7 @@ import { extractImageDensityFromBytes } from './density';
 import { createRasterSourceProvenance } from './sourceProvenance';
 import { declaresNoColorTransform } from './srgbSource';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
 import { decodeImageInWorker } from './decodeWorkerClient';
@@ -66,6 +67,8 @@ export interface PlacedImageProbe {
 
 export interface OpenImageOptions {
   maxTextureSize?: number;
+  /** Automated edits preserve source dimensions unless the person explicitly chooses a smaller version. */
+  allowTextureLimitResize?: boolean;
   preserveExistingResources?: boolean;
   /**
    * A probe already taken for this same `File` by {@link probePlacedImageSourceSize}.
@@ -151,7 +154,7 @@ async function openImageFileInternal(
   // the resize is already surfaced as its own warning.
   const dpi = extractImageDensityFromBytes(sourceBytes);
   const sourceProvenancePromise = createRasterSourceProvenance(file, sourceImportMode, content);
-  const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize);
+  const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
 
   const workerSurface = await decodeImageInWorker({ file, ...target, preview: false });
   if (workerSurface) {
@@ -383,7 +386,7 @@ export async function decodeToDocument(
   ) {
     const probedDimensions = options.probe?.file === file ? options.probe.source : null;
     const dimensions = probedDimensions ?? await probeDimensionsForImport(file, 'open');
-    const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize);
+    const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
     const maxEdge = Math.max(target.width, target.height);
 
     if (maxEdge > PROGRESSIVE_PREVIEW_MAX_EDGE) {
@@ -632,10 +635,13 @@ function fitWithinTextureLimit(
   width: number,
   height: number,
   maxTextureSize: number | undefined,
+  allowResize = true,
 ): { width: number; height: number; resized: boolean } {
   if (!maxTextureSize || width <= maxTextureSize && height <= maxTextureSize) {
     return { width, height, resized: false };
   }
+
+  if (!allowResize) throw new TextureLimitError(textureLimitError({ width, height }, maxTextureSize)!);
 
   const scale = Math.min(maxTextureSize / width, maxTextureSize / height);
   return {

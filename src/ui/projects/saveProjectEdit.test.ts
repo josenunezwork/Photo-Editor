@@ -36,6 +36,8 @@ describe('save a project photo edit', () => {
     const saved = await saveProjectEdit(project.id, ref, document, actions);
     expect(saved).toMatchObject({ id: ref.id, originalHandle: handle, rating: 4, flag: 'pick', thumbnail, source: { kind: 'snapshot', tileDocumentId: 'saved-edit' } });
     expect((await loadProject(project.id))?.documents).toEqual([saved]);
+    expect(saved.versions).toBeUndefined();
+    expect(actions.captureLibrarySnapshot).toHaveBeenCalledOnce();
     expect(useLibraryStore.getState().projects[0].documents).toEqual([saved]);
     expect(await loadTileMaintenanceRecords()).not.toContainEqual(expect.objectContaining({ state: 'delete-pending' }));
   });

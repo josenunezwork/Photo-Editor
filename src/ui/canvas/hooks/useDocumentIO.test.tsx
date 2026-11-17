@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
@@ -779,6 +780,28 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(showToast).toHaveBeenCalledWith(expect.stringContaining('invalid memory estimate'), 'error');
     expect(recent).not.toHaveBeenCalled();
     expect(success).not.toHaveBeenCalled();
+  });
+
+  it('passes a no-resize guard to automated opens and returns the texture refusal with the source and History intact', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const session = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = { caps: { maxTextureSize: 8192 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn() } as never;
+    vi.mocked(decodeToDocument).mockImplementationOnce(async (_file, _resources, _upload, options) => {
+      if (options?.allowTextureLimitResize === false) throw new TextureLimitError('Image is above the 8192 px texture limit.');
+      throw new Error('The no-resize guard was not supplied.');
+    });
+    const callback = vi.fn();
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await expect(result.current.withTransientImageDocument(new File(['image'], 'large.jpg', { type: 'image/jpeg' }), callback))
+      .rejects.toThrow(TextureLimitError);
+    expect(callback).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().history).toEqual(session.history);
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
+    expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
   });
 
   it('flushes the actual image-loader Recent token and warning only after the tab publishes', async () => {

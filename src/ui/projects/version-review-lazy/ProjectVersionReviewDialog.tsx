@@ -120,19 +120,19 @@ function PaneHeader({
         <h3 className="text-[12px] font-semibold text-primary">{label}</h3>
         <span className="truncate text-primary">{source.title}</span>
         <span className="numeric text-secondary">
-          {metadata ? COPY.metadata(metadata) : COPY.fidelity(source.fidelity)}
+          {metadata ? COPY.metadata(metadata) : source.originalHandle ? COPY.original : COPY.fidelity(source.fidelity)}
         </span>
       </div>
       <div className="flex items-center gap-2 text-secondary">
         <span>{time}</span>
-        <details className="relative">
+        {!source.originalHandle ? <details className="relative">
           <summary className="focus-ring cursor-pointer rounded px-1 hover:bg-hover">
             {COPY.details}
           </summary>
           <p className="mt-1 break-all rounded border border-border bg-panel p-1.5 text-[10px]">
             {COPY.snapshot(source.tileDocumentId)}
           </p>
-        </details>
+        </details> : null}
       </div>
     </div>
   );
@@ -145,6 +145,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
   const viewport = useVersionReviewViewport({
     headTileId: props.target.head.tileDocumentId,
     versionTileId: previews.chosen.tileDocumentId,
+    versionOriginal: previews.chosen.originalHandle ? previews.chosen : undefined,
     headPreview: previews.head,
     versionPreview: previews.version,
     current: props.current,
@@ -181,7 +182,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           >
             {props.target.versions.map((version) => (
               <option key={version.id} value={version.id}>
-                {version.description + ' · ' + COPY.fidelity(version.fidelity)}
+                {version.originalHandle ? COPY.original : version.description + ' · ' + COPY.fidelity(version.fidelity)}
               </option>
             ))}
           </select>
@@ -326,7 +327,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               label={COPY.version}
               preview={previews.version}
               source={previews.chosen}
-              time={COPY.saved(previews.chosen.savedAt)}
+              time={previews.chosen.originalHandle ? COPY.added(previews.chosen.savedAt) : COPY.saved(previews.chosen.savedAt)}
             />
             <div
               className={`focus-ring relative h-[max(14rem,calc(100dvh-26rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
@@ -372,7 +373,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               label={COPY.version}
               preview={previews.version}
               source={previews.chosen}
-              time={COPY.saved(previews.chosen.savedAt)}
+              time={previews.chosen.originalHandle ? COPY.added(previews.chosen.savedAt) : COPY.saved(previews.chosen.savedAt)}
             />
           </div>
           <div
@@ -462,12 +463,12 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 space-y-0.5 text-[11px] leading-4 text-secondary">
           <p>{COPY.fitted} {COPY.panHint}</p>
-          <p>{COPY.actionNotice}</p>
+          <p>{previews.chosen.originalHandle ? COPY.originalNotice : COPY.actionNotice}</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           <button
             className={ACTION}
-            disabled={previews.busy}
+            disabled={previews.busy || Boolean(previews.chosen.originalHandle)}
             onClick={() => props.openCopy(previews.chosen.id)}
             type="button"
           >
@@ -475,7 +476,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             className={ACTION}
-            disabled={previews.busy}
+            disabled={previews.busy || Boolean(previews.chosen.originalHandle)}
             onClick={() => props.restore(previews.chosen.id)}
             type="button"
           >

@@ -10,6 +10,8 @@ import {
   type WheelEvent,
 } from 'react';
 
+import { loadOriginalVersionRegion } from './originalVersionPreview';
+import type { VersionReviewSource } from './versionReviewModel';
 import * as projectDocuments from '@/lib/library/projectDocuments';
 
 import {
@@ -100,6 +102,7 @@ function clearPatchCanvas(canvas: HTMLCanvasElement | null): void {
 export function useVersionReviewViewport(input: {
   readonly headTileId: string;
   readonly versionTileId: string;
+  readonly versionOriginal?: VersionReviewSource;
   readonly headPreview: VersionReviewPreview;
   readonly versionPreview: VersionReviewPreview;
   readonly current: () => boolean;
@@ -362,7 +365,7 @@ export function useVersionReviewViewport(input: {
     };
 
     const headNeeds = Boolean(input.headTileId) && input.headPreview.status === 'ready' && needsDetail(headMeta);
-    const versionNeeds = Boolean(input.versionTileId) && input.versionPreview.status === 'ready' && needsDetail(versionMeta);
+    const versionNeeds = Boolean(input.versionTileId || input.versionOriginal?.originalHandle) && input.versionPreview.status === 'ready' && needsDetail(versionMeta);
 
     if (!headNeeds && !versionNeeds) {
       headPatchImageRef.current = null;
@@ -401,7 +404,9 @@ export function useVersionReviewViewport(input: {
 
         const versionLoaded =
           versionNeeds && versionMeta
-            ? await loadRegion(input.versionTileId, computeRegion(versionMeta))
+            ? input.versionOriginal?.originalHandle
+              ? await loadOriginalVersionRegion(input.versionOriginal, versionMeta, computeRegion(versionMeta)).catch(() => null)
+              : await loadRegion(input.versionTileId, computeRegion(versionMeta))
             : null;
         if (cancelled || !input.current()) return;
 
@@ -460,6 +465,7 @@ export function useVersionReviewViewport(input: {
     input.headTileId,
     input.versionPreview.status,
     input.versionTileId,
+    input.versionOriginal,
     stageSize.height,
     stageSize.width,
     versionMeta?.height,
