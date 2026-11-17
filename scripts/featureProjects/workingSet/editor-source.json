@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "79c3ae587e66cf03358a7c8e6bce553973ac3882",
-  "editorRevision": "79c3ae587e66cf03358a7c8e6bce553973ac3882",
+  "qualifiedBase": "254c1ab77185059ba0b75d91145012bba68425b9",
+  "editorRevision": "254c1ab77185059ba0b75d91145012bba68425b9",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "6ae1ab4b138a950441c99ad0b0f002a1813e4b4a60824ace2ee838e32ed29f0a",
-      "bytes": 115993
+      "sha256": "bb82fa7b1087922a8a56cd44c66fe5ddbdbf5dd705ef0459758984c776e91d65",
+      "bytes": 116116
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -4786,8 +4786,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
-      "sha256": "bb17551e81235556c2ed041331b57d2a0d2c872b498d91090aa3a0cd994380f2",
-      "bytes": 38428
+      "sha256": "d3b8cc4d273a87e07e2dbbebd9a934e749168854f21b3279cc0887b6beda3aa3",
+      "bytes": 38366
     },
     {
       "path": "src/lib/automation/generalImage/collateralFacts.ts",
