@@ -5,6 +5,7 @@ import {
   achievableGridThumbnailEdge,
   projectThumbnailCacheKey,
   readCachedProjectThumbnail,
+  writeCachedProjectThumbnail,
 } from '@/lib/library/projectThumbnailCache';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -57,10 +58,12 @@ export function ProjectGridThumbnail({
       if (targetEdge <= attempted || currentEdge >= targetEdge) return;
       attempted = targetEdge;
       void module.queueGridThumbnail(async () => {
-        if (!active) return;
+        // Scrolling can hide a tile while it waits behind a large photo's decode.
+        if (!active || !visible) { attempted = 0; return; }
         const rendered = await module.renderSharpGridThumbnail(photo, targetEdge);
-        if (!active || !rendered) return;
-        if (cacheKey) setSharp({ key: cacheKey, url: rendered.displayUrl });
+        if (!rendered) return;
+        if (active && cacheKey) setSharp({ key: cacheKey, url: rendered.displayUrl });
+        // Keep the guarded derivative even if navigation or an image load replaces this effect during decode.
         if (rendered.durableUrl && rendered.durableUrl !== photo.thumbnail && currentEdge < Math.min(targetEdge, 320)) {
           const result = await module.replaceGridThumbnail(projectId, photo, rendered.durableUrl);
           if (result.status === 'changed') useLibraryStore.getState().applySyncProjectPostimage(result.project);
@@ -86,10 +89,19 @@ export function ProjectGridThumbnail({
       {source ? (
         <img
           alt=""
+          decoding="async"
+          loading="lazy"
           className={'h-full w-full ' + (square ? 'object-cover' : 'object-contain')}
           data-project-card-cover={coverProjectId}
           data-project-doc-thumbnail={coverProjectId ? undefined : photo.id}
-          onLoad={() => setLoaded(value => value + 1)}
+          onLoad={event => {
+            const loadedImage = event.currentTarget;
+            // Other project refs can share this immutable source but hold an older durable derivative.
+            if (!preview && source && loadedImage.currentSrc === source && isBoundedLocalLibraryThumbnail(source)) {
+              writeCachedProjectThumbnail(photo, Math.max(loadedImage.naturalWidth, loadedImage.naturalHeight), source);
+            }
+            setLoaded(value => value + 1);
+          }}
           ref={image}
           src={source}
         />

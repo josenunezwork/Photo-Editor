@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as projectDocuments from './projectDocuments';
 import { clearProjectThumbnailCacheForTests, readCachedProjectThumbnail } from './projectThumbnailCache';
-import { gridThumbnailEdge, projectPhotoPreviewFile, renderGridThumbnail, renderSharpGridThumbnail, queueGridThumbnail } from './projectGridThumbnails';
+import { gridThumbnailEdge, projectPhotoPreviewFile, renderSharpGridThumbnail, queueGridThumbnail, MAX_ACTIVE_GRID_THUMBNAILS } from './projectGridThumbnails';
 import type { LibraryDocumentRef } from './types';
-import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 const photo: LibraryDocumentRef = { id: 'a', title: 'Portrait', addedAt: 1, width: 4000, height: 6000, layerCount: 1, thumbnail: null,
   source: { kind: 'placeholder', reason: 'remote-pending' } };
-afterEach(() => {
+afterEach(async () => {
+  if (vi.isFakeTimers()) await vi.runOnlyPendingTimersAsync();
+  vi.useRealTimers();
   clearProjectThumbnailCacheForTests();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -24,70 +25,69 @@ describe('display-aware local project thumbnails', () => {
     expect(await projectPhotoPreviewFile(photo)).toBeNull();
     expect(getFile).not.toHaveBeenCalled(); expect(requestPermission).not.toHaveBeenCalled();
   });
-  it('compresses at the requested pixel size before giving up under the existing metadata cap', async () => {
-    const file = new File(['local'], 'portrait.jpg', { type: 'image/jpeg' });
-    const linked = { ...photo, source: { kind: 'handle' as const, handle: { queryPermission: async () => 'granted', getFile: async () => file } as unknown as FileSystemFileHandle } };
-    const close = vi.fn();
-    const bitmap = { width: 200, height: 300, close };
-    const decode = vi.fn(async () => bitmap);
-    vi.stubGlobal('createImageBitmap', decode);
-    const encode = vi.fn((_format: string, quality: number) => quality === 0.9 ? `data:image/webp;base64,${'A'.repeat(65536)}` : 'data:image/webp;base64,AA==');
-    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage: vi.fn() }), toDataURL: encode }) });
-    expect(await renderGridThumbnail(linked, 300)).toBe('data:image/webp;base64,AA==');
-    expect(decode).toHaveBeenCalledWith(file, { resizeWidth: 200, resizeHeight: 300, resizeQuality: 'high' });
-    expect(encode.mock.calls.map(call => call[1])).toEqual([0.9, 0.8]);
-    expect(close).toHaveBeenCalledOnce();
-  });
-  it('serializes regeneration so a grid never decodes many full photos concurrently', async () => {
-    let release!: () => void;
-    const order: number[] = [];
-    const first = queueGridThumbnail(async () => { order.push(1); await new Promise<void>(resolve => { release = resolve; }); order.push(2); });
-    const second = queueGridThumbnail(async () => { order.push(3); });
-    await Promise.resolve(); expect(order).toEqual([1]);
-    release(); await Promise.all([first, second]); expect(order).toEqual([1, 2, 3]);
-  });
-  it('streams fitted snapshot composites into the DPR cache without materializing a full-resolution PNG file', async () => {
-    const fitted = vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite').mockResolvedValue({
-      pixels: { width: 320, height: 480, data: new Uint8Array(320 * 480 * 4) },
-      sourceWidth: 4000,
-      sourceHeight: 6000,
+  it('yields before rendering, caps active decodes, and releases slots after rejection', async () => {
+    const releases: Array<() => void> = [];
+    let active = 0;
+    let peak = 0;
+    const work = vi.fn(async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise<void>(resolve => releases.push(resolve));
+      active -= 1;
     });
-    const toFile = vi.spyOn(projectDocuments, 'projectDocumentToFile');
-    const sharpHighQuality = `data:image/webp;base64,${'A'.repeat(65536)}`;
-    const boundedDurable = 'data:image/webp;base64,UklGRg==';
-    vi.stubGlobal('document', {
-      createElement: () => ({
-        width: 0,
-        height: 0,
-        getContext: () => ({ putImageData: vi.fn(), drawImage: vi.fn() }),
-        toDataURL: (_type: string, quality?: number) => (quality === 0.9 ? sharpHighQuality : boundedDurable),
-      }),
-    });
-    const snapshot: LibraryDocumentRef = { ...photo, source: { kind: 'snapshot', tileDocumentId: 'tile-24mp' } };
-    const first = await renderSharpGridThumbnail(snapshot, 480);
-    expect(first).toEqual({ displayUrl: sharpHighQuality, durableUrl: boundedDurable, renderedEdge: 480 });
-    expect(fitted).toHaveBeenCalledWith('tile-24mp', 480);
-    expect(toFile).not.toHaveBeenCalled();
-    expect(readCachedProjectThumbnail(snapshot, 480)).toBe(sharpHighQuality);
-
-    // Subsequent call at or below the cached DPR edge hits memory without touching IndexedDB again.
-    fitted.mockClear();
-    const cachedHit = await renderSharpGridThumbnail(snapshot, 360);
-    expect(cachedHit?.displayUrl).toBe(sharpHighQuality);
+    const jobs = Array.from({ length: 5 }, () => queueGridThumbnail(work));
+    expect(work).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(releases).toHaveLength(MAX_ACTIVE_GRID_THUMBNAILS));
+    expect(work).toHaveBeenCalledTimes(2);
+    releases.splice(0).forEach(release => release());
+    await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(4));
+    releases.splice(0).forEach(release => release());
+    await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(5));
+    releases.splice(0).forEach(release => release());
+    await Promise.all(jobs);
+    expect(peak).toBe(MAX_ACTIVE_GRID_THUMBNAILS);
+    await expect(queueGridThumbnail(async () => { throw new Error('decode'); })).rejects.toThrow('decode');
+    await expect(queueGridThumbnail(async () => 'next')).resolves.toBe('next');
+  });
+  it('decodes snapshot resources in a worker and reuses its sharp result without a second worker', async () => {
+    vi.useFakeTimers();
+    const fitted = vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite');
+    const result = { displayUrl: 'data:image/webp;base64,AA==', durableUrl: 'data:image/webp;base64,AA==', renderedEdge: 480 };
+    const terminate = vi.fn();
+    const postMessage = vi.fn(function(this: { onmessage: (event: unknown) => void }) { this.onmessage({ data: result }); });
+    const worker = vi.fn(function() { return { postMessage, terminate }; });
+    vi.stubGlobal('Worker', worker);
+    vi.stubGlobal('OffscreenCanvas', vi.fn());
+    const ref = { ...photo, source: { kind: 'snapshot' as const, tileDocumentId: 'local-24mp' } };
+    expect(await renderSharpGridThumbnail(ref, 480)).toEqual(result);
+    expect(postMessage).toHaveBeenCalledWith({ source: { kind: 'snapshot', tileDocumentId: 'local-24mp' }, edge: 480 });
     expect(fitted).not.toHaveBeenCalled();
+    expect(terminate).not.toHaveBeenCalled();
+    expect((await renderSharpGridThumbnail(ref, 360))?.displayUrl).toBe(result.displayUrl);
+    expect(worker).toHaveBeenCalledOnce();
+    await renderSharpGridThumbnail({ ...ref, source: { kind: 'snapshot', tileDocumentId: 'next-local' } }, 480);
+    expect(worker).toHaveBeenCalledOnce();
+    expect(postMessage).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(750);
+    expect(terminate).toHaveBeenCalledOnce();
   });
-  it('never offers a durable derivative over the metadata cap, even after the smaller fallback edge', async () => {
-    vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite').mockResolvedValue({
-      pixels: { width: 640, height: 960, data: new Uint8Array(640 * 960 * 4) },
-      sourceWidth: 4000,
-      sourceHeight: 6000,
-    });
-    const oversized = `data:image/webp;base64,${'A'.repeat(MAX_LIBRARY_THUMBNAIL_BYTES)}`;
-    vi.stubGlobal('document', {
-      createElement: () => ({ width: 0, height: 0, getContext: () => ({ putImageData: vi.fn(), drawImage: vi.fn() }), toDataURL: () => oversized }),
-    });
-    const rendered = await renderSharpGridThumbnail({ ...photo, source: { kind: 'snapshot', tileDocumentId: 'tile-dense' } }, 960);
-    expect(rendered?.displayUrl).toBe(oversized);
-    expect(rendered?.durableUrl).toBeNull();
+  it('keeps a failed worker from falling back to a blocking full-photo decode', async () => {
+    const fitted = vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite');
+    const terminate = vi.fn();
+    const preventDefault = vi.fn();
+    vi.stubGlobal('Worker', vi.fn(function() {
+      return { terminate, postMessage(this: { onerror: (event: unknown) => void }) { this.onerror({ preventDefault }); } };
+    }));
+    vi.stubGlobal('OffscreenCanvas', vi.fn());
+    expect(await renderSharpGridThumbnail({ ...photo, source: { kind: 'snapshot', tileDocumentId: 'unavailable' } }, 480)).toBeNull();
+    expect(fitted).not.toHaveBeenCalled();
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(terminate).toHaveBeenCalledOnce();
+  });
+  it('never decodes a full snapshot on the UI thread when workers are unavailable', async () => {
+    const fitted = vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite');
+    vi.stubGlobal('Worker', undefined);
+    expect(await renderSharpGridThumbnail({ ...photo, source: { kind: 'snapshot', tileDocumentId: 'local' } }, 480)).toBeNull();
+    expect(fitted).not.toHaveBeenCalled();
   });
 });
