@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { uint8ArrayToArrayBuffer, type PixelBuffer } from '@/lib/export/encode';
 
 import type { LibraryDocumentRef } from './types';
-import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
+import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 
 // The decode/parse/persist collaborators are mocked so the ingest logic — dispatch,
 // handle-vs-snapshot strategy, sequencing, and summary counts — is exercised in a
@@ -23,6 +23,7 @@ import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 import { decodePngToPixels } from './syncArchive';
 import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
 import {
+  INGEST_WRITE_BATCH,
   ingestFilesToProject,
   ingestStoppedSummary,
   ingestSummaryToast,
@@ -136,10 +137,10 @@ describe('handle vs snapshot strategy', () => {
     expect(ref.storageBytes).toBeUndefined();
     expect(ref.revisionAtAdd).toBeUndefined();
     // Decoded at the thumbnail edge, not full-res.
-    expect(openImageFileMock).toHaveBeenCalledWith(expect.any(File), { maxTextureSize: 192 });
+    expect(openImageFileMock).toHaveBeenCalledWith(expect.any(File), { maxTextureSize: 256 });
   });
 
-  it('retains a smaller bounded PNG thumbnail when the initial project preview is detailed', async () => {
+  it('retains a smaller bounded thumbnail when the initial project preview is detailed', async () => {
     parsePhotoshopBufferMock.mockReturnValue({
       header: { width: 192, height: 128 },
       document: { layers: [] },
@@ -175,7 +176,8 @@ describe('handle vs snapshot strategy', () => {
 
       expect(summary.added).toBe(1);
       expect(refs[0].thumbnail).toBe('data:image/png;base64,smaller-bounded-preview');
-      expect(createdWidths).toEqual([192, 160]);
+      // Each size tries WebP first, then the opaque-image JPEG fallback; a 192px source is not re-encoded for the 256px edge.
+      expect(createdWidths).toEqual([192, 192, 160, 160]);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -499,5 +501,88 @@ describe('EXIF capture metadata', () => {
 
     expect(refs).toHaveLength(1);
     expect(refs[0]).not.toHaveProperty('capture');
+  });
+});
+
+describe('batched writes and full storage', () => {
+  function rasters(count: number): IngestSource[] {
+    return Array.from({ length: count }, (_, index) => ({ file: makeFile(`photo-${index.toString()}.jpg`), handle: fakeHandle }));
+  }
+
+  beforeEach(() => {
+    openImageFileMock.mockResolvedValue({ width: 192, height: 128, originalWidth: 4000, originalHeight: 3000 } as never);
+  });
+
+  it('writes photos in groups instead of once per photo', async () => {
+    const groups: number[] = [];
+    const deps: IngestDeps = {
+      addDocumentToProject: vi.fn(),
+      addDocumentsToProject: vi.fn(async (_projectId: string, refs: readonly LibraryDocumentRef[]) => { groups.push(refs.length); }),
+    };
+
+    const summary = await ingestFilesToProject(rasters(60), 'p1', deps);
+
+    expect(summary).toMatchObject({ added: 60, skipped: [], total: 60, stopped: false });
+    expect(groups).toEqual([INGEST_WRITE_BATCH, INGEST_WRITE_BATCH, 60 - 2 * INGEST_WRITE_BATCH]);
+    expect(deps.addDocumentToProject).not.toHaveBeenCalled();
+  });
+
+  it('stops at the first quota error, says how much room is left, and reads no further files', async () => {
+    let stored = 0;
+    const deps: IngestDeps = {
+      addDocumentToProject: vi.fn(),
+      addDocumentsToProject: vi.fn(async (_projectId: string, refs: readonly LibraryDocumentRef[]) => {
+        // The browser has room for 30 more photos and then refuses.
+        if (stored + refs.length > 30) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        stored += refs.length;
+      }),
+      estimateStorage: async () => ({ quota: 100 * 1024 * 1024, usage: 97 * 1024 * 1024 }),
+    };
+
+    const summary = await ingestFilesToProject(rasters(200), 'p1', deps);
+
+    const full = 'Stopped. This browser has no room left to save more photos (about 3.0 MB free).';
+    expect(summary.added).toBe(30);
+    expect(summary.stopped).toBe(true);
+    expect(summary.storageFull).toBe(full);
+    // The second group failed at its sixth photo, so only the files already read are accounted for.
+    expect(openImageFileMock).toHaveBeenCalledTimes(2 * INGEST_WRITE_BATCH);
+    expect(summary.skipped).toHaveLength(2 * INGEST_WRITE_BATCH - 30);
+    expect(summary.skipped.every((entry) => entry.reason === full)).toBe(true);
+    expect(ingestSummaryToast(summary)).toBe(full + ' Added 30 of 200.');
+  });
+
+  it('adds exactly up to the photo limit and then refuses plainly', async () => {
+    let stored = 4_990;
+    const deps: IngestDeps = {
+      addDocumentToProject: vi.fn(),
+      addDocumentsToProject: vi.fn(async (_projectId: string, refs: readonly LibraryDocumentRef[]) => {
+        if (stored + refs.length > 5_000) throw new Error(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
+        stored += refs.length;
+      }),
+    };
+
+    const summary = await ingestFilesToProject(rasters(40), 'p1', deps);
+
+    expect(summary.added).toBe(10);
+    expect(summary.storageFull).toBe('Stopped. ' + LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
+    expect(ingestSummaryToast(summary)).toBe('Stopped. ' + LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE + ' Added 10 of 40.');
+  });
+
+  it('keeps photos already read when the person stops the import', async () => {
+    const controller = new AbortController();
+    const groups: number[] = [];
+    const deps: IngestDeps = {
+      addDocumentToProject: vi.fn(),
+      addDocumentsToProject: vi.fn(async (_projectId: string, refs: readonly LibraryDocumentRef[]) => { groups.push(refs.length); }),
+    };
+
+    const summary = await ingestFilesToProject(rasters(40), 'p1', deps, {
+      onProgress: (done) => { if (done === 7) controller.abort(); },
+      signal: controller.signal,
+    });
+
+    expect(summary).toMatchObject({ added: 7, stopped: true, total: 40 });
+    expect(groups).toEqual([7]);
   });
 });

@@ -16,7 +16,7 @@
  * Ref strategy — the scale-honest design dictated by the 512 MiB device-wide
  * tile aggregate (~5 full-res photos):
  *   • a re-grantable `FileSystemFileHandle` is present (Chromium drop/pick) →
- *     store a cheap `{ kind: 'handle' }` ref plus a ≤192px thumbnail ONLY; no
+ *     store a cheap `{ kind: 'handle' }` ref plus a ≤256px thumbnail ONLY; no
  *     tile-store writes, so ingest scales to hundreds of files;
  *   • no handle (Safari/Firefox drops & pickers, portable-archive import) →
  *     fall back to a durable snapshot via {@link saveProjectDocumentSnapshotDetailed}
@@ -27,9 +27,13 @@
  * Processing is sequential (mirrors CanvasView's `openFileList` discipline) with
  * a per-file try/catch so one unreadable file never aborts the batch; the caller
  * renders a single aggregate "Added N · Skipped M" toast from the returned
- * {@link IngestSummary}.
+ * {@link IngestSummary}. Refs are written in groups of {@link INGEST_WRITE_BATCH}
+ * so a large import does not rewrite the project row once per photo, and the
+ * import stops at the first sign that storage is full rather than decoding every
+ * remaining file only to skip it.
  */
 
+import { formatBytes } from '@/lib/document/documentStats';
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
@@ -38,9 +42,10 @@ import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 
 import { readCaptureMetadata } from './captureMetadata';
+import { LIBRARY_PROJECT_BYTES_MESSAGE, LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE } from './libraryDb';
 import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
-import { pixelsToLibraryThumbnail } from './thumbnailSizing';
+import { LIBRARY_THUMBNAIL_MAX_EDGE, pixelsToLibraryThumbnail } from './thumbnailSizing';
 import type { LibraryCaptureMetadata, LibraryDocumentRef } from './types';
 
 /** One file to ingest, optionally paired with its re-grantable handle. */
@@ -61,14 +66,23 @@ export interface IngestSummary {
   skipped: { name: string; reason: string }[];
   /** How many files the batch was asked to process, whether or not it reached them. */
   total: number;
-  /** `true` when the caller's signal aborted the batch at a file boundary. */
+  /** `true` when the batch ended early: the caller's signal, or storage running out. */
   stopped: boolean;
+  /** Why storage ended the batch, in a sentence for the person; absent when it did not. */
+  storageFull?: string;
 }
 
 /** Collaborators the ingest needs from the caller (kept minimal for testability). */
 export interface IngestDeps {
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
+  /** Writes several refs in one transaction; when present it is used instead of one write per photo. */
+  addDocumentsToProject?: (projectId: string, refs: readonly LibraryDocumentRef[]) => Promise<void>;
+  /** Free space for the storage-full sentence; defaults to the browser's own estimate. */
+  estimateStorage?: () => Promise<{ quota?: number; usage?: number } | undefined>;
 }
+
+/** Photos written per project-row write during an import. */
+export const INGEST_WRITE_BATCH = 25;
 
 export interface IngestOptions {
   /** Fired after each file (added or skipped) so the caller can drive a progress bar. */
@@ -80,14 +94,12 @@ export interface IngestOptions {
 /** The openable file kinds, mirroring `isOpenableFileName` (CanvasView). */
 type IngestKind = 'raster' | 'photoshop' | 'gimpshop' | 'openraster';
 
-/** `true` when the file was added; a human-readable reason string when skipped. */
-type IngestOutcome = true | string;
+/** The ref to add when the file was read; a human-readable reason string when skipped. */
+type IngestOutcome = LibraryDocumentRef | string;
 
 /** ORA baseline flattened preview asset (see `MERGED_IMAGE_PATH` in openRaster.ts). */
 const OPEN_RASTER_MERGED_IMAGE_PATH = 'mergedimage.png';
 
-/** Longest edge of a stored thumbnail, matching the "Add current" 192px preview. */
-const THUMBNAIL_MAX_EDGE = 192;
 
 /**
  * Ingests `sources` into `projectId` sequentially, isolating each file's failure
@@ -107,9 +119,47 @@ export async function ingestFilesToProject(
 ): Promise<IngestSummary> {
   const total = sources.length;
   const skipped: { name: string; reason: string }[] = [];
+  const pending: { name: string; ref: LibraryDocumentRef }[] = [];
   let added = 0;
   let done = 0;
   let stopped = false;
+  let storageFull: string | undefined;
+
+  const write = (refs: readonly LibraryDocumentRef[]) => (deps.addDocumentsToProject
+    ? deps.addDocumentsToProject(projectId, refs)
+    : deps.addDocumentToProject(projectId, refs[0]!));
+
+  // Writes what has been read so far. A failed group is retried one photo at a
+  // time so a single bad ref, or a project with room for only part of the
+  // group, still adds everything that fits.
+  const flush = async (): Promise<void> => {
+    const group = pending.splice(0);
+    if (group.length === 0) return;
+    if (deps.addDocumentsToProject && group.length > 1) {
+      try {
+        await write(group.map((entry) => entry.ref));
+        added += group.length;
+        return;
+      } catch {
+        // Fall through to single writes, which find exactly where it stops.
+      }
+    }
+    for (let index = 0; index < group.length; index += 1) {
+      const entry = group[index]!;
+      try {
+        await write([entry.ref]);
+        added += 1;
+      } catch (error) {
+        const full = await storageFullSentence(error, deps);
+        if (full) {
+          storageFull = full;
+          for (const unwritten of group.slice(index)) skipped.push({ name: unwritten.name, reason: full });
+          return;
+        }
+        skipped.push({ name: entry.name, reason: classifyError(error) });
+      }
+    }
+  };
 
   for (const source of sources) {
     // The file boundary is the only safe exit: a decode/persist already in
@@ -120,22 +170,72 @@ export async function ingestFilesToProject(
     }
 
     try {
-      const outcome = await ingestOne(source, projectId, deps);
+      const outcome = await ingestOne(source);
 
-      if (outcome === true) {
-        added += 1;
-      } else {
+      if (typeof outcome === 'string') {
         skipped.push({ name: source.file.name, reason: outcome });
+      } else {
+        pending.push({ name: source.file.name, ref: outcome });
       }
     } catch (error) {
-      skipped.push({ name: source.file.name, reason: classifyError(error) });
-    } finally {
-      done += 1;
-      opts.onProgress?.(done, total);
+      const full = await storageFullSentence(error, deps);
+      if (full) {
+        storageFull = full;
+        skipped.push({ name: source.file.name, reason: full });
+      } else {
+        skipped.push({ name: source.file.name, reason: classifyError(error) });
+      }
     }
+
+    if (!storageFull && pending.length >= INGEST_WRITE_BATCH) await flush();
+    done += 1;
+    opts.onProgress?.(done, total);
+    if (storageFull) break;
   }
 
-  return { added, skipped, total, stopped };
+  // Photos already read are kept whether the batch finished, was stopped or ran out of room.
+  if (!storageFull) await flush();
+  else for (const unwritten of pending.splice(0)) skipped.push({ name: unwritten.name, reason: storageFull });
+
+  return storageFull ? { added, skipped, total, stopped: true, storageFull } : { added, skipped, total, stopped };
+}
+
+/**
+ * The sentence a person sees when an import ends because storage is full, or
+ * `null` when `error` is an ordinary per-file failure. Browser quota errors
+ * report how much room the browser says is left, when it says.
+ */
+async function storageFullSentence(error: unknown, deps: IngestDeps): Promise<string | null> {
+  const message = error instanceof Error ? error.message : '';
+  if (message === LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE) return 'Stopped. ' + message;
+  if (message === LIBRARY_PROJECT_BYTES_MESSAGE) return 'Stopped. This project has no room for more photo details.';
+  if (message === SNAPSHOT_AGGREGATE_BUDGET_MESSAGE) {
+    return 'Stopped. The space this app keeps for photos stored in the browser is full. Remove photos you no longer need, or add photos from a folder so they stay on disk.';
+  }
+  if (!isQuotaExceeded(error)) return null;
+  let left: number | null = null;
+  try {
+    const estimate = await (deps.estimateStorage ?? defaultStorageEstimate)();
+    if (estimate && typeof estimate.quota === 'number' && typeof estimate.usage === 'number') {
+      left = Math.max(0, estimate.quota - estimate.usage);
+    }
+  } catch {
+    // Without an estimate the sentence still says storage is full.
+  }
+  return left === null
+    ? 'Stopped. This browser has no room left to save more photos.'
+    : `Stopped. This browser has no room left to save more photos (about ${formatBytes(left)} free).`;
+}
+
+function defaultStorageEstimate(): Promise<{ quota?: number; usage?: number } | undefined> {
+  return typeof navigator !== 'undefined' && navigator.storage?.estimate
+    ? navigator.storage.estimate()
+    : Promise.resolve(undefined);
+}
+
+function isQuotaExceeded(error: unknown): boolean {
+  const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
+  return name === 'QuotaExceededError';
 }
 
 /**
@@ -160,18 +260,24 @@ export function ingestStoppedSummary(added: number, total: number): string {
  * skip tail is produced by the unchanged code path below.
  */
 export function ingestSummaryToast(summary: IngestSummary): string {
-  const added = summary.stopped
-    ? ingestStoppedSummary(summary.added, summary.total)
-    : 'Added ' + summary.added.toString();
+  const added = summary.storageFull
+    ? summary.storageFull + ' Added ' + summary.added.toString() + ' of ' + summary.total.toString() + '.'
+    : summary.stopped
+      ? ingestStoppedSummary(summary.added, summary.total)
+      : 'Added ' + summary.added.toString();
+  // A storage stop already leads with its reason; listing it again as a skip reason would say it twice.
+  const skipped = summary.storageFull
+    ? summary.skipped.filter((entry) => entry.reason !== summary.storageFull)
+    : summary.skipped;
 
-  if (summary.skipped.length === 0) {
+  if (skipped.length === 0) {
     return added;
   }
 
-  const base = added + ' · Skipped ' + summary.skipped.length.toString();
+  const base = added + ' · Skipped ' + skipped.length.toString();
 
   const distinctReasons: string[] = [];
-  for (const { reason } of summary.skipped) {
+  for (const { reason } of skipped) {
     if (!distinctReasons.includes(reason)) {
       distinctReasons.push(reason);
     }
@@ -191,7 +297,7 @@ export function ingestSummaryToast(summary: IngestSummary): string {
  * re-grantable handle is available. Returns the outcome; throws only on
  * unexpected decode/persist failures (the batch loop turns those into skips).
  */
-async function ingestOne(source: IngestSource, projectId: string, deps: IngestDeps): Promise<IngestOutcome> {
+async function ingestOne(source: IngestSource): Promise<IngestOutcome> {
   const kind = classifyFileName(source.file.name);
 
   if (!kind) {
@@ -199,12 +305,12 @@ async function ingestOne(source: IngestSource, projectId: string, deps: IngestDe
   }
 
   return source.handle
-    ? ingestAsHandle(source, source.handle, kind, projectId, deps)
-    : ingestAsSnapshot(source, kind, projectId, deps);
+    ? ingestAsHandle(source, source.handle, kind)
+    : ingestAsSnapshot(source, kind);
 }
 
 /**
- * Handle path: no tile-store writes. Reads only the cheap metadata + a ≤192px
+ * Handle path: no tile-store writes. Reads only the cheap metadata + a ≤256px
  * preview and stores a `{ kind: 'handle' }` ref, so the batch scales to hundreds
  * of files without spending the device-wide tile budget.
  */
@@ -212,8 +318,6 @@ async function ingestAsHandle(
   source: IngestSource,
   handle: FileSystemFileHandle,
   kind: IngestKind,
-  projectId: string,
-  deps: IngestDeps,
 ): Promise<IngestOutcome> {
   const { file } = source;
   const meta = await readHandleMeta(file, kind);
@@ -232,8 +336,7 @@ async function ingestAsHandle(
     ...(capture ? { capture } : {}),
   };
 
-  await deps.addDocumentToProject(projectId, ref);
-  return true;
+  return ref;
 }
 
 /**
@@ -245,8 +348,6 @@ async function ingestAsHandle(
 async function ingestAsSnapshot(
   source: IngestSource,
   kind: IngestKind,
-  projectId: string,
-  deps: IngestDeps,
 ): Promise<IngestOutcome> {
   const { file } = source;
   const snap = await readSnapshot(file, kind);
@@ -284,8 +385,7 @@ async function ingestAsSnapshot(
     ...(capture ? { capture } : {}),
   };
 
-  await deps.addDocumentToProject(projectId, ref);
-  return true;
+  return ref;
 }
 
 /**
@@ -309,7 +409,7 @@ interface HandleMeta {
   width: number;
   height: number;
   layerCount: number;
-  /** ≤192px-ish preview pixels for the stored thumbnail, or `null` when none is cheap. */
+  /** ≤256px-ish preview pixels for the stored thumbnail, or `null` when none is cheap. */
   thumbnailSource: PixelBuffer | null;
 }
 
@@ -319,7 +419,7 @@ async function readHandleMeta(file: File, kind: IngestKind): Promise<HandleMeta>
   switch (kind) {
     case 'raster': {
       // Decode straight to the thumbnail edge — the handle keeps the full pixels.
-      const opened = await (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: THUMBNAIL_MAX_EDGE });
+      const opened = await (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: LIBRARY_THUMBNAIL_MAX_EDGE });
       return {
         title,
         width: opened.originalWidth,
@@ -580,12 +680,11 @@ function coverageToRgba(width: number, height: number, coverage: Float32Array): 
   return { width, height, data };
 }
 
+const SNAPSHOT_AGGREGATE_BUDGET_MESSAGE = 'Project document snapshots exceed the aggregate storage budget.';
+
 function classifyError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  if (
-    message === 'Project document snapshots exceed the aggregate storage budget.'
-    || message === 'Project document snapshot exceeds the per-record storage budget.'
-  ) {
+  if (message === 'Project document snapshot exceeds the per-record storage budget.') {
     return 'storage budget';
   }
   return message || 'could not be read';
