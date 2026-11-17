@@ -350,6 +350,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const projectScopeId = useAgentWorkspaceStore(state => state.projectScopeId);
+  const hubOpen = useEditorStore(state => (state.automationDocumentIsolationActive ? false : state.hubOpen));
   const currentDocumentName = useEditorStore(state => projectScopeId ? null : state.document?.name ?? null);
   const currentDocumentId = useEditorStore(state => projectScopeId ? null : state.document?.id ?? null);
   const preparationEnabled = !projectScopeId && (!automatic || currentDocumentId !== null && interactedPhoto === currentDocumentId);
@@ -1595,6 +1596,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             if (mounted.current && useEditorStore.getState().document === document) void admitSource();
           }, UNDO_ADMISSION_DELAY_MS);
         } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
+        hideEditorPanels={hubOpen && projectScopeId !== null}
         onShowEditorPanels={() => {
           if (!useAgentWorkspaceStore.getState().sharedRowAvailable) draftReplacement.retireReview();
           showEditorPanels();

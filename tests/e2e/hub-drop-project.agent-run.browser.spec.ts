@@ -59,6 +59,15 @@ test.describe('multi-photo drop on the Start screen', () => {
     await expect(openInTabs).toHaveText(START_SECTION_COPY.openInTabs);
     await assertNoViewportOverflow(page);
 
+    const askBox = await askHost.boundingBox();
+    const closeBox = await askHost.getByRole('button', { name: 'Close Ask', exact: true }).boundingBox();
+    const jobsBox = await page.getByRole('button', { name: /Open automation jobs/u }).boundingBox();
+    expect(askBox).not.toBeNull();
+    expect(closeBox).not.toBeNull();
+    expect(jobsBox).not.toBeNull();
+    expect(closeBox!.x + closeBox!.width).toBeLessThanOrEqual(1440);
+    expect(jobsBox!.x + jobsBox!.width).toBeLessThanOrEqual(askBox!.x);
+
     await starters.getByRole('button', { name: ASK_SET_STARTERS[1]!.label, exact: true }).click();
     const setReview = page.locator('[data-ask-set-review="true"]');
     await expect(setReview).toBeVisible();
