@@ -464,14 +464,21 @@ export async function createGeneralImagePreviewCrop(pixels: GeneralImagePixels, 
   return copyPreviewCrop(preview);
 }
 
-function renderGeneralImagePreviewCrop(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role'], rect: GeneralImageInspectionRect): GeneralImagePreview {
-  const bytes = decodeGeneralImagePixels(pixels);
-  if (!bytes || !Number.isInteger(rect.x) || !Number.isInteger(rect.y) || !Number.isInteger(rect.width) || !Number.isInteger(rect.height)
+export function renderGeneralImagePreviewCropFromBytes(
+  sourceWidth: number,
+  sourceHeight: number,
+  bytes: Uint8Array,
+  assetId: string,
+  role: GeneralImagePreview['role'],
+  rect: GeneralImageInspectionRect,
+): GeneralImagePreview {
+  if (!Number.isInteger(rect.x) || !Number.isInteger(rect.y) || !Number.isInteger(rect.width) || !Number.isInteger(rect.height)
     || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1 || rect.width > 512 || rect.height > 512
-    || rect.x + rect.width > pixels.width || rect.y + rect.height > pixels.height) throw new Error('Invalid inspection crop.');
+    || rect.x + rect.width > sourceWidth || rect.y + rect.height > sourceHeight
+    || bytes.length !== sourceWidth * sourceHeight * 4) throw new Error('Invalid inspection crop.');
   const data = new Uint8Array(rect.width * rect.height * 4);
   for (let y = 0; y < rect.height; y += 1) {
-    const start = ((rect.y + y) * pixels.width + rect.x) * 4;
+    const start = ((rect.y + y) * sourceWidth + rect.x) * 4;
     data.set(bytes.subarray(start, start + rect.width * 4), y * rect.width * 4);
   }
   const png = encodeRgba8Png({ width: rect.width, height: rect.height, data });
@@ -481,8 +488,42 @@ function renderGeneralImagePreviewCrop(pixels: GeneralImagePixels, assetId: stri
     width: rect.width,
     height: rect.height,
     dataUrl: `data:image/png;base64,${bytesToBase64(png)}`,
-    crop: { ...rect, sourceWidth: pixels.width, sourceHeight: pixels.height },
+    crop: { ...rect, sourceWidth, sourceHeight },
   };
+}
+
+function renderGeneralImagePreviewCrop(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role'], rect: GeneralImageInspectionRect): GeneralImagePreview {
+  const bytes = decodeGeneralImagePixels(pixels);
+  if (!bytes) throw new Error('Invalid inspection crop.');
+  return renderGeneralImagePreviewCropFromBytes(pixels.width, pixels.height, bytes, assetId, role, rect);
+}
+
+export function measureGeneralImageCandidateFromBytes(
+  width: number,
+  height: number,
+  before: Uint8Array,
+  after: Uint8Array,
+  support: Uint8Array | null,
+  hasMask: boolean,
+): GeneralImageMeasurement {
+  let changedPixels = 0; let delta = 0; let outside = 0; let opaquePixels = 0;
+  for (let i = 0; i < before.length; i += 4) {
+    const d0 = Math.abs(before[i]! - after[i]!);
+    const d1 = Math.abs(before[i + 1]! - after[i + 1]!);
+    const d2 = Math.abs(before[i + 2]! - after[i + 2]!);
+    const d3 = Math.abs(before[i + 3]! - after[i + 3]!);
+    const sum = d0 + d1 + d2 + d3;
+    if (sum > 0) {
+      changedPixels += 1;
+      delta += sum;
+      if (support && support[i + 3] === 0) {
+        const m = Math.max(d0, d1, d2, d3);
+        if (m > outside) outside = m;
+      }
+    }
+    if (after[i + 3] === 255) opaquePixels += 1;
+  }
+  return { changedPixels, totalPixels: width * height, meanAbsoluteDelta: delta / before.length, maxOutsideMaskDelta: hasMask ? outside : null, opaquePixels };
 }
 
 /** A mask's transparent pixels are protected; every channel must be byte-identical there. */
@@ -492,19 +533,75 @@ export function measureGeneralImageCandidate(source: GeneralImagePixels, candida
   const after = decodeGeneralImagePixels(candidate);
   const support = mask ? decodeGeneralImagePixels(mask) : null;
   if (!before || !after || (mask && !support)) return null;
-  let changedPixels = 0; let delta = 0; let outside = 0; let opaquePixels = 0;
-  for (let i = 0; i < before.length; i += 4) {
-    let changed = false;
-    for (let c = 0; c < 4; c += 1) {
-      const difference = Math.abs(before[i + c]! - after[i + c]!);
-      delta += difference;
-      if (difference > 0) changed = true;
-      if (support && support[i + 3] === 0) outside = Math.max(outside, difference);
-    }
-    if (changed) changedPixels += 1;
-    if (after[i + 3] === 255) opaquePixels += 1;
+  return measureGeneralImageCandidateFromBytes(source.width, source.height, before, after, support, mask !== null);
+}
+
+export function measureGeneralImageVerifiedFactsFromBytes(
+  sourceWidth: number,
+  sourceHeight: number,
+  before: Uint8Array,
+  candidateWidth: number,
+  candidateHeight: number,
+  after: Uint8Array,
+  support: Uint8Array | null,
+  hasMask: boolean,
+): GeneralImageVerifiedFacts {
+  const totalPixels = sourceWidth * sourceHeight;
+  if (sourceWidth !== candidateWidth || sourceHeight !== candidateHeight) {
+    return Object.freeze({
+      dimensionsMatchSource: false,
+      sourceWidth,
+      sourceHeight,
+      candidateWidth,
+      candidateHeight,
+      totalPixels,
+      changedPixels: totalPixels,
+      sourceAlphaPreserved: false,
+      alphaMismatchPixels: totalPixels,
+      maxAlphaDelta: 255,
+      permissionMaskPresent: hasMask,
+      outsidePermissionPreserved: hasMask ? false : null,
+      outsidePermissionMismatchPixels: hasMask ? totalPixels : null,
+      maxOutsidePermissionDelta: hasMask ? 255 : null,
+    });
   }
-  return { changedPixels, totalPixels: source.width * source.height, meanAbsoluteDelta: delta / before.length, maxOutsideMaskDelta: mask ? outside : null, opaquePixels };
+  let changedPixels = 0; let alphaMismatchPixels = 0; let maxAlphaDelta = 0; let outsideMismatchPixels = 0; let maxOutsideDelta = 0;
+  for (let i = 0; i < before.length; i += 4) {
+    const d0 = Math.abs(before[i]! - after[i]!);
+    const d1 = Math.abs(before[i + 1]! - after[i + 1]!);
+    const d2 = Math.abs(before[i + 2]! - after[i + 2]!);
+    const alphaDelta = Math.abs(before[i + 3]! - after[i + 3]!);
+    const pixelMaxDelta = Math.max(d0, d1, d2, alphaDelta);
+    if (alphaDelta > 0) {
+      alphaMismatchPixels += 1;
+      if (alphaDelta > maxAlphaDelta) maxAlphaDelta = alphaDelta;
+    }
+    if (pixelMaxDelta > 0) {
+      changedPixels += 1;
+      if (support && support[i + 3] === 0) {
+        outsideMismatchPixels += 1;
+        if (pixelMaxDelta > maxOutsideDelta) maxOutsideDelta = pixelMaxDelta;
+      }
+    }
+  }
+  const detail = measureGeneralImageDetailRetention(before, after, sourceWidth, sourceHeight);
+  return Object.freeze({
+    dimensionsMatchSource: true,
+    sourceWidth,
+    sourceHeight,
+    candidateWidth,
+    candidateHeight,
+    totalPixels,
+    changedPixels,
+    sourceAlphaPreserved: alphaMismatchPixels === 0 && maxAlphaDelta === 0,
+    alphaMismatchPixels,
+    maxAlphaDelta,
+    permissionMaskPresent: hasMask,
+    outsidePermissionPreserved: hasMask ? outsideMismatchPixels === 0 && maxOutsideDelta === 0 : null,
+    outsidePermissionMismatchPixels: hasMask ? outsideMismatchPixels : null,
+    maxOutsidePermissionDelta: hasMask ? maxOutsideDelta : null,
+    ...(detail.tilesMeasured > 0 ? { detailTilesMeasured: detail.tilesMeasured, detailRetainedPercent: detail.retainedPercent, detailLossTiles: detail.lossTiles } : {}),
+  });
 }
 
 /**
@@ -518,61 +615,7 @@ export function measureGeneralImageVerifiedFacts(source: GeneralImagePixels, can
   const after = decodeGeneralImagePixels(candidate);
   const support = mask ? decodeGeneralImagePixels(mask) : null;
   if (!before || !after || (mask && !support)) return null;
-  const totalPixels = source.width * source.height;
-  if (source.width !== candidate.width || source.height !== candidate.height) {
-    return Object.freeze({
-      dimensionsMatchSource: false,
-      sourceWidth: source.width,
-      sourceHeight: source.height,
-      candidateWidth: candidate.width,
-      candidateHeight: candidate.height,
-      totalPixels,
-      changedPixels: totalPixels,
-      sourceAlphaPreserved: false,
-      alphaMismatchPixels: totalPixels,
-      maxAlphaDelta: 255,
-      permissionMaskPresent: mask !== null,
-      outsidePermissionPreserved: mask ? false : null,
-      outsidePermissionMismatchPixels: mask ? totalPixels : null,
-      maxOutsidePermissionDelta: mask ? 255 : null,
-    });
-  }
-  let changedPixels = 0; let alphaMismatchPixels = 0; let maxAlphaDelta = 0; let outsideMismatchPixels = 0; let maxOutsideDelta = 0;
-  for (let i = 0; i < before.length; i += 4) {
-    let pixelMaxDelta = 0;
-    for (let c = 0; c < 4; c += 1) {
-      const difference = Math.abs(before[i + c]! - after[i + c]!);
-      if (difference > pixelMaxDelta) pixelMaxDelta = difference;
-    }
-    const alphaDelta = Math.abs(before[i + 3]! - after[i + 3]!);
-    if (alphaDelta > 0) {
-      alphaMismatchPixels += 1;
-      if (alphaDelta > maxAlphaDelta) maxAlphaDelta = alphaDelta;
-    }
-    if (pixelMaxDelta > 0) changedPixels += 1;
-    if (support && support[i + 3] === 0 && pixelMaxDelta > 0) {
-      outsideMismatchPixels += 1;
-      if (pixelMaxDelta > maxOutsideDelta) maxOutsideDelta = pixelMaxDelta;
-    }
-  }
-  const detail = measureGeneralImageDetailRetention(before, after, source.width, source.height);
-  return Object.freeze({
-    dimensionsMatchSource: true,
-    sourceWidth: source.width,
-    sourceHeight: source.height,
-    candidateWidth: candidate.width,
-    candidateHeight: candidate.height,
-    totalPixels,
-    changedPixels,
-    sourceAlphaPreserved: alphaMismatchPixels === 0 && maxAlphaDelta === 0,
-    alphaMismatchPixels,
-    maxAlphaDelta,
-    permissionMaskPresent: mask !== null,
-    outsidePermissionPreserved: mask ? outsideMismatchPixels === 0 && maxOutsideDelta === 0 : null,
-    outsidePermissionMismatchPixels: mask ? outsideMismatchPixels : null,
-    maxOutsidePermissionDelta: mask ? maxOutsideDelta : null,
-    ...(detail.tilesMeasured > 0 ? { detailTilesMeasured: detail.tilesMeasured, detailRetainedPercent: detail.retainedPercent, detailLossTiles: detail.lossTiles } : {}),
-  });
+  return measureGeneralImageVerifiedFactsFromBytes(source.width, source.height, before, candidate.width, candidate.height, after, support, mask !== null);
 }
 
 export function formatGeneralImageVerifiedFactsFeedback(facts: GeneralImageVerifiedFacts): string {

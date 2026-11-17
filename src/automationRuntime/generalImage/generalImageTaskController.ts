@@ -106,13 +106,16 @@ import {
   decodeGeneralImageBytes, decodeGeneralImagePixels,
   encodeGeneralImagePixels,
   formatGeneralImageVerifiedFactsFeedback,
-   generalImageByteLength,
+  generalImageByteLength,
+  isValidGeneralImagePixels,
   measureGeneralImageCandidate,
   measureGeneralImageVerifiedFacts,
   prepareGeneralImageKeep,
   prepareGeneralImageKeepAsync,
+  seedQuickGeneralImagePreviewUrl,
   type PreparedGeneralImageKeep,
 } from '@/lib/automation/generalImage/pixels';
+import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { clampServiceCandidateOutsideMask } from '@/lib/automation/generalImage/areaEdit';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
@@ -233,7 +236,7 @@ function cloneView(view: GeneralImageTaskView): GeneralImageTaskView {
 
 function isValidAsset(asset: GeneralImageAsset): boolean {
   return Number.isSafeInteger(asset.width) && Number.isSafeInteger(asset.height) && asset.width > 0 && asset.height > 0
-    && asset.width * asset.height <= GENERAL_IMAGE_LIMITS.maxPixels && decodeGeneralImagePixels(asset) !== null;
+    && asset.width * asset.height <= GENERAL_IMAGE_LIMITS.maxPixels && isValidGeneralImagePixels(asset);
 }
 
 function sourceAsset(assets: readonly GeneralImageAsset[]): GeneralImageAsset | null {
@@ -307,7 +310,7 @@ function criticError(proposal: GeneralImageProposal): string | null {
 }
 
 function pixelsEqualShape(source: GeneralImageAsset, candidate: GeneralImagePixels): boolean {
-  return candidate.width === source.width && candidate.height === source.height && decodeGeneralImagePixels(candidate) !== null;
+  return candidate.width === source.width && candidate.height === source.height && isValidGeneralImagePixels(candidate);
 }
 
 function detachAsset(asset: GeneralImageAsset): GeneralImageAsset {
@@ -1274,11 +1277,9 @@ export function createGeneralImageTaskController(
     let compositionEvidence: GeneralImageModelRequest['browserCompositionEvidence'];
     if (input.sharePreviews && staged && ((candidate.composition && staged.plan && candidate.composition.kind === staged.plan.kind) || (candidate.nativeAdjustmentStep && staged.step)) && candidate.stagedCompositionId === staged.stagedId && view.candidates.some(item => item.id === candidate.id && item.stagedCompositionId === staged.stagedId)) {
       const source = sourceAsset(input.assets);
-      const sourceBytes = source ? decodeGeneralImagePixels(source) : null;
-      const candidateBytes = decodeGeneralImagePixels(candidate.pixels);
-      if (!sourceBytes || !candidateBytes) return null;
+      if (!source || !isValidGeneralImagePixels(source) || !isValidGeneralImagePixels(candidate.pixels)) return null;
       const task = view.taskId;
-      const [sourceSha256, candidateSha256] = await Promise.all([sha256Bytes(sourceBytes), sha256Bytes(candidateBytes)]);
+      const [sourceSha256, candidateSha256] = await Promise.all([digestGeneralImagePixels(source), digestGeneralImagePixels(candidate.pixels)]);
       if (!live(run) || revision !== view.intentRevision || view.taskId !== task || candidateCompositions.get(candidate.id) !== staged || !view.candidates.some(item => item.id === candidate.id && item.stagedCompositionId === staged.stagedId)) return null;
       compositionEvidence = { kind: staged.step ? 'native-adjustment-step' : staged.plan.kind, sourceSha256, candidateSha256, editable: true };
     }
@@ -1336,9 +1337,26 @@ export function createGeneralImageTaskController(
   };
   const subjectMask = createGeneralImageSubjectMaskCache(decodeGeneralImageBytes);
   /** Coverage pairs for a generative candidate's review; null when the source or candidate pixels cannot be read. */
-  const criticCoverageFor = (source: GeneralImageAsset, candidate: GeneralImageCandidate, views: readonly GeneralImageInspectionRect[], maxPairs: number): GeneralImageCriticCoverage | null => {
+  const criticCoverageFor = async (source: GeneralImageAsset, candidate: GeneralImageCandidate, views: readonly GeneralImageInspectionRect[], maxPairs: number): Promise<GeneralImageCriticCoverage | null> => {
+    if (source.width !== candidate.pixels.width || source.height !== candidate.pixels.height) return null;
+    if (canPreparePixelsInWorker()) {
+      const regions = [...regionState.resources.values()].map(region => ({
+        id: region.id,
+        width: region.width,
+        height: region.height,
+        alpha8Base64: region.alpha8Base64,
+      }));
+      return preparePixelsInWorker({
+        kind: 'criticCoverage',
+        source: { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 },
+        candidate: { width: candidate.pixels.width, height: candidate.pixels.height, rgbaBase64: candidate.pixels.rgbaBase64 },
+        views,
+        regions,
+        maxPairs: Math.max(0, maxPairs),
+      });
+    }
     const sourceBytes = decodeGeneralImagePixels(source), candidateBytes = decodeGeneralImagePixels(candidate.pixels);
-    if (!sourceBytes || !candidateBytes || source.width !== candidate.pixels.width || source.height !== candidate.pixels.height) return null;
+    if (!sourceBytes || !candidateBytes) return null;
     const { width, height } = source;
     // The rim is the band around the union of the task's held subject regions; with none the atlas falls back to source edges.
     const subject = subjectMask([...regionState.resources.values()], width, height);
@@ -1430,8 +1448,21 @@ export function createGeneralImageTaskController(
           // critic keeps an inspection for the listed tiles; every changed region outside the views is still named in feedback. When the
           // pixels cannot be read for coverage, the review falls back to exactly the crops it gets with coverage off.
           const coverageViews = coverage ? generalImageAutoEvidenceRects(prior, generic, coverageSlots) : null;
-          const covered = coverageViews ? criticCoverageFor(evidenceBinding.source, candidate, coverageViews, coverageSlots - coverageViews.length) : null;
-          const changes = parent || covered ? [] : generalImageCandidateChangeRects(evidenceBinding.source, candidate.pixels, candidateEffectiveMask(candidate, maskAsset(input.assets)), maxAutoRects);
+          const covered = coverageViews ? await criticCoverageFor(evidenceBinding.source, candidate, coverageViews, coverageSlots - coverageViews.length) : null;
+          const effectiveMaskForRects = candidateEffectiveMask(candidate, maskAsset(input.assets));
+          const changes = parent || covered
+            ? []
+            : (canPreparePixelsInWorker()
+              ? await preparePixelsInWorker({
+                  kind: 'changeRects',
+                  source: { width: evidenceBinding.source.width, height: evidenceBinding.source.height, rgbaBase64: evidenceBinding.source.rgbaBase64 },
+                  candidate: { width: candidate.pixels.width, height: candidate.pixels.height, rgbaBase64: candidate.pixels.rgbaBase64 },
+                  mask: effectiveMaskForRects ? { width: effectiveMaskForRects.width, height: effectiveMaskForRects.height, rgbaBase64: effectiveMaskForRects.rgbaBase64 } : null,
+                  k: maxAutoRects,
+                })
+              : generalImageCandidateChangeRects(evidenceBinding.source, candidate.pixels, effectiveMaskForRects, maxAutoRects));
+          if (!live(run)) return null;
+          if (reviewRevision !== view.intentRevision) return 'stale';
           const ordinary = covered && coverageViews ? coverageViews : generalImageAutoEvidenceRects(prior, generic, maxAutoRects, changes);
           if (covered) criticCoverageNotes.set(candidate.pixels, criticCoverageFeedback(covered, candidate.summary));
           const autoRects = covered ? generalImageAutoEvidenceRects(ordinary, [], coverageSlots, [...covered.atlasPairs, ...covered.sweepPairs]) : ordinary;
@@ -1562,6 +1593,9 @@ export function createGeneralImageTaskController(
       verifiedFacts: measureGeneralImageVerifiedFacts(source, detached, originalMask),
     };
     if (input !== capturedInput || epoch !== capturedEpoch || view.intentRevision !== capturedRevision || !live(capturedEpoch)) return null;
+    if ('quickPreviewDataUrl' in measured && typeof measured.quickPreviewDataUrl === 'string') {
+      seedQuickGeneralImagePreviewUrl(detached.width, detached.height, detached.rgbaBase64, measured.quickPreviewDataUrl);
+    }
     const measurement = native?.measurement ?? measured.measurement;
     if (measurement === null) return null;
     const verifiedFacts = measured.verifiedFacts;

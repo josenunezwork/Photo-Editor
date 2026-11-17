@@ -1,4 +1,8 @@
-import { measureGeneralImagePartialApplication, type PartialApplicationDiagnostics } from './partialApplicationDiagnostics';
+import {
+  measureGeneralImagePartialApplication,
+  measurePartialApplicationDiagnostics,
+  type PartialApplicationDiagnostics,
+} from './partialApplicationDiagnostics';
 import { downsampleWholePhotoRgba, renderScaledPreviewWithPlan, type WholePhotoChangePlan } from './wholePhotoScale';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import {
@@ -11,14 +15,23 @@ import {
   type PreparedPacketRaster,
 } from './binaryTransport';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { generalImageCandidateChangeRectsFromBytes } from './candidateChangeRects';
+import {
+  createGeneralImageSubjectMaskCache,
+  generalImageCriticCoverage,
+  type GeneralImageCriticCoverage,
+  type GeneralImageSubjectRegion,
+} from './criticCoverageKernel';
 import {
   bytesToBase64,
   createGeneralImagePreview,
   createGeneralImagePreviewCrop,
+  decodeGeneralImageBytes,
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
-  measureGeneralImageCandidate,
-  measureGeneralImageVerifiedFacts,
+  measureGeneralImageCandidateFromBytes,
+  measureGeneralImageVerifiedFactsFromBytes,
+  renderGeneralImagePreviewCropFromBytes,
   renderGeneralImagePreviewFromBytes,
 } from './pixels';
 import type { GeneralImageInspectionRect, GeneralImageMeasurement, GeneralImageVerifiedFacts, GeneralImagePixels, GeneralImagePreview } from './types';
@@ -27,6 +40,7 @@ interface RecentWorkerRaster extends PreparedPacketRaster {
   readonly bytes: Uint8Array;
   readonly rgbaBase64: string;
   slice?: Uint8Array;
+  quickPreviewDataUrl?: string;
 }
 
 export interface EncodedSourcePreparation {
@@ -48,9 +62,16 @@ export interface DecodedPacketPreparation {
   readonly previews: readonly DecodedQuickPreview[];
 }
 
+export interface ScaledPreviewPreparation {
+  readonly previewRgba: Uint8Array;
+  readonly changePlan: WholePhotoChangePlan;
+  readonly pngBytes?: Uint8Array;
+}
+
 const MAX_RECENT_RASTERS = 6;
 const recentRasters = new Map<string, RecentWorkerRaster>();
 const responsePacketCache = new ImagePacketCache();
+const workerSubjectMaskCache = createGeneralImageSubjectMaskCache(decodeGeneralImageBytes);
 
 function rememberRecentRaster(
   id: string,
@@ -61,7 +82,7 @@ function rememberRecentRaster(
   slice?: Uint8Array,
 ): RecentWorkerRaster {
   const existing = recentRasters.get(rgbaBase64);
-  if (existing && existing.width === width && existing.height === height && existing.id === id) {
+  if (existing && existing.width === width && existing.height === height && (existing.id === id || !existing.id)) {
     if (slice && !existing.slice) existing.slice = slice;
     return existing;
   }
@@ -78,42 +99,51 @@ export function resolvePreparedRasterBytes(pixels: GeneralImagePixels): Uint8Arr
   if (hit && hit.width === pixels.width && hit.height === pixels.height && hit.bytes.byteLength === pixels.width * pixels.height * 4) {
     return hit.bytes;
   }
-  return decodeGeneralImagePixels(pixels);
+  const decoded = decodeGeneralImagePixels(pixels);
+  if (decoded && decoded.byteLength > 262_144) {
+    rememberRecentRaster('', pixels.width, pixels.height, decoded, pixels.rgbaBase64);
+  }
+  return decoded;
 }
 
-function encodeQuickPreviewPngBytes(raster: DecodedPacketRaster): DecodedQuickPreview {
-  const scale = Math.min(1, 512 / Math.max(raster.width, raster.height));
-  const width = Math.max(1, Math.round(raster.width * scale));
-  const height = Math.max(1, Math.round(raster.height * scale));
-  let data = raster.data;
-  if (width !== raster.width || height !== raster.height) {
-    data = new Uint8Array(width * height * 4);
-    for (let y = 0; y < height; y += 1) {
-      const srcY = Math.min(raster.height - 1, Math.floor(y / scale)) * raster.width;
-      const dstRow = y * width;
-      for (let x = 0; x < width; x += 1) {
-        const source = (srcY + Math.min(raster.width - 1, Math.floor(x / scale))) * 4;
+function buildQuickPreviewDataUrl(width: number, height: number, bytes: Uint8Array): string {
+  const scale = Math.min(1, 512 / Math.max(width, height));
+  const outW = Math.max(1, Math.round(width * scale));
+  const outH = Math.max(1, Math.round(height * scale));
+  let data = bytes;
+  if (outW !== width || outH !== height) {
+    data = new Uint8Array(outW * outH * 4);
+    for (let y = 0; y < outH; y += 1) {
+      const srcY = Math.min(height - 1, Math.floor(y / scale)) * width;
+      const dstRow = y * outW;
+      for (let x = 0; x < outW; x += 1) {
+        const source = (srcY + Math.min(width - 1, Math.floor(x / scale))) * 4;
         const dst = (dstRow + x) * 4;
-        data[dst] = raster.data[source]!;
-        data[dst + 1] = raster.data[source + 1]!;
-        data[dst + 2] = raster.data[source + 2]!;
-        data[dst + 3] = raster.data[source + 3]!;
+        data[dst] = bytes[source]!;
+        data[dst + 1] = bytes[source + 1]!;
+        data[dst + 2] = bytes[source + 2]!;
+        data[dst + 3] = bytes[source + 3]!;
       }
     }
   }
-  const pngBytes = encodeRgba8PngFastBytes({ width, height, data });
+  const pngBytes = encodeRgba8PngFastBytes({ width: outW, height: outH, data });
+  return `data:image/png;base64,${bytesToBase64(pngBytes)}`;
+}
+
+function encodeQuickPreviewPngBytes(raster: DecodedPacketRaster, entry: RecentWorkerRaster): DecodedQuickPreview {
+  const dataUrl = entry.quickPreviewDataUrl ?? (entry.quickPreviewDataUrl = buildQuickPreviewDataUrl(raster.width, raster.height, raster.data));
   return {
     id: raster.id,
     width: raster.width,
     height: raster.height,
     rgbaBase64: raster.rgbaBase64,
-    dataUrl: `data:image/png;base64,${bytesToBase64(pngBytes)}`,
+    dataUrl,
   };
 }
 
 export type PixelPreparation =
   | { readonly kind: 'partial'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly protectionMask: GeneralImagePixels | null }
-  | { readonly kind: 'scaled'; readonly base: Uint8Array | null; readonly width: number; readonly height: number; readonly source: Uint8Array; readonly candidate: Uint8Array; readonly requestWidth: number; readonly requestHeight: number }
+  | { readonly kind: 'scaled'; readonly base: Uint8Array | null; readonly width: number; readonly height: number; readonly source: Uint8Array; readonly candidate: Uint8Array | GeneralImagePixels; readonly requestWidth: number; readonly requestHeight: number; readonly encodePng?: boolean }
   | { readonly kind: 'packet'; readonly body: unknown; readonly known: readonly string[] }
   | { readonly kind: 'decodePacket'; readonly bytes: Uint8Array }
   | { readonly kind: 'png'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
@@ -121,24 +151,63 @@ export type PixelPreparation =
   | { readonly kind: 'encodeSource'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'preview'; readonly pixels: GeneralImagePixels; readonly assetId: string; readonly role: GeneralImagePreview['role']; readonly rect?: GeneralImageInspectionRect }
   | { readonly kind: 'digest'; readonly pixels: GeneralImagePixels }
-  | { readonly kind: 'measure'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly baseline: GeneralImagePixels; readonly comparisonMask: GeneralImagePixels | null };
+  | { readonly kind: 'measure'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly baseline: GeneralImagePixels; readonly comparisonMask: GeneralImagePixels | null }
+  | { readonly kind: 'changeRects'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly k: number }
+  | { readonly kind: 'criticCoverage'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly views: readonly GeneralImageInspectionRect[]; readonly regions: readonly GeneralImageSubjectRegion[]; readonly maxPairs: number };
 
 /** The worker runs the same straight-alpha math as the fallback; only its scheduling changes. */
+export async function preparePixels<T extends PixelPreparation>(input: T): Promise<PixelPreparationResults[T['kind']]>;
 export async function preparePixels(input: PixelPreparation) {
   const start = performance.now();
   try {
     switch (input.kind) {
-      case 'partial': return measureGeneralImagePartialApplication(input);
-      case 'scaled': {
-        const base = input.base ?? downsampleWholePhotoRgba(input.source, input.requestWidth, input.requestHeight, input.width, input.height);
-        return renderScaledPreviewWithPlan(base, input.width, input.height, input.source, input.candidate, input.requestWidth, input.requestHeight);
+      case 'partial': {
+        const { source, candidate, effectiveMask, protectionMask } = input;
+        if (source.width !== candidate.width || source.height !== candidate.height) return null;
+        if (effectiveMask && (effectiveMask.width !== source.width || effectiveMask.height !== source.height)) return null;
+        if (protectionMask && (protectionMask.width !== source.width || protectionMask.height !== source.height)) return null;
+        const sourceBytes = resolvePreparedRasterBytes(source);
+        const candidateBytes = resolvePreparedRasterBytes(candidate);
+        const effectiveBytes = effectiveMask ? resolvePreparedRasterBytes(effectiveMask) : null;
+        const protectionBytes = protectionMask ? (protectionMask.rgbaBase64 === effectiveMask?.rgbaBase64 ? effectiveBytes : resolvePreparedRasterBytes(protectionMask)) : null;
+        if (!sourceBytes || !candidateBytes || (effectiveMask && !effectiveBytes) || (protectionMask && !protectionBytes)) {
+          return measureGeneralImagePartialApplication(input);
+        }
+        try {
+          return measurePartialApplicationDiagnostics({
+            source: { width: source.width, height: source.height, rgba: sourceBytes },
+            candidate: { width: candidate.width, height: candidate.height, rgba: candidateBytes },
+            effectiveMask: effectiveMask && effectiveBytes ? { width: effectiveMask.width, height: effectiveMask.height, rgba: effectiveBytes } : null,
+            protectionMask: protectionMask && protectionBytes ? { width: protectionMask.width, height: protectionMask.height, rgba: protectionBytes } : null,
+          });
+        } catch {
+          return null;
+        }
       }
-      case 'packet': return await encodeImagePacket(input.body, input.known, recentRasters);
+      case 'scaled': {
+        const candidateBytes = input.candidate instanceof Uint8Array
+          ? input.candidate
+          : resolvePreparedRasterBytes(input.candidate);
+        if (!candidateBytes) return null;
+        const base = input.base ?? downsampleWholePhotoRgba(input.source, input.requestWidth, input.requestHeight, input.width, input.height);
+        const rendered = renderScaledPreviewWithPlan(base, input.width, input.height, input.source, candidateBytes, input.requestWidth, input.requestHeight);
+        if (!rendered) return null;
+        if (!input.encodePng) return rendered;
+        const pngBytes = encodeRgba8PngFastBytes({ width: input.width, height: input.height, data: rendered.previewRgba });
+        return { ...rendered, pngBytes };
+      }
+      case 'packet': {
+        const cached = new Map<string, PreparedPacketRaster>();
+        for (const [key, entry] of recentRasters) {
+          if (entry.id) cached.set(key, entry);
+        }
+        return await encodeImagePacket(input.body, input.known, cached);
+      }
       case 'decodePacket': {
         const previews: DecodedQuickPreview[] = [];
         const body = await decodeImagePacket(input.bytes, responsePacketCache, raster => {
-          rememberRecentRaster(raster.id, raster.width, raster.height, raster.data, raster.rgbaBase64);
-          previews.push(encodeQuickPreviewPngBytes(raster));
+          const entry = rememberRecentRaster(raster.id, raster.width, raster.height, raster.data, raster.rgbaBase64);
+          previews.push(encodeQuickPreviewPngBytes(raster, entry));
         });
         return { body, previews };
       }
@@ -165,27 +234,113 @@ export async function preparePixels(input: PixelPreparation) {
         };
       }
       case 'preview': {
-        if (!input.rect) {
-          const hit = recentRasters.get(input.pixels.rgbaBase64);
-          if (hit && hit.width === input.pixels.width && hit.height === input.pixels.height) {
-            return renderGeneralImagePreviewFromBytes(hit.width, hit.height, hit.bytes, input.assetId, input.role);
-          }
+        const hit = recentRasters.get(input.pixels.rgbaBase64);
+        if (hit && hit.width === input.pixels.width && hit.height === input.pixels.height) {
+          return input.rect
+            ? renderGeneralImagePreviewCropFromBytes(hit.width, hit.height, hit.bytes, input.assetId, input.role, input.rect)
+            : renderGeneralImagePreviewFromBytes(hit.width, hit.height, hit.bytes, input.assetId, input.role);
         }
         return await (input.rect ? createGeneralImagePreviewCrop(input.pixels, input.assetId, input.role, input.rect) : createGeneralImagePreview(input.pixels, input.assetId, input.role));
       }
       case 'digest': {
         const hit = recentRasters.get(input.pixels.rgbaBase64);
-        if (hit && hit.width === input.pixels.width && hit.height === input.pixels.height) return hit.id;
-        const bytes = decodeGeneralImagePixels(input.pixels);
+        if (hit && hit.width === input.pixels.width && hit.height === input.pixels.height && hit.id) return hit.id;
+        const bytes = hit && hit.width === input.pixels.width && hit.height === input.pixels.height ? hit.bytes : decodeGeneralImagePixels(input.pixels);
         if (!bytes) throw new Error('Invalid image pixels.');
         const id = await sha256Bytes(bytes);
         rememberRecentRaster(id, input.pixels.width, input.pixels.height, bytes, input.pixels.rgbaBase64);
         return id;
       }
-      case 'measure': return {
-        measurement: measureGeneralImageCandidate(input.baseline, input.candidate, input.comparisonMask),
-        verifiedFacts: measureGeneralImageVerifiedFacts(input.source, input.candidate, input.mask),
-      };
+      case 'measure': {
+        const sourceBytes = resolvePreparedRasterBytes(input.source);
+        const candidateBytes = resolvePreparedRasterBytes(input.candidate);
+        const maskInvalid = Boolean(input.mask && (input.mask.width !== input.source.width || input.mask.height !== input.source.height));
+        const maskBytes = !maskInvalid && input.mask ? resolvePreparedRasterBytes(input.mask) : null;
+        const sameBaseline = input.baseline.width === input.source.width
+          && input.baseline.height === input.source.height
+          && input.baseline.rgbaBase64 === input.source.rgbaBase64;
+        const baselineBytes = sameBaseline ? sourceBytes : resolvePreparedRasterBytes(input.baseline);
+        const compInvalid = Boolean(input.comparisonMask && (input.comparisonMask.width !== input.baseline.width || input.comparisonMask.height !== input.baseline.height));
+        const sameCompMask = input.comparisonMask !== null
+          && input.mask !== null
+          && input.comparisonMask.width === input.mask.width
+          && input.comparisonMask.height === input.mask.height
+          && input.comparisonMask.rgbaBase64 === input.mask.rgbaBase64;
+        const compBytes = !compInvalid && input.comparisonMask
+          ? (sameCompMask ? maskBytes : resolvePreparedRasterBytes(input.comparisonMask))
+          : null;
+
+        const measurement = baselineBytes
+          && candidateBytes
+          && input.baseline.width === input.candidate.width
+          && input.baseline.height === input.candidate.height
+          && !compInvalid
+          && (!input.comparisonMask || compBytes)
+          ? measureGeneralImageCandidateFromBytes(
+              input.baseline.width,
+              input.baseline.height,
+              baselineBytes,
+              candidateBytes,
+              compBytes,
+              input.comparisonMask !== null,
+            )
+          : null;
+
+        const verifiedFacts = sourceBytes
+          && candidateBytes
+          && !maskInvalid
+          && (!input.mask || maskBytes)
+          ? measureGeneralImageVerifiedFactsFromBytes(
+              input.source.width,
+              input.source.height,
+              sourceBytes,
+              input.candidate.width,
+              input.candidate.height,
+              candidateBytes,
+              maskBytes,
+              input.mask !== null,
+            )
+          : null;
+
+        let quickPreviewDataUrl: string | undefined;
+        if (candidateBytes && input.candidate.width * input.candidate.height > 65_536) {
+          const hit = recentRasters.get(input.candidate.rgbaBase64);
+          quickPreviewDataUrl = hit?.quickPreviewDataUrl
+            ?? buildQuickPreviewDataUrl(input.candidate.width, input.candidate.height, candidateBytes);
+          if (hit) hit.quickPreviewDataUrl = quickPreviewDataUrl;
+        }
+        return {
+          measurement,
+          verifiedFacts,
+          ...(quickPreviewDataUrl ? { quickPreviewDataUrl } : {}),
+        };
+      }
+      case 'changeRects': {
+        const { source, candidate, mask, k } = input;
+        if (k <= 0 || source.width !== candidate.width || source.height !== candidate.height || (mask && (mask.width !== source.width || mask.height !== source.height))) return [];
+        const before = resolvePreparedRasterBytes(source);
+        const after = resolvePreparedRasterBytes(candidate);
+        const support = mask ? resolvePreparedRasterBytes(mask) : null;
+        if (!before || !after || (mask && !support)) return [];
+        return generalImageCandidateChangeRectsFromBytes(source.width, source.height, before, after, support, k);
+      }
+      case 'criticCoverage': {
+        const { source, candidate, views, regions, maxPairs } = input;
+        if (source.width !== candidate.width || source.height !== candidate.height) return null;
+        const sourceBytes = resolvePreparedRasterBytes(source);
+        const candidateBytes = resolvePreparedRasterBytes(candidate);
+        if (!sourceBytes || !candidateBytes) return null;
+        const subject = workerSubjectMaskCache(regions, source.width, source.height);
+        return generalImageCriticCoverage({
+          source: sourceBytes,
+          candidate: candidateBytes,
+          width: source.width,
+          height: source.height,
+          views,
+          subject,
+          maxPairs: Math.max(0, maxPairs),
+        });
+      }
     }
   } finally {
     if (import.meta.env.DEV) {
@@ -198,7 +353,7 @@ export async function preparePixels(input: PixelPreparation) {
 
 export interface PixelPreparationResults {
   readonly partial: PartialApplicationDiagnostics | null;
-  readonly scaled: { readonly previewRgba: Uint8Array; readonly changePlan: WholePhotoChangePlan } | null;
+  readonly scaled: ScaledPreviewPreparation | null;
   readonly packet: ImagePacket;
   readonly decodePacket: DecodedPacketPreparation;
   readonly png: Uint8Array;
@@ -206,5 +361,11 @@ export interface PixelPreparationResults {
   readonly encodeSource: EncodedSourcePreparation | null;
   readonly preview: GeneralImagePreview;
   readonly digest: string;
-  readonly measure: { readonly measurement: GeneralImageMeasurement | null; readonly verifiedFacts: GeneralImageVerifiedFacts | null };
+  readonly measure: {
+    readonly measurement: GeneralImageMeasurement | null;
+    readonly verifiedFacts: GeneralImageVerifiedFacts | null;
+    readonly quickPreviewDataUrl?: string;
+  };
+  readonly changeRects: readonly GeneralImageInspectionRect[];
+  readonly criticCoverage: GeneralImageCriticCoverage | null;
 }
