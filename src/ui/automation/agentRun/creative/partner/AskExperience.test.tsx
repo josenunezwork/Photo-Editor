@@ -1481,3 +1481,18 @@ it('offers Export PNG beside Undo after keeping a transparent background cutout'
   fireEvent.click(exportBtn);
   expect(runExport).toHaveBeenCalledOnce();
 });
+
+
+it('lets project evidence questions submit without an open photo while photo edits still need one', () => {
+  const onInput = vi.fn();
+  const input = props({ view: noSource(), onInput, draft: { text: 'pick the best 5 portraits', context: null } });
+  const rendered = render(<AskExperience {...input} canReviewProject />);
+  const send = rendered.container.querySelector('form button[type="submit"]')!;
+  expect((send as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(send);
+  expect(onInput).toHaveBeenCalledWith({ type: 'submit', text: 'pick the best 5 portraits', context: null });
+  rendered.rerender(<AskExperience {...input} canReviewProject draft={{ text: 'Make it warmer', context: null }} />);
+  expect((rendered.container.querySelector('form button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+  rendered.rerender(<AskExperience {...input} />);
+  expect((rendered.container.querySelector('form button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+});

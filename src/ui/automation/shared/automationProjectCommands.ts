@@ -139,3 +139,20 @@ export async function automationProjectAnalytics(projectId: string): Promise<Aut
     openCount: rollup.openCount,
   };
 }
+
+/** Reuses Ask's local evidence and duplicate decisions without changing picks, selection or document History. */
+export async function automationProjectPhotoMeasurements(projectId: string) {
+  await ensureLibraryHydrated();
+  requireProject(projectId, '');
+  const { readProjectPhotoEvidence } = await import('@/ui/projects/projectPhotoSubjectEvidence');
+  const { triageProjectPhotos } = await import('@/lib/library/projectPhotoTriage');
+  const photos = await readProjectPhotoEvidence(projectId);
+  const duplicates = triageProjectPhotos(photos, { kind: 'duplicates' });
+  const groups = new Map<string, string[]>();
+  for (const photo of duplicates.photos) {
+    if (!photo.duplicateOf) continue;
+    const group = groups.get(photo.duplicateOf) ?? [photo.duplicateOf];
+    group.push(photo.id); groups.set(photo.duplicateOf, group);
+  }
+  return { projectId, photos, duplicateGroups: [...groups.values()], limitations: { closedEyes: 'unavailable', portraits: photos.some(photo => photo.evidence?.faceDetected === null) ? 'partly unavailable' : 'face presence only', subject: 'local selfie or plain-background matte when confident; otherwise unavailable' } };
+}

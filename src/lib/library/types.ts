@@ -84,6 +84,8 @@ export interface LibraryDocumentRef {
    * LOCAL-ONLY — see {@link LibraryCaptureMetadata}.
    */
   capture?: LibraryCaptureMetadata;
+  /** Local-only display-resolution evidence; excluded from Cloud and portable projections. */
+  photoMeasurements?: import('./photoMeasurements').CachedPhotoMeasurements;
 }
 
 /**

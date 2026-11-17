@@ -1,0 +1,84 @@
+import { photoMeasurementSourceKey, photoMeasurementFileKey, reusablePhotoMeasurements } from './photoMeasurementCache';
+import type { LibraryDocumentRef } from './types';
+import type { PhotoMeasurements } from './photoMeasurements';
+import type { MeasuredProjectPhoto } from './projectPhotoTriage';
+import { loadProjectStrict, mutateProject } from './libraryDb';
+import { projectPhotoPreviewFile } from './projectGridThumbnails';
+
+/** One bounded worker per review; no full-resolution pixel buffer ever crosses the UI thread. */
+type MeasurementOptions = {
+  workerFactory?: () => Worker;
+  wasmUrl?: string;
+  ids?: readonly string[]; signal?: AbortSignal; progress?: (done: number, total: number) => void;
+};
+
+const projectQueues = new Map<string, Promise<unknown>>();
+export function getProjectPhotoMeasurements(projectId: string, options: MeasurementOptions = {}): Promise<readonly MeasuredProjectPhoto[]> {
+  const pending = (projectQueues.get(projectId) ?? Promise.resolve()).catch(() => undefined).then(() => measureProjectPhotos(projectId, options));
+  projectQueues.set(projectId, pending);
+  void pending.finally(() => { if (projectQueues.get(projectId) === pending) projectQueues.delete(projectId); }).catch(() => undefined);
+  return pending;
+}
+
+async function measureProjectPhotos(projectId: string, options: MeasurementOptions): Promise<readonly MeasuredProjectPhoto[]> {
+  const project = await loadProjectStrict(projectId);
+  if (!project) throw new Error('Project is unavailable.');
+  const selected = options.ids ? new Set(options.ids) : null;
+  const refs = project.documents.filter(ref => !selected || selected.has(ref.id));
+  let worker: Worker | null = null;
+  const results: MeasuredProjectPhoto[] = [];
+  const run = (file: File, ref: LibraryDocumentRef): Promise<PhotoMeasurements> => {
+    worker ??= options.workerFactory?.() ?? new Worker(new URL('./photoMeasurements.worker.ts', import.meta.url), { type: 'module' });
+    const activeWorker = worker;
+    return new Promise((resolve, reject) => {
+      const finish = () => { clearTimeout(timeout); options.signal?.removeEventListener('abort', abort); activeWorker.onmessage = null; activeWorker.onerror = null; };
+      const abort = () => { finish(); reject(new Error('Measurement cancelled.')); };
+      const timeout = setTimeout(() => { finish(); activeWorker.terminate(); worker = null; reject(new Error('Measurement timed out.')); }, 15_000);
+      options.signal?.addEventListener('abort', abort, { once: true });
+      activeWorker.onmessage = (event: MessageEvent<{ evidence?: PhotoMeasurements }>) => {
+        finish(); if (event.data.evidence) resolve(event.data.evidence); else reject(new Error('Photo could not be decoded.'));
+      };
+      activeWorker.onerror = () => { finish(); activeWorker.terminate(); worker = null; reject(new Error('Measurement worker failed.')); };
+      activeWorker.postMessage({ file, width: ref.width, height: ref.height, wasmUrl: options.wasmUrl });
+    });
+  };
+  options.progress?.(0, refs.length);
+  try {
+    for (const ref of refs) {
+      options.signal?.throwIfAborted();
+      try {
+        const sourceKey = photoMeasurementSourceKey(ref);
+        if (ref.source.kind === 'snapshot' && reusablePhotoMeasurements(ref.photoMeasurements, sourceKey, sourceKey) && (!options.workerFactory || ref.photoMeasurements.evidence.faceDetected !== undefined)) {
+          results.push({ id: ref.id, title: ref.title, evidence: ref.photoMeasurements.evidence, sourceKey, fileKey: sourceKey });
+          options.progress?.(results.length, refs.length);
+          continue;
+        }
+        const file = await projectPhotoPreviewFile(ref);
+        options.signal?.throwIfAborted();
+        if (!file) throw new Error('Local photo is unavailable.');
+        // Snapshot export creates a fresh File timestamp; its immutable tile id supplies freshness instead.
+        const fileKey = ref.source.kind === 'snapshot' ? sourceKey : photoMeasurementFileKey(file);
+        const evidence = reusablePhotoMeasurements(ref.photoMeasurements, sourceKey, fileKey) && (!options.workerFactory || ref.photoMeasurements.evidence.faceDetected !== undefined)
+          ? ref.photoMeasurements.evidence : await run(file, ref);
+        options.signal?.throwIfAborted();
+        const saved = await mutateProject(projectId, current => {
+          if (current.createdAt !== project.createdAt) return null;
+          const live = current.documents.find(photo => photo.id === ref.id);
+          if (!live || photoMeasurementSourceKey(live) !== sourceKey) return null;
+          if (reusablePhotoMeasurements(live.photoMeasurements, sourceKey, fileKey) && (!options.workerFactory || live.photoMeasurements.evidence.faceDetected !== undefined)) return null;
+          return { ...current, documents: current.documents.map(photo => photo.id === ref.id
+            ? { ...photo, photoMeasurements: { sourceKey, fileKey, evidence } } : photo) };
+        });
+        const current = saved.status === 'missing' ? null : saved.project;
+        const live = current?.documents.find(photo => photo.id === ref.id);
+        if (!live || current?.createdAt !== project.createdAt || photoMeasurementSourceKey(live) !== sourceKey) throw new Error('Photo changed during review.');
+        results.push({ id: ref.id, title: live.title, evidence, sourceKey, fileKey });
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        results.push({ id: ref.id, title: ref.title, evidence: null, unavailable: error instanceof Error ? error.message : 'Measurement unavailable.' });
+      }
+      options.progress?.(results.length, refs.length);
+    }
+    return results;
+  } finally { const activeWorker = worker as Worker | null; activeWorker?.terminate(); }
+}

@@ -31,6 +31,7 @@ import {
   automationCreateProject,
   automationListProjects,
   automationProjectAnalytics,
+  automationProjectPhotoMeasurements,
   automationUpdateProjectMetadata,
 } from '@/ui/automation/shared/automationProjectCommands';
 // The OpenAI-shaped provider seat moved to `agent-provider-lazy/` on 2026-09-05
@@ -1263,6 +1264,7 @@ export function AutomationPanel() {
       || command.command === 'create-project'
       || command.command === 'update-project-metadata'
       || command.command === 'get-project-analytics'
+      || command.command === 'get-project-photo-measurements'
     ) {
       try {
         if (command.command === 'list-projects') {
@@ -1285,6 +1287,11 @@ export function AutomationPanel() {
 
           setAgentCommandResult(agentCommandResultText(summary));
           actions?.showToast('Updated Library project metadata from Agent Command', 'success');
+          return;
+        }
+
+        if (command.command === 'get-project-photo-measurements') {
+          setAgentCommandResult(agentCommandResultText(await automationProjectPhotoMeasurements(command.projectId)));
           return;
         }
 

@@ -57,3 +57,6 @@ tests/fixtures/photos/*
 /.artifacts/healfeel/
 /.artifacts/askgeo/
 /.artifacts/askbgwhite/
+
+# Local real-photo review evidence stays on this device.
+/.artifacts/asktriage/
