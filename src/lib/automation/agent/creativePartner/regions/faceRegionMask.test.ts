@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalSegmentationPreprocessV1 } from '@/lib/automation/spatial/localSegmentation';
-import { deriveFaceConfidenceGridFromLogitsV1, upsampleFaceConfidenceGridAlpha8V1 } from './faceRegionMask';
+import { deriveFaceConfidenceGridFromLogitsV1, hasPortraitFaceEvidenceV1, upsampleFaceConfidenceGridAlpha8V1 } from './faceRegionMask';
 
 const FULL_PREPROCESS: LocalSegmentationPreprocessV1 = {
   kind: 'rgba8-aspect-fit-letterbox-256-v1',
@@ -43,6 +43,7 @@ describe('on-device face region extraction from multiclass selfie logits', () =>
 
     const derived = deriveFaceConfidenceGridFromLogitsV1(logits, FULL_PREPROCESS);
     expect(derived).not.toBeNull();
+    expect(hasPortraitFaceEvidenceV1(derived)).toBe(true);
     const mask = upsampleFaceConfidenceGridAlpha8V1(derived!, 512, 512);
     expect(mask).not.toBeNull();
 
@@ -69,4 +70,19 @@ describe('on-device face region extraction from multiclass selfie logits', () =>
     const tinySpeckLogits = makeLogits((x, y) => (x >= 120 && x < 122 && y >= 120 && y < 122 ? [3, 5] : [0, 5]));
     expect(deriveFaceConfidenceGridFromLogitsV1(tinySpeckLogits, FULL_PREPROCESS)).toBeNull();
   });
+});
+
+it('keeps small face treatment regions but does not use them to label a portrait', () => {
+  const logits = makeLogits((x, y) => x >= 120 && x < 130 && y >= 70 && y < 80 ? [3, 5] : [0, 5]);
+  const face = deriveFaceConfidenceGridFromLogitsV1(logits, FULL_PREPROCESS);
+  expect(face).not.toBeNull();
+  expect(hasPortraitFaceEvidenceV1(face)).toBe(false);
+});
+
+it('requires head or body context as well as enough coherent face-skin area', () => {
+  const food = makeLogits((x, y) => Math.hypot((x - 128) / 24, (y - 90) / 30) < 1 ? [3, 5] : [0, 5]);
+  const face = deriveFaceConfidenceGridFromLogitsV1(food, FULL_PREPROCESS);
+  expect(face).not.toBeNull();
+  expect(hasPortraitFaceEvidenceV1(face)).toBe(false);
+  expect(hasPortraitFaceEvidenceV1({ grid: new Float32Array(256 * 256).fill(1), preprocess: FULL_PREPROCESS })).toBe(false);
 });
