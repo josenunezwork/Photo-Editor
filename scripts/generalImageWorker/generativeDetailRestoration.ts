@@ -1,5 +1,5 @@
 /** Generative re-rendering softens detail it was never asked to edit; source detail returns wherever no structural change is measured. */
-export const GENERATIVE_DETAIL_RESTORATION_VERSION = 1;
+export const GENERATIVE_DETAIL_RESTORATION_VERSION = 2;
 export interface GenerativeDetailRestoration {
   readonly pixels: Uint8Array;
   readonly measurements: Readonly<{ detailRestorationVersion: number; detailSourceFraction: number; detailCandidateFraction: number }>;
@@ -99,8 +99,10 @@ function sharedShift(delta: Float64Array, valid: Int32Array, weights: Float64Arr
  * model softening preserve local means. Structurally unchanged areas take source detail plus the candidate's
  * low-band tone, changed areas keep the candidate exactly, and the seam is feathered in linear light.
  */
-export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number): GenerativeDetailRestoration {
+export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number, mode: 'local' | 'tone' | 'structural' = 'structural'): GenerativeDetailRestoration {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || source.length !== width * height * 4 || candidate.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Generative detail restoration dimensions are invalid.');
+  if (mode === 'local' && mask !== null) mode = 'structural';
+  if (mode === 'tone') return transferTone(source, candidate, mask, width, height);
   const output = new Uint8Array(candidate);
   const cell = Math.max(4, Math.min(16, Math.round(Math.sqrt(width * height) / 240)));
   const gw = Math.ceil(width / cell), gh = Math.ceil(height / cell), cells = gw * gh;
@@ -164,10 +166,13 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
     magnitude[index] = Math.hypot(delta[index * 3]!, delta[index * 3 + 1]!, delta[index * 3 + 2]!);
   }
   const shift = sharedShift(delta, valid, weights);
+  const noise = Float64Array.from(valid, index => magnitude[index]!).sort();
+  const localLow = Math.max(CHANGE_LOW, 3 * (noise[noise.length >> 1] ?? 0));
+  const localHigh = Math.max(localLow + 0.025, 4 * (noise[Math.floor(noise.length * 0.75)] ?? 0));
   const score = new Float64Array(cells), toneWeight = new Float64Array(cells), detail = new Float64Array(cells);
   for (const index of valid) {
     toneWeight[index] = smoothstep(TONE_LOW, TONE_HIGH, magnitude[index]!);
-    score[index] = smoothstep(CHANGE_LOW, CHANGE_HIGH, Math.hypot(delta[index * 3]! - shift[0]!, delta[index * 3 + 1]! - shift[1]!, delta[index * 3 + 2]! - shift[2]!));
+    score[index] = smoothstep(mode === 'local' ? localLow : CHANGE_LOW, mode === 'local' ? localHigh : CHANGE_HIGH, Math.hypot(delta[index * 3]! - shift[0]!, delta[index * 3 + 1]! - shift[1]!, delta[index * 3 + 2]! - shift[2]!));
     detail[index] = bandChange(band, index);
   }
   // High-band evidence needs neighborhood consensus so isolated misregistration does not spread the candidate.
@@ -179,8 +184,9 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
       if (column < 0 || column >= gw || line < 0 || line >= gh || weights[neighbor] === 0) continue;
       total += detail[neighbor]!; count++;
     }
-    score[index] = Math.max(score[index]!, smoothstep(0.3, 0.6, total / count));
+    if (mode !== 'local') score[index] = Math.max(score[index]!, smoothstep(0.3, 0.6, total / count));
   }
+  if (mode === 'local') cleanLocalChanges(score, magnitude, gw, gh);
   // Dilation exceeds the feather radius so every measured change keeps the exact candidate.
   const blend = feather(feather(dilate(score, gw, gh, 3), gw, gh), gw, gh);
 
@@ -196,7 +202,7 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
       const m = sample(blend, 1, 0);
       if (m >= 0.999) { generated++; continue; }
       prepare(x, own, true);
-      const k = sample(toneWeight, 1, 0), exact = m <= 0.001;
+      const k = mode === 'local' ? 0 : sample(toneWeight, 1, 0), exact = m <= 0.001;
       if (exact) restored++;
       for (let channel = 0; channel < 3; channel++) {
         const lift = k > 0.001 ? k * (sample(tone, 6, channel + 3) - sample(tone, 6, channel)) : 0;
@@ -206,4 +212,73 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
     }
   }
   return { pixels: output, measurements: summary(restored / active, generated / active) };
+}
+
+/** Isolated weak islands are carrier drift; retain substantial connected changes before expanding the seam. */
+function cleanLocalChanges(score: Float64Array, magnitude: Float64Array, width: number, height: number): void {
+  const ids = new Int32Array(score.length).fill(-1), queue = new Int32Array(score.length);
+  const masses: number[] = [], peaks: number[] = [], sizes: number[] = [];
+  let largest = 0;
+  for (let start = 0; start < score.length; start++) {
+    if (ids[start] !== -1 || score[start]! < 0.05) continue;
+    const id = masses.length;
+    let head = 0, tail = 1, mass = 0, peak = 0;
+    queue[0] = start; ids[start] = id;
+    while (head < tail) {
+      const at = queue[head++]!, x = at % width, y = Math.floor(at / width);
+      mass += score[at]! * magnitude[at]! ** 2; peak = Math.max(peak, score[at]!);
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny++) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx++) {
+          const next = ny * width + nx;
+          if (ids[next] !== -1 || score[next]! < 0.05) continue;
+          ids[next] = id; queue[tail++] = next;
+        }
+      }
+    }
+    masses.push(mass); peaks.push(peak); sizes.push(tail); largest = Math.max(largest, mass);
+  }
+  for (let i = 0; i < score.length; i++) {
+    const id = ids[i]!;
+    if (id < 0 || peaks[id]! < 0.75 || sizes[id]! < 2 || masses[id]! < largest * 0.03) score[i] = 0;
+  }
+}
+
+/** Transport prompts describe the intended edit; preservation prefixes make that intent explicit without changing the wire format. */
+export function generativePreservationMode(prompt: string): 'local' | 'tone' | 'structural' {
+  if (/^\s*LOCAL EDIT:/i.test(prompt)) return 'local';
+  if (/^\s*TONE EDIT:/i.test(prompt)) return 'tone';
+  if (/^\s*STRUCTURAL EDIT:/i.test(prompt)) return 'structural';
+  const instruction = prompt.split(/[.;\n]/)[0] ?? prompt;
+  if (/\b(remove|erase|retouch|repair|cleanup|clean up)\b/i.test(instruction) && !/\b(background|backdrop|entire|whole)\b/i.test(instruction)) return 'local';
+  if (/\b(relight|relighting|lighting|light|sunlight|tone|exposure|white balance|warmth|color grade|colour grade)\b/i.test(instruction)
+    && !/\b(replace|remove|extend|rearrange|reshape|add (?:a |an )?(?:object|tree|building))\b/i.test(instruction)) return 'tone';
+  return 'structural';
+}
+
+/** A coarse linear-light difference field carries illumination, never the provider's edges or displaced geometry. */
+function transferTone(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number): GenerativeDetailRestoration {
+  const cell = Math.max(16, Math.round(Math.min(width, height) / 32));
+  const gw = Math.ceil(width / cell), gh = Math.ceil(height / cell);
+  const delta = new Float64Array(gw * gh * 3), weights = new Float64Array(gw * gh);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const at = (y * width + x) * 4, index = Math.floor(y / cell) * gw + Math.floor(x / cell);
+    if (source[at + 3] === 0 || mask !== null && mask[at + 3] === 0) continue;
+    weights[index]++;
+    for (let c = 0; c < 3; c++) delta[index * 3 + c] += linear[candidate[at + c]!]! - linear[source[at + c]!]!;
+  }
+  for (let i = 0; i < weights.length; i++) if (weights[i]) for (let c = 0; c < 3; c++) delta[i * 3 + c] /= weights[i]!;
+  const field = smooth(smooth(delta, weights, 3, gw, gh), weights, 3, gw, gh);
+  const output = new Uint8Array(source);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const at = (y * width + x) * 4;
+    if (source[at + 3] === 0 || mask !== null && mask[at + 3] === 0) continue;
+    const gx = Math.max(0, Math.min(gw - 1, (x + 0.5) / cell - 0.5)), gy = Math.max(0, Math.min(gh - 1, (y + 0.5) / cell - 0.5));
+    const x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(gw - 1, x0 + 1), y1 = Math.min(gh - 1, y0 + 1), fx = gx - x0, fy = gy - y0;
+    for (let c = 0; c < 3; c++) {
+      const lift = (1 - fy) * ((1 - fx) * field[(y0 * gw + x0) * 3 + c]! + fx * field[(y0 * gw + x1) * 3 + c]!)
+        + fy * ((1 - fx) * field[(y1 * gw + x0) * 3 + c]! + fx * field[(y1 * gw + x1) * 3 + c]!);
+      output[at + c] = srgbByte(linear[source[at + c]!]! + lift);
+    }
+  }
+  return { pixels: output, measurements: summary(1, 0) };
 }

@@ -8,7 +8,7 @@ import { collectionRepairUsageOverage, prepareGeneralImageCollectionRepairModelC
 import { prepareGeneralImageCollectionSampleModelContract, validateGeneralImageCollectionSampleModelDecision } from './collectionSampleSelectionModelContract';
 import type { GeneralImageCollectionSampleBackend } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal, generalImageModelInputParts } from './modelContract';
-import { restoreGenerativeDetail } from './generativeDetailRestoration';
+import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
 import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
 /**
@@ -67,7 +67,7 @@ export interface GeneralImageImageServiceConfiguration {
   readonly model?: string;
 }
 
-export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v4' as const;
+export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v5' as const;
 /** One resend after a 429: wait what the provider states (at most 20 s; 2 s when it states nothing) and only with a minute of the call's time left. */
 export const RATE_RETRY_MAX_WAIT_MS = 20_000, RATE_RETRY_DEFAULT_WAIT_MS = 2_000, RATE_RETRY_MIN_REMAINING_MS = 60_000;
 
@@ -222,8 +222,13 @@ function paddedPixels(pixels: Uint8Array, sourceWidth: number, sourceHeight: num
     return pixels;
   }
   const padded = new Uint8Array(geometry.width * geometry.height * 4);
-  for (let row = 0; row < sourceHeight; row += 1) {
-    padded.set(pixels.subarray(row * sourceWidth * 4, (row + 1) * sourceWidth * 4), ((row + geometry.y) * geometry.width + geometry.x) * 4);
+  // Edge extension avoids teaching the model that a transparency checker is part of the photograph.
+  for (let row = 0; row < geometry.height; row += 1) {
+    const y = Math.max(0, Math.min(sourceHeight - 1, row - geometry.y));
+    const start = y * sourceWidth * 4, target = row * geometry.width * 4;
+    padded.set(pixels.subarray(start, start + sourceWidth * 4), target + geometry.x * 4);
+    for (let x = 0; x < geometry.x; x++) for (let channel = 0; channel < 4; channel++) padded[target + x * 4 + channel] = pixels[start + channel]!;
+    for (let x = geometry.x + sourceWidth; x < geometry.width; x++) for (let channel = 0; channel < 4; channel++) padded[target + x * 4 + channel] = pixels[start + (sourceWidth - 1) * 4 + channel]!;
   }
   return padded;
 }
@@ -239,18 +244,81 @@ function externalMask(localMask: Uint8Array, sourceWidth: number, sourceHeight: 
   return external;
 }
 
-function cropAndRestore(candidate: Uint8Array, source: Uint8Array, localMask: Uint8Array | null, sourceWidth: number, sourceHeight: number, geometry: ImageEditGeometry): Uint8Array {
+export function cropAndRestore(candidate: Uint8Array, source: Uint8Array, localMask: Uint8Array | null, sourceWidth: number, sourceHeight: number, geometry: ImageEditGeometry): Uint8Array {
+  assertSourceFrame(candidate, source, sourceWidth, sourceHeight, geometry);
   const result = new Uint8Array(source.byteLength);
   for (let row = 0; row < sourceHeight; row += 1) {
     for (let column = 0; column < sourceWidth; column += 1) {
       const sourceOffset = (row * sourceWidth + column) * 4;
       const candidateOffset = ((row + geometry.y) * geometry.width + column + geometry.x) * 4;
       const editable = localMask === null || localMask[sourceOffset + 3] !== 0;
-      result.set(editable ? candidate.subarray(candidateOffset, candidateOffset + 3) : source.subarray(sourceOffset, sourceOffset + 3), sourceOffset);
+      for (let channel = 0; channel < 3; channel++) result[sourceOffset + channel] = editable ? candidate[candidateOffset + channel]! : source[sourceOffset + channel]!;
       result[sourceOffset + 3] = source[sourceOffset + 3]!;
     }
   }
   return result;
+}
+
+/** Reject missing source coverage and two-colour neutral checker patterns along any source-frame edge before alpha restoration. */
+function assertSourceFrame(candidate: Uint8Array, source: Uint8Array, width: number, height: number, geometry: ImageEditGeometry): void {
+  const pixel = (x: number, y: number) => ((y + geometry.y) * geometry.width + x + geometry.x) * 4;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (source[(y * width + x) * 4 + 3] === 255 && candidate[pixel(x, y) + 3] !== 255) throw new ImageServiceFailure('invalid', 'sent', 'The image result left transparent gaps inside the photograph.');
+  }
+  if (width >= 32 && height >= 32) {
+    const uniformPair = (horizontal: boolean): boolean => {
+      const length = horizontal ? width : height, extent = horizontal ? height : width;
+      const first = pixel(0, 0);
+      let sourceDifference = 0;
+      for (let side = 0; side < 2; side++) for (let inset = 0; inset < 2; inset++) for (let i = 0; i < length; i++) {
+        const across = side ? extent - 1 - inset : inset, x = horizontal ? i : across, y = horizontal ? across : i;
+        const at = pixel(x, y), original = (y * width + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          if (Math.abs(candidate[at + c]! - candidate[first + c]!) > 1) return false;
+          sourceDifference += Math.abs(source[original + c]! - candidate[at + c]!);
+        }
+      }
+      if (sourceDifference / (length * 12) <= 8) return false;
+      // A bar ends at a full-width discontinuity; a plain backdrop ends first at the object's silhouette.
+      for (let inset = 2; inset < Math.min(256, extent / 4); inset++) {
+        for (let side = 0; side < 2; side++) {
+          const across = side ? extent - 1 - inset : inset;
+          let changed = 0;
+          for (let i = 0; i < length; i++) {
+            const at = horizontal ? pixel(i, across) : pixel(across, i);
+            if (Math.max(Math.abs(candidate[at]! - candidate[first]!), Math.abs(candidate[at + 1]! - candidate[first + 1]!), Math.abs(candidate[at + 2]! - candidate[first + 2]!)) > 4) changed++;
+          }
+          if (changed) return changed > length * 0.8;
+        }
+      }
+      return false;
+    };
+    if (uniformPair(true) || uniformPair(false)) throw new ImageServiceFailure('invalid', 'sent', 'The image result contains letterboxing inside the photograph.');
+  }
+  const checkerLine = (length: number, read: (i: number) => number): boolean => {
+    let neutral = 0, transitions = 0, previous = -1;
+    const levels = new Map<number, number>();
+    for (let i = 0; i < length; i++) {
+      const at = read(i), r = candidate[at]!, g = candidate[at + 1]!, b = candidate[at + 2]!;
+      if (Math.max(r, g, b) - Math.min(r, g, b) > 3 || r < 100) { previous = -1; continue; }
+      neutral++;
+      const level = Math.round((r + g + b) / 3 / 4);
+      levels.set(level, (levels.get(level) ?? 0) + 1);
+      if (previous >= 0 && Math.abs(previous - level) >= 2) transitions++;
+      previous = level;
+    }
+    const peaks = [...levels.entries()].sort((a, b) => b[1] - a[1]);
+    return neutral > length * 0.85 && transitions >= 4 && transitions < length / 2
+      && peaks.length >= 2 && peaks[0]![1] + peaks[1]![1] > length * 0.8 && Math.abs(peaks[0]![0] - peaks[1]![0]) >= 2;
+  };
+  // Check several inset lines too: a provider can bake an opaque checker inside its own white outer frame.
+  const depth = Math.min(32, Math.max(1, Math.floor(Math.min(width, height) * 0.03)));
+  for (let inset = 0; inset < depth; inset++) {
+    if (checkerLine(width, x => pixel(x, inset)) || checkerLine(width, x => pixel(x, height - 1 - inset))
+      || checkerLine(height, y => pixel(inset, y)) || checkerLine(height, y => pixel(width - 1 - inset, y))) {
+      throw new ImageServiceFailure('invalid', 'sent', 'The image result contains a checkerboard border inside the photograph.');
+    }
+  }
 }
 
 function serviceConfiguration(value: GeneralImageImageServiceConfiguration | null | undefined): GeneralImageImageServiceConfiguration | null {
@@ -315,7 +383,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     const streamPartials = count === 1 && Boolean(onPartial) && Math.min(configuredCap, request.maxCostMicros) >= OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS;
     const form = new FormData();
     form.set('model', imageService.model?.trim() || DEFAULT_IMAGE_MODEL);
-    form.set('prompt', `The photo is centered in a transparent padded canvas. Keep the photo at its original size and position; do not zoom, crop, rotate, or reframe it. Apply this edit to the original photo: ${request.prompt}`);
+    form.set('prompt', `The photo occupies x=${geometry.x}, y=${geometry.y}, width=${request.source.width}, height=${request.source.height} in this edge-extended canvas. Keep that exact frame and every object position. Return a full-bleed photograph, never a border, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`);
     form.set('n', String(count));
     form.set('output_format', 'png');
     form.set('size', geometry.width + 'x' + geometry.height);
@@ -373,7 +441,8 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
             try {
               const partialDecoded = await decodePngPixels(partialBytes);
               const cropped = cropAndRestore(partialDecoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry);
-              const partialPixels = encodeGeneralImagePixels(request.source.width, request.source.height, cropped);
+              const restored = restoreGenerativeDetail(sourcePixels, cropped, localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt));
+              const partialPixels = encodeGeneralImagePixels(request.source.width, request.source.height, restored.pixels);
               if (partialPixels && !signal.aborted) {
                 lastPartialIndex = event.partial_image_index;
                 onPartial!({ index: event.partial_image_index, total: OPENAI_PARTIAL_IMAGE_COUNT, pixels: partialPixels });
@@ -418,7 +487,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
         const decoded = await decodePngPixels(imageBytes);
         // Every carrier re-renders through the model; structurally unedited areas regain source detail.
-        const restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height);
+        const restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt));
         const guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height);
         const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, guarded.pixels);
         if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');

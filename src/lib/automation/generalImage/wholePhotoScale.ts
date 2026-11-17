@@ -491,7 +491,7 @@ function boxMean3x3(src: Float32Array, width: number, height: number): Float32Ar
 /**
  * Derives the working-grid feathered change mask and structure-correlation detail gate from `workingSource` and `workingCandidate`.
  * Untouched background regions (including lossy 1–3/255 carrier jitter when an untouched background exists) receive weight `0`,
- * while correlated colour/tone edits retain full-resolution luminance micro-detail and structural edits suppress ghosting (`detail = 0`).
+ * while correlated colour/tone edits retain full-resolution colour micro-detail and structural edits suppress ghosting (`detail = 0`).
  */
 export function buildWholePhotoChangePlan(
   workingSourceRgba: Uint8Array,
@@ -715,6 +715,9 @@ export function buildWholePhotoChangePlan(
     }
   }
   const detailWeights = boxMean3x3(rawDetail, requestWidth, requestHeight);
+  for (let i = 0; i < count; i++) {
+    if (signedA[i] === 0 && Math.max(Math.abs(signedR[i]! - meanSignedR[i]!), Math.abs(signedG[i]! - meanSignedG[i]!), Math.abs(signedB[i]! - meanSignedB[i]!)) < 1.5 / 255) detailWeights[i] = 1;
+  }
 
   const activeDocumentBounds = projectWorkingSupportToDocumentBounds(
     support?.bounds ?? null,
@@ -789,7 +792,7 @@ export interface WholePhotoStripCompositor {
 /**
  * Separable clamped-Catmull-Rom strip compositor for full-resolution Keep and screen-stage previews.
  * Evaluates vertical cubic weights once per row at working width `requestWidth`, skips inactive (`weight === 0`)
- * pixels in O(1), transfers structure-gated subpixel luminance detail, and guarantees `outsideFeatherMaxDelta === 0`.
+ * pixels in O(1), transfers structure-gated subpixel colour detail, and guarantees `outsideFeatherMaxDelta === 0`.
  */
 export function createWholePhotoStripCompositor(
   changePlan: WholePhotoChangePlan,
@@ -810,7 +813,7 @@ export function createWholePhotoStripCompositor(
   const candPremulG = new Float32Array(count);
   const candPremulB = new Float32Array(count);
   const candAlpha = new Float32Array(count);
-  const srcPercepY = new Float32Array(count);
+  const sourceChannels = [new Float32Array(count), new Float32Array(count), new Float32Array(count)];
 
   for (let i = 0; i < count; i += 1) {
     const idx = i * 4;
@@ -820,10 +823,7 @@ export function createWholePhotoStripCompositor(
     candPremulB[i] = SRGB8_TO_LINEAR[workingCandidateRgba[idx + 2]!]! * ca;
     candAlpha[i] = ca;
 
-    const sLinY = 0.2126 * SRGB8_TO_LINEAR[workingSourceRgba[idx]!]!
-      + 0.7152 * SRGB8_TO_LINEAR[workingSourceRgba[idx + 1]!]!
-      + 0.0722 * SRGB8_TO_LINEAR[workingSourceRgba[idx + 2]!]!;
-    srcPercepY[i] = Math.sqrt(Math.max(0, sLinY));
+    for (let channel = 0; channel < 3; channel++) sourceChannels[channel]![i] = SRGB8_TO_LINEAR[workingSourceRgba[idx + channel]!]!;
   }
 
   // Precompute horizontal bilinear & clamped-Catmull-Rom lookup tables across `bounds.width`.
@@ -863,7 +863,7 @@ export function createWholePhotoStripCompositor(
   const vertG = new Float32Array(requestWidth);
   const vertB = new Float32Array(requestWidth);
   const vertA = new Float32Array(requestWidth);
-  const vertSrcY = new Float32Array(requestWidth);
+  const vertSource = [new Float32Array(requestWidth), new Float32Array(requestWidth), new Float32Array(requestWidth)];
   const vertMask = new Float32Array(requestWidth);
   const vertDetail = new Float32Array(requestWidth);
 
@@ -934,7 +934,7 @@ export function createWholePhotoStripCompositor(
           vertG[wx] = clampCubicSample(candPremulG, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
           vertB[wx] = clampCubicSample(candPremulB, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
           vertA[wx] = clampCubicSample(candAlpha, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-          vertSrcY[wx] = clampCubicSample(srcPercepY, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          for (let channel = 0; channel < 3; channel++) vertSource[channel]![wx] = clampCubicSample(sourceChannels[channel]!, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
         }
 
         for (let col = 0; col < outW; col += 1) {
@@ -975,29 +975,13 @@ export function createWholePhotoStripCompositor(
 
           const detailTau = vertDetail[bx0]! * (1 - btx) + vertDetail[bx1]! * btx;
           if (detailTau > 0.01 && cAlpha > 1e-5 && origA > 0) {
-            const invCA = 1 / cAlpha;
-            let cLinR = cPremulR * invCA;
-            let cLinG = cPremulG * invCA;
-            let cLinB = cPremulB * invCA;
-
-            const origLinR = SRGB8_TO_LINEAR[origR]!;
-            const origLinG = SRGB8_TO_LINEAR[origG]!;
-            const origLinB = SRGB8_TO_LINEAR[origB]!;
-            const origPercepY = Math.sqrt(Math.max(0, 0.2126 * origLinR + 0.7152 * origLinG + 0.0722 * origLinB));
-            const lowSrcPercepY = clampCubicSample(vertSrcY, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-            const deltaPercepY = Math.max(-0.18, Math.min(0.18, origPercepY - lowSrcPercepY)) * detailTau;
-
-            if (Math.abs(deltaPercepY) > 1e-5) {
-              const candPercepYVal = Math.sqrt(Math.max(0, 0.2126 * cLinR + 0.7152 * cLinG + 0.0722 * cLinB));
-              const nextPercepY = Math.min(1, Math.max(0, candPercepYVal + deltaPercepY));
-              const deltaLin = nextPercepY * nextPercepY - candPercepYVal * candPercepYVal;
-              cLinR = Math.min(1, Math.max(0, cLinR + deltaLin));
-              cLinG = Math.min(1, Math.max(0, cLinG + deltaLin));
-              cLinB = Math.min(1, Math.max(0, cLinB + deltaLin));
-              cPremulR = cLinR * cAlpha;
-              cPremulG = cLinG * cAlpha;
-              cPremulB = cLinB * cAlpha;
-            }
+            // Transfer each native colour channel, so chromatic texture survives alongside luminance detail.
+            const lowR = clampCubicSample(vertSource[0]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+            const lowG = clampCubicSample(vertSource[1]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+            const lowB = clampCubicSample(vertSource[2]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+            cPremulR = Math.min(cAlpha, Math.max(0, cPremulR + (SRGB8_TO_LINEAR[origR]! - lowR) * detailTau * cAlpha));
+            cPremulG = Math.min(cAlpha, Math.max(0, cPremulG + (SRGB8_TO_LINEAR[origG]! - lowG) * detailTau * cAlpha));
+            cPremulB = Math.min(cAlpha, Math.max(0, cPremulB + (SRGB8_TO_LINEAR[origB]! - lowB) * detailTau * cAlpha));
           }
 
           let outR = 0;

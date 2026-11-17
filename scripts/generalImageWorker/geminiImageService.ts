@@ -5,7 +5,7 @@ import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type Origin
 import { prepareGeminiSelectedReference, geminiSelectedReferenceParts, type GeminiSelectedReferenceContext, type PreparedGeminiSelectedReference } from './geminiSelectedReferenceContext';
 import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements, type GeminiFocusWindow } from './geminiFrameMapping';
 import { correctGenerativeDrift } from './generativeDriftCorrection';
-import { restoreGenerativeDetail } from './generativeDetailRestoration';
+import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { parsePromptTargetBoxes, requestTargetRects, selectiveTargetBoxes } from './targetBoxes';
 import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateCollateralGate, type CollateralGateReport, type CollateralRegions } from './collateralGate';
 import { guardGenerativeDetail } from './localDetailGuard';
@@ -298,7 +298,7 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
     // Measurement only: applying the outside-mask fit under the mask raised interior error on saved carriers.
     drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, { apply: false });
     // A focus window copies its crop unfeathered here; the one feathered paste happens back on the native frame.
-    restored = restoreGenerativeDetail(target.source, fullFrame ? pasteGeminiFullFrame(drift.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : undefined) : crop(drift.pixels, source, mask), target.mask, target.width, target.height);
+    restored = restoreGenerativeDetail(target.source, fullFrame ? pasteGeminiFullFrame(drift.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : undefined) : crop(drift.pixels, source, mask), target.mask, target.width, target.height, generativePreservationMode(input.prompt ?? ''));
   } finally { frame.fill(0); drift?.pixels.fill(0); }
   // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
   const guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height);
