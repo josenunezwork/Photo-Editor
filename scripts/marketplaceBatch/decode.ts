@@ -12,7 +12,7 @@ import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { inspectEmbeddedColorTransform } from './iccConvert';
 
 export interface DecodedSource {
-  readonly format: 'jpeg' | 'png';
+  readonly format: 'jpeg' | 'png' | 'webp';
   readonly width: number;
   readonly height: number;
   /** Straight-alpha sRGB RGBA8 after orientation and embedded-profile conversion. */
@@ -28,16 +28,17 @@ export interface DecodedSource {
 export type DecodeResult = Readonly<{ ok: true; source: DecodedSource }> | Readonly<{ ok: false; reason: string }>;
 
 export interface BrowserColorDecoder {
-  decodeToSrgb(bytes: Uint8Array, format: 'jpeg' | 'png'): Promise<DecodeResult>;
+  decodeToSrgb(bytes: Uint8Array, format: 'jpeg' | 'png' | 'webp'): Promise<DecodeResult>;
   close(): Promise<void>;
 }
 
 const MAX_PIXELS = 64_000_000;
 const PIXEL_TRANSFER_CHUNK_BYTES = 1024 * 1024;
 
-export function sniffFormat(bytes: Uint8Array): 'jpeg' | 'png' | null {
+export function sniffFormat(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | null {
   if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg';
   if (bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';
+  if (bytes.length >= 12 && Buffer.from(bytes.subarray(0, 4)).toString() === 'RIFF' && Buffer.from(bytes.subarray(8, 12)).toString() === 'WEBP') return 'webp';
   return null;
 }
 
@@ -104,7 +105,8 @@ export function applyOrientation(rgba: Uint8Array, width: number, height: number
 
 export function decodeSource(bytes: Uint8Array): DecodeResult {
   const format = sniffFormat(bytes);
-  if (format === null) return { ok: false, reason: 'unsupported-format: not a JPEG or PNG signature' };
+  if (format === null) return { ok: false, reason: 'unsupported-format: not a JPEG, PNG or WebP signature' };
+  if (format === 'webp') return { ok: false, reason: 'webp-requires-browser' };
   try {
     if (format === 'jpeg') {
       const frame = jpegHeader(bytes);
@@ -171,7 +173,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
 }
 
 /**
- * Starts a reusable offline Chromium colour-managed decoder (`skcms`) for CMYK JPEGs,
+ * Starts a reusable offline Chromium colour-managed decoder (`skcms`) for CMYK JPEGs, WebP,
  * LUT-based ICC profiles and 16-bit PNGs, transferring binary pixel buffers over loopback HTTP.
  */
 export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
@@ -252,9 +254,9 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
     await page.goto(`${origin}/decode.html`);
 
     return {
-      async decodeToSrgb(bytes: Uint8Array, format: 'jpeg' | 'png'): Promise<DecodeResult> {
+      async decodeToSrgb(bytes: Uint8Array, format: 'jpeg' | 'png' | 'webp'): Promise<DecodeResult> {
         const id = randomUUID();
-        const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+        const mime = `image/${format}`;
         const extracted = extractColorProfileFromBytes(bytes);
         const orientation = format === 'jpeg'
           ? (parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1)
@@ -305,7 +307,7 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
               height: meta.height,
               rgba,
               orientation,
-              alphaInput: format === 'png' && meta.alphaInput,
+              alphaInput: format !== 'jpeg' && meta.alphaInput,
               ...(extracted.data ? { colorProfile: extracted.summary.name } : {}),
             },
           };
@@ -331,7 +333,7 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
 
 /**
  * Colour-managed source admission: converts RGB matrix ICC profiles in process and delegates
- * CMYK JPEGs, LUT-based ICC profiles and 16-bit PNGs to the shared headless Chromium decoder.
+ * CMYK JPEGs, WebP, LUT-based ICC profiles and 16-bit PNGs to the shared headless Chromium decoder.
  */
 export async function decodeSourceSrgb(
   bytes: Uint8Array,
@@ -341,7 +343,7 @@ export async function decodeSourceSrgb(
   if (direct.ok) return direct;
   const format = sniffFormat(bytes);
   const needsBrowser = format !== null && (
-    direct.reason.startsWith('cmyk-icc-requires-browser:')
+    format === 'webp' || direct.reason.startsWith('cmyk-icc-requires-browser:')
     || direct.reason.startsWith('icc-lut-requires-browser:')
     || direct.reason.startsWith('16-bit-unsupported:')
   );

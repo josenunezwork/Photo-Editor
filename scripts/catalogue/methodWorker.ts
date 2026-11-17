@@ -1,0 +1,56 @@
+import { fork } from 'node:child_process';
+import { freemem } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
+import { prepareCatalogueMethod } from './localMethod';
+import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+
+export interface MethodWork { readonly method: unknown; readonly parameters: LocalMethodParameters; readonly bytes: Uint8Array }
+export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>) {
+  const result = await prepareCatalogueMethod({ ...work, colorDecoder });
+  const candidate = result.status === 'checks-passed' ? result.candidate : 'draft' in result ? result.draft : undefined;
+  return { status: result.status, receipt: result.receipt,
+    outputs: candidate && 'methodDigest' in result.receipt ? await encodeLocalMethodOutputs(candidate, work.method as Parameters<typeof encodeLocalMethodOutputs>[1], result.receipt) : [] };
+}
+export type MethodWorkResult = Awaited<ReturnType<typeof executeMethodWork>>;
+
+/** Each process reserves 5 GiB; at most four coexist even on large machines. */
+export function methodWorkerCount(requested = 2, available = freemem()) {
+  if (!Number.isSafeInteger(requested) || requested < 1 || requested > 32) throw new Error('Jobs must be an integer from 1 to 32.');
+  return Math.max(1, Math.min(requested, 4, Math.floor((available - 1024 ** 3) / (5 * 1024 ** 3))));
+}
+export function createMethodWorker() {
+  const child = fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
+    [fileURLToPath(import.meta.url), '--method-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] });
+  const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+  return {
+    execute(work: MethodWork): Promise<MethodWorkResult> {
+      return new Promise((resolve, reject) => {
+        const cleanup = () => { child.off('message', message); child.off('exit', exit); child.off('error', error); };
+        const message = (reply: { result?: MethodWorkResult; error?: string }) => {
+          cleanup(); if (reply.result) resolve(reply.result); else reject(new Error(reply.error ?? 'method-worker-failed'));
+        };
+        const exit = () => { cleanup(); reject(new Error('method-worker-exited')); };
+        const error = (cause: Error) => { cleanup(); reject(cause); };
+        child.once('message', message); child.once('exit', exit); child.once('error', error);
+        child.send(work, cause => { if (cause) error(cause); });
+      });
+    },
+    async close() { if (child.connected) child.disconnect(); await exited; },
+  };
+}
+
+if (process.argv.includes('--method-worker')) {
+  let decoder: Promise<BrowserColorDecoder> | undefined;
+  const close = async () => { try { await (await decoder)?.close(); } finally { process.exit(); } };
+  process.once('disconnect', () => { void close(); });
+  process.once('SIGTERM', () => { void close(); });
+  process.once('SIGINT', () => { void close(); });
+  process.on('message', (work: MethodWork) => {
+    void executeMethodWork(work, () => decoder ??= startBrowserColorDecoder()).then(
+      result => { if (process.connected) process.send?.({ result }); },
+      error => { if (process.connected) process.send?.({ error: error instanceof Error ? error.message : 'method-worker-failed' }); },
+    );
+  });
+}
