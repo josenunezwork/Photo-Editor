@@ -98,7 +98,7 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
                       severity: 'none',
                       confidence: 'high',
                       suggestedIntervention: 'none',
-                    }],
+                    } as const],
                   },
                 }
               : {}),
