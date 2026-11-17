@@ -64,13 +64,13 @@ test('a kept local look previews each selected photo and applies one undoable co
   expect(sheetRequests).toEqual([]);
   await action.click();
   const dialog = page.getByRole('dialog', { name: COPY.title, exact: true });
-  await expect(dialog.getByRole('button', { name: COPY.apply, exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: COPY.keepCount(1), exact: true })).toBeEnabled();
   expect(sheetRequests.some(url => url.includes('/AskSetSheet.tsx'))).toBe(true);
   expect(sheetRequests.some(url => url.includes('/askSetRecipe.ts'))).toBe(true);
   await expect(dialog.locator('img')).toHaveCount(1);
   await dialog.locator('input[type="file"]').setInputFiles({ name: 'Added catalogue photo.png', mimeType: 'image/png', buffer: ccSourceFixture().png });
   await expect(dialog.locator('img')).toHaveCount(2);
-  await expect(dialog.getByRole('button', { name: COPY.apply, exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: COPY.keepCount(2), exact: true })).toBeEnabled();
   await expect(dialog.getByRole('checkbox', { name: /Other catalogue photo/ })).toBeChecked();
   const added = await readCcDocument(page);
   expect(added?.undo).toBe(0);
@@ -79,11 +79,11 @@ test('a kept local look previews each selected photo and applies one undoable co
   await expect(dialog.getByRole('checkbox', { name: /Other catalogue photo/ })).not.toBeChecked();
   await dialog.getByRole('checkbox', { name: /Other catalogue photo/ }).check();
   await expect(dialog.getByText(COPY.matchMeaning)).toBeVisible();
-  await expect(dialog.getByRole('button', { name: COPY.apply, exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: COPY.keepCount(2), exact: true })).toBeEnabled();
   await dialog.getByRole('switch', { name: COPY.match }).click();
-  await expect(dialog.getByRole('button', { name: COPY.apply, exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: COPY.keepCount(2), exact: true })).toBeEnabled();
   await page.screenshot({ path: testInfo.outputPath('set-preview-1440.png') });
-  await dialog.getByRole('button', { name: COPY.apply, exact: true }).click();
+  await dialog.getByRole('button', { name: COPY.keepCount(2), exact: true }).click();
   await expect(dialog.getByText(COPY.summary(2, 0))).toBeVisible();
   await dialog.getByRole('button', { name: COPY.close, exact: true }).click();
   await activatePhotoTab(page, /Other catalogue photo/);
@@ -104,7 +104,7 @@ test('a kept local look previews each selected photo and applies one undoable co
   await host.locator('details[data-ask-header-options="true"]').getByRole('button', { name: COPY.action, exact: true }).click();
   await expect(dialog).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(dialog.getByRole('button', { name: COPY.apply, exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: COPY.keepCount(2), exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('set-preview-1280.png') });
   await dialog.getByRole('textbox', { name: COPY.recipeName }).fill('My catalogue warmth');
   await dialog.getByRole('button', { name: COPY.recipe, exact: true }).click();
@@ -136,7 +136,7 @@ test('Stop during a paged photo activation leaves every not-yet-applied photo un
   await keepPublicAsk(page, 1);
   await host.getByRole('button', { name: COPY.action, exact: true }).filter({ visible: true }).click();
   const dialog = page.getByRole('dialog', { name: COPY.title, exact: true });
-  await expect(dialog.getByRole('button', { name: COPY.apply, exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: COPY.keepCount(1), exact: true })).toBeEnabled();
   await page.evaluate(async () => {
     const { ResourceManager } = await import('/src/engine/ResourceManager.ts');
     const original = ResourceManager.prototype.hydrateLayerResource;
@@ -149,7 +149,7 @@ test('Stop during a paged photo activation leaves every not-yet-applied photo un
       return original.call(this, id);
     };
   });
-  await dialog.getByRole('button', { name: COPY.apply, exact: true }).click();
+  await dialog.getByRole('button', { name: COPY.keepCount(1), exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as typeof window & { setActivationPending?: boolean }).setActivationPending)).toBe(true);
   await expect(dialog.getByRole('status')).toHaveText(COPY.progress(1, 1, 'Stop target'));
   await dialog.getByRole('button', { name: COPY.stop, exact: true }).press('Enter');
@@ -171,7 +171,7 @@ test('a failed cold photo load is named in the summary without changing either p
   await keepPublicAsk(page, 1);
   await host.getByRole('button', { name: COPY.action, exact: true }).filter({ visible: true }).click();
   const dialog = page.getByRole('dialog', { name: COPY.title, exact: true });
-  await expect(dialog.getByRole('button', { name: COPY.apply, exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: COPY.keepCount(1), exact: true })).toBeEnabled();
   await page.evaluate(async () => {
     const { ResourceManager } = await import('/src/engine/ResourceManager.ts');
     const original = ResourceManager.prototype.hydrateLayerResource;
@@ -183,7 +183,7 @@ test('a failed cold photo load is named in the summary without changing either p
       return original.call(this, id);
     };
   });
-  await dialog.getByRole('button', { name: COPY.apply, exact: true }).click();
+  await dialog.getByRole('button', { name: COPY.keepCount(1), exact: true }).click();
   await expect(dialog.getByText(COPY.summary(0, 1))).toBeVisible();
   await expect(dialog.getByRole('listitem')).toHaveText(`Unavailable target: ${COPY.loadFailed}`);
   expect((await readCcDocument(page))?.id).toBe(reference.id);
@@ -203,8 +203,8 @@ test('WebGL replacement preserves cold set photos and their independent Undo', a
   await keepPublicAsk(page, 1);
   await host.getByRole('button', { name: COPY.action, exact: true }).filter({ visible: true }).click();
   const dialog = page.getByRole('dialog', { name: COPY.title, exact: true });
-  await expect(dialog.getByRole('button', { name: COPY.apply, exact: true })).toBeEnabled();
-  await dialog.getByRole('button', { name: COPY.apply, exact: true }).click();
+  await expect(dialog.getByRole('button', { name: COPY.keepCount(1), exact: true })).toBeEnabled();
+  await dialog.getByRole('button', { name: COPY.keepCount(1), exact: true }).click();
   await expect(dialog.getByText(COPY.summary(1, 0))).toBeVisible();
   await dialog.getByRole('button', { name: COPY.close, exact: true }).click();
   await activatePhotoTab(page, /Cold recovery target/);
