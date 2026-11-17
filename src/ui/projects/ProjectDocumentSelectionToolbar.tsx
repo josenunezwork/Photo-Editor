@@ -20,8 +20,9 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, triggerRef, onTo
     type="button">{enabled ? COPY.finish : COPY.select}</button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onRename }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onRename, onAskSet }: {
   onRename: () => void;
+  onAskSet?: () => void;
   inspecting: boolean; inspectionId: string; inspectionTriggerRef: RefObject<HTMLButtonElement>; onInspect: () => void;
   enabled: boolean; total: number; hidden: number; busy: boolean; canExport: boolean;
   triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
@@ -49,6 +50,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, 
           onClear();
         }} type="button">{COPY.clearSelection}</button>
         <button className={BUTTON} disabled={busy || hidden === 0} onClick={onReveal} type="button">{COPY.reveal}</button>
+        {onAskSet ? <button className={BUTTON} data-project-selection-ask="true" disabled={unavailable} onClick={onAskSet} type="button">{COPY.ask}</button> : null}
       </> : null}
     </div>
     {enabled || total > 0 ? <Popover.Root><Popover.Trigger asChild><button className={BUTTON} type="button" disabled={unavailable}>{COPY.actions}</button></Popover.Trigger>

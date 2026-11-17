@@ -185,6 +185,28 @@ const HUB_RECIPE_SOURCES = [
   'src/lib/automation/recipe/toolCalls.ts',
 ] as const;
 
+const WORKER_SHARED_SOURCE_OVERRIDES: Readonly<Record<string, string>> = {
+  "src/engine/ops/layerEffectCacheBudget.ts": "worker-codec-core",
+  "src/lib/automation/agent/trust/agentAuthorityProfile.ts": "worker-codec-core",
+  "src/lib/automation/core/canonicalJson.ts": "worker-codec-core",
+  "src/lib/automation/core/digest.ts": "worker-codec-core",
+  "src/lib/automation/core/exactData.ts": "worker-codec-core",
+  "src/lib/document/documentTabs.ts": "worker-codec-core",
+  "src/lib/homography.ts": "worker-codec-core",
+  "src/lib/image/documentColorSettings.ts": "worker-codec-core",
+  "src/lib/layer/layerQuad.ts": "worker-codec-core",
+  "src/lib/layer/layerTransform.ts": "worker-codec-core",
+  "src/lib/platform/indexedDb.ts": "worker-codec-core",
+  "src/lib/retainedBufferBytes.ts": "worker-codec-core",
+  "src/model/EmbeddedSource.ts": "worker-codec-core",
+  "src/model/Layer.ts": "worker-codec-core",
+  "src/model/LutAsset.ts": "worker-codec-core",
+  "src/model/Selection.ts": "worker-codec-core",
+  "src/lib/automation/core/budgets.ts": "worker-codec-core",
+  "src/lib/automation/guards.ts": "worker-codec-core",
+  "src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts": "agent-preparation-shared"
+};
+
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('keeps completed-command witness validation behind Agent first use', () => {
     const path = 'src/lib/automation/agent/execution/agentCommitWitness.ts';
@@ -199,7 +221,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(path.startsWith('src/')).toBe(true);
       expect(BOOT_FORBIDDEN_SOURCE_PREFIXES.some(prefix => path.startsWith(prefix))).toBe(false);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('editor-core');
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'editor-core');
       }
     }
     expect(manualChunkForPinnedSource('/project/src/engine/CompositorExtra.ts')).toBeUndefined();
@@ -224,7 +246,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(79);
     expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(79);
     for (const path of AUTOMATION_RUNTIME_SOURCE_PATHS) {
-      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('AutomationRoot');
+      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'AutomationRoot');
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
     }
     expect(AUTOMATION_RUNTIME_SOURCE_PATHS).not.toContain('src/lib/automation/project/memory/types.ts');
@@ -282,7 +304,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('fetches Wand calculation and its first outline together, runtime-caching it after first use', () => {
     for (const path of ['src/ui/canvas/overlay/selectionOutline.ts', 'src/tools/select/wandSelectionMath.ts', 'src/tools/select/wandReducedPreview.ts', 'src/tools/select/fuzzy.ts']) {
-      expect(manualChunkForPinnedSource('/project/' + path)).toBe('native-selection');
+      expect(manualChunkForPinnedSource('/project/' + path)).toBe(path === 'src/tools/select/fuzzy.ts' ? 'look-photo-analysis' : 'native-selection');
     }
     expect(emittedChunkFileName('native-selection')).toBe('native-selection-lazy/[name]-[hash].js');
   });
@@ -306,12 +328,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const file of ['AskSetSheet.tsx', 'askSetRecipe.ts']) {
         expect(manualChunkForPinnedSource(`/project/src/ui/automation/agentRun/creative/partner/${file}`, mode))
-          .toBe('agent-ask-set');
+          .toBe('agent-ask-replay');
       }
       expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx', mode))
         .toBe('agent-run');
     }
-    expect(emittedChunkFileName('agent-ask-set')).toBe('agent-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('agent-ask-set')).toBe('marketplace-batch-lazy/[name]-[hash].js');
     expect(emittedChunkFileName('agent-ask-set-extra')).toBe('assets/[name]-[hash].js');
   });
 
@@ -359,7 +381,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(86);
     for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('agent-run');
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'agent-run');
       }
     }
     expect(manualChunkForPinnedSource('/project/src/lib/library/providerKeyStore.ts', 'standalone'))
@@ -503,7 +525,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     ];
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const path of sources) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('agent-run');
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'agent-run');
         expect(manualChunkForPinnedSource(`/project/${path.replace(/\.ts$/, 'Extra.ts')}`, mode)).toBeUndefined();
       }
     }
@@ -777,9 +799,9 @@ describe('the pinned filter set is derived from the registry, not remembered', (
 });
 
 describe('manualChunks dispatches every source pin through the shared resolver', () => {
-  it('keeps the CommonJS helper with vendor rather than a source-less application barrel', () => {
+  it('keeps CommonJS interop worker-safe without evaluating the UI vendor bundle', () => {
     const source = readFileSync(resolve('vite.config.ts'), 'utf8');
-    expect(source).toContain("if (id === '\\0commonjsHelpers.js') return 'vendor';");
+    expect(source).toContain("if (id === '\\0commonjsHelpers.js') return 'worker-codec-core';");
   });
 
   it('optimizes the shared worker decoder before a cold Export can trigger a page reload', () => {
@@ -846,14 +868,21 @@ describe('manualChunks dispatches every source pin through the shared resolver',
 });
 
 const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
+  'src/engine/ops/layerEffectCacheBudget.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts': ['agent-preparation-shared', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['local-segmentation', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts': ['agent-ask-set', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts': ['marketplace-batch', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts': ['local-segmentation', 'agent-run'],
-  'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts': ['local-segmentation', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts': ['segmentation-worker-math', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts': ['segmentation-worker-math', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.ts': ['agent-preparation-shared', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/resources/proofBufferPool.ts': ['agent-preparation-shared', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/resources/resourceAdmission.ts': ['agent-preparation-shared', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/resources/tileCoverage.ts': ['agent-preparation-shared', 'agent-run'],
   'src/lib/automation/agent/creativePartner/series/seriesArtifactRegistry.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/creativePartner/series/seriesBudget.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/creativePartner/series/seriesIntent.ts': ['agent-project', 'agent-run'],
@@ -862,6 +891,25 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/series/seriesPreparation.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/creativePartner/series/seriesProjection.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/creativePartner/series/seriesPutBack.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/setFollowUpResolver.ts': ['agent-ask-set', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/setPhotoOperations.ts': ['agent-ask-set', 'agent-run'],
+  'src/lib/automation/agent/trust/agentAuthorityProfile.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/automation/core/budgets.ts': ['worker-codec-core', 'AutomationRoot'],
+  'src/lib/automation/core/canonicalJson.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/automation/core/digest.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/automation/core/exactData.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/automation/generalImage/areaEdit.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/base64Shape.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/binaryTransport.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/detailRetention.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/pixelPreparation.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/pixelPreparation.worker.ts': ['pixelPreparation.worker', 'agent-image-task'],
+  'src/lib/automation/generalImage/pixels.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/types.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/wholePhotoScale.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/guards.ts': ['worker-codec-core', 'AutomationRoot'],
+  'src/lib/document/documentTabs.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/export/pngSizePack/admission.ts': ['codec-worker-pack', 'image-size-pack'],
   'src/lib/export/pngSizePack/baselineJpeg.ts': ['codec-worker-pack', 'image-size-pack'],
   'src/lib/export/pngSizePack/contract.ts': ['codec-worker-pack', 'image-size-pack'],
@@ -874,13 +922,22 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/export/srgbProfile.ts': ['image-codecs', 'flat-export-writers'],
   'src/lib/export/tiff.ts': ['image-codecs', 'flat-export-writers'],
   'src/lib/export/tiff16.ts': ['image-codecs', 'flat-export-writers'],
+  'src/lib/homography.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/image/colorProfile.ts': ['look-photo-analysis', 'image-open'],
+  'src/lib/image/documentColorSettings.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/image/srgbSource.ts': ['worker-codec-core', 'image-open'],
+  'src/lib/layer/layerQuad.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/layer/layerTransform.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/marketplace/color.ts': ['codec-worker-pack', 'marketplace-batch'],
-  'src/lib/marketplace/cutoutDetails.ts': ['local-segmentation', 'marketplace-batch'],
-  'src/lib/marketplace/maskSanity.ts': ['local-segmentation', 'marketplace-batch'],
-  'src/lib/marketplace/morphology.ts': ['local-segmentation', 'marketplace-batch'],
-  'src/lib/marketplace/plainBackgroundCutout.ts': ['local-segmentation', 'marketplace-batch'],
+  'src/lib/marketplace/cutoutDetails.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/lib/marketplace/layout.ts': ['set-photo-math', 'marketplace-batch'],
+  'src/lib/marketplace/maskSanity.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/lib/marketplace/morphology.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/lib/marketplace/plainBackgroundCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/lib/marketplace/qualification.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/resample.ts': ['codec-worker-pack', 'marketplace-batch'],
+  'src/lib/marketplace/subject.ts': ['set-photo-math', 'marketplace-batch'],
+  'src/lib/marketplace/toneMatch.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/types.ts': ['codec-worker-pack', 'marketplace-batch'],
   'src/lib/pixelOps/anisotropic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/bilateral.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -905,17 +962,30 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/stipple.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/totalVariation.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/xdog.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/platform/indexedDb.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/retainedBufferBytes.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/selection/subjectBackgroundFill.ts': ['set-photo-math', 'marketplace-batch'],
+  'src/model/EmbeddedSource.ts': ['worker-codec-core', 'editor-core'],
+  'src/model/Layer.ts': ['worker-codec-core', 'editor-core'],
+  'src/model/LutAsset.ts': ['worker-codec-core', 'editor-core'],
+  'src/model/Selection.ts': ['worker-codec-core', 'editor-core'],
   'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/autopilot/regions/LocalRegionSuggestionPanel.tsx': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/autopilot/regions/LocalSegmentationMaskPanel.tsx': ['local-segmentation', 'agent-run'],
   'src/ui/automation/agentRun/autopilot/regions/localRegionCleanupModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-draft', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskStrength.tsx': ['agent-ask-draft', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/askSetProgress.ts': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts': ['agent-ask-replay', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/askSetStorage.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/ReviewedAreasReview.tsx': ['agent-reviewed-areas', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/reviewedAreaPreview.ts': ['agent-reviewed-areas', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/useAskSetController.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageActionBar.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageActivityTimeline.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageAssignmentLedger.tsx': ['agent-image-task', 'agent-run'],
@@ -1053,12 +1123,16 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/project/projectSeriesRehearsalAdapter.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
+  'src/ui/canvas/agent/partner/askPreparation.worker.ts': ['askPreparation.worker', 'agent-run'],
+  'src/ui/canvas/agent/partner/askPreparationWorkerProtocol.ts': ['agent-preparation-shared', 'agent-run'],
+  'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts': ['agent-ask-set', 'agent-run'],
+  'src/ui/canvas/agent/partner/askSetWorkerOps.ts': ['agent-set-pixels', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
   'src/ui/dialogs/ColorRangeDialog.tsx': ['native-selection', 'color-range-dialog'],
   'src/ui/dialogs/ColorRangeDialogHost.tsx': ['native-selection', 'color-range-dialog'],
   'src/ui/dialogs/colorRangeSelection.ts': ['native-selection', 'color-range-dialog'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts': ['local-segmentation', 'marketplace-batch'],
-  'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts': ['local-segmentation', 'marketplace-batch'],
+  'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts': ['snapshot-open-identity', 'library-snapshot-open'],
 } as const;
 
@@ -1207,6 +1281,12 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
 ] as const;
 
 const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/subject.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/qualification.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/layout.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/subjectBackgroundFill.ts' },
   { chunk: 'snapshot-open-identity', match: 'exact', path: 'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/sizePack.worker.ts' },
@@ -1223,12 +1303,12 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/types.ts' },
 
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/morphology.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/cutoutDetails.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/maskSanity.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/morphology.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/cutoutDetails.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/maskSanity.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
 ] as const;
 
 describe('reviewed workflow source routing', () => {
@@ -1587,4 +1667,18 @@ describe('stable shared-chunk names', () => {
     expect(sharedChunkFileName(chunk(AGENT_RUN_ON_DEMAND_CHUNK_NAMES[0], [anchor])))
       .toBe(emittedChunkFileName(AGENT_RUN_ON_DEMAND_CHUNK_NAMES[0]));
   });
+});
+
+it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling free of set math', () => {
+  for (const [path, name, root] of [
+    ['src/ui/canvas/agent/partner/askPreparation.worker.ts', 'askPreparation.worker', 'agent-lazy'],
+    ['src/lib/automation/generalImage/pixelPreparation.worker.ts', 'pixelPreparation.worker', 'agent-lazy'],
+    ['src/ui/canvas/segmentation-lazy/subjectCutout.worker.ts', 'subjectCutout.worker', 'worker-lazy'],
+  ]) {
+    expect(manualChunkForPinnedSource(`/repo/${path}`)).toBe(name);
+    expect(emittedChunkFileName(name!)).toBe(`${root}/[name]-[hash].js`);
+  }
+  expect(manualChunkForPinnedSource('/repo/src/lib/shell/askIdleScheduler.ts')).toBe('worker-codec-core');
+  expect(manualChunkForPinnedSource('/repo/src/lib/selection/subjectMask.ts')).toBe('segmentation-worker-math');
+  expect(emittedChunkFileName('segmentation-worker-math')).toBe('segmentation-lazy/[name]-[hash].js');
 });

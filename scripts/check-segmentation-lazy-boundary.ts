@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { buildCspMetaValue } from '@/lib/security/cspPolicy';
 
 const dist = resolve(process.cwd(), 'dist');
@@ -44,6 +44,26 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/circleItCopy.ts',
 ] as const;
 
+// Workers and the selection UI share these numerical modules without evaluating the UI in a worker.
+const WORKER_SEGMENTATION_SOURCES: readonly string[] = [
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
+  'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts',
+  'src/lib/selection/subjectMask.ts',
+  'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts',
+  'src/lib/marketplace/plainBackgroundCutout.ts',
+  'src/lib/marketplace/morphology.ts',
+  'src/lib/marketplace/cutoutDetails.ts',
+  'src/lib/marketplace/maskSanity.ts',
+  'src/lib/selection/subjectMattePreparation.ts',
+  'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
+  'src/lib/automation/spatial/localSegmentation.ts',
+];
+const WORKER_ONLY_SEGMENTATION_SOURCES = [
+  'src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts',
+  'src/lib/library/photoMeasurementWorker.ts',
+] as const;
+
 const SAM_SELECTION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/SamSelectionHost.tsx',
   'src/ui/canvas/segmentation-lazy/samSelectionClient.ts',
@@ -81,6 +101,32 @@ function nativeSamLeaks(directory: string): string[] {
   return leaked;
 }
 
+/** Follow static dependencies even through neutral shared chunks; worker math must never evaluate UI. */
+function workerMathReachesUi(distPath: string, entry: string): boolean {
+  const pending = [resolve(distPath, entry)];
+  const visited = new Set<string>();
+  while (pending.length) {
+    const file = pending.pop()!;
+    if (visited.has(file)) continue;
+    if (!existsSync(file)) return true;
+    visited.add(file);
+    if (file.endsWith('.js.map')) continue;
+    const map = `${file}.map`;
+    if (existsSync(map)) {
+      const parsed = JSON.parse(readFileSync(map, 'utf8')) as { sources?: string[] };
+      if (parsed.sources?.some(source => /\.tsx$|\/src\/state\/|node_modules\/(?:react|react-dom|@radix-ui)\//u.test(source))) return true;
+    }
+    const code = readFileSync(file, 'utf8');
+    const specifiers = [...code.matchAll(/\bfrom\s*["']([^"']+)["']|\bimport\s*["']([^"']+)["']/gu)];
+    for (const match of specifiers) {
+      const specifier = match[1] ?? match[2]!;
+      if (!specifier.startsWith('.')) return true;
+      pending.push(resolve(dirname(file), specifier));
+    }
+  }
+  return false;
+}
+
 /** Proves the shipped first-use root, not merely the manual-chunk source rule. */
 export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
   const errors: string[] = [];
@@ -97,8 +143,9 @@ export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
   const reviewedSources: readonly string[] = agentic ? [...LOCAL_SEGMENTATION_SOURCES, ...SAM_SELECTION_SOURCES] : LOCAL_SEGMENTATION_SOURCES;
   const files = readdirSync(root).filter((file) => file.endsWith('.js'));
   const local = files.find((file) => /^local-segmentation-[^/]+\.js$/.test(file));
+  const worker = files.find((file) => /^segmentation-worker-math-[^/]+\.js$/.test(file));
   const litert = files.find((file) => /^litert-runtime-[^/]+\.js$/.test(file));
-  if (!local || !litert) return ['Segmentation lazy boundary: missing reviewed local-segmentation or litert-runtime chunk'];
+  if (!local || !worker || !litert) return ['Segmentation lazy boundary: missing reviewed local-segmentation, segmentation-worker-math or litert-runtime chunk'];
   const localCode = readFileSync(resolve(root, local), 'utf8');
   if (/\b(?:from|import)\s*["'][^"']*\/agent-lazy\//u.test(localCode)) {
     errors.push('Segmentation lazy boundary: local selection statically imports the Agent bundle');
@@ -106,18 +153,40 @@ export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
 
 
   const localSources = sourcesFor(distPath, local);
+  const workerSources = sourcesFor(distPath, worker);
   const litertSources = sourcesFor(distPath, litert);
-  if (localSources === null || litertSources === null) {
-    return ['Segmentation lazy boundary: missing local-segmentation or litert-runtime sourcemap'];
+  if (workerMathReachesUi(distPath, `segmentation-lazy/${worker}`)) {
+    errors.push('Segmentation lazy boundary: worker math statically imports UI initialization');
   }
-  for (const source of reviewedSources) {
-    if (!localSources.some((candidate) => candidate.endsWith(source))) {
-      errors.push(`Segmentation lazy boundary: ${local} is missing ${source}`);
+
+  for (const directory of ['agent-lazy', 'marketplace-batch-lazy', 'worker-lazy']) {
+    const path = resolve(distPath, directory);
+    if (!existsSync(path)) continue;
+    for (const file of readdirSync(path).filter(file => /^(?:askPreparation\.worker|pixelPreparation\.worker|subjectCutout\.worker|agent-set-pixels|set-photo-math)-[^/]+\.js$/u.test(file))) {
+      if (workerMathReachesUi(distPath, `${directory}/${file}`)) {
+        errors.push(`Worker module boundary: ${directory}/${file} statically imports UI initialization`);
+      }
     }
   }
-  for (const source of localSources) {
-    if (!reviewedSources.some((allowed) => source.endsWith(allowed))) {
-      errors.push(`Segmentation lazy boundary: ${local} contains unreviewed source ${source}`);
+
+  if (localSources === null || workerSources === null || litertSources === null) {
+    return ['Segmentation lazy boundary: missing local-segmentation, segmentation-worker-math or litert-runtime sourcemap'];
+  }
+  const expectedLocalSources = reviewedSources.filter(source => !WORKER_SEGMENTATION_SOURCES.includes(source));
+  const expectedWorkerSources = [...WORKER_SEGMENTATION_SOURCES, ...WORKER_ONLY_SEGMENTATION_SOURCES];
+  for (const [file, sources, expected] of [
+    [local, localSources, expectedLocalSources],
+    [worker, workerSources, expectedWorkerSources],
+  ] as const) {
+    for (const source of expected) {
+      if (!sources.some(candidate => candidate.endsWith(source))) {
+        errors.push(`Segmentation lazy boundary: ${file} is missing ${source}`);
+      }
+    }
+    for (const source of sources) {
+      if (!expected.some(allowed => source.endsWith(allowed))) {
+        errors.push(`Segmentation lazy boundary: ${file} contains unreviewed source ${source}`);
+      }
     }
   }
   if (!litertSources.some((source) => source.includes('node_modules/@litertjs/'))) {

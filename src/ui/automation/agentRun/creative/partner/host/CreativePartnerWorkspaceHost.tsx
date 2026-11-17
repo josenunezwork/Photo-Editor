@@ -20,7 +20,10 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { keptAskLook, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
-import { ASK_SET_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_SET_COPY, ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
+import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { engineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
@@ -244,7 +247,15 @@ function activeProjectExport(props: CreativePartnerWorkspaceHostProps): boolean 
 }
 
 export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHostProps) {
-  const documentId = useEditorStore(state => state.document?.id ?? '');
+  const projectScopeId = useAgentWorkspaceStore(state => state.projectScopeId);
+  const stableDocIdRef = useRef('');
+  const documentId = useEditorStore(state => {
+    if (state.automationDocumentIsolationActive) return stableDocIdRef.current;
+    const next = projectScopeId ? '' : state.document?.id ?? '';
+    stableDocIdRef.current = next;
+    return next;
+  });
+  const hubOpen = useEditorStore(state => (state.automationDocumentIsolationActive ? false : state.hubOpen));
   const actions = useCanvasActions();
   useLibraryStore(state => state.projects);
   useLibraryStore(state => state.hubProjectId);
@@ -282,6 +293,18 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     requestExport: requestProjectExport, photoId: documentId ? getProjectDocumentLink(documentId)?.refId ?? null : null } : null;
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
   const [setSheetOpen, setSetSheetOpen] = useState(false);
+  const setReplyBridgeRef = useRef<((reply: string, drafted: boolean) => void) | null>(null);
+  const openEngineRef = useRef<((words: string) => void) | undefined>(undefined);
+  const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
+  const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
+  const setEstimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
+  const setEngineCost = useMemo(() => ({
+    perPhotoCostMicros: engineSetup?.allowImageServices ? null : setEstimate.costMicros,
+    spendingLimitMicros: engineSetup ? engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros : null,
+    onOpenEngine: generalImageTasksAvailable ? (words: string) => openEngineRef.current?.(words) : undefined,
+  }), [engineSetup, setEstimate.costMicros]);
+  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && !hubOpen,
+    onReply: (reply, drafted) => { setReplyBridgeRef.current?.(reply, drafted); }, engineCost: setEngineCost });
   const askSetLook = useMemo<AskSetLookBinding>(() => ({
     ...kept,
     // A Keep that captured no look withdraws the offer beside "Kept." and leaves the last look in More Options.
@@ -293,16 +316,17 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
       if (!projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }])) setStorageFailed(true);
     }} /></Suspense></div> : null}
     {/* Linking an open photo to a project changes its context, not the lifetime of its Ask session or review. */}
-    <div className="min-h-0 flex-1"><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} />}</AskDocumentWorkspace></div>
+    <div className="min-h-0 flex-1"><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openEngineRef={openEngineRef} />}</AskDocumentWorkspace></div>
     {setSheetOpen && kept.look && actions ? <Suspense fallback={null}><AskSetSheet look={kept.look} actions={actions} onClose={() => setSetSheetOpen(false)} /></Suspense> : null}
+    {setReviewSurface}
   </div>;
 }
 
 // ── 3. Per-Photo Session and State ───────────────────────────────────────────
 
 /** Presentation owns unsent words; the Canvas session owns all native work. */
-function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, projectWorkspace }: CreativePartnerWorkspaceHostProps
-  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null }>) {
+function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, projectWorkspace, askSet, setReplyBridgeRef, openEngineRef }: CreativePartnerWorkspaceHostProps
+  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useDeferredAskSet>['askSet']; setReplyBridgeRef: React.MutableRefObject<((reply: string, drafted: boolean) => void) | null>; openEngineRef: React.MutableRefObject<((words: string) => void) | undefined> }>) {
   const workspaceRef = useRef(documentWorkspace);
   workspaceRef.current = documentWorkspace;
   const conversation = documentWorkspace.conversation;
@@ -318,9 +342,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const actions = useCanvasActions();
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
-  const currentDocumentName = useEditorStore(state => state.document?.name ?? null);
-  const currentDocumentId = useEditorStore(state => state.document?.id ?? null);
-  const preparationEnabled = !automatic || currentDocumentId !== null && interactedPhoto === currentDocumentId;
+  const projectScopeId = useAgentWorkspaceStore(state => state.projectScopeId);
+  const currentDocumentName = useEditorStore(state => projectScopeId ? null : state.document?.name ?? null);
+  const currentDocumentId = useEditorStore(state => projectScopeId ? null : state.document?.id ?? null);
+  const preparationEnabled = !projectScopeId && (!automatic || currentDocumentId !== null && interactedPhoto === currentDocumentId);
   // The document object is replaced on every edit, so its identity is the cheapest "something changed" signal.
   const currentDocumentRevision = useEditorStore(state => state.document);
   const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
@@ -402,6 +427,40 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [savedSeriesStatus, setSavedSeriesStatus] = useState<'idle' | 'loading' | 'ready' | 'partial' | 'unavailable'>('idle');
   const [savedSeriesId, setSavedSeriesId] = useState<string | null>(null);
   const libraryProjects = useLibraryStore(state => state.projects);
+  const hubProjectId = useLibraryStore(state => state.hubProjectId);
+  // Selection lives outside React; an explicit navigation refreshes it even when the project is unchanged.
+  const scopeNavigation = useAgentWorkspaceStore(state => state.focusRequest);
+  const documentTabsCount = useDocumentTabsStore(state => state.tabs.filter(tab => tab.kind === 'document').length);
+  const availableSet = useMemo(() => {
+    const linkedProjectId = currentDocumentId ? getProjectDocumentLink(currentDocumentId)?.projectId ?? null : null;
+    const pid = projectScopeId ?? linkedProjectId ?? hubProjectId;
+    const project = pid ? libraryProjects.find(item => item.id === pid) ?? null : null;
+    if (project) {
+      const selectedIds = projectPhotoSelection(project.id).filter(id =>
+        project.documents.some(doc => doc.id === id && doc.source.kind !== 'placeholder'),
+      );
+      if (selectedIds.length > 0) {
+        return {
+          availableCount: selectedIds.length,
+          label: ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, selectedIds.length),
+        };
+      }
+      const validDocs = project.documents.filter(doc => doc.source.kind !== 'placeholder');
+      if (validDocs.length > 0) {
+        return {
+          availableCount: validDocs.length,
+          label: ASK_SET_REVIEW_COPY.projectScopeHint(project.name, validDocs.length),
+        };
+      }
+    }
+    if (documentTabsCount > 1) {
+      return {
+        availableCount: documentTabsCount,
+        label: ASK_SET_REVIEW_COPY.openTabsScopeHint(documentTabsCount),
+      };
+    }
+    return { availableCount: 0, label: null };
+  }, [currentDocumentId, documentTabsCount, hubProjectId, libraryProjects, projectScopeId, scopeNavigation]);
   const [documentMessages, setDocumentMessages] = useState<readonly AskMessage[]>(conversation.messages);
   const messages = projectWorkspace?.thread?.messages ?? documentMessages;
   const setMessages = projectWorkspace?.thread?.update ?? setDocumentMessages;
@@ -425,6 +484,19 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return next;
     });
   }, [conversation, setMessages]);
+  const retainSetReply = useCallback((reply: string, drafted: boolean) => {
+    setMessages(current => {
+      const latest = current.map(message => message.role).lastIndexOf('user');
+      if (latest < 0 || current[latest]!.discarded) return current;
+      return current.map((message, index) =>
+        index === latest ? { ...message, reply, replyDrafted: drafted, unkept: drafted } : message,
+      );
+    });
+  }, [setMessages]);
+  useLayoutEffect(() => {
+    setReplyBridgeRef.current = retainSetReply;
+    return () => { if (setReplyBridgeRef.current === retainSetReply) setReplyBridgeRef.current = null; };
+  }, [retainSetReply, setReplyBridgeRef]);
   const briefRules = mapProjectBriefRules(currentAskProject()?.brief);
   const briefRefusal = view?.refusal === 'unsupported' ? briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked
     : briefRules.protectWhiteBackground ? ASK_PROJECT_COPY.whiteBlocked : null : null;
@@ -631,11 +703,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [currentDocumentId]);
 
   useEffect(() => useEditorStore.subscribe((next, previous) => {
-    if (next.document?.id !== previous.document?.id) {
+    if (!projectScopeId && next.document?.id !== previous.document?.id) {
       replayAbort.current?.abort();
       sessionRef.current?.dispose();
     }
-  }), []);
+  }), [projectScopeId]);
 
   // Native warmup competes for the same GPU while the engine prepares the requested photo.
   useEffect(() => {
@@ -1068,6 +1140,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // MAGIC1 addition A: quick edits stay on the device. The on-device planner reads the words first; only a request it
   // cannot serve whole (any part unsupported, needing an area or an answer) goes to the engine.
   const onDeviceServes = (text: string): boolean => {
+    const set = detectAvailableAskSetContext();
+    const intent = set.availableCount > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: set.availableCount }) : null;
+    if (intent && !intent.engineStepWords) return true;
     const document = useEditorStore.getState().document;
     const photo = photoNow();
     const activeArea = resolveActiveAskArea(document);
@@ -1121,6 +1196,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // Refs and store getters read live session state when the gesture completes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const recordSetSubmission = (text: string) => {
+    conversation.generation++;
+    conversation.strength = null;
+    recordMessage(text);
+    const next = { text: '', context: null };
+    publishDraft(next);
+    setAskWorkspaceComposerOccupied(false);
+    setFailure(null);
+  };
   // ── 4. Request Routing ───────────────────────────────────────────────────────
   const projectForTriage = () => askTriageProjectForDocument(currentDocumentId || null)
     ?? sessionRef.current?.context.getConsumed()?.manifest.projectId
@@ -1154,6 +1238,52 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         changeDraft({ text: '', context: null });
         void preparePhotoRequests(requests, true, input.text);
         return;
+      }
+      const liveSetContext = detectAvailableAskSetContext();
+      const effectiveSetCount = Math.max(availableSet.availableCount, liveSetContext.availableCount);
+      if (askSet.view.open) {
+        const explicitCompiled = readAskSetRequest(input.text, {
+          hasOpenDocument: currentDocumentId !== null,
+          availableSetCount: effectiveSetCount,
+        });
+        const isStructuralNewSet = Boolean(
+          explicitCompiled
+            && (
+              explicitCompiled.backgroundFill !== null
+              || explicitCompiled.toneMatch !== 'none'
+              || explicitCompiled.referenceLook !== null
+              || explicitCompiled.subjectFilter !== 'all'
+              || explicitCompiled.scope !== 'auto'
+            ),
+        );
+        if (isStructuralNewSet && explicitCompiled) {
+          recordSetSubmission(input.text);
+          void askSet.startSetDraft(explicitCompiled);
+          return { code: 'accepted' as const };
+        }
+        void askSet.handleFollowUp(input.text, () => recordSetSubmission(input.text)).then(handled => {
+          if (handled) return;
+          const fallbackCompiled = explicitCompiled ?? readAskSetRequest(input.text, {
+            hasOpenDocument: false,
+            availableSetCount: Math.max(1, effectiveSetCount),
+          });
+          if (fallbackCompiled) {
+            recordSetSubmission(input.text);
+            void askSet.startSetDraft(fallbackCompiled);
+          }
+        });
+        return { code: 'accepted' as const };
+      }
+      if (effectiveSetCount > 0) {
+        const compiled = readAskSetRequest(input.text, {
+          hasOpenDocument: currentDocumentId !== null,
+          availableSetCount: effectiveSetCount,
+        });
+        if (compiled) {
+          recordSetSubmission(input.text);
+          void askSet.startSetDraft(compiled);
+          return { code: 'accepted' as const };
+        }
       }
     }
     if (generalImageTasksAvailable && input.type === 'submit') void generalImageConnection.discover();
@@ -1278,6 +1408,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (generalImageSessionSetup.get() !== null) { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); return; }
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
   };
+  openEngineRef.current = generalImageTasksAvailable && !generalImageOpen ? openEngine : undefined;
   const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   const estimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
@@ -1415,6 +1546,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onComposerCompositionChange={changeComposerComposition} draftFocusHandoff={draftFocusHandoff}
         progressive={progressive}
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
+        canAdmitProjectSet={availableSet.availableCount > 0}
+        projectSetLabel={availableSet.label}
+        projectScopeLabel={projectScopeId ? availableSet.label : null}
+        setReviewOpen={askSet.view.open}
+        setReviewStatus={askSet.status}
         subjectBackgroundEligible={subjectBackgroundEligible}
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen ? openEngine : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
@@ -1555,7 +1691,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={displayView} onInput={onInput} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
       <AskAreaCanvasOverlay
         active={active && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
-        suppressed={generalImageOpen || regionReview !== null}
+        suppressed={generalImageOpen || regionReview !== null || askSet.view.open}
         sampleMergedPixels={actions?.sampleMergedPixels}
         composerRef={composerRef}
       />

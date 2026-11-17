@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import {
+  resolveSetFollowUp,
+  type AskSetTileDescriptor,
+  type SetFollowUpConversationState,
+} from './setFollowUpResolver';
+
+function makeTiles(): readonly AskSetTileDescriptor[] {
+  return [
+    {
+      ordinal: 1,
+      id: 't1',
+      name: 'IMG_0001.JPG',
+      hasFace: false,
+      isBlurry: false,
+      matteConfidence: 'high',
+      warmthScore: 0.01,
+      brightnessScore: 0.22,
+      colorRangeFractions: [0.02, 0.01, 0, 0, 0.15, 0],
+      skipped: false,
+      kept: false,
+    },
+    {
+      ordinal: 2,
+      id: 't2',
+      name: 'IMG_0002.JPG',
+      hasFace: false,
+      isBlurry: false,
+      matteConfidence: 'high',
+      warmthScore: 0.02,
+      brightnessScore: 0.24,
+      colorRangeFractions: [0.22, 0.02, 0, 0, 0, 0],
+      skipped: false,
+      kept: false,
+    },
+    {
+      ordinal: 3,
+      id: 't3',
+      name: 'IMG_0003.JPG',
+      hasFace: true,
+      isBlurry: false,
+      matteConfidence: 'high',
+      warmthScore: 0.14,
+      brightnessScore: 0.2,
+      colorRangeFractions: [0.04, 0.08, 0, 0, 0, 0],
+      skipped: false,
+      kept: false,
+    },
+    {
+      ordinal: 4,
+      id: 't4',
+      name: 'IMG_0004.JPG',
+      hasFace: false,
+      isBlurry: true,
+      matteConfidence: 'low',
+      warmthScore: -0.03,
+      brightnessScore: 0.18,
+      colorRangeFractions: [0.19, 0, 0, 0, 0, 0],
+      skipped: false,
+      kept: false,
+    },
+  ];
+}
+
+describe('setFollowUpResolver', () => {
+  const emptyState: SetFollowUpConversationState = {
+    lastFocusedOrdinals: [],
+    pendingClarification: null,
+  };
+
+  it('resolves visible grid ordinals ("the third one") and chained "undo that one only"', () => {
+    const tiles = makeTiles();
+    const third = resolveSetFollowUp('the third one is too warm', tiles, emptyState);
+    expect(third).toEqual({
+      kind: 'resolved',
+      ordinals: [3],
+      action: { type: 'adjust', words: 'too warm' },
+      focusOrdinals: [3],
+    });
+
+    const afterThird: SetFollowUpConversationState = {
+      lastFocusedOrdinals: [3],
+      pendingClarification: null,
+    };
+    const undoThat = resolveSetFollowUp('undo that one only', tiles, afterThird);
+    expect(undoThat).toEqual({
+      kind: 'resolved',
+      ordinals: [3],
+      action: { type: 'undo' },
+      focusOrdinals: [3],
+    });
+  });
+
+  it('resolves "skip the blurry ones" and unique on-device "the warm one"', () => {
+    const tiles = makeTiles();
+    const blurry = resolveSetFollowUp('skip the blurry ones', tiles, emptyState);
+    expect(blurry).toEqual({
+      kind: 'resolved',
+      ordinals: [4],
+      action: { type: 'skip', reasonNote: 'Skipped — blurry' },
+      focusOrdinals: [4],
+    });
+
+    const warmOne = resolveSetFollowUp('the warm one is too bright', tiles, emptyState);
+    expect(warmOne).toEqual({
+      kind: 'resolved',
+      ordinals: [3],
+      action: { type: 'adjust', words: 'too bright' },
+      focusOrdinals: [3],
+    });
+  });
+
+  it('asks once showing candidate tile numbers for unprovable object nouns ("the one with the red shoe") and resolves on numeric reply', () => {
+    const tiles = makeTiles();
+    const askOnce = resolveSetFollowUp('the one with the red shoe is too warm', tiles, emptyState);
+    expect(askOnce).toMatchObject({
+      kind: 'clarify-once',
+      candidateOrdinals: [2, 4],
+      targetPhrase: 'the one with the red shoe',
+    });
+
+    if (askOnce?.kind !== 'clarify-once') throw new Error('Expected clarify-once');
+    const answered = resolveSetFollowUp('#2', tiles, {
+      lastFocusedOrdinals: [],
+      pendingClarification: askOnce.pending,
+    });
+    expect(answered).toEqual({
+      kind: 'resolved',
+      ordinals: [2],
+      action: { type: 'adjust', words: 'too warm' },
+      focusOrdinals: [2],
+    });
+  });
+});

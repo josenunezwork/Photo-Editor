@@ -1,0 +1,109 @@
+import { planRestoreProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
+import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
+
+/**
+ * What a set Keep saved on one project item, so Undo can point the item back at what it was.
+ * Undo never deletes or overwrites a stored version or the original file: the kept result is
+ * archived as a version and the head pointer moves back.
+ */
+export type AskSetProjectRevertReceipt =
+  | {
+      readonly kind: 'version';
+      readonly projectId: string;
+      readonly refId: string;
+      /** The head the Keep installed; Undo refuses once anything else has been saved over it. */
+      readonly keptTileDocumentId: string;
+      /** The version the Keep archived (the item as it was before the Keep). */
+      readonly archivedVersionId: string;
+    }
+  | {
+      readonly kind: 'handle';
+      readonly projectId: string;
+      readonly refId: string;
+      readonly handle: FileSystemFileHandle;
+      readonly keptTileDocumentId: string;
+      readonly keptFidelity?: SnapshotFidelity;
+      readonly keptStorageBytes?: number;
+      readonly keptRevision: number;
+      readonly beforeThumbnail: string | null;
+      readonly beforeWidth: number;
+      readonly beforeHeight: number;
+      readonly beforeLayerCount: number;
+      readonly beforeRevisionAtAdd?: number;
+      readonly beforeStorageBytes?: number;
+    };
+
+export type AskSetProjectRevertRefusal = 'ref-missing' | 'head-moved' | 'version-missing' | 'version-slots-full';
+
+export type AskSetProjectRevertPlan =
+  | { readonly project: LibraryProject; readonly refusal: null }
+  | { readonly project: null; readonly refusal: AskSetProjectRevertRefusal };
+
+/** The version a Keep archived is the one holding the item's previous head, wherever the sort put it. */
+export function findArchivedHeadVersion(before: LibraryDocumentRef, saved: LibraryDocumentRef): LibraryDocumentVersion | null {
+  if (before.source.kind !== 'snapshot') return null;
+  const previousHead = before.source.tileDocumentId;
+  const priorIds = new Set((before.versions ?? []).map(version => version.id));
+  return (saved.versions ?? []).find(version => version.tileDocumentId === previousHead && !priorIds.has(version.id)) ?? null;
+}
+
+/**
+ * Plans the per-photo Undo of a set Keep. Pure: the caller runs it inside the project
+ * transaction. Nothing is dropped — the kept head always stays as a version.
+ */
+export function planAskSetProjectRevert(
+  project: LibraryProject,
+  receipt: AskSetProjectRevertReceipt,
+  archivedHeadId: string,
+  now: number,
+  maxVersions: number,
+): AskSetProjectRevertPlan {
+  const target = project.documents.find(item => item.id === receipt.refId);
+  if (!target) return { project: null, refusal: 'ref-missing' };
+  if (target.source.kind !== 'snapshot' || target.source.tileDocumentId !== receipt.keptTileDocumentId) {
+    return { project: null, refusal: 'head-moved' };
+  }
+
+  if (receipt.kind === 'version') {
+    // Restoring swaps the archived version and the kept head: both stay stored.
+    const plan = planRestoreProjectDocumentVersionV1(project, receipt.refId, receipt.archivedVersionId, archivedHeadId, now);
+    return plan.project ? { project: plan.project, refusal: null } : { project: null, refusal: 'version-missing' };
+  }
+
+  const existing = target.versions ?? [];
+  // The kept result must stay stored as a version; with no free slot, Undo refuses rather than drop it.
+  if (existing.length >= maxVersions) return { project: null, refusal: 'version-slots-full' };
+  const keptVersion: LibraryDocumentVersion = {
+    id: archivedHeadId,
+    savedAt: now,
+    tileDocumentId: receipt.keptTileDocumentId,
+    estimatedBytes: receipt.keptStorageBytes ?? target.storageBytes ?? 0,
+    ...(receipt.keptFidelity ? { fidelity: receipt.keptFidelity } : {}),
+    revisionAtSave: receipt.keptRevision,
+    title: target.title,
+    width: target.width,
+    height: target.height,
+    layerCount: target.layerCount,
+  };
+  const versions = [...existing, keptVersion].sort((left, right) => (left.savedAt - right.savedAt) || left.id.localeCompare(right.id));
+  const reverted: LibraryDocumentRef = {
+    ...target,
+    source: { kind: 'handle', handle: receipt.handle },
+    originalHandle: undefined,
+    thumbnail: receipt.beforeThumbnail,
+    width: receipt.beforeWidth,
+    height: receipt.beforeHeight,
+    layerCount: receipt.beforeLayerCount,
+    revisionAtAdd: receipt.beforeRevisionAtAdd,
+    storageBytes: receipt.beforeStorageBytes,
+    versions,
+  };
+  return {
+    refusal: null,
+    project: {
+      ...project,
+      updatedAt: Math.max(now, project.updatedAt + 1),
+      documents: project.documents.map(item => (item.id === receipt.refId ? reverted : item)),
+    },
+  };
+}

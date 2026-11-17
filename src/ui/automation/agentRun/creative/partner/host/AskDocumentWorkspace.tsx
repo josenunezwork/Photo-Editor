@@ -1,3 +1,4 @@
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -21,7 +22,8 @@ export interface AskDocumentWorkspaceBinding {
 
 /** Inactive photos retain only conversation data. A keyed host owns the sole live native session. */
 export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding: AskDocumentWorkspaceBinding) => ReactNode }>) {
-  const id = useEditorStore(state => state.document?.id ?? '');
+  const projectScopeId = useAgentWorkspaceStore(state => state.projectScopeId);
+  const id = useEditorStore(state => projectScopeId ? '' : state.document?.id ?? '');
   const tabs = useDocumentTabsStore(state => state.tabs);
   const actions = useCanvasActions();
   const conversations = useRef(new AskDocumentConversations()).current;
