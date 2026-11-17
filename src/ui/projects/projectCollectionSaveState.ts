@@ -1,14 +1,11 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 
-import type { ProjectCollectionSaveStatus } from '@/lib/document/documentStats';
 import type { LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore, type DocumentTabsState } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-
-import { getProjectDocumentLink } from './projectDocumentLinkage';
 
 /**
  * Tracks exact immutable {@link Document} savepoints committed to a local
@@ -21,6 +18,11 @@ import { getProjectDocumentLink } from './projectDocumentLinkage';
  * `useLibraryStore`, failing closed if the photo was restored, replaced, or
  * removed after the save. Only an editable save counts: a flattened save drops
  * layers, so closing a tab on it must still ask.
+ *
+ * Boot-resident: close confirmation and the tab strips import this, so it must
+ * not reach `projectDocumentLinkage` (Rollup co-locates that with the lazy
+ * AutomationRoot chunk). The linked-photo status lives in
+ * `projectCollectionSaveStatus.ts`.
  */
 export interface ProjectCollectionSaveReceipt {
   readonly projectId: string;
@@ -87,30 +89,6 @@ export function documentTabHasUnsavedWork(
   projects: readonly LibraryProject[],
 ): boolean {
   return tab.dirty && readProjectCollectionSave(tab.session?.document, projects) === null;
-}
-
-export function resolveProjectCollectionSaveStatus(
-  document: Document | null,
-  dirty: boolean,
-  projects: readonly LibraryProject[],
-): ProjectCollectionSaveStatus | null {
-  if (!document) return null;
-  const link = getProjectDocumentLink(document.id);
-  if (!link) return null;
-  const project = projects.find((entry) => entry.id === link.projectId);
-  const ref = project?.documents.find((entry) => entry.id === link.refId);
-  if (!project || !ref || ref.source.kind === 'placeholder') return null;
-  const receipt = readProjectCollectionSave(document, projects);
-  if (receipt && receipt.projectId === project.id && receipt.refId === ref.id) {
-    return { state: 'saved', projectName: project.name };
-  }
-  const cleanAtHead =
-    !dirty
-    && document.revision === (ref.revisionAtAdd ?? link.revisionAtOpen ?? document.revision);
-  return {
-    state: cleanAtHead ? 'saved' : 'unsaved',
-    projectName: project.name,
-  };
 }
 
 export function collectSavedProjectTabIds(

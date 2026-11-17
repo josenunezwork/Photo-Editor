@@ -4,7 +4,6 @@ import {
   exportMimeType,
   type PixelBuffer,
 } from '@/lib/export/encode';
-import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import {
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
@@ -25,6 +24,8 @@ import { projectEditorSession } from './projectEditorSession';
 async function decodeFileToPixelBuffer(file: File): Promise<PixelBuffer> {
   if (file.type === 'image/png' || /\.png$/i.test(file.name)) {
     const bytes = new Uint8Array(await file.arrayBuffer());
+    // The PNG decoder lives in the first-use image-codecs chunk, never in install precache.
+    const { decodeRgba8Png } = await import('@/lib/image/pngDecoder');
     const decoded = await decodeRgba8Png(bytes);
     return { width: decoded.width, height: decoded.height, data: decoded.data };
   }

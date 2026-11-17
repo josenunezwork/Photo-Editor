@@ -5,7 +5,8 @@ import {
 } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
-import { resolveProjectCollectionSaveStatus, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { getLayerChildren } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
