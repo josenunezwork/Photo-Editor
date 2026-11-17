@@ -6,6 +6,7 @@ import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { recordProjectCollectionSave } from './projectCollectionSaveState';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 /** A Keep-bound capture installs one head, preserving all old versions and the original handle. */
@@ -47,5 +48,6 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   }, 'version-eviction', now);
   if (result.status !== 'changed') throw new Error(COPY.changed);
   useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === projectId && item.updatedAt <= result.project.updatedAt ? result.project : item) }));
+  recordProjectCollectionSave(document, { projectId, projectName: result.project.name, refId: ref.id, tileDocumentId: saved.tileDocumentId, savedAt: now });
   return result.project.documents.find(item => item.id === ref.id)!;
 }

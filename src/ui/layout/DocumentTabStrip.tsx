@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
 
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
@@ -34,6 +35,7 @@ export function DocumentTabStrip() {
   const recovery = useDocumentTabRecovery();
   const navigator = useDocumentNavigatorLauncher();
   const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;
+  const savedProjectTabIds = useSavedProjectTabIds();
   const activeTabId = actions?.activeDocumentTabId ?? '';
   const busy = actions?.documentTabsBusy ?? true;
   // Gateway reads deliberately materialize a fresh summary array. Membership
@@ -260,9 +262,10 @@ export function DocumentTabStrip() {
           <div className="flex h-full min-w-max" role="presentation">
             {labeledDocumentTabs(tabs).map((tab) => {
           const active = tab.id === activeTabId;
+          const tabDirty = tab.dirty && !savedProjectTabIds.has(tab.id);
           const baseTitle = tabs.find(candidate => candidate.id === tab.id)?.title ?? tab.title;
           const suffix = tab.title.slice(baseTitle.length);
-          const label = tab.title + (tab.dirty ? ', unsaved changes' : '');
+          const label = tab.title + (tabDirty ? ', unsaved changes' : '');
 
           return (
             <div
@@ -305,20 +308,20 @@ export function DocumentTabStrip() {
                 </span>
                 <span
                   aria-hidden="true"
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${tab.dirty ? 'bg-accent' : active ? 'bg-muted' : 'bg-transparent'}`}
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${tabDirty ? 'bg-accent' : active ? 'bg-muted' : 'bg-transparent'}`}
                 />
                 <span className="min-w-0 truncate">{baseTitle}</span>
                 {suffix ? <span className="shrink-0">{suffix}</span> : null}
               </button>
               <button
-                aria-label={`Close ${tab.title}${tab.dirty ? ', unsaved changes' : ''}`}
+                aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
                 className="focus-ring mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100"
                 disabled={transitionBusy}
                 onClick={(event) => {
                   if (actions) void runStripOperation(() => recovery.run('close', tab.id, (observer) => actions.closeDocumentTab(tab.id, observer)), event.currentTarget);
                 }}
                 tabIndex={-1}
-                title={tab.dirty ? 'Close tab (confirmation required)' : 'Close tab'}
+                title={tabDirty ? 'Close tab (confirmation required)' : 'Close tab'}
                 type="button"
               >
                 <X aria-hidden="true" className="h-3 w-3" />

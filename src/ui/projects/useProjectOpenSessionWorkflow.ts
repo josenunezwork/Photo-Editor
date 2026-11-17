@@ -6,6 +6,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useProjectCollectionSaveStore } from './projectCollectionSaveState';
 import { PROJECT_OPEN_SESSION_COPY as COPY } from './projectOpenSessionCopy';
 import { projectOpenSessionIndex, projectOpenSessionTargetMatches, type ProjectOpenSessionTarget } from './projectOpenSessionModel';
 
@@ -81,6 +82,7 @@ export function useProjectOpenSessionWorkflow(bindings: Ports) {
   const activeTabId = useDocumentTabsStore(state => state.activeTabId);
   const savedDocumentByTabId = useDocumentTabsStore(state => state.savedDocumentByTabId);
   const dirty = useEditorStore(state => state.dirty);
+  useProjectCollectionSaveStore(state => state.epoch);
   // Link producers settle through Library or local UI publication. Recompute on
   // each render so a link recorded after tab publication is not memoized away.
   const sessions = projectOpenSessionIndex(bindings.project, { tabs, activeTabId, savedDocumentByTabId }, bindings.liveDocument, dirty);
