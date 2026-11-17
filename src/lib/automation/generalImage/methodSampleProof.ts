@@ -4,7 +4,7 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import { localMethodCatalog, LOCAL_METHOD_CHECK_DESCRIPTIONS } from './methodLocalCatalog';
 import type { LocalMethodResult, LocalMethodSource } from './methodLocalRunner';
-import { METHOD_MODEL_COPY } from './methodModelCopy';
+import { METHOD_MODEL_COPY, METHOD_CHECK_COPY } from './methodModelCopy';
 import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from './methodTypes';
 
 export interface MethodSampleWitness {
@@ -222,7 +222,7 @@ export interface MethodSampleTrialView {
   readonly canAccept: boolean;
   readonly status: 'checks-passed' | 'needs-check';
   readonly message: string;
-  readonly checks: readonly MethodMeasurementView[];
+  readonly checks: readonly (MethodMeasurementView & Readonly<{ label: string; statusLabel: string }>)[];
 }
 export function methodSampleTrialView(trial: MethodSampleTrial): MethodSampleTrialView {
   let current = false;
@@ -230,5 +230,10 @@ export function methodSampleTrialView(trial: MethodSampleTrial): MethodSampleTri
   const canAccept = current && trial.result.status === 'checks-passed';
   return { sampleId: trial.sample.id, accepted: canAccept && acceptedTrials.get(trial) === issuedTrials.get(trial), canAccept,
     status: canAccept ? 'checks-passed' : 'needs-check', message: canAccept ? METHOD_MODEL_COPY.checksPassed : METHOD_MODEL_COPY.needsCheck,
-    checks: trial.result.receipt.checks.map(methodMeasurementView) };
+    checks: trial.result.receipt.checks.map(value => {
+      const check = methodMeasurementView(value);
+      const label = Object.hasOwn(METHOD_CHECK_COPY, check.metric) ? METHOD_CHECK_COPY[check.metric as keyof typeof METHOD_CHECK_COPY] : METHOD_MODEL_COPY.unavailable;
+      return { ...check, label, statusLabel: check.status === 'unavailable' ? METHOD_MODEL_COPY.unavailable
+        : check.status === 'pass' ? METHOD_MODEL_COPY.checksPassed : METHOD_MODEL_COPY.needsCheck };
+    }) };
 }

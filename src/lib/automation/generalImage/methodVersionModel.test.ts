@@ -19,3 +19,10 @@ it('reports proven, stale and needed proof separately from measured checks', asy
   expect(await methodVersionView({ ...context, parameters: { margin: 0.15 } }, proof, [])).toMatchObject({ canSave: false, proofStatus: 'stale', message: METHOD_MODEL_COPY.staleProof });
   expect(await methodVersionView(context, null, [])).toMatchObject({ canSave: false, proofStatus: 'needed' });
 });
+
+it('keeps stored proof inspectable without offering an unauthorized save', async () => {
+  const { context, proof } = await sampleTestProof(await sampleTestVersion());
+  const reloaded = structuredClone(proof);
+  expect(await methodVersionView(context, reloaded, [context.version])).toMatchObject({ canSave: false, saved: true, proofStatus: 'proven' });
+  expect(await methodVersionView(context, reloaded, [])).toMatchObject({ canSave: false, saved: false, proofStatus: 'proven' });
+});

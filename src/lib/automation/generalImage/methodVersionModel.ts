@@ -1,8 +1,9 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodScalar, type GeneralImageMethodVersion } from './methodTypes';
-import { verifyMethodSampleProof, type MethodProofContext, type MethodSampleProof } from './methodSampleProof';
-import { METHOD_MODEL_COPY } from './methodModelCopy';
+import { isIssuedMethodSampleProof, verifyMethodSampleProof, type MethodProofContext, type MethodSampleProof } from './methodSampleProof';
+import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
+import { METHOD_MODEL_COPY, METHOD_STEP_COPY } from './methodModelCopy';
 
 export interface MethodVersionEdit {
   readonly definition?: unknown;
@@ -31,7 +32,9 @@ export interface MethodVersionView {
   readonly name: string;
   readonly version: number;
   readonly parameters: MethodProofContext['parameters'];
-  readonly target: unknown;
+  readonly target: GeneralImageMethodRecipeArtifact['targetProfile'] | null;
+  readonly steps: readonly string[];
+  readonly saved: boolean;
   readonly appliesWhen: string;
   readonly excludes: string;
   readonly canSave: boolean;
@@ -47,8 +50,9 @@ export async function methodVersionView(context: MethodProofContext, proof: Meth
   const full = !saved && history.filter(v => v.methodId === context.version.methodId).length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions;
   const parameters = Object.fromEntries(d.parameters.map(p => [p.name, context.parameters[p.name] ?? p.default]));
   return { name: d.name, version: context.version.version, parameters, target: d.artifact.kind === 'recipe'
-    ? JSON.parse(canonicalStableJson(d.artifact.targetProfile, { maxDepth: 8, maxNodes: 100, maxStringCodeUnits: 1000, maxUtf8Bytes: 4000 })) as unknown : null,
-    appliesWhen: d.appliesWhen, excludes: d.excludes, canSave: proven && !full, proofStatus: proven ? 'proven' : proof ? 'stale' : 'needed',
+    ? JSON.parse(canonicalStableJson(d.artifact.targetProfile, { maxDepth: 8, maxNodes: 100, maxStringCodeUnits: 1000, maxUtf8Bytes: 4000 })) as GeneralImageMethodRecipeArtifact['targetProfile'] : null,
+    steps: d.artifact.kind === 'recipe' ? d.artifact.helpers.map(helper => METHOD_STEP_COPY[helper.op]) : [], saved,
+    appliesWhen: d.appliesWhen, excludes: d.excludes, canSave: proven && !full && !saved && isIssuedMethodSampleProof(proof), proofStatus: proven ? 'proven' : proof ? 'stale' : 'needed',
     message: full ? METHOD_MODEL_COPY.versionLimit : proven ? METHOD_MODEL_COPY.proven : proof ? METHOD_MODEL_COPY.staleProof : METHOD_MODEL_COPY.needsProof,
     saveLabel: context.version.version > 1 ? METHOD_MODEL_COPY.saveVersion : METHOD_MODEL_COPY.save, proofLimit: METHOD_MODEL_COPY.proofLimit };
 }

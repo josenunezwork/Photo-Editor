@@ -64,7 +64,8 @@ it('creates separately proven successor versions, preserves every old byte and r
       const after = await rows();
       expect(after.filter(row => before.some(b => JSON.stringify(b) === JSON.stringify(row)))).toHaveLength(before.length);
     }
-    expect((await methodVersionView(context, proof, history)).canSave).toBe(index < 3);
+    expect((await methodVersionView(context, proof, history)).canSave).toBe(false);
+    expect((await methodVersionView(context, proof, history)).saved).toBe(index < 3);
     if (index === 3) expect((await methodVersionView(context, proof, history)).message).toBe(METHOD_MODEL_COPY.versionLimit);
     const next = await editMethodVersion(version, history, { parameters: { margin: 0.11 + index * 0.01 } });
     if (!next) throw new Error('Missing successor');
