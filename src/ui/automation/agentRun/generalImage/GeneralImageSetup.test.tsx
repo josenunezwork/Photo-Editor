@@ -213,3 +213,10 @@ it('labels the replay engine explicitly in setup, even without a configured mode
   expect(screen.getAllByText(ENGINE_CONNECTION_COPY.replay).length).toBeGreaterThan(0);
   expect(screen.queryByText(ENGINE_CONNECTION_COPY.modelMissing, { exact: false })).toBeNull();
 });
+
+it.each(['edit', 'summary'] as const)('keeps the request accessible name independent of its content (%s)', mode => {
+  render(<GeneralImageSetup {...props()} mode={mode} />);
+  if (mode === 'summary') fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  const box = screen.getByRole('textbox', { name: COPY.goal });
+  expect(box.getAttribute('aria-label')).toBe(COPY.goal);
+});
