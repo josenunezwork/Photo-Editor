@@ -1831,11 +1831,16 @@ it('restores a project photo transcript after remount with a fresh document id, 
   expect(dispatch).not.toHaveBeenCalled();
 });
 
-it('describes a non-project photo as unsaved even when the Hub has a project selected', async () => {
-  sessionFixture();
+it('says nothing about saving before a conversation, then describes a non-project photo as unsaved even when the Hub has a project selected', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  sessionFixture(null, checked);
   useLibraryStore.setState({ projects: [{ id: 'unlinked-project', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] }], hubProjectId: 'unlinked-project' });
   useEditorStore.setState({ document: createBlankDocument(12, 12, 'Unsaved') });
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const box = await screen.findByRole('textbox');
+  expect(screen.queryByText(ASK_PROJECT_COPY.notSaved)).toBeNull();
+  fireEvent.change(box, { target: { value: 'make it warmer' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
   expect(await screen.findByText(ASK_PROJECT_COPY.notSaved)).toBeTruthy();
   expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
 });
