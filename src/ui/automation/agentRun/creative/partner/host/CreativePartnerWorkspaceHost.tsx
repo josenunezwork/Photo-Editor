@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 import { currentAskProject } from './askProjectContext';
 import { askProjectConversationKey, useAskProjectConversation } from './askProjectConversations';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
+import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
@@ -1306,7 +1307,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
     }
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && (generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
-      && !onDeviceServes(input.text)) {
+      // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
+      && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension') {
       if (generalImageSessionSetup.get()) setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
       else setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
       changeDraft({ text: '', context: null });

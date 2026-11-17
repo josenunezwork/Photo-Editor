@@ -142,9 +142,15 @@ describe('decideAskEnginePrompt', () => {
   });
 });
 
+it('never offers the engine for an extension, which the engine cannot make at the photo’s size', () => {
+  const requestText = 'Extend to square and fill naturally';
+  expect(decideAskEnginePrompt({ canConnect: true, requestText, hasDraft: false, hasTools: false, onDeviceCannot: true, alreadyPrompted: false })).toEqual({ kind: 'none' });
+  expect(decideAskEnginePrompt({ canConnect: true, requestText: 'warmer', hasDraft: true, hasTools: false, onDeviceCannot: false, alreadyPrompted: false,
+    skippedParts: [requestText] })).toEqual({ kind: 'none' });
+});
+
 it.each([
   'Replace the black background with a sunlit kitchen counter; preserve the handbag and purse',
-  'Extend to square and fill naturally',
   'Add soft morning light from left and realistic cast shadow',
 ])('keeps specific engine needs and on-device alternatives after earlier connection prompts: %s', requestText => {
   expect(isGenerationOnlyRequest(requestText)).toBe(true);

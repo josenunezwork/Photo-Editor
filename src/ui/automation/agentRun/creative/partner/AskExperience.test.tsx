@@ -4,7 +4,7 @@ import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalIm
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -16,6 +16,9 @@ import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, A
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
+
+const canvasExtension = vi.hoisted(() => ({ extendAskCanvas: vi.fn((): 'extended' | 'unavailable' => 'extended') }));
+vi.mock('./askCanvasExtension', () => canvasExtension);
 
 afterEach(() => {
   cleanup();
@@ -1656,22 +1659,136 @@ it.each(['make these consistent', 'put every product on white'])('keeps the engi
   expect(onConnectEngine).not.toHaveBeenCalled();
 });
 
-it('keeps natural extension visible beside the Canvas Size alternative and offers engine setup', () => {
+it('answers an extension with a one-click on-device extension and never an engine prompt', async () => {
   const words = 'Extend to square and fill naturally';
-  const onConnectEngine = vi.fn();
+  const onConnectEngine = vi.fn(), onOpenEngine = vi.fn(), onReconcileSource = vi.fn();
   const canvas = { id: 'editor.image.canvas-size', title: 'Canvas Size', group: 'Image', enabled: true, run: vi.fn() };
-  const view = creativeAssignmentViewFixtureV1();
-  render(<AskExperience {...props({
-    view: { ...view, currentDraft: null, refusal: 'unsupported', execution: 'idle',
-      reply: { kind: 'hint', reason: 'not-understood', text: describeImageEngineFallback(words)! } },
-    messages: [{ id: 'extend', role: 'user', text: words, replyDrafted: false }],
-    editorCommands: [canvas], getEditorCommands: () => [canvas], onConnectEngine,
-  })} />);
-  expect(screen.getByText(describeImageEngineFallback(words)!, { selector: '[data-ask-reply]' })).toBeTruthy();
+  const base = creativeAssignmentViewFixtureV1();
+  const hint = { ...base, viewRevision: 2, currentDraft: null, refusal: 'unsupported' as const, execution: 'idle' as const,
+    reply: { kind: 'hint' as const, reason: 'not-understood' as const, text: describeImageEngineFallback(words)! } };
+  function Harness() {
+    const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
+    const [draft, setDraft] = useState<AskDraft>({ text: words, context: base.inputContext });
+    const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+    return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onConnectEngine, onOpenEngine, onReconcileSource,
+      editorCommands: [canvas], getEditorCommands: () => [canvas],
+      onInput: input => {
+        if (input.type !== 'submit' && input.type !== 'steer') return;
+        setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
+        setDraft({ text: '', context: null });
+        setView(hint);
+      } })} />;
+  }
+  const mounted = render(<Harness />);
+  fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
+  await act(async () => {});
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(describeImageEngineFallback(words));
+  expect(describeImageEngineFallback(words)).toContain('Extend to Square');
+  expect(screen.getByRole('button', { name: 'Extend to Square' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Canvas Size' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
-  expect(onConnectEngine).toHaveBeenCalledWith(words);
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+  expect(onOpenEngine).not.toHaveBeenCalled();
+  expect(onConnectEngine).not.toHaveBeenCalled();
   expect(canvas.run).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Extend to Square' }));
+  await waitFor(() => expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.extended));
+  expect(canvasExtension.extendAskCanvas).toHaveBeenCalledWith({ aspect: [1, 1], side: 'auto' });
+  expect(onReconcileSource).toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Extend to Square' })).toBeNull();
+});
+
+describe('an engine-only request with no engine drafts its on-device version', () => {
+  const base = creativeAssignmentViewFixtureV1();
+  const hintFor = (words: string, revision: number): CreativeAssignmentViewV1 => ({ ...base, viewRevision: revision, currentDraft: null, refusal: 'unsupported', execution: 'idle',
+    reply: { kind: 'hint', reason: 'not-understood', text: describeImageEngineFallback(words) ?? 'Not drafted.' } });
+  function Harness({ words, answer, onConnectEngine, onKeep = vi.fn(), sent }: Readonly<{ words: string; answer: (text: string, revision: number) => Promise<CreativeAssignmentViewV1> | CreativeAssignmentViewV1;
+    onConnectEngine?: (text: string) => void; onKeep?: () => void; sent: string[] }>) {
+    const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
+    const [draft, setDraft] = useState<AskDraft>({ text: words, context: base.inputContext });
+    const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+    // As the host does: a reply is stored on the newest request at the moment Ask reports it.
+    const onReply = useCallback((text: string, drafted: boolean) => setMessages(current => {
+      const index = current.map(message => message.role).lastIndexOf('user');
+      return index < 0 || current[index]!.reply === text && current[index]!.replyDrafted === drafted ? current
+        : current.map((message, at) => at === index ? { ...message, reply: text, replyDrafted: drafted } : message);
+    }), []);
+    return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onConnectEngine, onKeep, onReply,
+      onInput: input => {
+        if (input.type !== 'submit' && input.type !== 'steer') return;
+        sent.push(`${input.type}:${input.text}`);
+        setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
+        setDraft({ text: '', context: null });
+        void Promise.resolve(answer(input.text, sent.length + 1)).then(setView);
+      } })} />;
+  }
+  const send = async (container: HTMLElement) => {
+    fireEvent.click(container.querySelector('form button[type="submit"]')!);
+    for (let i = 0; i < 6; i += 1) await act(async () => {});
+  };
+
+  it('drafts the subject on white for a background request, labelled, with the engine as a secondary action', async () => {
+    const words = 'Replace the background with a beach at sunset';
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const sent: string[] = [], onConnectEngine = vi.fn(), onKeep = vi.fn();
+    const mounted = render(<Harness words={words} sent={sent} onConnectEngine={onConnectEngine} onKeep={onKeep}
+      answer={(text, revision) => text === words ? hintFor(words, revision)
+        : { ...checked, viewRevision: revision, reply: { kind: 'draft', text: 'White background', parts: [] } }} />);
+    await send(mounted.container);
+    expect(sent).toEqual([expect.stringMatching(/^(?:submit|steer):/u), 'submit:Make the background white']);
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.onDeviceVersion('White background'));
+    const connect = screen.getByRole('button', { name: ASK_COPY.connectEngine });
+    expect(connect.className).not.toContain('bg-ask-action');
+    fireEvent.click(connect);
+    expect(onConnectEngine).toHaveBeenCalledWith(words);
+    expect(onKeep).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a blurred background when the plain background cannot be drafted', async () => {
+    const words = 'Swap the background for a city street';
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const sent: string[] = [];
+    const mounted = render(<Harness words={words} sent={sent}
+      answer={(text, revision) => text === 'Blur the background'
+        ? { ...checked, viewRevision: revision, reply: { kind: 'draft', text: 'Blurred background', parts: [] } }
+        : hintFor(words, revision)} />);
+    await send(mounted.container);
+    expect(sent).toEqual([expect.stringMatching(/^(?:submit|steer):/u), 'submit:Make the background white', 'submit:Blur the background']);
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.onDeviceVersion('Blurred background'));
+  });
+
+  it('drafts warmer, brighter light and then keeps it to the named side', async () => {
+    const words = 'Add soft morning light from left and realistic cast shadow';
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const sent: string[] = [];
+    const mounted = render(<Harness words={words} sent={sent}
+      answer={(text, revision) => text === words ? hintFor(words, revision)
+        : { ...checked, viewRevision: revision, reply: { kind: 'draft', text: text === 'Only the left side' ? 'Warmer and brighter on the left side' : 'Warmer and brighter', parts: [] } }} />);
+    await send(mounted.container);
+    expect(sent).toEqual([expect.stringMatching(/^(?:submit|steer):/u), 'submit:Make it warmer and brighter', 'steer:Only the left side']);
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.onDeviceVersion('Warmer and brighter on the left side'));
+  });
+
+  it('leaves an engine that is offered to answer the request instead', async () => {
+    const words = 'Replace the background with a beach at sunset';
+    const sent: string[] = [], onOpenEngine = vi.fn();
+    function Offered() {
+      const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
+      const [draft, setDraft] = useState<AskDraft>({ text: words, context: base.inputContext });
+      const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+      return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine, onInput: input => {
+        if (input.type !== 'submit' && input.type !== 'steer') return;
+        sent.push(input.text);
+        setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
+        setDraft({ text: '', context: null });
+        setView(hintFor(words, 2));
+      } })} />;
+    }
+    const mounted = render(<Offered />);
+    await send(mounted.container);
+    expect(sent).toEqual([words]);
+    expect(onOpenEngine).toHaveBeenCalledWith(words);
+  });
 });
 
 it('does not carry a canvas tool offer from an earlier extension into a lighting request', () => {
