@@ -24,8 +24,8 @@ export function generalImageProgressFinished(view: GeneralImageTaskView): boolea
 }
 
 /**
- * GIA-ASK decision 4: the amounts reserved so far against their limits, in the open. They are the controller's
- * reservations — upper bounds — and the same formatters as the usage details, so the two never disagree.
+ * The controller's reservations and settled charges share formatters with the usage details.
+ * Image charges can exceed a reservation, so this line must not promise a hard upper bound.
  */
 export function GeneralImageSpendLine({ view, imageAllowanceMicros }: Readonly<{ view: GeneralImageTaskView; imageAllowanceMicros: number | null }>) {
   return <p data-general-image-spend="true" className="break-words text-[11px] leading-4 text-secondary">{[generalImageSpendCopy(view.modelCostMicros, view.modelAllowanceMicros, view.imageCostMicros, imageAllowanceMicros), ...(view.imageReceipts ?? []).map(imageReceiptCopy)].join(' ')}</p>;

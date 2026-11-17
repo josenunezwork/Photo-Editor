@@ -11,7 +11,7 @@ describe('the compact result copy', () => {
   it('hides an unused allowance and keeps model and image reservations separate', () => {
     expect(generalImageQuietSpend(0, 1_500_000, 0, 1_000_000)).toBeNull();
     expect(generalImageQuietSpend(210_000, 1_500_000, 0, null)).toBe('Up to $0.21 of your $1.50 limit');
-    expect(generalImageQuietSpend(0, 1_500_000, 400_000, 1_000_000)).toBe('Up to $0.40 of your $1.00 image limit');
+    expect(generalImageQuietSpend(0, 1_500_000, 400_000, 1_000_000)).toBe('Reserved or spent: $0.40 of your $1.00 image limit');
     expect(generalImageQuietSpend(210_000, 1_500_000, 400_000, 1_000_000)).toContain(' · ');
     expect(generalImageQuietSpend(0, 1_500_000, 400_000, null)).toBeNull();
   });

@@ -59,8 +59,8 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   imageServices: 'Allow optional image services',
   imageServicesMeaning: 'An enabled service may receive the approved source, an accepted working result or the result selected for repair, with the original request’s mask and prompt. When supported, the whole captured original may also accompany a working result or a result needing revision as a read-only reference to that same service. The original mask still limits final edits. All image requests count against this request’s image-service limit; references can add image-service input usage. The limit is an upper estimate, not an invoice.',
   imageServiceConsent: 'Let the Image Service Edit This Photo',
-  imageServiceConsentMeaning: (service: string) => `The photo itself is sent to the image service ${service}, and image charges apply up to the limit below.`,
-  maximumCost: 'Maximum image-service cost',
+  imageServiceConsentMeaning: (service: string) => `The photo itself is sent to the image service ${service}, and image requests reserve part of the limit below. The provider’s final charge could exceed the reservation; you’ll be told.`,
+  maximumCost: 'Image-service reservation limit',
   maximumModelCost: 'Spending limit (USD)',
   modelCostMeaning: 'Shared by planning, review and repair across this request and its follow-ups. Amounts set aside are upper estimates; your provider determines the final charge.',
   modelAllowance: (amount: string) => `Spending limit: ${amount}`,
@@ -147,13 +147,14 @@ export function generalImageModelAllowanceCopy(reservedMicros: number, allowance
 }
 
 /**
- * One line: what a task has reserved so far against each limit. Reservations are upper bounds (a request reserves its
- * ceiling before it runs and returns the unused part when the provider reports usage), so the line says so.
+ * One line: what a task has reserved so far against each limit. Requests reserve their
+ * ceiling before dispatch; image usage can settle above that reservation.
  */
 export function generalImageSpendCopy(modelReservedMicros: number, modelLimitMicros: number, imageReservedMicros: number, imageLimitMicros: number | null): string {
   const model = `${formatMoney(modelReservedMicros)} of ${formatMoney(modelLimitMicros)} on the model`;
   const image = imageLimitMicros !== null && imageLimitMicros > 0 ? ` and ${formatMoney(imageReservedMicros)} of ${formatMoney(imageLimitMicros)} on the image service` : '';
-  return `Reserved so far, as upper bounds: ${model}${image}. Your provider determines the final charge.`;
+  const finalCharge = image ? 'The provider calculates the final charge afterward; it could exceed the image cap, and you’ll be told.' : 'The provider calculates the final charge afterward.';
+  return `Reserved or spent so far: ${model}${image}. ${finalCharge}`;
 }
 
 export function generalImageModelReceiptCopy(receipt: GeneralImageModelReceipt): string {
@@ -188,7 +189,7 @@ export function generalImageHoldPointCopy(point: 'before-planner' | 'before-crit
     : point === 'before-critic' ? GENERAL_IMAGE_SETUP_COPY.heldBeforeCritic
       : GENERAL_IMAGE_SETUP_COPY.heldBeforeImageEdit;
   if (point !== 'before-image-edit' || !worker?.imageService) return base;
-  return `${base} ${worker.imageService.provider} / ${worker.imageService.model}: up to ${formatMoney(worker.imageService.maxCostMicrosPerCall)} per request.`;
+  return `${base} ${worker.imageService.provider} / ${worker.imageService.model}: ${formatMoney(worker.imageService.maxCostMicrosPerCall)} reserved per image; the provider’s final charge could exceed it.`;
 }
 
 export function generalImageAllowanceCopy(reservedMicros: number, allowanceMicros: number | null): string | null {

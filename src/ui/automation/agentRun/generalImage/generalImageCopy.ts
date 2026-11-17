@@ -66,7 +66,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   expressCapturing: 'Capturing your photo…',
   expressStarting: 'Starting…',
   expressImageServiceChanged: 'The engine’s image service has changed since your last request. Check What Is Shared, then start.',
-  engineBounds: (minutes: number, allowance: string, imageAllowance: string | null = null) => `Each request can run for up to ${String(minutes)} minutes and spend up to ${allowance} on the model${imageAllowance === null ? '' : ` and ${imageAllowance} on the image service`}. You can stop it at any time.`,
+  engineBounds: (minutes: number, allowance: string, imageAllowance: string | null = null) => `Each request can run for up to ${String(minutes)} minutes and spend up to ${allowance} on the model${imageAllowance === null ? '' : `; ${imageAllowance} is the image reservation limit, and the provider’s final charge could exceed it`}. You can stop it at any time.`,
   engineOptions: 'Engine Options',
   engineDisconnect: 'Disconnect',
   currentRequirements: (count: number) => `${countNoun(count, 'requirement')} currently met in this result.`,
@@ -93,7 +93,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
 });
 
 function serviceReservation(service: GeneralImageWorkerStatus['imageService'], allowance: number): string {
-  return service ? ` ${service.provider} / ${service.model}: up to ${generalImageMoney(Math.min(service.maxCostMicrosPerCall, allowance))} (your cap) per image.` : '';
+  return service ? ` ${service.provider} / ${service.model}: ${generalImageMoney(Math.min(service.maxCostMicrosPerCall, allowance))} reserved per image (your cap). The provider’s charge is calculated afterward and could exceed it; you’ll be told.` : '';
 }
 
 export function generalImageCostDisclosure(micros: number, service: GeneralImageWorkerStatus['imageService']): string {
