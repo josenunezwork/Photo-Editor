@@ -16,3 +16,11 @@ it('shows exact spend and token counts, an honest fallback, and the precise cap 
  expect(generalImageSpendCopy({...result,chargedMicros:308925})).toContain('$0.058925 more than your $0.25 cap. Further paid images are stopped');
  expect(generalImageSpendCopy({chargedMicros:250000,costStatus:'upper-bound'})).toContain('provider usage is missing or malformed');
 });
+
+it('distinguishes an adapter without usage from a malformed usage response',()=>{
+ const upper={chargedMicros:250000,costStatus:'upper-bound' as const,usageStatus:'unavailable' as const};
+ expect(parseGeneralImageServiceResult({...result,...upper,usage:undefined})).toMatchObject(upper);
+ expect(generalImageSpendCopy(upper)).toContain('does not report usage');
+ expect(generalImageSpendCopy(upper)).not.toContain('malformed');
+ expect(parseGeneralImageServiceResult({...result,usageStatus:'unavailable'})).toBeNull();
+});

@@ -65,7 +65,7 @@ describe('OpenAI imageEdit SSE partial image streaming', () => {
 
     const result = await backend.imageEdit(request, new AbortController().signal, partial => partials.push(partial));
     const form = fetcher.mock.calls[0]?.[1]?.body as FormData;
-    expect(result).toMatchObject({costStatus:'actual',chargedMicros:40500,reservedMicros:250000,usage:{textInputTokens:500,imageInputTokens:1000,imageOutputTokens:1000}});
+    expect(result).toMatchObject({costStatus:'actual',chargedMicros:46500,reservedMicros:250000,usage:{textInputTokens:500,imageInputTokens:1000,imageOutputTokens:1200}});
     expect(form.get('stream')).toBe('true');
     expect(form.get('partial_images')).toBe('2');
     expect(partials).toHaveLength(2);
@@ -111,4 +111,14 @@ describe('OpenAI imageEdit SSE partial image streaming', () => {
     expect(partials).toEqual([]);
     expect(results).toHaveLength(3);
   });
+});
+
+it('retains the completed stream receipt and partial fees before validating final pixels',async()=>{
+ const fetcher=vi.fn<typeof fetch>(async()=>sseResponse([{type:'image_edit.completed',b64_json:'invalid',usage:{input_tokens:1500,output_tokens:10000,input_tokens_details:{text_tokens:500,image_tokens:1000}}}]));
+ const backend=createGeneralImageProviderBackend({workerId:'worker',environment:{OPENAI_API_KEY:'fixture'},fetcher,imageService:{maxCostMicrosPerCall:250000}});
+ const source={id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'ChQe/w=='};
+ const request:GeneralImageServiceRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint',source,mask:null,maxCostMicros:250000};
+ await expect(backend.imageEdit(request,new AbortController().signal,()=>{})).rejects.toMatchObject({kind:'invalid',receipt:{chargedMicros:316500,reservedMicros:250000,costStatus:'actual',usage:{imageOutputTokens:10200}}});
+ await expect(backend.imageEdit(request,new AbortController().signal)).rejects.toMatchObject({kind:'billing',dispatch:'notSent'});
+ expect(fetcher).toHaveBeenCalledOnce();
 });

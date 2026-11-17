@@ -1618,12 +1618,42 @@ it('rejects invalid question attachments before advancing intent or buying anoth
 it('retains an actual over-cap receipt in the panel state and blocks further paid images', async () => {
  const {controller,worker,source}=fixture();
  const descriptor={provider:'image-test',model:'image-model',maxCostMicrosPerCall:10,executionRevision:'fixture-image-v1'};
- vi.mocked(worker.status).mockResolvedValue({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'test-model',providerReady:true,modelRouting:GENERAL_IMAGE_TEST_POLICY,imageService:descriptor});
- vi.mocked(worker.propose).mockImplementationOnce(async request=>generalImageTestTurn(request,{kind:'image-edit',prompt:'Warm',sourceAssetId:'source',maskAssetId:null,explanation:'Warm'})).mockImplementation(async request=>generalImageTestTurn(request,{kind:'finish',outcome:'partial',summary:'Done',unmet:[]}));
- vi.mocked(worker.imageEdit).mockResolvedValue({pixels:pixels([40,50,60,255]),summary:'Edited',measurements:{},reservedMicros:10,chargedMicros:12,costStatus:'actual',usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}});
- await controller.start({...input(source),maxImageCostMicros:100});
+ vi.mocked(worker.status).mockResolvedValue({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'test-model',providerReady:true,modelRouting:GENERAL_IMAGE_TEST_POLICY,generativeReview:{version:'general-image-generative-review-v1',executionRevision:'direct-expert-generative-review-v1',ready:true},imageService:descriptor});
+ vi.mocked(worker.propose).mockImplementationOnce(async request=>generalImageTestTurn(request,{kind:'image-edit',prompt:'Warm',sourceAssetId:'source',maskAssetId:null,explanation:'Warm'})).mockImplementationOnce(async request=>generalImageTestTurn(request,{kind:'image-edit',prompt:'Warm again',sourceAssetId:'source',maskAssetId:null,explanation:'Try another paid image'})).mockImplementation(async request=>generalImageTestTurn(request,{kind:'question',question:'Stop here?',options:[]}));
+ vi.mocked(worker.imageEdit).mockResolvedValue({pixels:pixels([10,20,30,255]),summary:'Edited',measurements:{},reservedMicros:10,chargedMicros:12,costStatus:'actual',usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}});
+ await controller.start({...input(source),maxImageCostMicros:100,sharePreviews:true});
+ expect(worker.imageEdit).toHaveBeenCalledOnce();
  expect(controller.getSnapshot()).toMatchObject({imageCostMicros:12,imageReceipts:[{chargedMicros:12,costStatus:'actual',reservedMicros:10}]});
  expect(controller.getSnapshot().journal.some(entry=>entry.summary.includes('more than your'))).toBe(true);
  expect(worker.imageEdit).toHaveBeenCalledOnce();
+ expect(worker.propose).toHaveBeenCalledTimes(3);
+ expect(worker.imageEdit).toHaveBeenCalledOnce();
+ expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('image');
  controller.dispose();
+});
+
+it.each([8,12])('settles a failed image response to %i and refuses a second dispatch on overage',async chargedMicros=>{
+ const {controller,worker,source}=fixture();
+ const descriptor={provider:'image-test',model:'image-model',maxCostMicrosPerCall:10,executionRevision:'fixture-image-v1'};
+ vi.mocked(worker.status).mockResolvedValue({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'test-model',providerReady:true,modelRouting:GENERAL_IMAGE_TEST_POLICY,imageService:descriptor});
+ const edit={kind:'image-edit' as const,prompt:'Warm',sourceAssetId:'source',maskAssetId:null,explanation:'Warm'};
+ vi.mocked(worker.propose).mockImplementationOnce(async request=>generalImageTestTurn(request,edit)).mockImplementationOnce(async request=>generalImageTestTurn(request,edit)).mockImplementation(async request=>generalImageTestTurn(request,{kind:'question',question:'Stop?',options:[]}));
+ const receipt={chargedMicros,reservedMicros:10,costStatus:'actual' as const,usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}};
+ vi.mocked(worker.imageEdit).mockRejectedValue(new GeneralImageImageServiceError('invalid','sent',undefined,undefined,receipt));
+ await controller.start({...input(source),maxImageCostMicros:100});
+ expect(worker.imageEdit).toHaveBeenCalledTimes(chargedMicros>10?1:2);
+ expect(controller.getSnapshot()).toMatchObject({imageCostMicros:chargedMicros*(chargedMicros>10?1:2)});
+ expect(controller.getSnapshot().imageReceipts).toContainEqual(receipt);
+ controller.dispose();
+});
+
+it('records actual spend before rejecting an unexpected post-response method receipt',async()=>{
+ const {controller,worker,source}=fixture();
+ const imageService={provider:'image-test',model:'image-model',maxCostMicrosPerCall:10,executionRevision:'fixture-image-v1'};
+ vi.mocked(worker.status).mockResolvedValue({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'test-model',providerReady:true,modelRouting:GENERAL_IMAGE_TEST_POLICY,imageService});
+ vi.mocked(worker.propose).mockImplementation(async request=>generalImageTestTurn(request,{kind:'image-edit',prompt:'Warm',sourceAssetId:'source',maskAssetId:null,explanation:'Warm'}));
+ vi.mocked(worker.imageEdit).mockResolvedValue({pixels:pixels([40,50,60,255]),summary:'Edited',measurements:{},chargedMicros:12,reservedMicros:10,costStatus:'actual',usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1},method:{contentDigest:'a'.repeat(64),invocationDigest:'b'.repeat(64),serviceContextDigest:'c'.repeat(64)}});
+ await controller.start({...input(source),maxImageCostMicros:100});
+ expect(controller.getSnapshot()).toMatchObject({phase:'failed',imageCostMicros:12,imageReceipts:[{chargedMicros:12,reservedMicros:10,costStatus:'actual'}]});
+ expect(worker.imageEdit).toHaveBeenCalledOnce();controller.dispose();
 });

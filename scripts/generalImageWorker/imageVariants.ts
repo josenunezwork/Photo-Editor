@@ -1,3 +1,5 @@
+import { generalImageReceiptFromResult, parseGeneralImageImageReceipt } from '@/lib/automation/generalImage/imageReceipt';
+import type { GeneralImageImageReceipt } from '@/lib/automation/generalImage/types';
 import { generateHumanImageCandidates, type HumanImageCandidatePorts } from './humanImageCandidates';
 import { randomBytes, randomInt, createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
@@ -81,43 +83,53 @@ export class ImageVariantsBatch {
           this.#arms[ordinal]!.output = output;
           return { ...result, workingOutput: output };
         },
-        settled: result => { if (result.chargedMicros > request.maxCostMicrosPerCall) this.budget.imageBlocked = true; },
+        settled: result => {
+          const retained = result.costStatus === 'reported' ? request.maxCostMicrosPerCall : result.chargedMicros;
+          this.budget.cost -= request.maxCostMicrosPerCall - retained;
+          if (result.chargedMicros > request.maxCostMicrosPerCall) this.budget.imageBlocked = true;
+        },
         failed: (ordinal, failure) => {
           this.#releaseReview(this.#arms[ordinal]!);
           if (['auth', 'billing', 'model-unavailable'].includes(failure.kind)) this.budget.imageBlocked = true;
           if (failure.dispatch === 'notSent') { this.budget.imageCalls--; this.budget.cost -= request.maxCostMicrosPerCall; }
         },
       });
-      for (const outcome of outcomes) if (outcome.kind === 'candidate') this.budget.cost -= request.maxCostMicrosPerCall - outcome.receipt.retainedMicros;
       this.#imageReceipts = outcomes.map(arm => arm.receipt);
       return { version: VERSION, humanSelection: true, taskId: request.taskId, intentEpoch: request.intentEpoch, requestId: request.requestId, batchId: this.batchId, selection: SELECTION, outcomes,
         reviewHolds: this.#arms.flatMap(arm => arm.output && arm.reviewHeld ? [{ variantId: arm.id, outputId: arm.output.outputId, candidatePixelDigest: arm.output.candidatePixelDigest, ceilingMicros: request.reviewCeilingMicros }] : []), selectorHoldMicros: this.#selectorHeld ? request.selectorCeilingMicros : 0 };
     }
     const settled = await Promise.allSettled(this.#arms.map(async arm => {
       let release: (() => void) | null = null, dispatchedAt: number | null = null;
+      let spend: GeneralImageImageReceipt | null = null;
       try {
         if (!this.current() || !this.active || this.budget.imageBlocked) throw new ImageServiceFailure('input', 'notSent');
         release = await options.acquireImage(signal);
         if (!this.current() || !this.active || this.budget.imageBlocked || !await options.verifyCurrent(signal) || !this.current() || !this.active || this.budget.imageBlocked) throw new ImageServiceFailure('input', 'notSent');
         const outbound: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: request.taskId, intentEpoch: request.intentEpoch, source: request.source, mask: request.mask, prompt: request.variants[arm.ordinal]!.prompt, maxCostMicros: request.maxCostMicrosPerCall, imageService: request.imageService };
         dispatchedAt = Date.now();
-        const raw = await options.imageEdit(outbound, signal), result = parseGeneralImageServiceResult(raw);
+        const raw = await options.imageEdit(outbound, signal);
+        spend = raw ? parseGeneralImageImageReceipt(generalImageReceiptFromResult(raw)) : null;
+        if (spend && spend.chargedMicros > request.maxCostMicrosPerCall && spend.costStatus !== 'actual') spend = null;
+        if (spend && spend.chargedMicros > request.maxCostMicrosPerCall) this.budget.imageBlocked = true;
+        const result = parseGeneralImageServiceResult(raw);
         if (!result || result.workingOutput || result.method || result.chargedMicros > request.maxCostMicrosPerCall && result.costStatus !== 'actual') throw new ImageServiceFailure('invalid', 'sent');
         if (result.chargedMicros > request.maxCostMicrosPerCall) this.budget.imageBlocked = true;
-        return { arm, dispatchedAt, result, failure: null };
+        return { arm, dispatchedAt, result, spend, failure: null };
       } catch (error) {
         const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', dispatchedAt === null ? 'notSent' : 'unknown');
+        spend ??= failure.receipt ?? null;
+        if (spend && spend.chargedMicros > request.maxCostMicrosPerCall) this.budget.imageBlocked = true;
         if (['auth', 'billing', 'model-unavailable'].includes(failure.kind)) this.budget.imageBlocked = true;
         if (failure.dispatch === 'notSent') { this.budget.imageCalls--; this.budget.cost -= request.maxCostMicrosPerCall; dispatchedAt = null; }
-        return { arm, dispatchedAt, result: null, failure: { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(failure.reason ? { reason: failure.reason } : {}) } satisfies GeneralImageImageServiceFailure };
+        return { arm, dispatchedAt, result: null, spend, failure: { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(failure.reason ? { reason: failure.reason } : {}) } satisfies GeneralImageImageServiceFailure };
       } finally { release?.(); }
     }));
     this.#imageReceipts = Object.freeze(settled.map((settledArm, ordinal) => {
       const arm=this.#arms[ordinal]!,record=settledArm.status==='fulfilled'?settledArm.value:null,dispatch=record?.failure?.dispatch??(record?.result?'sent':'unknown');
-      const reservedMicros = record?.result?.costStatus === 'upper-bound' ? Math.max(1, record.result.chargedMicros) : request.maxCostMicrosPerCall;
-      const retainedMicros = dispatch === 'notSent' ? 0 : record?.result?.costStatus === 'actual' ? record.result.chargedMicros : reservedMicros;
-      if (record?.result) this.budget.cost -= request.maxCostMicrosPerCall - retainedMicros;
-      return Object.freeze({taskId:request.taskId,intentEpoch:request.intentEpoch,batchId:this.batchId,variantId:arm.id,ordinal,...(record?.result?.costStatus==='actual'?{actual:{chargedMicros:record.result.chargedMicros,costStatus:record.result.costStatus,reservedMicros,usage:record.result.usage}}:{}),reservedMicros,retainedMicros,dispatch,dispatchedAt:record?.dispatchedAt??null,settledAt:Date.now()});
+      const reservedMicros = record?.spend?.costStatus === 'upper-bound' ? Math.max(1, record.spend.chargedMicros) : request.maxCostMicrosPerCall;
+      const retainedMicros = dispatch === 'notSent' ? 0 : record?.spend?.costStatus === 'actual' ? record.spend.chargedMicros : reservedMicros;
+      if (record?.spend) this.budget.cost -= request.maxCostMicrosPerCall - retainedMicros;
+      return Object.freeze({taskId:request.taskId,intentEpoch:request.intentEpoch,batchId:this.batchId,variantId:arm.id,ordinal,...(record?.spend?.costStatus==='actual'?{actual:{chargedMicros:record.spend.chargedMicros,costStatus:record.spend.costStatus,reservedMicros,usage:record.spend.usage}}:{}),reservedMicros,retainedMicros,dispatch,dispatchedAt:record?.dispatchedAt??null,settledAt:Date.now()});
     }));
     const outcomes: GeneralImageImageVariantOutcome[] = [];
     for (let ordinal = 0; ordinal < settled.length; ordinal++) {

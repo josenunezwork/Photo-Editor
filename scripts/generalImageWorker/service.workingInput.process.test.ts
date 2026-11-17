@@ -168,3 +168,15 @@ describe('ordinary CURRENT image input over authenticated HTTP',()=>{
   expect((await f.call('image-edit',f.image(activation.activationId))).status).toBe(502);expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
  });
 });
+
+it.each([80,120])('settles %i before rejecting a CURRENT preservation failure',async chargedMicros=>{
+ const f=await fixture(),accepted=await f.accept(),activated=await f.call('working-input/activate',f.activation(accepted)),activation=await activated.json();
+ const receipt={chargedMicros,reservedMicros:100,costStatus:'actual' as const,usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:4}};
+ vi.mocked(f.backend.imageEdit).mockResolvedValue({...receipt,pixels:pixels([100,20,30,255,140,50,60,2,71,80,90,0]),summary:'Invalid alpha',measurements:{}});
+ const response=await f.call('image-edit',f.image(activation.activationId));
+ expect(response.status).toBe(502);expect(await response.json()).toMatchObject({code:'image-service-failed',receipt});
+ if(chargedMicros>100){
+  expect((await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint',source,mask,imageService:descriptor,maxCostMicros:100})).status).toBe(409);
+  expect(f.backend.imageEdit).toHaveBeenCalledOnce();
+ }
+});

@@ -80,7 +80,7 @@ export function parseGeneralImageImageVariantOutcome(value: unknown): GeneralIma
   }
   const failed = readExactDataRecord(value, { required: ['kind', 'receipt', 'failure'] });
   const paid = failed ? receipt(failed.receipt) : null; const failure = failed ? parseGeneralImageImageServiceFailure(failed.failure) : null;
-  return failed?.kind === 'failed' && paid && failure && paid.dispatch === failure.dispatch && paid.retainedMicros === (paid.dispatch === 'notSent' ? 0 : paid.reservedMicros) ? Object.freeze({ kind: 'failed', receipt: paid, failure: Object.freeze(failure) }) : null;
+  return failed?.kind === 'failed' && paid && failure && paid.dispatch === failure.dispatch && paid.retainedMicros === (paid.dispatch === 'notSent' ? 0 : paid.actual?.chargedMicros ?? paid.reservedMicros) ? Object.freeze({ kind: 'failed', receipt: paid, failure: Object.freeze(failure) }) : null;
 }
 export function parseGeneralImageImageVariantsResult(value: unknown): GeneralImageImageVariantsResult | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId', 'batchId', 'selection', 'outcomes', 'reviewHolds', 'selectorHoldMicros'], optional: ['humanSelection'] });

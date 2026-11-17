@@ -9,7 +9,9 @@ export function generalImageSpendCopy(receipt: GeneralImageImageReceipt): string
   const amount = generalImageSpendMoney(receipt.chargedMicros);
   const cost = receipt.costStatus === 'actual' || receipt.costStatus === 'reported'
     ? `${amount} spent.`
-    : `${amount} held as an upper-bound charge; provider usage is missing or malformed.`;
+    : receipt.usageStatus === 'unavailable'
+      ? `${amount} reserved; this provider does not report usage for calculating the final charge.`
+      : `${amount} reserved; provider usage is missing or malformed, so the reservation is retained.`;
   const usage = receipt.usage;
   const counts = usage ? ` Provider request usage: ${usage.textInputTokens} text input, ${usage.imageInputTokens} image input, ${usage.cachedTextInputTokens} cached text, ${usage.cachedImageInputTokens} cached image, ${usage.imageOutputTokens} image output tokens.` : '';
   const over = receipt.reservedMicros !== undefined ? receipt.chargedMicros - receipt.reservedMicros : 0;

@@ -1,3 +1,6 @@
+import { isRecord } from '@/lib/guards';
+import { generalImageReceiptFromResult, parseGeneralImageImageReceipt } from '@/lib/automation/generalImage/imageReceipt';
+import type { GeneralImageImageReceipt } from '@/lib/automation/generalImage/types';
 import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
@@ -1461,7 +1464,19 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }
         response.write(JSON.stringify(line) + '\n');
       };
+      let spendReceipt: GeneralImageImageReceipt | null = null;
+      const settleSpend = async (receipt: GeneralImageImageReceipt): Promise<void> => {
+        spendReceipt = receipt;
+        grant.cost -= ceiling - receipt.chargedMicros;
+        if (receipt.chargedMicros > ceiling) grant.imageBlocked = true;
+        if (reservation) {
+          if (receipt.costStatus === 'actual') await reservation.settleImage(receipt);
+          else await reservation.settle(receipt.chargedMicros);
+        }
+      };
       const sendImageOutcome = (statusCode: number, body: unknown): void => {
+        if (statusCode !== 200 && spendReceipt) body = { kind: 'invalid', dispatch: 'sent', ...(isRecord(body) ? body : {}), code: 'image-service-failed', receipt: spendReceipt };
+
         if (!ndjsonStarted) { send(response, statusCode, body, origin); return; }
         if (response.destroyed || response.writableEnded) return;
         writeNdjson(statusCode === 200 ? { kind: 'result', result: body } : { kind: 'error', status: statusCode, body });
@@ -1480,46 +1495,50 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       try { rawResult = referenceCall ? await options.backend.imageEditWithOriginalReference!(outbound,controller.signal,referenceCall) : emitPartial ? await options.backend.imageEdit(outbound,controller.signal,emitPartial) : await options.backend.imageEdit(outbound,controller.signal); }
       catch (error) {
         const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'unknown');
-        if (reservation) { await reservation.settle(ceiling).catch(() => undefined); if (child && ['billing', 'auth', 'model-unavailable'].includes(failure.kind)) child.block(); else if (child) child.finish(); }
+        if (failure.receipt) await settleSpend(failure.receipt);
+        if (reservation) { if (!failure.receipt) await reservation.settle(ceiling).catch(() => undefined); if (child && ['billing', 'auth', 'model-unavailable'].includes(failure.kind)) child.block(); else if (child) child.finish(); }
         if ((parsed.workingInput||parsed.repairInput) && failure.dispatch !== 'notSent') { grant.imageBlocked=true;grant.working?.revoke(); }
         if (failure.dispatch === 'notSent' && !child) { grant.cost -= ceiling; grant.imageCalls -= 1; }
         if (failure.kind === 'billing' || failure.kind === 'auth' || failure.kind === 'model-unavailable') grant.imageBlocked = true;
         const diagnostic = requestsImageDiagnostic ? parseGeneralImageImageResponseDiagnostic(failure.diagnostic) : null;
-        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(failure.reason ? { reason: failure.reason } : {}), ...(diagnostic ? { diagnostic } : {}) });
+        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(failure.reason ? { reason: failure.reason } : {}), ...(diagnostic ? { diagnostic } : {}), ...(failure.receipt ? { receipt: failure.receipt } : {}) });
         return;
       }
       finally {if(referenceCall)referenceHost?.release(referenceCall);}
-      const parsedResult = parseGeneralImageServiceResult(rawResult);
-      const checkedPixels = parsedResult && restoreMask ? enforceEffectiveMask({kind:'candidate',pixels:parsedResult.pixels,report:{summary:parsedResult.summary,measurements:parsedResult.measurements}},restoreSource,{id:'mask',name:'Mask',role:'mask',...restoreMask}) : null;
-      const result = parsedResult && restoreMask ? checkedPixels?.kind==='candidate' ? {...parsedResult,pixels:checkedPixels.pixels} : null : parsedResult;
-      if (reservation) {
-        if (parsedResult?.costStatus === 'actual') await reservation.settleImage({chargedMicros:parsedResult.chargedMicros,costStatus:parsedResult.costStatus,reservedMicros:parsedResult.reservedMicros,usage:parsedResult.usage});
-        else await reservation.settle(parsedResult?.chargedMicros ?? ceiling);
-      }
-      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); if (ndjsonStarted && !response.writableEnded) response.end(); return; }
-      if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling && result.costStatus !== 'actual' || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} sendImageOutcome(502, { code: 'invalid-provider-result' }); return; }
-      grant.cost -= ceiling - result.chargedMicros;
-      if (result.chargedMicros > ceiling) grant.imageBlocked = true;
-      if (child && result.costStatus === 'actual' && result.chargedMicros > ceiling) { sendImageOutcome(200, {...result,...(method?{method:{contentDigest:method.contentDigest,invocationDigest:method.invocationDigest,serviceContextDigest:method.serviceContextDigest!}}:{})}); return; }
-      if (child && (!child.current() || child.terminal || !await child.candidate(result.pixels) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
-        child.finish(); sendImageOutcome(409,{code:'task-unavailable'}); return;
-      }
-      if (parsed.workingInput||parsed.repairInput) {
-        try {
-          const completedPolicy=await routingPolicy(controller.signal);
-          if (!completedPolicy || grant.modelPolicy!==JSON.stringify(completedPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(completedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); sendImageOutcome(409,{code:'working-input-unavailable'}); return; }
-        } catch(error) { grant.working?.revoke(); throw error; }
-      }
-      const receipt = method ? { contentDigest: method.contentDigest, invocationDigest: method.invocationDigest, serviceContextDigest: method.serviceContextDigest! } : undefined;
-      const working=!child&&!method?await outputRegistry(grant,parsed.taskId,parsed.source,parsed.mask):null;
-      const workingOutput=working?await working.registerOutput({kind:'image-service',pixels:result.pixels,input:currentPixels??parsed.source,...(consumedInput?{inputToken:consumedInput.token}:{}),effectiveMask},controller.signal):null;
-      if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.intentEpoch!==parsed.intentEpoch||child&&(!child.current()||child.terminal)){sendImageOutcome(409,{code:'task-unavailable'});return;}
-      if(consumedInput&&(working!==inputRegistry||grant.working!==inputRegistry||!workingOutput)){sendImageOutcome(502,{code:'invalid-provider-result'});return;}
-      cacheOutput(result.pixels, response);
-      if (!ndjsonStarted) {
-        await sendPacketOrJson(request, response, 200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, origin);
-      } else {
-        sendImageOutcome(200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) });
+      const observedReceipt = isRecord(rawResult) ? parseGeneralImageImageReceipt(generalImageReceiptFromResult(rawResult)) : null;
+      if (observedReceipt && (observedReceipt.costStatus === 'actual' || observedReceipt.chargedMicros <= ceiling)) await settleSpend(observedReceipt);
+      try {
+        const parsedResult = parseGeneralImageServiceResult(rawResult);
+        const checkedPixels = parsedResult && restoreMask ? enforceEffectiveMask({kind:'candidate',pixels:parsedResult.pixels,report:{summary:parsedResult.summary,measurements:parsedResult.measurements}},restoreSource,{id:'mask',name:'Mask',role:'mask',...restoreMask}) : null;
+        const result = parsedResult && restoreMask ? checkedPixels?.kind==='candidate' ? {...parsedResult,pixels:checkedPixels.pixels} : null : parsedResult;
+        if (reservation && !observedReceipt) await reservation.settle(ceiling);
+        if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); if (ndjsonStarted && !response.writableEnded) response.end(); return; }
+        if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling && result.costStatus !== 'actual' || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} sendImageOutcome(502, { code: 'invalid-provider-result' }); return; }
+        if (child && result.costStatus === 'actual' && result.chargedMicros > ceiling) { sendImageOutcome(200, {...result,...(method?{method:{contentDigest:method.contentDigest,invocationDigest:method.invocationDigest,serviceContextDigest:method.serviceContextDigest!}}:{})}); return; }
+        if (child && (!child.current() || child.terminal || !await child.candidate(result.pixels) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
+          child.finish(); sendImageOutcome(409,{code:'task-unavailable'}); return;
+        }
+        if (parsed.workingInput||parsed.repairInput) {
+          try {
+            const completedPolicy=await routingPolicy(controller.signal);
+            if (!completedPolicy || grant.modelPolicy!==JSON.stringify(completedPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(completedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); sendImageOutcome(409,{code:'working-input-unavailable'}); return; }
+          } catch(error) { grant.working?.revoke(); throw error; }
+        }
+        const receipt = method ? { contentDigest: method.contentDigest, invocationDigest: method.invocationDigest, serviceContextDigest: method.serviceContextDigest! } : undefined;
+        const working=!child&&!method?await outputRegistry(grant,parsed.taskId,parsed.source,parsed.mask):null;
+        const workingOutput=working?await working.registerOutput({kind:'image-service',pixels:result.pixels,input:currentPixels??parsed.source,...(consumedInput?{inputToken:consumedInput.token}:{}),effectiveMask},controller.signal):null;
+        if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.intentEpoch!==parsed.intentEpoch||child&&(!child.current()||child.terminal)){sendImageOutcome(409,{code:'task-unavailable'});return;}
+        if(consumedInput&&(working!==inputRegistry||grant.working!==inputRegistry||!workingOutput)){sendImageOutcome(502,{code:'invalid-provider-result'});return;}
+        cacheOutput(result.pixels, response);
+        if (!ndjsonStarted) {
+          await sendPacketOrJson(request, response, 200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, origin);
+        } else {
+          sendImageOutcome(200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) });
+        }
+      } catch (error) {
+        if (child) child.finish();
+        const unavailable = error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable';
+        sendImageOutcome(unavailable ? 503 : 502, { code: 'image-service-failed', kind: unavailable ? 'model-unavailable' : 'invalid', dispatch: 'sent' });
       }
       function armTaskDeadline(granted: TaskGrant): void {
         requestDeadline = granted.expires;

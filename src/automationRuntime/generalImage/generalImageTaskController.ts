@@ -1,3 +1,4 @@
+import { generalImageReceiptFromResult } from '@/lib/automation/generalImage/imageReceipt';
 import { generalImageSpendCopy } from '@/lib/automation/generalImage/imageSpend';
 import { canPreparePixelsInWorker, preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
 import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
@@ -2181,13 +2182,13 @@ export function createGeneralImageTaskController(
               batch.imagesAccounted = true;
               for (const arm of result.outcomes) {
                 assignmentReserved -= ceiling - arm.receipt.retainedMicros;
-                if (arm.kind === 'candidate') taskImageCeilings -= ceiling - arm.receipt.retainedMicros;
+                if (arm.kind === 'candidate' || arm.receipt.actual) taskImageCeilings -= ceiling - arm.receipt.retainedMicros;
                 // Keep the computed price for the completed batch; new requests still reserve the configured ceiling.
                 if (arm.kind === 'candidate') imageBoundMicros = Math.max(imageBoundMicros, arm.receipt.reservedMicros);
                 if (arm.receipt.dispatch === 'notSent') { taskImageCeilings -= ceiling; taskImageCalls -= 1; }
                 if (arm.kind === 'failed' && arm.failure.kind === 'input' && arm.failure.dispatch === 'notSent') set({ imageServiceFailure: arm.failure.reason ?? 'invalid-input' });
-                if (arm.kind === 'candidate') {
-                  const receipt = { chargedMicros: arm.result.chargedMicros, costStatus: arm.result.costStatus, reservedMicros: ceiling, ...(arm.result.usage ? { usage: arm.result.usage } : {}) };
+                if (arm.kind === 'candidate' || arm.receipt.actual) {
+                  const receipt = arm.receipt.actual ?? { ...generalImageReceiptFromResult(arm.kind === 'candidate' ? arm.result : arm.receipt.actual!), reservedMicros: ceiling };
                   set({ imageReceipts: [...(view.imageReceipts ?? []), receipt] });
                   journal('plan', generalImageSpendCopy(receipt));
                   if (receipt.chargedMicros > ceiling) { imageServiceBlocked = 'billing'; set({ error: generalImageSpendCopy(receipt) }); }
@@ -2907,14 +2908,14 @@ export function createGeneralImageTaskController(
           const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, abort!.signal, onPartial);
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved && service.costStatus !== 'actual') { fail(runEpoch, 'invalid-receipt', 'The image service returned an invalid charge.'); return; }
-          if (pendingMethod && (!service.method || service.method.contentDigest !== pendingMethod.execution.contentDigest || service.method.invocationDigest !== pendingMethod.execution.invocationDigest || service.method.serviceContextDigest !== pendingMethod.execution.serviceContextDigest)) { fail(runEpoch, 'invalid-receipt', 'The image service returned an invalid method receipt.'); return; }
-          if (!pendingMethod && service.method !== undefined) { fail(runEpoch, 'invalid-receipt', 'The image service returned an unexpected method receipt.'); return; }
           // A validated charge settles the hold to the adapter's computed bound or reported cost.
           if (service.costStatus === 'actual' || service.costStatus === 'reported' || service.costStatus === 'upper-bound') { assignmentReserved -= reserved - service.chargedMicros; taskImageCeilings -= reserved - service.chargedMicros; set({ imageCostMicros: assignmentReserved }); }
-          const imageReceipt = { chargedMicros: service.chargedMicros, costStatus: service.costStatus, reservedMicros: reserved, ...(service.usage ? { usage: service.usage } : {}) };
+          const imageReceipt = { ...generalImageReceiptFromResult(service), reservedMicros: reserved };
           set({ imageReceipts: [...(view.imageReceipts ?? []), imageReceipt] });
           journal('plan', generalImageSpendCopy(imageReceipt));
           if (service.chargedMicros > reserved) { imageServiceBlocked = 'billing'; set({ error: generalImageSpendCopy(imageReceipt) }); }
+          if (pendingMethod && (!service.method || service.method.contentDigest !== pendingMethod.execution.contentDigest || service.method.invocationDigest !== pendingMethod.execution.invocationDigest || service.method.serviceContextDigest !== pendingMethod.execution.serviceContextDigest)) { fail(runEpoch, 'invalid-receipt', 'The image service returned an invalid method receipt.'); return; }
+          if (!pendingMethod && service.method !== undefined) { fail(runEpoch, 'invalid-receipt', 'The image service returned an unexpected method receipt.'); return; }
           if (requestRevision !== view.intentRevision || pendingDirection !== null) {
             if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
             feedback = 'Direction changed. Re-plan before using the image-service result.'; continue;
@@ -2932,10 +2933,17 @@ export function createGeneralImageTaskController(
           if (repairSelection && repairParent && classified?.dispatch !== 'notSent') { workingInputs.fence(repairParent.id); if (repairCandidateId === repairParent.id) selectRepairCandidate(null); }
           const released = classified?.dispatch === 'notSent' && requestRevision === view.intentRevision && active.token === requestSequence;
           if (released) { assignmentReserved -= reserved; taskImageCeilings -= reserved; }
+          const failureReceipt = classified?.receipt;
+          if (failureReceipt && !released) {
+            assignmentReserved += failureReceipt.chargedMicros - reserved; taskImageCeilings += failureReceipt.chargedMicros - reserved;
+            set({ imageReceipts: [...(view.imageReceipts ?? []), failureReceipt] });
+            journal('plan', generalImageSpendCopy(failureReceipt));
+            if (failureReceipt.chargedMicros > reserved) { imageServiceBlocked = 'billing'; set({ error: generalImageSpendCopy(failureReceipt) }); }
+          }
           const blocked = classified && (classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable');
           if (blocked) imageServiceBlocked = classified.kind;
           const reason = classified?.reason ? classified.message : classified?.kind === 'billing' && classified.dispatch === 'notSent' ? VARIANTS_COPY.spendingLimit : blocked ? `Image service unavailable (${classified.kind}); fix its setup before starting a new task.` : 'The image-service call failed.';
-          const accounting = released ? 'The request was not sent; its reservation was released.' : 'Its reservation remains spent.';
+          const accounting = failureReceipt ? generalImageSpendCopy(failureReceipt) : released ? 'The request was not sent; its reservation was released.' : 'Its reservation remains spent.';
           set({ activeRequirementIds: [], imageCostMicros: assignmentReserved });
           recordAttempt(attemptKind, 'failed', claimed, null, `${reason} ${accounting}`, null, requestRevision);
           journal('failure', `${reason} ${accounting}`);

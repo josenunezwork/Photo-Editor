@@ -56,19 +56,42 @@ it('admits an unknown exact input formula under the cap using the conservative p
 const usage = { input_tokens: 1500, output_tokens: 1000, total_tokens: 2500, input_tokens_details: { text_tokens: 500, image_tokens: 1000, cached_tokens: 300, cached_tokens_details: { text_tokens: 100, image_tokens: 200 } } };
 it('reconciles every token class including cached text and image input to actual spend', async () => {
   const f = fixture(250_000, 1000, undefined, usage);
-  expect(await f.backend.imageEdit(request, new AbortController().signal)).toMatchObject({ chargedMicros: 38925, costStatus: 'actual', reservedMicros: 250_000, usage: { textInputTokens: 500, imageInputTokens: 1000, cachedTextInputTokens: 100, cachedImageInputTokens: 200, imageOutputTokens: 1000 } });
+  expect(await f.backend.imageEdit(request, new AbortController().signal)).toMatchObject({ chargedMicros: 40500, costStatus: 'actual', reservedMicros: 250_000, usage: { textInputTokens: 500, imageInputTokens: 1000, cachedTextInputTokens: 100, cachedImageInputTokens: 200, imageOutputTokens: 1000 } });
 });
-it.each([null, {}, { ...usage, output_tokens: -1 }, { ...usage, total_tokens: 1 }, { ...usage, input_tokens_details: { text_tokens: 500, image_tokens: 1000, cached_tokens: 10 } }])('retains the whole ceiling for malformed usage %j', async reported => {
+it.each([null, {}, { ...usage, output_tokens: -1 }, { ...usage, total_tokens: 1 }, { ...usage, output_tokens: 0 }, { input_tokens:0,output_tokens:0,input_tokens_details:{text_tokens:0,image_tokens:0} }])('retains the whole ceiling for malformed usage %j', async reported => {
   const f = fixture(250_000, 1000, undefined, reported);
   expect(await f.backend.imageEdit(request, new AbortController().signal)).toMatchObject({ chargedMicros: 250_000, costStatus: 'upper-bound' });
 });
 it('records an over-cap actual amount and stops further paid images in that task', async () => {
   const f = fixture(250_000, 1000, undefined, { ...usage, output_tokens: 10_000, total_tokens: 11_500 });
-  expect(await f.backend.imageEdit(request, new AbortController().signal)).toMatchObject({ chargedMicros: 308925, costStatus: 'actual' });
+  expect(await f.backend.imageEdit(request, new AbortController().signal)).toMatchObject({ chargedMicros: 310500, costStatus: 'actual' });
   await expect(f.backend.imageEdit(request, new AbortController().signal)).rejects.toMatchObject({ kind: 'billing', dispatch: 'notSent' });
   expect(f.paid).toHaveBeenCalledOnce();
 });
 it('uses the lower in-app per-image cap for its reservation', async () => {
   const f = fixture(500_000);
   expect(await f.backend.imageEdit(request, new AbortController().signal)).toMatchObject({ reservedMicros: 250_000, chargedMicros: 250_000 });
+});
+
+it.each(['invalid-png', 'invalid-count', 'decoder-failure'] as const)('retains actual spend and the over-cap stop after %s', async mode => {
+ const f = fixture();
+ const reported = { ...usage, output_tokens: 10_000, total_tokens: 11_500 };
+ const png = encodeRgba8Png({width:1024,height:1024,data:new Uint8Array(1024*1024*4)});
+ const b64_json = mode === 'decoder-failure' ? Buffer.from(png.subarray(0,45)).toString('base64') : 'invalid';
+ f.paid.mockResolvedValue(new Response(JSON.stringify({usage:reported,data:mode==='invalid-count'?[]:[{b64_json}]})));
+ await expect(f.backend.imageEdit(request,new AbortController().signal)).rejects.toMatchObject({kind:'invalid',dispatch:'sent',receipt:{chargedMicros:310500,reservedMicros:250000,costStatus:'actual',usage:{imageOutputTokens:10000}}});
+ await expect(f.backend.imageEdit(request,new AbortController().signal)).rejects.toMatchObject({kind:'billing',dispatch:'notSent'});
+ expect(f.paid).toHaveBeenCalledOnce();
+});
+it('retains the minimum-output reservation for every native batch image', async () => {
+ const f = fixture(250000,1000,undefined,{...usage,output_tokens:196,total_tokens:1696});
+ f.paid.mockImplementation(async()=>new Response(JSON.stringify({usage:{...usage,output_tokens:196,total_tokens:1696},data:[{b64_json:'bad'},{b64_json:'bad'},{b64_json:'bad'}]})));
+ await expect(f.backend.imageEditMany!(request,3,new AbortController().signal)).rejects.toMatchObject({receipts:Array.from({length:3},()=>({chargedMicros:250000,costStatus:'upper-bound'}))});
+});
+it('allocates every native request charge to a failure receipt before validating any image',async()=>{
+ const f=fixture(),reported={...usage,output_tokens:100000,total_tokens:101500};
+ f.paid.mockImplementation(async()=>new Response(JSON.stringify({usage:reported,data:[{b64_json:'bad'},{b64_json:'bad'},{b64_json:'bad'}]})));
+ await expect(f.backend.imageEditMany!(request,3,new AbortController().signal)).rejects.toMatchObject({receipts:Array.from({length:3},()=>({chargedMicros:1003500,reservedMicros:250000,costStatus:'actual'}))});
+ await expect(f.backend.imageEdit(request,new AbortController().signal)).rejects.toMatchObject({kind:'billing',dispatch:'notSent'});
+ expect(f.paid).toHaveBeenCalledOnce();
 });

@@ -1,3 +1,4 @@
+import type { GeneralImageImageReceipt } from '@/lib/automation/generalImage/types';
 import { openAIImageActualCost, openAIImageCostBound, openAIImageInputTokenBound, openAIImageTextTokenEstimate, openAIImageUsage } from './imagePrices';
 import { createImageVariantSelectorProvider } from './imageVariantSelectorProvider';
 import type { GeneralImageImageVariantSelectionBackend } from '@/lib/automation/generalImage/imageVariantTypes';
@@ -337,90 +338,101 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     catch { throw new ImageServiceFailure('unknown', 'unknown'); }
     if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
     let usage: ReturnType<typeof openAIImageUsage> = null;
-    let rawImages: readonly (Uint8Array | null)[];
-    const isEventStream = streamPartials && (response.headers.get('content-type') ?? '').toLowerCase().includes('text/event-stream');
-    if (isEventStream) {
-      const reader = response.body?.getReader();
-      if (!reader) throw new ImageServiceFailure('invalid', 'sent', 'The image service stream was unavailable.');
-      const decoder = new TextDecoder('utf-8', { fatal: true });
-      const maxStreamBytes = MAX_IMAGE_PROVIDER_RESPONSE_BYTES * (OPENAI_PARTIAL_IMAGE_COUNT + 2);
-      let totalBytes = 0; let buffer = ''; let lastPartialIndex = -1; let completedB64: string | null = null;
-      const handleEventBlock = async (block: string): Promise<void> => {
-        const dataLines = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart());
-        const rawData = dataLines.join('\n').trim();
-        if (!rawData || rawData === '[DONE]') return;
-        if (rawData.length > MAX_IMAGE_PROVIDER_RESPONSE_BYTES * 2) throw new ImageServiceFailure('invalid', 'sent', 'The image service stream event exceeded the configured size limit.');
-        let event: unknown;
-        try { event = JSON.parse(rawData) as unknown; }
-        catch { throw new ImageServiceFailure('invalid', 'sent', 'The image service returned an invalid stream event.'); }
-        if (!isRecord(event) || typeof event.type !== 'string') return;
-        if (event.type === 'error') throw new ImageServiceFailure('unknown', 'sent', 'The image service stream failed.');
-        if (event.type === 'image_edit.partial_image') {
-          if (!finiteInteger(event.partial_image_index, 0, OPENAI_PARTIAL_IMAGE_COUNT - 1) || event.partial_image_index <= lastPartialIndex) return;
-          if (!validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) return;
-          const partialBytes = providerPngBytes(event.b64_json, geometry.width, geometry.height);
-          if (!partialBytes || signal.aborted) return;
-          try {
-            const partialDecoded = await decodePngPixels(partialBytes);
-            const cropped = cropAndRestore(partialDecoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry);
-            const partialPixels = encodeGeneralImagePixels(request.source.width, request.source.height, cropped);
-            if (partialPixels && !signal.aborted) {
-              lastPartialIndex = event.partial_image_index;
-              onPartial!({ index: event.partial_image_index, total: OPENAI_PARTIAL_IMAGE_COUNT, pixels: partialPixels });
-            }
-          } catch { /* Malformed partial frames are ignored; only the completed frame settles the candidate. */ }
-          return;
-        }
-        if (event.type === 'image_edit.completed') {
-          if (!validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
-          completedB64 = event.b64_json;
-          usage = openAIImageUsage(event.usage);
-        }
-      };
-      try {
-        for (;;) {
-          const next = await reader.read();
-          if (next.done) break;
-          totalBytes += next.value.byteLength;
-          if (totalBytes > maxStreamBytes) throw new ImageServiceFailure('invalid', 'sent', 'Provider response exceeded the configured size limit.');
-          buffer += decoder.decode(next.value, { stream: true }).replace(/\r\n/g, '\n');
-          let sep = buffer.indexOf('\n\n');
-          while (sep >= 0) {
-            const block = buffer.slice(0, sep);
-            buffer = buffer.slice(sep + 2);
-            await handleEventBlock(block);
-            sep = buffer.indexOf('\n\n');
+    let actual: number | null = null;
+    let receipts: readonly GeneralImageImageReceipt[] = Array.from({ length: count }, () => ({ chargedMicros: reservedMicros, costStatus: 'upper-bound', reservedMicros }));
+    const receiveUsage = (value: unknown, partialImages: number): void => {
+      usage = openAIImageUsage(value, { width: geometry.width, height: geometry.height, count, partialImages });
+      actual = usage ? openAIImageActualCost(String(form.get('model')), usage) : null;
+      if (actual !== null && actual > reservedMicros * count) overCapTasks.add(request.taskId);
+      receipts = Array.from({ length: count }, (_, ordinal) => ({ chargedMicros: actual === null ? reservedMicros : Math.floor(actual / count) + (ordinal < actual % count ? 1 : 0), costStatus: actual === null ? 'upper-bound' : 'actual', reservedMicros, ...(actual !== null && usage ? { usage } : {}) }));
+    };
+    try {
+      let rawImages: readonly (Uint8Array | null)[];
+      const isEventStream = streamPartials && (response.headers.get('content-type') ?? '').toLowerCase().includes('text/event-stream');
+      if (isEventStream) {
+        const reader = response.body?.getReader();
+        if (!reader) throw new ImageServiceFailure('invalid', 'sent', 'The image service stream was unavailable.');
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const maxStreamBytes = MAX_IMAGE_PROVIDER_RESPONSE_BYTES * (OPENAI_PARTIAL_IMAGE_COUNT + 2);
+        let totalBytes = 0; let buffer = ''; let lastPartialIndex = -1; let completedB64: string | null = null;
+        const handleEventBlock = async (block: string): Promise<void> => {
+          const dataLines = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart());
+          const rawData = dataLines.join('\n').trim();
+          if (!rawData || rawData === '[DONE]') return;
+          if (rawData.length > MAX_IMAGE_PROVIDER_RESPONSE_BYTES * 2) throw new ImageServiceFailure('invalid', 'sent', 'The image service stream event exceeded the configured size limit.');
+          let event: unknown;
+          try { event = JSON.parse(rawData) as unknown; }
+          catch { throw new ImageServiceFailure('invalid', 'sent', 'The image service returned an invalid stream event.'); }
+          if (!isRecord(event) || typeof event.type !== 'string') return;
+          if (event.type === 'error') throw new ImageServiceFailure('unknown', 'sent', 'The image service stream failed.');
+          if (event.type === 'image_edit.partial_image') {
+            if (!finiteInteger(event.partial_image_index, 0, OPENAI_PARTIAL_IMAGE_COUNT - 1) || event.partial_image_index <= lastPartialIndex) return;
+            if (!validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) return;
+            const partialBytes = providerPngBytes(event.b64_json, geometry.width, geometry.height);
+            if (!partialBytes || signal.aborted) return;
+            try {
+              const partialDecoded = await decodePngPixels(partialBytes);
+              const cropped = cropAndRestore(partialDecoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry);
+              const partialPixels = encodeGeneralImagePixels(request.source.width, request.source.height, cropped);
+              if (partialPixels && !signal.aborted) {
+                lastPartialIndex = event.partial_image_index;
+                onPartial!({ index: event.partial_image_index, total: OPENAI_PARTIAL_IMAGE_COUNT, pixels: partialPixels });
+              }
+            } catch { /* Malformed partial frames are ignored; only the completed frame settles the candidate. */ }
+            return;
           }
-        }
-        buffer += decoder.decode().replace(/\r\n/g, '\n');
-        if (buffer.trim()) await handleEventBlock(buffer);
-      } finally { await reader.cancel().catch(() => undefined); }
-      rawImages = [completedB64 ? providerPngBytes(completedB64, geometry.width, geometry.height) : null];
-    } else {
-      const payload = await boundedJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES * count);
-      if (!isRecord(payload) || !Array.isArray(payload.data) || payload.data.length !== count) throw new ImageServiceFailure('invalid', 'sent');
-      usage = openAIImageUsage(payload.usage);
-      rawImages = payload.data.map((data: unknown) => isRecord(data) && validString(data.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)
-        ? providerPngBytes(data.b64_json, geometry.width, geometry.height)
-        : null);
+          if (event.type === 'image_edit.completed') {
+            receiveUsage(event.usage, OPENAI_PARTIAL_IMAGE_COUNT);
+            if (!validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
+            completedB64 = event.b64_json;
+          }
+        };
+        try {
+          for (;;) {
+            const next = await reader.read();
+            if (next.done) break;
+            totalBytes += next.value.byteLength;
+            if (totalBytes > maxStreamBytes) throw new ImageServiceFailure('invalid', 'sent', 'Provider response exceeded the configured size limit.');
+            buffer += decoder.decode(next.value, { stream: true }).replace(/\r\n/g, '\n');
+            let sep = buffer.indexOf('\n\n');
+            while (sep >= 0) {
+              const block = buffer.slice(0, sep);
+              buffer = buffer.slice(sep + 2);
+              await handleEventBlock(block);
+              sep = buffer.indexOf('\n\n');
+            }
+          }
+          buffer += decoder.decode().replace(/\r\n/g, '\n');
+          if (buffer.trim()) await handleEventBlock(buffer);
+        } finally { await reader.cancel().catch(() => undefined); }
+        rawImages = [completedB64 ? providerPngBytes(completedB64, geometry.width, geometry.height) : null];
+      } else {
+        const payload = await boundedJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES * count);
+        if (isRecord(payload)) receiveUsage(payload.usage, streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0);
+        if (!isRecord(payload) || !Array.isArray(payload.data) || payload.data.length !== count) throw new ImageServiceFailure('invalid', 'sent');
+        rawImages = payload.data.map((data: unknown) => isRecord(data) && validString(data.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)
+          ? providerPngBytes(data.b64_json, geometry.width, geometry.height)
+          : null);
+      }
+      return await Promise.all(rawImages.map(async (imageBytes, ordinal): Promise<GeneralImageServiceResult> => {
+        if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
+        const decoded = await decodePngPixels(imageBytes);
+        // Every carrier re-renders through the model; structurally unedited areas regain source detail.
+        const restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height);
+        const guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height);
+        const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, guarded.pixels);
+        if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
+        return {
+          pixels,
+          summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: { ...restored.measurements, ...guarded.measurements }, ...receipts[ordinal]!,
+          // Native n results share request-level usage; cost is allocated evenly with the remainder in the first arms.
+          ...(usage && actual !== null ? { usage, measurements: { ...restored.measurements, ...guarded.measurements, usageRequestImages: count, usageRequestCostMicros: actual } } : {}),
+        };
+      }));
+    } catch (error) {
+      const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('invalid', 'sent');
+      throw new ImageServiceFailure(failure.kind, failure.dispatch, failure.message, failure.diagnostic, failure.reason, receipts[0], receipts);
     }
-    const actual = usage ? openAIImageActualCost(String(form.get('model')), usage) : null;
-    if (actual !== null && actual > reservedMicros * count) overCapTasks.add(request.taskId);
-    return await Promise.all(rawImages.map(async (imageBytes, ordinal): Promise<GeneralImageServiceResult> => {
-      if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
-      const decoded = await decodePngPixels(imageBytes);
-      // Every carrier re-renders through the model; structurally unedited areas regain source detail.
-      const restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height);
-      const guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height);
-      const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, guarded.pixels);
-      if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
-      return {
-        pixels,
-        summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: { ...restored.measurements, ...guarded.measurements }, chargedMicros: actual === null ? reservedMicros : Math.floor(actual / count) + (ordinal < actual % count ? 1 : 0), costStatus: actual === null ? 'upper-bound' : 'actual', reservedMicros,
-        // Native n results share request-level usage; cost is allocated evenly with the remainder in the first arms.
-        ...(usage && actual !== null ? { usage, measurements: { ...restored.measurements, ...guarded.measurements, usageRequestImages: count, usageRequestCostMicros: actual } } : {}),
-      };
-    }));
   }
   return {
     ...(key ? createImageVariantSelectorProvider({ key, fetcher, routing }) : {}),

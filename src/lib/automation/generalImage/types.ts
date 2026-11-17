@@ -304,8 +304,8 @@ export interface GeneralImageImageUsage {
   readonly cachedImageInputTokens: number;
   readonly imageOutputTokens: number;
 }
-export type GeneralImageImageReceipt = Pick<GeneralImageServiceResult, 'chargedMicros' | 'costStatus' | 'usage' | 'reservedMicros'>;
-export interface GeneralImageServiceResult extends GeneralImageExperimentResult { readonly workingOutput?: GeneralImageWorkingOutputProof; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported' | 'actual'; readonly usage?: GeneralImageImageUsage; readonly reservedMicros?: number; readonly method?: Readonly<{ contentDigest: string; invocationDigest: string; serviceContextDigest: string }> }
+export type GeneralImageImageReceipt = Pick<GeneralImageServiceResult, 'chargedMicros' | 'costStatus' | 'usage' | 'reservedMicros' | 'usageStatus'>;
+export interface GeneralImageServiceResult extends GeneralImageExperimentResult { readonly workingOutput?: GeneralImageWorkingOutputProof; readonly usageStatus?: 'unavailable'; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported' | 'actual'; readonly usage?: GeneralImageImageUsage; readonly reservedMicros?: number; readonly method?: Readonly<{ contentDigest: string; invocationDigest: string; serviceContextDigest: string }> }
 /** Display-only progressive frame from an in-flight image edit; never a candidate, never keepable, never stored. */
 export interface GeneralImagePartialPreview { readonly index: number; readonly total: number; readonly pixels: GeneralImagePixels }
 export type GeneralImagePartialPreviewListener = (partial: GeneralImagePartialPreview) => void;
