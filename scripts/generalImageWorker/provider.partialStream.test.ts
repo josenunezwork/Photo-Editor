@@ -4,6 +4,8 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreview, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createGeneralImageProviderBackend } from './provider';
+// Stream tests supply a synthetic input bound; provider.spending.test.ts covers the real pricing refusal.
+vi.mock('./imagePrices', async original => ({ ...await original<typeof import('./imagePrices')>(), openAIImageInputTokenBound: () => 100 }));
 
 function carrierPng(width: number, height: number, pixel: readonly [number, number, number, number], innerWidth = 1, innerHeight = 1): Uint8Array {
   const data = new Uint8Array(width * height * 4);
