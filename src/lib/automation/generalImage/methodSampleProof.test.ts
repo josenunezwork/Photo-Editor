@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { methodMeasurementView } from './methodSampleProof';
+
+// A provider or future helper can report a metric that this host cannot measure.
+describe('local method sample proof', () => {
+  it('shows unknown and missing measurements as unavailable even when labelled pass', () => {
+    expect(methodMeasurementView({ metric: 'semantic-quality', status: 'pass', value: 0 })).toMatchObject({ status: 'unavailable' });
+    expect(methodMeasurementView({ metric: 'output-size', status: 'pass', value: null })).toMatchObject({ status: 'unavailable' });
+  });
+});
+
+import { acceptMethodSampleTrial, createMethodSampleProof, isIssuedMethodSampleProof, parseStoredMethodSampleProof, runMethodSampleTrial, verifyMethodSampleProof } from './methodSampleProof';
+import { sampleTestProof, sampleTestVersion } from './methodSampleTestFixtures';
+import { digestGeneralImageMethodDefinition } from './methodProtocol';
+
+it.each([3, 4, 5])('qualifies exactly %i source-bound accepted runner results', async count => {
+  const { context, proof } = await sampleTestProof(await sampleTestVersion(), count);
+  expect(await verifyMethodSampleProof(context.version, proof, context)).toBe(true);
+  expect(isIssuedMethodSampleProof(proof)).toBe(true);
+  expect(isIssuedMethodSampleProof(JSON.parse(JSON.stringify(proof)))).toBe(false);
+  expect(parseStoredMethodSampleProof(JSON.parse(JSON.stringify(proof)))).toEqual(proof);
+  expect(JSON.stringify(proof)).not.toMatch(/rgba|sourcePath|fileHandle/);
+});
+
+it('requires every chosen sample to be accepted by the person and refuses copied trial objects', async () => {
+  const { context, trials, sources } = await sampleTestProof(await sampleTestVersion());
+  const unaccepted = await runMethodSampleTrial(context.version, context.samples[2]!, sources[2]!);
+  expect(unaccepted).not.toBeNull();
+  expect(await createMethodSampleProof(context, [trials[0]!, trials[1]!, unaccepted!])).toBeNull();
+  expect(await acceptMethodSampleTrial({ ...trials[0]! })).toBe(false);
+  expect(await createMethodSampleProof(context, trials.slice(0, 2))).toBeNull();
+  expect(await createMethodSampleProof({ ...context, samples: [...context.samples, ...context.samples] }, [...trials, ...trials])).toBeNull();
+});
+
+it('refuses changed candidate pixels, exact source revisions and repeated source bytes', async () => {
+  const { context, sources, trials } = await sampleTestProof(await sampleTestVersion());
+  const trial = await runMethodSampleTrial(context.version, context.samples[0]!, sources[0]!);
+  if (!trial || trial.result.status !== 'checks-passed') throw new Error('Missing candidate');
+  trial.result.candidate.preview.rgba[0] = 123;
+  expect(await acceptMethodSampleTrial(trial)).toBe(false);
+  expect(await runMethodSampleTrial(context.version, context.samples[0]!, { ...sources[0]!, revision: '2' })).toBeNull();
+  const duplicate = { ...context.samples[1]!, originalByteDigest: context.samples[0]!.originalByteDigest };
+  expect(await createMethodSampleProof({ ...context, samples: [context.samples[0]!, duplicate, context.samples[2]!] }, trials)).toBeNull();
+});
+
+it.each(['parameters', 'sample', 'target', 'reference', 'helper', 'check'] as const)('makes proof stale after changing %s', async change => {
+  const { context, proof } = await sampleTestProof(await sampleTestVersion());
+  if (change === 'parameters') {
+    expect(await verifyMethodSampleProof(context.version, proof, { ...context, parameters: { margin: 0.15 } })).toBe(false);
+  } else if (change === 'sample') {
+    expect(await verifyMethodSampleProof(context.version, proof, { ...context, samples: [{ ...context.samples[0]!, revision: '2' }, ...context.samples.slice(1)] })).toBe(false);
+  } else {
+    const definition = structuredClone(context.version.definition);
+    if (definition.artifact.kind !== 'recipe') throw new Error('Not local');
+    const artifact = definition.artifact;
+    if (change === 'target') Object.assign(artifact.targetProfile, { width: 61 });
+    if (change === 'reference') Object.assign(artifact, { referenceProfileDigest: 'f'.repeat(64), targetProfile: { ...artifact.targetProfile, tone: { mode: 'reference', evidence: 'neutral-reference', linearRgb: [0.5, 0.5, 0.5], luminance: 0.5 } } });
+    if (change === 'helper') Object.assign(artifact.helpers[0]!, { digest: 'f'.repeat(64) });
+    if (change === 'check') Object.assign(artifact.checks[0]!, { digest: 'f'.repeat(64) });
+    const version = { ...context.version, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) };
+    expect(await verifyMethodSampleProof(version, proof, { ...context, version })).toBe(false);
+  }
+});
+
+it('does not qualify a missing required measurement or a forged pass', async () => {
+  const { context, proof } = await sampleTestProof(await sampleTestVersion());
+  const changed = structuredClone(proof);
+  Object.assign(changed.trials[0]!.checks[0]!, { status: 'pass', value: null });
+  expect(parseStoredMethodSampleProof(changed)).toBeNull();
+  Object.assign(changed.trials[0]!.checks[0]!, { status: 'unavailable', reason: 'measurement-unavailable' });
+  expect(await verifyMethodSampleProof(context.version, changed)).toBe(false);
+});
+
+it('rejects a changed editable plan even when the inspection pixels have not changed', async () => {
+  const { context, sources } = await sampleTestProof(await sampleTestVersion());
+  const trial = await runMethodSampleTrial(context.version, context.samples[0]!, sources[0]!);
+  if (!trial || trial.result.status !== 'checks-passed') throw new Error('Missing candidate');
+  Object.assign(trial.result.candidate.transform, { scale: 100 });
+  expect(await acceptMethodSampleTrial(trial)).toBe(false);
+});
+
+import * as catalogModule from './methodLocalCatalog';
+import { vi } from 'vitest';
+import { methodSampleTrialView } from './methodSampleProof';
+import { METHOD_MODEL_COPY } from './methodModelCopy';
+it('separates sample acceptance from checks and marks catalog changes stale without stranding stored evidence', async () => {
+  const { context, proof, sources } = await sampleTestProof(await sampleTestVersion());
+  const trial = await runMethodSampleTrial(context.version, context.samples[0]!, sources[0]!);
+  expect(methodSampleTrialView(trial!)).toMatchObject({ accepted: false, canAccept: true, message: METHOD_MODEL_COPY.checksPassed });
+  expect(await acceptMethodSampleTrial(trial!)).toBe(true);
+  expect(methodSampleTrialView(trial!)).toMatchObject({ accepted: true });
+  const catalog = await catalogModule.localMethodCatalog();
+  const spy = vi.spyOn(catalogModule, 'localMethodCatalog').mockResolvedValue({ ...catalog, helpers: [] });
+  try {
+    expect(await verifyMethodSampleProof(context.version, proof, context)).toBe(false);
+    expect(await verifyMethodSampleProof(context.version, proof)).toBe(true);
+  } finally { spy.mockRestore(); }
+});

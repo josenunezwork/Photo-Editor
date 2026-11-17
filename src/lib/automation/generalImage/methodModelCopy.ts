@@ -1,0 +1,17 @@
+export const METHOD_MODEL_COPY = Object.freeze({
+  chooseSamples: 'Choose 3–5 varied photos',
+  tooFewSamples: 'Choose at least 3 different photos to try this method.',
+  tooManySamples: 'Choose up to 5 photos to try this method.',
+  uncovered: 'Some groups have no sample. You can replace a photo to include them.',
+  unknownFeatures: 'Some photo details are unavailable. Check that your samples cover the set.',
+  proven: 'Proven on these samples',
+  proofLimit: 'These results show how the method worked on your samples. Other photos still need their own checks.',
+  needsProof: 'Try this version on your chosen photos and accept each result before saving.',
+  staleProof: 'The method or samples changed. Try the samples again before saving.',
+  save: 'Save Method',
+  saveVersion: 'Save New Version',
+  versionLimit: 'This method has reached its saved version limit. Your saved versions are still available.',
+  unavailable: 'Not measured',
+  checksPassed: 'Checks passed',
+  needsCheck: 'Needs a check',
+});
