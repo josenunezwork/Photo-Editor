@@ -1920,3 +1920,27 @@ it.each(['absent', 'origin-refused'] as const)('checks an unmet request once and
   expect(engineConnection.connect).not.toHaveBeenCalled();
   expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
 });
+
+it('retains the submitted request through connection setup when the composer changes', async () => {
+  const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  generalImageSessionSetup.clear();
+  engineConnection.state = { phase: 'absent', worker: null };
+  const words = 'Replace the background with a kitchen; preserve the bottle and printed label.';
+  sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+  fireEvent.change(composer, { target: { value: words } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+  fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.connectEngine }));
+  fireEvent.change(composer, { target: { value: 'A separate unsent request' } });
+  engineConnection.state = { phase: 'found', worker: null };
+  rendered.rerender(<CreativePartnerWorkspaceHost active presentation="column" />);
+  engineConnection.connect.mockImplementationOnce(async () => {
+    engineConnection.state = { phase: 'connected', worker: null };
+    generalImageSessionSetup.offer('e'.repeat(64));
+  });
+  fireEvent.click(within(document.querySelector('[data-engine-connection="found"]')!).getByRole('button', { name: ENGINE_CONNECTION_COPY.connect }));
+  expect((await screen.findByTestId('engine-task')).textContent).toBe(words);
+  generalImageSessionSetup.clear();
+});
