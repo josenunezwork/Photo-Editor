@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   clearProjectThumbnailCacheForTests,
+  MAX_PROJECT_THUMBNAIL_CACHE_CHARS,
   MAX_PROJECT_THUMBNAIL_CACHE_ENTRIES,
   readCachedProjectThumbnail,
   writeCachedProjectThumbnail,
@@ -62,5 +63,17 @@ describe('projectThumbnailCache', () => {
     }
     expect(readCachedProjectThumbnail(first)).toBeNull();
     expect(readCachedProjectThumbnail(snapshotRef('p1', 'tile-1'))).toBe('data:image/png;base64,Yg==');
+  });
+
+  it('bounds the total data-URL size, evicting least-recently-used entries when large PNG fallbacks arrive', () => {
+    const big = `data:image/png;base64,${'A'.repeat(Math.floor(MAX_PROJECT_THUMBNAIL_CACHE_CHARS / 3))}`;
+    for (let index = 0; index < 4; index += 1) writeCachedProjectThumbnail(snapshotRef(`big${index}`, `tile-big-${index}`), 1024, big);
+    expect(readCachedProjectThumbnail(snapshotRef('big0', 'tile-big-0'))).toBeNull();
+    expect(readCachedProjectThumbnail(snapshotRef('big3', 'tile-big-3'))).toBe(big);
+
+    const oversized = `data:image/png;base64,${'A'.repeat(MAX_PROJECT_THUMBNAIL_CACHE_CHARS)}`;
+    writeCachedProjectThumbnail(snapshotRef('huge', 'tile-huge'), 1024, oversized);
+    expect(readCachedProjectThumbnail(snapshotRef('huge', 'tile-huge'))).toBeNull();
+    expect(readCachedProjectThumbnail(snapshotRef('big3', 'tile-big-3'))).toBe(big);
   });
 });

@@ -3,6 +3,7 @@ import * as projectDocuments from './projectDocuments';
 import { clearProjectThumbnailCacheForTests, readCachedProjectThumbnail } from './projectThumbnailCache';
 import { gridThumbnailEdge, projectPhotoPreviewFile, renderGridThumbnail, renderSharpGridThumbnail, queueGridThumbnail } from './projectGridThumbnails';
 import type { LibraryDocumentRef } from './types';
+import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 const photo: LibraryDocumentRef = { id: 'a', title: 'Portrait', addedAt: 1, width: 4000, height: 6000, layerCount: 1, thumbnail: null,
   source: { kind: 'placeholder', reason: 'remote-pending' } };
 afterEach(() => {
@@ -74,5 +75,19 @@ describe('display-aware local project thumbnails', () => {
     const cachedHit = await renderSharpGridThumbnail(snapshot, 360);
     expect(cachedHit?.displayUrl).toBe(sharpHighQuality);
     expect(fitted).not.toHaveBeenCalled();
+  });
+  it('never offers a durable derivative over the metadata cap, even after the smaller fallback edge', async () => {
+    vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite').mockResolvedValue({
+      pixels: { width: 640, height: 960, data: new Uint8Array(640 * 960 * 4) },
+      sourceWidth: 4000,
+      sourceHeight: 6000,
+    });
+    const oversized = `data:image/webp;base64,${'A'.repeat(MAX_LIBRARY_THUMBNAIL_BYTES)}`;
+    vi.stubGlobal('document', {
+      createElement: () => ({ width: 0, height: 0, getContext: () => ({ putImageData: vi.fn(), drawImage: vi.fn() }), toDataURL: () => oversized }),
+    });
+    const rendered = await renderSharpGridThumbnail({ ...photo, source: { kind: 'snapshot', tileDocumentId: 'tile-dense' } }, 960);
+    expect(rendered?.displayUrl).toBe(oversized);
+    expect(rendered?.durableUrl).toBeNull();
   });
 });

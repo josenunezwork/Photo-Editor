@@ -13,6 +13,8 @@
 import type { LibraryDocumentRef } from './types';
 
 export const MAX_PROJECT_THUMBNAIL_CACHE_ENTRIES = 128;
+/** Where WebP encoding is unavailable the canvas returns multi-megabyte PNG data URLs, so entries alone do not bound memory. */
+export const MAX_PROJECT_THUMBNAIL_CACHE_CHARS = 32 * 1024 * 1024;
 export const MAX_RENDERED_GRID_THUMBNAIL_EDGE = 1024;
 
 const LOCAL_DATA_IMAGE_URL = /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/]+={0,2}$/iu;
@@ -23,6 +25,7 @@ interface CachedThumbnailEntry {
 }
 
 const cache = new Map<string, CachedThumbnailEntry>();
+let cachedChars = 0;
 let handleIds = new WeakMap<object, number>();
 let nextHandleId = 1;
 
@@ -84,17 +87,22 @@ export function writeCachedProjectThumbnail(
     cache.set(key, existing);
     return;
   }
+  if (existing) cachedChars -= existing.dataUrl.length;
   cache.delete(key);
+  if (dataUrl.length > MAX_PROJECT_THUMBNAIL_CACHE_CHARS) return;
   cache.set(key, { edge: normalizedEdge, dataUrl });
-  while (cache.size > MAX_PROJECT_THUMBNAIL_CACHE_ENTRIES) {
-    const oldest = cache.keys().next().value;
-    if (oldest === undefined) break;
-    cache.delete(oldest);
+  cachedChars += dataUrl.length;
+  while (cache.size > MAX_PROJECT_THUMBNAIL_CACHE_ENTRIES || cachedChars > MAX_PROJECT_THUMBNAIL_CACHE_CHARS) {
+    const oldest = cache.keys().next();
+    if (oldest.done) break;
+    cachedChars -= cache.get(oldest.value)?.dataUrl.length ?? 0;
+    cache.delete(oldest.value);
   }
 }
 
 export function clearProjectThumbnailCacheForTests(): void {
   cache.clear();
+  cachedChars = 0;
   handleIds = new WeakMap<object, number>();
   nextHandleId = 1;
 }
