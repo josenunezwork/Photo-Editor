@@ -182,6 +182,9 @@ test('CP18 public intent: a partial draft keeps its supported changes and stays 
   await expect(keepPartial).toBeVisible();
   expect(await readCcDocument(page)).toEqual(original);
   expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-partial-draft')).hash).not.toBe(before.hash);
+  const reply = host.locator('[data-ask-reply="true"]');
+  await expect(reply).toContainText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skipped(['give it a vintage film look']));
+  const partialReply = await reply.innerText();
 
   // CP1 §13.4: the unmet work must survive an actual Keep. The supported subset is
   // proven, so Keep Supported Changes is offered, and its reason line says exactly what
@@ -196,20 +199,24 @@ test('CP18 public intent: a partial draft keeps its supported changes and stays 
   const kept = (await readCcDocument(page))!;
   expect(kept.layers).toHaveLength(original.layers.length);
   expect(kept.layers[0]!.sourceHash).toBe(original.layers[0]!.sourceHash);
+  expect(kept.layers[0]!.effects.map(effect => effect.type)).toEqual(['color-temperature']);
   expect(kept.layers[0]!.effects[0]!.params.temperature).toBeGreaterThan(0);
   expect(kept.redo).toBe(0);
 
-  // The vintage film look was not made, was not published, and is still on the page as
-  // unmet work under the Partial Draft heading — Keep did not upgrade it.
-  await expect(askRemaining(host).getByRole('heading', { name: ASK_COPY.partial, exact: true })).toBeVisible();
-  await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(1);
+  // Keep retires the draft card. Its settled receipt preserves the complete description,
+  // including the named unfinished work, and still identifies the result as partial.
+  await expect(askRemaining(host)).toHaveCount(0);
+  await expect(host.getByRole('heading', { name: ASK_COPY.keptPartial, exact: true })).toBeVisible();
+  await expect(host.locator('[data-ask-kept-summary="true"]')).toBeVisible();
+  await expect(host.locator('[data-ask-kept-summary="true"]')).toHaveText(partialReply);
   await expect(host.locator('[data-ask-kept-undo]')).toBeVisible();
   await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toHaveCount(0);
   await expect(askAnnouncement(host)).toHaveText(ASK_ANNOUNCEMENT_COPY.committed);
   const afterKeepClauses = await openAskInterpretation(host);
-  await expect(afterKeepClauses).toHaveCount(2);
-  await expect(afterKeepClauses.nth(1)).toContainText(ASK_SUPPORT_COPY.unsupported);
-  await expect(afterKeepClauses.nth(1)).toContainText(ASK_ASSESSMENT_COPY.unserved);
+  await expect(afterKeepClauses).toHaveCount(1);
+  await expect(afterKeepClauses.first()).toContainText('Make it warmer');
+  await expect(afterKeepClauses.first()).toContainText(ASK_SUPPORT_COPY.executable);
+  await expect(afterKeepClauses.first()).toContainText(ASK_ASSESSMENT_COPY['mechanically-verified']);
 
   // That one command is reversible through ordinary editor History.
   await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
