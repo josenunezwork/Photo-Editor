@@ -1,3 +1,4 @@
+import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodScope, decodeProjectMethodResult, decodeProjectMethodKeep, type ProjectMethodScope, type ProjectMethodResultReceipt, type ProjectMethodKeepJournal } from './projectMethodTypes';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import { type AutomationRecipe, type AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { parseStoredAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
@@ -109,7 +110,8 @@ export interface AutomationJobPlan {
    * background worker may claim.  Their remaining recipe-shaped fields are a
    * fixed display descriptor for the existing Jobs surface only.
    */
-  kind: 'project-batch-v1' | 'generic-v1' | 'interactive-agent-run-v1' | 'project-look-rollout-v1' | 'creative-series-adaptation-v1';
+  kind: 'project-method-v1' | 'project-batch-v1' | 'generic-v1' | 'interactive-agent-run-v1' | 'project-look-rollout-v1' | 'creative-series-adaptation-v1';
+  projectMethod?: ProjectMethodScope;
   recipeId: string;
   recipeVersion: string;
   /** Exact validated recipe used by this job; durable replay never re-resolves by id. */
@@ -248,6 +250,9 @@ export interface AutomationJobItem {
   skipReason: string | null;
   /** A skipped recipe explicitly asked for a human check. */
   needsCheck?: true;
+  methodResult?: ProjectMethodResultReceipt;
+  methodFailureJson?: string;
+  methodKeep?: ProjectMethodKeepJournal;
   /** Immutable local measurement/decision receipt written before target execution. */
   resolvedDecision?: AutomationJobResolvedDecision;
   /** Fenced after-state receipt written after the local mutation and before export. */
@@ -1003,9 +1008,9 @@ function decodeAutomationJobLibraryVersionReceipt(
 }
 
 export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope', 'goalEnvelopeSnapshot', 'envelopeFingerprint', 'envelopeProvenance', 'projectLookRollout', 'creativeSeries', 'executionAuthority', 'resumePolicy'])) return null;
+  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope', 'goalEnvelopeSnapshot', 'envelopeFingerprint', 'envelopeProvenance', 'projectLookRollout', 'creativeSeries', 'executionAuthority', 'resumePolicy', 'projectMethod'])) return null;
   if (value.schemaVersion !== 1 || ![
-    'project-batch-v1', 'generic-v1', INTERACTIVE_AGENT_RUN_JOB_KIND, PROJECT_LOOK_ROLLOUT_JOB_KIND, CREATIVE_SERIES_JOB_KIND,
+    PROJECT_METHOD_JOB_KIND, 'project-batch-v1', 'generic-v1', INTERACTIVE_AGENT_RUN_JOB_KIND, PROJECT_LOOK_ROLLOUT_JOB_KIND, CREATIVE_SERIES_JOB_KIND,
   ].includes(String(value.kind)) || !isNonEmptyString(value.recipeId) || !isNonEmptyString(value.recipeVersion)) return null;
   if (value.kind === INTERACTIVE_AGENT_RUN_JOB_KIND) {
     const expected = createInteractiveAgentRunJobPlan();
@@ -1094,7 +1099,14 @@ export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | nul
   // Presence is an authority marker: an explicit empty collection means an
   // AI approval was reviewed and contains no look steps. Preserve it through
   // decoding instead of collapsing it into a legacy omission.
-  const decoded: AutomationJobPlan = { schemaVersion: 1, kind: value.kind as AutomationJobPlan['kind'], recipeId: value.recipeId, recipeVersion: value.recipeVersion, recipeSnapshot, target, parameters, attachments: attachments as AutomationJobAttachmentMeta[], steps, ...(hasLookPresetSnapshots ? { lookPresetSnapshots: snapshots } : {}), ...(plannerProvenance ? { plannerProvenance: { ...plannerProvenance } } : {}), ...(projectMissionScope ? { projectMissionScope } : {}), ...(goalEnvelopeSnapshot ? { goalEnvelopeSnapshot, envelopeFingerprint: envelopeFingerprint!, envelopeProvenance: envelopeProvenance! } : {}), ...(creativeSeries ? { creativeSeries } : {}), ...(projectLookRollout ? { projectLookRollout, executionAuthority: 'none' as const } : {}) };
+  const projectMethod = value.projectMethod === undefined ? undefined : decodeProjectMethodScope(value.projectMethod);
+  if (value.kind === PROJECT_METHOD_JOB_KIND) {
+    if (!projectMethod || target.kind !== 'project' || steps.length !== 2 || steps[0]?.id !== 'run-batch' || steps[1]?.id !== 'record-report'
+      || steps.some(step => step.sideEffect !== 'none') || recipeSnapshot.steps.length !== 1 || recipeSnapshot.steps[0]?.type !== 'fit-to-window'
+      || Object.keys(parameters).length || projectMethod.targets.length !== attachments.length
+      || attachments.some((a, i) => a?.kind !== 'project-document' || a.projectId !== target.projectId || a.documentRefId !== projectMethod.targets[i]?.documentRefId)) return null;
+  } else if (value.projectMethod !== undefined) return null;
+  const decoded: AutomationJobPlan = { schemaVersion: 1, kind: value.kind as AutomationJobPlan['kind'], recipeId: value.recipeId, recipeVersion: value.recipeVersion, recipeSnapshot, target, parameters, ...(projectMethod ? { projectMethod } : {}), attachments: attachments as AutomationJobAttachmentMeta[], steps, ...(hasLookPresetSnapshots ? { lookPresetSnapshots: snapshots } : {}), ...(plannerProvenance ? { plannerProvenance: { ...plannerProvenance } } : {}), ...(projectMissionScope ? { projectMissionScope } : {}), ...(goalEnvelopeSnapshot ? { goalEnvelopeSnapshot, envelopeFingerprint: envelopeFingerprint!, envelopeProvenance: envelopeProvenance! } : {}), ...(creativeSeries ? { creativeSeries } : {}), ...(projectLookRollout ? { projectLookRollout, executionAuthority: 'none' as const } : {}) };
   try { assertDurableAutomationMetadataSafe(decoded); } catch { return null; }
   return decoded;
 }
@@ -1164,7 +1176,7 @@ function decodeOutcome(value: unknown): AutomationJobOutcome | null {
 }
 
 export function decodeAutomationJobItem(value: unknown): AutomationJobItem | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'needsCheck', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'projectResult', 'reviewDecision', 'libraryReviewJournal'])
+  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'needsCheck', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'projectResult', 'reviewDecision', 'libraryReviewJournal', 'methodResult', 'methodKeep', 'methodFailureJson'])
     || !isNonEmptyString(value.jobId) || !isNonNegativeInteger(value.ordinal) || !isNonEmptyString(value.attachmentId)
     || !isNonEmptyString(value.documentRefId) || !['pending', 'running', 'succeeded', 'skipped', 'uncertain'].includes(String(value.status))
     || !isNonNegativeInteger(value.exportCount) || !(value.skipReason === null || isSafeDisplayText(value.skipReason, 2_000))) return null;
@@ -1172,6 +1184,9 @@ export function decodeAutomationJobItem(value: unknown): AutomationJobItem | nul
   if (value.projectResult !== undefined && (value.status !== 'succeeded' || !isObject(value.projectResult)
     || !hasOnlyKeys(value.projectResult, ['tileDocumentId', 'projectUpdatedAt'])
     || !isNonEmptyString(value.projectResult.tileDocumentId) || !isFiniteNumber(value.projectResult.projectUpdatedAt))) return null;
+  if (value.methodFailureJson !== undefined && (value.status !== 'skipped' || value.needsCheck !== true || !isNonEmptyString(value.methodFailureJson, 32768))) return null;
+  if (value.methodResult !== undefined && (!decodeProjectMethodResult(value.methodResult) || value.status !== 'succeeded' || value.exportCount !== 0)) return null;
+  if (value.methodKeep !== undefined && (!decodeProjectMethodKeep(value.methodKeep) || !value.methodResult)) return null;
   const resolvedDecision = value.resolvedDecision === undefined ? undefined : decodeResolvedDecision(value.resolvedDecision);
   if (value.resolvedDecision !== undefined && !resolvedDecision) return null;
   const adaptiveVerification = value.adaptiveVerification === undefined ? undefined : decodeAdaptiveVerification(value.adaptiveVerification);

@@ -24,7 +24,7 @@ export function automationJobOutcomeLabel(job: OutcomeJob): string {
   const report = job.artifacts.find(artifact => artifact.kind === 'report' && artifact.metrics);
   const counts = job.batchSummary ?? (report?.kind === 'report' ? report.metrics : undefined);
   if (!counts) return job.plan.kind === 'generic-v1' || job.plan.kind === 'interactive-agent-run-v1' ? JOB_OUTCOME_COPY.done : JOB_OUTCOME_COPY.legacyDone;
-  const editsPhotos = job.plan.recipeSnapshot.steps.some(step => !['export', 'operator-note', 'fit-to-window', 'set-foreground-color', 'set-background-color'].includes(step.type));
+  const editsPhotos = job.plan.kind === 'project-method-v1' || job.plan.recipeSnapshot.steps.some(step => !['export', 'operator-note', 'fit-to-window', 'set-foreground-color', 'set-background-color'].includes(step.type));
   return automationJobPhotoCountsLabel(counts, editsPhotos);
 }
 
