@@ -672,4 +672,19 @@ describe('photos already read when storage runs out', () => {
     expect(summary.storageFull).toBe('Stopped. This project was removed, so nothing more was added to it.');
     expect(openImageFileMock).toHaveBeenCalledTimes(INGEST_WRITE_BATCH);
   });
+
+  it('makes the thumbnail before saving a snapshot, so a thumbnail failure leaves no snapshot behind', async () => {
+    psd();
+    vi.stubGlobal('ImageData', class {});
+    vi.stubGlobal('document', { createElement: () => { throw new Error('Canvas is unavailable.'); } });
+    try {
+      const { deps } = captureRefs();
+      const summary = await ingestFilesToProject([{ file: makeFile('a.psd') }], 'p1', deps);
+
+      expect(summary).toMatchObject({ added: 0, skipped: [{ name: 'a.psd', reason: 'Canvas is unavailable.' }] });
+      expect(saveSnapshotMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -386,7 +386,10 @@ async function ingestAsSnapshot(
   }
 
   const capture = await readCaptureForKind(file, kind);
-  // A fresh identity makes the saved snapshot reclaimable if its ref never commits.
+  // Everything that can fail runs before the snapshot is saved: after the save,
+  // the receipt must reach the caller so the snapshot can be reclaimed if its
+  // ref never commits. A fresh identity is what makes it reclaimable.
+  const thumbnail = pixelsToLibraryThumbnail(snap.composite);
   const saved = await saveProjectDocumentSnapshotAtIdV1({
     document: snap.document,
     composite: snap.composite,
@@ -400,7 +403,7 @@ async function ingestAsSnapshot(
     width: snap.document.width,
     height: snap.document.height,
     layerCount: snap.document.layers.length,
-    thumbnail: pixelsToLibraryThumbnail(snap.composite),
+    thumbnail,
     source: {
       kind: 'snapshot',
       tileDocumentId: saved.tileDocumentId,

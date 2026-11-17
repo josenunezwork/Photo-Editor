@@ -33,7 +33,9 @@ import {
   deleteProjectThumbnails,
   documentCountRead,
   hydrateProjectThumbnails,
+  isUniqueDocumentId,
   stripProjectThumbnails,
+  withoutStorageRevisions,
 } from './documentThumbnailStore';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
@@ -49,6 +51,7 @@ import type {
   LibraryProjectSyncMeta,
   RecentAsset,
   SnapshotFidelity,
+  StoredLibraryDocumentRef,
 } from './types';
 import {
   TILE_DELETE_LEASE_MS,
@@ -140,7 +143,7 @@ export const LIBRARY_PROJECT_MISSING_ERROR = 'LibraryProjectMissingError';
 export class LibraryProjectMissingError extends Error {
   override readonly name = LIBRARY_PROJECT_MISSING_ERROR;
   constructor() {
-    super('This project no longer exists, so the photos were not added.');
+    super('This project no longer exists or is in Recently deleted, so the photos were not added.');
   }
 }
 /** The refusal for a stored row over its byte cap. */
@@ -985,7 +988,7 @@ export async function mutateProject(
       throw new Error('Generic project mutation cannot change tile references; use an integrity-aware operation.');
     }
     putProjectRow(tx, store, next);
-    return { status: 'changed', project: next };
+    return { status: 'changed', project: withoutStorageRevisions(next) };
   });
 }
 
@@ -1085,12 +1088,14 @@ export async function appendProjectDocuments(
     const row: unknown = await idbRequestResult(store.get(projectId), 'Failed to read the Library project.');
     if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
     const project = (await hydrateProjectThumbnails(tx, [row]))[0] ?? row;
-    if (refs.length === 0) return { status: 'no-op', project } as const;
-    const next = {
+    // A project in Recently deleted takes no new photos; the facade reports this
+    // as a removed project rather than as photos added.
+    if (refs.length === 0 || project.deletedAt !== undefined) return { status: 'no-op', project } as const;
+    const next = withoutStorageRevisions({
       ...project,
       updatedAt: Math.max(updatedAt, project.updatedAt + 1),
       documents: [...project.documents, ...refs],
-    };
+    });
     assertProjectStorable(next);
     const added = collectProjectTileIds({ ...project, documents: [...refs] });
     const maintenanceRows = await Promise.all([...added].map((tileId) =>
@@ -1128,7 +1133,10 @@ export async function replaceProjectDocumentThumbnail(
     if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
     const project = (await hydrateProjectThumbnails(tx, [row]))[0] ?? row;
     const current = project.documents.find((doc) => doc.id === refId);
-    if (!current || !accept(current) || current.thumbnail === thumbnail) return { status: 'no-op', project } as const;
+    // A shared id in an old row cannot say which photo the render belongs to.
+    if (!current || !isUniqueDocumentId(project, refId) || !accept(current) || current.thumbnail === thumbnail) {
+      return { status: 'no-op', project } as const;
+    }
     const next = { ...project, documents: project.documents.map((doc) => (doc.id === refId ? { ...doc, thumbnail } : doc)) };
     // The decision above used the row read in this transaction, so a newer
     // thumbnail another tab committed is never replaced by an older render.
@@ -2227,7 +2235,7 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     return false;
   }
 
-  const ref = value as Partial<LibraryDocumentRef>;
+  const ref = value as Partial<StoredLibraryDocumentRef>;
   return isNonEmptyString(ref.id)
     && typeof ref.title === 'string'
     && validDimension(ref.width)

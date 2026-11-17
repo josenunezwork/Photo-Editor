@@ -20,7 +20,7 @@
  */
 
 import { idbRequestResult } from '@/lib/platform/indexedDb';
-import type { LibraryDocumentRef, LibraryProject } from './types';
+import type { LibraryDocumentRef, LibraryProject, StoredLibraryDocumentRef } from './types';
 
 export const DOCUMENT_THUMBNAILS_STORE = 'documentThumbnails';
 export const DOCUMENT_THUMBNAILS_PROJECT_INDEX = 'projectId';
@@ -37,6 +37,12 @@ export interface StoredDocumentThumbnail {
 }
 
 export const DUPLICATE_DOCUMENT_ID_MESSAGE = 'A Library project cannot hold two photos with the same id.';
+
+/** The storage revision of a row's ref, if it has one. */
+function revOf(doc: LibraryDocumentRef): string | undefined {
+  const rev = (doc as StoredLibraryDocumentRef).thumbnailRev;
+  return typeof rev === 'string' ? rev : undefined;
+}
 
 const THUMBNAIL_HEADER = /^data:image\/(?:png|jpe?g|webp);base64$/iu;
 const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/u;
@@ -130,7 +136,7 @@ interface StoredRefState {
 /** The rows a transaction read, by project id: the authority every write in that transaction compares against. */
 interface ProjectThumbnailState {
   readonly refs: Map<string, StoredRefState>;
-  readonly duplicateIds: ReadonlySet<string>;
+  readonly idCounts: ReadonlyMap<string, number>;
   readonly documentCount: number;
 }
 
@@ -169,20 +175,27 @@ function pendingFor(tx: IDBTransaction): Map<string, { rev: string; url: string 
   return pending;
 }
 
-function duplicateIds(documents: readonly LibraryDocumentRef[]): Set<string> {
-  const seen = new Set<string>();
-  const duplicates = new Set<string>();
-  for (const doc of documents) {
-    if (seen.has(doc.id)) duplicates.add(doc.id);
-    seen.add(doc.id);
-  }
-  return duplicates;
+function idCounts(documents: readonly LibraryDocumentRef[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const doc of documents) counts.set(doc.id, (counts.get(doc.id) ?? 0) + 1);
+  return counts;
 }
 
-function withoutRev(doc: LibraryDocumentRef): LibraryDocumentRef {
-  if (doc.thumbnailRev === undefined) return doc;
-  const { thumbnailRev: _rev, ...rest } = doc;
+/** The ref without its storage revision; refs handed to callers never carry one. */
+export function withoutRev(doc: LibraryDocumentRef): LibraryDocumentRef {
+  if (!('thumbnailRev' in doc)) return doc;
+  const { thumbnailRev: _rev, ...rest } = doc as StoredLibraryDocumentRef;
   return rest;
+}
+
+/** The project as callers may see it: no ref carries a storage revision. */
+export function withoutStorageRevisions(project: LibraryProject): LibraryProject {
+  return project.documents.some((doc) => 'thumbnailRev' in doc) ? { ...project, documents: project.documents.map(withoutRev) } : project;
+}
+
+/** Whether `refId` names exactly one photo in `project`; a shared id cannot address one photo. */
+export function isUniqueDocumentId(project: LibraryProject, refId: string): boolean {
+  return project.documents.filter((doc) => doc.id === refId).length === 1;
 }
 
 /**
@@ -195,9 +208,10 @@ export async function hydrateProjectThumbnails(tx: IDBTransaction, rows: readonl
   const wanted: { project: LibraryProject; doc: LibraryDocumentRef; key: string; rev: string }[] = [];
   for (const project of rows) {
     for (const doc of project.documents) {
-      if (doc.thumbnail !== null || typeof doc.thumbnailRev !== 'string') continue;
+      const rev = revOf(doc);
+      if (doc.thumbnail !== null || rev === undefined) continue;
       const key = documentThumbnailKey(project.id, doc.id);
-      if (cache.get(key)?.rev !== doc.thumbnailRev) wanted.push({ project, doc, key, rev: doc.thumbnailRev });
+      if (cache.get(key)?.rev !== rev) wanted.push({ project, doc, key, rev });
     }
   }
   if (wanted.length > 0) {
@@ -229,18 +243,18 @@ export async function hydrateProjectThumbnails(tx: IDBTransaction, rows: readonl
     const refs = new Map<string, StoredRefState>();
     let changed = false;
     const documents = project.documents.map((doc) => {
-      const rev = typeof doc.thumbnailRev === 'string' ? doc.thumbnailRev : null;
+      const rev = revOf(doc) ?? null;
       let url = doc.thumbnail;
       if (url === null && rev !== null) {
         const cached = cache.get(documentThumbnailKey(project.id, doc.id));
         url = cached?.rev === rev ? cached.url : null;
       }
       refs.set(doc.id, { url, rev: doc.thumbnail === null ? rev : null });
-      if (url === doc.thumbnail && rev === null && doc.thumbnailRev === undefined) return doc;
+      if (url === doc.thumbnail && !('thumbnailRev' in doc)) return doc;
       changed = true;
       return { ...withoutRev(doc), thumbnail: url };
     });
-    state.set(project.id, { refs, duplicateIds: duplicateIds(project.documents), documentCount: project.documents.length });
+    state.set(project.id, { refs, idCounts: idCounts(project.documents), documentCount: project.documents.length });
     return changed ? { ...project, documents } : project;
   });
 }
@@ -266,12 +280,16 @@ export function stripProjectThumbnails(tx: IDBTransaction, project: LibraryProje
   const pending = pendingFor(tx);
   let store: IDBObjectStore | undefined;
   const thumbnails = () => (store ??= tx.objectStore(DOCUMENT_THUMBNAILS_STORE));
-  const duplicates = duplicateIds(project.documents);
-  for (const id of duplicates) {
-    if (!read?.duplicateIds.has(id)) throw new Error(DUPLICATE_DOCUMENT_ID_MESSAGE);
+  const counts = idCounts(project.documents);
+  const duplicates = new Set<string>();
+  for (const [id, count] of counts) {
+    if (count < 2) continue;
+    // An old row may already share an id; it may keep or shrink that, never grow it.
+    if (count > (read?.idCounts.get(id) ?? 1)) throw new Error(DUPLICATE_DOCUMENT_ID_MESSAGE);
+    duplicates.add(id);
   }
   const written = new Map<string, StoredRefState>();
-  const documents = project.documents.map((input): LibraryDocumentRef => {
+  const documents = project.documents.map((input): StoredLibraryDocumentRef => {
     const doc = withoutRev(input);
     if (duplicates.has(doc.id)) return doc;
     const key = documentThumbnailKey(project.id, doc.id);
@@ -312,7 +330,7 @@ export function stripProjectThumbnails(tx: IDBTransaction, project: LibraryProje
     }
   }
   // Later writes of this project in the same transaction compare against what was just written.
-  transactionState(tx).set(project.id, { refs: written, duplicateIds: duplicates, documentCount: project.documents.length });
+  transactionState(tx).set(project.id, { refs: written, idCounts: counts, documentCount: project.documents.length });
   return { ...project, documents };
 }
 

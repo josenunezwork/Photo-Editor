@@ -33,6 +33,7 @@ import {
 import {
   DEFAULT_TILE_SIZE,
   IndexedDbTileStore,
+  TILE_AGGREGATE_BUDGET_ERROR,
   blitRgbaTiles,
   type RasterTile,
   type StoredRecoveryResourceRecord,
@@ -795,17 +796,31 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
         version: 1,
       };
 
-      await snapshotStore.saveCasDocument(
-        record,
-        [...casWrites.values()],
-        uniqueHashes,
-        createOnly
-          ? {
-              mode: 'create-only',
-              ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
-            }
-          : undefined,
-      );
+      try {
+        await snapshotStore.saveCasDocument(
+          record,
+          [...casWrites.values()],
+          uniqueHashes,
+          createOnly
+            ? {
+                mode: 'create-only',
+                ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
+              }
+            : undefined,
+        );
+      } catch (error) {
+        // Another tab can fill the budget between the check above and this commit.
+        if (error instanceof Error && error.name === TILE_AGGREGATE_BUDGET_ERROR) {
+          const reclaimable = await inspectReclaimableLibraryBytes();
+          throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
+            estimatedBytes,
+            Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - await aggregateSnapshotBytes(tileDocumentId)),
+            reclaimable.totalBytes,
+            reclaimable.versionBytes,
+          ));
+        }
+        throw error;
+      }
       const receipt = { tileDocumentId, estimatedBytes, fidelity };
       if (reservation !== null) { Object.freeze(receipt); freshSnapshotReceipts.set(receipt, reservation); }
       return receipt;

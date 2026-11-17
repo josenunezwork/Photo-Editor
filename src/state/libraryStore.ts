@@ -899,14 +899,16 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const now = Date.now();
     const result = await appendProjectDocument(projectId, ref, now);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
-    // Resolving would tell the caller a photo was added that was not.
-    if (result.status === 'missing') throw new LibraryProjectMissingError();
+    // Resolving would tell the caller a photo was added that was not: the
+    // project is gone, or in Recently deleted.
+    if (result.status !== 'changed') throw new LibraryProjectMissingError();
   },
 
   addDocumentsToProject: async (projectId, refs) => {
+    if (refs.length === 0) return;
     const result = await appendProjectDocuments(projectId, refs, Date.now());
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
-    if (result.status === 'missing') throw new LibraryProjectMissingError();
+    if (result.status !== 'changed') throw new LibraryProjectMissingError();
   },
 
   removeDocumentFromProject: async (projectId, documentId) => {

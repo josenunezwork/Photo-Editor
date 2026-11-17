@@ -18,6 +18,7 @@ import {
   saveProject,
 } from './libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from './types';
+import { useLibraryStore } from '@/state/libraryStore';
 
 /**
  * A thumbnail-sized data URL with the byte length of a real 192px PNG preview
@@ -333,5 +334,52 @@ describe('project thumbnails in their own store', () => {
     expect(row.documents.map((doc) => doc.thumbnail)).toEqual([first, second, null]);
 
     await expect(appendProjectDocuments('twins', [photo(3)], 70)).rejects.toThrow(DUPLICATE_DOCUMENT_ID_MESSAGE);
+  });
+
+  it('adds nothing to a project in Recently deleted, and the add facades say so', async () => {
+    await saveProject({ ...emptyProject('trashed'), documents: [photo(1)], deletedAt: 5 });
+
+    const direct = await appendProjectDocuments('trashed', [photo(2)], 10);
+    expect(direct.status).toBe('no-op');
+    await expect(useLibraryStore.getState().addDocumentsToProject('trashed', [photo(3)])).rejects.toMatchObject({ name: 'LibraryProjectMissingError' });
+    await expect(useLibraryStore.getState().addDocumentToProject('trashed', photo(4))).rejects.toMatchObject({ name: 'LibraryProjectMissingError' });
+    expect((await loadProject('trashed'))?.documents.map((doc) => doc.id)).toEqual(['ref-1']);
+  });
+
+  it('refuses a third photo reusing an id two old photos already share', async () => {
+    const legacy = { ...emptyProject('twins'), documents: [photo(1, realisticThumbnail(1, 500)), photo(1, realisticThumbnail(2, 500))] };
+    await putLegacyRow(legacy);
+
+    await expect(appendProjectDocuments('twins', [photo(1, null)], 10)).rejects.toThrow(DUPLICATE_DOCUMENT_ID_MESSAGE);
+    expect((await loadProject('twins'))?.documents).toHaveLength(2);
+    // Removing one of the pair is allowed; the count only shrinks.
+    expect((await mutateProject('twins', (project) => ({ ...project, documents: project.documents.slice(0, 1) }))).status).toBe('changed');
+  });
+
+  it('does not replace a grid thumbnail when its id names more than one photo', async () => {
+    const first = realisticThumbnail(1, 500);
+    const second = realisticThumbnail(2, 500);
+    await putLegacyRow({ ...emptyProject('twins'), documents: [photo(1, first), photo(1, second)] });
+
+    const result = await replaceProjectDocumentThumbnail('twins', 'ref-1', () => true, realisticThumbnail(3, 500));
+
+    expect(result.status).toBe('no-op');
+    freshTab();
+    expect((await loadProject('twins'))?.documents.map((doc) => doc.thumbnail)).toEqual([first, second]);
+  });
+
+  it('never hands a storage revision back to callers, even one a caller supplied', async () => {
+    await saveProject(emptyProject());
+    const smuggled = { ...photo(1), thumbnailRev: 'caller-made' } as LibraryDocumentRef;
+
+    const appended = await appendProjectDocuments('big', [smuggled], 10);
+    const rated = await mutateProject('big', (project) => ({ ...project, name: 'Renamed' }));
+
+    for (const result of [appended, rated]) {
+      expect(result.status).toBe('changed');
+      if (result.status === 'changed') expect(result.project.documents.every((doc) => !('thumbnailRev' in doc))).toBe(true);
+    }
+    expect((await loadProject('big'))?.documents.every((doc) => !('thumbnailRev' in doc))).toBe(true);
+    expect((await rawRead<{ documents: { thumbnailRev?: string }[] }>('projects', 'big')).documents[0]?.thumbnailRev).not.toBe('caller-made');
   });
 });
