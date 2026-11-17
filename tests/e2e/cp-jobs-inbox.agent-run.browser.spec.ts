@@ -127,7 +127,7 @@ async function seedReviewToJobsSnapshot(page: Page): Promise<void> {
   }));
 }
 
-test('CP15 Jobs inbox: the header Close control dismisses the inbox opened by the planner deep link', async ({ page }) => {
+test('CP15 Jobs inbox: the header Close control dismisses the inbox opened by the planner deep link and returns to the project', async ({ page }) => {
   test.setTimeout(180_000);
   const errors = collectBrowserErrors(page);
   const detail = await prepareProject(page, 'Jobs inbox deep link');
@@ -140,19 +140,25 @@ test('CP15 Jobs inbox: the header Close control dismisses the inbox opened by th
   await expect(jobs.getByRole('article').filter({ hasText: 'Social Pack Starter' })).toBeVisible({ timeout: 60_000 });
 
   // The control this case exists for. A real pointer click, actionability
-  // checks on: the inbox must go away and the planner must still be there.
+  // checks on: the inbox must go away. Jobs replaced the planner (it does not
+  // stack on it), so closing returns to the project with focus on its
+  // automation entry.
   const close = jobs.getByRole('button', { name: 'Close automation jobs' });
   await expect(close).toBeVisible();
   await close.click();
 
   await expect(jobs).toHaveCount(0);
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
-  // Closing hands the keyboard back to the control that opened the inbox.
-  await expect(viewJobs).toBeFocused();
+  await expect(planner).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Project title' })).toHaveValue('Jobs inbox deep link');
+  // The opener lived in the replaced planner, so focus must land on a real control in the Project Hub, never be lost.
+  await expect.poll(() => page.evaluate(() => {
+    const active = document.activeElement;
+    return active !== null && active !== document.body && document.querySelector('[aria-label="Project Hub"], section[aria-label="Project Hub"], [role="region"][aria-label="Project Hub"]')?.contains(active) === true;
+  })).toBe(true);
   errors.assertClean();
 });
 
-test('CP15 Jobs inbox: Escape still dismisses the deep-linked inbox and keeps the planner', async ({ page }) => {
+test('CP15 Jobs inbox: Escape still dismisses the deep-linked inbox and returns to the project', async ({ page }) => {
   // The route that already worked. Pinned alongside the fix so a regression in
   // either direction is attributable, and because the two share one handler.
   test.setTimeout(180_000);
@@ -167,8 +173,13 @@ test('CP15 Jobs inbox: Escape still dismisses the deep-linked inbox and keeps th
 
   await page.keyboard.press('Escape');
   await expect(jobs).toHaveCount(0);
-  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
-  await expect(viewJobs).toBeFocused();
+  await expect(planner).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Project title' })).toHaveValue('Jobs inbox escape');
+  // The opener lived in the replaced planner, so focus must land on a real control in the Project Hub, never be lost.
+  await expect.poll(() => page.evaluate(() => {
+    const active = document.activeElement;
+    return active !== null && active !== document.body && document.querySelector('[aria-label="Project Hub"], section[aria-label="Project Hub"], [role="region"][aria-label="Project Hub"]')?.contains(active) === true;
+  })).toBe(true);
   errors.assertClean();
 });
 

@@ -140,6 +140,7 @@ function InspectionOverlay({
         ref={scrollRef}
         className="focus-ring min-h-0 flex-1 cursor-grab touch-none select-none overflow-auto bg-canvas p-4 active:cursor-grabbing"
         tabIndex={0}
+        role="group"
         aria-label={COPY.inspectViewport}
         onPointerDown={pan.onPointerDown} onPointerMove={pan.onPointerMove}
         onPointerUp={pan.onPointerUp} onPointerCancel={pan.onPointerCancel}

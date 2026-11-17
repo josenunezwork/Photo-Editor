@@ -538,7 +538,8 @@ test('mounted Adaptive Batch Treatment stays local through inspect, canary, appr
   await expect(jobsDialog).toBeVisible();
   await expect.poll(async () => jobsDialog.getByText(automationJobPhotoCountsLabel({ processed: 2, skipped: 0 }, false), { exact: true }).count(), { timeout: 60_000 }).toBeGreaterThan(0);
   await expect(jobsDialog).toContainText(/2 processed/);
-  await expect(page.getByText(/2 export|Exports.*2/i).first()).toBeVisible();
+  // The export count now lives in the job card's progress row (the planner that showed it is replaced by Jobs).
+  await expect(jobsDialog).toContainText(/2 browser download requests initiated/);
   expect(await page.evaluate(() => (window as Window & { __adaptiveNetworkCalls?: number }).__adaptiveNetworkCalls ?? 0)).toBe(0);
   expect(await api.getProjectAnalytics(project.id)).toEqual(beforeLibrary);
   expect(await storedProjects()).toEqual(beforeStoredProjects);
