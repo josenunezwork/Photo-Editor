@@ -61,6 +61,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 | [Agent engine and UX rounds UX31–UX42](docs/plan/22-agent-engine-ux-september-29.md) | 12 | 2026-09-29: explicit effects and numeric bindings, refusal recovery, History containment, continuation and focus, preview cancellation, and the qualified closeout. Interrupted results and dated limits remain with each entry. |
 | [Agent engine and UX chronology UX43–UX254](docs/plan/23-agent-engine-ux-september-30-october-03.md) | 137 | 2026-09-29 → 2026-10-03: preparation, review, recovery, native editor and agent workflows, parallel source checkpoints, and the shared qualified closeout preceding published `94eb32eaf`. Original chronology, evidence, residuals and manual qualification limits are retained. |
 | [Adjustment drag measurements](docs/plan/24-adjustment-feel-measurements.md) | 57 | 2026-11-15: display-preview timings, browser proof and remaining acceptance limits. |
+| [Native editing above the GPU texture limit](docs/plan/25-native-editing-above-texture-limit.md) | 1 | 2026-11-17: deferred plan for paged rasters and region rendering so photos above MAX_TEXTURE_SIZE edit at native size; measurements on an M5 Pro, halo table, lane order. |
 
 ## Open work
 
@@ -534,6 +535,12 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   did not newly qualify dedicated Content-Aware Scale VoiceOver, actual 200% zoom,
   coarsened-clock latency, or the 512 MiB retained-byte ceiling. These remain
   distinct from the recorded automated passes.
+- ⬜ **Native editing above the GPU texture limit (deferred, 2026-11-17)** — photos with a side above the
+  device's `MAX_TEXTURE_SIZE` are refused and offered **Keep Smaller Version**. Apple Silicon reports 16,384 px, so
+  today's 48–50 MP camera photos open at native size there; only 8,192 px devices are affected. The fix is an
+  eight-lane engine programme (paged rasters, region rendering, sparse selections, streamed export), planned in
+  [archive 25](docs/plan/25-native-editing-above-texture-limit.md). Deferred by the planning session under the
+  owner's delegation: high cost and risk to Undo for a minority of machines.
 
 RF1's manual Cancel-attribution and VoiceOver checks were reported passed by the
 owner on 2026-09-10; they are recorded in [archive 15](docs/plan/15-september-08-10-quality-and-performance.md).
