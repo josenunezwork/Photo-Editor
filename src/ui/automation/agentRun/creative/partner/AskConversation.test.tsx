@@ -40,7 +40,7 @@ describe('Ask conversation unmet-clause card', () => {
     expect(within(card).queryByRole('heading', { name: ASK_COPY.remaining })).toBeNull();
   });
 
-  it('clears the unmet-clause card on Keep and Discard', async () => {
+  it('clears carried unmet clauses after a complete Keep and clears the card on Discard', async () => {
     const draftWithUnmet = await withUnmetClause();
     const rendered = render(<AskConversation view={draftWithUnmet} />);
     expect(screen.getByRole('region', { name: ASK_COPY.remaining })).not.toBeNull();
@@ -53,6 +53,23 @@ describe('Ask conversation unmet-clause card', () => {
     const discarded = await withUnmetClause({ currentDraft: null, publication: 'none', publicationReview: null, displayedFrame: null,
       presentation: 'live-document' });
     rendered.rerender(<AskConversation view={discarded} />);
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+  });
+
+  it('retains unfinished work after a partial Keep until the draft is discarded', async () => {
+    const decision = { decisionId: 'partial-1', kind: 'partial' as const, attempt: creativeAssignmentAttemptFixtureV1(),
+      branchIds: ['branch-1'], clauseIds: ['clause-unsupported'], delegatedResolutionAllowed: false };
+    const draft = await withUnmetClause({ decision });
+    const rendered = render(<AskConversation view={draft} />);
+    const kept: CreativeAssignmentViewV1 = { ...draft, publication: 'committed', decision: null, publicationReview: null,
+      displayedFrame: null, presentation: 'live-document', announcement: { id: 'announcement-partial', code: 'partial' } };
+    rendered.rerender(<AskConversation view={kept} />);
+    const card = screen.getByRole('region', { name: ASK_COPY.remaining });
+    expect(within(card).getByRole('heading', { name: ASK_COPY.partial })).not.toBeNull();
+    expect(within(card).getByText('Give it a vintage film look')).not.toBeNull();
+    expect(within(card).getByText(ASK_SUPPORT_COPY.unsupported)).not.toBeNull();
+
+    rendered.rerender(<AskConversation view={{ ...kept, currentDraft: null, publication: 'none', announcement: null }} />);
     expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
   });
 
