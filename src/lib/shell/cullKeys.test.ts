@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type CullAction, cullActionAdvances, cullKeyAction } from './cullKeys';
+import { type CullAction, CULL_SHORTCUT_HINTS, cullActionAdvances, cullKeyAction } from './cullKeys';
 
 describe('cullKeyAction', () => {
   it('navigates with the arrow keys', () => {
@@ -82,4 +82,10 @@ it('maps Z to deliberate zoom without advancing', () => {
   expect(cullKeyAction('z')).toEqual({ type: 'zoom' });
   expect(cullKeyAction('Z')).toEqual({ type: 'zoom' });
   expect(cullActionAdvances({ type: 'zoom' })).toBe(false);
+});
+
+it('documents the next-photo step for every advancing rating and flag shortcut', () => {
+  for (const shortcut of ['1–5', 'P', 'X']) {
+    expect(CULL_SHORTCUT_HINTS.find(hint => hint.shortcut === shortcut)?.action).toContain('next');
+  }
 });
