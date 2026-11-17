@@ -19,21 +19,30 @@ export function importedFiles(seeds: string[], root?: string): Set<string>;
 export function isInfrastructure(path: string): boolean;
 export function parseOptions(argv: string[]): { full: boolean; only?: string; allowConcurrent: boolean; plan: boolean; failFast: boolean; checkJobs: boolean };
 export function changedFiles(root?: string, baseRef?: string): string[] | null;
-export function planGroups(options: { full?: boolean; only?: string }, changed: string[] | null, dependencies?: Map<string, Set<string>>): (TestGroup & { selected: boolean; selectionReason: string })[];
+export function planGroups(options: { full?: boolean; only?: string }, changed: string[] | null, dependencies?: Map<string, Set<string>>, manifest?: string | null): (TestGroup & { selected: boolean; selectionReason: string })[];
 export function competingJobs(output: string, pid: number): { pid: number; ppid: number; command: string }[];
 export function testSteps(groups: string[]): { name: string; command: string; args: string[]; env: Record<string, string> }[];
 export function browserWorkers(maximum: number, environment?: Record<string, string | undefined>): number;
 export function unitGroups(value?: string): string[];
 
-export interface GateStep { name: string; command: string; args: string[]; env: Record<string, string>; needsBuild?: boolean; overlapGroup?: string; after?: string[]; serialGroup?: string; unitFiles?: string[]; unitReport?: string; browser?: boolean; }
+export interface GateStep { name: string; command: string; args: string[]; env: Record<string, string>; needsBuild?: boolean; overlapGroup?: string; after?: string[]; serialGroup?: string; unitFiles?: string[]; unitReport?: string; browser?: boolean; narrowed?: string; }
 export function staticSteps(options?: { full: boolean; selected?: string[]; parallel?: boolean }): GateStep[];
 export function failureReasons(output: string, code: number): string[];
-export function runSteps(steps: GateStep[], failFast: boolean, execute?: (step: GateStep) => Promise<{code: number; output: string; cpuSeconds?: number; idleCores?: number}>): Promise<{ results: {name: string; code: number; reasons: string[]; seconds: number}[]; skipped: string[] }>;
+export function runSteps(steps: GateStep[], failFast: boolean, execute?: (step: GateStep) => Promise<{code: number; output: string; cpuSeconds?: number; idleCores?: number}>, narrow?: (step: GateStep, output: string) => GateStep): Promise<{ results: {name: string; code: number; reasons: string[]; seconds: number}[]; skipped: string[] }>;
 export function main(argv?: string[]): Promise<void>;
 
 export const UNIT_GUARDS: string[][];
 export const MAX_CHANGED_FILES: number;
-export function unitFallback(options: { full?: boolean }, changed: string[] | null): string | null;
+export function unitFallback(options: { full?: boolean }, changed: string[] | null, manifest?: string | null): string | null;
+export const GATE_SCRIPT_ROOTS: string[];
+export function npmScriptReferences(text: string): Set<string>;
+export function scriptClosure(scripts: Record<string, string>, seeds: Iterable<string>, readSource?: (file: string) => string): Set<string>;
+export function manifestChange(before: string, after: string, references: Iterable<string>, readSource?: (file: string) => string): string | null;
+export function invokedScriptReferences(root?: string): Set<string>;
+export function packageManifestChange(root?: string, baseRef?: string): string | null;
+export function failedBrowserTests(output: string): [string, string][] | null;
+export function failedUnitFiles(report: string, expected: string[], root?: string): string[] | null;
+export function narrowRetry(step: GateStep, output: string, root?: string): GateStep;
 export function selectUnitFiles(related: string[], all: string[]): string[];
 export function discoverUnitFiles(groups: string[], base?: string): string[];
 export function scopeLine(scope: string, units: {related: boolean; selected: number; total: number; proven?: boolean}, ran: string[]): string;

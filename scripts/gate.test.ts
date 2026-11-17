@@ -8,6 +8,7 @@ import {
   unitGroups, browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, testSteps, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
+  manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry, failedBrowserTests,
 } from './gate.mjs';
 
 // A landing gate started with a named base exports it to this process; the fixtures below test the default base.
@@ -641,5 +642,150 @@ describe('hosted gate scope', () => {
   it('includes imported contracts through the existing dependency scope', () => {
     expect(planGroups({}, ['src/lib/shared.ts'], new Map([['hosted-browser', new Set(['src/lib/shared.ts'])]]))
       .find(group => group.id === 'hosted-browser')?.selected).toBe(true);
+  });
+});
+
+describe('package.json as shared infrastructure', () => {
+  const manifest = (scripts: Record<string, string>, extra: Record<string, unknown> = {}) => JSON.stringify({
+    name: 'fixture', type: 'module', dependencies: { react: '1.0.0' }, devDependencies: { vitest: '3.0.0' }, ...extra,
+    scripts: { gate: 'node scripts/gate.mjs', verify: 'npm run typecheck && npm run build', typecheck: 'tsc', build: 'vite build', 'test:parallel': 'vitest run', ...scripts },
+  });
+  const base = manifest({});
+  it('ignores an alias that no gate, Vitest or Playwright command runs', () => {
+    expect(manifestChange(base, manifest({ 'photos:resize': 'node scripts/resize.mjs' }), ['test:parallel'])).toBeNull();
+    expect(manifestChange(base, manifest({ build: 'vite build', 'docs:serve': 'vite' }), [])).toBeNull();
+  });
+  it('counts a script the gate reaches directly, through verify, through a hook or through a test reference', () => {
+    expect(manifestChange(base, manifest({ typecheck: 'tsc --noEmit' }), [])).toBe('package.json script typecheck changed');
+    expect(manifestChange(base, manifest({ prebuild: 'node scripts/stamp.mjs' }), [])).toBe('package.json script prebuild changed');
+    expect(manifestChange(base, manifest({ 'test:parallel': 'vitest run --bail' }), ['test:parallel'])).toContain('test:parallel');
+    expect(manifestChange(base, manifest({ 'automation:check': 'node a.mjs' }), ['automation:check'])).toContain('automation:check');
+    // A script reached through a file another reached script runs counts; a tool's own usage text does not.
+    const sources: Record<string, string> = { 'scripts/pins.mjs': "spawnSync('npm', ['run', 'automation:check'])" };
+    const withPins = manifest({ pins: 'node scripts/pins.mjs', 'automation:check': 'node a.mjs' });
+    const pinsBase = manifest({ pins: 'node scripts/pins.mjs', 'automation:check': 'node b.mjs' });
+    expect(manifestChange(pinsBase, withPins, ['pins'], file => sources[file] ?? '')).toBe('package.json script automation:check changed');
+    expect(manifestChange(pinsBase, withPins, [], file => sources[file] ?? '')).toBeNull();
+    expect(invokedScriptReferences().has('method')).toBe(false);
+    // A script the base reached and the edit detached still changed what runs.
+    expect(manifestChange(base, manifest({ verify: 'npm run build' }), [])).toBe('package.json script verify changed');
+  });
+  it.each([
+    ['dependencies', { dependencies: { react: '2.0.0' } }], ['devDependencies', { devDependencies: { vitest: '3.1.0' } }],
+    ['overrides', { overrides: { esbuild: '1.0.0' } }], ['engines', { engines: { node: '>=24' } }], ['type', { type: 'commonjs' }],
+  ])('always counts %s', (key, extra) => {
+    const changed = manifest({}, extra);
+    expect(manifestChange(base, changed, [])).toBe(`package.json ${key} changed`);
+    expect(unitFallback({}, ['package.json'], manifestChange(base, changed, []))).toBe(`shared test infrastructure changed: package.json ${key} changed`);
+    expect(selected(['package.json'], {})).toHaveLength(TEST_GROUPS.length);
+  });
+  it('fails open for unreadable manifests and an unknown comparison', () => {
+    expect(manifestChange('{', base, [])).toContain('could not be compared');
+    expect(manifestChange('[]', base, [])).toContain('could not be compared');
+    expect(unitFallback({}, ['package.json'])).toContain('package.json');
+    expect(unitFallback({}, ['package.json', 'package-lock.json'], null)).toContain('package-lock.json');
+  });
+  it('reads script references from the gate, configs, runners and tests in this repository', () => {
+    const references = invokedScriptReferences();
+    for (const name of ['test:parallel', 'test:e2e', 'test:e2e:agent-run', 'pins', 'ui:census', 'automation:artifacts:check']) expect(references.has(name), name).toBe(true);
+    const real = readFileSync('package.json', 'utf8');
+    const parsed = JSON.parse(real) as { scripts: Record<string, string> };
+    expect(manifestChange(real, JSON.stringify({ ...parsed, scripts: { ...parsed.scripts, 'zz:people-only-alias': 'echo hi' } }), references)).toBeNull();
+    expect(manifestChange(real, JSON.stringify({ ...parsed, scripts: { ...parsed.scripts, typecheck: 'tsc --noEmit --pretty' } }), references)).toBe('package.json script typecheck changed');
+  });
+  it('gives a scoped plan for an alias-only diff and all units for a dependency change against the merge base', () => {
+    const root = temporaryRoot();
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+    git('init', '-b', 'main');
+    git('config', 'user.email', 'fixture@example.com'); git('config', 'user.name', 'Fixture');
+    writeFileSync(resolve(root, 'package.json'), base);
+    git('add', '.'); git('commit', '-m', 'base'); git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    writeFileSync(resolve(root, 'package.json'), manifest({ 'photos:resize': 'node scripts/resize.mjs' }));
+    const changed = changedFiles(root);
+    expect(changed).toEqual(['package.json']);
+    const alias = packageManifestChange(root);
+    expect(alias).toBeNull();
+    expect(unitFallback({}, changed, alias)).toBeNull();
+    expect(planGroups({}, changed, new Map(), alias).filter(group => group.selected).map(group => group.id)).toEqual(['editor-unit', 'default-browser', 'ask-engine']);
+    writeFileSync(resolve(root, 'package.json'), manifest({}, { devDependencies: { vitest: '4.0.0' } }));
+    const dependency = packageManifestChange(root);
+    expect(dependency).toBe('package.json devDependencies changed');
+    expect(planGroups({}, changed, new Map(), dependency).filter(group => group.selected)).toHaveLength(TEST_GROUPS.length);
+    expect(packageManifestChange(root, 'no-such-ref')).toContain('merge base unavailable');
+  });
+});
+
+describe('narrow reruns after a failure', () => {
+  const report = (root: string, rows: [string, string][]) => {
+    const path = resolve(root, 'shard.json');
+    writeFileSync(path, JSON.stringify({ success: false, testResults: rows.map(([file, status]) => ({ name: resolve(root, file), status, assertionResults: [] })) }));
+    return path;
+  };
+  const unitStep = (root: string, files: string[], path: string) => ({
+    name: 'unit:source-1', command: 'npm', args: ['run', 'test:parallel', '--', '--reporter=json', `--outputFile=${path}`],
+    env: { GATE_UNIT_FILES: JSON.stringify(files) }, unitFiles: files, unitReport: path, overlapGroup: 'landing',
+  });
+  const playwright = [
+    'Running 120 tests using 3 workers', '  ✘  4 [chromium-desktop] › tests/e2e/editor-canary.spec.ts:40:3 › crop (3.1s)',
+    '  2 failed', '    [chromium-desktop] › tests/e2e/editor-canary.spec.ts:40:3 › crop ──',
+    '  1) [chromium-desktop] › tests/e2e/editor-canary.spec.ts:40:3 › crop at 1440 ─────',
+    '  2) [chromium-narrow] › tests/e2e/responsive-canary.spec.ts:12:1 › stacks the dock ─────',
+    '  3) [chromium-desktop] › tests/e2e/editor-canary.spec.ts:40:3 › crop at 1280 ─────', '  117 passed (4.0m)',
+  ].join('\n');
+  const browserStep = { name: 'default-browser', command: 'npm', args: ['run', 'test:e2e', '--', '--project=chromium-desktop', '--project=chromium-narrow', '--project=chromium-hosted'], env: {}, overlapGroup: 'landing' };
+
+  it('reruns only the unit files without a passing verdict', () => {
+    const root = temporaryRoot();
+    const files = ['src/a.test.ts', 'src/b.test.ts', 'src/c.test.ts', 'src/d.test.ts'];
+    const path = report(root, [['src/a.test.ts', 'passed'], ['src/b.test.ts', 'failed'], ['src/c.test.ts', 'passed']]);
+    const narrowed = narrowRetry(unitStep(root, files, path), '', root);
+    expect(narrowed.unitFiles).toEqual(['src/b.test.ts', 'src/d.test.ts']);
+    expect(JSON.parse(narrowed.env.GATE_UNIT_FILES)).toEqual(['src/b.test.ts', 'src/d.test.ts']);
+    expect(narrowed.unitReport).toBe(resolve(root, 'shard.rerun.json'));
+    expect(narrowed.args).toContain(`--outputFile=${resolve(root, 'shard.rerun.json')}`);
+    expect(narrowed.args).not.toContain(`--outputFile=${path}`);
+  });
+  it('reruns a whole shard when its report is missing or names no failure', () => {
+    const root = temporaryRoot();
+    const files = ['src/a.test.ts', 'src/b.test.ts'];
+    const missing = unitStep(root, files, resolve(root, 'absent.json'));
+    expect(narrowRetry(missing, '', root)).toBe(missing);
+    const clean = unitStep(root, files, report(root, [['src/a.test.ts', 'passed'], ['src/b.test.ts', 'passed']]));
+    expect(narrowRetry(clean, '', root)).toBe(clean);
+  });
+  it('reruns only the failed browser tests and their projects', () => {
+    expect(failedBrowserTests(playwright)).toEqual([['chromium-desktop', 'tests/e2e/editor-canary.spec.ts:40'], ['chromium-narrow', 'tests/e2e/responsive-canary.spec.ts:12']]);
+    expect(narrowRetry(browserStep, playwright).args).toEqual(['run', 'test:e2e', '--', '--project=chromium-desktop', '--project=chromium-narrow',
+      'tests/e2e/editor-canary.spec.ts:40', 'tests/e2e/responsive-canary.spec.ts:12']);
+    const agent = { ...browserStep, name: 'ask-engine', args: ['run', 'test:e2e:agent-run', '--', '--project=chromium-agent-run'] };
+    expect(narrowRetry(agent, '  1) [chromium-agent-run] › tests/e2e/ask.agent-run.browser.spec.ts:9:1 › keeps ─').args)
+      .toEqual(['run', 'test:e2e:agent-run', '--', '--project=chromium-agent-run', 'tests/e2e/ask.agent-run.browser.spec.ts:9']);
+  });
+  it('reruns a whole browser suite when tests were interrupted, unrun or never listed', () => {
+    for (const output of [`${playwright}\n  40 did not run`, `${playwright}\n  1 interrupted`, 'Error: globalSetup failed', '']) {
+      expect(narrowRetry(browserStep, output)).toBe(browserStep);
+    }
+    const census = { name: 'ui-census', command: 'npm', args: ['run', 'ui:census'], env: {} };
+    expect(narrowRetry(census, playwright)).toBe(census);
+  });
+  it('a failed group reruns only its failed ids and still reruns before counting red', async () => {
+    const root = temporaryRoot();
+    const files = ['src/a.test.ts', 'src/b.test.ts'];
+    const path = report(root, [['src/a.test.ts', 'passed'], ['src/b.test.ts', 'failed']]);
+    const steps = [unitStep(root, files, path), browserStep];
+    const calls: { name: string; files?: string; args: string[] }[] = [];
+    const result = await runSteps(steps, false, async step => {
+      calls.push({ name: step.name, files: step.env.GATE_UNIT_FILES, args: step.args });
+      const first = calls.filter(call => call.name === step.name).length === 1;
+      return { code: first ? 1 : 0, output: step.name === 'default-browser' ? playwright : 'FAIL src/b.test.ts' };
+    }, (step, output) => narrowRetry(step, output, root));
+    expect(result.results.map(row => row.code)).toEqual([0, 0]);
+    expect(calls.map(call => call.name)).toEqual(['unit:source-1', 'default-browser', 'unit:source-1', 'default-browser']);
+    expect(JSON.parse(calls[2].files ?? '[]')).toEqual(['src/b.test.ts']);
+    expect(calls[3].args).toEqual(['run', 'test:e2e', '--', '--project=chromium-desktop', '--project=chromium-narrow',
+      'tests/e2e/editor-canary.spec.ts:40', 'tests/e2e/responsive-canary.spec.ts:12']);
+    // A repeated failure stays red only after its own rerun.
+    const repeated = await runSteps([browserStep, { ...browserStep, name: 'peer' }], false, async step => ({ code: step.name === 'peer' ? 0 : 1, output: playwright }));
+    expect(repeated.results.map(row => row.code)).toEqual([1, 0]);
   });
 });
