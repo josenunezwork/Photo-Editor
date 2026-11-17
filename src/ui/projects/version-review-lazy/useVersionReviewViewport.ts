@@ -65,21 +65,24 @@ export function clampNormalizedCenter(
   };
 }
 
-function paintPatchCanvas(
-  canvas: HTMLCanvasElement | null,
-  pixels: { width: number; height: number; data: Uint8Array },
-): boolean {
-  if (!canvas) return false;
+function toPatchImageData(pixels: { width: number; height: number; data: Uint8Array }): ImageData | null {
   try {
-    canvas.width = pixels.width;
-    canvas.height = pixels.height;
+    const clamped = new Uint8ClampedArray(pixels.data);
+    return typeof ImageData === 'function'
+      ? new ImageData(clamped, pixels.width, pixels.height)
+      : ({ data: clamped, width: pixels.width, height: pixels.height } as ImageData);
+  } catch {
+    return null;
+  }
+}
+
+function paintPatchImage(canvas: HTMLCanvasElement | null, image: ImageData | null): boolean {
+  if (!canvas || !image) return false;
+  try {
+    canvas.width = image.width;
+    canvas.height = image.height;
     const context = canvas.getContext('2d');
     if (!context) return false;
-    const clamped = new Uint8ClampedArray(pixels.data);
-    const image =
-      typeof ImageData === 'function'
-        ? new ImageData(clamped, pixels.width, pixels.height)
-        : ({ data: clamped, width: pixels.width, height: pixels.height } as ImageData);
     context.putImageData(image, 0, 0);
     return true;
   } catch {
@@ -105,6 +108,8 @@ export function useVersionReviewViewport(input: {
   const stageRef = useRef<HTMLDivElement>(null);
   const headPatchCanvas = useRef<HTMLCanvasElement>(null);
   const versionPatchCanvas = useRef<HTMLCanvasElement>(null);
+  const headPatchImageRef = useRef<ImageData | null>(null);
+  const versionPatchImageRef = useRef<ImageData | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -122,6 +127,7 @@ export function useVersionReviewViewport(input: {
   const [stageSize, setStageSize] = useState(DEFAULT_STAGE_SIZE);
   const [headPatch, setHeadPatch] = useState<DetailPatchRect | null>(null);
   const [versionPatch, setVersionPatch] = useState<DetailPatchRect | null>(null);
+  const [detailState, setDetailState] = useState<'idle' | 'loading' | 'ready'>('idle');
 
   const headMeta: VersionReviewMetadata | undefined =
     'metadata' in input.headPreview ? input.headPreview.metadata : undefined;
@@ -350,13 +356,17 @@ export function useVersionReviewViewport(input: {
     const versionNeeds = input.versionPreview.status === 'ready' && needsDetail(versionMeta);
 
     if (!headNeeds && !versionNeeds) {
+      headPatchImageRef.current = null;
+      versionPatchImageRef.current = null;
       setHeadPatch(null);
       setVersionPatch(null);
+      setDetailState('idle');
       clearPatchCanvas(headPatchCanvas.current);
       clearPatchCanvas(versionPatchCanvas.current);
       return undefined;
     }
 
+    setDetailState('loading');
     let cancelled = false;
     const timer = globalThis.setTimeout(() => {
       input.prepare(async () => {
@@ -374,37 +384,55 @@ export function useVersionReviewViewport(input: {
           };
         };
 
-        if (headNeeds && headMeta) {
-          const loaded = await loadRegion(input.headTileId, computeRegion(headMeta));
-          if (cancelled || !input.current()) return;
-          if (loaded && paintPatchCanvas(headPatchCanvas.current, loaded.pixels)) {
-            setHeadPatch({
-              x: loaded.x,
-              y: loaded.y,
-              width: loaded.pixels.width,
-              height: loaded.pixels.height,
-            });
-          }
+        const headLoaded =
+          headNeeds && headMeta
+            ? await loadRegion(input.headTileId, computeRegion(headMeta))
+            : null;
+        if (cancelled || !input.current()) return;
+
+        const versionLoaded =
+          versionNeeds && versionMeta
+            ? await loadRegion(input.versionTileId, computeRegion(versionMeta))
+            : null;
+        if (cancelled || !input.current()) return;
+
+        // Commit both native-resolution crops in the same frame so one pane never sharpens before the other.
+        const nextHeadImage = headLoaded ? toPatchImageData(headLoaded.pixels) : null;
+        const nextVersionImage = versionLoaded ? toPatchImageData(versionLoaded.pixels) : null;
+
+        if (headLoaded && nextHeadImage && paintPatchImage(headPatchCanvas.current, nextHeadImage)) {
+          headPatchImageRef.current = nextHeadImage;
+          setHeadPatch({
+            x: headLoaded.x,
+            y: headLoaded.y,
+            width: headLoaded.pixels.width,
+            height: headLoaded.pixels.height,
+          });
         } else {
+          headPatchImageRef.current = null;
           setHeadPatch(null);
           clearPatchCanvas(headPatchCanvas.current);
         }
 
-        if (versionNeeds && versionMeta) {
-          const loaded = await loadRegion(input.versionTileId, computeRegion(versionMeta));
-          if (cancelled || !input.current()) return;
-          if (loaded && paintPatchCanvas(versionPatchCanvas.current, loaded.pixels)) {
-            setVersionPatch({
-              x: loaded.x,
-              y: loaded.y,
-              width: loaded.pixels.width,
-              height: loaded.pixels.height,
-            });
-          }
+        if (
+          versionLoaded &&
+          nextVersionImage &&
+          paintPatchImage(versionPatchCanvas.current, nextVersionImage)
+        ) {
+          versionPatchImageRef.current = nextVersionImage;
+          setVersionPatch({
+            x: versionLoaded.x,
+            y: versionLoaded.y,
+            width: versionLoaded.pixels.width,
+            height: versionLoaded.pixels.height,
+          });
         } else {
+          versionPatchImageRef.current = null;
           setVersionPatch(null);
           clearPatchCanvas(versionPatchCanvas.current);
         }
+
+        setDetailState('ready');
       });
     }, 90);
 
@@ -444,6 +472,11 @@ export function useVersionReviewViewport(input: {
     [clampedCenter.u, clampedCenter.v, effectiveScale, stageSize.height, stageSize.width],
   );
 
+  const repaintPatches = useCallback(() => {
+    if (headPatchImageRef.current) paintPatchImage(headPatchCanvas.current, headPatchImageRef.current);
+    if (versionPatchImageRef.current) paintPatchImage(versionPatchCanvas.current, versionPatchImageRef.current);
+  }, []);
+
   return {
     mode,
     setMode,
@@ -457,6 +490,8 @@ export function useVersionReviewViewport(input: {
     versionPatchCanvas,
     headPatch,
     versionPatch,
+    detailState,
+    repaintPatches,
     setZoomToFit,
     setZoomScale,
     stepZoom,

@@ -180,7 +180,14 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     fireEvent.click(screen.getByRole('button', { name: VERSION_REVIEW_COPY.actualSize }));
     expect(document.querySelector('[data-version-review-zoom-readout]')?.textContent).toBe('100%');
 
-    await waitFor(() => expect(mocks.loadRegion).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-version-review-surface]')?.getAttribute(
+          'data-version-review-detail-state',
+        ),
+      ).toBe('ready'),
+    );
+    expect(mocks.loadRegion).toHaveBeenCalledTimes(2);
 
     const headStage = screen.getByRole('region', { name: VERSION_REVIEW_COPY.head });
     const initialTransform = (headStage.firstElementChild as HTMLElement).style.transform;

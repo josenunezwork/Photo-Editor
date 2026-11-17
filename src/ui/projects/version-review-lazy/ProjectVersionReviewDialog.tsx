@@ -153,6 +153,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
 
   useLayoutEffect(() => {
     previews.repaint();
+    viewport.repaintPatches();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Repaint only when layout mode swaps canvas elements.
   }, [viewport.mode]);
 
@@ -162,7 +163,11 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
   const pannable = viewport.zoomMode !== 'fit';
 
   return (
-    <div className="mt-2 flex min-w-0 flex-col gap-2.5" data-version-review-surface="true">
+    <div
+      className="mt-2 flex min-w-0 flex-col gap-2.5"
+      data-version-review-detail-state={viewport.detailState}
+      data-version-review-surface="true"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-panel-raised p-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <label className="shrink-0 text-[11px] font-medium text-secondary" htmlFor={chooserId}>
@@ -289,7 +294,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               time={COPY.added(props.target.addedAt)}
             />
             <div
-              className={`focus-ring relative h-[max(16rem,calc(100dvh-22rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              className={`focus-ring relative h-[max(14rem,calc(100dvh-26rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
               data-version-review-stage="head"
               onKeyDown={viewport.handleStageKeyDown}
               onPointerCancel={viewport.handlePointerUp}
@@ -324,7 +329,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               time={COPY.saved(previews.chosen.savedAt)}
             />
             <div
-              className={`focus-ring relative h-[max(16rem,calc(100dvh-22rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              className={`focus-ring relative h-[max(14rem,calc(100dvh-26rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
               data-version-review-stage="version"
               onKeyDown={viewport.handleStageKeyDown}
               onPointerCancel={viewport.handlePointerUp}
@@ -372,7 +377,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </div>
           <div
             aria-label={COPY.compareModeLabel}
-            className={`focus-ring relative h-[max(16rem,calc(100dvh-24rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
+            className={`focus-ring relative h-[max(14rem,calc(100dvh-28rem))] min-w-0 select-none overflow-hidden rounded border border-border bg-canvas ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
             data-version-review-stage="split"
             onKeyDown={viewport.handleStageKeyDown}
             onPointerCancel={viewport.handlePointerUp}
