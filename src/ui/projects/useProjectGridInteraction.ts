@@ -209,7 +209,9 @@ export function useProjectGridInteraction(ports: GridPorts) {
     };
   }, [ports.projectId, ports.pane]);
   // Every commit: refresh the refs, measure one tile, restore a saved scroll once the full height stands, follow
-  // layout moves above the grid, and finish a reveal whose photo is now mounted.
+  // layout moves above the grid, and finish a reveal whose photo is now mounted. State is set only when a measured
+  // value changes, so the every-commit run settles.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate every-commit measurement; setters are change-guarded
   useLayoutEffect(() => {
     latest.current = { shown: ports.shown, indexById, layout, range, start, end, viewport };
     revealer.current = reveal;
@@ -281,6 +283,9 @@ export function useProjectGridInteraction(ports: GridPorts) {
     renameOrigin.current = { id: photo.id, index: indexById.get(photo.id) ?? -1, opener: active };
     ports.rename(targets);
   };
+  // Runs after every commit to keep focus on the photo it belongs to as rows mount and unmount; focus state is set
+  // only when it changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberate every-commit focus repair; setter is change-guarded
   useLayoutEffect(() => {
     const shownChanged = prevShownRef.current !== ports.shown;
     prevShownRef.current = ports.shown;

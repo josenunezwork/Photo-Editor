@@ -70,7 +70,7 @@ function ProjectGridTileView({
   const rating = documentRating(ref);
   const flag = documentFlag(ref);
   const flagLabel = flagBadge(ref);
-  const call = <T,>(use: (actions: ProjectGridTileHost) => T): T | undefined => (host.current ? use(host.current) : undefined);
+  const call = <T,>(run: (actions: ProjectGridTileHost) => T): T | undefined => (host.current ? run(host.current) : undefined);
   return (
     <ProjectPhotoContextMenu disabled={working} onRename={() => call(actions => actions.renameFromMenu(ref))}>
     <div
