@@ -398,9 +398,8 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
       }
     } else {
       let bestSubMask: Float32Array | null = null;
-      // Contrast mattes already isolate a single object, and subject-confirmation clicks confirm
-      // the whole subject rather than carving out an interior colour patch (such as noodles or a label).
-      if (!options.preferWholeSubject && cutout.method !== 'contrast') {
+      // Subject-confirmation clicks keep the whole matte; ordinary marks may still target an interior detail.
+      if (!options.preferWholeSubject) {
         let subjectPixels = 0;
         for (let i = 0; i < cutout.alpha.length; i += 1) {
           if (cutout.alpha[i]! >= 96) subjectPixels += 1;
@@ -461,14 +460,6 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
     }
   }
 
-  if (!chosenWorkMask) {
-    const pointed = segmentBusySceneSubject(workBuffer, null, {
-      point: { x: (wx + 0.5) / work.width, y: (wy + 0.5) / work.height },
-    });
-    if (pointed?.status === 'cutout' && pointed.alpha[wy * work.width + wx]! >= 96) {
-      chosenWorkMask = Float32Array.from(pointed.alpha, v => v / 255);
-    }
-  }
 
   if (!chosenWorkMask) {
     let best: (typeof fuzzyCandidates)[number] | null = null;
@@ -484,10 +475,21 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
     }
     if (best) {
       chosenWorkMask = best.mask;
-    } else {
-      const spotRadius = Math.max(4, Math.round(Math.min(work.width, work.height) * 0.08));
-      chosenWorkMask = options.fallbackSpot(wx, wy, spotRadius, work.width, work.height);
     }
+  }
+
+  if (!chosenWorkMask) {
+    const pointed = segmentBusySceneSubject(workBuffer, null, {
+      point: { x: (wx + 0.5) / work.width, y: (wy + 0.5) / work.height },
+    });
+    if (pointed?.status === 'cutout' && pointed.alpha[wy * work.width + wx]! >= 96) {
+      chosenWorkMask = Float32Array.from(pointed.alpha, v => v / 255);
+    }
+  }
+
+  if (!chosenWorkMask) {
+    const spotRadius = Math.max(4, Math.round(Math.min(work.width, work.height) * 0.08));
+    chosenWorkMask = options.fallbackSpot(wx, wy, spotRadius, work.width, work.height);
   }
 
   const totalDocPixels = docWidth * docHeight;

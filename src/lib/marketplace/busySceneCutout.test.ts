@@ -139,10 +139,10 @@ describe('busySceneCutout', () => {
     // Table clutter touching borders
     scene.fillBox(0, 0, 95, 32, [145, 142, 136]);
     scene.fillBox(220, 0, 310, 36, [218, 218, 222]);
-    // Dominant central soup bowl
+    // Dominant central bowl
     scene.fillDisc(182, 132, 64, 64, [236, 234, 222]);
     scene.fillDisc(182, 132, 52, 52, [224, 198, 132]);
-    // Smaller side katsu dish touching the central bowl across a narrow contact
+    // Smaller side side dish touching the central bowl across a narrow contact
     scene.fillDisc(96, 98, 26, 26, [132, 72, 34]);
 
     const legacy = contrastSubjectCutout(scene);
@@ -218,4 +218,33 @@ describe('busySceneCutout', () => {
     expect(byRegion.alpha[110 * scene.width + 159]).toBe(0);
     expect(byRegion.alpha[110 * scene.width + 243]).toBe(0);
   });
+});
+
+
+it.each([20, 80])('keeps a matching pair on a gradient backdrop, gap %s', gap => {
+  const scene = makeCanvas(320, 220);
+  for (let y = 0; y < scene.height; y += 1) for (let x = 0; x < scene.width; x += 1) {
+    const t = x / scene.width;
+    scene.data.set([Math.round(220 - 140 * t), Math.round(220 - 130 * t), Math.round(225 - 100 * t), 255], (y * scene.width + x) * 4);
+  }
+  const left = 160 - gap / 2 - 40, right = 160 + gap / 2 + 40;
+  scene.fillDisc(left, 115, 40, 24, [140, 30, 30]);
+  scene.fillDisc(right, 118, 40, 24, [140, 30, 30]);
+  const contrast = contrastSubjectCutout(scene);
+  expect(contrast).not.toBeNull();
+  expect(isBusySceneOrMultiObject(scene, contrast)).toBe(false);
+  const result = segmentBusySceneSubject(scene);
+  expect(result?.status).toBe('cutout');
+  if (result?.status !== 'cutout') return;
+  expect(result.alpha[115 * scene.width + left]).toBe(255);
+  expect(result.alpha[118 * scene.width + right]).toBe(255);
+  expect(result.alpha[10 * scene.width + 10]).toBe(0);
+});
+
+it('does not treat three matching products as a pair', () => {
+  const scene = makeCanvas(320, 220);
+  paintShopShelfBackdrop(scene);
+  for (const x of [60, 160, 260]) scene.fillDisc(x, 110, 26, 44, [140, 30, 30]);
+  expect(isBusySceneOrMultiObject(scene, contrastSubjectCutout(scene))).toBe(true);
+  expect(segmentBusySceneSubject(scene)).toMatchObject({ status: 'ambiguous', reason: 'more-than-one-product' });
 });

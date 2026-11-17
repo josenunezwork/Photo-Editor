@@ -1,7 +1,7 @@
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
-import type { ContrastSubjectCutout } from './contrastSubjectCutout';
+import { contrastSubjectCutout, type ContrastSubjectCutout } from './contrastSubjectCutout';
 import { dilate, erode, labelComponents, squaredDistanceTransform } from './morphology';
 
 export interface SubjectCutoutHint {
@@ -764,6 +764,38 @@ function otsuThreshold(values: readonly number[]): number {
   return minV + (bestBin + 0.5) / scale;
 }
 
+/** A matching two-piece set stays together even when a smooth backdrop changes colour across the frame. */
+function isMatchedProductPair(source: PixelBuffer, candidate: ContrastSubjectCutout): boolean {
+  const { width, height, alpha } = candidate;
+  const binary = Uint8Array.from(alpha, v => v >= 128 ? 1 : 0);
+  const { labels, components } = labelComponents(binary, width, height, 8);
+  const parts = components.filter(part => part.pixels >= Math.max(16, alpha.length * 0.005));
+  if (parts.length !== 2 || parts.some(part => part.touchesFrame)) return false;
+  const [a, b] = parts;
+  if (!a || !b || Math.min(a.pixels, b.pixels) / Math.max(a.pixels, b.pixels) < 0.5) return false;
+  const aspectA = a.box.width / a.box.height, aspectB = b.box.width / b.box.height;
+  if (Math.min(aspectA, aspectB) / Math.max(aspectA, aspectB) < 0.6) return false;
+  const lab = new Float32Array(3);
+  const means = parts.map(part => {
+    const sums = [0, 0, 0];
+    let count = 0;
+    const step = Math.max(1, Math.floor(Math.sqrt(part.pixels / 200)));
+    for (let y = part.box.y; y < part.box.y + part.box.height; y += step) {
+      for (let x = part.box.x; x < part.box.x + part.box.width; x += step) {
+        if (labels[y * width + x] !== part.id) continue;
+        const sx = Math.min(source.width - 1, Math.floor((x + 0.5) * source.width / width));
+        const sy = Math.min(source.height - 1, Math.floor((y + 0.5) * source.height / height));
+        const p = (sy * source.width + sx) * 4;
+        srgbToLab(source.data[p]!, source.data[p + 1]!, source.data[p + 2]!, lab, 0);
+        for (let c = 0; c < 3; c += 1) sums[c] = sums[c]! + lab[c]!;
+        count += 1;
+      }
+    }
+    return sums.map(sum => sum / Math.max(1, count));
+  });
+  return Math.hypot(...means[0]!.map((v, c) => v - means[1]![c]!)) < 18;
+}
+
 /**
  * Determines whether a scene requires busy-scene single-object extraction rather than uniform-backdrop
  * multi-piece contrast recovery. Matched pairs on a uniform studio sweep stay on `contrastSubjectCutout`;
@@ -778,6 +810,7 @@ export function isBusySceneOrMultiObject(
   const ch = contrastCandidate.height;
   const cn = cw * ch;
   if (cn < 64) return false;
+  if (isMatchedProductPair(source, contrastCandidate)) return false;
 
   // Measure whether the outer border is a single uniform studio surface in CIE Lab (tolerating dark reflections).
   const band = Math.max(1, Math.round(Math.min(source.width, source.height) * 0.02));
@@ -878,39 +911,7 @@ export function isBusySceneOrMultiObject(
   }
   if (maxSide > (uniformLabBorderShare >= 0.88 ? 0.62 : 0.36)) return true;
   if (significant.length >= 3) return true;
-  if (significant.length === 2) {
-    // Allow a matched 2-piece studio set (such as a pair of shoes of the same colour on a clean studio sweep);
-    // route two differently coloured objects on a shelf to single-product / ambiguity resolution.
-    if (contrastCandidate.paletteShare < 0.85 && uniformLabBorderShare < 0.90) return true;
-    const means = significant.map(part => {
-      let sL = 0;
-      let sA = 0;
-      let sB = 0;
-      let cnt = 0;
-      const stepPx = Math.max(1, Math.floor(Math.sqrt(part.pixels / 200)));
-      for (let y = part.box.y; y < part.box.y + part.box.height; y += stepPx) {
-        for (let x = part.box.x; x < part.box.x + part.box.width; x += stepPx) {
-          if (labels[y * cw + x] !== part.id) continue;
-          const sx = Math.min(source.width - 1, Math.floor(((x + 0.5) * source.width) / cw));
-          const sy = Math.min(source.height - 1, Math.floor(((y + 0.5) * source.height) / ch));
-          const p = (sy * source.width + sx) * 4;
-          srgbToLab(source.data[p]!, source.data[p + 1]!, source.data[p + 2]!, labTmp, 0);
-          sL += labTmp[0]!;
-          sA += labTmp[1]!;
-          sB += labTmp[2]!;
-          cnt += 1;
-        }
-      }
-      const d = Math.max(1, cnt);
-      return [sL / d, sA / d, sB / d] as const;
-    });
-    const pairDe = Math.hypot(
-      means[0]![0] - means[1]![0],
-      means[0]![1] - means[1]![1],
-      means[0]![2] - means[1]![2],
-    );
-    if (pairDe >= 18) return true;
-  }
+  if (significant.length === 2 && !isMatchedProductPair(source, contrastCandidate)) return true;
 
   if (significant.length === 1 && significant[0]!.box.width >= cw * 0.65) {
     if (computeConvexSolidity(binary, cw, ch, totalOn) < 0.78) return true;
@@ -951,6 +952,15 @@ export function segmentBusySceneSubject(
   }
   for (let i = 3; i < rgba.length; i += 4) {
     if (rgba[i] !== 255) return null;
+  }
+
+  if (!hint?.point && !hint?.regionMask) {
+    const pair = contrastSubjectCutout(source, modelAlpha);
+    if (pair && isMatchedProductPair(source, pair)) {
+      const alpha = refineSubjectCutout({ width: srcW, height: srcH, rgba }, pair.alpha, pair);
+      return { status: 'cutout', alpha, width: srcW, height: srcH, coverage: pair.coverage,
+        borderContact: pair.borderContact, candidateCount: 2, runnerUpRatio: 1 };
+    }
   }
 
   const maxWork = 320;

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { isolatePointedObjectMask } from './pointObjectCutout';
 
 describe('isolatePointedObjectMask on busy shelves', () => {
-  it('isolates the whole clicked multi-coloured product on a shelf when unseeded cutout refuses ambiguity', async () => {
+  it('preserves the old fuzzy detail selection when it succeeds before busy-scene recovery', async () => {
     const width = 260;
     const height = 180;
     const data = new Uint8Array(width * height * 4);
@@ -43,15 +43,15 @@ describe('isolatePointedObjectMask on busy shelves', () => {
     });
 
     expect(mask).not.toBeNull();
-    // Clicked blue body AND its enclosed yellow badge are both inside the isolated product mask
+    // The ordinary click marks the blue body; the differently coloured badge stays outside.
     expect(mask![50 * width + 174]).toBeGreaterThan(0.8);
-    expect(mask![90 * width + 196]).toBeGreaterThan(0.8);
+    expect(mask![90 * width + 196]).toBeLessThan(0.1);
     // Neighbouring red bottle and shelf background remain unselected
     expect(mask![90 * width + 60]).toBeLessThan(0.1);
     expect(mask![158 * width + 120]).toBeLessThan(0.1);
   });
 
-  it('keeps the whole ceramic bowl matte instead of carving out only interior noodles on a contrast confirmation click', async () => {
+  it.each([false, true])('distinguishes a detail mark from whole-subject confirmation (%s)', async preferWholeSubject => {
     const width = 220;
     const height = 180;
     const data = new Uint8Array(width * height * 4);
@@ -78,7 +78,8 @@ describe('isolatePointedObjectMask on busy shelves', () => {
       docHeight: height,
       docX: 110,
       docY: 94,
-      documentId: 'soup-bowl',
+      documentId: 'container',
+      preferWholeSubject,
       signal: new AbortController().signal,
       defaultFeatherRadiusPx: 1,
       computeCutout: vi.fn(async () => ({ alpha: bowlAlpha, method: 'contrast' as const })),
@@ -87,10 +88,14 @@ describe('isolatePointedObjectMask on busy shelves', () => {
     });
 
     expect(mask).not.toBeNull();
-    // Both the clicked interior noodles AND the surrounding white ceramic bowl rim remain selected
     expect(mask![94 * width + 110]).toBeGreaterThan(0.9);
-    expect(mask![92 * width + 52]).toBeGreaterThan(0.9);
-    expect(mask![92 * width + 168]).toBeGreaterThan(0.9);
+    if (preferWholeSubject) {
+      expect(mask![92 * width + 52]).toBeGreaterThan(0.9);
+      expect(mask![92 * width + 168]).toBeGreaterThan(0.9);
+    } else {
+      expect(mask![92 * width + 52]).toBeLessThan(0.1);
+      expect(mask![92 * width + 168]).toBeLessThan(0.1);
+    }
     // Wooden table outside the bowl stays unselected
     expect(mask![16 * width + 16]).toBeLessThan(0.05);
   });
