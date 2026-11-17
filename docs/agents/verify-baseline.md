@@ -52,7 +52,12 @@ the mechanism directly (an open dialog, a disabled control):
 The scoped landing gate (`npm run gate`) runs Vitest-related units plus fixed guards on the parallel runner;
 `npm run gate:full` runs the complete corpus and is required before a release tag. Infrastructure changes fall back to all units
 in the scoped gate. Nightly covers all groups. An unknown merge base or changed
-shared test infrastructure selects every group. A test that passes serially and fails in the
+shared test infrastructure selects every group. A `package.json` edit is compared with the merge base by
+meaning: any key other than `scripts` (dependencies, devDependencies, overrides, engines, `type` and the
+rest) counts as infrastructure; a `scripts` entry counts only when the gate, Vitest or Playwright reach it
+by name (from `gate`, `gate:full` and `verify`, from the gate's own modules, test configs, runners and
+tests, through `npm run` chains, pre/post hooks and the script files those run). A new alias for people
+keeps the scoped selection; `npm run gate -- --plan` prints which case applied. A test that passes serially and fails in the
 selected gate is a finding about the test or shared state, never a reason to drop it. The
 serial command `npx vitest run --no-file-parallelism` stays available for exactly this: reproducing
 an order-dependent failure with one file at a time, then the seeded shuffle below.
@@ -96,7 +101,10 @@ The source refresh records HEAD in both revision fields. Check mode tolerates a 
 with identical source bytes, because a pin cannot contain the hash of its own committing change.
 
 `gate` continues after failures and prints their reasons together; `--fail-fast` restores early
-exit. Only bundle consumers are skipped after a failed build. `--check-jobs` performs the same
+exit. A step that fails while overlapped always runs again alone before it counts as red, but only
+its failures run again: a unit shard reruns the files its Vitest JSON report did not mark passed, and
+a browser suite reruns the `file:line` of each failed test in the failed projects. A step that cannot
+name its failures (no report, an interrupted run, `did not run` tests, a static check) reruns whole. Only bundle consumers are skipped after a failed build. `--check-jobs` performs the same
 foreign-process check without starting work. The final scope line identifies selected unit
 counts and successful browser/census/bundle steps. The released source assertion runs in
 full/nightly proof; all other native-entry admission tests remain mandatory in scoped proof.
@@ -291,7 +299,7 @@ with contention but is not a controlled causal estimate. The one-worker default 
 
 The build was already shared by the original artifact checks; this change preserves that single
 build and releases it earlier. Development-server suites remain development-server suites.
-All failed overlapped steps wait for peers to finish, then rerun alone before their failure counts.
+All failed overlapped steps wait for peers to finish, then rerun alone before their failure counts. (Since then the rerun covers only the failed files or tests; see Landing scope above.)
 No release/full-scope gate, coverage run, provider request, photo-quality claim or push is made.
 The initial baseline's Node mismatch and incomplete browser step prohibit an overall speedup
 percentage. Existing browser/GPU proofs run; no new photographic output was generated.

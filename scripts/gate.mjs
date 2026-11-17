@@ -265,11 +265,110 @@ export function changedFiles(root = ROOT, baseRef = process.env.GATE_BASE || 'or
   return [...new Set((diff.stdout + untracked.stdout).split('\0').filter(Boolean))].sort();
 }
 
+/** Scripts the gate starts by name; the closure below adds everything they run through npm. */
+export const GATE_SCRIPT_ROOTS = ['gate', 'gate:full', 'verify'];
+
+/** Script names a source text runs through npm, as a command line or as spawn arguments.
+ * @param {string} text
+ */
+export function npmScriptReferences(text) {
+  const names = new Set();
+  for (const match of text.matchAll(/\bnpm\s+(?:run(?:-script)?\s+([\w:.-]+)|(test|start|stop|restart)\b)/g)) names.add(match[1] ?? match[2]);
+  for (const match of text.matchAll(/['"]run(?:-script)?['"]\s*,\s*['"]([\w:.-]+)['"]/g)) names.add(match[1]);
+  return names;
+}
+
+/** Every script a seed runs, transitively, with the pre and post hooks npm runs around each. A script body that
+ * runs a repository file is followed into that file, which may start further scripts by name.
+ * @param {Record<string, string>} scripts @param {Iterable<string>} seeds
+ * @param {(file: string) => string} [readSource] the text of a repository file, or '' when it is absent
+ */
+export function scriptClosure(scripts, seeds, readSource = () => '') {
+  const reached = new Set();
+  const read = new Set();
+  const pending = [...seeds];
+  for (let name; (name = pending.pop()) !== undefined;) {
+    for (const each of [name, `pre${name}`, `post${name}`]) {
+      if (reached.has(each)) continue;
+      reached.add(each);
+      if (typeof scripts[each] !== 'string') continue;
+      pending.push(...npmScriptReferences(scripts[each]));
+      for (const [file] of scripts[each].matchAll(/\b(?:scripts|tests)\/[\w./-]+\.[cm]?[jt]sx?\b/g)) {
+        if (read.has(file)) continue;
+        read.add(file);
+        pending.push(...npmScriptReferences(readSource(file)));
+      }
+    }
+  }
+  return reached;
+}
+
+/**
+ * Why a package.json edit changes what the tests run, or null when it cannot. Every key except `scripts`
+ * counts (dependencies, overrides, engines and the module type change how every test resolves and
+ * runs); a script counts only when the gate, Vitest or Playwright reach it by name, so a new or edited
+ * alias for people does not force the whole unit corpus.
+ * @param {string} before @param {string} after @param {Iterable<string>} references script names the
+ * gate's own sources, test configs, runners and tests invoke
+ * @param {(file: string) => string} [readSource] follows a reached script into the file it runs
+ */
+export function manifestChange(before, after, references, readSource) {
+  let old, next;
+  try { old = JSON.parse(before); next = JSON.parse(after); } catch { return 'package.json could not be compared with its base'; }
+  const isRecord = (/** @type {unknown} */ value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (!isRecord(old) || !isRecord(next)) return 'package.json could not be compared with its base';
+  for (const key of [...new Set([...Object.keys(old), ...Object.keys(next)])].sort()) {
+    if (key !== 'scripts' && JSON.stringify(old[key]) !== JSON.stringify(next[key])) return `package.json ${key} changed`;
+  }
+  const oldScripts = isRecord(old.scripts) ? old.scripts : {};
+  const nextScripts = isRecord(next.scripts) ? next.scripts : {};
+  const seeds = [...GATE_SCRIPT_ROOTS, ...references];
+  // Either side's wiring counts: a script the base reached and the edit detached still changed what ran.
+  const invoked = new Set([...scriptClosure(oldScripts, seeds, readSource), ...scriptClosure(nextScripts, seeds, readSource)]);
+  const edited = [...new Set([...Object.keys(oldScripts), ...Object.keys(nextScripts)])].sort()
+    .filter(name => oldScripts[name] !== nextScripts[name]);
+  const reached = edited.find(name => invoked.has(name));
+  return reached ? `package.json script ${reached} changed` : null;
+}
+
+/** Sources that start npm scripts by name whatever the gate selects: the gate's own modules, test configs and
+ * runners, and every test. Files a reached script runs are followed separately, so a tool's usage text does not
+ * make its own alias infrastructure.
+ * @param {string} [root]
+ */
+export function invokedScriptReferences(root = ROOT) {
+  const names = new Set();
+  const isTest = (/** @type {string} */ file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file);
+  const listed = (/** @type {string} */ folder) => existsSync(resolve(root, folder)) ? listFiles(root, folder) : [];
+  const sources = [
+    ...readdirSync(root).filter(name => /^(?:playwright|vitest|vite)[\w.-]*\.[cm]?[jt]s$/.test(name)),
+    ...listed('scripts').filter(file => isTest(file) || /^scripts\/(?:gate|refresh-pins|ui-census)[.-]/.test(file)),
+    ...listed('tests'), ...listed('src').filter(file => isTest(file) || file.startsWith('src/test/')),
+  ].filter(file => /\.[cm]?[jt]sx?$/.test(file));
+  for (const file of sources) for (const name of npmScriptReferences(readFileSync(resolve(root, file), 'utf8'))) names.add(name);
+  return names;
+}
+
+/** The semantic package.json change against the merge base; a base without the file counts as a change.
+ * @param {string} [root] @param {string} [baseRef]
+ */
+export function packageManifestChange(root = ROOT, baseRef = process.env.GATE_BASE || 'origin/main') {
+  const git = (/** @type {string[]} */ args) => spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const base = git(['merge-base', 'HEAD', baseRef]);
+  if (base.status !== 0 || !base.stdout.trim()) return 'merge base unavailable for package.json';
+  const before = git(['show', `${base.stdout.trim()}:package.json`]);
+  if (before.status !== 0) return 'package.json is absent at the merge base';
+  if (!existsSync(resolve(root, 'package.json'))) return 'package.json was deleted';
+  const readSource = (/** @type {string} */ file) => existsSync(resolve(root, file)) ? readFileSync(resolve(root, file), 'utf8') : '';
+  return manifestChange(before.stdout, readFileSync(resolve(root, 'package.json'), 'utf8'), invokedScriptReferences(root), readSource);
+}
+
 /** @param {{ full?: boolean, only?: string }} options @param {string[] | null} changed
  * @param {Map<string, Set<string>>} [dependencies]
+ * @param {string | null} [manifest] the semantic package.json change; undefined treats any edit as infrastructure
  */
-export function planGroups(options, changed, dependencies = new Map()) {
-  const allReason = unitFallback(options, changed);
+export function planGroups(options, changed, dependencies = new Map(), manifest) {
+  const allReason = unitFallback(options, changed, manifest);
   return TEST_GROUPS.map(group => {
     // The working-set source pin is rewritten by `npm run pins` after every source edit and is checked by its own
     // guard; its bytes changing says nothing about the offline pipelines that live beside it.
@@ -358,12 +457,14 @@ export const UNIT_GUARDS = [
 // Broad patches use the complete corpus before paying dependency-discovery cost.
 export const MAX_CHANGED_FILES = 1200;
 
-/** @param {{ full?: boolean }} options @param {string[] | null} changed */
-export function unitFallback(options, changed) {
+/** @param {{ full?: boolean }} options @param {string[] | null} changed
+ * @param {string | null} [manifest] the semantic package.json change; undefined treats any edit as infrastructure
+ */
+export function unitFallback(options, changed, manifest) {
   if (options.full) return '--full requested';
   if (changed === null) return 'merge base or working-tree diff unavailable';
-  const infrastructure = changed.find(isInfrastructure);
-  if (infrastructure) return `shared test infrastructure changed: ${infrastructure}`;
+  const infrastructure = changed.find(path => isInfrastructure(path) && !(path === 'package.json' && manifest === null));
+  if (infrastructure) return `shared test infrastructure changed: ${infrastructure === 'package.json' && manifest ? manifest : infrastructure}`;
   if (changed.some(path => path.startsWith('public/'))) return 'public assets or browser policy changed';
   if (changed.some(path => path.startsWith('src/') && !/\.(?:[cm]?[jt]sx?|css|glsl)$/.test(path))) return 'non-module source assets changed';
   // Retained evidence under .artifacts/ is never imported or served; thousands of untracked receipts there are not a large change.
@@ -483,10 +584,61 @@ function executeStep(step) {
   });
 }
 
+/** Failed Playwright tests as `[project, file:line]`, or null when the run stopped before every test had an outcome.
+ * @param {string} output
+ */
+export function failedBrowserTests(output) {
+  const text = output.replace(/\x1b\[[0-9;]*m/g, '');
+  // Interrupted or unrun tests have no verdict yet: rerunning only the failures would skip them.
+  if (/^\s*\d+ (?:did not run|interrupted)\b/m.test(text)) return null;
+  const failed = new Map();
+  for (const match of text.matchAll(/^\s*\d+\) \[([\w-]+)\] › (\S+?\.spec\.[cm]?[jt]sx?):(\d+):\d+ ›/gm)) {
+    failed.set(`${match[1]} ${match[2]}:${match[3]}`, [match[1], `${match[2]}:${match[3]}`]);
+  }
+  return failed.size ? [...failed.values()] : null;
+}
+
+/** Selected unit files without a passing verdict in a Vitest JSON report, or null when the report cannot say.
+ * @param {string} report @param {string[]} expected @param {string} [root]
+ */
+export function failedUnitFiles(report, expected, root = ROOT) {
+  let value;
+  try { value = JSON.parse(readFileSync(report, 'utf8')); } catch { return null; }
+  if (!Array.isArray(value?.testResults)) return null;
+  const passed = new Set(value.testResults.filter((/** @type {{status: string}} */ row) => row.status === 'passed')
+    .map((/** @type {{name: string}} */ row) => relative(root, resolve(root, row.name))));
+  const failed = expected.filter(file => !passed.has(file)).sort();
+  return failed.length ? failed : null;
+}
+
+/**
+ * The step to run again after a failure: a unit shard reruns only its unproven files and a browser suite
+ * only its failed tests, so one red test no longer costs a whole suite twice. Anything that cannot name
+ * its failures (a crash, an interrupted run, a static check) reruns whole.
+ * @param {import('./gate.mjs').GateStep} step @param {string} output @param {string} [root]
+ */
+export function narrowRetry(step, output, root = ROOT) {
+  if (step.unitReport && step.unitFiles) {
+    const failed = failedUnitFiles(step.unitReport, step.unitFiles, root);
+    if (!failed || failed.length === step.unitFiles.length) return step;
+    const unitReport = step.unitReport.replace(/\.json$/, '.rerun.json');
+    return { ...step, args: step.args.map(arg => arg.startsWith('--outputFile=') ? `--outputFile=${unitReport}` : arg),
+      env: { ...step.env, GATE_UNIT_FILES: JSON.stringify(failed) }, unitFiles: failed, unitReport, narrowed: `${failed.length} failed file(s)` };
+  }
+  const separator = step.args.indexOf('--');
+  if (!['test:e2e', 'test:e2e:agent-run'].includes(step.args[1]) || separator < 0) return step;
+  const failed = failedBrowserTests(output);
+  if (!failed) return step;
+  const projects = [...new Set(failed.map(([project]) => project))].map(project => `--project=${project}`);
+  const filters = [...new Set(failed.map(([, location]) => location))];
+  return { ...step, args: [...step.args.slice(0, separator + 1), ...projects, ...filters], narrowed: `${filters.length} failed test(s)` };
+}
+
 /** @param {import('./gate.mjs').GateStep[]} steps @param {boolean} failFast
  * @param {(step: import('./gate.mjs').GateStep) => Promise<{code: number, output: string, cpuSeconds?: number, idleCores?: number}>} [execute]
+ * @param {(step: import('./gate.mjs').GateStep, output: string) => import('./gate.mjs').GateStep} [narrow]
  */
-export async function runSteps(steps, failFast, execute = executeStep) {
+export async function runSteps(steps, failFast, execute = executeStep, narrow = narrowRetry) {
   /** @type {{name: string, code: number, reasons: string[], seconds: number}[]} */
   const results = [];
   /** @type {string[]} */
@@ -498,7 +650,7 @@ export async function runSteps(steps, failFast, execute = executeStep) {
     seen.add(step.name);
   }
   const run = async (/** @type {import('./gate.mjs').GateStep} */ step, alone = false) => {
-    console.log(`\n=== ${step.name}: ${step.command} ${step.args.join(' ')}${alone ? ' (alone)' : ''} ===`);
+    console.log(`\n=== ${step.name}: ${step.command} ${step.args.join(' ')}${alone ? ` (alone${step.narrowed ? `, ${step.narrowed}` : ''})` : ''} ===`);
     const start = Date.now();
     let outcome;
     try { outcome = await execute(step); }
@@ -507,8 +659,11 @@ export async function runSteps(steps, failFast, execute = executeStep) {
     const seconds = (Date.now() - start) / 1000;
     const metrics = `${cpuSeconds === undefined ? '' : ` cpu=${cpuSeconds.toFixed(2)}s avgCores=${(cpuSeconds / Math.max(seconds, 0.001)).toFixed(2)}`}${idleCores === undefined ? '' : ` hostIdleCores=${idleCores.toFixed(2)}`}`;
     console.log(`=== ${step.name} exit=${code} wall=${seconds.toFixed(2)}s${metrics}${alone ? ' (alone)' : ''} ===`);
-    return { name: step.name, code, reasons: code ? failureReasons(output, code) : [], seconds };
+    return { name: step.name, code, reasons: code ? failureReasons(output, code) : [], seconds, output };
   };
+  /** @type {Map<string, string>} */
+  const outputs = new Map();
+  const settle = (/** @type {Awaited<ReturnType<typeof run>>} */ { output, ...row }) => { if (row.code) outputs.set(row.name, output); return row; };
   const buildFailed = (/** @type {typeof results} */ rows) => rows.some(row => row.name === 'build' && row.code !== 0);
   for (let index = 0; index < steps.length; index++) {
     const batch = [steps[index]];
@@ -529,7 +684,7 @@ export async function runSteps(steps, failFast, execute = executeStep) {
           skipped.push(member.name);
           return;
         }
-        completed.set(member.name, await run(member));
+        completed.set(member.name, settle(await run(member)));
       })();
       pending.set(member.name, job);
     }
@@ -538,15 +693,15 @@ export async function runSteps(steps, failFast, execute = executeStep) {
     if (batch.length > 1) for (const member of batch) {
       const prior = completed.get(member.name);
       if (!prior?.code) continue;
-      console.log(`\n=== ${member.name}: failed while overlapped; running alone ===`);
-      const retry = await run(member, true);
+      console.log(`\n=== ${member.name}: failed while overlapped; running its failures alone ===`);
+      const retry = settle(await run(narrow(member, outputs.get(member.name) ?? ''), true));
       completed.set(member.name, { ...retry, seconds: prior.seconds + retry.seconds });
     }
     // A build recovered in isolation releases its previously skipped consumers, also in isolation.
     if (!buildFailed([...results, ...completed.values()])) for (const member of batch) {
       if (!skipped.includes(member.name)) continue;
       skipped.splice(skipped.indexOf(member.name), 1);
-      completed.set(member.name, await run(member, true));
+      completed.set(member.name, settle(await run(member, true)));
     }
     results.push(...batch.flatMap(member => completed.has(member.name) ? [completed.get(member.name)] : []).filter(row => row !== undefined));
     if (failFast && results.some(result => result.code)) break;
@@ -574,7 +729,9 @@ export async function main(argv = process.argv.slice(2)) {
     return [group.id, importedFiles(seeds)];
   }));
   const changed = changedFiles();
-  const plan = planGroups(options, changed, dependencies);
+  const manifest = changed?.includes('package.json') ? packageManifestChange() : undefined;
+  if (manifest === null) console.log('package.json changed only scripts that no gate, Vitest or Playwright command runs');
+  const plan = planGroups(options, changed, dependencies, manifest);
   const selected = plan.filter(group => group.selected).map(group => group.id);
   const skipped = plan.filter(group => !group.selected).map(group => group.id);
   const scope = options.only ? `only:${options.only}` : options.full ? 'full' : 'scoped';
@@ -595,7 +752,7 @@ export async function main(argv = process.argv.slice(2)) {
     return;
   }
   const unitGroupsSelected = selected.filter(id => TEST_GROUPS.some(group => group.id === id && group.kind === 'unit'));
-  const fallback = unitFallback(options, changed);
+  const fallback = unitFallback(options, changed, manifest);
   let allUnits = [...files, ...listFiles(ROOT, 'src'), 'tests/e2e/agent-run-live-score.test.ts', 'tests/e2e/live-gemini-evidence-publication.test.ts']
     .filter(file => /\.test\.tsx?$/.test(file) && unitGroupsSelected.includes(classifyUnitTest(file)));
   let related = !fallback && unitGroupsSelected.includes('editor-unit');
