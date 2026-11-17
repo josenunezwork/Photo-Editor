@@ -193,3 +193,32 @@ it.each([
   expect(intent?.engineStepWords).toBeTruthy();
   expect(Boolean(intent?.backgroundFill) || intent?.toneMatch !== 'none').toBe(true);
 });
+
+it.each([
+  'consistent white backgrounds, centered products, matching brightness',
+  'center all products', 'centre every product', 'centered', 'centred products', 'same size', 'same margins', 'square',
+  'make them all centered and square',
+  'put every product centered on blue',
+])('uses local subject framing for catalogue requests: %s', text => {
+  const intent = readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 10 });
+  expect(intent?.engineStepWords).toBeNull();
+  expect(intent?.backgroundFill).toMatchObject({ frameSubject: true, margin: 0.1, frameToShorterSide: true });
+  if (/square|same size/u.test(text)) expect(intent?.backgroundFill?.frameShape).toBe('square');
+});
+
+it('keeps framing settings and generative remainder independent of clause order', () => {
+  const intent = readAskSetRequest('square, centered products, consistent white backgrounds, products fill 70% of the frame, add a butterfly', {
+    hasOpenDocument: false, availableSetCount: 10,
+  });
+  expect(intent?.backgroundFill).toMatchObject({ frameSubject: true, frameShape: 'square', hex: '#ffffff' });
+  expect(intent?.backgroundFill?.margin).toBeCloseTo(0.15);
+  expect(intent?.backgroundFill?.preserveBackground).toBeUndefined();
+  expect(intent?.engineStepWords).toBe('add a butterfly');
+});
+
+it('preserves a plain background when only framing is requested and never consumes scene-centering instructions', () => {
+  const options = { hasOpenDocument: false, availableSetCount: 10 };
+  expect(readAskSetRequest('same margins', options)?.backgroundFill?.preserveBackground).toBe(true);
+  expect(readAskSetRequest('centered in a forest', options)?.engineStepWords).toBeTruthy();
+  expect(readAskSetRequest('make it centered', { hasOpenDocument: true, availableSetCount: 10 })).toBeNull();
+});

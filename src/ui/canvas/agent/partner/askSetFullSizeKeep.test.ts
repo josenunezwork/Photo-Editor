@@ -23,3 +23,63 @@ describe('set Keep at full size', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
   });
 });
+
+describe('square catalogue publication', () => {
+  const initial = useEditorStore.getState();
+  afterEach(() => useEditorStore.setState(initial, true));
+
+  function setup() {
+    const width = 120, height = 80;
+    const layer = createRasterLayer({ name: 'Photo', width, height });
+    const document = createDocument({ name: 'Photo', width, height, layers: [layer] });
+    const data = new Uint8Array(width * height * 4), alpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+      const subject = x >= 10 && x < 30 && y >= 12 && y < 52;
+      data.set(subject ? [100, 40, 30, 255] : [255, 255, 255, 255], (y * width + x) * 4);
+      alpha[y * width + x] = subject ? 255 : 0;
+    }
+    const uploads: { id: string; width: number; height: number; pixels: Uint8Array }[] = [];
+    const renderer = {
+      readCompositePixelsSrgb: () => ({ width, height, data }),
+      captureCompositeSample: () => ({ width, height, data }),
+      uploadPixelsToLayer: (id: string, w: number, h: number, pixels: Uint8Array) => { uploads.push({ id, width: w, height: h, pixels: pixels.slice() }); },
+      invalidate: () => undefined,
+    } as unknown as Compositor;
+    const cutout = { workingWidth: width, workingHeight: height, workingAlpha: alpha, seed: null, seedGrid: null,
+      details: null, hasFace: false, matteConfidence: 'high' as const, sourceBorderContact: 0 };
+    useEditorStore.getState().setDocument(document);
+    return { document, renderer, cutout, uploads, data };
+  }
+
+  it('changes frame size and pixels with exactly one Keep and restores the original document on Undo', async () => {
+    const { document, renderer, cutout, uploads, data } = setup();
+    const source = data.slice();
+    const after = await applyAskSetFullSizeToActiveDocument(renderer, { label: 'Square catalogue',
+      operations: [{ kind: 'exposure', exposureMilliEv: 100 }],
+      backgroundFill: { ...white, frameShape: 'square', frameToShorterSide: true, margin: 0.1 }, cutout });
+    expect([after?.width, after?.height]).toEqual([80, 80]);
+    expect(after?.layers[0]).toBe(document.layers[0]);
+    expect(after?.layers.at(-1)?.type).toBe('adjustment');
+    expect(uploads).toHaveLength(1);
+    expect([uploads[0]!.width, uploads[0]!.height, uploads[0]!.pixels.length]).toEqual([80, 80, 80 * 80 * 4]);
+    expect(data).toEqual(source);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.width).toBe(80);
+    expect(uploads[1]!.pixels).toEqual(uploads[0]!.pixels);
+  });
+
+  it('inspects the changed frame without publishing a document or History command', async () => {
+    const { document, renderer, cutout, uploads } = setup();
+    const { renderAskSetInspectionPair } = await import('./askSetFullSizeKeep');
+    const pair = await renderAskSetInspectionPair(renderer, document, { label: 'Square catalogue', operations: [],
+      backgroundFill: { ...white, frameShape: 'square', frameToShorterSide: true, margin: 0.1 }, cutout });
+    expect([pair.width, pair.height, pair.beforeWidth, pair.beforeHeight]).toEqual([80, 80, 120, 80]);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(uploads).toHaveLength(0);
+  });
+});

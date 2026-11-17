@@ -234,3 +234,25 @@ it('requires the smaller-version action after a texture refusal and never lets K
   expect(apply).toHaveBeenCalledOnce();
   expect(result.current.view.tiles[0]?.status).toBe('kept');
 });
+
+it('marks unavailable framing as needing a check and excludes it from Keep All', async () => {
+  const analyzed = await askPreparationWorkerClient.analyzeSetTile({ tileId: 'sample', width: 20, height: 20,
+    rgba: new Uint8Array(1600).fill(160), needsCutout: true });
+  if (!analyzed) throw new Error('Expected analysis');
+  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockResolvedValue({ ...analyzed, matteConfidence: 'high' });
+  const { SET_FRAMING_COPY } = await import('@/lib/automation/agent/creativePartner/setFramingCopy');
+  vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockResolvedValue({
+    previewWidth: 20, previewHeight: 20, afterPng: analyzed.beforePng, warmthScore: 0, brightnessScore: 0,
+    framingIssue: SET_FRAMING_COPY.incompleteSubject,
+  });
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('consistent white backgrounds, centered products, matching brightness')));
+  expect(result.current.view.intent?.engineStepWords).toBeNull();
+  expect(result.current.view.tiles).toHaveLength(3);
+  for (const tile of result.current.view.tiles) {
+    expect(tile.status).toBe('ready');
+    expect(tile.matteConfidence).toBe('low');
+    expect(tile.checked).toBe(false);
+    expect(tile.note).toBe(SET_FRAMING_COPY.incompleteSubject);
+  }
+});

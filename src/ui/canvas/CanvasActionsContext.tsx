@@ -286,7 +286,7 @@ export interface CanvasActions extends AutomationCanvasActions {
     document: Document,
     request: Omit<AskSetFullSizeApplyRequest, 'expectedDocument'>,
     maxEdge?: number,
-  ) => Promise<{ readonly width: number; readonly height: number; readonly beforePng: Uint8Array; readonly afterPng: Uint8Array }>;
+  ) => Promise<{ readonly width: number; readonly height: number; readonly beforeWidth?: number; readonly beforeHeight?: number; readonly beforePng: Uint8Array; readonly afterPng: Uint8Array }>;
   switchDocumentTab: (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;
   closeDocumentTab: (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;
   reviewOpenDocumentClose?: (opener?: HTMLElement) => void;

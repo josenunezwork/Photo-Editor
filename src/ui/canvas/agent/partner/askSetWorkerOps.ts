@@ -5,6 +5,7 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { regionMaskIsAdmittedV1 } from '@/lib/selection/subjectMask';
+import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import type { AskSetBackgroundFillIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { ImageToneAdjustment, ProductToneSample } from '@/lib/marketplace/toneMatch';
 import {
@@ -12,6 +13,8 @@ import {
   tightenSubjectEdgeSpill,
   upsampleAlpha8Bilinear,
 } from '@/lib/selection/subjectMattePreparation';
+
+import { askSetBackgroundRgb, askSetCanFrame, askSetFrameSize, askSetTargetFill } from './askSetFraming';
 
 export interface AskSetTileAnalyzeInput {
   readonly tileId: string;
@@ -64,6 +67,7 @@ export interface AskSetTileRenderOutput {
   readonly previewWidth: number;
   readonly previewHeight: number;
   readonly afterPng: Uint8Array;
+  readonly framingIssue?: string;
   readonly warmthScore: number;
   readonly brightnessScore: number;
 }
@@ -557,7 +561,11 @@ export async function renderSetTilePreviewInWorker(
   const pw = thumb.width, ph = thumb.height;
 
   let currentRgba = thumb.data;
+  let outputWidth = pw, outputHeight = ph;
   const bgFill = input.backgroundFill ?? null;
+  if (bgFill?.frameToShorterSide && (input.matteConfidence !== 'high' || input.hasFace || input.sourceBorderContact > 0.025)) {
+    return encodeSetTilePreview(thumb.data, pw, ph, SET_FRAMING_COPY.incompleteSubject);
+  }
 
   if (bgFill && input.cutoutAlpha && input.cutoutWidth && input.cutoutHeight) {
     const [
@@ -592,6 +600,15 @@ export async function renderSetTilePreviewInWorker(
       ? buildToneChannelLuts(input.toneAdjustment)
       : null;
 
+    let background: readonly [number, number, number];
+    try {
+      background = askSetBackgroundRgb(bgFill, pw, ph, currentRgba, sweep);
+    } catch (error) {
+      if (error instanceof Error && error.message === SET_FRAMING_COPY.plainBackgroundRequired) {
+        return encodeSetTilePreview(thumb.data, pw, ph, error.message);
+      }
+      throw error;
+    }
     if (bgFill.transparent) {
       const { foreground, alpha } = decontaminateSubjectForeground({
         width: pw,
@@ -607,28 +624,31 @@ export async function renderSetTilePreviewInWorker(
         out[i * 4 + 3] = Math.round(alpha[i]! * 255);
       }
       currentRgba = out;
-    } else if (!input.hasFace && input.sourceBorderContact <= 0.025 && bgFill.frameSubject) {
+    } else if (askSetCanFrame(bgFill, Boolean(input.hasFace), input.sourceBorderContact)) {
       try {
         const framed = frameSubjectOnBackground({
           width: pw,
           height: ph,
           rgba: currentRgba,
           subjectAlpha: tightened,
-          background: bgFill.rgb,
+          background,
           shadow: input.matteConfidence === 'high' ? bgFill.shadow : 'none',
           sweep,
           toneLuts,
-          targetSize: { width: pw, height: ph },
-          targetFill: 1 - 2 * bgFill.margin,
+          targetSize: askSetFrameSize(pw, ph, bgFill),
+          targetFill: askSetTargetFill(bgFill, pw, ph, tightened),
         });
         currentRgba = framed.rgba;
-      } catch {
+        outputWidth = framed.width;
+        outputHeight = framed.height;
+      } catch (error) {
+        if (bgFill.frameToShorterSide || bgFill.frameShape || bgFill.preserveBackground) throw error;
         currentRgba = replaceSubjectBackground({
           width: pw,
           height: ph,
           rgba: currentRgba,
           subjectAlpha: tightened,
-          background: bgFill.rgb,
+          background,
           shadow: input.matteConfidence === 'high' ? bgFill.shadow : 'none',
           sweep,
           toneLuts,
@@ -640,7 +660,7 @@ export async function renderSetTilePreviewInWorker(
         height: ph,
         rgba: currentRgba,
         subjectAlpha: tightened,
-        background: bgFill.rgb,
+        background,
         shadow: input.matteConfidence === 'high' ? bgFill.shadow : 'none',
         sweep,
         toneLuts,
@@ -649,16 +669,19 @@ export async function renderSetTilePreviewInWorker(
   }
 
   if (input.operations.length > 0) {
-    currentRgba = applyOperationsPreviewRgba(currentRgba, pw, ph, input.operations);
+    currentRgba = applyOperationsPreviewRgba(currentRgba, outputWidth, outputHeight, input.operations);
   }
 
-  const { warmthScore, brightnessScore } = measureWarmthAndBrightness(currentRgba, pw, ph);
-  const afterPng = encodeRgba8Png({ width: pw, height: ph, data: currentRgba }, { level: 1 });
+  return encodeSetTilePreview(currentRgba, outputWidth, outputHeight);
+}
 
+function encodeSetTilePreview(rgba: Uint8Array, width: number, height: number, framingIssue?: string): AskSetTileRenderOutput {
+  const { warmthScore, brightnessScore } = measureWarmthAndBrightness(rgba, width, height);
   return {
-    previewWidth: pw,
-    previewHeight: ph,
-    afterPng,
+    framingIssue,
+    previewWidth: width,
+    previewHeight: height,
+    afterPng: encodeRgba8Png({ width, height, data: rgba }, { level: 1 }),
     warmthScore,
     brightnessScore,
   };

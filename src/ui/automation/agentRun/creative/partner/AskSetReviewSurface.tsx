@@ -45,25 +45,27 @@ function InspectionOverlay({
   const headingId = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showingBefore, setShowingBefore] = useState(false);
+  const imageWidth = showingBefore ? inspection.beforeWidth ?? inspection.width : inspection.width;
+  const imageHeight = showingBefore ? inspection.beforeHeight ?? inspection.height : inspection.height;
 
   const jumpToRegion = useCallback((vertical: 'top' | 'center' | 'bottom') => {
     const el = scrollRef.current;
-    if (!el || inspection.width <= 0 || inspection.height <= 0) return;
-    const targetX = Math.max(0, (inspection.width - el.clientWidth) / 2);
+    if (!el || imageWidth <= 0 || imageHeight <= 0) return;
+    const targetX = Math.max(0, (imageWidth - el.clientWidth) / 2);
     const targetY =
       vertical === 'top'
-        ? Math.max(0, inspection.height * 0.12 - el.clientHeight * 0.3)
+        ? Math.max(0, imageHeight * 0.12 - el.clientHeight * 0.3)
         : vertical === 'bottom'
-          ? Math.max(0, inspection.height * 0.85 - el.clientHeight * 0.7)
-          : Math.max(0, (inspection.height - el.clientHeight) / 2);
+          ? Math.max(0, imageHeight * 0.85 - el.clientHeight * 0.7)
+          : Math.max(0, (imageHeight - el.clientHeight) / 2);
     el.scrollTo({ left: targetX, top: targetY });
-  }, [inspection.width, inspection.height]);
+  }, [imageWidth, imageHeight]);
 
   useEffect(() => {
-    if (!inspection.loading && inspection.width > 0) {
+    if (!inspection.loading && imageWidth > 0) {
       jumpToRegion('center');
     }
-  }, [inspection.loading, inspection.width, jumpToRegion]);
+  }, [inspection.loading, imageWidth, jumpToRegion]);
 
   const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
 
@@ -80,7 +82,7 @@ function InspectionOverlay({
         </h3>
         {inspection.width > 0 ? (
           <span className="rounded bg-input px-2 py-0.5 text-[11px] text-secondary">
-            {COPY.inspectDimensions(inspection.width, inspection.height)}
+            {COPY.inspectDimensions(imageWidth, imageHeight)}
           </span>
         ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -128,9 +130,9 @@ function InspectionOverlay({
           <img
             src={activeUrl}
             alt={`#${inspection.ordinal} ${inspection.name} (${showingBefore ? COPY.beforeTag : COPY.afterTag})`}
-            width={inspection.width}
-            height={inspection.height}
-            style={{ width: `${inspection.width}px`, height: `${inspection.height}px` }}
+            width={imageWidth}
+            height={imageHeight}
+            style={{ width: `${imageWidth}px`, height: `${imageHeight}px` }}
             className="max-w-none rounded border border-border bg-white shadow"
           />
         ) : null}
