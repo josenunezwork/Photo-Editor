@@ -154,6 +154,22 @@ interface InternalTileData {
   defaultNote: string;
 }
 
+interface PreservedKeptRecord {
+  readonly internal: InternalTileData;
+  readonly view: AskSetTileView;
+}
+
+function photoRecordKey(entry: {
+  readonly id: string;
+  readonly projectId: string | null;
+  readonly projectRefId: string | null;
+  readonly tabId: string | null;
+}): string {
+  if (entry.projectId && entry.projectRefId) return `project:${entry.projectId}:${entry.projectRefId}`;
+  if (entry.tabId) return `tab:${entry.tabId}`;
+  return `tile:${entry.id}`;
+}
+
 const WORKING_DECODE_MAX_EDGE = 768;
 const PREVIEW_THUMB_MAX_EDGE = 320;
 
@@ -511,6 +527,7 @@ export function useAskSetController(options: {
     [],
   );
   const internalMapRef = useRef<Map<string, InternalTileData>>(new Map());
+  const keptRecordsRef = useRef<Map<string, PreservedKeptRecord>>(new Map());
   /** A kept photo (or one being kept or undone) holds exactly what its Keep applied; no draft step may change it. */
   const isTileFrozen = useCallback((tileId: string): boolean => {
     const tile = tilesRef.current.find(item => item.id === tileId);
@@ -544,17 +561,26 @@ export function useAskSetController(options: {
     return url;
   }, []);
 
-  const revokeAllUrls = useCallback(() => {
-    for (const url of objectUrlsRef.current) {
-      URL.revokeObjectURL(url);
+  const revokeAllUrls = useCallback((retainPreservedKept = false) => {
+    const retained = new Set<string>();
+    if (retainPreservedKept) {
+      for (const { view: keptView } of keptRecordsRef.current.values()) {
+        if (keptView.beforeUrl) retained.add(keptView.beforeUrl);
+        if (keptView.afterUrl) retained.add(keptView.afterUrl);
+      }
     }
-    objectUrlsRef.current.clear();
+    for (const url of [...objectUrlsRef.current]) {
+      if (retained.has(url)) continue;
+      URL.revokeObjectURL(url);
+      objectUrlsRef.current.delete(url);
+    }
   }, []);
 
   useEffect(() => () => {
     prepAbortRef.current?.abort();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
+    keptRecordsRef.current.clear();
     revokeAllUrls();
   }, [revokeAllUrls]);
 
@@ -609,12 +635,20 @@ export function useAskSetController(options: {
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
   const runPreparation = useCallback(
-    async (compiled: AskSetCompiledIntent, requestedScopeOverride?: AskSetResolvedScope, requestReply?: AskSetReplyHandler) => {
+    async (
+      compiled: AskSetCompiledIntent,
+      requestedScopeOverride?: AskSetResolvedScope,
+      requestReply?: AskSetReplyHandler,
+      prepOptions?: { readonly preserveKept?: boolean },
+    ) => {
       const actionReply = captureReply();
       const actionId = createId('ask-set');
       const reply: AskSetReplyHandler = requestReply ?? ((text, drafted) => actionReply?.(text, drafted, actionId));
       prepAbortRef.current?.abort();
+      keepAbortRef.current?.abort();
       fixAbortRef.current?.abort();
+      setKeepingAll(false);
+      setKeepProgress(null);
       const abort = new AbortController();
       prepAbortRef.current = abort;
       let replyPending = false;
@@ -689,7 +723,9 @@ export function useAskSetController(options: {
         }
       }
 
-      revokeAllUrls();
+      const preserveKept = Boolean(prepOptions?.preserveKept);
+      if (!preserveKept) keptRecordsRef.current.clear();
+      revokeAllUrls(preserveKept);
       reviewRevisionRef.current += 1;
       internalMapRef.current.clear();
       followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
@@ -702,15 +738,39 @@ export function useAskSetController(options: {
       setProjectId(project?.id ?? null);
       setIntent(compiled);
       setOpen(true);
-      markPreparing(rawTargets.length > 0 && !engineOnly);
-      setPreparedCount(0);
-      setFirstPreviewMs(null);
-      setAllPreviewsMs(null);
       referenceProfileRef.current = null;
       frozenToneSamplesRef.current = [];
 
       const initialViews: AskSetTileView[] = rawTargets.map((entry, idx) => {
         const ordinal = idx + 1;
+        const recordKey = photoRecordKey(entry);
+        const preserved = preserveKept ? keptRecordsRef.current.get(recordKey) : undefined;
+        if (preserved) {
+          const adaptedInternal: InternalTileData = {
+            ...preserved.internal,
+            id: entry.id,
+            ordinal,
+            name: entry.name,
+            projectId: entry.projectId,
+            projectRefId: entry.projectRefId,
+            tabId: entry.tabId,
+          };
+          const adaptedView: AskSetTileView = {
+            ...preserved.view,
+            id: entry.id,
+            ordinal,
+            name: entry.name,
+            projectId: entry.projectId,
+            projectRefId: entry.projectRefId,
+            tabId: entry.tabId,
+            status: 'kept',
+            checked: false,
+            busyAction: null,
+          };
+          internalMapRef.current.set(entry.id, adaptedInternal);
+          keptRecordsRef.current.set(recordKey, { internal: adaptedInternal, view: adaptedView });
+          return adaptedView;
+        }
         internalMapRef.current.set(entry.id, {
           id: entry.id,
           ordinal,
@@ -759,11 +819,16 @@ export function useAskSetController(options: {
           canUndo: false,
         };
       });
+      const unkeptTargetCount = initialViews.filter(item => item.status !== 'kept').length;
+      markPreparing(unkeptTargetCount > 0 && !engineOnly);
+      setPreparedCount(rawTargets.length - unkeptTargetCount);
+      setFirstPreviewMs(null);
+      setAllPreviewsMs(null);
       commitTiles(initialViews);
 
-      if (rawTargets.length === 0 || engineOnly) {
+      if (rawTargets.length === 0 || unkeptTargetCount === 0 || engineOnly) {
         markPreparing(false);
-        if (compiled.engineStepWords) {
+        if (engineOnly && compiled.engineStepWords) {
           reply?.(COPY.engineNotice(compiled.engineStepWords), false);
         }
         return;
@@ -869,6 +934,11 @@ export function useAskSetController(options: {
         const entry = rawTargets[idx]!;
         const internal = internalMapRef.current.get(entry.id);
         if (!internal) continue;
+        if (isTileFrozen(entry.id)) {
+          if (internal.toneSample) collectedToneSamples.push(internal.toneSample);
+          setPreparedCount(idx + 1);
+          continue;
+        }
 
         try {
           const working = await readWorkingPixelsForTarget(entry, project);
@@ -1164,14 +1234,34 @@ export function useAskSetController(options: {
   // ── 4. Keep and Per-Photo Undo ─────────────────────────────────────────────
 
   const keepSingleTileInternal = useCallback(
-    async (tileId: string, activeIntent: AskSetCompiledIntent, currentFidelity: SnapshotFidelity, allowSmallerVersion = false): Promise<boolean> => {
+    async (
+      tileId: string,
+      activeIntent: AskSetCompiledIntent,
+      currentFidelity: SnapshotFidelity,
+      allowSmallerVersion = false,
+      expected?: {
+        readonly reviewRevision: number;
+        readonly internal: InternalTileData;
+        readonly tileRevision: number;
+      },
+    ): Promise<boolean> => {
       const actions = actionsRef.current;
-      const internal = internalMapRef.current.get(tileId);
+      const targetReviewRevision = expected?.reviewRevision ?? reviewRevisionRef.current;
+      const liveInternal = internalMapRef.current.get(tileId);
+      const internal = expected?.internal ?? liveInternal;
       const tileView = tilesRef.current.find(t => t.id === tileId);
-      // Refused while preparing: the final tone plan may still redraw this draft, and a kept photo must
-      // hold exactly the draft the person saw.
-      if (preparingRef.current || !actions || !actions.applyAskSetFullSize || !internal || !tileView
-        || tileView.status !== 'ready' || tileView.busyAction !== null) {
+      // Refused while preparing or when the review or tile draft moved since this Keep was requested.
+      if (
+        preparingRef.current
+        || reviewRevisionRef.current !== targetReviewRevision
+        || !actions?.applyAskSetFullSize
+        || !internal
+        || liveInternal !== internal
+        || (expected !== undefined && internal.revision !== expected.tileRevision)
+        || !tileView
+        || tileView.status !== 'ready'
+        || tileView.busyAction !== null
+      ) {
         return false;
       }
 
@@ -1179,6 +1269,9 @@ export function useAskSetController(options: {
         current.map(item => (item.id === tileId ? { ...item, busyAction: 'keeping' } : item)),
       );
       internal.revision += 1;
+
+      const isStillCurrent = () =>
+        reviewRevisionRef.current === targetReviewRevision && internalMapRef.current.get(tileId) === internal;
 
       const originTabId = useDocumentTabsStore.getState().activeTabId;
       const wasHubOpen = useEditorStore.getState().hubOpen;
@@ -1200,8 +1293,8 @@ export function useAskSetController(options: {
           internal.undoReceipt = {
             tabUndo: { tabId: internal.tabId, command: useEditorStore.getState().history.undoStack.at(-1) ?? null },
           };
-          if (internalMapRef.current.get(tileId) === internal) {
-            commitTiles(current =>
+          if (isStillCurrent()) {
+            const nextTiles = commitTiles(current =>
               current.map(item =>
                 item.id === tileId
                   ? {
@@ -1215,6 +1308,8 @@ export function useAskSetController(options: {
                   : item,
               ),
             );
+            const keptView = nextTiles.find(item => item.id === tileId);
+            if (keptView) keptRecordsRef.current.set(photoRecordKey(internal), { internal, view: keptView });
           }
           return true;
         }
@@ -1317,8 +1412,8 @@ export function useAskSetController(options: {
           ...(projectRestore ? { projectRestore } : {}),
         };
 
-        if (internalMapRef.current.get(tileId) === internal) {
-          commitTiles(current =>
+        if (isStillCurrent()) {
+          const nextTiles = commitTiles(current =>
             current.map(item =>
               item.id === tileId
                 ? {
@@ -1332,6 +1427,8 @@ export function useAskSetController(options: {
                 : item,
             ),
           );
+          const keptView = nextTiles.find(item => item.id === tileId);
+          if (keptView) keptRecordsRef.current.set(photoRecordKey(internal), { internal, view: keptView });
         }
         return true;
       } catch (error) {
@@ -1340,7 +1437,7 @@ export function useAskSetController(options: {
           : error instanceof Error
             ? error.message
             : COPY.noteSaveFailed;
-        if (internalMapRef.current.get(tileId) === internal) {
+        if (isStillCurrent()) {
           commitTiles(current =>
             current.map(item =>
               item.id === tileId
@@ -1426,6 +1523,7 @@ export function useAskSetController(options: {
 
       internal.undoReceipt = null;
       internal.revision += 1;
+      keptRecordsRef.current.delete(photoRecordKey(internal));
       if (internalMapRef.current.get(tileId) === internal) {
         commitTiles(current =>
           current.map(item =>
@@ -1474,15 +1572,23 @@ export function useAskSetController(options: {
   const keepTile = useCallback(
     async (tileId: string) => {
       if (!intent || keepingAll || preparingRef.current) return;
+      const internal = internalMapRef.current.get(tileId);
       const tile = tilesRef.current.find(t => t.id === tileId);
-      if (tile) {
-        followUpStateRef.current = {
-          ...followUpStateRef.current,
-          lastFocusedOrdinals: [tile.ordinal],
-        };
-      }
+      if (!internal || !tile) return;
+      const capturedReviewRevision = reviewRevisionRef.current;
+      followUpStateRef.current = {
+        ...followUpStateRef.current,
+        lastFocusedOrdinals: [tile.ordinal],
+      };
       const actionReply = captureReply();
-      if (await keepSingleTileInternal(tileId, intent, fidelity, Boolean(tile?.smallerVersionAvailable))) {
+      if (
+        await keepSingleTileInternal(tileId, intent, fidelity, Boolean(tile.smallerVersionAvailable), {
+          reviewRevision: capturedReviewRevision,
+          internal,
+          tileRevision: internal.revision,
+        })
+        && reviewRevisionRef.current === capturedReviewRevision
+      ) {
         actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
       }
     },
@@ -1491,10 +1597,17 @@ export function useAskSetController(options: {
 
   const keepAll = useCallback(async () => {
     if (!intent || keepingAll || preparingRef.current || keepAbortRef.current) return;
-    const eligible = tilesRef.current.filter(
-      tile => tile.checked && !tile.skipped && !tile.isReferenceSource && !tile.smallerVersionAvailable && tile.status === 'ready',
-    );
-    if (eligible.length === 0) return;
+    const batchReviewRevision = reviewRevisionRef.current;
+    const batchIntent = intent;
+    const batchFidelity = fidelity;
+    const batchSnapshots = tilesRef.current.flatMap(tile => {
+      if (!tile.checked || tile.skipped || tile.isReferenceSource || tile.smallerVersionAvailable || tile.status !== 'ready') {
+        return [];
+      }
+      const internal = internalMapRef.current.get(tile.id);
+      return internal ? [{ tile, internal, tileRevision: internal.revision }] : [];
+    });
+    if (batchSnapshots.length === 0) return;
 
     const actionId = createId('ask-set');
     const actionReply = captureReply();
@@ -1502,40 +1615,58 @@ export function useAskSetController(options: {
     const controller = new AbortController();
     keepAbortRef.current = controller;
     setKeepingAll(true);
-    setKeepProgress({ done: 0, total: eligible.length });
+    setKeepProgress({ done: 0, total: batchSnapshots.length });
 
     try {
-      const targets = eligible.map(tile => {
-        const internal = internalMapRef.current.get(tile.id);
+      const targets = batchSnapshots.map(({ tile, internal }) => {
         const project = useLibraryStore.getState().projects.find(item => item.id === tile.projectId);
-        return { ref: project?.documents.find(item => item.id === tile.projectRefId) ?? null,
-          backgroundFill: Boolean(intent.backgroundFill), hasOperations: Boolean(internal?.operations.length) };
+        return {
+          ref: project?.documents.find(item => item.id === tile.projectRefId) ?? null,
+          backgroundFill: Boolean(batchIntent.backgroundFill),
+          hasOperations: Boolean(internal.operations.length),
+        };
       });
       const { projectSnapshotStorageHeadroom } = await loadProjectDocuments();
       const available = targets.some(target => target.ref) ? await projectSnapshotStorageHeadroom() : Infinity;
-      const fits = available === null ? 0 : askSetStorageFit(targets, fidelity, available);
-      if (available === null || fits < eligible.length) {
-        const notice = available === null ? COPY.storageUnavailable : COPY.storageBeforeKeep(fits, eligible.length);
+      if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) return;
+      const fits = available === null ? 0 : askSetStorageFit(targets, batchFidelity, available);
+      if (available === null || fits < batchSnapshots.length) {
+        const notice = available === null ? COPY.storageUnavailable : COPY.storageBeforeKeep(fits, batchSnapshots.length);
         setStorageNotice(notice);
         reply(notice, false);
         return;
       }
       setStorageNotice(null);
-      if (controller.signal.aborted) return;
       let keptCount = 0;
-      reply(COPY.keepingAll(0, eligible.length), false);
-      for (let i = 0; i < eligible.length; i += 1) {
-        if (controller.signal.aborted) break;
-        if (await keepSingleTileInternal(eligible[i]!.id, intent, fidelity)) keptCount += 1;
-        setKeepProgress({ done: i + 1, total: eligible.length });
-        reply(COPY.keepingAll(i + 1, eligible.length), false);
+      reply(COPY.keepingAll(0, batchSnapshots.length), false);
+      for (let i = 0; i < batchSnapshots.length; i += 1) {
+        if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
+        const snap = batchSnapshots[i]!;
+        const kept = await keepSingleTileInternal(snap.tile.id, batchIntent, batchFidelity, false, {
+          reviewRevision: batchReviewRevision,
+          internal: snap.internal,
+          tileRevision: snap.tileRevision,
+        });
+        if (kept) keptCount += 1;
+        if (controller.signal.aborted || reviewRevisionRef.current !== batchReviewRevision) break;
+        setKeepProgress({ done: i + 1, total: batchSnapshots.length });
+        reply(COPY.keepingAll(i + 1, batchSnapshots.length), false);
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
-      actionReply?.(COPY.replyKeptSet(keptCount, eligible.length), false, actionId, savedPhotosForTiles(eligible.map(tile => tile.id)));
+      if (!controller.signal.aborted && reviewRevisionRef.current === batchReviewRevision) {
+        actionReply?.(
+          COPY.replyKeptSet(keptCount, batchSnapshots.length),
+          false,
+          actionId,
+          savedPhotosForTiles(batchSnapshots.map(({ tile }) => tile.id)),
+        );
+      }
     } finally {
-      keepAbortRef.current = null;
-      setKeepingAll(false);
-      setKeepProgress(null);
+      if (keepAbortRef.current === controller) {
+        keepAbortRef.current = null;
+        setKeepingAll(false);
+        setKeepProgress(null);
+      }
     }
   }, [captureReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles]);
 
@@ -2077,7 +2208,7 @@ export function useAskSetController(options: {
   const changeScope = useCallback(
     (nextScope: AskSetResolvedScope) => {
       if (!intent || keepingAll) return;
-      void runPreparation(intent, nextScope);
+      void runPreparation(intent, nextScope, undefined, { preserveKept: true });
     },
     [intent, keepingAll, runPreparation],
   );
@@ -2095,8 +2226,11 @@ export function useAskSetController(options: {
     prepAbortRef.current?.abort();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
+    keptRecordsRef.current.clear();
     reviewRevisionRef.current += 1;
     markPreparing(false);
+    setKeepingAll(false);
+    setKeepProgress(null);
     setOpen(false);
     setInspection(null);
   }, [markPreparing]);

@@ -680,3 +680,133 @@ it('skips a later tile that became kept while an earlier tile in a whole-set fol
   expect(apply).toHaveBeenCalledOnce();
   expect(reply).toHaveBeenLastCalledWith(COPY.replyAdjustedTiles([1, 3], 'make it brighter'), true);
 });
+
+it('preserves kept records across scope changes and completes a Keep → Undo → re-plan round trip', async () => {
+  storage.available = Infinity;
+  storage.composite = id => texturedPhoto(id === 'tile-1' ? 55 : id === 'tile-2' ? 140 : 205);
+  distinctPreviewUrls();
+  const saveMod = await import('@/ui/projects/saveProjectEdit');
+  let saveCounter = 0;
+  vi.spyOn(saveMod, 'saveProjectEdit').mockImplementation(async (projId, beforeRef) => {
+    saveCounter += 1;
+    const prevTileId = beforeRef.source.kind === 'snapshot' ? beforeRef.source.tileDocumentId : 'handle';
+    const savedRef: LibraryDocumentRef = {
+      ...beforeRef,
+      updatedAt: 10 + saveCounter,
+      revisionAtAdd: saveCounter,
+      source: { kind: 'snapshot', tileDocumentId: `${prevTileId}-kept-${saveCounter}` },
+      versions: [
+        ...(beforeRef.versions ?? []),
+        {
+          id: `ver-${beforeRef.id}-${saveCounter}`,
+          savedAt: 10 + saveCounter,
+          tileDocumentId: prevTileId,
+          estimatedBytes: 1600,
+          revisionAtSave: 0,
+          title: beforeRef.title,
+          width: beforeRef.width,
+          height: beforeRef.height,
+          layerCount: 1,
+        },
+      ],
+    };
+    useLibraryStore.setState(state => ({
+      projects: state.projects.map(p =>
+        p.id === projId
+          ? { ...p, updatedAt: 10 + saveCounter, documents: p.documents.map(d => (d.id === beforeRef.id ? savedRef : d)) }
+          : p,
+      ),
+    }));
+    return savedRef;
+  });
+  const libraryDb = await import('@/lib/library/libraryDb');
+  vi.spyOn(libraryDb, 'mutateProjectTileReferences').mockImplementation(async (projId, transform) => {
+    const current = useLibraryStore.getState().projects.find(p => p.id === projId);
+    if (!current) return { status: 'missing' as const };
+    const next = transform(current);
+    if (!next || next === current) return { status: 'no-op' as const, project: current };
+    useLibraryStore.setState(state => ({
+      projects: state.projects.map(p => (p.id === projId ? next : p)),
+    }));
+    return { status: 'changed' as const, project: next };
+  });
+
+  const { apply, actions } = snapshotKeepActions();
+  const renderSpy = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview');
+  const { result } = renderHook(() => useAskSetController({ actions }));
+
+  await act(() => result.current.startSetDraft(compile('make these consistent')));
+  await act(() => result.current.keepTile('photo-1'));
+  const keptTile1 = result.current.view.tiles[0]!;
+  expect(keptTile1.status).toBe('kept');
+  expect(keptTile1.canUndo).toBe(true);
+  const keptUrl1 = keptTile1.afterUrl;
+  expect(useLibraryStore.getState().projects[0]?.documents[0]?.source).toEqual({
+    kind: 'snapshot',
+    tileDocumentId: 'tile-1-kept-1',
+  });
+
+  // Changing scope to a selection containing the kept photo keeps its Undo receipt and never redrafts the saved version.
+  rememberProjectPhotoSelection(project.id, ['photo-1', 'photo-2']);
+  renderSpy.mockClear();
+  await act(async () => result.current.changeScope('selection'));
+  await waitFor(() => expect(result.current.view.preparing).toBe(false));
+  expect(result.current.view.tiles.map(t => t.id)).toEqual(['photo-1', 'photo-2']);
+  expect(result.current.view.tiles[0]?.status).toBe('kept');
+  expect(result.current.view.tiles[0]?.canUndo).toBe(true);
+  expect(result.current.view.tiles[0]?.afterUrl).toBe(keptUrl1);
+  // Only photo-2 was rendered during the scope change; photo-1 stayed frozen.
+  expect(renderSpy).toHaveBeenCalledOnce();
+
+  // Undo restores photo-1's original head in the project and returns the tile to ready.
+  await act(() => result.current.undoTile('photo-1'));
+  expect(result.current.view.tiles[0]?.status).toBe('ready');
+  expect(result.current.view.tiles[0]?.canUndo).toBe(false);
+  expect(result.current.view.tiles[0]?.note).toBe(COPY.noteUndone);
+  expect(useLibraryStore.getState().projects[0]?.documents[0]?.source).toEqual({
+    kind: 'snapshot',
+    tileDocumentId: 'tile-1',
+  });
+
+  // Subsequent re-plan back to the whole project re-plans photo-1 cleanly alongside the rest of the set.
+  renderSpy.mockClear();
+  await act(async () => result.current.changeScope('project'));
+  await waitFor(() => expect(result.current.view.preparing).toBe(false));
+  expect(result.current.view.tiles.every(t => t.status === 'ready' && t.checked)).toBe(true);
+  expect(result.current.view.tiles[0]?.afterUrl).not.toBe(keptUrl1);
+  expect(renderSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
+  expect(apply).toHaveBeenCalledOnce();
+});
+
+it('binds Keep All to its original review and tile revision when a replacement request arrives mid-batch', async () => {
+  storage.available = Infinity;
+  distinctPreviewUrls();
+  const saveMod = await import('@/ui/projects/saveProjectEdit');
+  let releaseFirstSave: () => void = () => {};
+  const saveGate = new Promise<void>(resolve => { releaseFirstSave = resolve; });
+  const saveSpy = vi.spyOn(saveMod, 'saveProjectEdit').mockImplementationOnce(async (_projId, ref) => {
+    await saveGate;
+    return ref;
+  });
+
+  const { apply, actions } = snapshotKeepActions();
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+
+  let batchKeeping: Promise<void> = Promise.resolve();
+  act(() => { batchKeeping = result.current.keepAll(); });
+  await waitFor(() => expect(saveSpy).toHaveBeenCalledOnce());
+  expect(apply).toHaveBeenCalledOnce();
+  expect(apply.mock.calls[0]![0].label).toBe('warmer');
+
+  // While photo-1 is mid-save in Keep All, a replacement Ask request rebuilds the same tile IDs.
+  await act(() => result.current.startSetDraft(compile('make all photos cooler')));
+  expect(result.current.view.intent?.summaryLabel).toBe('cooler');
+  expect(result.current.view.tiles.every(t => t.status === 'ready')).toBe(true);
+
+  await act(async () => { releaseFirstSave(); await batchKeeping; });
+  // Keep All stops instead of publishing photo-2 or photo-3 with old 'warmer' label + new 'cooler' operations,
+  // and does not mark the replacement cooler tiles as kept.
+  expect(apply).toHaveBeenCalledOnce();
+  expect(result.current.view.tiles.every(t => t.status === 'ready')).toBe(true);
+});
