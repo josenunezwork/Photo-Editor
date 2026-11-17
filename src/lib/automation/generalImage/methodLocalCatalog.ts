@@ -1,0 +1,78 @@
+import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
+import { sha256Text } from '@/lib/automation/core/digest';
+import { GENERAL_IMAGE_METHOD_LOCAL_REVISION, GENERAL_IMAGE_METHOD_RECIPE_LIMITS, type GeneralImageMethodRecipeHelper, type GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
+const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 });
+
+/** Source pins bind qualification to the installed algorithms. The contract test detects a stale pin. */
+export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
+  'src/lib/automation/generalImage/methodLocalRunner.ts',
+  'src/lib/automation/generalImage/methodLocalSubject.ts',
+  'src/lib/automation/generalImage/methodLocalPixels.ts',
+  'src/lib/automation/generalImage/methodLocalFraming.ts',
+  'src/lib/automation/generalImage/methodLocalOperations.ts',
+  'src/lib/automation/generalImage/methodRecipeProtocol.ts',
+  'src/lib/automation/agent/creativePartner/treatmentMapping.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
+  'src/lib/selection/subjectMask.ts',
+  'src/lib/selection/subjectMattePreparation.ts',
+  'src/lib/selection/subjectBackgroundFill.ts',
+  'src/lib/marketplace/layout.ts',
+  'src/lib/marketplace/plainBackgroundCutout.ts',
+  'src/lib/marketplace/contrastSubjectCutout.ts',
+  'src/lib/marketplace/busySceneCutout.ts',
+  'src/lib/marketplace/subject.ts',
+  'src/lib/marketplace/qualification.ts',
+  'src/lib/marketplace/cutoutDetails.ts',
+  'src/lib/marketplace/color.ts',
+  'src/lib/marketplace/morphology.ts',
+  'src/lib/marketplace/resample.ts',
+  'src/lib/marketplace/toneMatch.ts',
+  'src/lib/color/color.ts',
+  'src/engine/ops/registry.ts',
+  'src/engine/ops/presets.ts',
+] as const;
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'baf1e2afa6e20d5fb97b406ab51002c680de2bd8eec4bc12ccfa341ecca06a20';
+
+const helpers = {
+  'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',
+  'subject-evidence': 'Source alpha or plain studio separation, then bounded busy-scene separation; refuse multiple products and low-confidence or clipped subjects.',
+  'cutout-subject': 'Only a fresh source-bound host matte with measured confidence; no model or download.',
+  'frame-subject': 'Uniform limiting-axis fill 1-2*margin and centre; retain complete source and editable transform.',
+  'background-fill': 'Linear-light subject decontamination and background replacement from fresh admitted evidence.',
+  shadow: 'Retain grounded contact shadow or remove it; no invented shadow.',
+  'reference-tone': 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.',
+} as const;
+const checks = {
+  'subject-position': 'Actual rendered alpha bbox centre distance on each output axis.',
+  'subject-fill': 'Actual rendered alpha bbox limiting-axis fill against 1-2*margin.',
+  'background-evenness': 'RMS exterior RGB deviation from target; exclude measured contact-shadow footprint.',
+  'background-residual': 'Maximum local exterior tile RMS; unavailable without exterior samples; not semantic glass certification.',
+  'tone-clipping': 'Fraction of newly clipped subject channels under declared effects.',
+  'source-preservation': 'Original pixel identity and transformed subject coverage; semantic identity is not measured.',
+  'output-size': 'Exact rendered output dimensions.',
+} as const;
+export type LocalHelperOp = GeneralImageMethodRecipeHelper['op'];
+export type LocalCheckMetric = GeneralImageMethodRecipeCheck['metric'];
+export async function localMethodIdentity<T extends LocalHelperOp | LocalCheckMetric>(name: T): Promise<(T extends LocalHelperOp ? { op: T } : { metric: T }) & { revision: string; digest: string }> {
+  const helper = Object.hasOwn(helpers, name);
+  const semantics = helper ? helpers[name as LocalHelperOp] : checks[name as LocalCheckMetric];
+  if (!semantics) throw new Error('Unknown local method capability.');
+  const revision = `${name}-v1`;
+  const digest = await sha256Text(canonicalStableJson({ revision, semantics, implementationDigest: LOCAL_METHOD_IMPLEMENTATION_DIGEST, runner: 'local-method-runner-v1' }));
+  return { [helper ? 'op' : 'metric']: name, revision, digest } as unknown as (T extends LocalHelperOp ? { op: T } : { metric: T }) & { revision: string; digest: string };
+}
+/** Lazy capabilities contain identities, not imports of heavy segmentation or rendering implementations. */
+export async function localMethodCatalog() {
+  const { helpers: _helperCount, ...limits } = GENERAL_IMAGE_METHOD_RECIPE_LIMITS;
+  return {
+    revision: GENERAL_IMAGE_METHOD_LOCAL_REVISION,
+    helpers: await Promise.all((Object.keys(helpers) as LocalHelperOp[]).map(localMethodIdentity)),
+    checks: await Promise.all((Object.keys(checks) as LocalCheckMetric[]).map(localMethodIdentity)),
+    requiredChecks: ['output-size', 'source-preservation'] as LocalCheckMetric[],
+    recipeSteps: [{ type: 'fit-to-window' as const }], limits,
+  };
+}
+export const LOCAL_METHOD_HELPER_DESCRIPTIONS = helpers;
+export const LOCAL_METHOD_CHECK_DESCRIPTIONS = checks;

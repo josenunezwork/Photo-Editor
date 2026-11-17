@@ -1,0 +1,17 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { describe, expect, it } from 'vitest';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
+
+describe('installed local helper and check identities', () => {
+  it('binds capability digests to the actual source algorithms, so stale proofs cannot survive helper changes', async () => {
+    const files = await Promise.all(LOCAL_METHOD_IMPLEMENTATION_FILES.map(async file => [file, createHash('sha256').update(await readFile(file)).digest('hex')]));
+    const canonical = canonicalStableJson(files, { maxDepth: 4, maxNodes: 1000, maxStringCodeUnits: 30000, maxUtf8Bytes: 40000 });
+    expect(createHash('sha256').update(canonical).digest('hex')).toBe(LOCAL_METHOD_IMPLEMENTATION_DIGEST);
+    const catalog = await localMethodCatalog();
+    for (const entry of catalog.helpers) expect(entry).toEqual(await localMethodIdentity(entry.op));
+    for (const entry of catalog.checks) expect(entry).toEqual(await localMethodIdentity(entry.metric));
+    expect(catalog.helpers.map(h => h.op)).toEqual(expect.arrayContaining(['frame-subject', 'background-fill', 'shadow', 'reference-tone']));
+  });
+});

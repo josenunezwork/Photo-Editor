@@ -1720,3 +1720,9 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
   expect(manualChunkForPinnedSource('/repo/src/lib/selection/subjectMask.ts')).toBe('segmentation-worker-math');
   expect(emittedChunkFileName('segmentation-worker-math')).toBe('segmentation-lazy/[name]-[hash].js');
 });
+
+it('keeps shared local method pixel helpers in the set worker graph', () => {
+  for (const file of ['methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels']) {
+    expect(manualChunkForPinnedSource(`/repo/src/lib/automation/generalImage/${file}.ts`)).toBe('agent-set-pixels');
+  }
+});

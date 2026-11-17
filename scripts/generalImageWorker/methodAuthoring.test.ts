@@ -113,3 +113,36 @@ describe('sample-only method authoring', () => {
     expect(() => validateAuthoredMethod({ ...method(), artifact: { kind: 'python', program: 'run()' } }, admitted)).toThrow();
   });
 });
+
+it('offers real editing helpers with the executor identities rather than measurement-only capability', async () => {
+  const { installedMethodAuthoringCatalog } = await import('./methodAuthoring');
+  const { localMethodCatalog } = await import('@/lib/automation/generalImage/methodLocalCatalog');
+  const installed = await installedMethodAuthoringCatalog();
+  expect(installed).toEqual(await localMethodCatalog());
+  const admitted = { ...input(), catalog: installed };
+  const proposal = method() as unknown as Record<string, unknown>;
+  const artifact = proposal.artifact as Record<string, unknown>;
+  const helper = (op: string) => installed.helpers.find(h => h.op === op)!;
+  const check = (metric: string) => installed.checks.find(c => c.metric === metric)!;
+  artifact.helpers = [
+    { ...helper('subject-evidence'), policy: 'plain-or-admitted-matte' },
+    { ...helper('frame-subject'), margin: 0.1 },
+    { ...helper('background-fill'), mode: 'plain-or-admitted-matte' },
+    { ...helper('shadow'), preserve: true },
+  ];
+  artifact.checks = [{ ...check('output-size'), scope: 'output', unit: 'pixels', required: true }, { ...check('source-preservation'), scope: 'subject', unit: 'fraction', maximum: 0, required: true }];
+  expect(() => validateAuthoredMethod(proposal, admitted)).toThrow(/catalog/);
+  (artifact.checks as unknown[]).push(
+    { ...check('subject-position'), scope: 'subject', unit: 'fraction', tolerance: 0.025, required: true },
+    { ...check('subject-fill'), scope: 'subject', unit: 'fraction', tolerance: 0.04, required: true },
+    { ...check('background-evenness'), scope: 'background', unit: 'channel-rms', maximum: 4, required: true },
+    { ...check('background-residual'), scope: 'background', unit: 'channel-rms', maximum: 4, required: true },
+  );
+  expect(validateAuthoredMethod(proposal, admitted).artifact.helpers.map(h => h.op)).toContain('frame-subject');
+  const contract = prepareMethodAuthoringContract(admitted, samples, 'generation');
+  expect(contract.metadata).toContain('frame-subject');
+  expect(new Ajv().compile(contract.schema)(proposal)).toBe(true);
+  (artifact.helpers as { digest: string }[])[0]!.digest = '0'.repeat(64);
+  expect(() => validateAuthoredMethod(proposal, admitted)).toThrow(/catalog/);
+  expect(new Ajv().compile(contract.schema)(proposal)).toBe(false);
+});

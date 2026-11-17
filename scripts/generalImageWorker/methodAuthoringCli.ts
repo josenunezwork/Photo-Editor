@@ -1,7 +1,7 @@
 import { mkdir, open, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createMethodAuthoringRun, type MethodAuthoringAdmission, type MethodAuthorLedger, type MethodAuthorTransport } from './methodAuthoring';
+import { createMethodAuthoringRun, installedMethodAuthoringCatalog, type MethodAuthoringAdmission, type MethodAuthorLedger, type MethodAuthorTransport } from './methodAuthoring';
 import { createOpenAIMethodAuthor } from './methodAuthoringProvider';
 
 /** Run with vite-node --script; --admission, --out, --share-samples and --cap-micros name the reviewed grant.
@@ -17,7 +17,9 @@ export async function runMethodAuthoringCli(args: readonly string[], environment
   const admissionPath = resolve(value('--admission')), output = resolve(value('--out'));
   const bytes = await readFile(admissionPath);
   if (bytes.byteLength > 18000000) throw new Error('Method authoring admission exceeds its byte limit.');
-  const admission = JSON.parse(bytes.toString('utf8')) as MethodAuthoringAdmission;
+  const supplied = JSON.parse(bytes.toString('utf8')) as MethodAuthoringAdmission;
+  const installed = await installedMethodAuthoringCatalog(supplied.catalog?.referenceProfile);
+  const admission: MethodAuthoringAdmission = { ...supplied, catalog: { ...installed, limits: supplied.catalog?.limits ?? installed.limits } };
   if (admission.recipient !== 'openai') throw new Error('This CLI supports only the OpenAI authoring transport. Other authoring recipients are unavailable.');
   if (Number(value('--cap-micros')) !== admission.capMicros) throw new Error('The displayed cap differs from the admission.');
   if (!author && !environment.OPENAI_API_KEY) throw new Error('Method author provider unavailable.');
