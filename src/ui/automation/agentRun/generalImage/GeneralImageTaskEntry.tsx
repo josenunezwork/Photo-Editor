@@ -6,8 +6,7 @@ import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { createPortal } from 'react-dom';
-import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
-import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
@@ -30,10 +29,6 @@ interface HostProps {
 }
 
 type TaskHost = ComponentType<HostProps>;
-
-const PhotoWarmup = __AGENTIC_PROVIDERS__
-  ? retryableSurface(async () => ({ default: (await import('./GeneralImagePhotoWarmup')).GeneralImagePhotoWarmup }), 'Photo Preview', 'inline')
-  : () => null;
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
 export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend'> & Readonly<{ onOpenChange?: (open: boolean) => void; onKept?: () => void;
@@ -123,8 +118,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {completion.outcome === 'kept' && !completionUndone ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
   </p> : null;
   const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
-  return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<Suspense fallback={null}>{setup && actions?.generalImage ? <PhotoWarmup pairingAddress={setup.pairingAddress} enabled={!opening.current}
-    capture={signal => actions.generalImage!.capture(signal, { selection: 'ignore' })} /> : null}</Suspense><section className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
+  return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
     {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.unavailable}</p> : null}

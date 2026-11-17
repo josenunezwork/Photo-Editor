@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { generalImageConnection } from './generalImageConnection';
 import type { EngineConnection } from './generalImageConnection';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageConnectionStatus } from './GeneralImageConnectionStatus';
@@ -12,7 +13,7 @@ vi.mock('./generalImageConnection', () => ({ generalImageConnection: {
   get: () => absent,
   discover: vi.fn(async () => {}), connect: vi.fn(async () => {}),
 } }));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); absent.phase = 'absent'; absent.worker = null; });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); absent.phase = 'absent'; absent.worker = null; });
 it('explains the optional engine and reports clipboard failure with a next step', async () => {
   const writeText = vi.fn(async () => { throw new Error('clipboard unavailable'); });
   vi.stubGlobal('navigator', { clipboard: { writeText } });
@@ -89,4 +90,51 @@ it.each(STATES)('renders %s honestly', (state, connection, working, buttons) => 
   expect(screen.getAllByRole('status')[0]!.textContent).toBe(ENGINE_CONNECTION_STATES[state].sentence);
   expect(screen.queryAllByRole('button').map(button => button.textContent)).toEqual(buttons);
   for (const other of Object.values(ENGINE_CONNECTION_STATES)) if (other.sentence !== ENGINE_CONNECTION_STATES[state].sentence) expect(screen.queryByText(other.sentence)).toBeNull();
+});
+
+
+it('does not discover on an inactive indicator, focus, or a closed-panel timer', () => {
+  vi.useFakeTimers();
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  fireEvent.focus(window);
+  act(() => vi.advanceTimersByTime(60_000));
+  expect(generalImageConnection.discover).not.toHaveBeenCalled();
+});
+
+it('checks once when the panel opens and leaves an absent engine alone until Check', () => {
+  vi.useFakeTimers();
+  render(<GeneralImageConnectionStatus working={false} onConnected={vi.fn()} />);
+  expect(generalImageConnection.discover).toHaveBeenCalledOnce();
+  fireEvent.focus(window);
+  act(() => vi.advanceTimersByTime(60_000));
+  expect(generalImageConnection.discover).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  expect(generalImageConnection.discover).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: COPY.checkAgain }));
+  expect(generalImageConnection.discover).toHaveBeenCalledTimes(3);
+});
+
+it('connects only on the person’s Connect click', () => {
+  absent.phase = 'found';
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  expect(generalImageConnection.connect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.connect }));
+  expect(generalImageConnection.connect).toHaveBeenCalledOnce();
+});
+
+it('monitors a connected engine while its panel or task is active and stops when both close', () => {
+  vi.useFakeTimers();
+  absent.phase = 'connected'; absent.worker = candidateFixtureStatus;
+  const view = render(<GeneralImageConnectionStatus working={false} onConnected={vi.fn()} />);
+  expect(generalImageConnection.discover).toHaveBeenCalledOnce();
+  fireEvent.focus(window);
+  act(() => vi.advanceTimersByTime(15_000));
+  expect(generalImageConnection.discover).toHaveBeenCalledTimes(3);
+  view.rerender(<GeneralImageConnectionStatus active={false} working onConnected={vi.fn()} />);
+  act(() => vi.advanceTimersByTime(15_000));
+  expect(generalImageConnection.discover).toHaveBeenCalledTimes(5);
+  view.rerender(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  fireEvent.focus(window);
+  act(() => vi.advanceTimersByTime(60_000));
+  expect(generalImageConnection.discover).toHaveBeenCalledTimes(5);
 });
