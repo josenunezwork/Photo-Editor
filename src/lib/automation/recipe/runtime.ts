@@ -934,7 +934,14 @@ async function runAutomationBatchUnlocked(
       }, capturedLookPresets, failClosedOnWitnessedMutationNoop, mutationAuthority);
       await transientLeaseObserver?.onBeforeClose?.(lease);
       recipeGuard?.assertActive();
-      await retainResult?.(lease);
+      // A needs-check result is discarded with its lease, even if an earlier
+      // step changed it. Versions retain only completed, witnessed edits.
+      const changed = recipeResult.steps.some(step => step.outcome?.sideEffect === 'document'
+        && step.outcome.status === 'applied'
+        && typeof step.outcome.documentRevisionBefore === 'number'
+        && typeof step.outcome.documentRevisionAfter === 'number'
+        && step.outcome.documentRevisionBefore !== step.outcome.documentRevisionAfter);
+      if (!recipeResult.needsCheck && changed) await retainResult?.(lease);
       return recipeResult;
     }, { isolateDocument: true });
     guard?.assertActive();
