@@ -15,7 +15,7 @@ const RESULT_PHASES = new Set<GeneralImageTaskPhase>(['ready', 'partial', 'unsup
 /** Whether the selected result may be kept: the one rule the action bar and the result layer over the photo share. */
 export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarProps, 'selected' | 'view'>): boolean {
   const { selected, view } = props;
-  if (!selected || !view || view.terminalReason === 'source-changed' || view.imageVariantsPending && !view.humanCandidates || selected.hardChecks !== 'passed' || view.pendingDirection !== null
+  if (!selected || !view || view.notice?.kind === 'publication-uncertain' || view.steps.some(step => step.taskId === view.taskId && step.candidateId === selected.id) || view.terminalReason === 'source-changed' || view.imageVariantsPending && !view.humanCandidates || selected.hardChecks !== 'passed' || view.pendingDirection !== null
     || ((selected.composition !== undefined || selected.nativeAdjustmentStep !== undefined) && !selected.stagedCompositionId)) return false;
   const changed = selected.measurement.changedPixels;
   const structuralCutout = selected.composition?.kind === 'source-cutout' && !!selected.stagedCompositionId;
@@ -75,7 +75,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & { read
     {hasDecisionActions ? <div className="flex flex-wrap gap-1">
       {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} onClick={props.onRetry}>{ACTION_COPY.tryAgain}</button> : null}
       {active && !props.selected ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
-      {(held || result || active) && canKeep && !props.resultOnPhoto ? <button type="button" aria-describedby={props.keepDescriptionId ?? undefined} className={ASK_PRIMARY_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{COPY.keep}</button> : null}
+      {(held || result || active || phase === 'stopped') && canKeep && !props.resultOnPhoto ? <button type="button" aria-describedby={props.keepDescriptionId ?? undefined} className={ASK_PRIMARY_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{COPY.keep}</button> : null}
       {result && !freshTaskRequired && view?.canProceed ? <button type="button" className={`${ASK_CONTROL_CLASS} border-accent-muted bg-accent-surface`} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}
       {continuation && props.refiningResult && view?.canContinue ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view.imageVariantsPending} onClick={() => props.onContinue(false)}>{COPY.continueAssignment}</button> : null}
       {continuation && view?.canContinue && view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined') ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view.imageVariantsPending || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}

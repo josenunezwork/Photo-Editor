@@ -103,6 +103,7 @@ export function generalImageRecoveryReview(candidate: GeneralImageCandidate | nu
   if (!candidate || !['partial', 'unsupported', 'failed', 'expired', 'stopped'].includes(view.phase)) return null;
   if (hasEarlierGeneralImageCritique(candidate, view) || view.pendingDirection !== null) return COPY.reviewNotCurrent;
   if (candidate.hardChecks === 'failed') return COPY.hardChecksFailed;
+  if (view.phase === 'stopped' && candidate.review === 'unreviewed') return candidate.reviewSummary;
   if (candidate.review === 'revise') return COPY.revisionNeeded;
   if (candidate.review === 'rejected') return COPY.reviewRejected;
   if (candidate.review === 'unreviewed' && candidate.reviewRevision !== null) return COPY.reviewConcern;

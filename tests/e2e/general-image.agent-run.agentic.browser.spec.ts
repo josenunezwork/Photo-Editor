@@ -428,6 +428,53 @@ test('general task repairs a candidate and publishes exact transparent output wi
   await testInfo.attach('transparent-history-proof', { body: JSON.stringify({ turns: turns.length, critics, captures: captures.length, maxPixelError: 1, undoRedo: true }), contentType: 'application/json' });
 });
 
+test('retained result survives Stop and Keep adds one undoable History step', async ({ page }) => {
+  const critic = deferred<void>();
+  let reviewing = false;
+  let source: GeneralImagePixels | null = null;
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      if (request.role !== 'planner') { reviewing = true; await critic.promise; }
+      response = withModelReceipt(request, request.role === 'planner'
+        ? { kind: 'experiment', program: 'edit', explanation: 'Tint the photo.' }
+        : { kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [] });
+    }
+    if (path.endsWith('/experiment')) {
+      source = (route.request().postDataJSON() as GeneralImageExperimentRequest).assets[0]!;
+      response = { kind: 'candidate', pixels: changedFixturePixels(source), report: { summary: 'Tinted.', measurements: {} } };
+    }
+    await route.fulfill({ json: response }).catch(() => undefined);
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await prepare(page);
+    const panel = await start(page, true, 'Tint the photo green.');
+    await expect.poll(() => reviewing).toBe(true);
+    const keep = page.getByRole('button', { name: COPY.keep, exact: true });
+    await expect(keep).toBeEnabled();
+    const before = await nativeStatus(page);
+    await panel.getByRole('button', { name: COPY.stop, exact: true }).click();
+    await expect(phaseStatus(panel, 'stopped')).toBeVisible();
+    await expect(keep).toBeEnabled();
+    await expect(page.locator('[data-general-image-canvas-result]')).toHaveCount(1);
+    expect(await nativeStatus(page)).toEqual(before);
+    critic.resolve();
+    await keep.click();
+    await expect.poll(async () => (await nativeStatus(page)).undo).toBe(before.undo + 1);
+    await startNewRequestAfterKeep(page, panel, 'Tint the photo green.');
+    await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => nativeStatus(page)).toEqual({ ...before, redo: before.redo + 1 });
+    expect(source).not.toBeNull();
+    expect(await captureNativePixels(page, Buffer.from(source!.rgbaBase64, 'base64'))).toEqual(Buffer.from(source!.rgbaBase64, 'base64'));
+  } finally { critic.resolve(); }
+});
+
 test('Stop rejects a late computation without changing native history', async ({ page }) => {
   let finish!: () => void;
   let computing = false;

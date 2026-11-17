@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_QUALITY_REVIEW_COPY as QUALITY_COPY } from '@/automationRuntime/generalImage/generalImageQualityReviewCopy';
 import { GENERAL_IMAGE_SERVICE_FAILURE_COPY } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
@@ -12,6 +13,10 @@ const candidate = { id: 'incumbent', hardChecks: 'passed', review: 'accepted', r
 const view = { incumbentCandidateId: candidate.id, candidates: [candidate], intentRevision: 3, pendingDirection: null } as unknown as GeneralImageTaskView;
 
 describe('current General Image recovery evidence', () => {
+  it('reports an interrupted review as stopped rather than pending', () => {
+    expect(generalImageRecoveryReview({ ...candidate, review: 'unreviewed', reviewRevision: null, reviewSummary: QUALITY_COPY.stopped }, { ...view, phase: 'stopped' })).toBe(QUALITY_COPY.stopped);
+  });
+
   it('requires a matching designated incumbent and current hard-check-passed acceptance', () => {
     expect(currentGeneralImageWorkingResult(view)).toBe(candidate);
     expect(currentGeneralImageWorkingResult({ ...view, incumbentCandidateId: 'missing' })).toBeNull();
