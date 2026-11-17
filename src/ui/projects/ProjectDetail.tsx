@@ -1,3 +1,4 @@
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
@@ -1413,6 +1414,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
               data-project-automation-open="true"
               onClick={() => {
                 if (!canAutomateProject(project.documents.length, ingestBusy) || ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
+                rememberProjectPhotoSelection(project.id, [...selection.ids]);
                 openProjectAutomation(project.id);
               }}
               type="button"

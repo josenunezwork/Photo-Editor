@@ -4,6 +4,7 @@ export type BatchTreatmentJourneyStep = 'scope' | 'plan' | 'test' | 'run';
 
 export interface BatchTreatmentJourneyProps {
   complete?: boolean;
+  workflow?: 'reviewed' | 'recipe';
   current: BatchTreatmentJourneyStep;
   targetCount?: number | null;
   adaptiveEnvelope?: { readonly operations: readonly string[]; readonly maxTargets: number; readonly maxMutationsPerTarget: number } | null;
@@ -32,12 +33,14 @@ const BATCH_TREATMENT_STEPS: readonly Readonly<{
 export function batchTreatmentJourneyItems(
   current: BatchTreatmentJourneyStep,
   complete = false,
+  workflow: 'reviewed' | 'recipe' = 'reviewed',
 ): readonly BatchTreatmentJourneyItem[] {
-  const currentIndex = BATCH_TREATMENT_STEPS.findIndex(
+  const steps = workflow === 'recipe' ? BATCH_TREATMENT_STEPS.filter(step => step.id !== 'test') : BATCH_TREATMENT_STEPS;
+  const currentIndex = steps.findIndex(
     (step) => step.id === current,
   );
   return Object.freeze(
-    BATCH_TREATMENT_STEPS.map((step, index) =>
+    steps.map((step, index) =>
       Object.freeze({
         ...step,
         state:
@@ -61,11 +64,12 @@ function stepClass(state: BatchTreatmentJourneyItem['state']): string {
 /** A compact, non-interactive progress rail for one Batch Treatment review. */
 export function BatchTreatmentJourney({
   complete = false,
+  workflow = 'reviewed',
   current,
   targetCount = null,
   adaptiveEnvelope = null,
 }: BatchTreatmentJourneyProps) {
-  const items = batchTreatmentJourneyItems(current, complete);
+  const items = batchTreatmentJourneyItems(current, complete, workflow);
   return (
     <section
       aria-label={
@@ -82,7 +86,7 @@ export function BatchTreatmentJourney({
           </p>
         ) : null}
       </div>
-      <ol className="mt-2 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
+      <ol className={`mt-2 grid grid-cols-2 gap-2 text-[11px] ${workflow === 'recipe' ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}>
         {items.map((item, index) => (
           <li
             aria-current={item.state === 'current' ? 'step' : undefined}

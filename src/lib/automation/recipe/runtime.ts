@@ -138,7 +138,14 @@ export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
   criticEvidence?: AutomationCriticEvidencePortV1;
 }
 
+export interface AutomationProjectResultReceipt {
+  readonly tileDocumentId: string;
+  readonly projectUpdatedAt: number;
+}
+
 export interface AutomationRuntime {
+  /** Host-owned local save, called only after a reviewed project target finishes. */
+  retainProjectResult?: (projectId: string, ref: LibraryDocumentRef, lease: AutomationTransientDocumentLease, guard?: AutomationRunGuard) => Promise<AutomationProjectResultReceipt>;
   actions: AutomationActionsAdapter | null;
   editor: AutomationEditorAdapter;
 }
@@ -889,6 +896,7 @@ async function runAutomationBatchUnlocked(
   capturedLookPresets?: ReadonlyMap<string, LookPresetSnapshotV1>,
   failClosedOnWitnessedMutationNoop = false,
   transientLeaseObserver?: AutomationTransientLeaseObserverV1,
+  retainResult?: (lease: AutomationTransientDocumentLease) => Promise<void>,
 ): Promise<AutomationBatchRunResult> {
   if (!runtime.actions) {
     throw new Error('Canvas actions are not ready.');
@@ -925,6 +933,8 @@ async function runAutomationBatchUnlocked(
         await stepObserver?.({ file, index, step });
       }, capturedLookPresets, failClosedOnWitnessedMutationNoop, mutationAuthority);
       await transientLeaseObserver?.onBeforeClose?.(lease);
+      recipeGuard?.assertActive();
+      await retainResult?.(lease);
       return recipeResult;
     }, { isolateDocument: true });
     guard?.assertActive();
@@ -1063,6 +1073,8 @@ export interface AutomationProjectTargetExecutionOptions {
    * leave it unset and observe nothing.
    */
   transientLeaseObserver?: AutomationTransientLeaseObserverV1;
+  /** Required local publication before a durable target can be reported as successful. */
+  retainResult?: (lease: AutomationTransientDocumentLease) => Promise<void>;
 }
 
 /**
@@ -1173,7 +1185,7 @@ async function runAutomationProjectBatchUnlocked(
     const entry = materialization.entries[completed.index];
     if (!entry) throw new Error('Project batch source attribution was lost.');
     await stepObserver?.({ ...completed, documentId: entry.documentId, title: entry.title });
-  }, capturedLookPresets, true, options?.transientLeaseObserver);
+  }, capturedLookPresets, true, options?.transientLeaseObserver, options?.retainResult);
 
   return { materialization, result };
 }

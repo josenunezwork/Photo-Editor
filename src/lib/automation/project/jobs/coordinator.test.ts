@@ -66,6 +66,7 @@ function project(id = 'project-1', updatedAt = 10): LibraryProject {
 
 function runtime(calls: string[]): AutomationRuntime {
   return {
+    retainProjectResult: async () => ({ tileDocumentId: 'retained-result', projectUpdatedAt: 11 }),
     actions: {
       exportComposite: async () => undefined,
       fitToWindow: () => undefined,

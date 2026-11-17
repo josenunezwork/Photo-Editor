@@ -1,3 +1,4 @@
+import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import { type AutomationRecipe, type AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { parseStoredAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
@@ -257,6 +258,8 @@ export interface AutomationJobItem {
   criticReceipt?: AutomationJobCriticReceipt;
   /** CR9 — this target's Library version facts. Evidence, never authority. */
   libraryVersion?: AutomationJobLibraryVersionReceiptV1;
+  /** A recipe's local saved head, committed with target settlement. Older export-only jobs omit it. */
+  projectResult?: AutomationProjectResultReceipt;
   /** CR9 — the human verdict recorded in Morning Review. */
   reviewDecision?: AutomationJobReviewDecisionV1;
   /** Crash journal for a user-requested cross-store version restore. */
@@ -1157,10 +1160,13 @@ function decodeOutcome(value: unknown): AutomationJobOutcome | null {
 }
 
 export function decodeAutomationJobItem(value: unknown): AutomationJobItem | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'reviewDecision', 'libraryReviewJournal'])
+  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'projectResult', 'reviewDecision', 'libraryReviewJournal'])
     || !isNonEmptyString(value.jobId) || !isNonNegativeInteger(value.ordinal) || !isNonEmptyString(value.attachmentId)
     || !isNonEmptyString(value.documentRefId) || !['pending', 'running', 'succeeded', 'skipped', 'uncertain'].includes(String(value.status))
     || !isNonNegativeInteger(value.exportCount) || !(value.skipReason === null || isSafeDisplayText(value.skipReason, 2_000))) return null;
+  if (value.projectResult !== undefined && (value.status !== 'succeeded' || !isObject(value.projectResult)
+    || !hasOnlyKeys(value.projectResult, ['tileDocumentId', 'projectUpdatedAt'])
+    || !isNonEmptyString(value.projectResult.tileDocumentId) || !isFiniteNumber(value.projectResult.projectUpdatedAt))) return null;
   const resolvedDecision = value.resolvedDecision === undefined ? undefined : decodeResolvedDecision(value.resolvedDecision);
   if (value.resolvedDecision !== undefined && !resolvedDecision) return null;
   const adaptiveVerification = value.adaptiveVerification === undefined ? undefined : decodeAdaptiveVerification(value.adaptiveVerification);

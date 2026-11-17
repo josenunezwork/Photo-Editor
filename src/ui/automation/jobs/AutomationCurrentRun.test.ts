@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 
-import { automationCurrentRunPresentation } from './AutomationCurrentRun';
+import { automationCurrentRunPresentation, automationCurrentRunWorkflow } from './AutomationCurrentRun';
 
 function projectBatch(
   status: AutomationJobRecord['status'],
@@ -171,4 +171,12 @@ describe('automationCurrentRunPresentation', () => {
       automationCurrentRunPresentation(projectBatch('succeeded'), 'ready'),
     ).toMatchObject({ journeyComplete: true });
   });
+});
+
+ it('uses the recipe rail until a durable record actually proves a reviewed canary path', () => {
+  const job = projectBatch('succeeded');
+  expect(automationCurrentRunWorkflow(null)).toBe('recipe');
+  expect(automationCurrentRunWorkflow(job)).toBe('recipe');
+  job.plan.attachments = [{ kind: 'project-document', id: 'a', projectId: 'p', documentRefId: 'a', name: 'A', approvedCanary: true }];
+  expect(automationCurrentRunWorkflow(job)).toBe('reviewed');
 });

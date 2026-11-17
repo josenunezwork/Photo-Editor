@@ -1,4 +1,5 @@
 export const PROJECT_LINKED_COPY = {
+  alreadySaved: 'Already saved',
   edited: 'Edited', save: 'Save edit to project', saved: 'Edit saved to this photo in the project.',
   saveTitle: 'Save Edit to Project', editable: 'Editable version', rendered: 'Rendered version',
   renderedMeaning: 'A rendered version keeps the appearance in one layer. The original file stays available.',
