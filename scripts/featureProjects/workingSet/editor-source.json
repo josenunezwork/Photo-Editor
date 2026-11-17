@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "10aff1abbee8b19260421b445e7301bab19068c9",
-  "editorRevision": "10aff1abbee8b19260421b445e7301bab19068c9",
+  "qualifiedBase": "344739423128c87488f089b835a50a7b5cbf43d7",
+  "editorRevision": "344739423128c87488f089b835a50a7b5cbf43d7",
   "files": [
     {
       "path": "index.html",
@@ -9616,8 +9616,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "943740f6e0685d7c65a4dc69b45d05edfeae6d91a6608c87161cf50c839c4549",
-      "bytes": 100279
+      "sha256": "20181063b7e69f2846e6ea5321424cc33e23c8c58d272f343f2ec1b51be3713f",
+      "bytes": 102124
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDocumentConversations.ts",

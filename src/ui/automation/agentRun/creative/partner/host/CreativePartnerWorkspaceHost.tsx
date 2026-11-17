@@ -97,6 +97,17 @@ import { useAskDraftReplacement } from './useAskDraftReplacement';
 import { AskDraftReplacementReview } from './AskDraftReplacementReview';
 import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Lazy Surfaces and Pure Helpers  — Lazy sheets, engine fallbacks and the exported session helpers tests call.
+//   2. Project and Photo Bindings      — The project thread, export plan and kept look live above the per-photo host.
+//   3. Per-Photo Session and State     — Session admission, conversation, drafts and engine state for one document.
+//   4. Request Routing                 — Triage, project export, photo reuse, compiler and engine offer, in that order.
+//   5. Ask Surface Composition         — The rendered Ask workspace and its slots.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Lazy Surfaces and Pure Helpers ────────────────────────────────────────
+
 const AskProjectExport = retryableSurface(async () => ({ default: (await import('./AskProjectExport')).AskProjectExport }), 'Project Export', 'inline');
 
 const AskSetSheet = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetSheet')).AskSetSheet }), 'Apply to Other Photos', 'inline');
@@ -203,6 +214,8 @@ export function rebindDemonstratedDraftV1(draft: AskDraft, captured: CreativePar
   return { text: draft.text, context: live.client.getView().inputContext };
 }
 
+// ── 2. Project and Photo Bindings ────────────────────────────────────────────
+
 /**
  * The kept look that Apply to Other Photos carries, and whether its sheet is open. Held above the per-photo host: the
  * sheet switches photos to apply the look, and state inside a host keyed by the photo would be discarded on the first switch.
@@ -283,6 +296,8 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     {setSheetOpen && kept.look && actions ? <Suspense fallback={null}><AskSetSheet look={kept.look} actions={actions} onClose={() => setSetSheetOpen(false)} /></Suspense> : null}
   </div>;
 }
+
+// ── 3. Per-Photo Session and State ───────────────────────────────────────────
 
 /** Presentation owns unsent words; the Canvas session owns all native work. */
 function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, projectWorkspace }: CreativePartnerWorkspaceHostProps
@@ -1105,6 +1120,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // Refs and store getters read live session state when the gesture completes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // ── 4. Request Routing ───────────────────────────────────────────────────────
   const projectForTriage = () => askTriageProjectForDocument(currentDocumentId || null)
     ?? sessionRef.current?.context.getConsumed()?.manifest.projectId
     ?? contextHandoff?.projectId
@@ -1354,6 +1370,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!session || restoring) return;
     return workspaceRef.current.register({ prepare: (requests, reuseText) => photoPortRef.current.prepare(requests, reuseText), keep: () => photoPortRef.current.keep() });
   }, [session, restoring]);
+  // ── 5. Ask Surface Composition ───────────────────────────────────────────────
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
     onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')
       && !event.target.hasAttribute('data-workspace-opening-focus')) setInteractedPhoto(currentDocumentId); }}
