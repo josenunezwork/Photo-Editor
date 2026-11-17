@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { ChevronLeft, ChevronRight, Flag, ImageIcon, Loader2, Star, X } from 'lucide-react';
 
-import { cullActionAdvances, cullKeyAction } from '@/lib/shell/cullKeys';
+import { cullActionAdvances, cullKeyAction, type CullAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -79,6 +79,11 @@ type CullFlagMutation = {
 };
 
 type CullPersistenceMutation = CullRatingMutation | CullFlagMutation;
+
+type QueuedCullAction = {
+  readonly request: CullRequest;
+  readonly action: Exclude<CullAction, { type: 'consume' | 'close' }>;
+};
 
 const CULL_INTERACTIVE_SELECTOR = 'button, a[href], input, select, textarea, summary, [contenteditable="true"], [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"]';
 const OPEN_MODAL_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [data-gimpshop-focus-layer="true"][data-state="open"]';
@@ -208,6 +213,8 @@ export function CullMode() {
   const persistenceFailureRef = useRef<CullPersistenceMutation | null>(null);
   const queuedCloseRef = useRef<CullPersistenceMutation | null>(null);
   const focusQueuedFailureRef = useRef(false);
+  const actionQueueRef = useRef<QueuedCullAction[]>([]);
+  const [, setQueueRevision] = useState(0);
 
   const [persistenceFailure, setPersistenceFailure] = useState<CullPersistenceMutation | null>(null);
   const [persistencePending, setPersistencePending] = useState<CullPersistenceMutation | null>(null);
@@ -221,7 +228,8 @@ export function CullMode() {
   const flag = current ? documentFlag(current) : null;
   const isComplete = completedDocumentId === current?.id;
   const currentPending = persistencePending?.request === cullRequest ? persistencePending : null;
-  const interactionBlocked = persistencePending !== null || persistenceFailure !== null || isComplete;
+  const hasQueuedActions = actionQueueRef.current.length > 0;
+  const interactionBlocked = persistencePending !== null || hasQueuedActions || persistenceFailure !== null || isComplete;
 
   // A pending close waits for its exact write; a failed write keeps the existing
   // Retry/Continue choice, while Close Now is the explicit way to leave early.
@@ -230,6 +238,7 @@ export function CullMode() {
       continueWithoutSavingRef.current?.focus();
       return;
     }
+    actionQueueRef.current = [];
     const pending = pendingMutationRef.current;
     if (
       pending
@@ -246,6 +255,7 @@ export function CullMode() {
   }, [closeCull, count]);
 
   const closeNow = useCallback(() => {
+    actionQueueRef.current = [];
     const pending = pendingMutationRef.current;
     if (!pending || pending.mutation.request !== cullRequestRef.current) {
       onClose();
@@ -267,6 +277,7 @@ export function CullMode() {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      actionQueueRef.current = [];
       queuedCloseRef.current = null;
       focusQueuedFailureRef.current = false;
     };
@@ -274,7 +285,8 @@ export function CullMode() {
 
   useEffect(() => {
     // A new overlay request owns a different selection and cannot retry the
-    // previous request's failed write.
+    // previous request's failed write or drain its queued keys.
+    actionQueueRef.current = [];
     persistenceFailureRef.current = null;
     setPersistenceFailure(null);
     queuedCloseRef.current = null;
@@ -304,7 +316,7 @@ export function CullMode() {
   );
 
   const selectIndex = useCallback((nextIndex: number) => {
-    if (persistencePendingRef.current || persistenceFailureRef.current || completedDocumentId !== null) {
+    if (persistencePendingRef.current || actionQueueRef.current.length > 0 || persistenceFailureRef.current || completedDocumentId !== null) {
       return;
     }
     if (nextIndex !== safeIndex) {
@@ -340,7 +352,11 @@ export function CullMode() {
         && useLibraryStore.getState().cullRequest === request
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch;
+      if (!currentMutation) {
+        actionQueueRef.current = [];
+      }
       if (queuedCloseRef.current === mutation && currentMutation) {
+        actionQueueRef.current = [];
         queuedCloseRef.current = null;
         setQueuedClose(null);
         closeCull();
@@ -348,6 +364,7 @@ export function CullMode() {
       }
       if (mutation.advance && currentMutation) {
         if (documentsRef.current.at(-1)?.id === mutation.documentId) {
+          actionQueueRef.current = [];
           setCompletedDocumentId(mutation.documentId);
           setLiveStatus(cullCompleteStatus(mutation.documentTitle));
           setLiveStatusGeneration((generation) => generation + 1);
@@ -356,6 +373,7 @@ export function CullMode() {
         }
       }
     } catch {
+      actionQueueRef.current = [];
       const queuedCloseForMutation = queuedCloseRef.current === mutation;
       if (queuedCloseForMutation) {
         queuedCloseRef.current = null;
@@ -383,6 +401,9 @@ export function CullMode() {
       persistencePendingRef.current = false;
       if (mountedRef.current && cullRequestRef.current === request) {
         setPersistencePending(null);
+        if (actionQueueRef.current.length > 0) {
+          setQueueRevision((revision) => revision + 1);
+        }
       }
     }
   }, [actions, closeCull, navigate, setDocumentFlag, setDocumentRating]);
@@ -433,6 +454,58 @@ export function CullMode() {
     rootRef.current?.focus();
   }, [navigate]);
 
+  const executeKeyboardAction = useCallback((action: Exclude<CullAction, { type: 'consume' | 'close' }>) => {
+    const advance = cullActionAdvances(action);
+    switch (action.type) {
+      case 'zoom':
+        toggleZoom();
+        break;
+      case 'navigate':
+        navigate(action.delta);
+        break;
+      case 'rate':
+        applyRating(action.rating, advance);
+        break;
+      case 'clear-rating':
+        applyRating(null, advance);
+        break;
+      case 'flag':
+        applyFlag(action.flag, advance);
+        break;
+      case 'clear-flag':
+        applyFlag(null, advance);
+        break;
+    }
+  }, [applyFlag, applyRating, navigate, toggleZoom]);
+
+  // Drain one queued keyboard action per committed render once the preceding save settles,
+  // so every rapid marking key applies against the destination reached by earlier keys.
+  useLayoutEffect(() => {
+    if (actionQueueRef.current.length === 0 || persistencePendingRef.current) {
+      return;
+    }
+    if (
+      persistenceFailureRef.current !== null
+      || queuedCloseRef.current !== null
+      || completedDocumentId !== null
+    ) {
+      actionQueueRef.current = [];
+      return;
+    }
+    const next = actionQueueRef.current.shift();
+    if (!next) {
+      return;
+    }
+    if (next.request !== cullRequestRef.current || useLibraryStore.getState().cullRequest !== next.request) {
+      actionQueueRef.current = [];
+      return;
+    }
+    executeKeyboardAction(next.action);
+    if (!persistencePendingRef.current && actionQueueRef.current.length > 0) {
+      setQueueRevision((revision) => revision + 1);
+    }
+  });
+
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -471,40 +544,34 @@ export function CullMode() {
         return;
       }
 
-      const advance = cullActionAdvances(action);
-      switch (action.type) {
-        case 'zoom':
-          toggleZoom();
-          break;
-        case 'navigate':
-          navigate(action.delta);
-          break;
-        case 'rate':
-          applyRating(action.rating, advance);
-          break;
-        case 'clear-rating':
-          applyRating(null, advance);
-          break;
-        case 'flag':
-          applyFlag(action.flag, advance);
-          break;
-        case 'clear-flag':
-          applyFlag(null, advance);
-          break;
-        case 'consume':
-          // Digits 6–9: already prevented / stopped above; swallow so the global
-          // keymap can't set background layer opacity mid-cull. No state change.
-          break;
-        case 'close':
-          onClose();
-          break;
+      if (action.type === 'consume') {
+        // Digits 6–9: already prevented / stopped above; swallow so the global
+        // keymap can't set background layer opacity mid-cull. No state change.
+        return;
       }
+      if (action.type === 'close') {
+        onClose();
+        return;
+      }
+      if (persistenceFailureRef.current !== null || queuedCloseRef.current !== null) {
+        return;
+      }
+      const request = cullRequestRef.current;
+      if (!request) {
+        return;
+      }
+      if (persistencePendingRef.current || actionQueueRef.current.length > 0) {
+        actionQueueRef.current.push({ request, action });
+        setQueueRevision((revision) => revision + 1);
+        return;
+      }
+      executeKeyboardAction(action);
     };
     // Capture phase so the overlay wins the key before the hub's window-level Esc
     // handler (which would otherwise pop back to the grid instead of closing us).
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [navigate, applyRating, applyFlag, isComplete, onClose, toggleZoom]);
+  }, [executeKeyboardAction, isComplete, onClose]);
 
   // Capture the trigger (the `data-cull-open` button) that had focus when cull
   // opened, then restore focus to it on unmount so keyboard users land back where

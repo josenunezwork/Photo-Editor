@@ -25,9 +25,15 @@ import { CULL_KEY_LEGEND } from './cullModeCopy';
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 
 function documentRef(id: string): LibraryDocumentRef {
+  const titles: Record<string, string> = {
+    first: 'First photo',
+    second: 'Second photo',
+    third: 'Third photo',
+    fourth: 'Fourth photo',
+  };
   return {
     id,
-    title: id === 'first' ? 'First photo' : 'Second photo',
+    title: titles[id] ?? id,
     width: 1,
     height: 1,
     layerCount: 1,
@@ -350,5 +356,88 @@ describe('CullMode persistence', () => {
 
     expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
     expect(currentId()).toBe('first');
+  });
+
+  it('queues marking keys pressed while saving and applies every one in order without dropping', async () => {
+    const rateFirst = deferred<ProjectMutationResult>();
+    const pickSecond = deferred<ProjectMutationResult>();
+    const rejectThird = deferred<ProjectMutationResult>();
+    const clearFourth = deferred<ProjectMutationResult>();
+    const pickFourth = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn()
+      .mockReturnValueOnce(rateFirst.promise)
+      .mockReturnValueOnce(clearFourth.promise);
+    const setDocumentFlag = vi.fn()
+      .mockReturnValueOnce(pickSecond.promise)
+      .mockReturnValueOnce(rejectThird.promise)
+      .mockReturnValueOnce(pickFourth.promise);
+    open(setDocumentRating, setDocumentFlag, [
+      documentRef('first'),
+      documentRef('second'),
+      documentRef('third'),
+      documentRef('fourth'),
+    ]);
+
+    fireEvent.keyDown(window, { key: '5' });
+    fireEvent.keyDown(window, { key: 'p' });
+    fireEvent.keyDown(window, { key: 'x' });
+
+    expect(setDocumentRating).toHaveBeenCalledTimes(1);
+    expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 5);
+    expect(setDocumentFlag).not.toHaveBeenCalled();
+    expect(currentId()).toBe('first');
+
+    await act(async () => rateFirst.resolve(changed()));
+    expect(currentId()).toBe('second');
+    expect(setDocumentFlag).toHaveBeenCalledTimes(1);
+    expect(setDocumentFlag).toHaveBeenNthCalledWith(1, 'project', 'second', 'pick');
+
+    await act(async () => pickSecond.resolve(changed()));
+    expect(currentId()).toBe('third');
+    expect(setDocumentFlag).toHaveBeenCalledTimes(2);
+    expect(setDocumentFlag).toHaveBeenNthCalledWith(2, 'project', 'third', 'reject');
+
+    await act(async () => rejectThird.resolve(changed()));
+    expect(currentId()).toBe('fourth');
+
+    fireEvent.keyDown(window, { key: '0' });
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(setDocumentRating).toHaveBeenCalledTimes(2);
+    expect(setDocumentRating).toHaveBeenNthCalledWith(2, 'project', 'fourth', null);
+    expect(setDocumentFlag).toHaveBeenCalledTimes(2);
+
+    await act(async () => clearFourth.resolve(changed()));
+    expect(currentId()).toBe('fourth');
+    expect(setDocumentFlag).toHaveBeenCalledTimes(3);
+    expect(setDocumentFlag).toHaveBeenNthCalledWith(3, 'project', 'fourth', 'pick');
+
+    await act(async () => pickFourth.resolve(changed()));
+    expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
+  });
+
+  it('clears queued follow-up keys if an in-flight save fails so Retry applies only the failed write', async () => {
+    const first = deferred<ProjectMutationResult>();
+    const retry = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(retry.promise);
+    const setDocumentFlag = vi.fn(async () => changed());
+    open(setDocumentRating, setDocumentFlag, [
+      documentRef('first'),
+      documentRef('second'),
+      documentRef('third'),
+    ]);
+
+    fireEvent.keyDown(window, { key: '3' });
+    fireEvent.keyDown(window, { key: 'p' });
+    await act(async () => first.reject(new Error('offline')));
+
+    expect(currentId()).toBe('first');
+    expect(setDocumentFlag).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: cullPersistenceRetryLabel('rating', 'First photo') }));
+    await act(async () => retry.resolve(changed()));
+
+    expect(currentId()).toBe('second');
+    expect(setDocumentFlag).not.toHaveBeenCalled();
   });
 });
