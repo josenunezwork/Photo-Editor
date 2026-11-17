@@ -23,6 +23,10 @@ const PROJECT_DETAIL_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/ProjectDetail.tsx'),
   'utf8',
 );
+const PROJECT_GRID_TILE_SOURCE = readFileSync(
+  resolve(process.cwd(), 'src/ui/projects/ProjectGridTile.tsx'),
+  'utf8',
+);
 const PROJECT_VERSION_RESTORE_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/ProjectVersionRestoreDialog.tsx'),
   'utf8',
@@ -122,8 +126,9 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // The two badges the sweep touched: the flag badge keeps its visible word (the
     // flag toggle already names the state), and the rating badge's curated
     // sentence moves to an sr-only sibling, where text content is always exposed.
-    expect(PROJECT_DETAIL_SOURCE).toContain('<span className="sr-only">{ratingLabel(ref)}</span>');
-    expect(PROJECT_DETAIL_SOURCE).toContain('<span aria-hidden="true">{\'★\'.repeat(rating)}</span>');
+    expect(PROJECT_GRID_TILE_SOURCE.match(ROLELESS)).toBeNull();
+    expect(PROJECT_GRID_TILE_SOURCE).toContain('<span className="sr-only">{ratingLabel(ref)}</span>');
+    expect(PROJECT_GRID_TILE_SOURCE).toContain('<span aria-hidden="true">{\'★\'.repeat(rating)}</span>');
     // The storage meter is a tab stop, so it needs a role that may hold a name.
     expect(PROJECT_DETAIL_SOURCE).toMatch(/data-project-storage-meter="true"\s*\n\s*role="group"/u);
   });
@@ -155,9 +160,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     );
     expect(PROJECT_DETAIL_SOURCE).toContain('window.requestAnimationFrame(scrollToHit)');
     expect(PROJECT_DETAIL_SOURCE).toContain('window.cancelAnimationFrame(frame)');
-    // A visible hit must keep behaving byte-identically: same selector, same
-    // scroll options, no deferral.
-    expect(PROJECT_DETAIL_SOURCE).toContain('?.scrollIntoView({ block: \'center\' });');
+    // A mounted hit keeps the same selector and scroll options with no deferral;
+    // a hit outside the grid's mounted rows is scrolled to through the grid.
+    expect(PROJECT_DETAIL_SOURCE).toContain('if (tile) tile.scrollIntoView({ block: \'center\' });');
+    expect(PROJECT_DETAIL_SOURCE).toContain('else grid.revealPhoto(searchHitRefId, \'center\');');
   });
 
   it('hands Cull the documents the grid is showing, in the grid’s order', () => {

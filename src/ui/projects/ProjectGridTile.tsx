@@ -1,0 +1,170 @@
+import { memo, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import * as Popover from '@radix-ui/react-popover';
+import { MoreHorizontal } from 'lucide-react';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { countNoun } from '@/lib/shell/copyFormat';
+import { documentFlag, documentRating } from './browserModel';
+import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
+import { ProjectGridThumbnail } from './ProjectGridThumbnail';
+import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
+import { PROJECT_GRID_COPY } from './projectGridCopy';
+import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
+import { projectPhotoCardMetaLine, projectPhotoCardTooltip } from './projectPhotoCardMeta';
+import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
+
+/**
+ * What a tile asks of the project view when a person acts on it. The view hands every tile the same ref and
+ * refreshes `current` after each commit, so a handler always runs against the latest selection and busy state
+ * without making each tile re-render whenever the view does.
+ */
+export interface ProjectGridTileHost {
+  activate: (photo: LibraryDocumentRef, event: MouseEvent<HTMLButtonElement>) => void;
+  open: (photo: LibraryDocumentRef) => void;
+  keyDown: (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => void;
+  focus: (id: string) => void;
+  check: (photo: LibraryDocumentRef, extendRange: boolean) => void;
+  /** Renames the selection when the photo belongs to it, otherwise just this photo. */
+  renameFromMenu: (photo: LibraryDocumentRef) => void;
+  rename: (photo: LibraryDocumentRef) => void;
+  detailsChange: (photo: LibraryDocumentRef, open: boolean) => void;
+  /** True while this photo's versions list is open, which takes the details panel's opening focus. */
+  versionsOpen: (photo: LibraryDocumentRef) => boolean;
+  /** True when another photo's details panel has just opened, so this one must not pull focus back as it closes. */
+  otherDetailsOpen: (photo: LibraryDocumentRef) => boolean;
+}
+
+export interface ProjectGridTileProps {
+  host: RefObject<ProjectGridTileHost>;
+  photo: LibraryDocumentRef;
+  projectId: string;
+  /** The details panel portals into the scroll pane so it scrolls with its tile. */
+  pane: RefObject<HTMLDivElement>;
+  selected: boolean;
+  searchHit: boolean;
+  tabStop: boolean;
+  working: boolean;
+  selectionMode: boolean;
+  square: boolean;
+  thumbnailHeight: number;
+  triageReason: string | undefined;
+  /** The live editor appearance when this photo is open with unsaved edits. */
+  preview: string | null;
+  edited: boolean;
+  edits: number | null;
+  detailsOpen: boolean;
+  /** The details panel's body, built by the view only for the one open tile. */
+  details: ReactNode;
+}
+
+function ProjectGridTileView({
+  host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
+  triageReason, preview, edited, edits, detailsOpen, details,
+}: ProjectGridTileProps) {
+  const cardMeta = projectPhotoCardMetaLine(ref);
+  const isPlaceholder = ref.source.kind === 'placeholder';
+  const rating = documentRating(ref);
+  const flag = documentFlag(ref);
+  const flagLabel = flagBadge(ref);
+  const call = <T,>(use: (actions: ProjectGridTileHost) => T): T | undefined => (host.current ? use(host.current) : undefined);
+  return (
+    <ProjectPhotoContextMenu disabled={working} onRename={() => call(actions => actions.renameFromMenu(ref))}>
+    <div
+      className={
+        'group relative flex min-w-0 flex-col rounded border bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
+        + (selected ? 'border-accent ring-2 ring-accent ' : '')
+        + (searchHit
+          ? 'border-accent ring-2 ring-accent'
+          : selected ? '' : 'border-border')
+      }
+      data-doc-search-hit={searchHit ? 'true' : undefined}
+      data-project-doc-tile={ref.id}
+      data-project-doc-rating={(rating ?? 0).toString()}
+      data-project-doc-flag={flag ?? 'none'}
+    >
+      <div className={'relative w-full overflow-hidden rounded-t border-b border-border bg-inset ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
+        <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
+          className={'focus-ring absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
+          tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined}
+          onFocus={() => call(actions => actions.focus(ref.id))} onKeyDown={event => call(actions => actions.keyDown(event, ref))}
+          onClick={event => call(actions => actions.activate(ref, event))}
+          onDoubleClick={() => { if (!working && !isPlaceholder) call(actions => actions.open(ref)); }}>
+          <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} />
+        </button>
+        {selectionMode ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected}
+          className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent" disabled={working}
+          onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} type="checkbox" /> : null}
+        {/* Only unavailable sources need a warning over the photo itself. */}
+        {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
+          <span
+            className="pointer-events-none absolute left-1.5 top-1.5 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-primary"
+            data-project-doc-badge={ref.source.kind}
+          >
+            {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
+          </span>
+        ) : null}
+        {edited || (edits !== null && edits > 0) ? <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-secondary"
+          data-project-edited={edited ? ref.id : undefined} data-project-doc-edits-badge={edits !== null && edits > 0 ? ref.id : undefined}>
+          {[edited ? PROJECT_LINKED_COPY.edited : null, edits !== null && edits > 0 ? countNoun(edits, 'edit') : null].filter(Boolean).join(' · ')}</span> : null}
+        {/* ARIA 1.2 prohibits aria-label on a roleless span (role=generic),
+            so Chromium discarded the "Flagged …" name these badges carried.
+            The word itself stays in the accessible tree, and the flag toggle
+            below already announces the state as its own name. */}
+        {flagLabel ? (
+          <span
+            className={
+              'pointer-events-none absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[9px] font-semibold text-primary ' +
+              (flag === 'pick'
+                ? 'border-accent bg-accent-surface'
+                : 'border-danger bg-danger-surface')
+            }
+            data-project-doc-flag-badge={flag ?? 'none'}
+          >
+            {flagLabel}
+          </span>
+        ) : null}
+        {/* Same prohibition: the curated "N stars" name never reached the
+            tree, while the run of ★ glyphs it was meant to replace did.
+            Text content is exposed on any host, so the sentence moves to
+            an sr-only sibling and the glyphs become decoration. */}
+        {rating !== null ? (
+          <span
+            className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[9px] font-semibold text-primary"
+            data-project-doc-rating-badge={rating.toString()}
+          >
+            <span aria-hidden="true">{'★'.repeat(rating)}</span>
+            <span className="sr-only">{ratingLabel(ref)}</span>
+          </span>
+        ) : null}
+      </div>
+      {/* A fixed two-line box keeps every reasoned row the same height, which the grid's row windowing relies on;
+          the full reason stays in the tooltip. */}
+      {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
+        className="line-clamp-2 h-10 overflow-hidden px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReason}</p> : null}
+      <div className="flex h-7 min-w-0 items-center gap-1.5 px-2" data-project-doc-footer={ref.id}>
+        <button className="focus-ring min-w-0 flex-1 truncate rounded text-left text-[11px] font-medium text-primary" data-project-doc-title={ref.id}
+          title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) call(actions => actions.rename(ref)); }}
+          onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); call(actions => actions.rename(ref)); } }}>{ref.title}</button>
+        {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={ref.id}>{cardMeta}</span> : null}
+        <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
+          <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} type="button"
+            className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"><MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" /></button></Popover.Trigger>
+          {detailsOpen ? <Popover.Portal container={pane.current}><Popover.Content
+            onOpenAutoFocus={event => { if (call(actions => actions.versionsOpen(ref))) event.preventDefault(); }}
+            onCloseAutoFocus={event => { if (call(actions => actions.otherDetailsOpen(ref))) event.preventDefault(); }}
+            data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)}
+            className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded border border-border bg-panel-raised p-3 shadow-xl">
+            {details}
+          </Popover.Content></Popover.Portal> : null}
+        </Popover.Root>
+      </div>
+    </div>
+    </ProjectPhotoContextMenu>
+  );
+}
+
+/**
+ * One photo in the project grid. Memoized so scrolling, selecting another photo or a busy flip re-renders only the
+ * tiles whose own props changed; every callback arrives through `host`, which never changes identity.
+ */
+export const ProjectGridTile = memo(ProjectGridTileView);

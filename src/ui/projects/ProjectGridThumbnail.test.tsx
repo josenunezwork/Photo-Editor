@@ -31,18 +31,23 @@ it('reuses a loaded durable cover across refs to the same snapshot without decod
 });
 
 it('shows stored previews, skips hidden queued tiles, and retains completed derivatives after leaving', async () => {
-  let visibility!: (entries: Array<{ isIntersecting: boolean }>) => void;
+  let notify!: (entries: Array<{ isIntersecting: boolean; target: Element }>) => void;
+  let watched!: Element;
+  // Thumbnails share one observer, which routes each entry to its own thumbnail by target.
+  const visibility = (entries: Array<{ isIntersecting: boolean }>) => notify(entries.map(entry => ({ ...entry, target: watched })));
   const jobs: Array<() => Promise<void>> = [];
   mocks.queue.mockImplementation((work: () => Promise<void>) => { jobs.push(work); return Promise.resolve(); });
   mocks.render.mockResolvedValue(null);
   vi.stubGlobal('IntersectionObserver', class {
-    constructor(callback: typeof visibility) { visibility = callback; }
+    constructor(callback: typeof notify) { notify = callback; }
     observe(element: HTMLElement) {
+      watched = element;
       Object.defineProperties(element, { clientWidth: { value: 240 }, clientHeight: { value: 160 } });
     }
+    unobserve() {}
     disconnect() {}
   });
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const photo: LibraryDocumentRef = { id: 'photo', title: 'Photo', addedAt: 1, width: 6000, height: 4000, layerCount: 1,
     thumbnail: 'data:image/webp;base64,AA==', source: { kind: 'snapshot', tileDocumentId: 'offscreen' } };
   const view = render(<ProjectGridThumbnail projectId="project" photo={photo} square={false} />);
