@@ -17,7 +17,7 @@ import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { applyOperationsPreviewRgba, renderSetTilePreviewInWorker } from './askSetWorkerOps';
-import { askSetBackgroundRgb, askSetCanFrame, askSetFrameLayout } from './askSetFraming';
+import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
 
 export interface AskSetWorkingCutoutSeed {
   readonly workingWidth: number;
@@ -140,11 +140,9 @@ async function computeFullSizeBackgroundFillRgba(
   const [
     { estimateStudioSweepField },
     { buildToneChannelLuts },
-    { decontaminateSubjectForeground, frameSubjectOnBackground, replaceSubjectBackground },
   ] = await Promise.all([
     import('@/lib/marketplace/plainBackgroundCutout'),
     import('@/lib/marketplace/toneMatch'),
-    import('@/lib/selection/subjectBackgroundFill'),
   ]);
 
   const sweep = validWorkingPixels
@@ -154,53 +152,10 @@ async function computeFullSizeBackgroundFillRgba(
     ? buildToneChannelLuts(toneAdjustment)
     : null;
 
-  const background = askSetBackgroundRgb(bgFill, workingSample.width, workingSample.height, workingSample.data, sweep);
-  if (bgFill.transparent) {
-    const { foreground, alpha } = decontaminateSubjectForeground({
-      width,
-      height,
-      rgba: fullRgba,
-      subjectAlpha: fullAlpha,
-      background: [255, 255, 255],
-      sweep,
-      toneLuts,
-    });
-    const out = foreground.slice();
-    for (let i = 0; i < alpha.length; i += 1) {
-      out[i * 4 + 3] = Math.round(alpha[i]! * 255);
-    }
-    return { width, height, rgba: out };
-  }
-
-  if (askSetCanFrame(bgFill, cutout.hasFace, cutout.sourceBorderContact)) {
-    try {
-      return frameSubjectOnBackground({
-        width,
-        height,
-        rgba: fullRgba,
-        subjectAlpha: fullAlpha,
-        background,
-        shadow: cutout.matteConfidence === 'high' ? bgFill.shadow : 'none',
-        sweep,
-        toneLuts,
-        ...askSetFrameLayout(width, height, bgFill, fullAlpha),
-      });
-    } catch (error) {
-      if (bgFill.frameToShorterSide || bgFill.frameShape || bgFill.preserveBackground) throw error;
-      // Fall back to 1:1 replacement when framing bounds are empty.
-    }
-  }
-
-  return replaceSubjectBackground({
-    width,
-    height,
-    rgba: fullRgba,
-    subjectAlpha: fullAlpha,
-    background,
-    shadow: cutout.matteConfidence === 'high' ? bgFill.shadow : 'none',
-    sweep,
-    toneLuts,
-  });
+  return renderLocalBackground({ width, height, rgba: fullRgba, subjectAlpha: fullAlpha,
+    fill: bgFill, hasFace: cutout.hasFace, sourceBorderContact: cutout.sourceBorderContact,
+    matteConfidence: cutout.matteConfidence, sweep, toneLuts,
+    backgroundSample: { width: workingSample.width, height: workingSample.height, rgba: workingSample.data } });
 }
 
 export const ASK_SET_SUBJECT_NOT_SEPARATED = "I couldn't separate this subject cleanly; open it and mark it with Brush.";
