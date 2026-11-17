@@ -27,6 +27,16 @@ import { SHARED_IMAGE_QUOTA_STORE, deleteProjectImageSetRows } from './sharedIma
 import { IMAGE_COLLECTION_STORE_NAMES, deleteProjectImageCollectionRows, type ImageCollectionRows, type ImageCollectionStores } from './imageCollectionSchema';
 import { collectionRows, collectionStores, type ImageCollectionTransaction } from './imageCollectionTransactions';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
+import {
+  DOCUMENT_THUMBNAILS_PROJECT_INDEX,
+  DOCUMENT_THUMBNAILS_STORE,
+  deleteProjectThumbnails,
+  documentCountRead,
+  hydrateProjectThumbnails,
+  isUniqueDocumentId,
+  stripProjectThumbnails,
+  withoutStorageRevisions,
+} from './documentThumbnailStore';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
 
@@ -41,6 +51,7 @@ import type {
   LibraryProjectSyncMeta,
   RecentAsset,
   SnapshotFidelity,
+  StoredLibraryDocumentRef,
 } from './types';
 import {
   TILE_DELETE_LEASE_MS,
@@ -100,9 +111,11 @@ const DB_NAME = 'gimpshop-library';
 // Version 6 adds project-owned image method records, removed with their project.
 // Version 7 adds device-local compute-only image sets without backfill.
 // Version 8 adds bounded collection envelopes and spool stores without rewriting old rows.
-// Rollback requires a v8-compatible opener and cleanup; older binaries cannot
-// open an installed v8 database. Never downgrade or rewrite old rows.
-const DB_VERSION = 8;
+// Version 9 adds the per-document thumbnail store. Old rows keep their inline
+// thumbnails until their next write moves them (see documentThumbnailStore).
+// Rollback requires a v9-compatible opener and cleanup; older binaries cannot
+// open an installed v9 database. Never downgrade or rewrite old rows.
+const DB_VERSION = 9;
 const PROJECTS_STORE = 'projects';
 const CREATIVE_EXAMPLES_STORE = 'creativeExamples';
 const CREATIVE_CONTINUITY_STORE = 'creativeContinuity';
@@ -113,8 +126,28 @@ const KEY_PATH = 'id';
 
 /** Preview data URL cap, mirrored in `types.ts` doc comments. */
 export const MAX_LIBRARY_THUMBNAIL_BYTES = 48 * 1024;
-/** Per-project serialized-metadata cap (thumbnails included, handles excluded). */
-export const MAX_LIBRARY_PROJECT_BYTES = 4 * 1024 * 1024;
+/**
+ * Per-project stored-row cap. Thumbnails live in their own store and do not
+ * count; handles are excluded. Sized so the supported maximum of photos, each
+ * with capture facts, measurements and a few saved versions, still fits.
+ */
+export const MAX_LIBRARY_PROJECT_BYTES = 16 * 1024 * 1024;
+/** The most photos one project supports. Past this the project refuses more rather than slowing every write. */
+export const MAX_LIBRARY_PROJECT_DOCUMENTS = 5_000;
+/** The refusal a person sees when a project is full. */
+export const LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE =
+  `This project already holds ${MAX_LIBRARY_PROJECT_DOCUMENTS.toLocaleString('en-US')} photos, the most one project supports. Start another project for the rest.`;
+/** Name of the error an add rejects with when its project no longer exists. */
+export const LIBRARY_PROJECT_MISSING_ERROR = 'LibraryProjectMissingError';
+/** Thrown by add facades whose project was removed, so nothing reports a write that did not happen. */
+export class LibraryProjectMissingError extends Error {
+  override readonly name = LIBRARY_PROJECT_MISSING_ERROR;
+  constructor() {
+    super('This project no longer exists or is in Recently deleted, so the photos were not added.');
+  }
+}
+/** The refusal for a stored row over its byte cap. */
+export const LIBRARY_PROJECT_BYTES_MESSAGE = 'Library project metadata exceeds the storage budget.';
 /** Hard cap on a project's free-form `notes` field. */
 export const MAX_LIBRARY_PROJECT_NOTES_CHARS = 10_000;
 /** Hard cap on the standing brief's objective. */
@@ -220,11 +253,11 @@ const libraryDb = createIndexedDbEnvelope({
   upgrade: (db) => {
 
       // Every upgrade this database has ever needed is additive: v2 only added
-      // *optional* fields to existing records; v3 through v8 add empty stores,
-      // so there is nothing to migrate — a v1 record is already a valid v8
+      // *optional* fields to existing records; v3 through v9 add empty stores,
+      // so there is nothing to migrate here — a v1 record is already a valid v9
       // record. We therefore run the same idempotent, oldVersion-agnostic
       // store-creation as the initial install (guarded by `contains`), which
-      // covers a fresh v8 install and an in-place open from any older
+      // covers a fresh v9 install and an in-place open from any older
       // version with one code path.
       if (!db.objectStoreNames.contains(PROJECTS_STORE)) {
         db.createObjectStore(PROJECTS_STORE, { keyPath: KEY_PATH });
@@ -254,6 +287,10 @@ const libraryDb = createIndexedDbEnvelope({
       if (!db.objectStoreNames.contains(IMAGE_METHODS_STORE)) {
         const store = db.createObjectStore(IMAGE_METHODS_STORE, { keyPath: KEY_PATH });
         store.createIndex('projectId', 'projectId');
+      }
+      if (!db.objectStoreNames.contains(DOCUMENT_THUMBNAILS_STORE)) {
+        const store = db.createObjectStore(DOCUMENT_THUMBNAILS_STORE, { keyPath: KEY_PATH });
+        store.createIndex(DOCUMENT_THUMBNAILS_PROJECT_INDEX, 'projectId');
       }
   },
   messages: LIBRARY_DB_MESSAGES,
@@ -330,8 +367,12 @@ function assertProjectStorable(project: LibraryProject): void {
     }
   }
 
-  if (projectMetadataBytes(project) > MAX_LIBRARY_PROJECT_BYTES) {
-    throw new Error('Library project metadata exceeds the storage budget.');
+  // An early, friendly check; the row actually written is measured again after
+  // its thumbnails are split off (see `splitProjectRow`). The photo limit is
+  // applied there too, to growth only, so an older project above it can still
+  // be edited and reduced.
+  if (projectMetadataBytes({ ...project, documents: project.documents.map((doc) => ({ ...doc, thumbnail: null })) }) > MAX_LIBRARY_PROJECT_BYTES) {
+    throw new Error(LIBRARY_PROJECT_BYTES_MESSAGE);
   }
 }
 
@@ -501,6 +542,51 @@ function deleteProjectCompanionRows(
   });
 }
 
+/**
+ * The projects store as row writers see it: a project row put or added here
+ * has its thumbnails moved to their own store first, and removing a project
+ * row removes its thumbnails. Every other record passes straight through.
+ */
+function projectRowStore(tx: IDBTransaction, store: IDBObjectStore): IDBObjectStore {
+  const write = (method: 'put' | 'add') => (value: unknown, key?: IDBValidKey): IDBRequest<IDBValidKey> => {
+    if (!isLibraryProject(value)) return key === undefined ? store[method](value) : store[method](value, key);
+    return store[method](splitProjectRow(tx, value));
+  };
+  const remove = (key: IDBValidKey | IDBKeyRange): IDBRequest<undefined> => {
+    if (typeof key === 'string' && !isReservedLibraryProjectId(key)) deleteProjectThumbnails(tx, key);
+    return store.delete(key);
+  };
+  return new Proxy(store, {
+    get(target, property) {
+      if (property === 'put') return write('put');
+      if (property === 'add') return write('add');
+      if (property === 'delete') return remove;
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
+/**
+ * The row to store for `project`, with its thumbnails split off in `tx`.
+ * Throwing here aborts the transaction, thumbnail writes included. The photo
+ * limit refuses growth only; the byte cap measures the row as written, since a
+ * thumbnail that cannot be reproduced stays inline.
+ */
+function splitProjectRow(tx: IDBTransaction, project: LibraryProject): LibraryProject {
+  if (project.documents.length > MAX_LIBRARY_PROJECT_DOCUMENTS && project.documents.length > documentCountRead(tx, project.id)) {
+    throw new Error(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
+  }
+  const row = stripProjectThumbnails(tx, project);
+  if (projectMetadataBytes(row) > MAX_LIBRARY_PROJECT_BYTES) throw new Error(LIBRARY_PROJECT_BYTES_MESSAGE);
+  return row;
+}
+
+/** Writes one project row through the thumbnail split. */
+function putProjectRow(tx: IDBTransaction, store: IDBObjectStore, project: LibraryProject): void {
+  store.put(splitProjectRow(tx, project));
+}
+
 /** Runs one authoritative read-all/write transaction against the v2 projects store. */
 async function transactProjectRows<T>(
   work: (rows: ProjectRows, store: IDBObjectStore) => T,
@@ -509,7 +595,8 @@ async function transactProjectRows<T>(
 ): Promise<T> {
   requireIdb('maintain Library projects');
   const stores = deleteCreativeProjectId === undefined && !readContext
-    ? PROJECTS_STORE : [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE, SHARED_IMAGE_QUOTA_STORE, ...IMAGE_COLLECTION_STORE_NAMES];
+    ? [PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE]
+    : [PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE, SHARED_IMAGE_QUOTA_STORE, ...IMAGE_COLLECTION_STORE_NAMES];
   return libraryDb.transact(stores, 'readwrite', async (tx) => {
     const store = tx.objectStore(PROJECTS_STORE);
     const projectRows = idbRequestResult(store.getAll(), 'Failed to scan Library project rows.');
@@ -563,11 +650,12 @@ async function transactProjectRows<T>(
       imageCleanup,
     ]);
     const rows = classifyProjectRows(values as unknown[]);
+    rows.projects = await hydrateProjectThumbnails(tx, rows.projects);
     if (readContext) {
       rows.creativeExamples = creativeValues;
       rows.creativeContinuity = continuityValues;
     }
-    const result = work(rows, store);
+    const result = work(rows, projectRowStore(tx, store));
     if (deleteCreativeProjectId !== undefined && companions && continuity) {
       companions.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
         ...(isRecord(priorLifecycle) && priorLifecycle.memoryClosed === true ? { memoryClosed: true } : {}) });
@@ -869,16 +957,17 @@ export async function mutateProject(
     throw new Error('IndexedDB is unavailable; cannot mutate library project.');
   }
 
-  return libraryDb.transact(PROJECTS_STORE, 'readwrite', async (tx) => {
+  return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readwrite', async (tx) => {
     const store = tx.objectStore(PROJECTS_STORE);
-    const value: unknown = await idbRequestResult(
+    const row: unknown = await idbRequestResult(
       store.get(id),
       'Failed to read library project for mutation.',
     );
-    if (value === undefined) return { status: 'missing' };
-    if (!isLibraryProject(value)) {
+    if (row === undefined) return { status: 'missing' };
+    if (!isLibraryProject(row)) {
       throw new Error(`Cannot mutate malformed library project "${id}".`);
     }
+    const value = (await hydrateProjectThumbnails(tx, [row]))[0] ?? row;
 
     // Validate the durable preimage before handing it to user code. This
     // keeps a corrupt/over-budget row from being normalized accidentally by
@@ -898,8 +987,8 @@ export async function mutateProject(
     if (!sameTileIdSet(collectProjectTileIds(value), collectProjectTileIds(next))) {
       throw new Error('Generic project mutation cannot change tile references; use an integrity-aware operation.');
     }
-    store.put(next);
-    return { status: 'changed', project: next };
+    putProjectRow(tx, store, next);
+    return { status: 'changed', project: withoutStorageRevisions(next) };
   });
 }
 
@@ -979,21 +1068,81 @@ export async function appendProjectDocument(
   // Kept for signature stability; the tile bookkeeping below no longer reads a clock.
   _now = Date.now(),
 ): Promise<ProjectMutationResult> {
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
-    const project = rows.projects.find((candidate) => candidate.id === projectId);
-    if (!project) return { status: 'missing' } as const;
-    const next = {
+  return appendProjectDocuments(projectId, [ref], updatedAt);
+}
+
+/**
+ * Adds refs in one transaction that reads only this project's row and the
+ * maintenance rows of the tiles being added, never every project. A batch is
+ * all or nothing: when it would pass the photo or byte cap, or the browser
+ * refuses the write for lack of space, nothing in it is added.
+ */
+export async function appendProjectDocuments(
+  projectId: string,
+  refs: readonly LibraryDocumentRef[],
+  updatedAt: number,
+): Promise<ProjectMutationResult> {
+  requireIdb('add documents to the Library project');
+  return withTileIntegrityLock(() => libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readwrite', async (tx) => {
+    const store = tx.objectStore(PROJECTS_STORE);
+    const row: unknown = await idbRequestResult(store.get(projectId), 'Failed to read the Library project.');
+    if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
+    const project = (await hydrateProjectThumbnails(tx, [row]))[0] ?? row;
+    // A project in Recently deleted takes no new photos; the facade reports this
+    // as a removed project rather than as photos added.
+    if (refs.length === 0 || project.deletedAt !== undefined) return { status: 'no-op', project } as const;
+    const next = withoutStorageRevisions({
       ...project,
       updatedAt: Math.max(updatedAt, project.updatedAt + 1),
-      documents: [...project.documents, ref],
-    };
+      documents: [...project.documents, ...refs],
+    });
     assertProjectStorable(next);
-    const added = collectProjectTileIds({ ...project, documents: [ref] });
-    assertCanAddTileReferences(added, rows.maintenance);
-    store.put(next);
+    const added = collectProjectTileIds({ ...project, documents: [...refs] });
+    const maintenanceRows = await Promise.all([...added].map((tileId) =>
+      idbRequestResult<unknown>(store.get(tileMaintenanceId(tileId)), 'Failed to read tile maintenance.')));
+    const maintenance = new Map<string, TileMaintenanceRecord>();
+    for (const value of maintenanceRows) {
+      const record = decodeTileMaintenanceRecord(value);
+      if (record) maintenance.set(record.tileDocumentId, record);
+    }
+    assertCanAddTileReferences(added, maintenance);
+    putProjectRow(tx, store, next);
     cancelMaintenanceForReferences(store, added);
     return { status: 'changed', project: next } as const;
   }));
+}
+
+/**
+ * Replaces one photo's stored thumbnail when `accept` still agrees with the
+ * ref as stored now. Only that thumbnail's record is written; the row is
+ * rewritten small, to point at the new revision.
+ */
+export async function replaceProjectDocumentThumbnail(
+  projectId: string,
+  refId: string,
+  accept: (current: LibraryDocumentRef) => boolean,
+  thumbnail: string,
+): Promise<ProjectMutationResult> {
+  requireIdb('update the Library thumbnail');
+  if (utf8ByteLength(thumbnail) > MAX_LIBRARY_THUMBNAIL_BYTES) {
+    throw new Error(`Library thumbnail exceeds the ${MAX_LIBRARY_THUMBNAIL_BYTES}-byte cap.`);
+  }
+  return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readwrite', async (tx) => {
+    const store = tx.objectStore(PROJECTS_STORE);
+    const row: unknown = await idbRequestResult(store.get(projectId), 'Failed to read the Library project.');
+    if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
+    const project = (await hydrateProjectThumbnails(tx, [row]))[0] ?? row;
+    const current = project.documents.find((doc) => doc.id === refId);
+    // A shared id in an old row cannot say which photo the render belongs to.
+    if (!current || !isUniqueDocumentId(project, refId) || !accept(current) || current.thumbnail === thumbnail) {
+      return { status: 'no-op', project } as const;
+    }
+    const next = { ...project, documents: project.documents.map((doc) => (doc.id === refId ? { ...doc, thumbnail } : doc)) };
+    // The decision above used the row read in this transaction, so a newer
+    // thumbnail another tab committed is never replaced by an older render.
+    putProjectRow(tx, store, next);
+    return { status: 'changed', project: next } as const;
+  });
 }
 
 /** Removes one ref and journals all newly unreferenced heads and versions. */
@@ -1362,13 +1511,14 @@ export async function appendProjectCollectionWithTileIntegrity(
 export async function readProjectSubsetDestination(id: string, incarnation: string): Promise<LibraryProject | null> {
   requireIdb('read the created project');
   await libraryMutationQueue;
-  return libraryDb.transact(PROJECTS_STORE, 'readonly', async tx => {
+  return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async tx => {
     const store = tx.objectStore(PROJECTS_STORE);
     const [project, identity] = await Promise.all([
       idbRequestResult<unknown>(store.get(id), 'Failed to read the created project.'),
       idbRequestResult<unknown>(store.get(projectIncarnationKey(id)), 'Failed to read the created project identity.'),
     ]);
-    return isLibraryProject(project) && isRecord(identity) && identity.incarnation === incarnation ? project : null;
+    if (!isLibraryProject(project) || !isRecord(identity) || identity.incarnation !== incarnation) return null;
+    return (await hydrateProjectThumbnails(tx, [project]))[0] ?? project;
   });
 }
 
@@ -1380,8 +1530,10 @@ async function loadProjectFromStorage(id: string): Promise<LibraryProject | null
   }
 
   await libraryMutationQueue;
-  const value = await runStore<unknown>(PROJECTS_STORE, 'readonly', (store) => store.get(id));
-  return isLibraryProject(value) ? value : null;
+  return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
+    const value: unknown = await idbRequestResult(tx.objectStore(PROJECTS_STORE).get(id), 'Library store operation failed.');
+    return isLibraryProject(value) ? (await hydrateProjectThumbnails(tx, [value]))[0] ?? value : null;
+  });
 }
 
 /** Strict single-project loader for durable job preflight. */
@@ -1404,8 +1556,11 @@ async function loadProjectsFromStorage(): Promise<LibraryProject[]> {
   }
 
   await libraryMutationQueue;
-  const values = await runStore<unknown[]>(PROJECTS_STORE, 'readonly', (store) => store.getAll());
-  return values.filter(isLibraryProject).sort((a, b) => b.updatedAt - a.updatedAt);
+  return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
+    const values = await idbRequestResult<unknown[]>(tx.objectStore(PROJECTS_STORE).getAll(), 'Library store operation failed.');
+    const projects = await hydrateProjectThumbnails(tx, values.filter(isLibraryProject));
+    return projects.sort((a, b) => b.updatedAt - a.updatedAt);
+  });
 }
 
 /**
@@ -2080,7 +2235,7 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     return false;
   }
 
-  const ref = value as Partial<LibraryDocumentRef>;
+  const ref = value as Partial<StoredLibraryDocumentRef>;
   return isNonEmptyString(ref.id)
     && typeof ref.title === 'string'
     && validDimension(ref.width)
@@ -2088,6 +2243,7 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     && typeof ref.layerCount === 'number'
     && Number.isInteger(ref.layerCount)
     && (ref.thumbnail === null || typeof ref.thumbnail === 'string')
+    && (ref.thumbnailRev === undefined || isNonEmptyString(ref.thumbnailRev))
     && typeof ref.addedAt === 'number'
     && Number.isFinite(ref.addedAt)
     && isLibraryDocumentSource(ref.source)

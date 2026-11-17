@@ -70,8 +70,8 @@ describe('creative example persistence and settlement', () => {
     await saveCreativeExampleV1(example(), preview, event());
 
     expect(await currentLibrarySchema()).toEqual({
-      version: 8,
-      stores: ['creativeContinuity', 'creativeExamples', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
+      version: 9,
+      stores: ['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
       creativeIndexes: ['assignmentId', 'projectId'],
       continuityIndexes: ['assignmentId', 'projectId'],
     });

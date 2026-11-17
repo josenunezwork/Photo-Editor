@@ -156,6 +156,23 @@ const MIN_ENCODED_TILE_RAW_BYTES = 64;
 
 // ── 2. Tile encoding and decoding ───────────────────────────────────────
 
+/** Name of the error a save rejects with when a document would exceed the aggregate budget it was given. */
+export const TILE_AGGREGATE_BUDGET_ERROR = 'TileAggregateBudgetError';
+
+function tileAggregateBudgetError(): Error {
+  return Object.assign(new Error('The tile document aggregate budget is exceeded.'), { name: TILE_AGGREGATE_BUDGET_ERROR });
+}
+
+/**
+ * The failing request's error, which reaches a transaction's error handler
+ * before the transaction records its own; its name (QuotaExceededError, say)
+ * is what callers branch on.
+ */
+function requestErrorOf(event: Event | undefined): DOMException | null {
+  const target = event?.target as { error?: unknown } | null | undefined;
+  return target?.error instanceof DOMException ? target.error : null;
+}
+
 function isStoredTileEncoding(value: unknown): value is StoredTileEncoding {
   return value === 'solid-rgba8'
     || value === 'mask8'
@@ -926,7 +943,7 @@ export class IndexedDbTileStore {
             if (options.maxAggregateBytes !== undefined) {
               const bytes = (inventory.result as TileDocumentRecord[]).reduce((total, item) =>
                 total + (Number.isFinite(item.estimatedBytes) && item.estimatedBytes >= 0 ? item.estimatedBytes : Infinity), record.estimatedBytes);
-              if (!Number.isFinite(bytes) || bytes > options.maxAggregateBytes) throw new Error('The tile document aggregate budget is exceeded.');
+              if (!Number.isFinite(bytes) || bytes > options.maxAggregateBytes) throw tileAggregateBudgetError();
             }
             write();
           } catch (error) { admissionError = error instanceof Error ? error : new Error('Tile document admission failed.'); transaction.abort(); }
@@ -938,9 +955,9 @@ export class IndexedDbTileStore {
         db.close();
         resolve();
       };
-      transaction.onerror = () => {
+      transaction.onerror = (event) => {
         db.close();
-        reject(admissionError ?? transaction.error ?? new Error('Unable to save tile document checkpoint.'));
+        reject(admissionError ?? transaction.error ?? requestErrorOf(event) ?? new Error('Unable to save tile document checkpoint.'));
       };
       transaction.onabort = transaction.onerror;
     });
@@ -1802,7 +1819,7 @@ export class IndexedDbTileStore {
               record.estimatedBytes,
             );
             if (!Number.isFinite(bytes) || bytes > options.maxAggregateBytes) {
-              throw new Error('The tile document aggregate budget is exceeded.');
+              throw tileAggregateBudgetError();
             }
           }
           const legacyManifests = Array.isArray(manifestCheck.result) ? manifestCheck.result : [];
@@ -1831,9 +1848,9 @@ export class IndexedDbTileStore {
         db.close();
         resolve();
       };
-      transaction.onerror = () => {
+      transaction.onerror = (event) => {
         db.close();
-        reject(admissionError ?? transaction.error ?? new Error('Unable to save snapshot document.'));
+        reject(admissionError ?? transaction.error ?? requestErrorOf(event) ?? new Error('Unable to save snapshot document.'));
       };
       transaction.onabort = transaction.onerror;
     });

@@ -1283,6 +1283,20 @@ describe('preallocated fresh project snapshots', () => {
     expect((await loadTileMaintenanceRecords())[0]).toMatchObject({ tileDocumentId: 'journal-output', phase: 'provisioning' });
   });
 
+  it('reports a budget another tab filled after the preflight as a snapshot capacity error and releases its reservation', async () => {
+    const saveCas = IndexedDbTileStore.prototype.saveCasDocument;
+    vi.spyOn(IndexedDbTileStore.prototype, 'saveCasDocument').mockImplementation(async function (this: IndexedDbTileStore, ...args: Parameters<typeof saveCas>) {
+      // The commit sees what the preflight could not: the budget is now full.
+      expect(args[3]).toMatchObject({ mode: 'create-only', maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES });
+      throw Object.assign(new Error('The tile document aggregate budget is exceeded.'), { name: 'TileAggregateBudgetError' });
+    });
+
+    await expect(saveProjectDocumentSnapshotAtIdV1(input(), 'journal-output'))
+      .rejects.toMatchObject({ name: 'ProjectSnapshotCapacityError', message: expect.stringContaining('Not enough browser storage') });
+    vi.restoreAllMocks();
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
   it('admits one concurrent fresh creator and never refreshes its reservation', async () => {
     const source = input();
     const results = await Promise.allSettled([saveProjectDocumentSnapshotAtIdV1(source, 'journal-output'), saveProjectDocumentSnapshotAtIdV1(source, 'journal-output')]);

@@ -13,7 +13,7 @@ describe('library thumbnail sizing', () => {
     const render = vi.fn((edge: number) => (edge === 128 ? 'data:image/png;base64,fit' : 'x'.repeat(MAX_LIBRARY_THUMBNAIL_BYTES + 1)));
 
     expect(firstFittingLibraryThumbnail(render)).toBe('data:image/png;base64,fit');
-    expect(render.mock.calls.map(([edge]) => edge)).toEqual([192, 160, 128]);
+    expect(render.mock.calls.map(([edge]) => edge)).toEqual([256, 192, 160, 128]);
   });
 
   it('uses UTF-8 bytes, not JavaScript string length, for the hard cap', () => {

@@ -158,3 +158,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0149 | [Core Project-Grid Interaction Is Installed](0149-core-grid-interaction-is-installed.md) |
 | 0150 | [Paid Image Requests Reserve the Cap and Record Actual Spend](0150-paid-images-reserve-the-cap.md) |
 | 0151 | [`run-local-method`: A Saved Method Runs Locally from Automation and the Command Line](0151-run-local-method-command.md) |
+| 0152 | [Project Thumbnails Live in Their Own Store; Projects Hold up to 5,000 Photos](0152-project-thumbnails-own-store.md) |
