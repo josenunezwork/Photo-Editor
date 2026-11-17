@@ -46,7 +46,7 @@ interface AttemptLedger { imageSettled?: boolean; admission:AttemptEvent; model:
 type SelectionStartEvent=Extract<CollectionJournalEvent,{kind:'selection-start'}>;
 type SelectionSettlementEvent=Extract<CollectionJournalEvent,{kind:'selection-settlement'}>;
 type SelectionChoiceEvent=Extract<CollectionJournalEvent,{kind:'selection-choice'}>;
-interface Ledger { selectionStart:SelectionStartEvent|null; selectionDispatched:boolean; selectionSettlement:SelectionSettlementEvent|null; selectionChoice:SelectionChoiceEvent|null; admission:AdmissionEvent; revision:number; epoch:number; stopped:boolean; continued:boolean; attempts:Map<string,AttemptLedger> }
+interface Ledger { imageBlocked:boolean; selectionStart:SelectionStartEvent|null; selectionDispatched:boolean; selectionSettlement:SelectionSettlementEvent|null; selectionChoice:SelectionChoiceEvent|null; admission:AdmissionEvent; revision:number; epoch:number; stopped:boolean; continued:boolean; attempts:Map<string,AttemptLedger> }
 interface RepairState { phase:'original-negative'|'proposing-repair'|'deciding-repair'|'variant-issued'|'repair-executing'|'repair-reviewing'|'declined'; negative:GeneralImageCollectionRepairNegative; negativeDigest:string; repairId:string|null; variants:CollectionRepairVariants; variant:GeneralImageCollectionRepairVariantReceipt|null; declineReason?:GeneralImageCollectionRepairDeclineReason; declineReceipt?:GeneralImageCollectionRepairModelResult['receipt']|null }
 interface ParentSelection { state:'pending'|'selecting'|'selected'|'blocked'; readonly selectionPolicyDigest:string; readonly inputDigest:string; readonly controller:AbortController; readonly expires:number; selectionId:string|null; blockedReason:Extract<GeneralImageCollectionSelectionState,{state:'blocked'}>['reason']|null }
 export interface CollectionSelectionHandle { readonly session:Session; readonly selection:ParentSelection; readonly selectionId:string; readonly signal:AbortSignal; readonly expires:number; readonly routingPolicy:GeneralImageCollectionManifest['routingPolicy'] }
@@ -86,7 +86,7 @@ export class GeneralImageCollectionBroker {
   private refresh():void {
     const events=this.journal.eventsSince(this.cursor);this.cursor+=events.length;
     for(const event of events) {
-      if(event.kind==='admission'){this.ledgers.set(event.collectionId,{selectionStart:null,selectionDispatched:false,selectionSettlement:null,selectionChoice:null,admission:event,revision:1,epoch:0,stopped:true,continued:false,attempts:new Map()});continue;}
+      if(event.kind==='admission'){this.ledgers.set(event.collectionId,{imageBlocked:false,selectionStart:null,selectionDispatched:false,selectionSettlement:null,selectionChoice:null,admission:event,revision:1,epoch:0,stopped:true,continued:false,attempts:new Map()});continue;}
       const ledger=this.ledgers.get(event.collectionId);if(!ledger)throw new Error('Collection ledger unavailable.');ledger.revision++;
       if(event.kind==='epoch'){ledger.epoch=event.executionEpoch;ledger.stopped=false;}
       else if(event.kind==='stop')ledger.stopped=true;
@@ -96,7 +96,7 @@ export class GeneralImageCollectionBroker {
       else if(event.kind==='selection-settlement')ledger.selectionSettlement=event;
       else if(event.kind==='selection-choice')ledger.selectionChoice=event;
       else if(event.kind==='attempt'){ledger.attempts.set(event.memberId,{admission:event,model:0,image:0,terminal:null,retired:false});this.tasks.add(event.taskId);this.attemptedIds.add(event.attemptId);}
-      else {const attempt=[...ledger.attempts.values()].find(item=>item.admission.attemptId===event.attemptId);if(!attempt)throw new Error('Collection attempt unavailable.');if(event.kind==='charge')attempt[event.category]+=event.amountMicros;else if(event.kind==='image-settlement'){attempt.image=event.receipt.chargedMicros;attempt.imageSettled=true;}else if(event.kind==='terminal')attempt.terminal=event;else if(event.kind==='retire')attempt.retired=true;}
+      else {const attempt=[...ledger.attempts.values()].find(item=>item.admission.attemptId===event.attemptId);if(!attempt)throw new Error('Collection attempt unavailable.');if(event.kind==='charge')attempt[event.category]+=event.amountMicros;else if(event.kind==='image-settlement'||event.kind==='image-overage'){attempt.image=event.receipt.chargedMicros;attempt.imageSettled=true;ledger.imageBlocked ||= event.receipt.chargedMicros>event.receipt.reservedMicros!;if(event.kind==='image-overage'&&attempt.terminal)attempt.terminal={...attempt.terminal,retainedImageMicros:Math.max(attempt.terminal.retainedImageMicros,event.receipt.chargedMicros)};}else if(event.kind==='terminal'){attempt.terminal=event;ledger.imageBlocked ||= event.retainedImageMicros>attempt.admission.heldImageMicros}else if(event.kind==='retire')attempt.retired=true;}
     }
   }
   private async exclusive<T>(fn:()=>Promise<T>):Promise<T>{const before=this.gate;let release!:()=>void;this.gate=new Promise(resolve=>{release=resolve;});await before;try{return await fn();}finally{release();}}
@@ -150,14 +150,14 @@ export class GeneralImageCollectionBroker {
     if(signal.aborted){await this.record({eventId:unique(),kind:'stop',collectionId:manifest.collectionId,executionEpoch:epoch});live(signal);}
     const selection:ParentSelection|null=manifest.canaryPolicy.kind==='sample-trial'?{state:ledger.selectionChoice?'selected':'pending',selectionPolicyDigest:await digestGeneralImageCollectionSelectionPolicy(manifest.canaryPolicy),inputDigest:await digestGeneralImageCollectionSelectionInput(manifest),controller:new AbortController(),expires:Date.now()+GENERAL_IMAGE_LIMITS.taskTimeoutMs,selectionId:null,blockedReason:null}:null;
     if(signal.aborted){if(!ledger.stopped)await this.record({eventId:unique(),kind:'stop',collectionId:manifest.collectionId,executionEpoch:epoch});live(signal);}
-    const session:Session={preparedReferenceCapability:preparedReferenceCapability?structuredClone(preparedReferenceCapability):null,reference:null,selection,manifest:structuredClone(manifest),digest,admissionId,epoch,authorized:new Set(selection&&selection.state!=='selected'?[]:memberIds),criteriaDigest,revoked:false,blocked:false};const old=this.sessions.get(manifest.collectionId);old?.reference?.controller.abort();old?.reference?.registry.close();this.sessions.set(manifest.collectionId,session);
+    const session:Session={preparedReferenceCapability:preparedReferenceCapability?structuredClone(preparedReferenceCapability):null,reference:null,selection,manifest:structuredClone(manifest),digest,admissionId,epoch,authorized:new Set(selection&&selection.state!=='selected'?[]:memberIds),criteriaDigest,revoked:false,blocked:ledger.imageBlocked};const old=this.sessions.get(manifest.collectionId);old?.reference?.controller.abort();old?.reference?.registry.close();this.sessions.set(manifest.collectionId,session);
     if(manifest.sharedReference){const parent:GeneralImageCollectionParentRequest={version:'general-image-v13',collectionId:manifest.collectionId,manifestDigest:digest,ledgerId:ledger.admission.ledgerId,admissionId,executionEpoch:epoch},referenceSetDigest=ledger.admission.referenceSetDigest;if(!referenceSetDigest)throw new Error('Collection reference ledger mismatch.');session.reference={digest:referenceSetDigest,controller:new AbortController(),attempted:false,receipt:null,registry:new CollectionReferenceRegistry({parent,referencePolicy:manifest.sharedReference,referenceSetDigest,isCurrent:request=>this.parent(request)===session&&!session.blocked})};}
     return this.receipt(session);
   }
   /** Resume treats the supplied revision as a last-observed floor; latest durable attempts and charges stay authoritative. */
   async resume(request:GeneralImageCollectionResume,status:GeneralImageWorkerStatus,signal:AbortSignal):Promise<GeneralImageCollectionReceipt|null>{
     if(!await verifyGeneralImageCollectionAdmission({version:request.version,manifest:request.manifest,manifestDigest:request.manifestDigest})||!this.validStatus(request.manifest,status))return null;live(signal);const criteriaDigest=await digestGeneralImageCollectionVisualRequirements(request.manifest.visualRequirements);live(signal);
-    return await this.exclusive(async()=>{live(signal);const ledger=this.ledgers.get(request.manifest.collectionId),old=this.sessions.get(request.manifest.collectionId);if(!ledger||request.manifest.canaryPolicy.kind==='sample-trial'&&!ledger.selectionChoice||old&&!old.revoked||ledger.admission.manifestDigest!==request.manifestDigest||ledger.admission.ledgerId!==request.ledgerId||ledger.epoch!==request.expectedExecutionEpoch||request.expectedLedgerRevision<1||request.expectedLedgerRevision>ledger.revision||!ledger.stopped||request.memberIds.some(id=>ledger.attempts.has(id)||!request.manifest.members.some(member=>member.memberId===id&&member.kind==='image')))return null;return await this.issueEpoch(request.manifest,request.manifestDigest,request.memberIds,criteriaDigest,signal,parseGeneralImageMethodPreparedReferenceCapability(status.methodPreparedReference));});
+    return await this.exclusive(async()=>{live(signal);const ledger=this.ledgers.get(request.manifest.collectionId),old=this.sessions.get(request.manifest.collectionId);if(!ledger||ledger.imageBlocked||request.manifest.canaryPolicy.kind==='sample-trial'&&!ledger.selectionChoice||old&&!old.revoked||ledger.admission.manifestDigest!==request.manifestDigest||ledger.admission.ledgerId!==request.ledgerId||ledger.epoch!==request.expectedExecutionEpoch||request.expectedLedgerRevision<1||request.expectedLedgerRevision>ledger.revision||!ledger.stopped||request.memberIds.some(id=>ledger.attempts.has(id)||!request.manifest.members.some(member=>member.memberId===id&&member.kind==='image')))return null;return await this.issueEpoch(request.manifest,request.manifestDigest,request.memberIds,criteriaDigest,signal,parseGeneralImageMethodPreparedReferenceCapability(status.methodPreparedReference));});
   }
   /** The synchronous transition prevents duplicate selection while the shared model queue is occupied. */
   beginTrial(request:GeneralImageCollectionSelectionRequest):CollectionSelectionHandle|null {
@@ -436,15 +436,30 @@ export class GeneralImageCollectionBroker {
     return await this.exclusive(async()=>{live(signal);if(!this.current(child)||child.terminal||!Number.isSafeInteger(amountMicros)||amountMicros<1)return null;if(category==='model'&&child.session.manifest.numericRepair&&(child.modelCalls>=13||child.repair?.phase!=='proposing-repair'&&child.phaseModelCalls>=6))return null;const ledger=this.ledgers.get(child.binding.collectionId)!,attempt=ledger.attempts.get(child.member.memberId)!,limit=category==='model'?attempt.admission.heldModelMicros:attempt.admission.heldImageMicros;if(attempt[category]+amountMicros>limit)return null;const reservationId=unique();await this.record({eventId:unique(),kind:'charge',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,reservationId,category,amountMicros});if(category==='model'){child.modelCalls++;if(child.repair?.phase!=='proposing-repair')child.phaseModelCalls++;}return this.current(child)&&!signal.aborted?{child,category,amountMicros,reservationId}:null;});
   }
   async settleImage(reservation:CollectionReservation,receipt:GeneralImageImageReceipt):Promise<void>{
-    if(reservation.category!=='image'||receipt.costStatus!=='actual'||receipt.reservedMicros!==reservation.amountMicros)return;
-    await this.exclusive(async()=>{await this.record({eventId:unique(),kind:'image-settlement',collectionId:reservation.child.binding.collectionId,attemptId:reservation.child.binding.attemptId,reservationId:reservation.reservationId,receipt});});
+    if(reservation.category!=='image'||receipt.costStatus!=='actual'){await this.settle(reservation,receipt.chargedMicros);return;}
+    if(receipt.reservedMicros!==reservation.amountMicros){await this.settle(reservation,receipt.chargedMicros);if(receipt.chargedMicros<=reservation.amountMicros)return;receipt={...receipt,reservedMicros:reservation.amountMicros};}
+    await this.exclusive(async()=>{
+      const child=reservation.child,ledger=this.ledgers.get(child.binding.collectionId)!,attempt=ledger.attempts.get(child.member.memberId)!;
+      if(attempt.terminal||attempt.retired){
+        // Terminal reservations stay retained; only a larger late charge can amend their accounting.
+        if(receipt.chargedMicros>Math.max(reservation.amountMicros,attempt.image,attempt.terminal?.retainedImageMicros??0)){
+          child.session.blocked=true;
+          await this.record({eventId:unique(),kind:'image-overage',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,reservationId:reservation.reservationId,receipt});
+          if(child.settled){child.settled={...child.settled,ledgerRevision:ledger.revision,retained:this.retained(ledger)};this.settledReceipts.set(child.taskId,structuredClone(child.settled));}
+        }
+        return;
+      }
+      if(attempt.imageSettled)return;
+      if(receipt.chargedMicros>reservation.amountMicros)child.session.blocked=true;
+      await this.record({eventId:unique(),kind:'image-settlement',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,reservationId:reservation.reservationId,receipt});
+    });
     await this.settle(reservation,receipt.chargedMicros);
   }
   async settle(reservation:CollectionReservation,actualMicros:number):Promise<void>{
     if(!Number.isSafeInteger(actualMicros)||actualMicros<=reservation.amountMicros)return;
     await this.exclusive(async()=>{const child=reservation.child,ledger=this.ledgers.get(child.binding.collectionId)!,attempt=ledger.attempts.get(child.member.memberId)!;if(attempt.terminal)return;
       this.finish(child);child.conclusive=false;child.session.blocked=true;
-      const delta=reservation.category==='image'&&attempt.imageSettled?0:actualMicros-reservation.amountMicros;
+      const delta=reservation.category==='image'&&attempt.imageSettled?Math.max(0,actualMicros-attempt.image):actualMicros-reservation.amountMicros;
       await this.record({eventId:unique(),kind:'terminal',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,outcome:'unresolved',retainedModelMicros:Math.max(attempt.model+(reservation.category==='model'?delta:0),attempt.admission.heldModelMicros),retainedImageMicros:Math.max(attempt.image+(reservation.category==='image'?delta:0),attempt.admission.heldImageMicros),conclusive:false,candidatePixelDigest:null,reviewReceiptId:null});
       child.settled={collectionBinding:child.binding,ledgerId:ledger.admission.ledgerId,ledgerRevision:ledger.revision,taskId:child.taskId,outcome:'unresolved',dispatch:'unknown',retained:this.retained(ledger),conclusive:false,result:null,...(this.repairTrace(child)?{repair:this.repairTrace(child)!}:{})};this.settledReceipts.set(child.taskId,structuredClone(child.settled));
     });

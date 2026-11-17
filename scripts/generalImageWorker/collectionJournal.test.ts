@@ -227,3 +227,12 @@ it('durably replaces a full image reservation with actual usage and rejects dupl
  await journal.record(terminal(0,20,12,false));
  await journal.close();const reopened=await opened(path);expect(reopened.events().find(event=>event.kind==='image-settlement')).toEqual(settlement);
 });
+
+it.each(['image-settlement','image-overage'] as const)('persists a per-image over-cap block below aggregate limits via %s',async kind=>{
+ const path=await location(),journal=await opened(path);await admitted(journal);await journal.record(attempt(0,20,30));await journal.record(charge(0,'image',30));
+ if(kind==='image-overage')await journal.record(terminal(0,20,30,false));
+ const event:CollectionJournalEvent={eventId:'over-cap',collectionId:'collection-1',kind,attemptId:'attempt-0',reservationId:'reservation-0-image',receipt:{chargedMicros:35,reservedMicros:30,costStatus:'actual',usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}}};
+ await journal.record(event);await journal.close();const replay=await opened(path);
+ expect(replay.events()).toContainEqual(event);
+ await expect(replay.record(epoch(2))).rejects.toThrow();
+});

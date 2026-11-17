@@ -21,7 +21,7 @@ export type CollectionJournalEvent = Identity & (
   | Readonly<{ kind: 'selection-choice'; selectionId: string; chosenMemberId: string; chosenIndex: number; selectionKind: 'model-choice' | 'first-eligible-fallback'; fallbackReason: 'unsupported' | 'schema-invalid' | null; reason: string }>
   | Readonly<{ kind: 'epoch'; executionEpoch: number; admissionId: string; authorizedMemberIdsDigest: string }>
   | Readonly<{ kind: 'attempt'; executionEpoch: number; memberId: string; index: number; attemptId: string; taskId: string; sourcePixelDigest: string; originalSha256: string; invocationDigest: string; deadlineAt: number; heldModelMicros: number; heldImageMicros: number }>
-  | Readonly<{ kind: 'image-settlement'; attemptId: string; reservationId: string; receipt: GeneralImageImageReceipt }>
+  | Readonly<{ kind: 'image-settlement' | 'image-overage'; attemptId: string; reservationId: string; receipt: GeneralImageImageReceipt }>
   | Readonly<{ kind: 'charge'; attemptId: string; reservationId: string; category: 'model' | 'image'; amountMicros: number }>
   | Readonly<{ kind: 'original-negative'; attemptId: string; negativeDigest: string; candidatePixelDigest: string; reviewReceiptId: string; verdict: 'revise' | 'reject' }>
   | Readonly<{ kind: 'repair-start'; attemptId: string; repairId: string; negativeDigest: string }>
@@ -95,11 +95,12 @@ function parseEvent(value: unknown): CollectionJournalEvent {
     case 'attempt':
       if (keys(value, ['eventId', 'collectionId', 'kind', 'executionEpoch', 'memberId', 'index', 'attemptId', 'taskId', 'sourcePixelDigest', 'originalSha256', 'invocationDigest', 'deadlineAt', 'heldModelMicros', 'heldImageMicros']) && integer(value.executionEpoch) && value.executionEpoch > 0 && opaque(value.memberId) && integer(value.index, 499) && opaque(value.attemptId) && opaque(value.taskId) && digest(value.sourcePixelDigest) && digest(value.originalSha256) && digest(value.invocationDigest) && integer(value.deadlineAt) && value.deadlineAt > 0 && integer(value.heldModelMicros) && integer(value.heldImageMicros) && Number.isSafeInteger(value.heldModelMicros + value.heldImageMicros)) return { ...base, kind: 'attempt', executionEpoch: value.executionEpoch, memberId: value.memberId, index: value.index, attemptId: value.attemptId, taskId: value.taskId, sourcePixelDigest: value.sourcePixelDigest, originalSha256: value.originalSha256, invocationDigest: value.invocationDigest, deadlineAt: value.deadlineAt, heldModelMicros: value.heldModelMicros, heldImageMicros: value.heldImageMicros };
       break;
+    case 'image-overage':
     case 'image-settlement': {
       if (!keys(value, ['eventId', 'collectionId', 'kind', 'attemptId', 'reservationId', 'receipt']) || !opaque(value.attemptId) || !opaque(value.reservationId) || !isRecord(value.receipt)) break;
       const parsed = parseGeneralImageServiceResult({ ...value.receipt, pixels: {width: 1, height: 1, rgbaBase64: 'AAAAAA=='}, summary: 'Receipt', measurements: {} });
       if (!parsed || parsed.costStatus !== 'actual' || Object.keys(value.receipt).some(key => !['chargedMicros', 'costStatus', 'reservedMicros', 'usage'].includes(key))) break;
-      return { ...base, kind: 'image-settlement', attemptId: value.attemptId, reservationId: value.reservationId, receipt: {chargedMicros:parsed.chargedMicros,costStatus:parsed.costStatus,reservedMicros:parsed.reservedMicros,usage:parsed.usage} };
+      return { ...base, kind: value.kind, attemptId: value.attemptId, reservationId: value.reservationId, receipt: {chargedMicros:parsed.chargedMicros,costStatus:parsed.costStatus,reservedMicros:parsed.reservedMicros,usage:parsed.usage} };
     }
     case 'charge':
       if (keys(value, ['eventId', 'collectionId', 'kind', 'attemptId', 'reservationId', 'category', 'amountMicros']) && opaque(value.attemptId) && opaque(value.reservationId) && (value.category === 'model' || value.category === 'image') && integer(value.amountMicros) && value.amountMicros > 0) return { ...base, kind: 'charge', attemptId: value.attemptId, reservationId: value.reservationId, category: value.category, amountMicros: value.amountMicros };
@@ -297,6 +298,10 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
         }
         return;
       }
+      if (event.kind === 'image-overage') {
+        if (!attempt.terminal || !attempt.imageReservation || event.reservationId !== attempt.imageReservation.reservationId || event.receipt.reservedMicros !== attempt.imageReservation.amountMicros || event.receipt.chargedMicros <= Math.max(attempt.imageCharges, attempt.terminal.retainedImageMicros, attempt.imageReservation.amountMicros)) throw fault();
+        return;
+      }
       if (event.kind === 'image-settlement') {
         if (attempt.terminal || attempt.retired || attempt.imageSettled || !attempt.imageReservation || event.reservationId !== attempt.imageReservation.reservationId || event.receipt.reservedMicros !== attempt.imageReservation.amountMicros) throw fault();
         return;
@@ -345,13 +350,13 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       else {
         const attempt = job.attempts.get(event.attemptId)!;
         if (event.kind === 'charge') { reservationIds.add(event.reservationId); if (event.category === 'model') { attempt.modelCharges += event.amountMicros; attempt.modelCalls += 1; } else { attempt.imageReservation = event; attempt.imageCharges += event.amountMicros; attempt.imageCalls += 1; } }
-        else if (event.kind === 'image-settlement') { attempt.imageSettled = true; attempt.imageCharges = event.receipt.chargedMicros; attempt.retainedImage = event.receipt.chargedMicros; }
+        else if (event.kind === 'image-settlement' || event.kind === 'image-overage') { job.overBudget ||= event.receipt.chargedMicros > event.receipt.reservedMicros!; if (event.kind === 'image-overage' && attempt.terminal) attempt.terminal = { ...attempt.terminal, retainedImageMicros: Math.max(attempt.terminal.retainedImageMicros, event.receipt.chargedMicros) }; attempt.imageSettled = true; attempt.imageCharges = event.receipt.chargedMicros; attempt.retainedImage = event.receipt.chargedMicros; }
         else if (event.kind === 'original-negative') attempt.negative = event;
         else if (event.kind === 'repair-start') { repairIds.add(event.repairId); attempt.repairStart = { event, modelCalls: attempt.modelCalls }; }
         else if (event.kind === 'repair-decision') { attempt.repairDecision = event; if (event.variantId) variantIds.add(event.variantId); }
         else if (event.kind === 'repair-execution') attempt.repairExecution = { event, modelCalls: attempt.modelCalls };
         else if (event.kind === 'retire') attempt.retired = true;
-        else { attempt.terminal = event; attempt.retainedModel = event.retainedModelMicros; attempt.retainedImage = event.retainedImageMicros; }
+        else { job.overBudget ||= event.retainedImageMicros > attempt.event.heldImageMicros; attempt.terminal = event; attempt.retainedModel = event.retainedModelMicros; attempt.retainedImage = event.retainedImageMicros; }
       }
       const retained = totals(job), a = job.admission;
       job.overBudget ||= retained.model > a.modelMicros || retained.image > a.imageMicros || retained.model + retained.image > a.totalMicros;
