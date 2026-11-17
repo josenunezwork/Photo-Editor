@@ -11,19 +11,41 @@ export function projectEditorSession(projectId: string, refId: string, tabs: rea
     if (!document) return [];
     const link = getProjectDocumentLink(document.id);
     return link?.projectId === projectId && link.refId === refId
-      ? [{ tabId: tab.id, document, preview: tab.preview, revisionAtOpen: link.revisionAtOpen }] : [];
+      ? [{
+          tabId: tab.id,
+          document,
+          preview: tab.preview,
+          ...(tab.previewRevision !== undefined ? { previewRevision: tab.previewRevision } : {}),
+          ...(link.revisionAtOpen !== undefined ? { revisionAtOpen: link.revisionAtOpen } : {}),
+        }] : [];
   });
   const edited = sessions.filter(session => session.revisionAtOpen !== undefined && session.document.revision !== session.revisionAtOpen);
   return edited.find(session => session.tabId === activeTabId) ?? edited[0]
     ?? sessions.find(session => session.tabId === activeTabId) ?? sessions[0] ?? null;
 }
 
+const LOCAL_TAB_PREVIEW_PNG = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/u;
+
 /** Tab previews are local 1024px PNGs; the smaller durable-metadata budget does not apply to them. */
 export function projectEditorThumbnail(ref: LibraryDocumentRef, preview?: string): string | null {
-  if (preview && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/u.test(preview)) return preview;
+  if (preview && LOCAL_TAB_PREVIEW_PNG.test(preview)) return preview;
   return isBoundedLocalLibraryThumbnail(ref.thumbnail) ? ref.thumbnail : null;
 }
 
 export function projectSessionHasUnsavedEdit(ref: LibraryDocumentRef, session: ReturnType<typeof projectEditorSession>): boolean {
   return !!session && session.document.revision !== (ref.revisionAtAdd ?? session.revisionAtOpen ?? session.document.revision);
+}
+
+/**
+ * Returns a live tab preview only while the tab holds an unsaved edit and its
+ * captured preview matches the live revision. Once a version is saved, `null`
+ * lets the saved head thumbnail and DPR cache render instead of a pre-save frame.
+ */
+export function projectUnsavedSessionPreview(
+  ref: LibraryDocumentRef,
+  session: ReturnType<typeof projectEditorSession>,
+): string | null {
+  if (!session || !projectSessionHasUnsavedEdit(ref, session)) return null;
+  if (session.previewRevision !== undefined && session.previewRevision !== session.document.revision) return null;
+  return session.preview && LOCAL_TAB_PREVIEW_PNG.test(session.preview) ? session.preview : null;
 }

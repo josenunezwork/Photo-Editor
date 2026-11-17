@@ -50,7 +50,7 @@ export function writeProjectGridView(projectId: string, patch: Partial<ProjectGr
 }
 
 export const PROJECT_GRID_SIZES = [
-  { width: 112, height: 80 }, { width: 144, height: 88 }, { width: 208, height: 160 },
+  { width: 132, height: 108 }, { width: 172, height: 140 }, { width: 236, height: 188 },
 ] as const;
 
 export function gridArrowIndex(index: number, key: string, columns: number, count: number): number {

@@ -1366,8 +1366,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     await awaitPendingFullResolutionUpgrade(source.id);
     const { pageTransitionDocument, captureDocumentTabPreview } = await import('./documentTabPaging');
     let preview = tab.preview;
-    try { preview = await captureDocumentTabPreview(renderer, source); } catch { /* Display-only encoding cannot block preserving the full-size photo. */ }
-    commitDocumentTabState(documentTabsRef.current.map(candidate => candidate.id === tab.id ? { ...candidate, preview } : candidate));
+    let previewRevision = tab.previewRevision;
+    try {
+      preview = await captureDocumentTabPreview(renderer, source);
+      previewRevision = source.revision;
+    } catch { /* Display-only encoding cannot block preserving the full-size photo. */ }
+    commitDocumentTabState(documentTabsRef.current.map(candidate => candidate.id === tab.id ? { ...candidate, preview, ...(previewRevision !== undefined ? { previewRevision } : {}) } : candidate));
     await pageTransitionDocument(renderer, source, session.history, () => tabTransitionRef.current
       && useEditorStore.getState().document === source);
     await refreshPagedTabBytes();

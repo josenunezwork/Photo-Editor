@@ -4,7 +4,7 @@ import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
-import { projectEditorSession, projectEditorThumbnail, projectSessionHasUnsavedEdit } from './projectEditorSession';
+import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectEditExportFile } from './projectEditExport';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
@@ -17,7 +17,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, Pin, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, MoreHorizontal, Pin, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -45,6 +45,7 @@ import { useProjectGridInteraction } from './useProjectGridInteraction';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
+import { projectPhotoCardMetaLine, projectPhotoCardTooltip } from './projectPhotoCardMeta';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import {
@@ -1698,13 +1699,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       {selection.inspecting ? <ProjectDocumentSelectionInspector id={selection.inspectionId} documents={project.documents}
         selected={selection.ids} shown={visibleDocuments} sort={docSort} busy={working}
         triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /> : null}
-      <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop}
+      <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
         detailsElsewhere={selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
           && selection.result.outcomes.every(outcome => outcome.status === 'download-requested')} />
       <ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} progress={selection.progress}
         busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onRetry={() => { if (selection.result?.operation.kind !== 'export' || actions) selection.retry(selectedExport); }}
-        onDismiss={selection.dismiss} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval} />
+        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval} />
 
       {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}
       {photoRename.notice}
@@ -1720,7 +1721,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       <ProjectTileCullStatus outcome={tileCull.outcome} onDismiss={tileCull.dismiss} />
       <ProjectOpenSessionStatus status={openSession.status} onDismiss={openSession.dismiss} />
 
-      {project.documents.length > 0 ? <p className="mt-2 text-[10px] text-muted">{PROJECT_GRID_COPY.keyboard}</p> : null}
+      {project.documents.length > 0 ? <p className="mt-1.5 text-[10px] text-muted">{PROJECT_GRID_COPY.keyboard}</p> : null}
       {project.documents.length === 0 ? (
         <div
           className="mt-2 rounded border border-dashed border-border bg-input px-3 py-6 text-center text-[12px] text-muted"
@@ -1742,7 +1743,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         </div>
       ) : (
         <div
-          className="mt-2 grid items-start gap-2"
+          className="mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}
           style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${grid.size.width}px,1fr))` }}
           data-project-doc-grid="true"
@@ -1751,7 +1752,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             const session = editSession(ref);
             const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
             const edited = unsavedEdit || !!ref.originalHandle;
-            const tileThumbnail = projectEditorThumbnail(ref, session?.preview);
+            const tileThumbnail = projectUnsavedSessionPreview(ref, session);
+            const cardMeta = projectPhotoCardMetaLine(ref);
             const isPlaceholder = ref.source.kind === 'placeholder';
             // Revision counts belong only to the exact project/ref captured by this live document.
             const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
@@ -1774,11 +1776,11 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                 onRename={() => photoRename.begin(selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref])}>
               <div
                 className={
-                  'group relative flex min-w-0 flex-col rounded border bg-panel-raised '
-                  + (selection.ids.has(ref.id) ? 'ring-2 ring-accent ' : '')
+                  'group relative flex min-w-0 flex-col rounded border bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
+                  + (selection.ids.has(ref.id) ? 'border-accent ring-2 ring-accent ' : '')
                   + (searchHitRefId === ref.id
                     ? 'border-accent ring-2 ring-accent'
-                    : 'border-border')
+                    : selection.ids.has(ref.id) ? '' : 'border-border')
                 }
                 data-doc-search-hit={searchHitRefId === ref.id ? 'true' : undefined}
                 data-project-doc-tile={ref.id}
@@ -1786,9 +1788,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                 data-project-doc-flag={flag ?? 'none'}
                 key={ref.id}
               >
-                <div className="relative w-full overflow-hidden rounded-t bg-inset" style={{ height: grid.scope.square ? undefined : grid.size.height, aspectRatio: grid.scope.square ? '1 / 1' : undefined }}>
+                <div className={'relative w-full overflow-hidden rounded-t border-b border-border bg-inset ' + (grid.scope.square ? '' : 'p-1')} style={{ height: grid.scope.square ? undefined : grid.size.height, aspectRatio: grid.scope.square ? '1 / 1' : undefined }}>
                   <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selection.ids.has(ref.id)}
-                    className="focus-ring absolute inset-0 h-full w-full" type="button" data-project-photo-target={ref.id}
+                    className={'focus-ring absolute h-full w-full ' + (grid.scope.square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
                     tabIndex={grid.tabIndex(ref.id)} aria-disabled={working || undefined}
                     onFocus={() => grid.focus(ref.id)} onKeyDown={event => grid.keyDown(event, ref)}
                     onClick={event => { if (working) return; if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id); else selection.selectOnly(ref.id); }}
@@ -1796,18 +1798,18 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                     <ProjectGridThumbnail projectId={project.id} photo={ref} square={grid.scope.square} preview={tileThumbnail} />
                   </button>
                   {selection.enabled ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selection.ids.has(ref.id)}
-                    className="focus-ring absolute left-1 top-1 z-10 h-4 w-4 accent-accent" disabled={working}
+                    className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent" disabled={working}
                     onChange={() => selection.toggle(ref.id)} type="checkbox" /> : null}
                   {/* Only unavailable sources need a warning over the photo itself. */}
                   {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
                     <span
-                      className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-white"
+                      className="pointer-events-none absolute left-1.5 top-1.5 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-primary"
                       data-project-doc-badge={ref.source.kind}
                     >
                       {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
                     </span>
                   ) : null}
-                  {edited || (edits !== null && edits > 0) ? <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/70 px-1 text-[9px] text-white"
+                  {edited || (edits !== null && edits > 0) ? <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-secondary"
                     data-project-edited={edited ? ref.id : undefined} data-project-doc-edits-badge={edits !== null && edits > 0 ? ref.id : undefined}>
                     {[edited ? PROJECT_LINKED_COPY.edited : null, edits !== null && edits > 0 ? countNoun(edits, 'edit') : null].filter(Boolean).join(' · ')}</span> : null}
                   {/* ARIA 1.2 prohibits aria-label on a roleless span (role=generic),
@@ -1834,7 +1836,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                       shipped idiom, and the first time this name actually speaks. */}
                   {rating !== null ? (
                     <span
-                      className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-amber-300"
+                      className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[9px] font-semibold text-primary"
                       data-project-doc-rating-badge={rating.toString()}
                     >
                       <span aria-hidden="true">{'★'.repeat(rating)}</span>
@@ -1843,13 +1845,14 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                   ) : null}
                 </div>
                 {triageReasons.has(ref.id) ? <p data-project-triage-reason={ref.id} className="px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReasons.get(ref.id)}</p> : null}
-                <div className="flex h-7 min-w-0 items-center gap-1 px-1.5">
-                  <button className="focus-ring min-w-0 flex-1 truncate text-left text-[11px] text-primary" data-project-doc-title={ref.id}
-                    title={ref.title} type="button" onDoubleClick={() => { if (!working) photoRename.begin([ref]); }}
+                <div className="flex h-7 min-w-0 items-center gap-1.5 px-2" data-project-doc-footer={ref.id}>
+                  <button className="focus-ring min-w-0 flex-1 truncate rounded text-left text-[11px] font-medium text-primary" data-project-doc-title={ref.id}
+                    title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) photoRename.begin([ref]); }}
                     onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); photoRename.begin([ref]); } }}>{ref.title}</button>
+                  {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={ref.id}>{cardMeta}</span> : null}
                   <Popover.Root>
                     <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} type="button"
-                      className="focus-ring h-5 w-5 shrink-0 rounded text-[12px] text-secondary hover:bg-hover">…</button></Popover.Trigger>
+                      className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"><MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" /></button></Popover.Trigger>
                     <Popover.Portal container={tileCull.paneRef.current}><Popover.Content data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)} className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded border border-border bg-panel-raised p-3 shadow-xl">
                     <div className="flex min-w-0 flex-col gap-1">
                       {shouldShowSourceBadge(ref) ? <span className="text-[10px] text-muted">{documentSourceBadge(ref)}</span> : null}

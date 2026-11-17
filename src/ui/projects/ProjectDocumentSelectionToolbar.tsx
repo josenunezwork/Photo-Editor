@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
-import { useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
@@ -33,9 +33,21 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, 
   onRating: (value: number | null) => void; onFlag: (value: 'pick' | 'reject' | null) => void;
 }) {
   const [rating, setRating] = useState('clear');
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsTriggerRef = useRef<HTMLButtonElement>(null);
+  const suppressCloseFocusRef = useRef(false);
   const unavailable = busy || total === 0;
   if (!enabled && total === 0 && !inspecting) return null;
-  return <section aria-label={COPY.select} className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-panel p-1.5">
+  const runInlineAction = (action: () => void) => {
+    setActionsOpen(false);
+    action();
+  };
+  const runOverlayAction = (action: (opener: HTMLButtonElement) => void, fallback: HTMLButtonElement) => {
+    suppressCloseFocusRef.current = true;
+    setActionsOpen(false);
+    action(actionsTriggerRef.current ?? fallback);
+  };
+  return <section aria-label={COPY.select} className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-panel p-1.5">
     <div className="flex flex-wrap items-center gap-2">
       {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} className={BUTTON}
         onClick={event => {
@@ -53,23 +65,30 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, 
         {onAskSet ? <button className={BUTTON} data-project-selection-ask="true" disabled={unavailable} onClick={onAskSet} type="button">{COPY.ask}</button> : null}
       </> : null}
     </div>
-    {enabled || total > 0 ? <Popover.Root><Popover.Trigger asChild><button className={BUTTON} type="button" disabled={unavailable}>{COPY.actions}</button></Popover.Trigger>
-      <Popover.Portal><Popover.Content align="end" className="z-40 flex max-w-lg flex-wrap gap-2 rounded border border-border bg-panel-raised p-3 shadow-xl">
-      <button className={BUTTON} disabled={unavailable} onClick={onRename} type="button">{PROJECT_GRID_COPY.rename}</button>
-      <button className={BUTTON} disabled={unavailable || !canExport} onClick={event => onOpenSelected(event.currentTarget)} type="button">{PROJECT_SNAPSHOT_OPEN_COPY.launch}</button>
-      <button className={BUTTON} disabled={unavailable} onClick={event => onCreateProject(event.currentTarget)} type="button">{PROJECT_SUBSET_COPY.launch}</button>
-      <button className={BUTTON} disabled={unavailable} onClick={event => onAddToProject(event.currentTarget)} type="button">{PROJECT_COLLECTION_APPEND_COPY.launch}</button>
-      <button className={BUTTON} disabled={unavailable} onClick={onCull} type="button">{COPY.cull}</button>
-      <button className={BUTTON} disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.export}</button>
+    {enabled || total > 0 ? <Popover.Root open={actionsOpen && !unavailable} onOpenChange={setActionsOpen}>
+      <Popover.Trigger asChild><button className={BUTTON} ref={actionsTriggerRef} type="button" disabled={unavailable}>{COPY.actions}</button></Popover.Trigger>
+      <Popover.Portal><Popover.Content align="end" className="z-40 flex max-w-lg flex-wrap gap-2 rounded border border-border bg-panel-raised p-3 shadow-xl"
+        onCloseAutoFocus={event => {
+          if (suppressCloseFocusRef.current) {
+            event.preventDefault();
+            suppressCloseFocusRef.current = false;
+          }
+        }}>
+      <button className={BUTTON} disabled={unavailable} onClick={event => runOverlayAction(() => onRename(), event.currentTarget)} type="button">{PROJECT_GRID_COPY.rename}</button>
+      <button className={BUTTON} disabled={unavailable || !canExport} onClick={event => runOverlayAction(onOpenSelected, event.currentTarget)} type="button">{PROJECT_SNAPSHOT_OPEN_COPY.launch}</button>
+      <button className={BUTTON} disabled={unavailable} onClick={event => runOverlayAction(onCreateProject, event.currentTarget)} type="button">{PROJECT_SUBSET_COPY.launch}</button>
+      <button className={BUTTON} disabled={unavailable} onClick={event => runOverlayAction(onAddToProject, event.currentTarget)} type="button">{PROJECT_COLLECTION_APPEND_COPY.launch}</button>
+      <button className={BUTTON} disabled={unavailable} onClick={event => runOverlayAction(() => onCull(), event.currentTarget)} type="button">{COPY.cull}</button>
+      <button className={BUTTON} disabled={unavailable || !canExport} onClick={() => runInlineAction(onExport)} type="button">{COPY.export}</button>
       <select aria-label={COPY.rating} className={BUTTON} disabled={unavailable} onChange={event => setRating(event.currentTarget.value)} value={rating}>
         <option value="clear">{COPY.unrated}</option>
         {[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{COPY.ratingValue(value)}</option>)}
       </select>
-      <button className={BUTTON} disabled={unavailable} onClick={() => onRating(rating === 'clear' ? null : Number(rating))} type="button">{COPY.applyRating}</button>
-      <button className={BUTTON} disabled={unavailable} onClick={() => onFlag('pick')} type="button">{COPY.pick}</button>
-      <button className={BUTTON} disabled={unavailable} onClick={() => onFlag('reject')} type="button">{COPY.reject}</button>
-      <button className={BUTTON} disabled={unavailable} onClick={() => onFlag(null)} type="button">{COPY.clearFlag}</button>
-      <button className={BUTTON + ' hover:border-danger'} disabled={unavailable} onClick={onRemove} type="button">{COPY.remove}</button>
+      <button className={BUTTON} disabled={unavailable} onClick={() => runInlineAction(() => onRating(rating === 'clear' ? null : Number(rating)))} type="button">{COPY.applyRating}</button>
+      <button className={BUTTON} disabled={unavailable} onClick={() => runInlineAction(() => onFlag('pick'))} type="button">{COPY.pick}</button>
+      <button className={BUTTON} disabled={unavailable} onClick={() => runInlineAction(() => onFlag('reject'))} type="button">{COPY.reject}</button>
+      <button className={BUTTON} disabled={unavailable} onClick={() => runInlineAction(() => onFlag(null))} type="button">{COPY.clearFlag}</button>
+      <button className={BUTTON + ' hover:border-danger'} disabled={unavailable} onClick={event => runOverlayAction(() => onRemove(), event.currentTarget)} type="button">{COPY.remove}</button>
       </Popover.Content></Popover.Portal></Popover.Root> : null}
   </section>;
 }
