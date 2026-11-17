@@ -119,10 +119,8 @@ import type { AutomationJobRunnerState } from '@/automationRuntime/AutomationJob
 import {
   automationJobArtifactMetadataPage,
 } from './automationJobTargetResults';
-import { AutomationJobTargetResults } from './AutomationJobTargetResultsPanel';
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from './automationJobTargetResultsCopy';
 import { useAutomationJobTargetResults } from './useAutomationJobTargetResults';
-import { InteractiveRunCheckpointReview } from './InteractiveRunCheckpointReviewPanel';
 import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from './interactiveRunCheckpointReviewCopy';
 import { useInteractiveRunCheckpointReview } from './useInteractiveRunCheckpointReview';
 import { useAutomationJobHistoryReview } from './useAutomationJobHistoryReview';
@@ -136,6 +134,18 @@ import {
   type AutomationJobsHealth,
 } from './automationJobsHealth';
 import { countNoun } from '@/lib/shell/copyFormat';
+
+// Captured target results and their before/after compare load when a review opens, not with Jobs (ADR 0148).
+const AutomationJobTargetResults = retryableSurface(async () => {
+  const module = await import('@/ui/automation/jobs/target-review-lazy/AutomationJobTargetResultsPanel');
+  return { default: module.AutomationJobTargetResults };
+}, AUTOMATION_JOB_TARGET_RESULTS_COPY.title);
+
+// The recovery checkpoint journal and its deletion review load when a checkpoint review opens (ADR 0148).
+const InteractiveRunCheckpointReview = retryableSurface(async () => {
+  const module = await import('@/ui/automation/jobs/job-history-lazy/InteractiveRunCheckpointReviewPanel');
+  return { default: module.InteractiveRunCheckpointReview };
+}, INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.title);
 
 const ProjectSeriesReview = retryableSurface(async () => {
   const module = await import('@/ui/automation/agentRun/project/ProjectSeriesReview');
@@ -1791,6 +1801,10 @@ export function AutomationJobsDialog({
   const recoveryOpenVisitRef = useRef<object | null>(null);
   const getTargetResultsVisit = useCallback(() => recoveryOpenVisitRef.current, []);
   const targetResults = useAutomationJobTargetResults(open, jobs, getTargetResultsVisit);
+  const targetResultsReview = open ? targetResults.review : null;
+  // Latched after the first review so the dialog keeps its close and focus-return path afterwards.
+  const [targetResultsLoaded, setTargetResultsLoaded] = useState(false);
+  if (targetResultsReview && !targetResultsLoaded) setTargetResultsLoaded(true);
   const historyReview = useAutomationJobHistoryReview(open, getTargetResultsVisit);
   const startReview = useAutomationJobStartReview(open, jobs, getTargetResultsVisit, exactTargetRequestToken);
   const retireStartReview = startReview.retire;
@@ -1808,6 +1822,10 @@ export function AutomationJobsDialog({
   const checkpointReview = useInteractiveRunCheckpointReview(
     open, jobs, getTargetResultsVisit, checkpointDeleted,
   );
+  const checkpointReviewState = open ? checkpointReview.review : null;
+  // Latched like Target Results so close and focus return keep their mounted dialog.
+  const [checkpointReviewLoaded, setCheckpointReviewLoaded] = useState(false);
+  if (checkpointReviewState && !checkpointReviewLoaded) setCheckpointReviewLoaded(true);
   const retireCheckpointReview = checkpointReview.retire;
   const openInteractiveCheckpointReview = checkpointReview.openReview;
   const handleJobsOpenChange = useCallback((nextOpen: boolean) => {
@@ -3444,16 +3462,19 @@ export function AutomationJobsDialog({
                 onClick={startReview.review.owner.close} type="button">{JOB_START_REVIEW_COPY.returnToJobs}</button>
             </div>
           ) : null}
-          <AutomationJobTargetResults
-            review={open ? targetResults.review : null}
-            stale={targetResults.stale}
-            feedback={targetResults.reviewFeedback}
-            onClose={targetResults.closeReview}
-            onRefresh={targetResults.refreshReview}
-            onDownload={targetResults.downloadCaptured}
-            onDownloadMatching={targetResults.downloadMatching}
-            onRestoreFocus={() => targetResults.restoreReviewFocus(() => contentRef.current?.focus({ preventScroll: true }))}
-          />
+          {targetResultsLoaded ? <Suspense fallback={null}>
+            <AutomationJobTargetResults
+              loadOpen={targetResultsReview !== null}
+              review={targetResultsReview}
+              stale={targetResults.stale}
+              feedback={targetResults.reviewFeedback}
+              onClose={targetResults.closeReview}
+              onRefresh={targetResults.refreshReview}
+              onDownload={targetResults.downloadCaptured}
+              onDownloadMatching={targetResults.downloadMatching}
+              onRestoreFocus={() => targetResults.restoreReviewFocus(() => contentRef.current?.focus({ preventScroll: true }))}
+            />
+          </Suspense> : null}
           {open && historyReview.review ? JobHistoryWorkspace && !historyReview.review.loading && !historyReview.review.failed ? (
             <JobHistoryWorkspace
               key={historyReview.review.owner.key}
@@ -3477,16 +3498,19 @@ export function AutomationJobsDialog({
                 }} type="button">{JOB_HISTORY_REVIEW_COPY.returnToJobs}</button>
             </div>
           ) : null}
-          <InteractiveRunCheckpointReview
-            review={open ? checkpointReview.review : null}
-            stale={checkpointReview.stale}
-            onClose={checkpointReview.closeReview}
-            onRefresh={checkpointReview.refresh}
-            onBeginDelete={checkpointReview.beginDelete}
-            onCancelDelete={checkpointReview.cancelDelete}
-            onConfirmDelete={() => void checkpointReview.confirmDelete()}
-            onRestoreFocus={() => checkpointReview.restoreFocus(() => contentRef.current?.focus({ preventScroll: true }))}
-          />
+          {checkpointReviewLoaded ? <Suspense fallback={null}>
+            <InteractiveRunCheckpointReview
+              loadOpen={checkpointReviewState !== null}
+              review={checkpointReviewState}
+              stale={checkpointReview.stale}
+              onClose={checkpointReview.closeReview}
+              onRefresh={checkpointReview.refresh}
+              onBeginDelete={checkpointReview.beginDelete}
+              onCancelDelete={checkpointReview.cancelDelete}
+              onConfirmDelete={() => void checkpointReview.confirmDelete()}
+              onRestoreFocus={() => checkpointReview.restoreFocus(() => contentRef.current?.focus({ preventScroll: true }))}
+            />
+          </Suspense> : null}
           {cancelConfirmation ? (
             <ConfirmDialog
               body={cancelConfirmation.copy.body}

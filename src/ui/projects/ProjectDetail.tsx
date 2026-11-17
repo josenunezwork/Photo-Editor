@@ -6,12 +6,8 @@ import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectEditExportFile } from './projectEditExport';
-import { useProjectBatchExportReview } from './ProjectBatchExportReviewDialog';
-import {
-  planConfiguredBatchExportNames,
-  readRememberedBatchExportSettings,
-  type BatchExportSettings,
-} from '@/lib/library/batchExportSettings';
+import { useProjectBatchExportReview } from './useProjectBatchExportReview';
+import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -1018,6 +1014,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     settings: BatchExportSettings,
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
+    // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
+    const { planConfiguredBatchExportNames } = await import('@/lib/library/batchExportSettings');
     const plannedById = new Map(
       planConfiguredBatchExportNames(refs, project.name, settings).map(entry => [entry.id, entry.fileName]),
     );
@@ -1029,7 +1027,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         planFileNames: documents => planConfiguredBatchExportNames(documents, project.name, settings),
         // Export conversion reaches the PNG codec chunk; load it on first export, not with Projects.
         resolveFile: async ref =>
-          (await import('./convertBatchExportFile')).exportConfiguredProjectPhoto(
+          (await import('./batch-export-review-lazy/convertBatchExportFile')).exportConfiguredProjectPhoto(
             project.id,
             ref,
             plannedById.get(ref.id) ?? ref.title,
@@ -1043,8 +1041,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       progress,
     );
   };
-  const selectedExport: ProjectSelectionExport = (refs, request, progress) =>
-    runSelectedExportWithSettings(lastBatchExportSettingsRef.current ?? readRememberedBatchExportSettings())(
+  const selectedExport: ProjectSelectionExport = async (refs, request, progress) =>
+    runSelectedExportWithSettings(lastBatchExportSettingsRef.current
+      ?? (await import('@/lib/library/batchExportSettings')).readRememberedBatchExportSettings())(
       refs,
       request,
       progress,

@@ -10,10 +10,10 @@ import {
   type BatchTargetPreviewUrls,
 } from './BatchTargetSplitCompareDialog';
 import {
-  AUTOMATION_JOB_TARGET_RESULTS_COPY as COPY,
   automationJobTargetResultReason,
-} from './automationJobTargetResultsCopy';
-import { automationJobTargetResultNeedsReview } from './automationJobTargetResults';
+} from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { TARGET_RESULTS_REVIEW_COPY as COPY } from './targetResultsLabels';
+import { automationJobTargetResultNeedsReview } from '@/ui/automation/jobs/automationJobTargetResults';
 
 const CHECKERBOARD_STYLE: CSSProperties = {
   backgroundImage:

@@ -18,8 +18,8 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
-import { projectEditExportFile } from './projectEditExport';
-import { projectEditorSession } from './projectEditorSession';
+import { projectEditExportFile } from '@/ui/projects/projectEditExport';
+import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 
 async function decodeFileToPixelBuffer(file: File): Promise<PixelBuffer> {
   if (file.type === 'image/png' || /\.png$/i.test(file.name)) {

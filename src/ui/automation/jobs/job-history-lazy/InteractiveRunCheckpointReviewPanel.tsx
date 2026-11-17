@@ -3,9 +3,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Loader2, RefreshCw, X } from 'lucide-react';
 
-import { interactiveRunCheckpointJournalNeedsReview } from './interactiveRunCheckpointReview';
+import { interactiveRunCheckpointJournalNeedsReview } from '@/ui/automation/jobs/interactiveRunCheckpointReview';
+import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from '@/ui/automation/jobs/interactiveRunCheckpointReviewCopy';
 import {
-  INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY,
   interactiveRunCheckpointCaptureSummary,
   interactiveRunCheckpointCounterSummary,
   interactiveRunCheckpointDeleteSummary,
@@ -17,8 +17,8 @@ import {
   interactiveRunCheckpointPrerequisites,
   interactiveRunCheckpointRevisionText,
   interactiveRunCheckpointSettlementLabel,
-} from './interactiveRunCheckpointReviewCopy';
-import type { InteractiveRunCheckpointReviewState } from './useInteractiveRunCheckpointReview';
+} from './interactiveRunCheckpointLabels';
+import type { InteractiveRunCheckpointReviewState } from '@/ui/automation/jobs/useInteractiveRunCheckpointReview';
 
 interface InteractiveRunCheckpointReviewProps {
   readonly review: InteractiveRunCheckpointReviewState | null;

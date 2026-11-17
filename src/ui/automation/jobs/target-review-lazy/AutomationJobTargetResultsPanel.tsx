@@ -4,17 +4,14 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { AlertTriangle, Download, LayoutGrid, Loader2, RefreshCw, Table as TableIcon, X } from 'lucide-react';
 
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
-import type { AutomationJobTargetResultsReview } from './useAutomationJobTargetResults';
+import type { AutomationJobTargetResultsReview } from '@/ui/automation/jobs/useAutomationJobTargetResults';
 import { BatchTargetResultsGrid } from './BatchTargetResultsGrid';
 import {
-  AUTOMATION_JOB_TARGET_RESULTS_COPY,
   automationJobTargetResultReason,
-  automationJobTargetResultStatus,
-  automationJobTargetResultsCapturedAt,
-  automationJobTargetResultsPageSummary,
   automationJobTargetResultsUnavailable,
-} from './automationJobTargetResultsCopy';
-import { automationJobTargetResultNeedsReview, automationJobTargetResultsPage } from './automationJobTargetResults';
+} from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultStatus, automationJobTargetResultsPageSummary, automationJobTargetResultsCapturedAt } from './targetResultsLabels';
+import { automationJobTargetResultNeedsReview, automationJobTargetResultsPage } from '@/ui/automation/jobs/automationJobTargetResults';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
 import type { TargetReviewWorkspace } from '@/ui/automation/jobs/target-review-lazy/TargetReviewWorkspace';
@@ -36,7 +33,7 @@ const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-cent
 export function AutomationJobTargetResults({
   review, stale, feedback, onClose, onRefresh, onDownload, onDownloadMatching, onRestoreFocus,
 }: AutomationJobTargetResultsProps) {
-  const copy = AUTOMATION_JOB_TARGET_RESULTS_COPY;
+  const copy = TARGET_RESULTS_REVIEW_COPY;
   const composingRef = useRef(false);
   const snapshot = review?.result?.status === 'available' ? review.result.snapshot : null;
   useLayoutEffect(() => { composingRef.current = false; }, [review?.jobId]);
@@ -99,7 +96,7 @@ function CapturedTargetResults({ snapshot, previews, fallbackBeforeUrls, loading
   readonly loading: boolean;
   readonly onDownloadMatching: AutomationJobTargetResultsProps['onDownloadMatching'];
 }) {
-  const copy = AUTOMATION_JOB_TARGET_RESULTS_COPY;
+  const copy = TARGET_RESULTS_REVIEW_COPY;
   const [needsReview, setNeedsReview] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const attentionRows = snapshot.rows.filter(automationJobTargetResultNeedsReview);
