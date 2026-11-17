@@ -263,12 +263,15 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         rangeIds: adding ? new Set([id]) : new Set<string>(),
       };
     }),
-    selectShown: (shown: readonly LibraryDocumentRef[]) => setSelection(value => ({
-      ...value,
-      ids: new Set([...value.ids, ...shown.map(ref => ref.id)]),
-      anchorId: value.anchorId ?? shown[0]?.id ?? null,
-      rangeIds: new Set<string>(),
-    })),
+    selectShown: (shown: readonly LibraryDocumentRef[]) => setSelection(value => {
+      if (shown.length === 0) return value;
+      return {
+        ...value,
+        ids: new Set([...value.ids, ...shown.map(ref => ref.id)]),
+        anchorId: value.anchorId ?? shown[0]?.id ?? null,
+        rangeIds: new Set<string>(),
+      };
+    }),
     clear: () => setSelection(value => ({ ...value, ids: new Set(), anchorId: null, rangeIds: new Set<string>() })),
     capture, run, retry,
     reserveWork,

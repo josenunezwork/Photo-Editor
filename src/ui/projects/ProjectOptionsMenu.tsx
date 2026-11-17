@@ -33,11 +33,12 @@ interface ProjectOptionsMenuProps {
 const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-secondary outline-none data-[highlighted]:bg-hover data-[highlighted]:text-primary aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
 
 /**
- * The project page's one **Project options** menu: the secondary actions (add the open document,
- * add files or a folder, export), rename, the colour label and deletion. Every action keeps the
- * accessible name and `data-*` hook it had as a button. A refused action stays focusable with
- * `aria-disabled`, so its name (which states the reason) is still reachable by keyboard; choosing it
- * does nothing. Rename hands focus to the title field once the menu has closed.
+ * The project page's one **Project options** menu: secondary actions (archive, add the open
+ * document, add files or a folder, export) alongside rename, the colour label and deletion while
+ * primary photo import remains visible on the project header. Every action keeps the accessible
+ * name and `data-*` hook it had as a button. A refused action stays focusable with `aria-disabled`,
+ * so its name (which states the reason) is still reachable by keyboard; choosing it does nothing.
+ * Rename hands focus to the title field once the menu has closed.
  */
 export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDelete, triggerRef }: ProjectOptionsMenuProps) {
   const renameRequestedRef = useRef(false);

@@ -102,10 +102,11 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/import\s+.*ProjectContextReturnAdapter.*from/u);
   });
 
-  it('leads an empty project with tab-free add and drop options', () => {
+  it('leads an empty project with tab-free add and drop options and keeps Add Photos visible once populated', () => {
     expect(EMPTY_PROJECT_PRIMARY_MESSAGE).toBe(FIRST_RUN_EMPTY_COPY.projectEmptyTitle);
     expect(PROJECT_DETAIL_SOURCE).toContain('void handleAddFiles();');
     expect(PROJECT_DETAIL_SOURCE).toContain('FIRST_RUN_EMPTY_COPY.addPhotos');
+    expect(PROJECT_DETAIL_SOURCE).toContain('data-project-add-photos="true"');
     expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe(FIRST_RUN_EMPTY_COPY.projectEmptyBody);
   });
 

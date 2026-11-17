@@ -19,12 +19,24 @@ interface GridPorts {
 }
 export function useProjectGridInteraction(ports: GridPorts) {
   const [scope, setScope] = useState(() => ({ projectId: ports.projectId, ...readProjectGridView(ports.projectId) }));
-  if (scope.projectId !== ports.projectId) setScope({ projectId: ports.projectId, ...readProjectGridView(ports.projectId) });
   const [quickLookId, setQuickLookId] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const focusedId = useRef<string | null>(null);
   const focusedIndex = useRef(0);
   const wasQuickLookId = useRef<string | null>(null);
+  if (scope.projectId !== ports.projectId) {
+    setScope({ projectId: ports.projectId, ...readProjectGridView(ports.projectId) });
+    setQuickLookId(null);
+    setActiveId(null);
+    focusedId.current = null;
+    focusedIndex.current = 0;
+  }
+  const setFocusedPhoto = (id: string | null, index: number) => {
+    focusedId.current = id;
+    focusedIndex.current = index;
+    setActiveId(current => (current === id ? current : id));
+  };
   const scrollTop = useRef(readProjectGridView(ports.projectId).scrollTop);
   const gridColumns = () => {
     const grid = gridRef.current;
@@ -46,7 +58,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     if (!photo) return;
     if (extendRange) ports.selectRange(photo.id, ports.shown);
     else ports.select(photo.id);
-    focusedId.current = photo.id; focusedIndex.current = index;
+    setFocusedPhoto(photo.id, index);
     const buttons = gridRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]');
     const target = buttons ? [...buttons].find(button => button.dataset.projectPhotoTarget === photo.id) : null;
     target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'nearest' });
@@ -61,8 +73,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
       const targetIndex = index >= 0 ? index : Math.min(focusedIndex.current, ports.shown.length - 1);
       const photo = ports.shown[targetIndex];
       if (photo) {
-        focusedId.current = photo.id;
-        focusedIndex.current = targetIndex;
+        setFocusedPhoto(photo.id, targetIndex);
         const buttons = gridRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]');
         const target = buttons ? [...buttons].find(button => button.dataset.projectPhotoTarget === photo.id) : null;
         target?.focus({ preventScroll: true });
@@ -71,19 +82,17 @@ export function useProjectGridInteraction(ports: GridPorts) {
       return;
     }
     if (focusedId.current && !ports.shown.some(photo => photo.id === focusedId.current)) {
-      focusedId.current = null;
+      setFocusedPhoto(null, focusedIndex.current);
       if (document.activeElement === document.body) focusPhoto(Math.min(focusedIndex.current, ports.shown.length - 1));
     }
   });
-  const stepQuickLook = (key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown', extendRange = false) => {
+  // Quick Look previews shown photos and moves roving focus without changing selection membership.
+  const stepQuickLook = (key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown') => {
     if (ports.busy || quickLookIndex < 0) return;
     const nextIndex = gridArrowIndex(quickLookIndex, key, gridColumns(), ports.shown.length);
     const nextPhoto = ports.shown[nextIndex];
     if (!nextPhoto || nextPhoto.id === quickLookId) return;
-    if (extendRange) ports.selectRange(nextPhoto.id, ports.shown);
-    else ports.select(nextPhoto.id);
-    focusedId.current = nextPhoto.id;
-    focusedIndex.current = nextIndex;
+    setFocusedPhoto(nextPhoto.id, nextIndex);
     setQuickLookId(nextPhoto.id);
     const buttons = gridRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]');
     const target = buttons ? [...buttons].find(button => button.dataset.projectPhotoTarget === nextPhoto.id) : null;
@@ -99,7 +108,10 @@ export function useProjectGridInteraction(ports: GridPorts) {
     event.preventDefault(); event.stopPropagation();
     if (key.startsWith('Arrow')) {
       focusPhoto(gridArrowIndex(ports.shown.findIndex(ref => ref.id === photo.id), key, gridColumns(), ports.shown.length), event.shiftKey);
-    } else if (key === ' ') { ports.select(photo.id); setQuickLookId(photo.id); }
+    } else if (key === ' ') {
+      setFocusedPhoto(photo.id, ports.shown.findIndex(ref => ref.id === photo.id));
+      setQuickLookId(photo.id);
+    }
     else if (key === 'Enter') ports.open(photo);
     else if (key === 'F2') ports.rename(ports.selected.has(photo.id) ? ports.selectedPhotos() : [photo]);
     else if (/^[1-5]$/u.test(key)) ports.rate(photo, Number(key));
@@ -116,7 +128,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     stepQuickLook,
     closeQuickLook: () => setQuickLookId(null),
     keyDown,
-    tabIndex: (id: string) => id === (ports.shown.find(ref => ref.id === focusedId.current)?.id ?? ports.shown.find(ref => ports.selected.has(ref.id))?.id ?? ports.shown[0]?.id) ? 0 : -1,
-    focus: (id: string) => { focusedId.current = id; focusedIndex.current = ports.shown.findIndex(photo => photo.id === id); },
+    tabIndex: (id: string) => id === (ports.shown.find(ref => ref.id === (activeId ?? focusedId.current))?.id ?? ports.shown.find(ref => ports.selected.has(ref.id))?.id ?? ports.shown[0]?.id) ? 0 : -1,
+    focus: (id: string) => setFocusedPhoto(id, ports.shown.findIndex(photo => photo.id === id)),
   };
 }

@@ -6,6 +6,7 @@ export const PROJECT_DETAIL_COPY = {
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing this brief does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
+  addPhotosTooltip: (projectName: string): string => `Add photos from your device to “${projectName}”`,
   colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,
   emptyDrop: 'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.',
   notesQueued: 'Notes have unsaved changes.',

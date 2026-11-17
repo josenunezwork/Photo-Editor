@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { DocumentSortOrder } from './browserModel';
@@ -13,11 +13,13 @@ export function ProjectDocumentSelectionInspector({ id, documents, selected, sho
   isCurrentView: () => boolean; onExclude: (id: string) => boolean;
 }) {
   const [requestedPage, setPage] = useState(0);
+  const sectionRef = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const projection = useMemo(() => projectDocumentSelectionPage(documents, selected, shown, sort, requestedPage),
     [documents, selected, shown, sort, requestedPage]);
   useLayoutEffect(() => { setPage(projection.page); }, [projection.page]);
-  return <section aria-label={COPY.title} className="mt-2 space-y-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary" id={id}>
+  useEffect(() => { sectionRef.current?.scrollIntoView({ block: 'nearest' }); }, []);
+  return <section aria-label={COPY.title} className="mt-2 space-y-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary" id={id} ref={sectionRef}>
     <p>{COPY.description}</p>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <button aria-disabled={projection.page === 0} className={BUTTON} onClick={() => {

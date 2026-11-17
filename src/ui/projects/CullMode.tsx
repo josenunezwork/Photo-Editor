@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { ChevronLeft, ChevronRight, Flag, ImageIcon, Loader2, Star, X } from 'lucide-react';
 
-import { cullActionAdvances, cullKeyAction } from '@/lib/shell/cullKeys';
+import { cullActionAdvances, cullKeyAction, type CullAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -79,6 +79,11 @@ type CullFlagMutation = {
 };
 
 type CullPersistenceMutation = CullRatingMutation | CullFlagMutation;
+
+type QueuedCullAction = {
+  readonly request: CullRequest;
+  readonly action: Exclude<CullAction, { type: 'consume' | 'close' }>;
+};
 
 const CULL_INTERACTIVE_SELECTOR = 'button, a[href], input, select, textarea, summary, [contenteditable="true"], [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"]';
 const OPEN_MODAL_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [data-gimpshop-focus-layer="true"][data-state="open"]';
@@ -208,6 +213,8 @@ export function CullMode() {
   const persistenceFailureRef = useRef<CullPersistenceMutation | null>(null);
   const queuedCloseRef = useRef<CullPersistenceMutation | null>(null);
   const focusQueuedFailureRef = useRef(false);
+  const actionQueueRef = useRef<QueuedCullAction[]>([]);
+  const [, setQueueRevision] = useState(0);
 
   const [persistenceFailure, setPersistenceFailure] = useState<CullPersistenceMutation | null>(null);
   const [persistencePending, setPersistencePending] = useState<CullPersistenceMutation | null>(null);
@@ -221,7 +228,8 @@ export function CullMode() {
   const flag = current ? documentFlag(current) : null;
   const isComplete = completedDocumentId === current?.id;
   const currentPending = persistencePending?.request === cullRequest ? persistencePending : null;
-  const interactionBlocked = persistencePending !== null || persistenceFailure !== null || isComplete;
+  const hasQueuedActions = actionQueueRef.current.length > 0;
+  const interactionBlocked = persistencePending !== null || hasQueuedActions || persistenceFailure !== null || isComplete;
 
   // A pending close waits for its exact write; a failed write keeps the existing
   // Retry/Continue choice, while Close Now is the explicit way to leave early.
@@ -230,6 +238,7 @@ export function CullMode() {
       continueWithoutSavingRef.current?.focus();
       return;
     }
+    actionQueueRef.current = [];
     const pending = pendingMutationRef.current;
     if (
       pending
@@ -246,6 +255,7 @@ export function CullMode() {
   }, [closeCull, count]);
 
   const closeNow = useCallback(() => {
+    actionQueueRef.current = [];
     const pending = pendingMutationRef.current;
     if (!pending || pending.mutation.request !== cullRequestRef.current) {
       onClose();
@@ -267,6 +277,7 @@ export function CullMode() {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      actionQueueRef.current = [];
       queuedCloseRef.current = null;
       focusQueuedFailureRef.current = false;
     };
@@ -274,7 +285,8 @@ export function CullMode() {
 
   useEffect(() => {
     // A new overlay request owns a different selection and cannot retry the
-    // previous request's failed write.
+    // previous request's failed write or drain its queued keys.
+    actionQueueRef.current = [];
     persistenceFailureRef.current = null;
     setPersistenceFailure(null);
     queuedCloseRef.current = null;
@@ -304,7 +316,7 @@ export function CullMode() {
   );
 
   const selectIndex = useCallback((nextIndex: number) => {
-    if (persistencePendingRef.current || persistenceFailureRef.current || completedDocumentId !== null) {
+    if (persistencePendingRef.current || actionQueueRef.current.length > 0 || persistenceFailureRef.current || completedDocumentId !== null) {
       return;
     }
     if (nextIndex !== safeIndex) {
@@ -340,7 +352,11 @@ export function CullMode() {
         && useLibraryStore.getState().cullRequest === request
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch;
+      if (!currentMutation) {
+        actionQueueRef.current = [];
+      }
       if (queuedCloseRef.current === mutation && currentMutation) {
+        actionQueueRef.current = [];
         queuedCloseRef.current = null;
         setQueuedClose(null);
         closeCull();
@@ -348,6 +364,7 @@ export function CullMode() {
       }
       if (mutation.advance && currentMutation) {
         if (documentsRef.current.at(-1)?.id === mutation.documentId) {
+          actionQueueRef.current = [];
           setCompletedDocumentId(mutation.documentId);
           setLiveStatus(cullCompleteStatus(mutation.documentTitle));
           setLiveStatusGeneration((generation) => generation + 1);
@@ -356,6 +373,7 @@ export function CullMode() {
         }
       }
     } catch {
+      actionQueueRef.current = [];
       const queuedCloseForMutation = queuedCloseRef.current === mutation;
       if (queuedCloseForMutation) {
         queuedCloseRef.current = null;
@@ -383,6 +401,9 @@ export function CullMode() {
       persistencePendingRef.current = false;
       if (mountedRef.current && cullRequestRef.current === request) {
         setPersistencePending(null);
+        if (actionQueueRef.current.length > 0) {
+          setQueueRevision((revision) => revision + 1);
+        }
       }
     }
   }, [actions, closeCull, navigate, setDocumentFlag, setDocumentRating]);
@@ -433,6 +454,58 @@ export function CullMode() {
     rootRef.current?.focus();
   }, [navigate]);
 
+  const executeKeyboardAction = useCallback((action: Exclude<CullAction, { type: 'consume' | 'close' }>) => {
+    const advance = cullActionAdvances(action);
+    switch (action.type) {
+      case 'zoom':
+        toggleZoom();
+        break;
+      case 'navigate':
+        navigate(action.delta);
+        break;
+      case 'rate':
+        applyRating(action.rating, advance);
+        break;
+      case 'clear-rating':
+        applyRating(null, advance);
+        break;
+      case 'flag':
+        applyFlag(action.flag, advance);
+        break;
+      case 'clear-flag':
+        applyFlag(null, advance);
+        break;
+    }
+  }, [applyFlag, applyRating, navigate, toggleZoom]);
+
+  // Drain one queued keyboard action per committed render once the preceding save settles,
+  // so every rapid marking key applies against the destination reached by earlier keys.
+  useLayoutEffect(() => {
+    if (actionQueueRef.current.length === 0 || persistencePendingRef.current) {
+      return;
+    }
+    if (
+      persistenceFailureRef.current !== null
+      || queuedCloseRef.current !== null
+      || completedDocumentId !== null
+    ) {
+      actionQueueRef.current = [];
+      return;
+    }
+    const next = actionQueueRef.current.shift();
+    if (!next) {
+      return;
+    }
+    if (next.request !== cullRequestRef.current || useLibraryStore.getState().cullRequest !== next.request) {
+      actionQueueRef.current = [];
+      return;
+    }
+    executeKeyboardAction(next.action);
+    if (!persistencePendingRef.current && actionQueueRef.current.length > 0) {
+      setQueueRevision((revision) => revision + 1);
+    }
+  });
+
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -471,40 +544,34 @@ export function CullMode() {
         return;
       }
 
-      const advance = cullActionAdvances(action);
-      switch (action.type) {
-        case 'zoom':
-          toggleZoom();
-          break;
-        case 'navigate':
-          navigate(action.delta);
-          break;
-        case 'rate':
-          applyRating(action.rating, advance);
-          break;
-        case 'clear-rating':
-          applyRating(null, advance);
-          break;
-        case 'flag':
-          applyFlag(action.flag, advance);
-          break;
-        case 'clear-flag':
-          applyFlag(null, advance);
-          break;
-        case 'consume':
-          // Digits 6–9: already prevented / stopped above; swallow so the global
-          // keymap can't set background layer opacity mid-cull. No state change.
-          break;
-        case 'close':
-          onClose();
-          break;
+      if (action.type === 'consume') {
+        // Digits 6–9: already prevented / stopped above; swallow so the global
+        // keymap can't set background layer opacity mid-cull. No state change.
+        return;
       }
+      if (action.type === 'close') {
+        onClose();
+        return;
+      }
+      if (persistenceFailureRef.current !== null || queuedCloseRef.current !== null) {
+        return;
+      }
+      const request = cullRequestRef.current;
+      if (!request) {
+        return;
+      }
+      if (persistencePendingRef.current || actionQueueRef.current.length > 0) {
+        actionQueueRef.current.push({ request, action });
+        setQueueRevision((revision) => revision + 1);
+        return;
+      }
+      executeKeyboardAction(action);
     };
     // Capture phase so the overlay wins the key before the hub's window-level Esc
     // handler (which would otherwise pop back to the grid instead of closing us).
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [navigate, applyRating, applyFlag, isComplete, onClose, toggleZoom]);
+  }, [executeKeyboardAction, isComplete, onClose]);
 
   // Capture the trigger (the `data-cull-open` button) that had focus when cull
   // opened, then restore focus to it on unmount so keyboard users land back where
@@ -635,8 +702,8 @@ export function CullMode() {
       tabIndex={-1}
     >
       {/* Control bar: Close, project + counter, live rating / flag readout, controls */}
-      <header className={`flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:px-4 ${persistenceFailure || currentPending ? 'sm:flex-wrap sm:py-2' : 'sm:h-12 sm:flex-nowrap sm:py-0'}`}>
-        <div className="flex min-w-0 flex-1 items-baseline gap-2 max-[479px]:order-1">
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:h-12 sm:flex-nowrap sm:px-4 sm:py-0">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden max-[479px]:order-1">
           {project ? (
             <span
               className="min-w-0 max-w-[9rem] shrink truncate text-[12px] font-medium text-secondary sm:max-w-[13rem]"
@@ -661,7 +728,7 @@ export function CullMode() {
         </div>
         <span aria-atomic="true" className="sr-only" data-cull-current-status="true" data-cull-status-generation={liveStatusGeneration.toString()} role="status">{liveStatus}</span>
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label="Rate this document" data-cull-rating="true">
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label="Rate this document" data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
             const filled = rating !== null && star <= rating;
             return (
@@ -685,7 +752,7 @@ export function CullMode() {
           })}
         </div>
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex items-center gap-1 max-[479px]:order-4" role="group" aria-label="Flag this document" data-cull-flag="true">
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" role="group" aria-label="Flag this document" data-cull-flag="true">
           <button
             aria-label="Flag as pick"
             aria-pressed={flag === 'pick'}
@@ -724,58 +791,7 @@ export function CullMode() {
           </button>
         </div>
 
-        {currentPending ? (
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 max-[479px]:w-full" data-cull-persistence-saving="true">
-            <span
-              aria-live={queuedClose === currentPending ? 'polite' : 'off'}
-              className="min-w-0 break-words text-[11px] leading-4 text-secondary"
-              role={queuedClose === currentPending ? 'status' : undefined}
-            >
-              {queuedClose === currentPending
-                ? cullPersistenceClosingAfterSave(currentPending.action, currentPending.documentTitle)
-                : cullPersistenceSaving(currentPending.action, currentPending.documentTitle)}
-            </span>
-            <button
-              aria-label={cullPersistenceCloseNowLabel(currentPending.action, currentPending.documentTitle)}
-              className="focus-ring rounded border border-border bg-panel-raised px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-              data-cull-close-now="true"
-              onClick={closeNow}
-              type="button"
-            >
-              {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
-            </button>
-            <span className="min-w-0 break-words text-[10px] leading-4 text-muted">
-              {CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
-            </span>
-          </div>
-        ) : null}
-
-        {persistenceFailure ? (
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 rounded border border-danger bg-danger-surface px-2 py-1" data-cull-persistence-error="true" role="alert">
-            <span className="min-w-0 break-words text-[11px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
-            <button
-              aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
-              className="focus-ring rounded border border-danger px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
-              onClick={() => void persistMutation(persistenceFailure)}
-              ref={retrySaveRef}
-              type="button"
-            >
-              Retry
-            </button>
-            <button
-              aria-label={cullPersistenceContinueLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
-              className="focus-ring rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-10"
-              data-cull-persistence-continue="true"
-              onClick={continueWithoutSaving}
-              ref={continueWithoutSavingRef}
-              type="button"
-            >
-              {CULL_PERSISTENCE_CONTINUE_LABEL}
-            </button>
-          </div>
-        ) : null}
-
-        <div aria-busy={persistencePending ? true : undefined} className="flex items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
           <button aria-disabled={interactionBlocked} aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => navigate(-1)} type="button">
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </button>
@@ -787,7 +803,7 @@ export function CullMode() {
         <button
           aria-disabled={persistenceFailure !== null}
           aria-label="Close cull mode"
-          className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-[479px]:order-2"
+          className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-[479px]:order-2"
           data-cull-close="true"
           onClick={onClose}
           type="button"
@@ -797,9 +813,57 @@ export function CullMode() {
         </button>
       </header>
 
-      {/* Key legend on its own row from sm up: the header keeps the photo name at
-          1280 and 1440 widths, and the "& next" keys stay visible at every desktop size. */}
-      {persistenceFailure || currentPending ? null : (
+      {/* Secondary bar: save recovery, active save status, or the desktop key legend.
+          Keeping save feedback out of the primary header prevents long filenames from
+          compressing and overlapping the photo title, rating stars, and flag buttons. */}
+      {persistenceFailure ? (
+        <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-b border-danger bg-danger-surface px-2 py-1 sm:px-4" data-cull-persistence-error="true" role="alert">
+          <span className="min-w-0 flex-1 break-words text-[11px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
+          <button
+            aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
+            className="focus-ring shrink-0 rounded border border-danger px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
+            onClick={() => void persistMutation(persistenceFailure)}
+            ref={retrySaveRef}
+            type="button"
+          >
+            Retry
+          </button>
+          <button
+            aria-label={cullPersistenceContinueLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
+            className="focus-ring shrink-0 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-10"
+            data-cull-persistence-continue="true"
+            onClick={continueWithoutSaving}
+            ref={continueWithoutSavingRef}
+            type="button"
+          >
+            {CULL_PERSISTENCE_CONTINUE_LABEL}
+          </button>
+        </div>
+      ) : currentPending ? (
+        <div className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-panel px-2 py-1 sm:flex-nowrap sm:px-4" data-cull-persistence-saving="true">
+          <span
+            aria-live={queuedClose === currentPending ? 'polite' : 'off'}
+            className="min-w-0 shrink truncate text-[11px] leading-4 text-secondary"
+            role={queuedClose === currentPending ? 'status' : undefined}
+          >
+            {queuedClose === currentPending
+              ? cullPersistenceClosingAfterSave(currentPending.action, currentPending.documentTitle)
+              : cullPersistenceSaving(currentPending.action, currentPending.documentTitle)}
+          </span>
+          <button
+            aria-label={cullPersistenceCloseNowLabel(currentPending.action, currentPending.documentTitle)}
+            className="focus-ring inline-flex h-6 shrink-0 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            data-cull-close-now="true"
+            onClick={closeNow}
+            type="button"
+          >
+            {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
+          </button>
+          <span className="min-w-0 truncate text-[10px] leading-4 text-muted">
+            {CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
+          </span>
+        </div>
+      ) : (
         <div className="hidden h-6 shrink-0 items-center border-b border-border bg-panel px-4 sm:flex">
           <span
             className="min-w-0 truncate text-[10px] text-muted"

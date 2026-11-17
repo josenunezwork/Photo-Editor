@@ -9,7 +9,7 @@ export interface ProjectQuickLookProps {
   readonly photo: LibraryDocumentRef;
   readonly index: number;
   readonly count: number;
-  readonly onNavigate: (key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown', extendRange?: boolean) => void;
+  readonly onNavigate: (key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown') => void;
   readonly onClose: () => void;
 }
 
@@ -52,7 +52,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
       ) {
         event.preventDefault();
         event.stopPropagation();
-        onNavigate(event.key, event.shiftKey);
+        onNavigate(event.key);
       } else if (event.key === ' ') {
         event.preventDefault();
         event.stopPropagation();

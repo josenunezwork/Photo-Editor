@@ -6,6 +6,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { photoQueryCullTooltip } from '@/ui/projects/detailModel';
 import { addFolderTooltip, importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
+import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoShownCount } from '@/ui/projects/projectPhotoQueryCopy';
 import { EMPTY_PROJECT_PHOTO_QUERY } from '@/ui/projects/projectPhotoQueryModel';
 
@@ -289,10 +291,7 @@ test('opens the cull overlay over a live document, closes it by real click, and 
 
   // Reopen and drive the pure key mapper: ArrowRight navigates; digits rate then
   // auto-advance; p/x flag then auto-advance; 0 clears rating (no advance); Esc
-  // closes. Each mutating key is followed by an assertion on its observable effect
-  // (the underlying grid tile, addressable behind the overlay) BEFORE the next
-  // key — the overlay re-binds its scoped key listener on each render, so a burst
-  // of un-paced presses could otherwise read a stale "current" document.
+  // closes. Rapid marking keys pressed while a write is saving queue in order.
   // UX4: cull walks the documents the GRID is showing, in the order the grid is
   // showing them — not the project's storage order. Rather than hard-code the
   // default "Added" sort's newest-first direction (which a same-millisecond
@@ -350,6 +349,42 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await expect(walked(1)).toHaveAttribute('data-project-doc-rating', '3');
   await expect(walked(2)).toHaveAttribute('data-project-doc-flag', 'reject');
   await expect(walked(2)).toHaveAttribute('data-project-doc-rating', '0');
+
+  // Populated projects keep a visible Add Photos action in the header.
+  await expect(page.locator('[data-project-add-photos]')).toBeVisible();
+
+  // Range selection stays intact across Quick Look browsing and enables Select Shown.
+  await walked(0).locator('[data-project-photo-target]').click();
+  await walked(1).locator('[data-project-photo-target]').click({ modifiers: ['Shift'] });
+  const selectionCount = page.locator('[data-project-selection-count]');
+  await expect(selectionCount).toContainText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0));
+  const selectShown = page.getByRole('button', { exact: true, name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown });
+  await expect(selectShown).toBeEnabled();
+
+  await page.keyboard.press('Space');
+  const quickLook = page.getByRole('dialog', { name: PROJECT_GRID_COPY.quickLook });
+  await expect(quickLook).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('[data-quick-look-counter]')).toHaveText(PROJECT_GRID_COPY.quickLookPosition(3, 3));
+  await page.keyboard.press('Escape');
+  await expect(quickLook).toBeHidden();
+  await expect(walked(2).locator('[data-project-photo-target]')).toBeFocused();
+  await expect(selectionCount).toContainText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0));
+
+  await selectShown.click();
+  await expect(selectionCount).toContainText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0));
+
+  // Un-paced marking keys in Cull queue in order without dropping the second mark.
+  await page.locator('[data-cull-open]').click();
+  await expect(overlay).toBeVisible();
+  await expect(page.locator('[data-cull-counter]')).toContainText('1 of 3');
+  await page.keyboard.press('5');
+  await page.keyboard.press('p');
+  await expect(walked(0)).toHaveAttribute('data-project-doc-rating', '5');
+  await expect(walked(1)).toHaveAttribute('data-project-doc-flag', 'pick');
+  await expect(page.locator('[data-cull-counter]')).toContainText('3 of 3');
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
 });
 
 // -------------------------------------------------------------------------
