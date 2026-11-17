@@ -390,7 +390,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
       return next;
     });
-  }, [conversation]);
+  }, [conversation, setMessages]);
   const briefRules = mapProjectBriefRules(currentAskProject()?.brief);
   const briefRefusal = view?.refusal === 'unsupported' ? briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked
     : briefRules.protectWhiteBackground ? ASK_PROJECT_COPY.whiteBlocked : null : null;
