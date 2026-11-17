@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import type { PixelBuffer } from '@/lib/export/encode';
@@ -11,11 +11,13 @@ import { VERSION_REVIEW_PREVIEW_EDGE, fittedVersionReviewSize, type VersionRevie
 const mocks = vi.hoisted(() => ({
   loadHeader: vi.fn(),
   loadFitted: vi.fn(),
+  loadRegion: vi.fn(),
 }));
 
 vi.mock('@/lib/library/projectDocuments', () => ({
   loadProjectDocumentSnapshotHeader: (...args: unknown[]) => mocks.loadHeader(...args),
   loadProjectDocumentFittedComposite: (...args: unknown[]) => mocks.loadFitted(...args),
+  loadProjectDocumentCompositeRegion: (...args: unknown[]) => mocks.loadRegion(...args),
 }));
 
 function solidPreview(width: number, height: number, r: number, g: number, b: number): PixelBuffer {
@@ -32,9 +34,12 @@ function solidPreview(width: number, height: number, r: number, g: number, b: nu
 describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
   const putImageData = vi.fn();
 
+  afterEach(cleanup);
+
   beforeEach(() => {
     mocks.loadHeader.mockReset();
     mocks.loadFitted.mockReset();
+    mocks.loadRegion.mockReset();
     putImageData.mockReset();
 
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
@@ -111,5 +116,86 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     expect(canvases[1]?.hidden).toBe(false);
     expect(canvases[0]?.width).toBe(fitted.width);
     expect(canvases[0]?.height).toBe(fitted.height);
+  });
+
+  it('synchronizes zoom to 100%, keyboard panning, and split comparison across both versions', async () => {
+    const width = 6016;
+    const height = 4016;
+    const fitted = fittedVersionReviewSize(width, height);
+    const doc = createBlankDocument(width, height, 'shoe');
+
+    mocks.loadHeader.mockResolvedValue({
+      document: doc,
+      fidelity: 'editable' as const,
+      resourceIds: ['__composite__'],
+      layerSourceResourceIds: new Map(),
+      layerMaskResourceIds: new Map(),
+    });
+    mocks.loadFitted.mockResolvedValue({
+      sourceWidth: width,
+      sourceHeight: height,
+      pixels: solidPreview(fitted.width, fitted.height, 80, 90, 100),
+    });
+    mocks.loadRegion.mockResolvedValue({
+      x: 2400,
+      y: 1600,
+      sourceWidth: width,
+      sourceHeight: height,
+      pixels: solidPreview(520, 420, 200, 210, 220),
+    });
+
+    const target: VersionReviewTarget = {
+      projectId: 'proj-1',
+      createdAt: 1_000,
+      refId: 'ref-1',
+      identity: 'visit-1',
+      addedAt: 2_000,
+      head: { tileDocumentId: 'tile-head', title: 'shoe', width, height, fidelity: 'editable' },
+      versions: [
+        {
+          id: 'ver-1',
+          tileDocumentId: 'tile-ver',
+          title: 'shoe',
+          width,
+          height,
+          fidelity: 'editable',
+          savedAt: 3_000,
+          description: 'Version 1 of 1 · “shoe”',
+        },
+      ],
+    };
+
+    render(
+      <ProjectVersionReviewDialog
+        current={() => true}
+        openCopy={vi.fn()}
+        prepare={(task) => { void task(); }}
+        restore={vi.fn()}
+        target={target}
+      />,
+    );
+
+    await waitFor(() => expect(putImageData).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole('button', { name: VERSION_REVIEW_COPY.actualSize }));
+    expect(document.querySelector('[data-version-review-zoom-readout]')?.textContent).toBe('100%');
+
+    await waitFor(() => expect(mocks.loadRegion).toHaveBeenCalledTimes(2));
+
+    const headStage = screen.getByRole('region', { name: VERSION_REVIEW_COPY.head });
+    const initialTransform = (headStage.firstElementChild as HTMLElement).style.transform;
+    fireEvent.keyDown(headStage, { key: 'ArrowRight' });
+
+    const canvases = screen.getAllByRole('img') as HTMLCanvasElement[];
+    const headWrapper = canvases[0]!.parentElement as HTMLElement;
+    const versionWrapper = canvases[1]!.parentElement as HTMLElement;
+    expect(headWrapper.style.transform).not.toBe(initialTransform);
+    expect(versionWrapper.style.transform).toBe(headWrapper.style.transform);
+    expect(headWrapper.style.width).toBe('6016px');
+
+    fireEvent.click(screen.getByRole('button', { name: VERSION_REVIEW_COPY.split }));
+    const slider = screen.getByRole('slider', { name: VERSION_REVIEW_COPY.splitSliderLabel });
+    fireEvent.change(slider, { target: { value: '30' } });
+    expect((slider as HTMLInputElement).value).toBe('30');
   });
 });

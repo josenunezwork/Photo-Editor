@@ -2368,17 +2368,17 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       ) : null}
 
       {versionReview.view ? <Dialog description={PROJECT_VERSION_REVIEW_COPY.description}
+        footer={
+          <button className={'focus-ring rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover ' + DIALOG_ACTION_HEIGHT_CLASS}
+            onClick={versionReview.close} ref={versionReview.closeRef} type="button">{PROJECT_VERSION_REVIEW_COPY.close}</button>
+        }
         initialFocusRef={versionReview.closeRef} onOpenChange={open => { if (!open) versionReview.close(); }} open
-        surfaceWidthClass="w-[min(900px,calc(100vw-2rem))]" title={PROJECT_VERSION_REVIEW_COPY.title}>
+        surfaceWidthClass="w-[min(1380px,calc(100vw-2rem))]" title={PROJECT_VERSION_REVIEW_COPY.title}>
         {VersionReviewBody ? <VersionReviewBody target={versionReview.view.target} current={versionReview.view.current}
           prepare={versionReview.view.prepare} openCopy={versionReview.view.openCopy} restore={versionReview.view.restore} />
           : <p className="mt-3 text-[12px] leading-5 text-secondary" role={versionReview.view.failed ? 'alert' : 'status'}>
             {versionReview.view.failed ? PROJECT_VERSION_REVIEW_COPY.unavailable : PROJECT_VERSION_REVIEW_COPY.loading}
           </p>}
-        <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 flex justify-end border-t border-border bg-panel px-4 py-3">
-          <button className={'focus-ring rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover ' + DIALOG_ACTION_HEIGHT_CLASS}
-            onClick={versionReview.close} ref={versionReview.closeRef} type="button">{PROJECT_VERSION_REVIEW_COPY.close}</button>
-        </div>
       </Dialog> : null}
 
       {exportChoice.dialog}
