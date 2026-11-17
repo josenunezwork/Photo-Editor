@@ -11,7 +11,7 @@ import { currentAskProject } from './askProjectContext';
 import { askProjectConversationKey, useAskProjectConversation } from './askProjectConversations';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
-import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
 import type { AskProjectExportPlan } from './AskProjectExport';
@@ -309,7 +309,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     spendingLimitMicros: engineSetup ? engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros : null,
     onOpenEngine: generalImageTasksAvailable ? (words: string) => openEngineRef.current?.(words) : undefined,
   }), [engineSetup, setEstimate.costMicros]);
-  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && !hubOpen,
+  const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null),
     onReply: (reply, drafted, actionId, savedPhotos) => { setReplyBridgeRef.current?.(reply, drafted, actionId, savedPhotos); },
     getReplyHandler: () => setReplyBridgeRef.current ?? undefined, engineCost: setEngineCost });
   const askSetLook = useMemo<AskSetLookBinding>(() => ({
@@ -436,12 +436,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [savedSeriesId, setSavedSeriesId] = useState<string | null>(null);
   const libraryProjects = useLibraryStore(state => state.projects);
   const hubProjectId = useLibraryStore(state => state.hubProjectId);
-  // Selection lives outside React; an explicit navigation refreshes it even when the project is unchanged.
+  // Selection lives outside React; grid edits and explicit navigation both refresh it.
   const scopeNavigation = useAgentWorkspaceStore(state => state.focusRequest);
+  const selectionRevision = useSyncExternalStore(subscribeProjectPhotoSelection, projectPhotoSelectionRevision, projectPhotoSelectionRevision);
   const documentTabsCount = useDocumentTabsStore(state => state.tabs.filter(tab => tab.kind === 'document').length);
   const availableSet = useMemo(() => {
-    // The remembered photo selection lives outside React; reopening Ask (a new focus request) re-reads it.
+    // Re-read the external photo selection when either Ask reopens or the grid selection changes.
     void scopeNavigation;
+    void selectionRevision;
     const linkedProjectId = currentDocumentId ? getProjectDocumentLink(currentDocumentId)?.projectId ?? null : null;
     const pid = projectScopeId ?? linkedProjectId ?? hubProjectId;
     const project = pid ? libraryProjects.find(item => item.id === pid) ?? null : null;

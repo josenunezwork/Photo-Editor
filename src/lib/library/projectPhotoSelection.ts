@@ -1,7 +1,21 @@
-/** Session-only selection handoff: leaving the Library for Ask retains the person's selected photos. */
+/** Session-only selection handoff: leaving or sharing the Library with Ask retains the person's selected photos. */
 const selections = new Map<string, readonly string[]>();
-export function rememberProjectPhotoSelection(projectId: string, ids: readonly string[]): void { selections.set(projectId, [...ids]); }
+let selectionRevision = 0;
+const selectionListeners = new Set<() => void>();
+
+export function rememberProjectPhotoSelection(projectId: string, ids: readonly string[]): void {
+  const previous = selections.get(projectId);
+  if (previous && previous.length === ids.length && previous.every((id, index) => id === ids[index])) return;
+  selections.set(projectId, [...ids]);
+  selectionRevision += 1;
+  selectionListeners.forEach(listener => listener());
+}
 export function projectPhotoSelection(projectId: string): readonly string[] { return selections.get(projectId) ?? []; }
+export function projectPhotoSelectionRevision(): number { return selectionRevision; }
+export function subscribeProjectPhotoSelection(listener: () => void): () => void {
+  selectionListeners.add(listener);
+  return () => { selectionListeners.delete(listener); };
+}
 
 const reviewListeners = new Set<(projectId: string, ids: readonly string[]) => void>();
 

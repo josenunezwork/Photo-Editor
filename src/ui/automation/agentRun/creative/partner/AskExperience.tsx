@@ -34,7 +34,7 @@ import { useAskKeep } from './useAskKeep';
 import { AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import { decideAskEnginePrompt, isGenerationOnlyRequest } from './askEnginePrompt';
 import { AskCropDraftOverlay, AskStraightenNudgeControl } from './AskCropDraftOverlay';
 import { findWholePhotoCropV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
@@ -800,6 +800,10 @@ export function AskExperience(props: AskExperienceProps) {
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {!view.source && canAdmitProjectSet && projectSetLabel && !setReviewOpen && !hasRequests ? <p data-ask-project-set-hint="true" className="rounded border border-border bg-panel px-3 py-2 text-[12px] leading-5 text-secondary">{projectSetLabel}</p> : null}
+        {/* Set starting points send through the same submit as the box, so each one drafts across the set on this device. */}
+        {!view.source && canAdmitProjectSet && starterSendable && !setReviewOpen && !hasRequests ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5">
+          {ASK_SET_STARTERS.map(starterButton)}
+        </div> : null}
         {/* A project starting point: it opens the project's method flow, which sends nothing until its own sharing choice. */}
         {!view.source && canAdmitProjectSet && props.onMakeConsistent && !setReviewOpen && !hasRequests ? <button type="button" data-ask-project-methods="true"
           className={`${ASK_CONTROL_CLASS} w-fit`} onClick={props.onMakeConsistent}>{PROJECT_METHODS_LAUNCH}</button> : null}

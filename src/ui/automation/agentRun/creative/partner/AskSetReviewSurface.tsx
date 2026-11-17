@@ -381,12 +381,19 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       data-ask-set-review="true"
       data-ask-set-first-ms={view.firstPreviewMs !== null ? String(view.firstPreviewMs) : ''}
       data-ask-set-ready-ms={view.allPreviewsMs !== null ? String(view.allPreviewsMs) : ''}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && !event.defaultPrevented && !view.keepingAll) {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
       onPointerDown={event => event.stopPropagation()}
       onPointerMove={event => event.stopPropagation()}
       onWheel={event => event.stopPropagation()}
       className={
         portalHost
-          ? 'pointer-events-auto absolute inset-0 z-30 flex min-h-0 flex-col overflow-hidden bg-app text-primary'
+          ? 'pointer-events-auto absolute inset-0 z-[35] flex min-h-0 flex-col overflow-hidden bg-app text-primary'
           : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border bg-app text-primary'
       }
     >

@@ -88,6 +88,7 @@ import {
   type AutomationIsolationQuarantine,
   type StudioPublicationTransitionQuarantine,
 } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { nextRedoLabel, nextUndoLabel } from '@/state/history';
 import {
   APP_SHELL_HISTORY_COPY,
@@ -520,6 +521,9 @@ export function AppShell() {
   // The agent's own home, independent of Essentials/Pro.
   const agentWorkspaceOpen = useAgentWorkspaceStore((state) => state.open);
   const agentWorkspaceRetained = useAgentWorkspaceStore((state) => state.retained);
+  const agentProjectScopeId = useAgentWorkspaceStore((state) => state.projectScopeId);
+  const hubProjectMatch = useLibraryStore((state) =>
+    state.hubSection === 'projects' && state.hubProjectId !== null && state.hubProjectId === agentProjectScopeId);
   const pendingPhotoId = useAgentWorkspaceStore((state) => state.pendingPhotoId);
   const photoDocumentId = useEditorStore((state) => state.document?.id);
   const agentEditorPanelsVisible = useAgentWorkspaceStore((state) => state.editorPanelsVisible);
@@ -589,10 +593,12 @@ export function AppShell() {
         && (editor.hubOpen || editor.document?.id !== pendingPhotoId)) state.reservePhoto(null);
     };
   }, [pendingPhotoId, photoEligible, photoDocumentId, hubOpen, creativeStudioOpen]);
+  const hubProjectAskActive =
+    hubOpen && agentWorkspaceOpen && agentWorkspaceSurface === 'ask' && hubProjectMatch;
   const AgentWorkspaceMountedVisible = agentWorkspaceOpen || photoReserved;
   const agentWorkspaceActive =
-    AgentWorkspaceMountedVisible && !zenMode && !hubOpen;
-  const agentManualPanelsActive = agentWorkspaceActive && agentEditorPanelsVisible;
+    hubOpen ? hubProjectAskActive : AgentWorkspaceMountedVisible && !zenMode;
+  const agentManualPanelsActive = !hubOpen && agentWorkspaceActive && agentEditorPanelsVisible;
   // Ask reserves only the panel rail on entry. A person may spend that room on a full panel.
   const agentSharedRowToolbarWidth = experienceMode === 'pro' ? 88 : 52;
   const askDockWidth = askDockExpanded ? panelWidth : ASK_PANEL_RAIL_WIDTH;
@@ -601,7 +607,7 @@ export function AppShell() {
   const agentSharedRowMaxWidth = agentRailRowMaxWidth === null ? null
     : agentDockRowMaxWidth ?? AGENT_WORKSPACE_SHARED_MIN_WIDTH;
   const agentWorkspaceSeat = agentWorkspaceSeating({
-    active: agentWorkspaceActive,
+    active: agentWorkspaceActive && !hubOpen,
     surface: agentWorkspaceSurface,
     editorPanelsVisible: agentEditorPanelsVisible,
     presentation: agentSheetViewport ? 'sheet' : 'column',
@@ -680,15 +686,17 @@ export function AppShell() {
    * is the status-bar row. Zen and Hub draw neither, so both are `0px` there.
    */
   const editorRightGutterPx =
-    zenMode || hubOpen
-      ? 0
-      : agentWorkspaceInColumn
-        ? agentWorkspaceWidth + 4 + (agentSharedRowActive ? askDockWidth + 4 : 0)
-        : narrowWorkspace || (agentWorkspaceActive && !agentManualPanelsActive)
-          ? 0
-          : showPanels || agentManualPanelsActive
-            ? panelWidth + 4
-            : 0;
+    hubOpen
+      ? agentWorkspaceInColumn ? agentWorkspaceWidth + 4 : 0
+      : zenMode
+        ? 0
+        : agentWorkspaceInColumn
+          ? agentWorkspaceWidth + 4 + (agentSharedRowActive ? askDockWidth + 4 : 0)
+          : narrowWorkspace || (agentWorkspaceActive && !agentManualPanelsActive)
+            ? 0
+            : showPanels || agentManualPanelsActive
+              ? panelWidth + 4
+              : 0;
   // Published on BOTH the `.app-chrome` grid and the external automation host
   // wrapper: the fixed Jobs launcher renders in the latter, outside the grid, so
   // a declaration on the grid alone left its `var()` seats at their 0px fallbacks.
@@ -706,7 +714,7 @@ export function AppShell() {
   const appChromeRef = useRef<HTMLDivElement | null>(null);
   const externalAutomationHostRef = useRef<HTMLDivElement | null>(null);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
-  useAskStageFit(agentWorkspaceActive && agentWorkspaceSurface === 'ask' && !agentSheetViewport, canvasStageRef);
+  useAskStageFit(!hubOpen && agentWorkspaceActive && agentWorkspaceSurface === 'ask' && !agentSheetViewport, canvasStageRef);
   const agentWorkspaceHostRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceModalFrameRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -1092,7 +1100,7 @@ export function AppShell() {
     if (!closed || agentWorkspaceSurface !== 'ask' || agentSheetViewport) return;
     // The sheet frame owns modal focus; a preserved desktop column needs its own close handoff.
     const frame = window.requestAnimationFrame(() => {
-      const entry = document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]');
+      const entry = document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut], [data-hub-open-ask]');
       if (entry?.isConnected && !entry.closest('[hidden], [inert], [aria-hidden="true"]')) {
         entry.focus({ preventScroll: true });
       }
@@ -1240,8 +1248,12 @@ export function AppShell() {
                 }
                 style={{
                   gridTemplateColumns:
-                    zenMode || hubOpen
-                      ? 'minmax(0, 1fr)'
+                    hubOpen
+                      ? agentWorkspaceInColumn
+                        ? 'minmax(0, 1fr) 4px ' + agentWorkspaceWidth.toString() + 'px'
+                        : 'minmax(0, 1fr)'
+                      : zenMode
+                        ? 'minmax(0, 1fr)'
                       : agentWorkspaceInColumn
                         ? 'var(--toolbar-w) minmax(0, 1fr) 4px ' +
                           agentWorkspaceWidth.toString() +

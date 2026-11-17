@@ -1187,6 +1187,8 @@ export function useAskSetController(options: {
       } finally {
         if (!wasHubOpen && useEditorStore.getState().hubOpen) {
           useEditorStore.getState().leaveHubForAsk();
+        } else if (wasHubOpen && !useEditorStore.getState().hubOpen) {
+          useEditorStore.getState().setHubOpen(true);
         }
         if (
           originTabId
@@ -1529,6 +1531,8 @@ export function useAskSetController(options: {
       } finally {
         if (!wasHubOpen && useEditorStore.getState().hubOpen) {
           useEditorStore.getState().leaveHubForAsk();
+        } else if (wasHubOpen && !useEditorStore.getState().hubOpen) {
+          useEditorStore.getState().setHubOpen(true);
         }
       }
     },
