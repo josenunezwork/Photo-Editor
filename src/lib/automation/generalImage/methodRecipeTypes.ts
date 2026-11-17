@@ -4,7 +4,8 @@ export const GENERAL_IMAGE_METHOD_LOCAL_REVISION = 'project-method-local-v1' as 
 export const GENERAL_IMAGE_METHOD_RECIPE_LIMITS = Object.freeze({ steps: 64, helpers: 16, checks: 32, pixels: 268435456, bytes: 1073741824, memoryBytes: 8589934592, milliseconds: 1200000 });
 export type GeneralImageMethodNumberBinding = number | Readonly<{ parameter: string }>;
 export type GeneralImageMethodBooleanBinding = boolean | Readonly<{ parameter: string }>;
-type Helper<Op extends string, Fields = object> = Readonly<{ op: Op; revision: `${Op}-v1`; digest: string }> & Readonly<Fields>;
+/** Revision IDs and digests identify required implementations; only a runner's exact catalog match can admit them. */
+type Helper<Op extends string, Fields = object> = Readonly<{ op: Op; revision: string; digest: string }> & Readonly<Fields>;
 export type GeneralImageMethodRecipeHelper =
   | Helper<'measure-source', { measurement: 'subject-bounds' | 'background' | 'tone' }>
   | Helper<'subject-evidence', { policy: 'plain-or-admitted-matte' | 'admitted-matte' }>
@@ -14,7 +15,7 @@ export type GeneralImageMethodRecipeHelper =
   | Helper<'shadow', { preserve: GeneralImageMethodBooleanBinding }>
   | Helper<'reference-tone', { profileDigest: string; evidence: 'same-product' | 'neutral-reference'; maximumEv: GeneralImageMethodNumberBinding }>;
 type Check<Metric extends string, Scope extends string, Unit extends string, Fields = object> = Readonly<{
-  metric: Metric; revision: `${Metric}-v1`; digest: string; scope: Scope; unit: Unit; required: boolean;
+  metric: Metric; revision: string; digest: string; scope: Scope; unit: Unit; required: boolean;
 }> & Readonly<Fields>;
 export type GeneralImageMethodRecipeCheck =
   | Check<'subject-position' | 'subject-fill', 'subject', 'fraction', { tolerance: GeneralImageMethodNumberBinding }>

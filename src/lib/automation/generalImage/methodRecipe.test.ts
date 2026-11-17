@@ -75,6 +75,16 @@ describe('portable recipe method reader', () => {
     expect(parseGeneralImageMethodDefinition(future)).toBeNull();
   });
 
+  it.each(['helper', 'check'] as const)('retains an unsupported %s revision as unavailable data', async changed => {
+    const next = definition();
+    if (changed === 'helper') next.artifact.helpers[0]!.revision = 'qualified-revision-v99';
+    else next.artifact.checks[0]!.revision = 'qualified-check-v99';
+    expect(parseStoredGeneralImageMethodDefinition(next)).toEqual(next);
+    await store(next);
+    expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', methods: [], unavailableMethods: [{ status: 'unavailable', reason: 'requires-local-recipe-support' }] });
+    expect(parseGeneralImageMethodDefinition(next)).toBeNull();
+  });
+
   it('retains future schemas without admitting them', async () => {
     const next = { ...definition(), schema: 'general-image-method-v7' };
     await store(next);
@@ -126,9 +136,9 @@ describe('portable recipe method reader', () => {
 
   it.each([
     ['unknown op', (v: ReturnType<typeof definition>) => { v.artifact.helpers[0]!.op = 'eval'; }],
-    ['helper revision', (v: ReturnType<typeof definition>) => { v.artifact.helpers[0]!.revision = 'subject-evidence-v99'; }],
+    ['helper module path', (v: ReturnType<typeof definition>) => { v.artifact.helpers[0]!.revision = '../helpers/source'; }],
     ['helper digest', (v: ReturnType<typeof definition>) => { v.artifact.helpers[0]!.digest = 'not-a-digest'; }],
-    ['check revision', (v: ReturnType<typeof definition>) => { v.artifact.checks[0]!.revision = 'subject-fill-v1'; }],
+    ['check code', (v: ReturnType<typeof definition>) => { v.artifact.checks[0]!.revision = 'evaluate()'; }],
     ['check count', (v: ReturnType<typeof definition>) => { v.artifact.limits.checks = 0; }],
     ['step count', (v: ReturnType<typeof definition>) => { v.artifact.limits.steps = 1; }],
     ['pixel limit', (v: ReturnType<typeof definition>) => { v.artifact.limits.pixels = 100; }],

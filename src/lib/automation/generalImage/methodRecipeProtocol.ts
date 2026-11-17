@@ -69,7 +69,7 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
   if (!helpers?.length || !checks?.length || !fixedRecipe || helpers.length + fixedRecipe.steps.length > limits.steps) return null;
   for (const helper of helpers) {
     const h = readExactDataRecord(helper, { required: ['op', 'revision', 'digest'], optional: ['measurement', 'policy', 'minimumConfidence', 'margin', 'mode', 'preserve', 'profileDigest', 'evidence', 'maximumEv'] });
-    if (!h || typeof h.op !== 'string' || !hash(h.digest) || h.revision !== `${h.op}-v1`) return null;
+    if (!h || typeof h.op !== 'string' || !hash(h.digest) || !revision(h.revision)) return null;
     let fields: readonly string[];
     switch (h.op) {
       case 'measure-source': fields = ['measurement']; if (!oneOf(h.measurement, ['subject-bounds', 'background', 'tone'])) return null; break;
@@ -86,7 +86,7 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
   const metrics = new Set<string>();
   for (const check of checks) {
     const c = readExactDataRecord(check, { required: ['metric', 'revision', 'digest', 'scope', 'unit', 'required'], optional: ['tolerance', 'maximum'] });
-    if (!c || typeof c.metric !== 'string' || metrics.has(c.metric) || !hash(c.digest) || c.revision !== `${c.metric}-v1` || typeof c.required !== 'boolean') return null;
+    if (!c || typeof c.metric !== 'string' || metrics.has(c.metric) || !hash(c.digest) || !revision(c.revision) || typeof c.required !== 'boolean') return null;
     metrics.add(c.metric);
     let field: 'tolerance' | 'maximum' | null;
     switch (c.metric) {

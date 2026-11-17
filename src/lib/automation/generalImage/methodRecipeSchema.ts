@@ -5,16 +5,17 @@ const { $schema: _recipeDialect, ...recipeSchema } = AUTOMATION_RECIPE_SCHEMA;
 const object = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
 const enumeration = (...values: readonly string[]) => ({ type: 'string', enum: values });
 const integer = (maximum: number) => ({ type: 'integer', minimum: 1, maximum });
+const revision = { type: 'string', pattern: '^[A-Za-z0-9._-]{1,100}$' };
 const hash = { type: 'string', pattern: '^[a-f0-9]{64}$' };
 const parameter = object({ parameter: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' } });
 const numeric = (maximum: number) => ({ anyOf: [{ type: 'number', minimum: 0, maximum }, parameter] });
 const boolean = { anyOf: [{ type: 'boolean' }, parameter] };
-const helper = (op: string, fields: Record<string, unknown>) => object({ op: enumeration(op), revision: enumeration(`${op}-v1`), digest: hash, ...fields });
-const check = (metric: string, scope: string, unit: string, fields: Record<string, unknown> = {}) => object({ metric: enumeration(metric), revision: enumeration(`${metric}-v1`), digest: hash, scope: enumeration(scope), unit: enumeration(unit), required: { type: 'boolean' }, ...fields });
+const helper = (op: string, fields: Record<string, unknown>) => object({ op: enumeration(op), revision, digest: hash, ...fields });
+const check = (metric: string, scope: string, unit: string, fields: Record<string, unknown> = {}) => object({ metric: enumeration(metric), revision, digest: hash, scope: enumeration(scope), unit: enumeration(unit), required: { type: 'boolean' }, ...fields });
 
 /** Storage/inspection schema only; method-create never advertises this artifact before a local runner exists. */
 export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = object({
-  kind: enumeration('recipe'), execution: enumeration('device-local'), capabilityRevision: { type: 'string', pattern: '^[A-Za-z0-9._-]{1,100}$' },
+  kind: enumeration('recipe'), execution: enumeration('device-local'), capabilityRevision: revision,
   referenceProfileDigest: { anyOf: [hash, { type: 'null' }] },
   targetProfile: object({ width: integer(16384), height: integer(16384), background: { type: 'string', pattern: '^#[a-fA-F0-9]{6}$' }, shadow: enumeration('keep', 'remove'), tone: { anyOf: [
     object({ mode: enumeration('preserve') }),

@@ -54,8 +54,8 @@ const compositionFields = (plan: NonNullable<ReturnType<typeof parseGeneralImage
   return ['x', 'y', 'scale', 'rotation', 'name'];
 };
 export function parseStoredGeneralImageMethodDefinition(value: unknown): GeneralImageMethodDefinition | null {
-  try { canonicalStableJson(value, budget); } catch { return null; }
   const v = readExactDataRecord(value, { required: ['schema', 'name', 'purpose', 'appliesWhen', 'excludes', 'guidance', 'parameters', 'referenceSlots', 'artifact'], optional: ['regionPreparation'] });
+  try { canonicalStableJson(value, v?.schema === SCHEMA_V6 ? recipeBudget : budget); } catch { return null; }
   const parameters = v ? parseParameters(v.parameters) : null; const referenceSlots = v ? parseSlots(v.referenceSlots) : null;
   if (!v || (v.schema !== SCHEMA && v.schema !== SCHEMA_V2 && v.schema !== SCHEMA_V3 && v.schema !== SCHEMA_V4 && v.schema !== SCHEMA_V5 && v.schema !== SCHEMA_V6) || !text(v.name, 80) || !text(v.purpose, 500) || !text(v.appliesWhen, 500) || !text(v.excludes, 500, true) || !text(v.guidance, LIMIT.guidance, true) || !parameters || !referenceSlots) return null;
   const python = readExactDataRecord(v.artifact, { required: ['kind', 'program'] });
@@ -98,7 +98,7 @@ export function parseStoredGeneralImageMethodDefinition(value: unknown): General
   return { schema: v.schema, name: v.name, purpose: v.purpose, appliesWhen: v.appliesWhen, excludes: v.excludes, guidance: v.guidance, parameters, referenceSlots, artifact, ...(regionPreparation ? { regionPreparation } : {}) } as GeneralImageMethodDefinition;
 }
 
-/** Structural storage parsing never grants live admission for an unsupported prepared schema. */
+/** Structural storage parsing never grants live admission for an unsupported schema. */
 export function parseGeneralImageMethodDefinition(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodDefinition | null {
   const definition = parseStoredGeneralImageMethodDefinition(value);
   return definition && definition.schema !== SCHEMA_V6 && (definition.schema !== SCHEMA_V4 || matchesGeneralImageMethodPreparedReferenceCapability(definition, preparedReferenceCapability)) && (definition.schema !== SCHEMA_V5 || matchesGeneralImageMethodSupportSetCapability(definition, supportSetCapability)) ? definition : null;
@@ -179,8 +179,9 @@ export function instantiateGeneralImageMethodComposition(definition: GeneralImag
   if (values) plan.values = values;
   return parseGeneralImageCompositionPlan(plan);
 }
-const budget = { maxDepth: 16, maxNodes: 4000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
-export function digestGeneralImageMethodDefinition(definition: GeneralImageMethodDefinition): Promise<string> { return sha256Text(canonicalStableJson(definition, budget), { domain: definition.schema }); }
+const budget = { maxDepth: 12, maxNodes: 1000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
+const recipeBudget = { ...budget, maxDepth: 16, maxNodes: 4000 };
+export function digestGeneralImageMethodDefinition(definition: GeneralImageMethodDefinition): Promise<string> { return sha256Text(canonicalStableJson(definition, definition.schema === SCHEMA_V6 ? recipeBudget : budget), { domain: definition.schema }); }
 export function digestGeneralImageMethodInvocation(invocation: GeneralImageMethodInvocation): Promise<string> { return sha256Text(canonicalStableJson(invocation, budget), { domain: 'general-image-method-invocation-v1' }); }
 export function parseGeneralImageMethodExecution(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodExecution | null {
   const v = readExactDataRecord(value, { required: ['definition', 'contentDigest', 'invocation', 'invocationDigest'], optional: ['serviceContextDigest', 'preparation'] });
