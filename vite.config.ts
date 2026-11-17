@@ -62,6 +62,7 @@ import {
   libraryVersionReviewOnDemandChunkRoot,
   savedSelectionManagementOnDemandChunkRoot,
   batchExportReviewOnDemandChunkRoot,
+  projectMethodsOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
@@ -291,6 +292,7 @@ function hostedArtifactPostBuild() {
         libraryVersionReview: emittedFiles(resolve(dist, 'library-version-review-lazy')),
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
         batchExportReview: emittedFiles(resolve(dist, 'batch-export-review-lazy')),
+        projectMethods: emittedFiles(resolve(dist, 'project-methods-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
         // with more at stake than the reservations above: this directory is
         // non-empty from the day it is created, so an un-enumerated root would
@@ -779,6 +781,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Export Selected's settings review, its settings model and the per-photo conversion load when an export starts.
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
+  // Make These Consistent: sample proof, saved versions, run review and per-photo Keep load when the person opens it.
+  { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/project-methods-lazy/' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
   { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/properties/lutImport.ts' },
@@ -1323,6 +1327,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (savedSelectionManagementRoot) return `${savedSelectionManagementRoot}/[name]-[hash].js`;
   const batchExportReviewRoot = batchExportReviewOnDemandChunkRoot(chunkName);
   if (batchExportReviewRoot) return `${batchExportReviewRoot}/[name]-[hash].js`;
+  const projectMethodsRoot = projectMethodsOnDemandChunkRoot(chunkName);
+  if (projectMethodsRoot) return `${projectMethodsRoot}/[name]-[hash].js`;
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
   // arm here and keeps falling through to `assets/`: it still carries the
   // Layer > Merge float-pyramid trio, which must stay install-precached so a
