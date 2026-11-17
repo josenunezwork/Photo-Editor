@@ -75,8 +75,8 @@ describe('batchExportSettings', () => {
 
   it('plans unique filenames across naming patterns and honors planFileNames in runProjectExport', async () => {
     const subjects = [
-      { id: '1', title: 'northbridge-street-slip.png' },
-      { id: '2', title: 'Northbridge Street Slip.jpg' },
+      { id: '1', title: 'studio-sample-card.png' },
+      { id: '2', title: 'Studio Sample Card.jpg' },
     ];
     expect(
       planConfiguredBatchExportNames(subjects, 'Spring Catalogue', {
@@ -94,8 +94,8 @@ describe('batchExportSettings', () => {
         customPrefix: 'shop',
       }).map((entry) => entry.fileName),
     ).toEqual([
-      'shop_northbridge_street_slip.png',
-      'shop_Northbridge_Street_Slip (2).png',
+      'shop_studio_sample_card.png',
+      'shop_Studio_Sample_Card (2).png',
     ]);
 
     const downloaded: string[] = [];
@@ -120,8 +120,8 @@ describe('batchExportSettings', () => {
       download: (_file, fileName) => downloaded.push(fileName),
     });
     expect(downloaded).toEqual([
-      'northbridge_street_slip_001.jpg',
-      'Northbridge_Street_Slip_002.jpg',
+      'studio_sample_card_001.jpg',
+      'Studio_Sample_Card_002.jpg',
     ]);
   });
 });
