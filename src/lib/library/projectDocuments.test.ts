@@ -1284,8 +1284,7 @@ describe('preallocated fresh project snapshots', () => {
   });
 
   it('reports a budget another tab filled after the preflight as a snapshot capacity error and releases its reservation', async () => {
-    const saveCas = IndexedDbTileStore.prototype.saveCasDocument;
-    vi.spyOn(IndexedDbTileStore.prototype, 'saveCasDocument').mockImplementation(async function (this: IndexedDbTileStore, ...args: Parameters<typeof saveCas>) {
+    vi.spyOn(IndexedDbTileStore.prototype, 'saveCasDocument').mockImplementation(async function (this: IndexedDbTileStore, ...args: Parameters<IndexedDbTileStore['saveCasDocument']>) {
       // The commit sees what the preflight could not: the budget is now full.
       expect(args[3]).toMatchObject({ mode: 'create-only', maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES });
       throw Object.assign(new Error('The tile document aggregate budget is exceeded.'), { name: 'TileAggregateBudgetError' });
