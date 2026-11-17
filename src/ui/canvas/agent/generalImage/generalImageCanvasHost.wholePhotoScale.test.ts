@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { generalImageInspectionCapture, copyGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -15,6 +16,7 @@ import {
   createGeneralImageCanvasPort,
   renderGeneralImageScaledPreview,
   renderGeneralImageNativePreviewPngAsync,
+  renderGeneralImageInspectionPair,
   subscribeGeneralImageKeepProgress,
 } from './generalImageCanvasHost';
 import { generalImagePixelsAreAdmissible } from './generalImageCanvasSafety';
@@ -201,6 +203,19 @@ describe('generalImageCanvasHost whole-photo scaling on 12 MP and 48 MP photos',
     const sparseOverlay = deriveGeneralImageOverlay(capture!.asset, candidateFull)!;
     expect(sparseOverlay).not.toBeNull();
 
+    const detachedSource = { ...capture!.asset };
+    copyGeneralImageInspectionCapture(capture!.asset, detachedSource);
+    expect(generalImageInspectionCapture(detachedSource)).toBe(capture);
+    const detailRect = { x: Math.round(410 / reqW * docWidth), y: Math.round(290 / reqH * docHeight), width: 80, height: 60 };
+    const pair = await renderGeneralImageInspectionPair(capture!, candidateFull, detailRect);
+    expect(pair).not.toBeNull();
+    const pairBefore = await decodeRgba8Png(pair!.before);
+    const pairAfter = await decodeRgba8Png(pair!.after);
+    expect(pairBefore.data).toEqual(host.renderRect(doc, { x: detailRect.x, y: detailRect.y, w: detailRect.width, h: detailRect.height }));
+    expect(pairAfter.data).not.toEqual(pairBefore.data);
+    expect(await renderGeneralImageInspectionPair(capture!, candidateFull, { ...detailRect, width: 1601 })).toBeNull();
+    expect(await renderGeneralImageInspectionPair(capture!, candidateFull, { ...detailRect, x: -1 })).toBeNull();
+
     // Live screen-stage preview renders before Keep without writing History.
     const preview = renderGeneralImageScaledPreview(capture!.binding, candidateFull, 'replacement');
     expect(preview).not.toBeNull();
@@ -224,6 +239,8 @@ describe('generalImageCanvasHost whole-photo scaling on 12 MP and 48 MP photos',
     expect(host.readFull).not.toHaveBeenCalled();
 
     const afterDoc = useEditorStore.getState().document!;
+    expect(pairAfter.data).toEqual(host.renderRect(afterDoc, { x: detailRect.x, y: detailRect.y, w: detailRect.width, h: detailRect.height }));
+    expect(await renderGeneralImageInspectionPair(capture!, candidateFull, detailRect)).toBeNull();
     // Check an untouched 200x200 tile far from the edit: exact 0 byte delta!
     const untouchedBefore = host.renderRect(doc, { x: 3600, y: 2500, w: 200, h: 200 });
     const untouchedAfter = host.renderRect(afterDoc, { x: 3600, y: 2500, w: 200, h: 200 });

@@ -1,3 +1,4 @@
+import { copyGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import { generalImageReceiptFromResult } from '@/lib/automation/generalImage/imageReceipt';
 import { generalImageSpendCopy } from '@/lib/automation/generalImage/imageSpend';
 import { canPreparePixelsInWorker, preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
@@ -320,6 +321,7 @@ function pixelsEqualShape(source: GeneralImageAsset, candidate: GeneralImagePixe
 function detachAsset(asset: GeneralImageAsset): GeneralImageAsset {
   const detached = Object.freeze({ ...asset });
   copyGeneralImagePreviewMemo(asset, detached);
+  copyGeneralImageInspectionCapture(asset, detached);
   return detached;
 }
 

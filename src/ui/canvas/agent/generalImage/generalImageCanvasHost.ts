@@ -1,3 +1,4 @@
+import { rememberGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import { Compositor } from '@/engine/Compositor';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
@@ -93,6 +94,7 @@ type AreaCaptureRecord = Readonly<{
 }>;
 
 type ScaledCaptureRecord = {
+  readonly isCurrent: () => boolean;
   readonly readOriginal: (rect: AreaEditRect) => Promise<Uint8Array | null>;
   readonly plan: WholePhotoScalePlan;
   readonly requestSourceRgba: Uint8Array;
@@ -344,6 +346,25 @@ export async function renderGeneralImageNativePreviewPngAsync(
   if (!original) return null;
   const { preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
   return preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels, documentWidth: scaled.plan.documentWidth, documentHeight: scaled.plan.documentHeight, rect });
+}
+
+/** The pair reads one native source region and applies the same reconstruction as Keep, with no History command. */
+export async function renderGeneralImageInspectionPair(
+  capture: GeneralImageCapture, pixels: GeneralImagePixels, rect: AreaEditRect,
+): Promise<Readonly<{ before: Uint8Array; after: Uint8Array }> | null> {
+  const scaled = scaledCaptures.get(capture.binding);
+  if (!scaled || rect.width > MAX_SCALED_PREVIEW_EDGE || rect.height > MAX_SCALED_PREVIEW_EDGE
+    || ![rect.x, rect.y, rect.width, rect.height].every(Number.isSafeInteger)
+    || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1
+    || rect.x + rect.width > scaled.plan.documentWidth || rect.y + rect.height > scaled.plan.documentHeight
+    || pixels.width !== scaled.plan.requestWidth || pixels.height !== scaled.plan.requestHeight || !isValidGeneralImagePixels(pixels)) return null;
+  const original = await scaled.readOriginal(rect);
+  if (!original) return null;
+  const { preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
+  const before = await preparePixelsInWorker({ kind: 'png', width: rect.width, height: rect.height, rgba: original.slice() });
+  const after = await preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels,
+    documentWidth: scaled.plan.documentWidth, documentHeight: scaled.plan.documentHeight, rect });
+  return before && after && scaled.isCurrent() ? { before, after } : null;
 }
 
 const pendingScaledPreviews = new WeakMap<GeneralImageSourceBinding, {
@@ -927,6 +948,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       const preparationKey = JSON.stringify([sourceKey, options?.providerTarget ?? null]);
       if (reusable && preparedWholePhoto?.key === preparationKey) return preparedWholePhoto.capture;
       const rememberCapture = (capture: GeneralImageCapture): GeneralImageCapture => {
+        rememberGeneralImageInspectionCapture(capture);
         if (reusable) preparedWholePhoto = { key: preparationKey, capture };
         return capture;
       };
@@ -1159,6 +1181,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
 
         captures.set(binding, captureRecord);
         scaledCaptures.set(binding, {
+          isCurrent: () => environment.compositor() === compositor
+            && sourceIsCurrent(captureRecord, useEditorStore.getState(), compositor, environment.generation())
+            && generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation()),
           plan: scalePlan,
           readOriginal: async rect => {
             const current = () => environment.compositor() === compositor
