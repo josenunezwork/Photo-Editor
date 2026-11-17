@@ -17,6 +17,36 @@ async function activatePhotoTab(page: Page, name: RegExp) {
   await expect(page.locator('nav[data-document-tabs-busy]')).toHaveAttribute('data-document-tabs-busy', 'false');
 }
 
+test('the document probe waits for a paged photo transition before reading source pixels', async ({ page }) => {
+  await openFreshEditor(page);
+  const prior = await openCpFixtureAsDocument(page, 'Outgoing photo');
+  await page.evaluate(async () => {
+    const { ResourceManager } = await import('/src/engine/ResourceManager.ts');
+    const original = ResourceManager.prototype.pageLayerResource;
+    const probe = window as typeof window & { photoPaged?: boolean; releasePhotoPaging?: () => void };
+    ResourceManager.prototype.pageLayerResource = async function (...args: Parameters<typeof original>) {
+      const result = await original.apply(this, args);
+      if (!probe.photoPaged && this.isLayerResourcePaged(args[0])) {
+        probe.photoPaged = true;
+        await new Promise<void>(resolve => { probe.releasePhotoPaging = resolve; });
+      }
+      return result;
+    };
+  });
+  const opening = openCpFixtureAsDocument(page, 'Arriving photo').then(
+    document => ({ document, error: null }), error => ({ document: null, error: error as Error }));
+  try {
+    await expect.poll(() => page.evaluate(() => (window as typeof window & { photoPaged?: boolean }).photoPaged)).toBe(true);
+    expect(await readCcDocument(page)).toBeNull();
+  } finally {
+    await page.evaluate(() => (window as typeof window & { releasePhotoPaging?: () => void }).releasePhotoPaging?.());
+  }
+  const result = await opening;
+  if (result.error) throw result.error;
+  expect(result.document?.id).not.toBe(prior.id);
+  expect(result.document?.undo).toBe(0);
+});
+
 test('a kept local look previews each selected photo and applies one undoable command without provider traffic', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const external: string[] = [];
