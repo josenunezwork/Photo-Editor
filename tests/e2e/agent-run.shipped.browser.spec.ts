@@ -6,6 +6,8 @@ import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { RECOVERY_REVIEW_COPY } from '@/ui/canvas/recoverySessionCopy';
 import { ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/askWorkspaceLoadCopy';
 import { AUTOMATION_JOB_LATE_CANCEL_COPY } from '@/ui/automation/jobs/automationJobsViewModel';
+import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { RECIPE_SUBJECT_CUTOUT_COPY } from '@/ui/canvas/pixelOps/recipeSubjectCutoutCopy';
 import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
 
 /**
@@ -425,8 +427,8 @@ function watchForeignTraffic(page: Page): { foreign: () => readonly string[]; co
  * inside the page from a throwaway 2D canvas — decode-side IO only — because a
  * drag payload cannot be delivered to the page any other way from a test.
  */
-async function dropShippedPngs(page: Page, target: Locator, names: readonly string[], edge = 16): Promise<void> {
-  const dataTransfer = await page.evaluateHandle(async ({ fileNames, size }: { fileNames: string[]; size: number }) => {
+async function dropShippedPngs(page: Page, target: Locator, names: readonly string[], edge = 16, transparentProduct = false): Promise<void> {
+  const dataTransfer = await page.evaluateHandle(async ({ fileNames, size, cutout }: { fileNames: string[]; size: number; cutout: boolean }) => {
     const transfer = new DataTransfer();
     for (let index = 0; index < fileNames.length; index += 1) {
       const canvas = document.createElement('canvas');
@@ -435,7 +437,13 @@ async function dropShippedPngs(page: Page, target: Locator, names: readonly stri
       const context = canvas.getContext('2d');
       if (context) {
         context.fillStyle = `hsl(${((index * 71) % 360).toString()}, 70%, 50%)`;
-        context.fillRect(0, 0, size, size);
+        if (cutout) {
+          // A bottle with transparent margins exercises exports without inferring a subject from a flat stamp.
+          context.fillRect(size * 0.4, size * 0.15, size * 0.2, size * 0.15);
+          context.fillRect(size * 0.3, size * 0.3, size * 0.4, size * 0.55);
+        } else {
+          context.fillRect(0, 0, size, size);
+        }
       }
       const blob = await new Promise<Blob | null>((resolve) => {
         canvas.toBlob((result) => resolve(result), 'image/png');
@@ -443,7 +451,7 @@ async function dropShippedPngs(page: Page, target: Locator, names: readonly stri
       if (blob) transfer.items.add(new File([blob], fileNames[index], { type: 'image/png' }));
     }
     return transfer;
-  }, { fileNames: names as string[], size: edge });
+  }, { fileNames: names as string[], size: edge, cutout: transparentProduct });
   await target.dispatchEvent('dragover', { dataTransfer });
   await target.dispatchEvent('drop', { dataTransfer });
   await dataTransfer.dispose();
@@ -920,14 +928,12 @@ test('saves and clears a project brief without changing the member document', as
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(1);
 
   // Membership is established the way a person establishes it: by opening one
-  // of THIS project's documents, which is what registers the hub open link the
-  // handoff reads. Scope to the tile — the detail header's own "Open AI and
-  // automation for this project" control also starts with "Open ".
+  // of THIS project's documents through the grid's keyboard open action.
   await detail
     .locator('[data-project-doc-tile]')
     .first()
-    .getByRole('button', { name: /^Open / })
-    .click();
+    .locator('[data-project-photo-target]')
+    .press('Enter');
   await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
   await expect
     .poll(async () => (await shippedStatus(page)).document !== null, { timeout: 30_000 })
@@ -1001,8 +1007,8 @@ test('saving another project brief leaves the current document and hub unchanged
   await bystanderDetail
     .locator('[data-project-doc-tile]')
     .first()
-    .getByRole('button', { name: /^Open / })
-    .click();
+    .locator('[data-project-photo-target]')
+    .press('Enter');
   await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
   await expect
     .poll(async () => (await shippedStatus(page)).document !== null, { timeout: 30_000 })
@@ -1131,7 +1137,7 @@ test('ships pause, resume and stop for a real Batch Treatment, and returns to th
   // inbox past the config's 15 s expect budget between clicks (measured). More,
   // smaller targets keep the same runway with responsive controls. Nothing
   // else about the ingest path differs.
-  await dropShippedPngs(page, detail, photos, 512);
+  await dropShippedPngs(page, detail, photos, 512, true);
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
 
   const planner = await openAutomateProject(page, detail);
@@ -1186,6 +1192,10 @@ test('ships pause, resume and stop for a real Batch Treatment, and returns to th
   // The pause settles at a completed target boundary, which is what makes a
   // resume defensible; the row says so in the product's own words.
   await expect(row).toContainText('Resume continues only the remaining targets.', live);
+  await expect(row.getByRole('progressbar')).toHaveAccessibleName(
+    /^[1-9]\d* of 20 targets settled: [1-9]\d* processed targets? · 0 skipped targets$/u,
+  );
+  await expect(row).toContainText(/\b[1-9]\d* browser download requests initiated/u);
 
   // ── Stop, refused ───────────────────────────────────────────────────────
   // Taken at the paused boundary, where the runner is idle and the product's
@@ -1292,7 +1302,7 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
   // Both landings are reachable from this count by design; which one a given
   // run takes is the race, and either is a pass.
   const photos = Array.from({ length: 6 }, (_, index) => `stop-race-${(index + 1).toString()}.png`);
-  await dropShippedPngs(page, detail, photos, 512);
+  await dropShippedPngs(page, detail, photos, 512, true);
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
 
   const planner = await openAutomateProject(page, detail);
@@ -1403,5 +1413,54 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
 
   expect(traffic.companion(), 'the shipped artifact has no companion route').toEqual([]);
   expect(traffic.foreign(), 'a local batch may not leave this origin').toEqual([]);
+  errors.assertClean();
+});
+
+test('reports an opaque stamp as needing a check without exporting it, then exports the next product target', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors = collectBrowserErrors(page);
+  const traffic = watchShippedRemoteTraffic(page);
+  const downloads: string[] = [];
+  page.on('download', download => downloads.push(download.suggestedFilename()));
+
+  await openShippedEditor(page);
+  const project = await createShippedProject(page, 'Product Cutout Checks');
+  const detail = await openShippedProjectDetail(page, project.id);
+  await dropShippedPngs(page, detail, ['opaque-stamp.png'], 128);
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(1);
+  await dropShippedPngs(page, detail, ['cutout-product.png'], 128, true);
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(2);
+
+  const planner = await openAutomateProject(page, detail);
+  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
+  await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
+  await planner.getByRole('button', { name: 'Queue Automation' }).click();
+  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
+  await planner.getByRole('button', { name: 'View Jobs' }).click();
+  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  const row = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
+  await expect.poll(() => shippedJobStatus(row), { timeout: 90_000 }).toBe('Succeeded');
+  await expect(row.getByRole('progressbar')).toHaveAccessibleName(
+    '2 of 2 targets settled: 1 processed target · 1 skipped target',
+  );
+  await expect(row).toContainText('2 browser download requests initiated');
+  await expect.poll(() => [...downloads].sort()).toEqual([
+    'cutout-product-marketplace-white.jpg',
+    'cutout-product-transparent-source.png',
+  ]);
+
+  // Target Results reads the durable per-target ledger, including execution order and export receipts.
+  await row.getByRole('button', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.review, exact: true }).click();
+  const results = page.getByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title, exact: true });
+  const targets = results.locator('tbody tr');
+  await expect(targets).toHaveCount(2);
+  await expect(targets.nth(0).locator('th, td')).toHaveText([
+    '1', 'opaque-stamp', 'Skipped', '0', RECIPE_SUBJECT_CUTOUT_COPY.needsCheck,
+  ]);
+  await expect(targets.nth(1).locator('th, td')).toHaveText([
+    '2', 'cutout-product', 'Succeeded', '2', AUTOMATION_JOB_TARGET_RESULTS_COPY.noReason,
+  ]);
+  expect(traffic.companion(), 'the shipped artifact has no companion route').toEqual([]);
+  expect(traffic.foreign(), 'subject isolation and batch exports stay on this device').toEqual([]);
   errors.assertClean();
 });
