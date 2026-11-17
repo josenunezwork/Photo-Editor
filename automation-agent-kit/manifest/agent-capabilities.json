@@ -640,6 +640,27 @@
     "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
   },
   {
+    "command": "get-project-photo-measurements",
+    "browserMethod": "getProjectPhotoMeasurements(projectId)",
+    "description": "Read cached on-device photo sharpness, exposure, noise, colour cast, subject evidence and near-duplicate groups. Missing measurements are computed in a worker; unavailable photos are explicit. No uploads or flags.",
+    "input": "project id string or { projectId }",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "ranking technical quality",
+      "finding soft focus and exposure issues",
+      "finding near-duplicates"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "none",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
     "command": "list-project-documents",
     "browserMethod": "listProjectDocuments(request)",
     "description": "Read a page of local photo metadata, edited state, version counts and optional small thumbnails.",

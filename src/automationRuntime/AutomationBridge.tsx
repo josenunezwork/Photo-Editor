@@ -206,8 +206,9 @@ export interface GimpshopAutomationApi {
     projectId: string,
     patch: { notes?: string; colorTag?: string | null },
   ) => Promise<AutomationLibraryProjectSummary>;
-  /** Honest, device-local rollup analytics for a project (never uploaded). */
+  /** Cached on-device photo measurements for a project (never uploaded). */
   getProjectPhotoMeasurements: (projectId: string) => ReturnType<typeof automationProjectPhotoMeasurements>;
+  /** Honest, device-local rollup analytics for a project (never uploaded). */
   getProjectAnalytics: (projectId: string) => Promise<{
     documentCount: number;
     layerCount: number;
