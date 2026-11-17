@@ -30,7 +30,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   correction: 'Your correction',
   sendCorrection: 'Try This Correction',
   checkingDraft: 'Checking it — you can keep it now',
-  stageTiming: (times: Readonly<{ preparation: number; checking: number }>) => `Planning + editing ${Math.round(times.preparation / 1000)}s · Checking ${Math.round(times.checking / 1000)}s`,
+  stageTiming: (times: Readonly<{ preparation: number; checking: number; waiting: number }>) => `Planning + editing ${Math.round(times.preparation / 1000)}s · Checking ${Math.round(times.checking / 1000)}s${times.waiting ? ` · Waiting for you ${Math.round(times.waiting / 1000)}s` : ''}`,
   stageTimingMeaning: 'Approximate recorded stages, including local work and waiting. Planning and editing have no separate recorded boundary.',
   progressRegion: 'Work in progress on your photo',
   step: Object.freeze({ planning: 'Planning the edit', editing: 'Making the edit', checking: 'Checking it — you can keep it now', working: 'Working' }),

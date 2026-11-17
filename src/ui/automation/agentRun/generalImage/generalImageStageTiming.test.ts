@@ -9,7 +9,7 @@ const view = { phase: 'ready', taskId: 'task', startedAt: 1000, tasks: [{ taskId
 
 describe('recorded stage spans', () => {
   it('attributes the recorded boundaries and excludes another task', () => {
-    expect(generalImageStageTiming(view)).toEqual({ preparation: 7000, checking: 3000 });
+    expect(generalImageStageTiming(view)).toEqual({ preparation: 7000, checking: 3000, waiting: 0 });
     expect(generalImageStageTiming({ ...view, journal: [entry(50, 0, 'plan', { taskId: 'other' }), ...view.journal] })).toEqual(generalImageStageTiming(view));
   });
   it('leaves missing, truncated, unfinished and backwards evidence unknown', () => {
@@ -19,11 +19,21 @@ describe('recorded stage spans', () => {
       expect(generalImageStageTiming({ ...view, ...change })).toBeNull();
     }
   });
-  it('does not count a held interval or treat inspection during checking as editing', () => {
-    expect(generalImageStageTiming({ ...view, journal: [view.journal[0]!, entry(2, 4000, 'plan', { event: 'hold' }), entry(3, 6000, 'plan', { event: 'resume' }), view.journal[1]!, entry(5, 9000, 'plan'), view.journal[2]!] })).toEqual({ preparation: 5000, checking: 3000 });
+  it('names a held interval or treat inspection during checking as editing', () => {
+    expect(generalImageStageTiming({ ...view, journal: [view.journal[0]!, entry(2, 4000, 'plan', { event: 'hold' }), entry(3, 6000, 'plan', { event: 'resume' }), view.journal[1]!, entry(5, 9000, 'plan'), view.journal[2]!] })).toEqual({ preparation: 5000, checking: 3000, waiting: 2000 });
   });
 });
 
 it('excludes time spent looking at the finished result before Keep', () => {
-  expect(generalImageStageTiming({ ...view, phase: 'published', tasks: [{ taskId: 'task', outcome: 'published', endedAt: 61000 }], journal: [...view.journal, entry(4, 61000, 'publish')] })).toEqual({ preparation: 7000, checking: 3000 });
+  expect(generalImageStageTiming({ ...view, phase: 'published', tasks: [{ taskId: 'task', outcome: 'published', endedAt: 61000 }], journal: [...view.journal, entry(4, 61000, 'publish')] })).toEqual({ preparation: 7000, checking: 3000, waiting: 0 });
+});
+
+ it('accounts for the failure-to-repair wait as preparation', () => {
+  const result = generalImageStageTiming({ ...view, journal: [view.journal[0]!, entry(2, 4000, 'failure'), entry(3, 7000, 'plan'), ...view.journal.slice(1)] });
+  expect(result).toMatchObject({ preparation: 7000, checking: 3000, waiting: 0 });
+ });
+
+it('accounts for review-to-repair waiting and questions before the final result', () => {
+  const result = generalImageStageTiming({ ...view, tasks: [{ taskId: 'task', outcome: 'ready', endedAt: 21000 }], journal: [...view.journal, entry(4, 13000, 'plan'), entry(5, 14000, 'question'), entry(6, 17000, 'plan'), entry(7, 18000, 'experiment', { candidateId: 'draft2', measurement: {} as GeneralImageTaskJournalEntry['measurement'] }), entry(8, 21000, 'review')] });
+  expect(result).toEqual({ preparation: 11000, checking: 6000, waiting: 3000 });
 });
