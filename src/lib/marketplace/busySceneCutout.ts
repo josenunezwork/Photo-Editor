@@ -897,7 +897,7 @@ export function isBusySceneOrMultiObject(
   const maxSide = Math.max(topT / cw, botT / cw, leftT / ch, rightT / ch);
   const touchedSides = (topT > 2 ? 1 : 0) + (botT > 2 ? 1 : 0) + (leftT > 2 ? 1 : 0) + (rightT > 2 ? 1 : 0);
 
-  const { labels, components } = labelComponents(binary, cw, ch, 8);
+  const { components } = labelComponents(binary, cw, ch, 8);
   const significant = components.filter(part => part.pixels >= Math.max(16, cn * 0.005));
   if (significant.length === 1 && touchedSides <= 1 && maxSide <= 0.55) {
     const only = significant[0]!;
