@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { clearProjectThumbnailCacheForTests, readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 
 const mocks = vi.hoisted(() => ({ queue: vi.fn(), render: vi.fn(), replace: vi.fn() }));
@@ -12,9 +13,24 @@ vi.mock('@/lib/library/projectGridThumbnails', () => ({
   replaceGridThumbnail: mocks.replace,
 }));
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); clearProjectThumbnailCacheForTests(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
-it('shows the stored derivative immediately and skips tiles hidden while waiting, then retries on return', async () => {
+it('reuses a loaded durable cover across refs to the same snapshot without decoding the photo again', () => {
+  const thumbnail = 'data:image/webp;base64,AA==';
+  const photo: LibraryDocumentRef = { id: 'cover', title: 'Photo', addedAt: 1, width: 6000, height: 4000, layerCount: 1,
+    thumbnail, source: { kind: 'snapshot', tileDocumentId: 'shared' } };
+  const cover = render(<ProjectGridThumbnail projectId="first" photo={photo} square={false} />);
+  const image = cover.container.querySelector('img')!;
+  Object.defineProperties(image, { currentSrc: { value: thumbnail }, naturalWidth: { value: 510 }, naturalHeight: { value: 340 } });
+  fireEvent.load(image);
+  const other = { ...photo, id: 'grid', thumbnail: 'data:image/webp;base64,AQ==' };
+  expect(readCachedProjectThumbnail(other, 464)).toBe(thumbnail);
+  const grid = render(<ProjectGridThumbnail projectId="second" photo={other} square={false} />);
+  expect(grid.container.querySelector('img')!.getAttribute('src')).toBe(thumbnail);
+  expect(mocks.render).not.toHaveBeenCalled();
+});
+
+it('shows stored previews, skips hidden queued tiles, and retains completed derivatives after leaving', async () => {
   let visibility!: (entries: Array<{ isIntersecting: boolean }>) => void;
   const jobs: Array<() => Promise<void>> = [];
   mocks.queue.mockImplementation((work: () => Promise<void>) => { jobs.push(work); return Promise.resolve(); });
@@ -41,6 +57,13 @@ it('shows the stored derivative immediately and skips tiles hidden while waiting
   expect(mocks.render).not.toHaveBeenCalled();
   act(() => visibility([{ isIntersecting: true }]));
   await waitFor(() => expect(jobs).toHaveLength(2));
-  await act(() => jobs[1]!());
+  const result = { displayUrl: 'data:image/webp;base64,AQ==', durableUrl: 'data:image/webp;base64,AQ==', renderedEdge: 480 };
+  let finish!: (value: typeof result) => void;
+  mocks.render.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  mocks.replace.mockResolvedValue({ status: 'unchanged' });
+  const rendering = jobs[1]!();
+  view.unmount();
+  await act(async () => { finish(result); await rendering; });
   expect(mocks.render).toHaveBeenCalledOnce();
+  expect(mocks.replace).toHaveBeenCalledWith('project', photo, result.durableUrl);
 });
