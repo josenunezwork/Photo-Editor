@@ -502,6 +502,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSelectionContext.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentProviderDeclarationBudget.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/shell/projectContextHandoff.ts' },
+  // The product-cleanup recipe reaches Ask's matte preparation only through `await import()` at run time.
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/pixelOps/recipeSubjectCutout.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/pixelOps/recipeSubjectCutoutCopy.ts' },
   ...EDITOR_BOOT_COLOCATION_SOURCE_PATHS.map((path) => ({
     chunk: 'editor-core' as const,
     match: 'exact' as const,

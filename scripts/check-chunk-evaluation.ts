@@ -11,7 +11,8 @@ export interface ChunkEvaluationOrder {
 
 /** Importing each chunk first exercises both sides of cycles hidden by a warm module registry. */
 export function chunkEvaluationOrders(manifest: Manifest): ChunkEvaluationOrder[] {
-  const workerEntries = Object.values(manifest).filter(chunk => chunk.isEntry && chunk.file.startsWith('worker-lazy/')).map(chunk => chunk.file);
+  // Ask's workers are emitted under agent-lazy/; any `.worker.ts` entry is evaluated as a worker, never as the app.
+  const workerEntries = Object.values(manifest).filter(chunk => chunk.isEntry && (chunk.file.startsWith('worker-lazy/') || chunk.src?.endsWith('.worker.ts') === true)).map(chunk => chunk.file);
   const chunks = [...new Set(Object.values(manifest).map(chunk => chunk.file).filter(file => file.endsWith('.js') && !workerEntries.includes(file)))].sort();
   const entries = Object.values(manifest).filter(chunk => chunk.isEntry && !workerEntries.includes(chunk.file)).map(chunk => chunk.file);
   if (chunks.length === 0 || entries.length !== 1) throw new Error('Expected a production manifest with one application entry and JavaScript chunks.');
