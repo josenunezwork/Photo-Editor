@@ -133,3 +133,63 @@ describe('setRequestCompiler', () => {
     expect(temp?.kind === 'temperature' && temp.temperaturePermille).toBeLessThan(0);
   });
 });
+
+const cataloguePhrases: ReadonlyArray<readonly [string, boolean, 'none' | 'brightness' | 'full']> = [
+  ['Make the products consistent on white', true, 'full'],
+  ['Make the products uniform on white', true, 'full'],
+  ['Make these consistent on a white background', true, 'full'],
+  ['Keep the products consistent on white', true, 'full'],
+  ['Make them all uniform on a white backdrop', true, 'full'],
+  ['Put the products on a white background and match brightness', true, 'brightness'],
+  ['Put all products on white and match exposure', true, 'brightness'],
+  ['Place every product on white and even out brightness', true, 'brightness'],
+  ['Put these on white and balance exposure', true, 'brightness'],
+  ['White background and same brightness', true, 'brightness'],
+  ['Clean background and uniform exposure', true, 'full'],
+  ['Clean white background and even brightness', true, 'brightness'],
+  ['Uniform white backgrounds and matching brightness', true, 'full'],
+  ['Make these consistent: white background, same brightness', true, 'full'],
+  ['Make them uniform: clean background, same exposure', true, 'full'],
+  ['Make the products consistent', false, 'full'],
+  ['Make the products uniform', false, 'full'],
+  ['Make these photos look consistent', false, 'full'],
+  ['Make them all the same brightness', false, 'brightness'],
+  ['Make the products the same exposure', false, 'brightness'],
+  ['Make all photos uniform brightness', false, 'brightness'],
+  ['Make every product consistent exposure', false, 'brightness'],
+  ['Match brightness', false, 'brightness'],
+  ['Match the exposure', false, 'brightness'],
+  ['Match exposures across the photos', false, 'brightness'],
+  ['Even out brightness', false, 'brightness'],
+  ['Even out the exposure', false, 'brightness'],
+  ['Balance the brightness', false, 'brightness'],
+  ['Equalize exposure', false, 'brightness'],
+  ['Equalise the brightness', false, 'brightness'],
+  ['Normalize exposure', false, 'brightness'],
+  ['Normalise the brightness', false, 'brightness'],
+  ['Same lighting', false, 'full'],
+  ['Match white balance', false, 'full'],
+  ['Make the products the same tone', false, 'full'],
+  ['Put the products on white', true, 'none'],
+  ['Put all products on a clean white background', true, 'none'],
+  ['Clean background', true, 'none'],
+];
+it.each(cataloguePhrases)('compiles catalogue wording locally: %s', (text, background, toneMatch) => {
+  const intent = readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 10 });
+  expect(intent).not.toBeNull();
+  expect(intent?.engineStepWords).toBeNull();
+  expect(intent?.toneMatch).toBe(toneMatch);
+  expect(intent?.backgroundFill?.hex ?? null).toBe(background ? '#ffffff' : null);
+});
+
+it.each([
+  'Make the products consistent on white and add a butterfly',
+  'Put the products on a white background and invent a new logo',
+  'Match brightness and put the products on a marble cafe table',
+  'Make the products consistent with a forest behind them',
+  'Put every product on white with flowers behind it',
+])('keeps generative clauses visible alongside local work: %s', text => {
+  const intent = readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 10 });
+  expect(intent?.engineStepWords).toBeTruthy();
+  expect(Boolean(intent?.backgroundFill) || intent?.toneMatch !== 'none').toBe(true);
+});
