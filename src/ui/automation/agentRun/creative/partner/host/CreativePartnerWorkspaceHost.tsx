@@ -472,9 +472,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (message && !projectWorkspace?.thread) setDocumentMessages(current => [...current, message]);
     changeDraft({ text: '', context: null });
   };
-  useLayoutEffect(() => { conversation.messages = messages; conversation.text = draft.text; }, [conversation, messages, draft.text]);
-  const [photoStorageFailed, setPhotoStorageFailed] = useState(false);
   const projectThreadVisible = projectWorkspace?.thread != null;
+  useLayoutEffect(() => {
+    // Only the composer may follow the empty workspace into its first photo; the project thread stays separate.
+    if (!projectThreadVisible) conversation.messages = messages;
+    conversation.text = draft.text;
+  }, [conversation, messages, draft.text, projectThreadVisible]);
+  const [photoStorageFailed, setPhotoStorageFailed] = useState(false);
   const previousStorageKey = useRef(documentWorkspace.storageKey);
   useLayoutEffect(() => {
     const key = documentWorkspace.storageKey;

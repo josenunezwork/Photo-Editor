@@ -1854,3 +1854,22 @@ it('shows a failed save honestly while keeping the current photo conversation us
   fireEvent.keyDown(box, { key: 'Enter' });
   expect(await screen.findByText('make it warmer')).toBeTruthy();
 });
+
+it('keeps the project thread out of a photo opened after Ask was used in the project', async () => {
+  sessionFixture();
+  const { askPhotoConversationKey, writeAskPhotoConversation } = await import('@/lib/library/askPhotoConversations');
+  const { writeAskProjectConversation } = await import('./askProjectConversations');
+  const project = { id: 'project-before-photo', name: 'Shop', createdAt: 1, updatedAt: 1,
+    documents: [{ id: 'photo', title: 'Portrait', width: 12, height: 12, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: 'portrait-tiles' } }] };
+  writeAskProjectConversation(askProjectConversationKey(project.id, 1), [{ id: 'project-r', role: 'user', text: 'Project-wide request' }]);
+  writeAskPhotoConversation(askPhotoConversationKey(project.id, 1, 'photo'), [{ id: 'photo-r', role: 'user', text: 'Photo-specific request' }]);
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  expect(await screen.findByText('Project-wide request')).toBeTruthy();
+  const photo = createBlankDocument(12, 12, 'Portrait');
+  rememberProjectDocumentLink(photo.id, { projectId: project.id, refId: 'photo' });
+  act(() => useEditorStore.setState({ document: photo }));
+  expect(await screen.findByText('Photo-specific request')).toBeTruthy();
+  expect(screen.queryByText('Project-wide request')).toBeNull();
+});
