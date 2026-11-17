@@ -97,6 +97,8 @@ export function generalImageFailureHelp(
     )
   ) {
     action = 'try-on-device';
+  } else if (view.imageServiceFailure) {
+    action = 'change-request';
   } else if (options.canRetry) {
     action = 'try-again';
   } else {

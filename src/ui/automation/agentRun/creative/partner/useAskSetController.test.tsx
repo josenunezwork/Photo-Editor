@@ -1,36 +1,70 @@
+import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { useAskSetController } from './useAskSetController';
+import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 
-const storage = vi.hoisted(() => ({ available: 0 }));
+const segmentation = vi.hoisted(() => ({ face: null as FaceConfidenceGridV1 | null }));
+vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
+  warmSubjectCutoutRuntime: async () => undefined,
+  computeSubjectCutout: async (_source: unknown, _signal: unknown, _inference: unknown, options: { onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void }) => {
+    options.onFaceGrid?.(segmentation.face);
+    return null;
+  },
+}));
+
+const storage = vi.hoisted(() => ({ available: 0, materialize: vi.fn() }));
+vi.mock('@/ui/projects/saveProjectEdit', () => ({ saveProjectEdit: vi.fn(async (_project: string, ref: LibraryDocumentRef) => ref) }));
 vi.mock('@/lib/library/projectDocumentAccess', () => ({ loadProjectDocuments: async () => ({
   loadProjectDocumentComposite: async () => ({ width: 20, height: 20, data: new Uint8Array(1600).fill(160) }),
   projectSnapshotStorageHeadroom: async () => storage.available,
+  projectDocumentToFile: storage.materialize,
 }) }));
 const project: LibraryProject = { id: 'project', name: 'Photos', createdAt: 1, updatedAt: 1,
   documents: Array.from({ length: 3 }, (_, i) => ({ id: `photo-${i + 1}`, title: `Photo ${i + 1}`, width: 4000, height: 3000,
     layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${i + 1}` } })) };
 
 beforeEach(() => {
+  segmentation.face = null;
   useAgentWorkspaceStore.setState({ projectScopeId: null });
   useEditorStore.setState({ document: null });
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
   rememberProjectPhotoSelection(project.id, []);
   vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:preview'; } static revokeObjectURL() {} });
+});
+
+it.each([false, true])('requires corroborated portrait evidence before skipping a product candidate (%s)', async portraitEvidence => {
+  segmentation.face = { grid: new Float32Array(256 * 256), portraitEvidence,
+    preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: 20, sourceHeight: 20,
+      padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 } };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('put every product on white')));
+  expect(result.current.view.tiles).toHaveLength(3);
+  for (const tile of result.current.view.tiles) {
+    expect(tile.skipped).toBe(portraitEvidence);
+    expect(tile.checked).toBe(false);
+    expect(tile.note).toBe(portraitEvidence ? COPY.noteSkippedPortrait : COPY.noteSubjectUncertain);
+  }
+});
+
+it('reports uncertain portrait classification instead of claiming absence from missing evidence', async () => {
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make all portraits warmer')));
+  expect(result.current.view.tiles.every(tile => tile.skipped && tile.note === COPY.noteSkippedNotPortrait)).toBe(true);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -45,7 +79,7 @@ describe('whole-set controller', () => {
     const reply = vi.fn();
     const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
     await act(() => result.current.startSetDraft(compile('give all of these the same warm look as this one')));
-    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyClarifyOnce('this one', [], 3), false);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyClarifyOnce('this one', [], 3), false, expect.any(String));
     expect(result.current.view.firstPreviewMs).toBeNull();
     await act(() => result.current.handleFollowUp('this one'));
     expect(reply).toHaveBeenCalledTimes(1);
@@ -72,7 +106,7 @@ describe('whole-set controller', () => {
     await act(() => result.current.keepAll());
     expect(result.current.view.storageNotice).toBeNull();
     expect(result.current.view.tiles.every(tile => tile.status === 'kept')).toBe(true);
-    expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptSet(3, 3), false);
+    expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptSet(3, 3), false, expect.any(String));
   });
 });
 
@@ -109,4 +143,94 @@ it('drafts the selected project rather than the unrelated editor photo’s proje
   expect(result.current.view.tiles.every(tile => tile.status === 'ready')).toBe(true);
   expect(useEditorStore.getState().document).toBe(previous);
   useAgentWorkspaceStore.setState({ projectScopeId: null });
+});
+
+it('keeps a chosen review scope for later requests until the person changes it', async () => {
+  rememberProjectPhotoSelection(project.id, ['photo-1']);
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make these consistent')));
+  expect(result.current.view.scope).toBe('selection');
+  await act(async () => result.current.changeScope('project'));
+  expect(result.current.view.scope).toBe('project');
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  expect(result.current.view.scope).toBe('project');
+  expect(result.current.view.tiles).toHaveLength(3);
+  await act(() => result.current.startSetDraft(compile('make selected photos brighter')));
+  expect(result.current.view.scope).toBe('selection');
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  expect(result.current.view.scope).toBe('selection');
+  expect(result.current.view.tiles).toHaveLength(1);
+});
+
+it('does not carry a chosen scope into another project', async () => {
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make these consistent')));
+  await act(async () => result.current.changeScope('project'));
+  const other = { ...project, id: 'other-project' };
+  useLibraryStore.setState({ projects: [project, other], hubProjectId: other.id });
+  rememberProjectPhotoSelection(other.id, ['photo-2']);
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  expect(result.current.view.scope).toBe('selection');
+  expect(result.current.view.tiles.map(tile => tile.id)).toEqual(['photo-2']);
+});
+
+it('sends preparation and follow-up replies to their request callbacks and button replies to separate actions', async () => {
+  const actionReply = vi.fn();
+  const draftReply = vi.fn();
+  const skipReply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions: null, onReply: actionReply }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer'), undefined, draftReply));
+  expect(draftReply).toHaveBeenLastCalledWith(COPY.replyDraftedSet('warmer', 3, 0), true);
+  expect(actionReply).not.toHaveBeenCalled();
+  await act(() => result.current.handleFollowUp('Skip #2', () => skipReply));
+  expect(skipReply).toHaveBeenCalledWith(COPY.replySkippedTiles([2]), true);
+  const previousDraft = draftReply.mock.calls;
+  const previousSkip = skipReply.mock.calls;
+  storage.available = 0;
+  await act(() => result.current.keepAll());
+  expect(actionReply).toHaveBeenCalledWith(COPY.storageBeforeKeep(0, 2), false, expect.any(String));
+  expect(draftReply.mock.calls).toEqual(previousDraft);
+  expect(skipReply.mock.calls).toEqual(previousSkip);
+});
+
+it('settles a replaced preparation on its own request without leaving a stale preparing reply', async () => {
+  let release: (value: null) => void = () => {};
+  const pending = new Promise<null>(resolve => { release = resolve; });
+  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockImplementationOnce(() => pending);
+  const firstReply = vi.fn();
+  const secondReply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  let first: Promise<void>;
+  act(() => { first = result.current.startSetDraft(compile('make all photos warmer'), undefined, firstReply); });
+  await waitFor(() => expect(askPreparationWorkerClient.analyzeSetTile).toHaveBeenCalled());
+  await act(() => result.current.startSetDraft(compile('make all photos brighter'), undefined, secondReply));
+  expect(firstReply).toHaveBeenLastCalledWith(COPY.replyPreparationStopped, false);
+  expect(secondReply).toHaveBeenLastCalledWith(COPY.replyDraftedSet('brighter', 3, 0), true);
+  await act(async () => { release(null); await first!; });
+  expect(firstReply).toHaveBeenLastCalledWith(COPY.replyPreparationStopped, false);
+});
+
+it('requires the smaller-version action after a texture refusal and never lets Keep All choose it', async () => {
+  storage.available = Infinity;
+  storage.materialize.mockResolvedValue(new File(['pixels'], 'smaller.png', { type: 'image/png' }));
+  const visit = vi.fn().mockRejectedValue(new Error("Document is 8495 × 5663 px, above this GPU's 8192 px texture limit."));
+  const opened = createBlankDocument(20, 20, 'Smaller');
+  const smallerVisit = vi.fn(async (_file: File, callback: () => Promise<unknown>) => callback());
+  const apply = vi.fn(async () => opened);
+  const actions = { applyAskSetFullSize: apply, withTransientLibrarySnapshotDocument: visit,
+    withTransientImageDocument: smallerVisit } as unknown as CanvasActions;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  const tile = result.current.view.tiles[0]!;
+  await act(() => result.current.keepTile(tile.id));
+  expect(result.current.view.tiles[0]?.smallerVersionAvailable).toBe(true);
+  expect(result.current.view.tiles[0]?.note).toBe(COPY.smallerVersionMeaning("Document is 8495 × 5663 px, above this GPU's 8192 px texture limit."));
+  expect(smallerVisit).not.toHaveBeenCalled();
+  await act(() => result.current.keepAll());
+  expect(smallerVisit).not.toHaveBeenCalled();
+  await act(() => result.current.keepTile(tile.id));
+  expect(storage.materialize).toHaveBeenCalledWith(project.documents[0]);
+  expect(smallerVisit).toHaveBeenCalledOnce();
+  expect(apply).toHaveBeenCalledOnce();
+  expect(result.current.view.tiles[0]?.status).toBe('kept');
 });

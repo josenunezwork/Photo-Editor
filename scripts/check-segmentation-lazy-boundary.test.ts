@@ -28,6 +28,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts',
   '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
   '../../src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts',
+  '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
   '../../src/lib/selection/subjectMask.ts',
   '../../src/lib/selection/subjectPhotoKey.ts',
   '../../src/ui/projects/marketplace-batch-lazy/subjectCutout.ts',
@@ -47,7 +48,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
 ] as const;
 
 const WORKER_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => [
-  '/subjectCutoutRefinement.ts', '/subjectCutoutGrid.ts', '/faceRegionMask.ts', '/subjectMask.ts',
+  '/subjectCutoutRefinement.ts', '/subjectCutoutGrid.ts', '/faceRegionMask.ts', '/subjectCutoutQuality.ts', '/subjectMask.ts',
   '/subjectCutoutLocal.ts', '/plainBackgroundCutout.ts', '/morphology.ts', '/cutoutDetails.ts',
   '/maskSanity.ts', '/subjectMattePreparation.ts', '/localSegmentationRuntime.ts', '/localSegmentation.ts',
 ].some(suffix => source.endsWith(suffix)));

@@ -48,3 +48,10 @@ describe('image-edit-only response diagnostic negotiation', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });
+
+it('carries the closed pricing failure to the controller without accepting free text', async () => {
+  vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'token-count-rejected' }), { status: 422 })));
+  const client = createGeneralImageWorkerClient(uri);
+  await expect(client.imageEdit(input, new AbortController().signal)).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'token-count-rejected' });
+});

@@ -77,7 +77,8 @@ export const ASK_SET_REVIEW_COPY = {
   noteAdjusted: (summary: string) => summary,
   noteReferenceSource: 'Reference photo — unchanged',
   noteSkippedPortrait: 'Portrait — skipped for product request',
-  noteSkippedNotPortrait: 'Not a portrait — skipped',
+  noteSkippedNotPortrait: 'Portrait uncertain — skipped',
+  noteSubjectUncertain: 'Subject uncertain — check this photo',
   noteSkippedBlurry: 'Skipped — blurry',
   noteSkippedManual: 'Skipped',
   noteKeptProject: 'Saved as new project version',
@@ -86,6 +87,8 @@ export const ASK_SET_REVIEW_COPY = {
   noteUndoRefused: 'Not undone: this photo changed after it was kept. Its versions are in the project.',
   noteUndoNoSlot: 'Not undone: this photo has no free version slot. Remove a version in the project first.',
   noteCapacityFull: 'Version limit reached — existing versions preserved',
+  keepSmallerVersion: 'Keep Smaller Version',
+  smallerVersionMeaning: (reason: string) => `${reason} Keep Smaller Version fits a rendered copy within that limit before applying the draft. The full-size saved photo stays in Versions; Undo restores it.`,
   noteSaveFailed: 'Could not save version on this device',
   storageUnavailable: 'Could not check storage on this device. Nothing was kept. Try again.',
   storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep All again. Existing versions stay available.`,
@@ -96,6 +99,7 @@ export const ASK_SET_REVIEW_COPY = {
       : `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: connect the image engine to estimate cost before sending.`,
   engineOverBudget: 'Estimated set cost exceeds your engine spending limit. Adjust Engine Options before sending.',
   openEngineButton: 'Review in Image Engine…',
+  replyPreparationStopped: 'Draft preparation stopped.',
   replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}. Undo is beside each kept photo.`,
   replyDraftedSet: (summary: string, total: number, needsCheck: number) =>
     needsCheck > 0

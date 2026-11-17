@@ -1,3 +1,4 @@
+import { PROJECT_AUTOMATION_LOCAL_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
@@ -29,6 +30,7 @@ async function openProjectRequest(
   await detail.locator('[data-project-automation-open="true"]').click();
   const dialog = page.getByRole('dialog', { name: 'Automate Project' });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: PROJECT_AUTOMATION_LOCAL_COPY.providerPlanning }).click();
   await dialog.getByRole('button', { name: 'Full Project Request' }).click();
   await expect(
     dialog.getByRole('heading', { name: 'Full Project Request' }),

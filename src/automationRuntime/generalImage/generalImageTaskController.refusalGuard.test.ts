@@ -18,7 +18,7 @@ import { normalizeGeneralImageRefusalReason } from './generalImageRefusalGuard';
  */
 const STEER = 'refused before dispatch twice';
 const DISABLED = 'disabled for the rest of this task';
-type Outcome = 'refuse' | 'sent' | 'ok';
+type Outcome = 'refuse' | 'input' | 'local' | 'sent' | 'ok';
 
 const px = (values: readonly number[]) => encodeGeneralImagePixels(3, 1, new Uint8Array(values))!;
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...px([1,2,3,255, 4,5,6,255, 7,8,9,255]) };
@@ -26,7 +26,7 @@ const mask: GeneralImageAsset = { id: 'mask', name: 'Permission', role: 'mask', 
 const first = px([1,2,3,255, 40,50,60,255, 7,8,9,255]);
 const narrow = px([0,0,0,0, 0,0,0,255, 0,0,0,0]);
 const service = { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixed' };
-const refusal = () => new GeneralImageImageServiceError('input', 'notSent');
+const refusal = () => new GeneralImageImageServiceError('unknown', 'notSent');
 
 /** Ordinary reviewed REPAIR fixture (see generalImageTaskController.repairInput.test.ts) whose image edits follow `outcomes`. */
 async function repairFixture(outcomes: readonly Outcome[], options: Readonly<{ stubborn?: boolean }> = {}) {
@@ -62,6 +62,7 @@ async function repairFixture(outcomes: readonly Outcome[], options: Readonly<{ s
     imageEdit: vi.fn<GeneralImageWorkerPort['imageEdit']>(async () => {
       const outcome = outcomes[edits++] ?? 'refuse';
       if (outcome === 'refuse') throw refusal();
+      if (outcome === 'input') throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'token-count-rejected');
       if (outcome === 'sent') throw new GeneralImageImageServiceError('input', 'sent');
       const pixels = px([1,2,3,255, 40 + edits,50,60,255, 7,8,9,255]);
       return { pixels, workingOutput: await output(pixels, 'image-service'), summary: 'Repair', measurements: {}, chargedMicros: 10, costStatus: 'reported' };
@@ -74,7 +75,7 @@ async function repairFixture(outcomes: readonly Outcome[], options: Readonly<{ s
 
 /** Source-path fixture (see generalImageTaskController.deadline.test.ts): ordinary image edits from SOURCE. */
 function sourceFixture(outcomes: readonly Outcome[]) {
-  const planners: GeneralImageModelRequest[] = []; let edits = 0;
+  const planners: GeneralImageModelRequest[] = []; let edits = 0; let local = false;
   const one = encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))!;
   const asset: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...one };
   const worker: GeneralImageWorkerPort = {
@@ -82,15 +83,18 @@ function sourceFixture(outcomes: readonly Outcome[]) {
     propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
       if (request.role === 'planner') {
         planners.push(request);
+        if (edits > 0 && outcomes.includes('local') && !local) return generalImageTestTurn(request, { kind: 'experiment', program: 'local', explanation: 'Draw a replacement' });
+        if (local) return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Local edit', unmet: [] });
         if (request.imageServicesAllowed && edits < outcomes.length && planners.length < 20) return generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' });
         return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped', unmet: ['Appearance'] });
       }
       return generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'Not yet', issues: ['Not yet'] });
     }),
-    experiment: vi.fn(), cancel: vi.fn(async () => undefined),
+    experiment: vi.fn(async () => { local = true; return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([80, 20, 30, 255, 40, 50, 60, 255]))!, report: { summary: 'Added a lemon.', measurements: {} } }; }), cancel: vi.fn(async () => undefined),
     imageEdit: vi.fn(async () => {
       const outcome = outcomes[edits++] ?? 'refuse';
       if (outcome === 'refuse') throw refusal();
+      if (outcome === 'input') throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'token-count-rejected');
       if (outcome === 'sent') throw new GeneralImageImageServiceError('input', 'sent');
       return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([60 + edits, 20, 30, 255, 40, 50, 60, 255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const };
     }),
@@ -126,7 +130,7 @@ describe('repeated pre-dispatch image-edit refusals on the REPAIR path', () => {
     expect(plannerAfterEdit(f.worker, 1)?.feedback).not.toContain(STEER);
     const second = plannerAfterEdit(f.worker, 2)!;
     expect(second.feedback).toContain(STEER);
-    expect(second.feedback).toContain('input: The image service could not complete the request.');
+    expect(second.feedback).toContain('unknown: The image service could not complete the request.');
     expect(second.feedback).toContain('Python experiment on REPAIR or CURRENT input');
     expect(second.feedback).toContain('targetRegionId');
     expect(second.feedback).toContain('or finish');
@@ -176,4 +180,21 @@ describe('repeated pre-dispatch image-edit refusals on another path', () => {
     expect(plannerAfterEdit(f.worker, 4)?.imageServicesAllowed).toBe(false);
     f.controller.dispose();
   });
+});
+
+// A deterministic pricing refusal cannot be repaired by another paid planner turn.
+it('stops on the first deterministic input refusal, releases the image hold, and retains a closed actionable reason', async () => {
+  const f = sourceFixture(['input', 'input', 'input']);
+  await f.start();
+  expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+  expect(f.planners).toHaveLength(1);
+  expect(f.controller.getSnapshot()).toMatchObject({ phase: 'failed', imageCostMicros: 0, imageServiceFailure: 'token-count-rejected' });
+  expect(f.worker.experiment).not.toHaveBeenCalled();
+});
+
+it('retains local fallback provenance after model review, independently of the model summary', async () => {
+  const f = sourceFixture(['sent', 'local']);
+  await f.start();
+  expect(f.worker.experiment).toHaveBeenCalledTimes(1);
+  expect(f.controller.getSnapshot().candidates[0]).toMatchObject({ localFallback: true, summary: 'Added a lemon.', review: 'revise' });
 });

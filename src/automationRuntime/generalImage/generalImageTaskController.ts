@@ -1589,7 +1589,7 @@ export function createGeneralImageTaskController(
   };
 
   // ── 4. Candidate checks and review ────────────────────────────────────
-  const addCandidate = async (result: Extract<GeneralImageExperimentOutcome, { kind: 'candidate' }>, source: GeneralImageAsset, mask: GeneralImageAsset | null, claimed: readonly string[] = [], composition?: Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan }>, native?: Readonly<{ stagedId: string; step: GeneralImageNativeAdjustmentStep; measurement: GeneralImageMeasurement }>, comparison?: Readonly<{ baseline: GeneralImagePixels; mask: GeneralImageAsset | null }>, followupPermission?: GeneralImageAsset | null, deferPublication = false): Promise<GeneralImageCandidate | null> => {
+  const addCandidate = async (result: Extract<GeneralImageExperimentOutcome, { kind: 'candidate' }>, source: GeneralImageAsset, mask: GeneralImageAsset | null, claimed: readonly string[] = [], composition?: Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan }>, native?: Readonly<{ stagedId: string; step: GeneralImageNativeAdjustmentStep; measurement: GeneralImageMeasurement }>, comparison?: Readonly<{ baseline: GeneralImagePixels; mask: GeneralImageAsset | null }>, followupPermission?: GeneralImageAsset | null, deferPublication = false, localFallback = false): Promise<GeneralImageCandidate | null> => {
     if (!pixelsEqualShape(source, result.pixels)) return null;
     const detached = Object.freeze({ width: result.pixels.width, height: result.pixels.height, rgbaBase64: result.pixels.rgbaBase64 });
     const capturedInput = input, capturedEpoch = epoch, capturedRevision = view.intentRevision;
@@ -1611,6 +1611,7 @@ export function createGeneralImageTaskController(
       id: `candidate-${++candidateSequence}`, pixels: detached, summary: result.report.summary, measurement, ...(verifiedFacts ? { verifiedFacts } : {}),
       hardChecks: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? 'passed' : 'failed',
       review: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? input?.sharePreviews ? 'pending' : 'unreviewed' : 'rejected',
+      ...(localFallback || result.workingOutput?.kind === 'python' && view.attempts.filter(attempt => attempt.kind === 'image-edit').at(-1)?.outcome === 'failed' ? { localFallback: true } : {}),
       reviewSummary: measurement.maxOutsideMaskDelta !== null && measurement.maxOutsideMaskDelta > 0 ? explanationForMeasurement(measurement) : input?.sharePreviews ? 'The model is reviewing the shared evidence.' : 'No visual evidence was shared with the model.',
       reviewRevision: null,
       requirementIds: Object.freeze([...claimed]), metRequirementIds: Object.freeze([]),
@@ -2177,6 +2178,7 @@ export function createGeneralImageTaskController(
                 // Keep the computed price for the completed batch; new requests still reserve the configured ceiling.
                 if (arm.kind === 'candidate') imageBoundMicros = Math.max(imageBoundMicros, arm.receipt.reservedMicros);
                 if (arm.receipt.dispatch === 'notSent') { taskImageCeilings -= ceiling; taskImageCalls -= 1; }
+                if (arm.kind === 'failed' && arm.failure.kind === 'input' && arm.failure.dispatch === 'notSent') set({ imageServiceFailure: arm.failure.reason ?? 'invalid-input' });
                 if (arm.kind === 'failed') { failures.push({ option: retryOption ?? arm.receipt.ordinal + 1, kind: arm.failure.kind, dispatch: arm.failure.dispatch }); if (arm.failure.kind === 'auth' || arm.failure.kind === 'billing' || arm.failure.kind === 'model-unavailable') imageServiceBlocked = arm.failure.kind; const detail = VARIANTS_COPY.armFailed(arm.failure.kind, arm.failure.dispatch); recordAttempt('image-edit', 'failed', claimed, null, detail); journal('failure', detail); }
               }
               set({ imageCostMicros: assignmentReserved });
@@ -2217,6 +2219,7 @@ export function createGeneralImageTaskController(
           if (view.taskId === task && !disposed) set({ imageVariantsPending: !variantReviews.canReserve() || variantRevoke?.state === batch });
         }
         if (!live(runEpoch)) return;
+        if (view.imageServiceFailure) { fail(runEpoch, 'provider-unavailable', new GeneralImageImageServiceError('input', 'notSent', undefined, view.imageServiceFailure).message, hasDeliverable() ? 'partial' : 'failed'); return; }
         if (modelReceiptInvalid) { fail(runEpoch, 'invalid-receipt', MODEL_COPY.invalidReceipt); return; }
         set({ activeRequirementIds: [] });
         if (batch.revoked) {
@@ -2914,7 +2917,7 @@ export function createGeneralImageTaskController(
           if (released) { assignmentReserved -= reserved; taskImageCeilings -= reserved; }
           const blocked = classified && (classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable');
           if (blocked) imageServiceBlocked = classified.kind;
-          const reason = classified?.kind === 'billing' && classified.dispatch === 'notSent' ? VARIANTS_COPY.spendingLimit : blocked ? `Image service unavailable (${classified.kind}); fix its setup before starting a new task.` : 'The image-service call failed.';
+          const reason = classified?.reason ? classified.message : classified?.kind === 'billing' && classified.dispatch === 'notSent' ? VARIANTS_COPY.spendingLimit : blocked ? `Image service unavailable (${classified.kind}); fix its setup before starting a new task.` : 'The image-service call failed.';
           const accounting = released ? 'The request was not sent; its reservation was released.' : 'Its reservation remains spent.';
           set({ activeRequirementIds: [], imageCostMicros: assignmentReserved });
           recordAttempt(attemptKind, 'failed', claimed, null, `${reason} ${accounting}`, null, requestRevision);
@@ -2923,6 +2926,11 @@ export function createGeneralImageTaskController(
             const refusalPath: GeneralImageRefusalPath = usesRepair ? 'repair' : usesCurrent ? 'current' : 'source';
             const refusal = refusalGuard.refused(refusalPath, `${classified.kind}${classified.diagnostic ? ` ${classified.diagnostic.reason}` : ''}: ${classified.message}`);
             if (refusal.disabled) journal('failure', refusalPath === 'repair' ? `REPAIR image edits were refused before dispatch ${refusal.count} times in a row; they are no longer offered for this task.` : `Image edits on the ${refusalPath.toUpperCase()} path were refused before dispatch ${refusal.count} times in a row; image edits are disabled for this task.`);
+          }
+          if (classified?.kind === 'input' && classified.dispatch === 'notSent') {
+            set({ imageServiceFailure: classified.reason ?? 'invalid-input' });
+            fail(runEpoch, 'provider-unavailable', reason, hasDeliverable() ? 'partial' : 'failed');
+            return;
           }
           feedback = blocked ? `${reason} Continue with local work or finish.` : `${reason} ${accounting}`;
           continue;
@@ -2964,7 +2972,8 @@ export function createGeneralImageTaskController(
         feedback = 'The selected object region is no longer valid for this task.';
         continue;
       }
-      const candidate = await addCandidate(result, source, candidateMask, claimed, undefined, undefined, regionSelection ? { baseline: workingBase!, mask: candidateMask } : localSelection ? { baseline: workingBase!, mask: localSelection.footprint } : repairSelection ? { baseline: repairSelection.input.pixels, mask: repairSelection.footprint } : undefined);
+      const localFallback = proposal.kind === 'experiment' && view.attempts.filter(attempt => attempt.kind === 'image-edit').at(-1)?.outcome === 'failed';
+      const candidate = await addCandidate(result, source, candidateMask, claimed, undefined, undefined, regionSelection ? { baseline: workingBase!, mask: candidateMask } : localSelection ? { baseline: workingBase!, mask: localSelection.footprint } : repairSelection ? { baseline: repairSelection.input.pixels, mask: repairSelection.footprint } : undefined, undefined, false, localFallback);
       if (!live(runEpoch)) return;
       if (requestRevision !== view.intentRevision || pendingDirection !== null) continue;
       if (candidate === null) { recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'Candidate bytes or dimensions invalid.'; continue; }

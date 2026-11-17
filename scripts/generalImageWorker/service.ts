@@ -1485,7 +1485,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (failure.dispatch === 'notSent' && !child) { grant.cost -= ceiling; grant.imageCalls -= 1; }
         if (failure.kind === 'billing' || failure.kind === 'auth' || failure.kind === 'model-unavailable') grant.imageBlocked = true;
         const diagnostic = requestsImageDiagnostic ? parseGeneralImageImageResponseDiagnostic(failure.diagnostic) : null;
-        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(diagnostic ? { diagnostic } : {}) });
+        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(failure.reason ? { reason: failure.reason } : {}), ...(diagnostic ? { diagnostic } : {}) });
         return;
       }
       finally {if(referenceCall)referenceHost?.release(referenceCall);}

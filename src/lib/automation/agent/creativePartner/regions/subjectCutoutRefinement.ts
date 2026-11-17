@@ -1,6 +1,7 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
+import { measureSubjectCutoutQuality, subjectCutoutNeedsEdgeCheck } from './subjectCutoutQuality';
 import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
 
 export { subjectCutoutGrid, type SubjectCutoutGrid };
@@ -596,13 +597,23 @@ export function subjectMatteInteriorHoleFraction(width: number, height: number, 
 
 export type SubjectMatteConfidenceV1 = 'high' | 'low';
 
-/**
- * Flags automatic portrait-model cutouts on non-face, non-plain-background scenes where the mask
- * hugs a side border (such as a cropped passerby beside a product display), misses the central
- * frame, or lacks local colour separation across its contour so Ask can request one-click subject
- * confirmation instead of keeping the wrong area.
- */
+/** Source-supported contours and intact interiors are required even for a plain backdrop or a face. */
 export function assessSubjectMatteConfidenceV1(input: {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+  readonly subjectAlpha: Uint8Array;
+  readonly method?: SubjectCutoutMethod;
+  readonly hasFace: boolean;
+}): SubjectMatteConfidenceV1 {
+  if (assessSubjectMattePlacementV1(input) === 'low') return 'low';
+  const { width, height, rgba, subjectAlpha } = input;
+  if (width < 16 || height < 16 || rgba.length !== width * height * 4 || subjectAlpha.length !== width * height) return 'high';
+  return subjectCutoutNeedsEdgeCheck(measureSubjectCutoutQuality(width, height, rgba, subjectAlpha)) ? 'low' : 'high';
+}
+
+/** Inference fallback uses placement alone so advisory edge grading never changes an existing matte. */
+export function assessSubjectMattePlacementV1(input: {
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8Array;

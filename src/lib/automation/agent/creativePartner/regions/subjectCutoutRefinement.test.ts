@@ -291,13 +291,13 @@ describe('interior matte holes', () => {
     expect(assessSubjectMatteConfidenceV1(f)).toBe('low');
     expect(assessSubjectMatteConfidenceV1({ ...f, method: 'plain-background' })).toBe('low');
   });
-  it('weights missing area and ignores a tiny speck or background connected to the frame', () => {
+  it('ignores isolated specks but still checks subject-coloured cuts connected to the frame', () => {
     const f = fixture();
     for (const index of [3040, 3050, 3060, 4040, 4050]) f.subjectAlpha[index] = 0;
     expect(assessSubjectMatteConfidenceV1(f)).toBe('high');
     for (let y = 0; y < 36; y += 1) f.subjectAlpha.fill(0, y * f.width + 40, y * f.width + 46);
     expect(subjectMatteInteriorHoleFraction(f.width, f.height, f.subjectAlpha)).toBe(0);
-    expect(assessSubjectMatteConfidenceV1(f)).toBe('high');
+    expect(assessSubjectMatteConfidenceV1(f)).toBe('low');
   });
 });
 

@@ -887,6 +887,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts': ['marketplace-batch', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts': ['segmentation-worker-math', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts': ['segmentation-worker-math', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts': ['segmentation-worker-math', 'agent-run'],
   'src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.ts': ['agent-preparation-shared', 'agent-run'],
   'src/lib/automation/agent/creativePartner/resources/proofBufferPool.ts': ['agent-preparation-shared', 'agent-run'],

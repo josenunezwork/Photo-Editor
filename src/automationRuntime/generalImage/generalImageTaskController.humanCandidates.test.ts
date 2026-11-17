@@ -346,3 +346,19 @@ it('reports an uncertain retry separately from the released original attempt whi
     expect(f.controller.getSnapshot().candidates).toEqual(ready);
   } finally { f.controller.dispose(); }
 });
+
+it('ends a deterministic input-failed image batch without paying for planner repair', async () => {
+  const f = fixture();
+  const original = vi.mocked(f.worker.imageVariants!).getMockImplementation()!;
+  vi.mocked(f.worker.imageVariants!).mockImplementationOnce(async (request, signal) => {
+    const result = await original(request, signal);
+    const outcomes = result.outcomes.map(arm => ({ kind: 'failed' as const, receipt: { ...arm.receipt, dispatch: 'notSent' as const, dispatchedAt: null, retainedMicros: 0 }, failure: { code: 'image-service-failed' as const, kind: 'input' as const, dispatch: 'notSent' as const, reason: 'token-count-rejected' as const } }));
+    return { ...result, outcomes };
+  });
+  try {
+    await f.controller.start(f.input);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'failed', imageServiceFailure: 'token-count-rejected', imageCostMicros: 0 });
+    expect(f.worker.propose).toHaveBeenCalledOnce();
+    expect(f.canvas.publish).not.toHaveBeenCalled();
+  } finally { f.controller.dispose(); }
+});

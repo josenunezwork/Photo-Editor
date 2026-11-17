@@ -1,4 +1,4 @@
-import { openAIImageCostBound } from './imagePrices';
+import { openAIImageCostBound, openAIImageInputTokenBound } from './imagePrices';
 import { createImageVariantSelectorProvider } from './imageVariantSelectorProvider';
 import type { GeneralImageImageVariantSelectionBackend } from '@/lib/automation/generalImage/imageVariantTypes';
 import { requestProviderPreflight } from './providerPreflight';
@@ -305,7 +305,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     const geometry = imageEditGeometry(request.source.width, request.source.height);
     const sourcePixels = decodeGeneralImagePixels(request.source);
     const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
-    if (geometry === null || sourcePixels === null || (request.mask !== null && localMask === null)) throw new ImageServiceFailure('input', 'notSent', 'The image service cannot admit these source dimensions.');
+    if (geometry === null || sourcePixels === null || (request.mask !== null && localMask === null)) throw new ImageServiceFailure('input', 'notSent', 'The image service cannot admit these source dimensions.', undefined, 'invalid-input');
     const paddedSource = paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
     // OpenAI /v1/images/edits SSE partial streaming applies to single-image calls; native n=3 requests use batch JSON.
     const streamPartials = count === 1 && Boolean(onPartial) && configuredCap >= OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS;
@@ -322,18 +322,12 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     form.append('image[]', pngBlob(geometry.width, geometry.height, paddedSource), 'source.png');
     if (localMask !== null) form.set('mask', pngBlob(geometry.width, geometry.height, externalMask(localMask, request.source.width, request.source.height, geometry)), 'mask.png');
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
-    let counted: unknown;
-    try {
-      counted = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: form.get('model'), input: [{ role: 'user', content: [
-        { type: 'input_text', text: form.get('prompt') },
-        ...await Promise.all([...form.getAll('image[]'), ...(form.has('mask') ? [form.get('mask')!] : [])].map(async image => ({ type: 'input_image', image_url: 'data:image/png;base64,' + Buffer.from(await (image as Blob).arrayBuffer()).toString('base64'), detail: 'high' }))),
-      ] }] }) }, fetcher, signal, maximumResponseBytes: 65_536 });
-    } catch { throw new ImageServiceFailure('input', 'notSent', 'The image request cannot be priced because its input token count is unavailable.'); }
-    const totalBound = isRecord(counted) && finiteInteger(counted.input_tokens, 0, 10_000_000)
-      ? openAIImageCostBound({ model: String(form.get('model')), width: geometry.width, height: geometry.height, quality: 'auto', count, inputTokens: counted.input_tokens, partialImages: streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0 }) : null;
-    if (totalBound === null) throw new ImageServiceFailure('input', 'notSent', 'This image model or request has no reviewed price bound.');
+    const inputTokens = openAIImageInputTokenBound({ model: String(form.get('model')), prompt: String(form.get('prompt')), images: localMask === null ? [geometry] : [geometry, geometry] });
+    if (inputTokens === null) throw new ImageServiceFailure('input', 'notSent', 'This image model has no confirmed input-token formula for source and mask images. No image was sent and no generation was charged.', undefined, 'price-unavailable');
+    const totalBound = openAIImageCostBound({ model: String(form.get('model')), width: geometry.width, height: geometry.height, quality: 'auto', count, inputTokens, partialImages: streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0 });
+    if (totalBound === null) throw new ImageServiceFailure('input', 'notSent', 'This image model or request has no reviewed price bound.', undefined, 'price-unavailable');
     const reservedMicros = Math.ceil(totalBound / count);
-    if (reservedMicros > configuredCap || reservedMicros > request.maxCostMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs ${String(reservedMicros)} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`);
+    if (reservedMicros > configuredCap || reservedMicros > request.maxCostMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs ${String(reservedMicros)} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`, undefined, 'allowance-insufficient');
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     let response: Response;
     try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal, headers: { Authorization: 'Bearer ' + key }, body: form }); }

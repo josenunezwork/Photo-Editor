@@ -20,6 +20,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   unsupported: 'The engine could not make this change.',
   uncertain: 'Check your photo and History before trying again; the last edit may already be there.',
   resultReady: 'Your edit is ready.',
+  localFallback: 'Made locally after the image service failed. Inspect any drawn objects for a convincing photographic appearance.',
   onlyMarkedAreaChanged: 'Only the marked area changed',
   lowerResolutionChangedAreas: 'New areas are lower resolution than your photo.',
   slider: 'Drag to compare before and after',
@@ -69,7 +70,8 @@ export const GENERAL_IMAGE_TRY_AGAIN_REASONS: readonly Readonly<{ id: string; la
 ]);
 
 /** The full review stays in Details; only known affirmative openings lose reviewer wording. */
-export function generalImageResultHeadline(review: string, summary: string): string {
+export function generalImageResultHeadline(review: string, summary: string, localFallback = false): string {
+  if (localFallback) return GENERAL_IMAGE_CANVAS_RESULT_COPY.localFallback;
   const text = (review.trim() || summary.trim() || GENERAL_IMAGE_CANVAS_RESULT_COPY.resultReady).replace(/\s+/g, ' ');
   const sentence = text.match(/^.*?[.!?](?:\s|$)/)?.[0].trim() ?? text;
   const opening = sentence.match(/^(?:The (?:candidate|result|edit)|Candidate \d+) (?:visibly |successfully )?(adds|added|removes|removed|replaces|replaced|changes|changed|preserves|preserved|keeps|kept|recolors|recolours|brightens|softens|reduces|has added|has removed|has replaced) (.+)$/i);

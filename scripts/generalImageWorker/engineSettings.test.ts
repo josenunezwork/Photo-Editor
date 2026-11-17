@@ -101,7 +101,7 @@ describe('image service line', () => {
 
   it('names the provider and its per-request ceiling when it is on', async () => {
     expect(await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '2000000'], { GEMINI_API_KEY: 'present' }))
-      .toEqual({ name: 'Image service', ok: true, detail: 'On: gemini, up to $2.00 per image request. A task uses it only when the person allows it and sets an image limit.' });
+      .toEqual({ name: 'Image service', ok: true, detail: 'On: gemini, up to $2.00 per image request. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.' });
     expect((await imageService(['--image-cost-micros', '250000'], { OPENAI_API_KEY: 'present' }))?.detail).toContain('On: openai, up to $0.25 per image request.');
     expect((await imageService(['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session', '--image-provider', 'gemini', '--image-cost-micros', '1500000']))?.ok).toBe(true);
   });

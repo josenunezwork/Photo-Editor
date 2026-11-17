@@ -25,3 +25,11 @@ export function projectAutomationDiscardLocalWorkCopy(options: {
     title: 'Discard Local Work?',
   };
 }
+
+export const PROJECT_AUTOMATION_LOCAL_COPY = {
+  description: 'Choose a local recipe for these photos. Nothing is edited or queued until you review and run it.',
+  opening: 'Choose a local recipe, review the selected photos, then run it on the device.',
+  providerPlanning: 'Plan With AI…',
+  providerDescription: 'Plan an edit with AI, or switch to a local recipe. Nothing is edited or queued from this screen.',
+  another: 'Choose Another Recipe',
+};

@@ -55,3 +55,7 @@ it('maps actual task phases and leaves unknown or non-compute phases at Working'
 it('keeps a visual limitation following a review clause', () => {
   expect(generalImageResultHeadline('The candidate adds a balloon, after 3 attempts, but the hair is damaged.', '')).toBe('Added a balloon, after 3 attempts, but the hair is damaged.');
 });
+
+it('foregrounds local fallback provenance even when the model calls it a photographic success', () => {
+  expect(generalImageResultHeadline('Added a convincing photographic lemon.', 'Added a ripe lemon.', true)).toBe(COPY.localFallback);
+});

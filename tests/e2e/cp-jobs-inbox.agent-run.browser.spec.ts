@@ -46,7 +46,6 @@ async function queueBatchTreatment(page: Page, detail: Locator): Promise<Locator
   const planner = page.getByRole('dialog', { name: 'Automate Project' });
   await expect(planner).toBeVisible();
 
-  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
   await expect(planner.locator('#project-automation-recipe')).toHaveValue('social-pack-starter');
   const queue = planner.getByRole('button', { name: 'Queue Automation' });
   await expect(queue).toBeEnabled();

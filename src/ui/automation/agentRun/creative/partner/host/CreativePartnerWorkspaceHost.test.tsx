@@ -65,7 +65,11 @@ vi.mock('@/ui/automation/agentRun/creative/partner/AskSetSheet', () => ({
 }));
 
 vi.mock('@/ui/automation/agentRun/creative/partner/AskSetRuntime', () => ({
-  AskSetRuntime: ({ request }: { request: AskSetRequest }) => <output data-testid="set-draft">{JSON.stringify(request.intent)}</output>,
+  AskSetRuntime: ({ request, onReply }: { request: AskSetRequest; onReply: (reply: string, drafted: boolean, id?: string) => void }) => <>
+    <output data-testid="set-draft">{JSON.stringify(request.intent)}</output>
+    <button onClick={() => request.onReply?.('Set drafts ready', true)}>Finish set request</button>
+    <button onClick={() => onReply('Set kept', false, 'set-keep-action')}>Report set Keep</button>
+  </>,
 }));
 
 const seriesHost = vi.hoisted(() => ({ runtime: { dispose: vi.fn(), stop: vi.fn(), prepare: vi.fn() }, get: vi.fn(), peek: vi.fn(() => null) }));
@@ -1919,4 +1923,26 @@ it.each(['absent', 'origin-refused'] as const)('checks an unmet request once and
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
   expect(engineConnection.connect).not.toHaveBeenCalled();
   expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+});
+
+it('keeps a set request reply after a later button action, including in the project transcript', async () => {
+  sessionFixture();
+  const project = { id: 'set-reply-owner', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+    documents: [1, 2].map(n => ({ id: `reply-photo-${n}`, title: `Photo ${n}`, width: 4000, height: 3000,
+      layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `reply-tile-${n}` } })) };
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  useAgentWorkspaceStore.setState({ projectScopeId: project.id });
+  const key = askProjectConversationKey(project.id, project.createdAt);
+  const { readAskProjectConversation } = await import('./askProjectConversations');
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.change(composer, { target: { value: 'Make the products consistent on white' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Finish set request' }));
+  await waitFor(() => expect(readAskProjectConversation(key)[0]?.reply).toBe('Set drafts ready'));
+  fireEvent.click(screen.getByRole('button', { name: 'Report set Keep' }));
+  await waitFor(() => expect(readAskProjectConversation(key)).toHaveLength(2));
+  expect(readAskProjectConversation(key)[0]?.reply).toBe('Set drafts ready');
+  expect(readAskProjectConversation(key)[1]).toMatchObject({ role: 'assistant', text: 'Set kept' });
+  localStorage.removeItem(key);
 });
