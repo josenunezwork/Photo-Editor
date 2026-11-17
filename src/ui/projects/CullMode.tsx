@@ -702,8 +702,8 @@ export function CullMode() {
       tabIndex={-1}
     >
       {/* Control bar: Close, project + counter, live rating / flag readout, controls */}
-      <header className={`flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:px-4 ${persistenceFailure || currentPending ? 'sm:flex-wrap sm:py-2' : 'sm:h-12 sm:flex-nowrap sm:py-0'}`}>
-        <div className="flex min-w-0 flex-1 items-baseline gap-2 max-[479px]:order-1">
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:h-12 sm:flex-nowrap sm:px-4 sm:py-0">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden max-[479px]:order-1">
           {project ? (
             <span
               className="min-w-0 max-w-[9rem] shrink truncate text-[12px] font-medium text-secondary sm:max-w-[13rem]"
@@ -728,7 +728,7 @@ export function CullMode() {
         </div>
         <span aria-atomic="true" className="sr-only" data-cull-current-status="true" data-cull-status-generation={liveStatusGeneration.toString()} role="status">{liveStatus}</span>
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label="Rate this document" data-cull-rating="true">
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label="Rate this document" data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
             const filled = rating !== null && star <= rating;
             return (
@@ -752,7 +752,7 @@ export function CullMode() {
           })}
         </div>
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex items-center gap-1 max-[479px]:order-4" role="group" aria-label="Flag this document" data-cull-flag="true">
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" role="group" aria-label="Flag this document" data-cull-flag="true">
           <button
             aria-label="Flag as pick"
             aria-pressed={flag === 'pick'}
@@ -791,58 +791,7 @@ export function CullMode() {
           </button>
         </div>
 
-        {currentPending ? (
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 max-[479px]:w-full" data-cull-persistence-saving="true">
-            <span
-              aria-live={queuedClose === currentPending ? 'polite' : 'off'}
-              className="min-w-0 break-words text-[11px] leading-4 text-secondary"
-              role={queuedClose === currentPending ? 'status' : undefined}
-            >
-              {queuedClose === currentPending
-                ? cullPersistenceClosingAfterSave(currentPending.action, currentPending.documentTitle)
-                : cullPersistenceSaving(currentPending.action, currentPending.documentTitle)}
-            </span>
-            <button
-              aria-label={cullPersistenceCloseNowLabel(currentPending.action, currentPending.documentTitle)}
-              className="focus-ring rounded border border-border bg-panel-raised px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-              data-cull-close-now="true"
-              onClick={closeNow}
-              type="button"
-            >
-              {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
-            </button>
-            <span className="min-w-0 break-words text-[10px] leading-4 text-muted">
-              {CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
-            </span>
-          </div>
-        ) : null}
-
-        {persistenceFailure ? (
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 rounded border border-danger bg-danger-surface px-2 py-1" data-cull-persistence-error="true" role="alert">
-            <span className="min-w-0 break-words text-[11px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
-            <button
-              aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
-              className="focus-ring rounded border border-danger px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
-              onClick={() => void persistMutation(persistenceFailure)}
-              ref={retrySaveRef}
-              type="button"
-            >
-              Retry
-            </button>
-            <button
-              aria-label={cullPersistenceContinueLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
-              className="focus-ring rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-10"
-              data-cull-persistence-continue="true"
-              onClick={continueWithoutSaving}
-              ref={continueWithoutSavingRef}
-              type="button"
-            >
-              {CULL_PERSISTENCE_CONTINUE_LABEL}
-            </button>
-          </div>
-        ) : null}
-
-        <div aria-busy={persistencePending ? true : undefined} className="flex items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
           <button aria-disabled={interactionBlocked} aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => navigate(-1)} type="button">
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </button>
@@ -854,7 +803,7 @@ export function CullMode() {
         <button
           aria-disabled={persistenceFailure !== null}
           aria-label="Close cull mode"
-          className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-[479px]:order-2"
+          className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-[479px]:order-2"
           data-cull-close="true"
           onClick={onClose}
           type="button"
@@ -864,9 +813,57 @@ export function CullMode() {
         </button>
       </header>
 
-      {/* Key legend on its own row from sm up: the header keeps the photo name at
-          1280 and 1440 widths, and the "& next" keys stay visible at every desktop size. */}
-      {persistenceFailure || currentPending ? null : (
+      {/* Secondary bar: save recovery, active save status, or the desktop key legend.
+          Keeping save feedback out of the primary header prevents long filenames from
+          compressing and overlapping the photo title, rating stars, and flag buttons. */}
+      {persistenceFailure ? (
+        <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-b border-danger bg-danger-surface px-2 py-1 sm:px-4" data-cull-persistence-error="true" role="alert">
+          <span className="min-w-0 flex-1 break-words text-[11px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
+          <button
+            aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
+            className="focus-ring shrink-0 rounded border border-danger px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
+            onClick={() => void persistMutation(persistenceFailure)}
+            ref={retrySaveRef}
+            type="button"
+          >
+            Retry
+          </button>
+          <button
+            aria-label={cullPersistenceContinueLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
+            className="focus-ring shrink-0 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-10"
+            data-cull-persistence-continue="true"
+            onClick={continueWithoutSaving}
+            ref={continueWithoutSavingRef}
+            type="button"
+          >
+            {CULL_PERSISTENCE_CONTINUE_LABEL}
+          </button>
+        </div>
+      ) : currentPending ? (
+        <div className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-panel px-2 py-1 sm:flex-nowrap sm:px-4" data-cull-persistence-saving="true">
+          <span
+            aria-live={queuedClose === currentPending ? 'polite' : 'off'}
+            className="min-w-0 shrink truncate text-[11px] leading-4 text-secondary"
+            role={queuedClose === currentPending ? 'status' : undefined}
+          >
+            {queuedClose === currentPending
+              ? cullPersistenceClosingAfterSave(currentPending.action, currentPending.documentTitle)
+              : cullPersistenceSaving(currentPending.action, currentPending.documentTitle)}
+          </span>
+          <button
+            aria-label={cullPersistenceCloseNowLabel(currentPending.action, currentPending.documentTitle)}
+            className="focus-ring inline-flex h-6 shrink-0 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            data-cull-close-now="true"
+            onClick={closeNow}
+            type="button"
+          >
+            {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
+          </button>
+          <span className="min-w-0 truncate text-[10px] leading-4 text-muted">
+            {CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
+          </span>
+        </div>
+      ) : (
         <div className="hidden h-6 shrink-0 items-center border-b border-border bg-panel px-4 sm:flex">
           <span
             className="min-w-0 truncate text-[10px] text-muted"

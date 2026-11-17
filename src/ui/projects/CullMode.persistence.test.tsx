@@ -150,7 +150,10 @@ describe('CullMode persistence', () => {
     fireEvent.keyDown(window, { key: '5' });
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     fireEvent.keyDown(window, { key: '4' });
-    expect(document.querySelector('[data-cull-persistence-saving]')?.textContent).toContain('Saving the rating for “First photo”…');
+    const savingBanner = document.querySelector('[data-cull-persistence-saving]');
+    expect(savingBanner?.textContent).toContain('Saving the rating for “First photo”…');
+    expect(savingBanner?.closest('header')).toBeNull();
+    expect(document.querySelector('[data-cull-mode] header')?.className).toContain('sm:flex-nowrap');
     expect(ratingButton.getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Next document' }).getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(ratingButton);
