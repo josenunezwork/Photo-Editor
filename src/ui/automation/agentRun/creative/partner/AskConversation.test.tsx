@@ -145,7 +145,7 @@ describe('Ask compact transcript', () => {
     expect(requests[1]!.className).toContain('border');
     expect(screen.getByText(words.trim()).getAttribute('title')).toBe(words);
     expect(screen.getByText(words.trim()).className).toContain('line-clamp-2');
-    expect(screen.getByText('First reply').className).toContain('truncate');
+    expect(screen.getByText('First reply.').className).toContain('truncate');
     expect(screen.getAllByText('Latest reply')).toHaveLength(1);
   });
 
