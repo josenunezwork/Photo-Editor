@@ -383,6 +383,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskReferences.ts' },
   { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskStore.ts' },
   { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/localSegmentationAcceptedStore.ts' },
