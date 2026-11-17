@@ -33,7 +33,8 @@ describe('CanvasView displayed-frame terminal protocol', () => {
     // The compositor effect's dependency array closes this slice. It listed no
     // marker of its own while an exhaustive-deps directive sat on that line;
     // `canvasGeneration` is the first dependency and belongs to the effect.
-    const cleanup = callbackBody('return () => {\n      renderHaltedRef.current = true;', '\n    };\n  }, [canvasGeneration,');
+    // Releasing the lazy renderer's initializer handle comes first; it is not a lease or a notification.
+    const cleanup = callbackBody('return () => {\n      if (initializeRendererRef.current === initialize) initializeRendererRef.current = null;\n      renderHaltedRef.current = true;', '\n    };\n  }, [canvasGeneration,');
     const renderFailure = callbackBody('} catch (error) {\n          renderHaltedRef.current = true;', '\n        }\n      }');
     const generationCleanup = callbackBody('useEffect(() => () => {\n    renderHaltedRef.current = true;', '\n\n  // Dispose the GPU backup');
 
