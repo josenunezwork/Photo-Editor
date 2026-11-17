@@ -9,6 +9,7 @@ import {
 interface GridPorts {
   projectId: string;
   shown: readonly LibraryDocumentRef[];
+  reset?: number;
   /** Triage reasons by photo id; a row holding one is taller by the reason box. */
   reasons: ReadonlyMap<string, string>;
   selected: ReadonlySet<string>;
@@ -26,7 +27,7 @@ interface GridPorts {
 
 /** The grid's content width and the pane's viewport in the grid's own coordinates. */
 interface GridViewport { width: number; top: number; height: number }
-interface Reveal { id: string; focus: boolean; block: ScrollLogicalPosition; attempts: number }
+interface Reveal { id: string; focus: boolean; block: ScrollLogicalPosition; attempts: number; minReset?: number }
 
 const EMPTY_RANGE: ProjectGridRange = { startRow: 0, endRow: 0 };
 
@@ -83,8 +84,15 @@ export function useProjectGridInteraction(ports: GridPorts) {
   const pendingRestore = useRef<number | null>(null);
   const persistTimer = useRef<number | null>(null);
   const revealer = useRef<(index: number, focus: boolean, block: ScrollLogicalPosition) => void>(() => undefined);
-  /** Stable across renders so effects can depend on it; a photo that is not shown yet is revealed once it is. */
-  const revealPhoto = useCallback((id: string, block: ScrollLogicalPosition) => {
+  /**
+   * Stable across renders so effects can depend on it; a photo that is not shown yet, or whose projection is
+   * resetting in the same turn (`afterCommit`), is revealed once the new projection commits.
+   */
+  const revealPhoto = useCallback((id: string, block: ScrollLogicalPosition, options?: { afterCommit?: boolean; minReset?: number }) => {
+    if (options?.afterCommit || options?.minReset !== undefined) {
+      pendingReveal.current = { id, focus: false, block, attempts: 0, minReset: options.minReset };
+      return;
+    }
     const index = latest.current.indexById.get(id);
     if (index !== undefined) revealer.current(index, false, block);
     else pendingReveal.current = { id, focus: false, block, attempts: 0 };
@@ -101,16 +109,17 @@ export function useProjectGridInteraction(ports: GridPorts) {
    * Re-renders only when the measured width or the rows that should be mounted change, not on every scroll event.
    * The decision is taken here rather than in a state updater, so an unchanged window never calls the detail view.
    */
-  const syncViewport = () => {
+  const syncViewport = (): boolean => {
     const next = readViewport();
-    if (!next) return;
+    if (!next) return false;
     const { viewport: current, layout: currentLayout, range: currentRange } = latest.current;
     if (current && currentLayout && current.width === next.width && current.height === next.height) {
       const nextRange = projectGridRange(currentLayout, next.top, next.height);
-      if (nextRange.startRow === currentRange.startRow && nextRange.endRow === currentRange.endRow) return;
+      if (nextRange.startRow === currentRange.startRow && nextRange.endRow === currentRange.endRow) return false;
     }
     latest.current = { ...latest.current, viewport: next };
     setViewport(next);
+    return true;
   };
 
   const setFocusedPhoto = (id: string | null, index: number) => {
@@ -144,11 +153,11 @@ export function useProjectGridInteraction(ports: GridPorts) {
     scrollToRow(index, block);
   };
   /** Scrolls the pane to a row from the estimated layout; the photo's own scrollIntoView corrects it once mounted. */
-  const scrollToRow = (index: number, block: ScrollLogicalPosition) => {
+  const scrollToRow = (index: number, block: ScrollLogicalPosition): boolean => {
     const pane = ports.pane.current;
     const grid = gridRef.current;
     const currentLayout = latest.current.layout;
-    if (!pane || !grid || !currentLayout) return;
+    if (!pane || !grid || !currentLayout) return false;
     const row = Math.floor(index / currentLayout.columns);
     const gridTop = grid.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop + pane.scrollTop;
     const rowTop = gridTop + currentLayout.offsets[row];
@@ -156,7 +165,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     if (block === 'center') pane.scrollTop = (rowTop + rowBottom - pane.clientHeight) / 2;
     else if (rowTop < pane.scrollTop || block === 'start') pane.scrollTop = rowTop;
     else pane.scrollTop = rowBottom - pane.clientHeight;
-    syncViewport();
+    return syncViewport();
   };
 
   useLayoutEffect(() => {
@@ -178,6 +187,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     revealer.current = reveal;
     const grid = gridRef.current;
     const pane = ports.pane.current;
+    let scheduled = false;
     if (grid && layout) {
       const tile = grid.querySelector<HTMLElement>('[data-project-doc-tile]');
       const reason = grid.querySelector<HTMLElement>('[data-project-triage-reason]');
@@ -186,15 +196,16 @@ export function useProjectGridInteraction(ports: GridPorts) {
       if (tileHeightNow > 0 && (measured?.key !== metricsKey || Math.abs(measured.tile - tileHeightNow) > 0.5
         || (reasonHeightNow > 0 && Math.abs(measured.reason - reasonHeightNow) > 0.5))) {
         setMeasured({ key: metricsKey, tile: tileHeightNow, reason: reasonHeightNow || (measured?.key === metricsKey ? measured.reason : 0) });
+        scheduled = true;
       }
       if (pane && pendingRestore.current !== null) {
         if (Math.abs(pane.scrollTop - pendingRestore.current) > 1) pane.scrollTop = pendingRestore.current;
         pendingRestore.current = null;
       }
     }
-    syncViewport();
+    if (syncViewport()) scheduled = true;
     const wanted = pendingReveal.current;
-    if (wanted) {
+    if (wanted && (wanted.minReset === undefined || (ports.reset ?? 0) >= wanted.minReset)) {
       if (!indexById.has(wanted.id)) pendingReveal.current = null;
       else {
         const target = photoTarget(grid, wanted.id);
@@ -205,7 +216,10 @@ export function useProjectGridInteraction(ports: GridPorts) {
         } else if (layout && wanted.attempts < 3) {
           // The first measured commit, or a corrected row estimate, can leave the photo just outside the window.
           wanted.attempts += 1;
-          scrollToRow(indexById.get(wanted.id) ?? 0, wanted.block);
+          if (scrollToRow(indexById.get(wanted.id) ?? 0, wanted.block)) scheduled = true;
+          if (!scheduled) pendingReveal.current = null;
+        } else if (!scheduled) {
+          pendingReveal.current = null;
         }
       }
     }
@@ -309,6 +323,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     tabStopId,
     /** Scrolls a shown photo into view even when its row is not mounted yet. */
     revealPhoto,
+    isRevealing: (id: string) => pendingReveal.current?.id === id,
     quickLook,
     quickLookIndex,
     stepQuickLook,

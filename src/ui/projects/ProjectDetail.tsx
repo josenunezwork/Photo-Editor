@@ -397,6 +397,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const mountedDetailsRef = useRef<string | null>(null);
   const [versionsPopover, setVersionsPopover] = useState<{ projectId: string; refId: string } | null>(null);
   const versionsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [pendingVersionOpen, setPendingVersionOpen] = useState<
+    | { kind: 'inspection'; refId: string }
+    | { kind: 'restore'; refId: string; target: ProjectVersionRestoreTarget; resolve: (outcome: ProjectVersionViewOutcome) => void }
+    | null
+  >(null);
+  const pendingVersionOpenRef = useRef(pendingVersionOpen);
+  pendingVersionOpenRef.current = pendingVersionOpen;
   const restoreVisitRef = useRef<{ target: ProjectVersionRestoreTarget; trigger: HTMLButtonElement | null;
     active: boolean; focusOwner?: Element | null; reviewTarget?: VersionReviewTarget } | null>(null);
   const [flattenedAddPending, setFlattenedAddPending] = useState<{
@@ -415,7 +422,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   // A triage result lists picks in its own order; one id index keeps the projection linear for a 5,000-photo project.
   const visibleDocuments = useMemo(() => {
     if (!triageResult || triageResult.request.kind === 'eyes') return photoQuery.visibleDocuments;
-    const shownById = new Map(photoQuery.visibleDocuments.map(photo => [photo.id, photo]));
+    const shownById = new Map<string, LibraryDocumentRef>();
+    for (const photo of photoQuery.visibleDocuments) if (!shownById.has(photo.id)) shownById.set(photo.id, photo);
     return triageResult.photos.flatMap(pick => { const ref = shownById.get(pick.id); return ref ? [ref] : []; });
   }, [triageResult, photoQuery.visibleDocuments]);
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
@@ -475,19 +483,28 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const [versionInspectionNotice, setVersionInspectionNotice] = useState<string | null>(null);
   const isCurrentSelectionView = selection.isCurrentView;
   const visibleSelectedCount = visibleDocuments.filter(ref => selection.ids.has(ref.id)).length;
+  const retirePendingVersionOpen = (outcome: Exclude<ProjectVersionViewOutcome, 'shown'> = 'unavailable') => {
+    const pending = pendingVersionOpenRef.current;
+    if (!pending) return;
+    pendingVersionOpenRef.current = null;
+    setPendingVersionOpen(null);
+    if (pending.kind === 'restore') pending.resolve(outcome);
+  };
   useLayoutEffect(() => {
     const projectId = project.id;
+    retirePendingVersionOpen();
     restoreVisitRef.current = null;
     versionsTriggerRef.current = null;
     setRestoreTarget(null); setPhotoDetailsRefId(null); setVersionsPopover(null); setVersionInspectionNotice(null);
     const unsubscribe = useLibraryStore.subscribe((next, previous) => {
       if (next.hubSection === 'projects' && next.hubProjectId === projectId && next.cullRequest === null && next.projectAutomationProjectId === null
         && previous.hubSection === 'projects' && previous.hubProjectId === projectId && previous.cullRequest === null && previous.projectAutomationProjectId === null) return;
+      retirePendingVersionOpen();
       restoreVisitRef.current = null;
       versionsTriggerRef.current = null;
       setRestoreTarget(null); setPhotoDetailsRefId(null); setVersionsPopover(null); setVersionInspectionNotice(null);
     });
-    return () => { restoreVisitRef.current = null; versionsTriggerRef.current = null; unsubscribe(); };
+    return () => { retirePendingVersionOpen(); restoreVisitRef.current = null; versionsTriggerRef.current = null; unsubscribe(); };
   }, [project.id]);
   useLayoutEffect(() => {
     const visit = restoreVisitRef.current;
@@ -514,7 +531,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const photoRename = useProjectPhotoRename(project, selection.reserveWork);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const grid = useProjectGridInteraction({
-    projectId: project.id, shown: visibleDocuments, reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef,
+    projectId: project.id, shown: visibleDocuments, reset: photoQuery.resetVersion, reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: ref => { if (ref.source.kind !== 'placeholder') void handleOpenDocument(ref); },
@@ -531,6 +548,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   });
   useProjectEditingSession(project, openSession.sessions);
   const clearPhotoQuery = photoQuery.clear;
+  const photoQueryResetRef = useRef(photoQuery.resetVersion);
+  photoQueryResetRef.current = photoQuery.resetVersion;
   useLayoutEffect(() => {
     if (!inspectionRequest || inspectionRequest.projectId !== project.id) return;
     // Consume after the detail has mounted: Strict Mode replays mount effects and resets popovers.
@@ -545,17 +564,53 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       if (currentProject !== project || currentRef?.source.kind !== 'snapshot') {
         setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.unavailable); return;
       }
+      retirePendingVersionOpen();
+      const minReset = photoQueryResetRef.current + 1;
       clearPhotoQuery();
+      if (useProjectTriageStore.getState().view) clearProjectTriage();
       mountedDetailsRef.current = null;
+      const nextPending = { kind: 'inspection' as const, refId: inspectionRequest.refId };
+      pendingVersionOpenRef.current = nextPending;
+      setPendingVersionOpen(nextPending);
+      setVersionInspectionNotice(null);
       setPhotoDetailsRefId(inspectionRequest.refId);
       setVersionsPopover({ projectId: project.id, refId: inspectionRequest.refId });
-      setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.shown);
-      revealGridPhoto(inspectionRequest.refId, 'nearest');
+      revealGridPhoto(inspectionRequest.refId, 'nearest', { afterCommit: true, minReset });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [inspectionRequest, project, isCurrentSelectionView, clearPhotoQuery, versionInspectionBlocked, revealGridPhoto]);
 
+  const settlePendingVersionOpen = (refId: string) => {
+    const pending = pendingVersionOpenRef.current;
+    if (!pending || pending.refId !== refId) return;
+    pendingVersionOpenRef.current = null;
+    setPendingVersionOpen(null);
+    mountedDetailsRef.current = refId;
+    if (pending.kind === 'inspection') {
+      setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.shown);
+    } else {
+      closeRestoreVersion(pending.target);
+      pending.resolve('shown');
+    }
+  };
+
   useLayoutEffect(() => {
+    if (pendingVersionOpen && pendingVersionOpenRef.current === pendingVersionOpen) {
+      const targeted = photoDetailsRefId === pendingVersionOpen.refId
+        && versionsPopover?.projectId === project.id
+        && versionsPopover.refId === pendingVersionOpen.refId;
+      const mountedSnapshot = targeted && grid.window.items.some(ref => ref.id === pendingVersionOpen.refId && ref.source.kind === 'snapshot');
+      if (!mountedSnapshot && !(targeted && grid.isRevealing(pendingVersionOpen.refId))) {
+        pendingVersionOpenRef.current = null;
+        setPendingVersionOpen(null);
+        mountedDetailsRef.current = null;
+        setPhotoDetailsRefId(current => current === pendingVersionOpen.refId ? null : current);
+        setVersionsPopover(current => current?.refId === pendingVersionOpen.refId ? null : current);
+        if (pendingVersionOpen.kind === 'inspection') setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.unavailable);
+        else pendingVersionOpen.resolve('unavailable');
+        return;
+      }
+    }
     if (photoDetailsRefId === null) {
       mountedDetailsRef.current = null;
       return;
@@ -570,7 +625,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       setPhotoDetailsRefId(null);
       setVersionsPopover(current => current?.refId === photoDetailsRefId ? null : current);
     }
-  }, [photoDetailsRefId, grid.window.items]);
+  }, [pendingVersionOpen, photoDetailsRefId, versionsPopover, project.id, grid]);
 
   // A Hub hit clears obstructing discovery criteria before the existing next-frame reveal.
   useEffect(() => {
@@ -971,19 +1026,25 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       return { status: 'unconfirmed', ...(error instanceof Error ? { reason: error.message.slice(0, 1024) } : {}) };
     } finally { request.finish(); }
   };
-  const viewRestoreVersions = (target: ProjectVersionRestoreTarget): ProjectVersionViewOutcome => {
+  const viewRestoreVersions = (target: ProjectVersionRestoreTarget): ProjectVersionViewOutcome | Promise<ProjectVersionViewOutcome> => {
     const visit = restoreVisitRef.current;
     if (!visit?.active || visit.target !== target || target.projectId !== project.id || !selection.isCurrentView()) return 'unavailable';
     if (documentWorkRef.current) return 'busy';
     const ref = useLibraryStore.getState().projects.find(entry => entry.id === target.projectId)?.documents.find(entry => entry.id === target.ref.id);
     if (ref?.source.kind !== 'snapshot') return 'unavailable';
+    retirePendingVersionOpen();
+    const minReset = photoQueryResetRef.current + 1;
     photoQuery.clear();
+    if (triageResult) clearProjectTriage();
     mountedDetailsRef.current = null;
     setPhotoDetailsRefId(target.ref.id);
     setVersionsPopover({ projectId: target.projectId, refId: target.ref.id });
-    revealGridPhoto(target.ref.id, 'nearest');
-    closeRestoreVersion(target);
-    return 'shown';
+    revealGridPhoto(target.ref.id, 'nearest', { afterCommit: true, minReset });
+    return new Promise<ProjectVersionViewOutcome>(resolve => {
+      const nextPending = { kind: 'restore' as const, refId: target.ref.id, target, resolve };
+      pendingVersionOpenRef.current = nextPending;
+      setPendingVersionOpen(nextPending);
+    });
   };
 
   const handleExportDocument = async (ref: LibraryDocumentRef) => {
@@ -2077,6 +2138,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                             data-doc-versions-popover={ref.id}
                             onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
                             onPointerDown={(event) => event.stopPropagation()}
+                            ref={element => {
+                              if (element) settlePendingVersionOpen(ref.id);
+                            }}
                             sideOffset={6}
                           >
                             <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold text-secondary">

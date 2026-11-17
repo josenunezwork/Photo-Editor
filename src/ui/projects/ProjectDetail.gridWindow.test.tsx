@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -30,6 +31,10 @@ vi.mock('./ProjectGridThumbnail', () => ({
 }));
 
 import { ProjectDetail } from './ProjectDetail';
+import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
+import { PROJECT_GRID_COPY } from './projectGridCopy';
+import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
+import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
 
 // jsdom has no layout, so the scroll pane, the grid and the tiles get the boxes a 1200 × 800 pane would give them:
 // 6 columns of 170px tiles on a 178px row stride, with the grid starting 400px down the pane.
@@ -54,9 +59,12 @@ const isPane = (element: Element) => element.hasAttribute('data-project-detail')
 const isGrid = (element: Element) => element.hasAttribute('data-project-doc-grid');
 const pane = () => document.querySelector<HTMLElement>('[data-project-detail]')!;
 
+let paneWidth = PANE_WIDTH;
+let paneHeight = PANE_HEIGHT;
+
 beforeAll(() => {
-  Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get(this: Element) { return isPane(this) || isGrid(this) ? PANE_WIDTH : 0; } });
-  Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get(this: Element) { return isPane(this) ? PANE_HEIGHT : 0; } });
+  Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get(this: Element) { return isPane(this) || isGrid(this) ? paneWidth : 0; } });
+  Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get(this: Element) { return isPane(this) ? paneHeight : 0; } });
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get(this: HTMLElement) {
     if (this.hasAttribute('data-project-triage-reason')) return 40;
     if (!this.hasAttribute('data-project-doc-tile')) return 0;
@@ -81,6 +89,8 @@ afterAll(() => {
 const scrolled = vi.fn<(element: Element, options?: ScrollIntoViewOptions | boolean) => void>();
 beforeEach(() => {
   localStorage.clear();
+  paneWidth = PANE_WIDTH;
+  paneHeight = PANE_HEIGHT;
   thumbnails.renders = 0;
   scrolled.mockReset();
   Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options?: ScrollIntoViewOptions | boolean) { scrolled(this, options); };
@@ -96,8 +106,8 @@ function photos(): LibraryDocumentRef[] {
   }));
 }
 
-function renderLargeProject(): LibraryProject {
-  const project: LibraryProject = { id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: photos() };
+function renderLargeProject(documents = photos()): LibraryProject {
+  const project: LibraryProject = { id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents };
   useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id, hubSearchHitRefId: null,
     cullRequest: null, projectAutomationProjectId: null });
   render(
@@ -273,5 +283,68 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(document.querySelector('[data-project-doc-details="ref-1"]')).toBeNull();
     scrollPaneTo(0);
     expect(document.querySelector('[data-project-doc-details="ref-1"]')).toBeNull();
+  });
+
+  it('reveals a far photo after View Versions clears a filter and reports success only once its panel mounts', async () => {
+    const version = { id: 'version-1', savedAt: Date.UTC(2026, 8, 26, 12, 0, 0), tileDocumentId: 'ver-tile-1', estimatedBytes: 1024, revisionAtSave: 1, title: 'Retouched' };
+    const docs = photos().map(ref => ref.id === 'ref-1800' ? { ...ref, versions: [version] } : ref);
+    renderLargeProject(docs);
+
+    fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'Product 1800' } });
+    expect(mountedIds()).toEqual(['ref-1800']);
+    fireEvent.click(target('ref-1800')!);
+
+    act(() => useEditorStore.setState({ hubOpen: false, document: null }));
+    act(() => {
+      expect(requestProjectVersionInspection('catalogue', 'ref-1800')).toBe(true);
+    });
+    expect(screen.queryByText(PROJECT_VERSION_SAVE_COPY.shown)).toBeNull();
+
+    await act(async () => {
+      await new Promise(resolve => window.requestAnimationFrame(resolve));
+    });
+    expect((document.querySelector('[data-project-photo-title]') as HTMLInputElement).value).toBe('');
+    expect(target('ref-1800')).not.toBeNull();
+    expect(target('ref-1800')!.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('[data-doc-versions-popover="ref-1800"]')).not.toBeNull();
+    expect(screen.getByText(PROJECT_VERSION_SAVE_COPY.shown)).toBeTruthy();
+  });
+
+  it('mounts the versions panel after Restore Version View Versions clears a filter, and fails closed if unmountable', async () => {
+    const version = { id: 'version-1', savedAt: Date.UTC(2026, 8, 26, 12, 0, 0), tileDocumentId: 'ver-tile-1', estimatedBytes: 1024, revisionAtSave: 1, title: 'Retouched' };
+    const docs = photos().map(ref => ref.id === 'ref-1800' ? { ...ref, versions: [version] } : ref);
+    const restore = vi.fn().mockRejectedValueOnce(new Error('Restore write failed.'));
+    useLibraryStore.setState({ restoreDocumentVersion: restore });
+    const user = userEvent.setup();
+    renderLargeProject(docs);
+
+    fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'Product 1800' } });
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Product 1800') }));
+    await user.click(screen.getByRole('button', { name: 'Versions of Product 1800 (1)' }));
+    const description = projectVersionDescription(version, 1, 1);
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersion(description) }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionTitle }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Restore write failed.');
+
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionView }));
+    expect(screen.queryByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).toBeNull();
+    expect(target('ref-1800')).not.toBeNull();
+    expect(document.querySelector('[data-doc-versions-popover="ref-1800"]')).not.toBeNull();
+
+    cleanup();
+    paneWidth = 0;
+    paneHeight = 0;
+    renderLargeProject(docs);
+    act(() => useEditorStore.setState({ hubOpen: false, document: null }));
+    act(() => {
+      expect(requestProjectVersionInspection('catalogue', 'ref-1800')).toBe(true);
+    });
+    await act(async () => {
+      await new Promise(resolve => window.requestAnimationFrame(resolve));
+    });
+    expect(document.querySelector('[data-doc-versions-popover="ref-1800"]')).toBeNull();
+    expect(screen.queryByText(PROJECT_VERSION_SAVE_COPY.shown)).toBeNull();
+    expect(screen.getByText(PROJECT_VERSION_SAVE_COPY.unavailable)).toBeTruthy();
+    expect(document.querySelector('[data-project-continue]')?.getAttribute('aria-disabled')).toBe('false');
   });
 });
