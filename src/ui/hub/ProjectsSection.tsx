@@ -860,7 +860,7 @@ export function ProjectsSection() {
                           {remote.status === 'readable' && remote.thumbnail ? (
                             <img alt="" className="h-full w-full object-contain" src={remote.thumbnail} />
                           ) : (
-                            <div className="grid h-full w-full place-items-center text-muted">
+                            <div className="grid h-full w-full place-items-center text-secondary">
                               <Cloud aria-hidden="true" className="h-8 w-8" />
                             </div>
                           )}
