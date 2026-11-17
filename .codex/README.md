@@ -839,3 +839,9 @@ Single investigations and repairs that did not belong to a numbered series.
 |---|---|
 | [psd2-canonical-mask-hydration.md](psd2-canonical-mask-hydration.md) | Canonical persisted-mask upload, source orientation and native save/reopen preservation. |
 | [psd3-explicit-sampler-bindings.md](psd3-explicit-sampler-bindings.md) | Deterministic optional sampler bindings for nested compositor and layer-style draws. |
+
+## Project methods
+
+| Spec | Scope |
+|---|---|
+| [meth1-project-methods.md](meth1-project-methods.md) | Engine authors a reusable method from confirmed samples; the device runs it on every photo; failures need a check. |
