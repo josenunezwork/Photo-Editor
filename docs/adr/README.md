@@ -155,3 +155,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0146 | [Install Precache Carries the Offline Save Path](0146-offline-save-path-precache.md) |
 | 0147 | [Project Automation Keeps Its Results; Budgets for Project Work](0147-project-round-decisions-and-budgets.md) |
 | 0148 | [Optional Review and Export Dialogs Load on First Use](0148-optional-review-surfaces-load-on-first-use.md) |
+| 0149 | [Core Project-Grid Interaction Is Installed](0149-core-grid-interaction-is-installed.md) |

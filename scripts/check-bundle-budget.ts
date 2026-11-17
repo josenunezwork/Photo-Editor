@@ -141,7 +141,9 @@ export const BOOT_GZIP_BUDGET_BYTES = 695 * KB;
 // installed so saving works offline and never half-writes a project. Optional UI was checked and is under 1 kB.
 // ADR 0147: install precache moves to 1515 kB (measured 1511.0 kB). The growth is project work that must run
 // offline — selection-scoped recipes, recipe results kept as project versions, quick filters and rename.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1515 * KB;
+// ADR 0149: 1520 kB (measured 1517.3 kB) for core project-grid interaction that must work offline:
+// Shift/Cmd range selection, keyboard Quick Look browsing and the stored-original check behind Edited badges.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1520 * KB;
 // Ask is fetched on first open, so its aggregate does not add startup or
 // install-precache bytes. At the planning session's measured 374.7 kB gzip,
 // the 375 kB ceiling encourages shorter code instead of better on-device work.
