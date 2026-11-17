@@ -60,7 +60,15 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
         const live = ports.read();
         if (!live || live.identity !== source.identity || live.revision !== source.revision
           || live.publicationToken !== source.publicationToken || live.publicationEpoch !== source.publicationEpoch) return refused(SUBJECT_SELECTION_COPY.stale);
-        if (!retained && !opposite && !alpha) return refused(preparation.getStatus() === 'no-subject' ? SUBJECT_SELECTION_COPY.noSubject : SUBJECT_SELECTION_COPY.unavailable);
+        if (!retained && !opposite && !alpha) {
+          return refused(
+            preparation.getRefusalReason() === 'more-than-one-product'
+              ? SUBJECT_SELECTION_COPY.moreThanOneProduct
+              : preparation.getStatus() === 'no-subject'
+                ? SUBJECT_SELECTION_COPY.noSubject
+                : SUBJECT_SELECTION_COPY.unavailable,
+          );
+        }
         // History owns immutable selection planes; weak references reuse them without retaining old photos.
         const selection = retained ? { ...retained, id: createId('selection') } : opposite
           ? selectionFromCoverage(source.width, source.height, opposite.data, 1, true)

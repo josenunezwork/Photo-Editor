@@ -10,6 +10,7 @@ import {
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
+import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
@@ -729,7 +730,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const replacementBg = isColorFillReplacement && !confirmedTargetAlpha ? await preparation.resolveReplacementBackground(signal) : null;
           if (isColorFillReplacement && !confirmedTargetAlpha && !replacementBg) {
             if (signal.aborted) return refused('cancelled');
-            if (preparation.isSubjectLowConfidence() && !preparation.getFailure()) return faceNeedsAreaInterpretation();
+            if ((preparation.isSubjectLowConfidence() && !preparation.getFailure()) || preparation.getRefusalReason() === 'more-than-one-product') {
+              return faceNeedsAreaInterpretation();
+            }
             return refused('unsupported');
           }
           const customAlpha = confirmedTargetAlpha ?? draggedFace ?? replacementBg;
@@ -742,7 +745,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               : await preparation.resolvePrepared(target.target, signal);
             if (!resolved) {
               if (signal.aborted) return refused('cancelled');
-              if ((target.target === 'face' || preparation.isSubjectLowConfidence()) && !preparation.getFailure()) return faceNeedsAreaInterpretation();
+              if (
+                ((target.target === 'face' || preparation.isSubjectLowConfidence()) && !preparation.getFailure())
+                || preparation.getRefusalReason() === 'more-than-one-product'
+              ) {
+                return faceNeedsAreaInterpretation();
+              }
               return refused('unsupported');
             }
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
@@ -1481,8 +1489,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       },
       cutout: async (source, rgba, signal) => {
         const documentId = (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '';
-        const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-        return await computeSubjectCutout({ ...source, rgba, documentId }, signal, undefined, { retainRuntime: true });
+        const mod = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
+        let refusalReason: SubjectCutoutRefusalReason | null = null;
+        const outcome = await mod.computeSubjectCutout({ ...source, rgba, documentId }, signal, undefined, {
+          retainRuntime: true, onRefusalReason: reason => { refusalReason = reason; },
+        });
+        if (outcome) return outcome;
+        return refusalReason ? { alpha: null, refusalReason } : null;
       },
       createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
     });

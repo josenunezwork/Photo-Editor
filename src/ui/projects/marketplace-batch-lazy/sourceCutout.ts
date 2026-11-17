@@ -1,9 +1,10 @@
+import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { COPY } from './marketplaceBatchCopy';
-import { computeSubjectCutout } from './subjectCutout';
+import { computeSubjectCutout, type SubjectCutoutRefusalReason } from './subjectCutout';
 import type { LoadedInput, MarketplaceInputItem, MarketplaceInputRoute } from './marketplaceRun';
 
 export function needsSourceCutout(route: MarketplaceInputRoute): boolean {
@@ -80,12 +81,26 @@ export async function cutoutMarketplaceInput(item: MarketplaceInputItem, signal:
   checkCancelled(signal);
   progress(COPY.cutoutLoading);
   let chosen: Awaited<ReturnType<typeof computeSubjectCutout>> = null;
-  try { chosen = await computeSubjectCutout({ ...pixels, documentId: item.id }, signal, () => progress(COPY.cutoutWorking(item.name))); }
+  let refusalReason: SubjectCutoutRefusalReason | null = null;
+  try {
+    chosen = await computeSubjectCutout(
+      { ...pixels, documentId: item.id },
+      signal,
+      () => progress(COPY.cutoutWorking(item.name)),
+      { onRefusalReason: reason => { refusalReason = reason; } },
+    );
+  }
   catch { checkCancelled(signal); }
-  if (!chosen || chosen.method === 'contrast') {
+  const lowConfidence = chosen && assessSubjectMatteConfidenceV1({ ...pixels, subjectAlpha: chosen.alpha, method: chosen.method, hasFace: Boolean(chosen.faceGrid) }) === 'low';
+  if (!chosen || lowConfidence) {
     const bytes = await encodeRgba8Png({ width: pixels.width, height: pixels.height, data: pixels.rgba });
     checkCancelled(signal);
-    throw new MarketplaceSubjectNotFound(retainMarketplaceInput(item, loaded), new Blob([new Uint8Array(bytes)], { type: 'image/png' }), chosen ? COPY.cutoutNeedsCheck : COPY.cutoutEmpty);
+    const reason = chosen
+      ? COPY.cutoutNeedsCheck
+      : refusalReason === 'more-than-one-product'
+        ? COPY.cutoutMoreThanOneProduct
+        : COPY.cutoutEmpty;
+    throw new MarketplaceSubjectNotFound(retainMarketplaceInput(item, loaded), new Blob([new Uint8Array(bytes)], { type: 'image/png' }), reason);
   }
   const rgba = applySubjectAlpha(pixels.rgba, chosen.alpha);
   const bytes = await encodeRgba8Png({ width: pixels.width, height: pixels.height, data: rgba });

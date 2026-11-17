@@ -25,6 +25,7 @@ export interface AskSetTileAnalyzeInput {
   readonly cutoutWidth?: number;
   readonly cutoutHeight?: number;
   readonly cutoutMethod?: SubjectCutoutMethod | null;
+  readonly cutoutRefusalReason?: 'more-than-one-product' | null;
   readonly hasFace?: boolean;
   readonly needsCutout?: boolean;
   readonly frameSubjectRequested?: boolean;
@@ -468,7 +469,7 @@ export async function analyzeSetTileInWorker(
   if (input.needsCutout) {
     if (!workingAlpha) {
       matteConfidence = 'low';
-      matteReason = 'no-subject';
+      matteReason = input.cutoutRefusalReason === 'more-than-one-product' ? 'more-than-one-product' : 'no-subject';
       sourceBorderContact = 1;
     } else {
       const sanity = maskSanity(workingAlpha, { width, height });

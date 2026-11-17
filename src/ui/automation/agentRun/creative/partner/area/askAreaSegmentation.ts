@@ -181,6 +181,7 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
   let fellBack = false;
   const mask = await isolatePointedObjectMask({
     ...options,
+    preferWholeSubject: Boolean(options.onFallbackRefused),
     defaultFeatherRadiusPx: defaultFeatherRadius(docWidth, docHeight),
     featherMask: (mask, width, height, featherRadiusPx) =>
       ensureFeatheredAreaMask(mask, width, height, { featherRadiusPx }),

@@ -30,6 +30,10 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
   const admitted = () => ports.isAdmitted ? ports.isAdmitted() : ports.read() !== null;
   const refused = <T extends keyof typeof SUBJECT_BACKGROUND_REFUSAL_COPY>(reason: T) => ({ code: 'refused' as const, reason, message: SUBJECT_BACKGROUND_REFUSAL_COPY[reason] });
   const recordMissingMaskFailure = (sourceTier: NonNullable<ReturnType<CreativePartnerSubjectBackgroundPorts['read']>>['sourceTier']) => {
+    if (cache.getRefusalReason() === 'more-than-one-product') {
+      failure = SUBJECT_BACKGROUND_REFUSAL_COPY['more-than-one-product'];
+      return;
+    }
     const status = cache.getStatus();
     failure = status === 'no-subject' || status === 'too-large' || status === 'unavailable'
       ? SUBJECT_BACKGROUND_REFUSAL_COPY[status]
@@ -127,6 +131,9 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       return refused('stale-source');
     }
     if (!mask) {
+      if (cache.getRefusalReason() === 'more-than-one-product') {
+        return { code: 'refused' as const, reason: 'no-subject' as const, message: SUBJECT_BACKGROUND_REFUSAL_COPY['more-than-one-product'] };
+      }
       const status = cache.getStatus();
       return refused(status === 'no-subject' || status === 'too-large' || status === 'unavailable' ? status : 'unsupported');
     }
@@ -155,6 +162,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     peekWorking: () => (!disposed && ports.isLocal() ? cache.peekWorking() : null),
     prepareWorking: (signal: AbortSignal) => (!disposed && ports.isLocal() ? cache.getWorking(signal) : Promise.resolve(null)),
     getStatus: () => cache.getStatus(),
+    getRefusalReason: () => cache.getRefusalReason(),
     hasFace: () => cache.hasFace(),
     isSubjectLowConfidence: () => cache.isSubjectLowConfidence(),
     isBackgroundFeatureless: () => cache.isBackgroundFeatureless(),

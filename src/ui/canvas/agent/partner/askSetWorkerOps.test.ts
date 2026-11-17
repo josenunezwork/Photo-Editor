@@ -195,3 +195,21 @@ it('keeps whole-set contrast recoveries low confidence instead of promoting a cl
   expect(result.matteConfidence).toBe('low');
   expect(result.beforePng.byteLength).toBeGreaterThan(64);
 });
+
+it('preserves more-than-one-product refusal reason on whole-set tiles so review flags multi-product shelves', async () => {
+  const scene = createProductScene(96, 96, false);
+  const result = await analyzeSetTileInWorker({
+    tileId: 'shelf',
+    width: 96,
+    height: 96,
+    rgba: scene.rgba,
+    cutoutAlpha: null,
+    cutoutRefusalReason: 'more-than-one-product',
+    hasFace: false,
+    needsCutout: true,
+    frameSubjectRequested: true,
+    previewMaxEdge: 96,
+  });
+  expect(result.matteConfidence).toBe('low');
+  expect(result.matteReason).toBe('more-than-one-product');
+});

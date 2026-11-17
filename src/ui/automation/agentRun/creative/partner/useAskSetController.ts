@@ -643,12 +643,11 @@ export function useAskSetController(options: {
 
           let cutoutSeed: AskSetWorkingCutoutSeed | null = null;
           let cutoutMethod: SubjectCutoutMethod | null = null;
+          let cutoutRefusalReason: 'more-than-one-product' | null = null;
           let hasFace = false;
-          let portraitEvidence = false;
 
           if (segmentationMod) {
             try {
-              const { hasPortraitFaceEvidenceV1 } = await import('@/lib/automation/agent/creativePartner/regions/faceRegionMask');
               let detectedFace = false;
               const outcome = await segmentationMod.computeSubjectCutout(
                 {
@@ -663,13 +662,14 @@ export function useAskSetController(options: {
                   retainRuntime: true,
                   onFaceGrid: face => {
                     detectedFace = face !== null;
-                    portraitEvidence = hasPortraitFaceEvidenceV1(face);
+                  },
+                  onRefusalReason: reason => {
+                    cutoutRefusalReason = reason;
                   },
                 },
               );
               if (abort.signal.aborted) return;
               hasFace = detectedFace || Boolean(outcome?.faceGrid);
-              portraitEvidence ||= hasPortraitFaceEvidenceV1(outcome?.faceGrid);
               if (outcome?.alpha) {
                 cutoutMethod = outcome.method;
                 const rawSeed = outcome.seedAlpha;
@@ -720,6 +720,7 @@ export function useAskSetController(options: {
               cutoutWidth: cutoutSeed?.workingWidth,
               cutoutHeight: cutoutSeed?.workingHeight,
               cutoutMethod,
+              cutoutRefusalReason,
               hasFace,
               needsCutout: Boolean(compiled.backgroundFill),
               frameSubjectRequested: Boolean(compiled.backgroundFill?.frameSubject),
@@ -749,8 +750,8 @@ export function useAskSetController(options: {
           const beforeUrl = makePngUrl(analyzed.beforePng);
 
           const filteredBySubject =
-            (compiled.subjectFilter === 'product' && portraitEvidence)
-            || (compiled.subjectFilter === 'portrait' && !portraitEvidence);
+            (compiled.subjectFilter === 'product' && hasFace)
+            || (compiled.subjectFilter === 'portrait' && !hasFace);
           const isRefSource = entry.id === unchangedReferenceTileId;
 
           if (filteredBySubject || isRefSource) {
@@ -829,10 +830,11 @@ export function useAskSetController(options: {
           }
 
           const afterUrl = makePngUrl(rendered.afterPng);
-          const subjectUncertain = compiled.subjectFilter === 'product' && hasFace && !portraitEvidence;
           const framingConfidence = rendered.framingIssue ? 'low' : analyzed.matteConfidence;
           if (rendered.framingIssue && internal.cutout) internal.cutout = { ...internal.cutout, matteConfidence: 'low' };
-          const defaultNote = rendered.framingIssue ?? (subjectUncertain ? COPY.noteSubjectUncertain : describeDefaultTileNote(compiled, framingConfidence));
+          const defaultNote = analyzed.matteReason === 'more-than-one-product'
+            ? COPY.noteMoreThanOneProduct
+            : rendered.framingIssue ?? describeDefaultTileNote(compiled, framingConfidence);
           internal.defaultNote = defaultNote;
 
           patchTile(entry.id, prev => ({
@@ -840,7 +842,7 @@ export function useAskSetController(options: {
             status: 'ready',
             beforeUrl,
             afterUrl,
-            checked: framingConfidence !== 'low' && !subjectUncertain,
+            checked: framingConfidence !== 'low',
             skipped: false,
             hasFace,
             matteConfidence: framingConfidence,

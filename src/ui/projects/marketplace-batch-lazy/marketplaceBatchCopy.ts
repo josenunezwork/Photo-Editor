@@ -23,6 +23,7 @@ export const COPY = {
   cutoutFailed: 'The cutout could not be prepared. Try again or cancel and use a manually cut-out image.',
   cutoutEmpty: 'Could not find the subject on this photo.',
   cutoutNeedsCheck: 'This cutout needs a check. Select the subject before running.',
+  cutoutMoreThanOneProduct: 'Needs a check: more than one product was found. Select the subject before running.',
   keepBackground: 'Continue Without Background Removal',
   keptBackground: 'Kept background',
   downloadKept: (name: string) => `Download “${name}” With Background`,

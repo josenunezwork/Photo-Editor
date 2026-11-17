@@ -1,10 +1,17 @@
 import workerUrl from './subjectCutout.worker?worker&url';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
-import type { SubjectCutoutSource, computeSubjectCutout } from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
+import {
+  type SubjectCutoutRefusalReason,
+  type SubjectCutoutSource,
+  type computeSubjectCutout,
+} from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
 type SubjectCutoutResult = Awaited<ReturnType<typeof computeSubjectCutout>>;
 
 export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & ({ kind: 'warm' } | { kind: 'cutout'; source: SubjectCutoutSource });
-export type SubjectCutoutWorkerResponse = { id: number } & ({ ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null } | { ok: false; error: string });
+export type SubjectCutoutWorkerResponse = { id: number } & (
+  | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; refusalReason?: SubjectCutoutRefusalReason | null }
+  | { ok: false; error: string }
+);
 
 /**
  * A fresh instance of the subject-cutout worker. Project photo measurements post their own
@@ -23,7 +30,13 @@ export function createSubjectCutoutWorker(): Worker {
 
 let worker: Worker | null = null;
 let serial = 0;
-const pending = new Map<number, { resolve: (result: SubjectCutoutResult) => void; reject: (error: Error) => void; cleanup: () => void; onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void }>();
+const pending = new Map<number, {
+  resolve: (result: SubjectCutoutResult) => void;
+  reject: (error: Error) => void;
+  cleanup: () => void;
+  onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void;
+  onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void;
+}>();
 
 function stop(error: Error): void {
   worker?.terminate(); worker = null;
@@ -36,6 +49,7 @@ export function runSubjectCutoutWorker(
   source: SubjectCutoutSource | null,
   signal: AbortSignal,
   onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void,
+  onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void,
 ): Promise<SubjectCutoutResult> {
   signal.throwIfAborted();
   if (!worker) {
@@ -45,7 +59,9 @@ export function runSubjectCutoutWorker(
       if (!request) return;
       pending.delete(data.id); request.cleanup();
       if (data.ok) {
+        const reported = data.result ? null : (data.refusalReason ?? null);
         request.onFaceGrid?.(data.faceGrid ?? data.result?.faceGrid ?? null);
+        request.onRefusalReason?.(reported);
         request.resolve(data.result);
       }
       else request.reject(new Error(data.error));
@@ -63,11 +79,23 @@ export function runSubjectCutoutWorker(
       if (pending.size === 0) { target.terminate(); if (worker === target) worker = null; }
       else target.postMessage({ kind: 'cancel', id });
     };
-    pending.set(id, { resolve, reject, cleanup: () => signal.removeEventListener('abort', abort), onFaceGrid });
+    pending.set(id, { resolve, reject, cleanup: () => signal.removeEventListener('abort', abort), onFaceGrid, onRefusalReason });
     signal.addEventListener('abort', abort, { once: true });
     const wasmUrl = new URL('litert-wasm/', document.baseURI).toString();
-    const request: SubjectCutoutWorkerRequest = source ? { id, wasmUrl, kind: 'cutout',
-      source: { width: source.width, height: source.height, rgba: source.rgba, documentId: source.documentId } } : { id, wasmUrl, kind: 'warm' };
+    const request: SubjectCutoutWorkerRequest = source
+      ? {
+          id,
+          wasmUrl,
+          kind: 'cutout',
+          source: {
+            width: source.width,
+            height: source.height,
+            rgba: source.rgba,
+            documentId: source.documentId,
+            ...(source.hint ? { hint: source.hint } : {}),
+          },
+        }
+      : { id, wasmUrl, kind: 'warm' };
     try { target.postMessage(request); }
     catch { pending.delete(id); signal.removeEventListener('abort', abort); reject(new Error('subject-cutout-unavailable'));
       if (pending.size === 0) { target.terminate(); if (worker === target) worker = null; }

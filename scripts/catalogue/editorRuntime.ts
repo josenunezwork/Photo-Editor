@@ -1,7 +1,7 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { reviewCatalogueSegmentation } from './segmentationReview';
 import { Compositor } from '@/engine/Compositor';
-import { isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { openImageFile } from '@/lib/image/open';
 import type { ColorProfileSummary } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage } from '@/lib/marketplace/checker';
@@ -25,6 +25,7 @@ import {
   computeSubjectCutout,
   resetRetainedSubjectCutoutRuntime,
   warmSubjectCutoutRuntime,
+  type SubjectCutoutRefusalReason,
 } from '@/ui/projects/marketplace-batch-lazy/subjectCutout';
 import {
   buildToneChannelLuts,
@@ -309,11 +310,15 @@ async function computeWorkingAnalysisForDocument(
 
   const sweep = estimateStudioSweepField({ width: workingW, height: workingH, data: workingRgba });
   const sourceEnvelope = measureSourceObjectEnvelope({ width: workingW, height: workingH, data: workingRgba });
+  let refusalReason: SubjectCutoutRefusalReason | null = null;
   const outcome = await computeSubjectCutout(
     { width: workingW, height: workingH, rgba: workingRgba, documentId: cacheKey },
     signal,
     undefined,
-    { retainRuntime: true },
+    {
+      retainRuntime: true,
+      onRefusalReason: reason => { refusalReason = reason; },
+    },
   );
 
   if (!outcome) {
@@ -326,6 +331,15 @@ async function computeWorkingAnalysisForDocument(
       subjectAlpha: fallbackAlpha,
       sweep,
       includeInSetMedian: false,
+    });
+    const review = reviewCatalogueSegmentation({
+      method: 'none',
+      sanity: { sane: false, reason: null, borderContact: 1, coverage: 0 },
+      sourceBorderContact: 1,
+      featureless: false,
+      hasSweep: sweep !== null,
+      contrast: undefined,
+      refusalReason,
     });
     const analysis: CachedWorkingAnalysis = {
       width: doc.width,
@@ -342,8 +356,8 @@ async function computeWorkingAnalysisForDocument(
       details: null,
       sweep,
       sourceEnvelope,
-      segmentationStatus: 'uncertain',
-      segmentationReason: 'no-qualified-subject-matte',
+      segmentationStatus: review.segmentationStatus,
+      segmentationReason: review.segmentationReason,
       sourceBorderContact: 1,
       subjectContrast: null,
       toneSample,
@@ -391,6 +405,7 @@ async function computeWorkingAnalysisForDocument(
 
   const { segmentationStatus, segmentationReason } = reviewCatalogueSegmentation({
     method: cutoutMethod,
+    matteConfidence: assessSubjectMatteConfidenceV1({ width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha, method: cutoutMethod, hasFace: Boolean(outcome.faceGrid) }),
     sanity,
     sourceBorderContact,
     featureless,

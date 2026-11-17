@@ -7,9 +7,27 @@ import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from '@/lib/automation/recipe/
 import { isolateRecipeSubject } from './recipeSubjectCutout';
 import { RECIPE_SUBJECT_CUTOUT_COPY as COPY } from './recipeSubjectCutoutCopy';
 
-const matte = vi.hoisted(() => ({ working: vi.fn(), low: vi.fn(), full: vi.fn(), face: vi.fn(), dispose: vi.fn() }));
+const matte = vi.hoisted(() => ({
+  working: vi.fn(),
+  low: vi.fn(),
+  full: vi.fn(),
+  face: vi.fn(),
+  refusal: vi.fn(),
+  dispose: vi.fn(),
+  lastPorts: null as unknown as Parameters<typeof import('@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation').createSubjectBackgroundPreparation>[0],
+}));
 vi.mock('@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation', () => ({
-  createSubjectBackgroundPreparation: () => ({ getWorking: matte.working, isSubjectLowConfidence: matte.low, hasFace: matte.face, getRefined: matte.full, dispose: matte.dispose }),
+  createSubjectBackgroundPreparation: (ports: typeof matte.lastPorts) => {
+    matte.lastPorts = ports;
+    return {
+      getWorking: matte.working,
+      isSubjectLowConfidence: matte.low,
+      hasFace: matte.face,
+      getRefusalReason: matte.refusal,
+      getRefined: matte.full,
+      dispose: matte.dispose,
+    };
+  },
 }));
 function fixture() {
   const layer = createRasterLayer({ width: 4, height: 3, name: 'Product' });
@@ -28,6 +46,7 @@ beforeEach(() => {
   matte.working.mockResolvedValue({ width: 4, height: 3, alpha: new Uint8Array(12) });
   matte.low.mockReturnValue(false);
   matte.face.mockReturnValue(false);
+  matte.refusal.mockReturnValue(null);
   matte.full.mockResolvedValue(new Uint8Array([0, 0, 0, 0, 0, 128, 255, 0, 0, 0, 0, 0]));
 });
 describe('recipe subject cutout', () => {
@@ -105,5 +124,34 @@ describe('recipe subject cutout', () => {
     await expect(isolateRecipeSubject(() => f.renderer, { signal: controller.signal })).rejects.toThrow();
     expect(f.bridge.createMask).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(f.document);
+  });
+  it('reports needs a check: more than one product when multiple competing products are present without a selection', async () => {
+    const f = fixture(), history = useEditorStore.getState().history;
+    matte.working.mockResolvedValueOnce(null);
+    matte.refusal.mockReturnValueOnce('more-than-one-product');
+    expect(await isolateRecipeSubject(() => f.renderer)).toEqual({
+      status: 'needs-check',
+      reason: COPY.moreThanOneProduct,
+    });
+    expect(f.bridge.createMask).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(f.document);
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+  it.each([false, true])('only bypasses the person check when the returned matte used the region (%s)', async guidedByRegion => {
+    const f = fixture();
+    const selData = new Float32Array(12);
+    selData[5] = 1; selData[6] = 1;
+    useEditorStore.getState().setDocument({ ...f.document,
+      selection: { id: 'selected-product', width: 4, height: 3, data: selData, feather: 0, bounds: { x: 1, y: 1, w: 2, h: 1 } } });
+    const history = useEditorStore.getState().history;
+    matte.face.mockReturnValue(true);
+    matte.working.mockResolvedValueOnce({ width: 4, height: 3, alpha: new Uint8Array(12), guidedByRegion });
+    const result = await isolateRecipeSubject(() => f.renderer, undefined, AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE);
+    if (guidedByRegion) expect(result).toMatchObject({ status: 'ready', outcome: { status: 'applied' } });
+    else {
+      expect(result).toEqual({ status: 'needs-check', reason: COPY.person });
+      expect(f.bridge.createMask).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().history).toBe(history);
+    }
   });
 });

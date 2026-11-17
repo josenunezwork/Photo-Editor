@@ -85,6 +85,18 @@ describe('one-click local subject selection', () => {
     expect(f.notify).toHaveBeenCalledWith(SUBJECT_SELECTION_COPY.noSubject); expect(f.publish).not.toHaveBeenCalled();
     service.dispose();
   });
+  it('reports needs a check: more than one product when busy-scene segmentation refuses ambiguity', async () => {
+    const f = fixture();
+    (f.cutout as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ alpha: null, refusalReason: 'more-than-one-product' });
+    const service = createSubjectSelection(f.ports);
+    await expect(service.select('subject', 'replace')).resolves.toMatchObject({
+      status: 'no-op',
+      reason: SUBJECT_SELECTION_COPY.moreThanOneProduct,
+    });
+    expect(f.notify).toHaveBeenCalledWith(SUBJECT_SELECTION_COPY.moreThanOneProduct);
+    expect(f.publish).not.toHaveBeenCalled();
+    service.dispose();
+  });
   it('converts soft edges exactly and records bounds without discarding faint coverage', () => {
     const selection = subjectAlphaSelection(3, 2, Uint8Array.of(0, 1, 0, 0, 127, 255));
     expect(selection.bounds).toEqual({ x: 1, y: 0, w: 2, h: 2 });

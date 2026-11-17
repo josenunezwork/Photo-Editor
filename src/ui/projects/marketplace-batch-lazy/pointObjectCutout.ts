@@ -1,4 +1,5 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+import { segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
 import { createSelectionFromNormalizedMask, growSelection, shrinkSelection } from '@/model/Selection';
 import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
 import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -18,6 +19,7 @@ export interface IsolatePointedObjectOptions {
   readonly documentId: string;
   readonly signal: AbortSignal;
   readonly defaultFeatherRadiusPx: number;
+  readonly preferWholeSubject?: boolean | undefined;
   readonly computeCutout?: (
     source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly documentId: string },
     signal: AbortSignal,
@@ -368,67 +370,80 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
     }) === 'low';
     const clickedSubjectAlpha = cutout.alpha[wy * work.width + wx]!;
     if (clickedSubjectAlpha < 96) {
-      const boundedProp = fuzzyCandidates.find(
-        (cand) =>
-          cand.stats.coverage >= 0.002
-          && cand.stats.coverage <= (cutoutLowConfidence ? 0.45 : 0.22)
-          && cand.stats.borderTouches <= (cutoutLowConfidence ? 2 : 1)
-          && cand.stats.compactness <= (cutoutLowConfidence ? 24 : 16),
-      );
-      if (boundedProp) {
-        chosenWorkMask = boundedProp.mask;
-      } else if (!cutoutLowConfidence) {
-        const bgMask = new Float32Array(work.width * work.height);
-        for (let i = 0; i < cutout.alpha.length; i += 1) {
-          bgMask[i] = (255 - cutout.alpha[i]!) / 255;
+      if (cutoutLowConfidence) {
+        const pointed = segmentBusySceneSubject(workBuffer, null, {
+          point: { x: (wx + 0.5) / work.width, y: (wy + 0.5) / work.height },
+        });
+        if (pointed?.status === 'cutout' && pointed.alpha[wy * work.width + wx]! >= 96) {
+          chosenWorkMask = Float32Array.from(pointed.alpha, v => v / 255);
         }
-        chosenWorkMask = bgMask;
+      }
+      if (!chosenWorkMask) {
+        const boundedProp = fuzzyCandidates.find(
+          (cand) =>
+            cand.stats.coverage >= 0.002
+            && cand.stats.coverage <= (cutoutLowConfidence ? 0.45 : 0.22)
+            && cand.stats.borderTouches <= (cutoutLowConfidence ? 2 : 1)
+            && cand.stats.compactness <= (cutoutLowConfidence ? 24 : 16),
+        );
+        if (boundedProp) {
+          chosenWorkMask = boundedProp.mask;
+        } else if (!cutoutLowConfidence) {
+          const bgMask = new Float32Array(work.width * work.height);
+          for (let i = 0; i < cutout.alpha.length; i += 1) {
+            bgMask[i] = (255 - cutout.alpha[i]!) / 255;
+          }
+          chosenWorkMask = bgMask;
+        }
       }
     } else {
-      let subjectPixels = 0;
-      for (let i = 0; i < cutout.alpha.length; i += 1) {
-        if (cutout.alpha[i]! >= 96) subjectPixels += 1;
-      }
       let bestSubMask: Float32Array | null = null;
-      let bestSubScore = -Infinity;
-      for (const cand of fuzzyCandidates) {
-        const selected = fuzzySelect(workBuffer, wx, wy, {
-          threshold: cand.threshold,
-          criterion: 'composite',
-          antialias: true,
-          diagonal: false,
-        });
-        const clipped = new Float32Array(work.width * work.height);
-        for (let i = 0; i < clipped.length; i += 1) {
-          if (selected.data[i]! >= 0.5 && cutout.alpha[i]! >= 48) clipped[i] = 1;
+      // Subject-confirmation clicks keep the whole matte; ordinary marks may still target an interior detail.
+      if (!options.preferWholeSubject) {
+        let subjectPixels = 0;
+        for (let i = 0; i < cutout.alpha.length; i += 1) {
+          if (cutout.alpha[i]! >= 96) subjectPixels += 1;
         }
-        const comp = connectedComponentAt(clipped, work.width, work.height, wx, wy, 0.5);
-        if (!comp) continue;
-        const closedComp = fillSmallInteriorHoles(
-          closeBinaryMask(comp, work.width, work.height, 1),
-          work.width,
-          work.height,
-        );
-        const stats = measureBinaryMask(closedComp, work.width, work.height);
-        const subjectShare = subjectPixels > 0 ? stats.area / subjectPixels : 1;
-        const sep = localBoundaryRgbSeparation(
-          work.rgba,
-          closedComp,
-          cutout.alpha,
-          work.width,
-          work.height,
-        );
-        if (
-          stats.coverage >= 0.002
-          && subjectShare >= 0.008
-          && subjectShare <= 0.65
-          && stats.compactness <= 26
-          && sep >= Math.max(26, cand.threshold * 1.15)
-        ) {
-          const score = sep * 1.15 - stats.compactness * 1.3;
-          if (score > bestSubScore) {
-            bestSubScore = score;
-            bestSubMask = closedComp;
+        let bestSubScore = -Infinity;
+        for (const cand of fuzzyCandidates) {
+          const selected = fuzzySelect(workBuffer, wx, wy, {
+            threshold: cand.threshold,
+            criterion: 'composite',
+            antialias: true,
+            diagonal: false,
+          });
+          const clipped = new Float32Array(work.width * work.height);
+          for (let i = 0; i < clipped.length; i += 1) {
+            if (selected.data[i]! >= 0.5 && cutout.alpha[i]! >= 48) clipped[i] = 1;
+          }
+          const comp = connectedComponentAt(clipped, work.width, work.height, wx, wy, 0.5);
+          if (!comp) continue;
+          const closedComp = fillSmallInteriorHoles(
+            closeBinaryMask(comp, work.width, work.height, 1),
+            work.width,
+            work.height,
+          );
+          const stats = measureBinaryMask(closedComp, work.width, work.height);
+          const subjectShare = subjectPixels > 0 ? stats.area / subjectPixels : 1;
+          const sep = localBoundaryRgbSeparation(
+            work.rgba,
+            closedComp,
+            cutout.alpha,
+            work.width,
+            work.height,
+          );
+          if (
+            stats.coverage >= 0.002
+            && subjectShare >= 0.008
+            && subjectShare <= 0.65
+            && stats.compactness <= 26
+            && sep >= Math.max(26, cand.threshold * 1.15)
+          ) {
+            const score = sep * 1.15 - stats.compactness * 1.3;
+            if (score > bestSubScore) {
+              bestSubScore = score;
+              bestSubMask = closedComp;
+            }
           }
         }
       }
@@ -445,6 +460,15 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
     }
   }
 
+  const readBusyPointMask = (): Float32Array | null => {
+    const pointed = segmentBusySceneSubject(workBuffer, null, {
+      point: { x: (wx + 0.5) / work.width, y: (wy + 0.5) / work.height },
+    });
+    return pointed?.status === 'cutout' && pointed.alpha[wy * work.width + wx]! >= 96
+      ? Float32Array.from(pointed.alpha, v => v / 255) : null;
+  };
+  if (!chosenWorkMask && options.preferWholeSubject) chosenWorkMask = readBusyPointMask();
+
   if (!chosenWorkMask) {
     let best: (typeof fuzzyCandidates)[number] | null = null;
     let bestScore = -Infinity;
@@ -459,10 +483,14 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
     }
     if (best) {
       chosenWorkMask = best.mask;
-    } else {
-      const spotRadius = Math.max(4, Math.round(Math.min(work.width, work.height) * 0.08));
-      chosenWorkMask = options.fallbackSpot(wx, wy, spotRadius, work.width, work.height);
     }
+  }
+
+  if (!chosenWorkMask && !options.preferWholeSubject) chosenWorkMask = readBusyPointMask();
+
+  if (!chosenWorkMask) {
+    const spotRadius = Math.max(4, Math.round(Math.min(work.width, work.height) * 0.08));
+    chosenWorkMask = options.fallbackSpot(wx, wy, spotRadius, work.width, work.height);
   }
 
   const totalDocPixels = docWidth * docHeight;

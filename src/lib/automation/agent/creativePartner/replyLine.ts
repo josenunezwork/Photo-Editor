@@ -95,7 +95,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   skipped: (wordings: readonly string[]) => `These parts weren’t applied here: ${joinWords(wordings, 'or')}.`,
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
   needsArea: 'Mark the area on the photo first, then say what to change there.',
-  confirmSubject: 'Click the subject on the photo to confirm what to keep.',
+  confirmSubject: 'Needs a check. Click the subject on the photo to confirm what to keep.',
   dragOverPart: (part: string) => `Drag over ${part}`,
   /** MAGIC1 L2 item 2: the words pulled two ways, or named a number outside what Ask can set. */
   unclear: 'I wasn’t sure what to change; try “Warmer”, “A bit less” or “More contrast”.',
