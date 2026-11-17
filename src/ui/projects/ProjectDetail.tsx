@@ -41,6 +41,7 @@ import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
+import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
@@ -1759,6 +1760,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             const versionsOpen = versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id;
 
             return (
+              <ProjectPhotoContextMenu key={ref.id} disabled={working}
+                onRename={() => photoRename.begin(selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref])}>
               <div
                 className={
                   'group relative flex min-w-0 flex-col rounded border bg-panel-raised '
@@ -1833,7 +1836,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                 <div className="flex h-7 min-w-0 items-center gap-1 px-1.5">
                   <button className="focus-ring min-w-0 flex-1 truncate text-left text-[11px] text-primary" data-project-doc-title={ref.id}
                     title={ref.title} type="button" onDoubleClick={() => { if (!working) photoRename.begin([ref]); }}
-                    onKeyDown={event => { if (event.key === 'F2') { event.preventDefault(); photoRename.begin([ref]); } }}>{ref.title}</button>
+                    onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); photoRename.begin([ref]); } }}>{ref.title}</button>
                   <Popover.Root>
                     <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} type="button"
                       className="focus-ring h-5 w-5 shrink-0 rounded text-[12px] text-secondary hover:bg-hover">…</button></Popover.Trigger>
@@ -2114,6 +2117,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                   </Popover.Root>
                 </div>
               </div>
+              </ProjectPhotoContextMenu>
             );
           })}
         </div>
