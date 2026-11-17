@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { flushSync } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ProjectMutationResult } from '@/lib/library/libraryDb';
@@ -416,6 +417,54 @@ describe('CullMode persistence', () => {
 
     await act(async () => pickFourth.resolve(changed()));
     expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
+  });
+
+  it('queues a marking key after save settlement until the destination selection commits', async () => {
+    const rating = deferred<ProjectMutationResult>();
+    const pick = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn(() => rating.promise);
+    const setDocumentFlag = vi.fn(() => pick.promise);
+    open(setDocumentRating, setDocumentFlag, [documentRef('first'), documentRef('second'), documentRef('third')]);
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    fireEvent.keyDown(root, { key: '5' });
+
+    await act(async () => {
+      rating.resolve(changed());
+      await rating.promise;
+      // The async save has scheduled navigation, but React has not committed it.
+      // A discrete key can force a higher-priority render of the old selection.
+      expect(currentId()).toBe('first');
+      flushSync(() => fireEvent.keyDown(root, { key: 'p' }));
+      expect(setDocumentFlag).not.toHaveBeenCalledWith('project', 'first', 'pick');
+    });
+
+    expect(currentId()).toBe('second');
+    expect(setDocumentFlag).toHaveBeenCalledExactlyOnceWith('project', 'second', 'pick');
+    await act(async () => pick.resolve(changed()));
+    expect(currentId()).toBe('third');
+  });
+
+  it('holds a key behind a navigation commit and behind final-photo completion', async () => {
+    const rating = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn(() => rating.promise);
+    const setDocumentFlag = vi.fn(async () => changed());
+    open(setDocumentRating, setDocumentFlag);
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+
+    act(() => {
+      fireEvent.keyDown(root, { key: 'ArrowRight' });
+      fireEvent.keyDown(root, { key: '5' });
+    });
+    expect(currentId()).toBe('second');
+    expect(setDocumentRating).toHaveBeenCalledExactlyOnceWith('project', 'second', 5);
+
+    await act(async () => {
+      rating.resolve(changed());
+      await rating.promise;
+      flushSync(() => fireEvent.keyDown(root, { key: 'p' }));
+    });
+    expect(document.querySelector('[data-cull-complete]')).not.toBeNull();
+    expect(setDocumentFlag).not.toHaveBeenCalled();
   });
 
   it('clears queued follow-up keys if an in-flight save fails so Retry applies only the failed write', async () => {

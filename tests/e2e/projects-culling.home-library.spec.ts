@@ -381,6 +381,7 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await page.keyboard.press('5');
   await page.keyboard.press('p');
   await expect(walked(0)).toHaveAttribute('data-project-doc-rating', '5');
+  await expect(walked(0)).toHaveAttribute('data-project-doc-flag', 'none');
   await expect(walked(1)).toHaveAttribute('data-project-doc-flag', 'pick');
   await expect(page.locator('[data-cull-counter]')).toContainText('3 of 3');
   await page.keyboard.press('Escape');
