@@ -79,7 +79,6 @@ export const ASK_SET_REVIEW_COPY = {
   noteReferenceSource: 'Reference photo — unchanged',
   noteSkippedPortrait: 'Portrait — skipped for product request',
   noteSkippedNotPortrait: 'Portrait uncertain — skipped',
-  noteSubjectUncertain: 'Subject uncertain — check this photo',
   noteSkippedBlurry: 'Skipped — blurry',
   noteSkippedManual: 'Skipped',
   noteKeptProject: 'Saved as new project version',

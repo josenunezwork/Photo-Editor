@@ -44,3 +44,11 @@ it('flags multi-product scenes explicitly as needs-a-check:more-than-one-product
     segmentationReason: 'needs-a-check:more-than-one-product',
   });
 });
+
+
+it.each(['plain-background', 'portrait'] as const)('never qualifies a low-confidence %s matte despite clean geometric checks', method => {
+  expect(reviewCatalogueSegmentation({ ...clean, method, matteConfidence: 'low' })).toEqual({
+    segmentationStatus: 'uncertain', segmentationReason: 'subject-matte-needs-check',
+  });
+  expect(reviewCatalogueSegmentation({ ...clean, method, matteConfidence: 'high' }).segmentationStatus).toBe('ok');
+});

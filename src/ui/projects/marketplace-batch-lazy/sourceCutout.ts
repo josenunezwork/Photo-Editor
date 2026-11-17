@@ -1,3 +1,4 @@
+import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
@@ -90,7 +91,8 @@ export async function cutoutMarketplaceInput(item: MarketplaceInputItem, signal:
     );
   }
   catch { checkCancelled(signal); }
-  if (!chosen || chosen.method === 'contrast') {
+  const lowConfidence = chosen && assessSubjectMatteConfidenceV1({ ...pixels, subjectAlpha: chosen.alpha, method: chosen.method, hasFace: Boolean(chosen.faceGrid) }) === 'low';
+  if (!chosen || lowConfidence) {
     const bytes = await encodeRgba8Png({ width: pixels.width, height: pixels.height, data: pixels.rgba });
     checkCancelled(signal);
     const reason = chosen

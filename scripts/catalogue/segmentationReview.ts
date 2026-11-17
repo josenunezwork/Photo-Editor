@@ -6,6 +6,7 @@ import type { SourceSubjectEvidence } from '@/lib/marketplace/subject';
 /** A plausible silhouette and white output cannot qualify an unreviewed image estimate. */
 export function reviewCatalogueSegmentation(input: {
   readonly method: SubjectCutoutMethod | 'none';
+  readonly matteConfidence?: 'high' | 'low';
   readonly sanity: MaskSanity;
   readonly sourceBorderContact: number;
   readonly featureless: boolean;
@@ -29,5 +30,6 @@ export function reviewCatalogueSegmentation(input: {
   ) {
     reason = `cluttered-surroundings:grad=${input.contrast.ringGradient.toFixed(1)},overlap=${input.contrast.colourOverlap.toFixed(2)}`;
   }
+  if (reason === null && input.matteConfidence === 'low') reason = 'subject-matte-needs-check';
   return { segmentationStatus: reason === null ? 'ok' : 'uncertain', segmentationReason: reason };
 }

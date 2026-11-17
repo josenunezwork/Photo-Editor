@@ -1,3 +1,4 @@
+import * as refinement from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applySubjectAlpha, cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput, MarketplaceSubjectNotFound, keepMarketplaceBackground } from './sourceCutout';
 import { COPY } from './marketplaceBatchCopy';
@@ -17,7 +18,7 @@ const pixels = () => ({ kind: 'pixels' as const, width: 2, height: 1, rgba: new 
 const item = (input: LoadedInput = pixels()): MarketplaceInputItem => ({ id: 'a', name: 'Photo', path: 'Photo', origin: 'file', load: vi.fn(async () => input) });
 beforeEach(() => { vi.clearAllMocks(); runtime.initialize.mockResolvedValue({ backend: 'wasm' }); runtime.segmentSelection.mockResolvedValue({}); runtime.alpha = new Uint8Array([255, 0]); });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('private marketplace cutout', () => {
   it.each(['opaque', 'jpeg'])('offers cutout for %s', reason => {
@@ -169,4 +170,12 @@ it('retains the original for manual checking rather than promoting a contrast dr
   catch (error) { if (error instanceof MarketplaceSubjectNotFound) failure = error; else throw error; }
   expect(failure?.message).toBe(COPY.cutoutNeedsCheck);
   expect(await failure!.item.load(new AbortController().signal)).toEqual(input);
+});
+
+
+it('keeps a low-confidence model matte for checking even when its method is not contrast', async () => {
+  vi.spyOn(refinement, 'assessSubjectMatteConfidenceV1').mockReturnValue('low');
+  const source = item();
+  await expect(cutoutMarketplaceInput(source, new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutNeedsCheck);
+  expect(await source.load(new AbortController().signal)).toEqual(pixels());
 });

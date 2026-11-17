@@ -1,7 +1,7 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { reviewCatalogueSegmentation } from './segmentationReview';
 import { Compositor } from '@/engine/Compositor';
-import { isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { openImageFile } from '@/lib/image/open';
 import type { ColorProfileSummary } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage } from '@/lib/marketplace/checker';
@@ -405,6 +405,7 @@ async function computeWorkingAnalysisForDocument(
 
   const { segmentationStatus, segmentationReason } = reviewCatalogueSegmentation({
     method: cutoutMethod,
+    matteConfidence: assessSubjectMatteConfidenceV1({ width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha, method: cutoutMethod, hasFace: Boolean(outcome.faceGrid) }),
     sanity,
     sourceBorderContact,
     featureless,
