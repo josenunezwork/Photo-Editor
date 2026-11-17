@@ -19,7 +19,7 @@
  *     store a cheap `{ kind: 'handle' }` ref plus a ≤256px thumbnail ONLY; no
  *     tile-store writes, so ingest scales to hundreds of files;
  *   • no handle (Safari/Firefox drops & pickers, portable-archive import) →
- *     fall back to a durable snapshot via {@link saveProjectDocumentSnapshotDetailed}
+ *     fall back to a durable snapshot via {@link saveProjectDocumentSnapshotAtIdV1}
  *     carrying REAL per-layer pixels for PSD/`.ora`/`.gimpshop` (strictly better
  *     fidelity than the composite-only "Add current" ceiling) and composite-only
  *     pixels for flat rasters.
@@ -42,8 +42,12 @@ import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 
 import { readCaptureMetadata } from './captureMetadata';
-import { LIBRARY_PROJECT_BYTES_MESSAGE, LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE } from './libraryDb';
-import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
+import { LIBRARY_PROJECT_BYTES_MESSAGE, LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, LIBRARY_PROJECT_MISSING_ERROR } from './libraryDb';
+import {
+  discardFreshProjectDocumentSnapshotV1,
+  saveProjectDocumentSnapshotAtIdV1,
+  type AuthoritativeSavedProjectDocumentSnapshot,
+} from './projectDocuments';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
 import { LIBRARY_THUMBNAIL_MAX_EDGE, pixelsToLibraryThumbnail } from './thumbnailSizing';
 import type { LibraryCaptureMetadata, LibraryDocumentRef } from './types';
@@ -74,8 +78,9 @@ export interface IngestSummary {
 
 /** Collaborators the ingest needs from the caller (kept minimal for testability). */
 export interface IngestDeps {
+  /** Rejects when the ref was not added, including when the project no longer exists. */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
-  /** Writes several refs in one transaction; when present it is used instead of one write per photo. */
+  /** Writes several refs in one transaction, all or none; rejects when they were not added. */
   addDocumentsToProject?: (projectId: string, refs: readonly LibraryDocumentRef[]) => Promise<void>;
   /** Free space for the storage-full sentence; defaults to the browser's own estimate. */
   estimateStorage?: () => Promise<{ quota?: number; usage?: number } | undefined>;
@@ -94,8 +99,17 @@ export interface IngestOptions {
 /** The openable file kinds, mirroring `isOpenableFileName` (CanvasView). */
 type IngestKind = 'raster' | 'photoshop' | 'gimpshop' | 'openraster';
 
-/** The ref to add when the file was read; a human-readable reason string when skipped. */
-type IngestOutcome = LibraryDocumentRef | string;
+/**
+ * The ref to add when the file was read, with the receipt of any snapshot it
+ * saved so the snapshot can be reclaimed if the ref never lands; a
+ * human-readable reason string when skipped.
+ */
+type IngestOutcome = { ref: LibraryDocumentRef; receipt?: AuthoritativeSavedProjectDocumentSnapshot } | string;
+
+/** A read photo waiting for its group write. */
+interface PendingRef { name: string; ref: LibraryDocumentRef; receipt?: AuthoritativeSavedProjectDocumentSnapshot }
+
+const PROJECT_REMOVED_SENTENCE = 'Stopped. This project was removed, so nothing more was added to it.';
 
 /** ORA baseline flattened preview asset (see `MERGED_IMAGE_PATH` in openRaster.ts). */
 const OPEN_RASTER_MERGED_IMAGE_PATH = 'mergedimage.png';
@@ -119,7 +133,7 @@ export async function ingestFilesToProject(
 ): Promise<IngestSummary> {
   const total = sources.length;
   const skipped: { name: string; reason: string }[] = [];
-  const pending: { name: string; ref: LibraryDocumentRef }[] = [];
+  const pending: PendingRef[] = [];
   let added = 0;
   let done = 0;
   let stopped = false;
@@ -129,9 +143,23 @@ export async function ingestFilesToProject(
     ? deps.addDocumentsToProject(projectId, refs)
     : deps.addDocumentToProject(projectId, refs[0]!));
 
+  // A photo whose ref never lands must not keep the pixels it saved.
+  const notAdded = async (entries: readonly PendingRef[], reason: string): Promise<void> => {
+    for (const entry of entries) {
+      skipped.push({ name: entry.name, reason });
+      if (entry.receipt) {
+        try {
+          await discardFreshProjectDocumentSnapshotV1(entry.receipt);
+        } catch {
+          // Tile maintenance reclaims an unreferenced snapshot after its grace period.
+        }
+      }
+    }
+  };
+
   // Writes what has been read so far. A failed group is retried one photo at a
   // time so a single bad ref, or a project with room for only part of the
-  // group, still adds everything that fits.
+  // group, still adds everything that fits. Only a write that resolves counts.
   const flush = async (): Promise<void> => {
     const group = pending.splice(0);
     if (group.length === 0) return;
@@ -152,11 +180,11 @@ export async function ingestFilesToProject(
       } catch (error) {
         const full = await storageFullSentence(error, deps);
         if (full) {
-          storageFull = full;
-          for (const unwritten of group.slice(index)) skipped.push({ name: unwritten.name, reason: full });
+          storageFull ??= full;
+          await notAdded(group.slice(index), full);
           return;
         }
-        skipped.push({ name: entry.name, reason: classifyError(error) });
+        await notAdded([entry], classifyError(error));
       }
     }
   };
@@ -175,7 +203,7 @@ export async function ingestFilesToProject(
       if (typeof outcome === 'string') {
         skipped.push({ name: source.file.name, reason: outcome });
       } else {
-        pending.push({ name: source.file.name, ref: outcome });
+        pending.push({ name: source.file.name, ...outcome });
       }
     } catch (error) {
       const full = await storageFullSentence(error, deps);
@@ -193,9 +221,9 @@ export async function ingestFilesToProject(
     if (storageFull) break;
   }
 
-  // Photos already read are kept whether the batch finished, was stopped or ran out of room.
-  if (!storageFull) await flush();
-  else for (const unwritten of pending.splice(0)) skipped.push({ name: unwritten.name, reason: storageFull });
+  // Photos already read are written whether the batch finished, was stopped, or
+  // ran out of room while reading the next file: their snapshots are saved.
+  await flush();
 
   return storageFull ? { added, skipped, total, stopped: true, storageFull } : { added, skipped, total, stopped };
 }
@@ -207,11 +235,12 @@ export async function ingestFilesToProject(
  */
 async function storageFullSentence(error: unknown, deps: IngestDeps): Promise<string | null> {
   const message = error instanceof Error ? error.message : '';
+  const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
+  if (name === LIBRARY_PROJECT_MISSING_ERROR) return PROJECT_REMOVED_SENTENCE;
   if (message === LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE) return 'Stopped. ' + message;
   if (message === LIBRARY_PROJECT_BYTES_MESSAGE) return 'Stopped. This project has no room for more photo details.';
-  if (message === SNAPSHOT_AGGREGATE_BUDGET_MESSAGE) {
-    return 'Stopped. The space this app keeps for photos stored in the browser is full. Remove photos you no longer need, or add photos from a folder so they stay on disk.';
-  }
+  // The snapshot writer's sentence already says how much room is needed and free.
+  if (name === 'ProjectSnapshotCapacityError' && message) return 'Stopped. ' + message;
   if (!isQuotaExceeded(error)) return null;
   let left: number | null = null;
   try {
@@ -336,7 +365,7 @@ async function ingestAsHandle(
     ...(capture ? { capture } : {}),
   };
 
-  return ref;
+  return { ref };
 }
 
 /**
@@ -357,12 +386,13 @@ async function ingestAsSnapshot(
   }
 
   const capture = await readCaptureForKind(file, kind);
-  const saved = await saveProjectDocumentSnapshotDetailed({
+  // A fresh identity makes the saved snapshot reclaimable if its ref never commits.
+  const saved = await saveProjectDocumentSnapshotAtIdV1({
     document: snap.document,
     composite: snap.composite,
     readLayerPixels: snap.readLayerPixels,
     readMaskPixels: snap.readMaskPixels,
-  });
+  }, createId('library-doc'));
 
   const ref: LibraryDocumentRef = {
     id: createId('library-doc-ref'),
@@ -385,7 +415,7 @@ async function ingestAsSnapshot(
     ...(capture ? { capture } : {}),
   };
 
-  return ref;
+  return { ref, receipt: saved };
 }
 
 /**
@@ -679,8 +709,6 @@ function coverageToRgba(width: number, height: number, coverage: Float32Array): 
 
   return { width, height, data };
 }
-
-const SNAPSHOT_AGGREGATE_BUDGET_MESSAGE = 'Project document snapshots exceed the aggregate storage budget.';
 
 function classifyError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);

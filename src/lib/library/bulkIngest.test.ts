@@ -13,7 +13,7 @@ vi.mock('@/lib/project/photoshop', () => ({ parsePhotoshopBuffer: vi.fn() }));
 vi.mock('@/lib/project/gimpshop', () => ({ parseGimpshopProject: vi.fn() }));
 vi.mock('@/lib/project/openRaster', () => ({ parseOpenRasterArchive: vi.fn() }));
 vi.mock('./syncArchive', () => ({ decodePngToPixels: vi.fn(), decodeInterchangePngToPixels: vi.fn() }));
-vi.mock('./projectDocuments', () => ({ saveProjectDocumentSnapshotDetailed: vi.fn() }));
+vi.mock('./projectDocuments', () => ({ saveProjectDocumentSnapshotAtIdV1: vi.fn(), discardFreshProjectDocumentSnapshotV1: vi.fn() }));
 
 import { openImageFile } from '@/lib/image/open';
 import { parsePhotoshopBuffer } from '@/lib/project/photoshop';
@@ -21,7 +21,7 @@ import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 
 import { decodePngToPixels } from './syncArchive';
-import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
+import { discardFreshProjectDocumentSnapshotV1, saveProjectDocumentSnapshotAtIdV1 } from './projectDocuments';
 import {
   INGEST_WRITE_BATCH,
   ingestFilesToProject,
@@ -38,7 +38,8 @@ const parsePhotoshopBufferMock = vi.mocked(parsePhotoshopBuffer);
 const parseGimpshopProjectMock = vi.mocked(parseGimpshopProject);
 const parseOpenRasterArchiveMock = vi.mocked(parseOpenRasterArchive);
 const decodePngToPixelsMock = vi.mocked(decodePngToPixels);
-const saveSnapshotMock = vi.mocked(saveProjectDocumentSnapshotDetailed);
+const saveSnapshotMock = vi.mocked(saveProjectDocumentSnapshotAtIdV1);
+const discardSnapshotMock = vi.mocked(discardFreshProjectDocumentSnapshotV1);
 
 function makeFile(name: string): File {
   return new File([new Uint8Array([1, 2, 3, 4])], name, { type: 'application/octet-stream' });
@@ -109,7 +110,7 @@ describe('handle vs snapshot strategy', () => {
   it('persists exact opened raster bytes without a Canvas2D readback', async () => {
     const source = { width: 2, height: 1, data: Uint8Array.from([200, 100, 37, 0, 200, 100, 37, 1]) };
     openImageFileMock.mockResolvedValue({ ...source, pixels: source } as never);
-    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'exact-png', estimatedBytes: 8 });
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'exact-png', estimatedBytes: 8, fidelity: 'flattened' });
     const { deps } = captureRefs();
     const summary = await ingestFilesToProject([{ file: makeFile('soft.png') }], 'p1', deps);
     expect(summary.added).toBe(1);
@@ -193,7 +194,7 @@ describe('handle vs snapshot strategy', () => {
       layerAssets: { 'layer-1': layerAsset },
       maskAssets: {},
     } as never);
-    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'tile-42', estimatedBytes: 4096 });
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'tile-42', estimatedBytes: 4096, fidelity: 'editable' });
 
     const { deps, refs } = captureRefs();
 
@@ -208,7 +209,7 @@ describe('handle vs snapshot strategy', () => {
     expect(input.readLayerPixels({ id: 'missing' } as never)).toBeNull();
 
     const ref = refs[0];
-    expect(ref.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-42' });
+    expect(ref.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-42', fidelity: 'editable' });
     expect(ref.storageBytes).toBe(4096);
     expect(ref.revisionAtAdd).toBe(7);
     expect(ref.width).toBe(8);
@@ -224,7 +225,7 @@ describe('handle vs snapshot strategy', () => {
       compositeAsset: 'composite.png',
     } as never);
     decodePngToPixelsMock.mockImplementation((bytes) => Promise.resolve(pixels(4, 4, bytes[0] ?? 0)));
-    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'tile-g', estimatedBytes: 256 });
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'tile-g', estimatedBytes: 256, fidelity: 'editable' });
 
     const { deps, refs } = captureRefs();
 
@@ -236,7 +237,7 @@ describe('handle vs snapshot strategy', () => {
     const input = saveSnapshotMock.mock.calls[0][0];
     expect(input.readLayerPixels({ id: 'l1' } as never)).toEqual(pixels(4, 4, 1));
     expect(input.readMaskPixels?.({ id: 'l1' } as never)).toEqual(pixels(4, 4, 2));
-    expect(refs[0].source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-g' });
+    expect(refs[0].source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-g', fidelity: 'editable' });
   });
 
   it('skips a snapshot-mode file that yields no composite preview', async () => {
@@ -281,7 +282,7 @@ describe('sequencing and summary', () => {
     expect(progress.mock.calls).toEqual([[1, 3], [2, 3], [3, 3]]);
   });
 
-  it('reports a storage-budget breach as a clean skip with its space diagnostic intact', async () => {
+  it('stops the import at a snapshot capacity error, with the writer\'s own space sentence', async () => {
     parsePhotoshopBufferMock.mockReturnValue({
       header: { width: 8, height: 6 },
       document: { width: 8, height: 6, name: 'shot', revision: 1, layers: [] },
@@ -290,13 +291,32 @@ describe('sequencing and summary', () => {
       maskAssets: {},
     } as never);
     const diagnostic = 'Not enough browser storage: needs 48.0 MB (36.0 MB more than the 12.0 MB available); up to 240.0 MB can be freed by removing saved snapshots or versions in Projects.';
-    saveSnapshotMock.mockRejectedValue(new Error(diagnostic));
+    saveSnapshotMock.mockRejectedValue(Object.assign(new Error(diagnostic), { name: 'ProjectSnapshotCapacityError' }));
 
     const { deps } = captureRefs();
 
-    const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }], 'p1', deps);
+    const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }, { file: makeFile('next.psd') }], 'p1', deps);
 
-    expect(summary).toEqual({ added: 0, skipped: [{ name: 'huge.psd', reason: diagnostic }], total: 1, stopped: false });
+    expect(summary).toEqual({ added: 0, skipped: [{ name: 'huge.psd', reason: 'Stopped. ' + diagnostic }], total: 2, stopped: true,
+      storageFull: 'Stopped. ' + diagnostic });
+    expect(saveSnapshotMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('still skips, and continues past, a snapshot that is too large on its own', async () => {
+    parsePhotoshopBufferMock.mockReturnValue({
+      header: { width: 8, height: 6 },
+      document: { width: 8, height: 6, name: 'shot', revision: 1, layers: [] },
+      compositeAsset: pixels(8, 6),
+      layerAssets: {},
+      maskAssets: {},
+    } as never);
+    saveSnapshotMock.mockRejectedValueOnce(new Error('Project document snapshot exceeds the per-record storage budget.'))
+      .mockResolvedValueOnce({ tileDocumentId: 'tile-ok', estimatedBytes: 10, fidelity: 'editable' });
+
+    const { deps } = captureRefs();
+    const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }, { file: makeFile('ok.psd') }], 'p1', deps);
+
+    expect(summary).toEqual({ added: 1, skipped: [{ name: 'huge.psd', reason: 'storage budget' }], total: 2, stopped: false });
   });
 
   it('adds nothing when the signal is already aborted', async () => {
@@ -584,5 +604,72 @@ describe('batched writes and full storage', () => {
 
     expect(summary).toMatchObject({ added: 7, stopped: true, total: 40 });
     expect(groups).toEqual([7]);
+  });
+});
+
+describe('photos already read when storage runs out', () => {
+  function psd(): void {
+    parsePhotoshopBufferMock.mockReturnValue({
+      header: { width: 8, height: 6 },
+      document: { width: 8, height: 6, name: 'shot', revision: 1, layers: [] },
+      compositeAsset: pixels(8, 6),
+      layerAssets: {},
+      maskAssets: {},
+    } as never);
+  }
+
+  it('writes the photos whose snapshots were saved before a later file ran out of room', async () => {
+    psd();
+    const capacity = Object.assign(new Error('Not enough browser storage: needs 8 MB.'), { name: 'ProjectSnapshotCapacityError' });
+    saveSnapshotMock
+      .mockResolvedValueOnce({ tileDocumentId: 'tile-a', estimatedBytes: 10, fidelity: 'editable' })
+      .mockResolvedValueOnce({ tileDocumentId: 'tile-b', estimatedBytes: 10, fidelity: 'editable' })
+      .mockRejectedValueOnce(capacity);
+    const written: string[] = [];
+    const deps: IngestDeps = {
+      addDocumentToProject: vi.fn(),
+      addDocumentsToProject: vi.fn(async (_projectId: string, refs: readonly LibraryDocumentRef[]) => {
+        written.push(...refs.map((ref) => (ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : '')));
+      }),
+    };
+
+    const summary = await ingestFilesToProject(['a', 'b', 'c', 'd'].map((name) => ({ file: makeFile(`${name}.psd`) })), 'p1', deps);
+
+    expect(written).toEqual(['tile-a', 'tile-b']);
+    expect(summary).toMatchObject({ added: 2, stopped: true, storageFull: 'Stopped. ' + capacity.message });
+    expect(discardSnapshotMock).not.toHaveBeenCalled();
+  });
+
+  it('reclaims the saved snapshot of every photo whose ref could not be written', async () => {
+    psd();
+    const receiptA = { tileDocumentId: 'tile-a', estimatedBytes: 10, fidelity: 'editable' as const };
+    const receiptB = { tileDocumentId: 'tile-b', estimatedBytes: 10, fidelity: 'editable' as const };
+    saveSnapshotMock.mockResolvedValueOnce(receiptA).mockResolvedValueOnce(receiptB);
+    const deps: IngestDeps = {
+      addDocumentToProject: vi.fn(),
+      addDocumentsToProject: vi.fn(async () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); }),
+      estimateStorage: async () => undefined,
+    };
+
+    const summary = await ingestFilesToProject([{ file: makeFile('a.psd') }, { file: makeFile('b.psd') }], 'p1', deps);
+
+    expect(summary).toMatchObject({ added: 0, stopped: true, storageFull: 'Stopped. This browser has no room left to save more photos.' });
+    expect(discardSnapshotMock.mock.calls.map(([receipt]) => receipt)).toEqual([receiptA, receiptB]);
+  });
+
+  it('counts nothing as added when the project was removed before the write', async () => {
+    openImageFileMock.mockResolvedValue({ width: 192, height: 128, originalWidth: 4000, originalHeight: 3000 } as never);
+    const removed = Object.assign(new Error('This project no longer exists, so the photos were not added.'), { name: 'LibraryProjectMissingError' });
+    const deps: IngestDeps = {
+      addDocumentToProject: vi.fn(async () => { throw removed; }),
+      addDocumentsToProject: vi.fn(async () => { throw removed; }),
+    };
+
+    const summary = await ingestFilesToProject(Array.from({ length: 30 }, (_, index) => ({ file: makeFile(`p${index.toString()}.jpg`), handle: fakeHandle })), 'p1', deps);
+
+    expect(summary.added).toBe(0);
+    expect(summary.stopped).toBe(true);
+    expect(summary.storageFull).toBe('Stopped. This project was removed, so nothing more was added to it.');
+    expect(openImageFileMock).toHaveBeenCalledTimes(INGEST_WRITE_BATCH);
   });
 });

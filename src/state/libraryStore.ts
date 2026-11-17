@@ -21,6 +21,7 @@ import { createId } from '@/model/Layer';
 import {
   appendProjectDocument,
   appendProjectDocuments,
+  LibraryProjectMissingError,
   deleteProjectWithTileIntegrity,
   duplicateProjectWithTileIntegrity,
   createProjectSubsetWithTileIntegrity,
@@ -345,9 +346,9 @@ interface LibraryState {
   permanentlyDeleteProject: (id: string, expectedDeletedAt?: number) => Promise<void>;
   lastDeletedProjectId: string | null;
   setProjectEditingSession: (id: string, session: NonNullable<LibraryProject['editingSession']>) => Promise<void>;
-  /** Appends a document ref to a project (bumps `updatedAt`) and persists it. */
+  /** Appends a document ref to a project (bumps `updatedAt`) and persists it; rejects when the project is gone. */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
-  /** Appends several refs in one write (imports); all or nothing. */
+  /** Appends several refs in one write (imports); all or nothing; rejects when the project is gone. */
   addDocumentsToProject: (projectId: string, refs: readonly LibraryDocumentRef[]) => Promise<void>;
   /** Removes a document ref and returns the native result after cache publication. */
   removeDocumentFromProject: (projectId: string, documentId: string) => Promise<ProjectMutationResult>;
@@ -898,11 +899,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const now = Date.now();
     const result = await appendProjectDocument(projectId, ref, now);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    // Resolving would tell the caller a photo was added that was not.
+    if (result.status === 'missing') throw new LibraryProjectMissingError();
   },
 
   addDocumentsToProject: async (projectId, refs) => {
     const result = await appendProjectDocuments(projectId, refs, Date.now());
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    if (result.status === 'missing') throw new LibraryProjectMissingError();
   },
 
   removeDocumentFromProject: async (projectId, documentId) => {

@@ -395,6 +395,15 @@ async function inspectReclaimableLibraryBytes(): Promise<{ totalBytes: number; v
   }
 }
 
+/**
+ * Thrown when a snapshot does not fit in the browser's storage or in this
+ * app's snapshot budget. Its name, not its message, is what callers such as
+ * an import test for: the message is a formatted sentence for the person.
+ */
+export class ProjectSnapshotCapacityError extends Error {
+  override readonly name = 'ProjectSnapshotCapacityError';
+}
+
 export function formatSnapshotSpaceExhaustedMessage(
   requiredBytes: number,
   availableBytes: number,
@@ -754,7 +763,7 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
         const availableBytes = Math.max(0, usableQuota - originEstimate.usageBytes);
         if (incrementalWriteBytes > availableBytes) {
           const reclaimable = await inspectReclaimableLibraryBytes();
-          throw new Error(formatSnapshotSpaceExhaustedMessage(
+          throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
             incrementalWriteBytes,
             availableBytes,
             reclaimable.totalBytes,
@@ -766,7 +775,7 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
         if (budgetError) {
           const availableBytes = Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregate);
           const reclaimable = await inspectReclaimableLibraryBytes();
-          throw new Error(formatSnapshotSpaceExhaustedMessage(
+          throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
             estimatedBytes,
             availableBytes,
             reclaimable.totalBytes,
