@@ -333,3 +333,24 @@ describe('large source subject preparation', () => {
     expect(portraitCache.isBackgroundFeatureless()).toBe(false);
   });
 });
+
+
+it('keeps a contrast recovery available as a draft with its image-resolution seed and needs-check status', async () => {
+  const width = 400, height = 300, rgba = new Uint8Array(width * height * 4).fill(255), alpha = new Uint8Array(width * height);
+  for (let y = 60; y < 240; y += 1) for (let x = 120; x < 280; x += 1) {
+    alpha[y * width + x] = 255; rgba.set([40, 40, 40, 255], (y * width + x) * 4);
+  }
+  const source = { identity: {}, width: 4000, height: 3000, revision: 1, sourceTier: 'S1' as const };
+  const refineFullFromSource = vi.fn(async () => new Uint8Array(source.width * source.height));
+  const cache = createSubjectBackgroundPreparation({ read: () => source, capture: () => null,
+    capturePreview: () => ({ width, height, data: rgba }),
+    cutout: async () => ({ alpha, seedAlpha: alpha, method: 'contrast' }), refineFullFromSource });
+  const working = cache.getWorking(new AbortController().signal); await vi.runAllTimersAsync();
+  expect((await working)?.alpha).toEqual(alpha);
+  expect(cache.isSubjectLowConfidence()).toBe(true);
+  // Draft preparation retains the working grid; only an explicit request for the full mask refines it.
+  expect(refineFullFromSource).not.toHaveBeenCalled();
+  const full = cache.getRefined('subject', new AbortController().signal); await vi.runAllTimersAsync(); await full;
+  expect(refineFullFromSource).toHaveBeenCalledWith(source, alpha, { width, height }, expect.any(AbortSignal));
+  cache.dispose();
+});

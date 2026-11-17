@@ -1,3 +1,4 @@
+import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -20,7 +21,7 @@ export interface AskSetTileAnalyzeInput {
   readonly cutoutAlpha?: Uint8Array | null;
   readonly cutoutWidth?: number;
   readonly cutoutHeight?: number;
-  readonly cutoutMethod?: 'portrait' | 'plain-background' | null;
+  readonly cutoutMethod?: SubjectCutoutMethod | null;
   readonly hasFace?: boolean;
   readonly needsCutout?: boolean;
   readonly frameSubjectRequested?: boolean;

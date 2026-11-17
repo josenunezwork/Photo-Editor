@@ -1,3 +1,4 @@
+import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
@@ -606,10 +607,11 @@ export function assessSubjectMatteConfidenceV1(input: {
   readonly height: number;
   readonly rgba: Uint8Array;
   readonly subjectAlpha: Uint8Array;
-  readonly method?: 'portrait' | 'plain-background';
+  readonly method?: SubjectCutoutMethod;
   readonly hasFace: boolean;
 }): SubjectMatteConfidenceV1 {
   const { width, height, rgba, subjectAlpha, method, hasFace } = input;
+  if (method === 'contrast') return 'low';
   if (width < 16 || height < 16 || rgba.length !== width * height * 4 || subjectAlpha.length !== width * height) {
     return 'high';
   }

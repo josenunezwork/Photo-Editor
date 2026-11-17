@@ -1,3 +1,5 @@
+import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+import { reviewCatalogueSegmentation } from './segmentationReview';
 import { Compositor } from '@/engine/Compositor';
 import { isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { openImageFile } from '@/lib/image/open';
@@ -45,7 +47,7 @@ export interface AnalyzeSourceResponse {
   readonly colorProfile: ColorProfileSummary;
   readonly segmentationStatus: 'ok' | 'uncertain';
   readonly segmentationReason: string | null;
-  readonly cutoutMethod: 'portrait' | 'plain-background' | 'alpha-input' | 'none';
+  readonly cutoutMethod: SubjectCutoutMethod | 'alpha-input' | 'none';
   readonly sourceBorderContact: number;
   readonly sourceEnvelope: SourceObjectEnvelope | null;
   readonly toneSample: ProductToneSample;
@@ -88,7 +90,7 @@ export interface RenderCandidateResponse {
   readonly colorProfile: ColorProfileSummary;
   readonly segmentationStatus: 'ok' | 'uncertain';
   readonly segmentationReason: string | null;
-  readonly cutoutMethod: 'portrait' | 'plain-background' | 'alpha-input' | 'none';
+  readonly cutoutMethod: SubjectCutoutMethod | 'alpha-input' | 'none';
   readonly sourceBorderContact: number;
   readonly sourceCutoutCoverage: number | null;
   readonly sourceCutoutNormBbox: Rect | null;
@@ -112,7 +114,7 @@ interface CachedWorkingAnalysis {
   readonly workingWidth: number;
   readonly workingHeight: number;
   readonly workingAlpha: Uint8Array | null;
-  readonly cutoutMethod: 'portrait' | 'plain-background' | 'alpha-input' | 'none';
+  readonly cutoutMethod: SubjectCutoutMethod | 'alpha-input' | 'none';
   readonly seed: Uint8Array | null;
   readonly seedGrid: SubjectCutoutGrid | null;
   readonly details: CutoutDetailMask | null;
@@ -387,25 +389,14 @@ async function computeWorkingAnalysisForDocument(
     workingRgba,
   );
 
-  let segmentationStatus: 'ok' | 'uncertain' = 'ok';
-  let segmentationReason: string | null = null;
-  if (!sanity.sane) {
-    segmentationStatus = 'uncertain';
-    segmentationReason = sanity.reason ?? 'mask-sanity-failed';
-  } else if (sourceBorderContact > 0.025) {
-    segmentationStatus = 'uncertain';
-    segmentationReason = `cropped-at-source-frame:${sourceBorderContact.toFixed(3)}`;
-  } else if (
-    cutoutMethod === 'portrait'
-    && !featureless
-    && !sweep
-    && subjectEv.contrast?.measured
-    && subjectEv.contrast.ringGradient >= 12
-    && subjectEv.contrast.colourOverlap >= 0.45
-  ) {
-    segmentationStatus = 'uncertain';
-    segmentationReason = `cluttered-surroundings:grad=${subjectEv.contrast.ringGradient.toFixed(1)},overlap=${subjectEv.contrast.colourOverlap.toFixed(2)}`;
-  }
+  const { segmentationStatus, segmentationReason } = reviewCatalogueSegmentation({
+    method: cutoutMethod,
+    sanity,
+    sourceBorderContact,
+    featureless,
+    hasSweep: sweep !== null,
+    contrast: subjectEv.contrast,
+  });
 
   const toneSample = measureProductToneSample({
     id: cacheKey,

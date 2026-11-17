@@ -1,3 +1,4 @@
+import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { applyCutoutDetailMask, type CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
@@ -21,7 +22,7 @@ export interface SubjectBackgroundSource {
 }
 export interface SubjectBackgroundCutoutResult {
   readonly alpha: Uint8Array | null;
-  readonly method?: 'portrait' | 'plain-background';
+  readonly method?: SubjectCutoutMethod;
   readonly seedAlpha?: Uint8Array;
   readonly details?: CutoutDetailMask;
   readonly faceGrid?: FaceConfidenceGridV1 | null;

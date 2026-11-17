@@ -1,3 +1,4 @@
+import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -614,7 +615,7 @@ export function useAskSetController(options: {
           internal.workingRgba = working.data;
 
           let cutoutSeed: AskSetWorkingCutoutSeed | null = null;
-          let cutoutMethod: 'portrait' | 'plain-background' | null = null;
+          let cutoutMethod: SubjectCutoutMethod | null = null;
           let hasFace = false;
 
           if (segmentationMod) {

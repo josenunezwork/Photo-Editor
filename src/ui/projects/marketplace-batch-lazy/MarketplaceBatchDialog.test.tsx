@@ -436,3 +436,16 @@ it('opens the failed source and arms Magic Wand only on its own click', async ()
   expect(open).toHaveBeenCalledOnce();
   expect(useEditorStore.getState().activeTool).toBe('wand');
 });
+
+
+it('shows the needs-check reason and withholds a recovered matte from the local batch route', async () => {
+  const source = { id: 'source', name: 'source.png', path: 'source.png', origin: 'file' as const, load: vi.fn() };
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: { ...source, identity: 'test' }, route: { route: 'skip', reason: 'opaque' }, size: undefined });
+  vi.mocked(cutoutMarketplaceInput).mockRejectedValueOnce(new MarketplaceSubjectNotFound(source, new Blob(['preview']), COPY.cutoutNeedsCheck));
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('source.png');
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
+  await screen.findByRole('alert');
+  expect(screen.getAllByText(COPY.cutoutNeedsCheck).length).toBeGreaterThanOrEqual(2);
+  expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(true);
+});

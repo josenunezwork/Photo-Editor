@@ -1,0 +1,33 @@
+import { expect, it } from 'vitest';
+import { reviewCatalogueSegmentation } from './segmentationReview';
+
+const clean = { method: 'plain-background' as const, sanity: { sane: true, reason: null, coverage: 0.3, borderContact: 0 },
+  sourceBorderContact: 0, featureless: true, hasSweep: true, contrast: null };
+
+it('withholds even an ideal contrast silhouette from automatic catalogue qualification', () => {
+  expect(reviewCatalogueSegmentation({ ...clean, method: 'contrast' })).toEqual({
+    segmentationStatus: 'uncertain', segmentationReason: 'contrast-subject-needs-check',
+  });
+});
+it('keeps qualified plain-background and portrait estimates working', () => {
+  for (const method of ['plain-background', 'portrait'] as const) {
+    expect(reviewCatalogueSegmentation({ ...clean, method }).segmentationStatus).toBe('ok');
+  }
+});
+it('retains measured sanity and frame-contact reasons', () => {
+  expect(reviewCatalogueSegmentation({ ...clean, sanity: { ...clean.sanity, sane: false, reason: 'inverted' } })).toEqual({
+    segmentationStatus: 'uncertain', segmentationReason: 'inverted',
+  });
+  expect(reviewCatalogueSegmentation({ ...clean, sourceBorderContact: 0.14 })).toEqual({
+    segmentationStatus: 'uncertain', segmentationReason: 'cropped-at-source-frame:0.140',
+  });
+});
+
+it('keeps the existing clutter warning and studio-sweep exception for person estimates', () => {
+  const contrast = { measured: true, edgeRatio: 2, boundaryGradient: 30, ringGradient: 12, colourOverlap: 0.45 };
+  const busy = { ...clean, method: 'portrait' as const, featureless: false, hasSweep: false, contrast };
+  expect(reviewCatalogueSegmentation(busy)).toEqual({
+    segmentationStatus: 'uncertain', segmentationReason: 'cluttered-surroundings:grad=12.0,overlap=0.45',
+  });
+  expect(reviewCatalogueSegmentation({ ...busy, hasSweep: true }).segmentationStatus).toBe('ok');
+});

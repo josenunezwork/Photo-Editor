@@ -112,3 +112,34 @@ describe('shared subject inference outcomes', () => {
     expect(runtime.instances).toBe(2);
   });
 });
+
+
+it('recovers contrast-backed drafts after empty or unavailable person inference without changing successful plain cutouts', async () => {
+  const width = 240, height = 180, rgba = new Uint8Array(width * height * 4);
+  for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+  for (let y = 35; y < 145; y += 1) for (let x = 90; x < 180; x += 1) rgba.set([44, 39, 32, 255], (y * width + x) * 4);
+  for (let y = 70; y < 130; y += 1) rgba.set([130, 120, 110, 255], (y * width + width - 1) * 4);
+  const pixels = { width, height, rgba, documentId: 'dark-product' }, original = rgba.slice();
+  const cutout = await computeSubjectCutout(pixels, new AbortController().signal);
+  expect(cutout?.method).toBe('contrast');
+  expect(cutout?.alpha[90 * width + 130]).toBe(255);
+  expect(cutout?.seedAlpha).toEqual(cutout?.alpha);
+  expect(rgba).toEqual(original);
+  runtime.initialize.mockRejectedValueOnce(new Error('device unavailable'));
+  expect((await computeSubjectCutout(pixels, new AbortController().signal))?.method).toBe('contrast');
+});
+
+
+it('tries image evidence when the person model selects an off-centre bystander instead of the central product', async () => {
+  const width = 240, height = 180, rgba = new Uint8Array(width * height * 4), alpha = new Uint8Array(width * height);
+  for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+  for (let y = 15; y < 165; y += 1) for (let x = 0; x < 30; x += 1) {
+    rgba.set([150, 160, 180, 255], (y * width + x) * 4); alpha[y * width + x] = 255;
+  }
+  for (let y = 45; y < 145; y += 1) for (let x = 90; x < 175; x += 1) rgba.set([150, 30, 20, 255], (y * width + x) * 4);
+  runtime.alpha = alpha; runtime.segmentSelectionSet.mockResolvedValueOnce([{ candidate: {} }]);
+  const cutout = await computeSubjectCutout({ width, height, rgba, documentId: 'bystander' }, new AbortController().signal);
+  expect(cutout?.method).toBe('contrast');
+  expect(cutout?.alpha[90 * width + 130]).toBe(255);
+  expect(cutout?.alpha[90 * width + 10]).toBe(0);
+});

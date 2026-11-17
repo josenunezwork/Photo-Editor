@@ -155,3 +155,18 @@ it('returns an inspectable unchanged source on a busy failure and keeps its back
   expect(kept.keepBackground).toBe(true);
   expect(await kept.load(new AbortController().signal)).toEqual(input);
 });
+
+
+it('retains the original for manual checking rather than promoting a contrast draft into qualified alpha input', async () => {
+  runtime.alpha = null;
+  const width = 240, height = 180, rgba = new Uint8Array(width * height * 4);
+  for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+  for (let y = 35; y < 145; y += 1) for (let x = 90; x < 180; x += 1) rgba.set([44, 39, 32, 255], (y * width + x) * 4);
+  for (let y = 70; y < 130; y += 1) rgba.set([130, 120, 110, 255], (y * width + width - 1) * 4);
+  const input = { kind: 'pixels' as const, width, height, rgba }, source = item(input);
+  let failure: MarketplaceSubjectNotFound | undefined;
+  try { await cutoutMarketplaceInput(source, new AbortController().signal, vi.fn()); }
+  catch (error) { if (error instanceof MarketplaceSubjectNotFound) failure = error; else throw error; }
+  expect(failure?.message).toBe(COPY.cutoutNeedsCheck);
+  expect(await failure!.item.load(new AbortController().signal)).toEqual(input);
+});
