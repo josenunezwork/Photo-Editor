@@ -7,9 +7,9 @@ import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from '@/lib/automation/recipe/
 import { isolateRecipeSubject } from './recipeSubjectCutout';
 import { RECIPE_SUBJECT_CUTOUT_COPY as COPY } from './recipeSubjectCutoutCopy';
 
-const matte = vi.hoisted(() => ({ working: vi.fn(), low: vi.fn(), full: vi.fn(), dispose: vi.fn() }));
+const matte = vi.hoisted(() => ({ working: vi.fn(), low: vi.fn(), full: vi.fn(), face: vi.fn(), dispose: vi.fn() }));
 vi.mock('@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation', () => ({
-  createSubjectBackgroundPreparation: () => ({ getWorking: matte.working, isSubjectLowConfidence: matte.low, getRefined: matte.full, dispose: matte.dispose }),
+  createSubjectBackgroundPreparation: () => ({ getWorking: matte.working, isSubjectLowConfidence: matte.low, hasFace: matte.face, getRefined: matte.full, dispose: matte.dispose }),
 }));
 function fixture() {
   const layer = createRasterLayer({ width: 4, height: 3, name: 'Product' });
@@ -27,12 +27,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   matte.working.mockResolvedValue({ width: 4, height: 3, alpha: new Uint8Array(12) });
   matte.low.mockReturnValue(false);
+  matte.face.mockReturnValue(false);
   matte.full.mockResolvedValue(new Uint8Array([0, 0, 0, 0, 0, 128, 255, 0, 0, 0, 0, 0]));
 });
 describe('recipe subject cutout', () => {
   it('installs only a soft alpha mask with one command and exact Undo/Redo, preserving all source detail', async () => {
     const f = fixture(), original = f.pixels.slice(), history = useEditorStore.getState().history;
-    const result = await isolateRecipeSubject(() => f.renderer, undefined, AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE);
+    const successor = vi.fn();
+    const result = await isolateRecipeSubject(() => f.renderer, { onCheckedDocumentSuccessor: successor }, AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE);
+    expect(successor).toHaveBeenCalledWith(useEditorStore.getState().document);
     expect(result).toMatchObject({ status: 'ready', outcome: { status: 'applied' } });
     expect(f.pixels).toEqual(original);
     expect(useEditorStore.getState().document?.layers[0]).toMatchObject({ hasMask: true, effects: [] });
@@ -63,6 +66,14 @@ describe('recipe subject cutout', () => {
     expect(await isolateRecipeSubject(() => f.renderer)).toEqual({ status: 'needs-check', reason: COPY.needsCheck });
     expect(f.bridge.createMask).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(f.document);
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+  it('asks for a check when a person makes the intended catalogue subject ambiguous', async () => {
+    const f = fixture(), history = useEditorStore.getState().history;
+    matte.face.mockReturnValue(true);
+    expect(await isolateRecipeSubject(() => f.renderer)).toEqual({ status: 'needs-check', reason: COPY.person });
+    expect(matte.full).not.toHaveBeenCalled();
+    expect(f.bridge.createMask).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history).toBe(history);
   });
   it('refuses a stale photo before installing or publishing a mask', async () => {

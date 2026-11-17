@@ -501,7 +501,7 @@ async function runAutomationStep(
   }
 
   if (step.type === 'isolate-subject') {
-    const result = await runtime.actions?.isolateSubject?.({ mutationAuthority, assertActive: guard?.assertActive, signal: guard?.signal }, AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE);
+    const result = await runtime.actions?.isolateSubject?.({ mutationAuthority, assertActive: guard?.assertActive, signal: guard?.signal, onCheckedDocumentSuccessor: guard?.onCheckedDocumentSuccessor }, AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE);
     if (!result || result.status === 'needs-check') {
       const reason = result?.reason ?? 'Needs a check: subject cutout is unavailable on this device.';
       return { index, type: step.type, label: automationRecipeStepLabel(step), status: 'noted', note: reason, needsCheck: reason };
@@ -1234,6 +1234,7 @@ export function automationRunReportMarkdown(result: AutomationRunResult): string
     '',
     '- Recipe id: ' + result.recipeId,
     '- Document: ' + (result.documentName ?? 'Untitled'),
+    ...(result.needsCheck ? ['- Result: ' + result.needsCheck] : []),
     '- Steps: ' + result.steps.length.toString(),
     '- Exports: ' + result.exportFiles.length.toString(),
     '- Notes: ' + result.notes.length.toString(),
@@ -1279,7 +1280,7 @@ export function automationBatchReportMarkdown(result: AutomationBatchRunResult):
   ];
 
   result.files.forEach((file) => {
-    lines.push('- ' + file.name + ': ' + countNoun(file.result.steps.length, 'step') + ', ' + countNoun(file.result.exportFiles.length, 'export'));
+    lines.push('- ' + file.name + ': ' + (file.result.needsCheck ? file.result.needsCheck + ' · ' : '') + countNoun(file.result.steps.length, 'step') + ', ' + countNoun(file.result.exportFiles.length, 'export'));
   });
 
   if (parameters.length > 0) {

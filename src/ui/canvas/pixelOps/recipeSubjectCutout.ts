@@ -58,6 +58,8 @@ export async function isolateRecipeSubject(
     check();
     if (!isCurrent()) throw new Error('The photo changed during subject isolation.');
     if (!working || preparation.isSubjectLowConfidence()) return needsCheck(COPY.needsCheck);
+    // A catalogue recipe cannot infer whether the person or a carried/displayed product is the intended subject.
+    if (preparation.hasFace()) return needsCheck(COPY.person);
     const alpha = await preparation.getRefined('subject', signal);
     check();
     if (!isCurrent()) throw new Error('The photo changed during subject isolation.');
@@ -89,6 +91,7 @@ export async function isolateRecipeSubject(
       resourceRedo: install,
       resourceUndo: remove,
       resourceMemoryBytes: alpha.byteLength,
+      onExactPublication: publication => options?.onCheckedDocumentSuccessor?.(publication.published),
       withPublication: publish => {
         check();
         if (!isCurrent()) return;

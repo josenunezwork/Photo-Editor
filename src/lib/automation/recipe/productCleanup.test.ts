@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BUILT_IN_AUTOMATION_RECIPES } from './builtInRecipes';
-import { runAutomationRecipeWhileExclusive, type AutomationRuntime } from './runtime';
+import { automationBatchReportMarkdown, runAutomationRecipeWhileExclusive, type AutomationRuntime } from './runtime';
 import { validateAutomationRecipe } from './recipeValidation';
 const recipe = BUILT_IN_AUTOMATION_RECIPES.find(entry => entry.id === 'product-cleanup-white-bg')!;
 function fixture() {
@@ -27,6 +27,8 @@ describe('Product Cleanup White BG', () => {
     const result = await runAutomationRecipeWhileExclusive(recipe, f.runtime);
     expect(result).toMatchObject({ needsCheck: 'Needs a check', exportFiles: [], notes: ['Needs a check'] });
     expect(f.exports).not.toHaveBeenCalled();
+    const report = automationBatchReportMarkdown({ recipeId: recipe.id, recipeName: recipe.name, processedFileCount: 1, exportFiles: [], notes: [], files: [{ name: 'Product', result }] });
+    expect(report).toContain('- Product: Needs a check');
   });
   it('reports a check when local cutout capability is unavailable instead of exporting the unchanged scene', async () => {
     const f = fixture(); delete f.runtime.actions!.isolateSubject;
