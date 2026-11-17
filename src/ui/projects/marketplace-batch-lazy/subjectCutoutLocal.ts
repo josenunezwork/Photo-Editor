@@ -36,10 +36,31 @@ export interface ComputeSubjectCutoutOptions {
 }
 
 let retainedRuntime: LocalSegmentationRuntime | null = null;
+const lastRefusalByDocument = new Map<string, SubjectCutoutRefusalReason>();
+
+export function recordSubjectCutoutRefusalReason(documentId: string, reason: SubjectCutoutRefusalReason | null): void {
+  if (!documentId) return;
+  if (reason) {
+    if (lastRefusalByDocument.size >= 32) {
+      const oldest = lastRefusalByDocument.keys().next().value;
+      if (oldest !== undefined) lastRefusalByDocument.delete(oldest);
+    }
+    lastRefusalByDocument.set(documentId, reason);
+  } else {
+    lastRefusalByDocument.delete(documentId);
+  }
+}
+
+export function takeSubjectCutoutRefusalReason(documentId: string): SubjectCutoutRefusalReason | null {
+  const reason = lastRefusalByDocument.get(documentId) ?? null;
+  lastRefusalByDocument.delete(documentId);
+  return reason;
+}
 
 export function resetRetainedSubjectCutoutRuntime(): void {
   retainedRuntime?.dispose();
   retainedRuntime = null;
+  lastRefusalByDocument.clear();
 }
 
 /** The worker supplies the page's asset base without starting model work. */
@@ -210,7 +231,9 @@ export async function computeSubjectCutout(
   options?.onFaceGrid?.(faceGrid);
 
   const finish = (outcome: SubjectCutoutOutcome): SubjectCutoutOutcome => {
-    options?.onRefusalReason?.(outcome ? null : refusalReason);
+    const reported = outcome ? null : refusalReason;
+    recordSubjectCutoutRefusalReason(pixels.documentId, reported);
+    options?.onRefusalReason?.(reported);
     return outcome;
   };
   const withFace = (value: SubjectCutoutOutcome): SubjectCutoutOutcome =>

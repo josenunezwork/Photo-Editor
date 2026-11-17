@@ -635,6 +635,7 @@ export function useAskSetController(options: {
 
           let cutoutSeed: AskSetWorkingCutoutSeed | null = null;
           let cutoutMethod: SubjectCutoutMethod | null = null;
+          let cutoutRefusalReason: 'more-than-one-product' | null = null;
           let hasFace = false;
           let portraitEvidence = false;
 
@@ -656,6 +657,9 @@ export function useAskSetController(options: {
                   onFaceGrid: face => {
                     detectedFace = face !== null;
                     portraitEvidence = hasPortraitFaceEvidenceV1(face);
+                  },
+                  onRefusalReason: reason => {
+                    cutoutRefusalReason = reason;
                   },
                 },
               );
@@ -712,6 +716,7 @@ export function useAskSetController(options: {
               cutoutWidth: cutoutSeed?.workingWidth,
               cutoutHeight: cutoutSeed?.workingHeight,
               cutoutMethod,
+              cutoutRefusalReason,
               hasFace,
               needsCutout: Boolean(compiled.backgroundFill),
               frameSubjectRequested: Boolean(compiled.backgroundFill?.frameSubject),
@@ -822,7 +827,11 @@ export function useAskSetController(options: {
 
           const afterUrl = makePngUrl(rendered.afterPng);
           const subjectUncertain = compiled.subjectFilter === 'product' && hasFace && !portraitEvidence;
-          const defaultNote = subjectUncertain ? COPY.noteSubjectUncertain : describeDefaultTileNote(compiled, analyzed.matteConfidence);
+          const defaultNote = analyzed.matteReason === 'more-than-one-product'
+            ? COPY.noteMoreThanOneProduct
+            : subjectUncertain
+              ? COPY.noteSubjectUncertain
+              : describeDefaultTileNote(compiled, analyzed.matteConfidence);
           internal.defaultNote = defaultNote;
 
           patchTile(entry.id, prev => ({

@@ -1,22 +1,32 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import type { MaskSanity } from '@/lib/marketplace/maskSanity';
 import type { SourceSubjectEvidence } from '@/lib/marketplace/subject';
 
 /** A plausible silhouette and white output cannot qualify an unreviewed image estimate. */
 export function reviewCatalogueSegmentation(input: {
-  readonly method: SubjectCutoutMethod;
+  readonly method: SubjectCutoutMethod | 'none';
   readonly sanity: MaskSanity;
   readonly sourceBorderContact: number;
   readonly featureless: boolean;
   readonly hasSweep: boolean;
   readonly contrast: SourceSubjectEvidence['contrast'];
+  readonly refusalReason?: SubjectCutoutRefusalReason | null;
 }): { segmentationStatus: 'ok' | 'uncertain'; segmentationReason: string | null } {
   let reason: string | null = null;
-  if (input.method === 'contrast') reason = 'contrast-subject-needs-check';
+  if (input.refusalReason === 'more-than-one-product') reason = 'needs-a-check:more-than-one-product';
+  else if (input.method === 'none') reason = 'no-qualified-subject-matte';
+  else if (input.method === 'contrast') reason = 'contrast-subject-needs-check';
   else if (!input.sanity.sane) reason = input.sanity.reason ?? 'mask-sanity-failed';
   else if (input.sourceBorderContact > 0.025) reason = `cropped-at-source-frame:${input.sourceBorderContact.toFixed(3)}`;
-  else if (input.method === 'portrait' && !input.featureless && !input.hasSweep
-    && input.contrast?.measured && input.contrast.ringGradient >= 12 && input.contrast.colourOverlap >= 0.45) {
+  else if (
+    input.method === 'portrait'
+    && !input.featureless
+    && !input.hasSweep
+    && input.contrast?.measured
+    && input.contrast.ringGradient >= 12
+    && input.contrast.colourOverlap >= 0.45
+  ) {
     reason = `cluttered-surroundings:grad=${input.contrast.ringGradient.toFixed(1)},overlap=${input.contrast.colourOverlap.toFixed(2)}`;
   }
   return { segmentationStatus: reason === null ? 'ok' : 'uncertain', segmentationReason: reason };

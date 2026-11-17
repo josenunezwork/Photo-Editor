@@ -1,6 +1,11 @@
 import workerUrl from './subjectCutout.worker?worker&url';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
-import type { SubjectCutoutRefusalReason, SubjectCutoutSource, computeSubjectCutout } from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
+import {
+  recordSubjectCutoutRefusalReason,
+  type SubjectCutoutRefusalReason,
+  type SubjectCutoutSource,
+  type computeSubjectCutout,
+} from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
 type SubjectCutoutResult = Awaited<ReturnType<typeof computeSubjectCutout>>;
 
 export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & ({ kind: 'warm' } | { kind: 'cutout'; source: SubjectCutoutSource });
@@ -27,6 +32,7 @@ export function createSubjectCutoutWorker(): Worker {
 let worker: Worker | null = null;
 let serial = 0;
 const pending = new Map<number, {
+  documentId: string | null;
   resolve: (result: SubjectCutoutResult) => void;
   reject: (error: Error) => void;
   cleanup: () => void;
@@ -55,8 +61,10 @@ export function runSubjectCutoutWorker(
       if (!request) return;
       pending.delete(data.id); request.cleanup();
       if (data.ok) {
+        const reported = data.result ? null : (data.refusalReason ?? null);
+        if (request.documentId) recordSubjectCutoutRefusalReason(request.documentId, reported);
         request.onFaceGrid?.(data.faceGrid ?? data.result?.faceGrid ?? null);
-        request.onRefusalReason?.(data.result ? null : (data.refusalReason ?? null));
+        request.onRefusalReason?.(reported);
         request.resolve(data.result);
       }
       else request.reject(new Error(data.error));
@@ -74,7 +82,7 @@ export function runSubjectCutoutWorker(
       if (pending.size === 0) { target.terminate(); if (worker === target) worker = null; }
       else target.postMessage({ kind: 'cancel', id });
     };
-    pending.set(id, { resolve, reject, cleanup: () => signal.removeEventListener('abort', abort), onFaceGrid, onRefusalReason });
+    pending.set(id, { documentId: source?.documentId ?? null, resolve, reject, cleanup: () => signal.removeEventListener('abort', abort), onFaceGrid, onRefusalReason });
     signal.addEventListener('abort', abort, { once: true });
     const wasmUrl = new URL('litert-wasm/', document.baseURI).toString();
     const request: SubjectCutoutWorkerRequest = source

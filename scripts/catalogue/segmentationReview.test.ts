@@ -31,3 +31,16 @@ it('keeps the existing clutter warning and studio-sweep exception for person est
   });
   expect(reviewCatalogueSegmentation({ ...busy, hasSweep: true }).segmentationStatus).toBe('ok');
 });
+
+it('flags multi-product scenes explicitly as needs-a-check:more-than-one-product', () => {
+  expect(reviewCatalogueSegmentation({
+    ...clean,
+    method: 'none',
+    sanity: { sane: false, reason: null, coverage: 0, borderContact: 1 },
+    sourceBorderContact: 1,
+    refusalReason: 'more-than-one-product',
+  })).toEqual({
+    segmentationStatus: 'uncertain',
+    segmentationReason: 'needs-a-check:more-than-one-product',
+  });
+});

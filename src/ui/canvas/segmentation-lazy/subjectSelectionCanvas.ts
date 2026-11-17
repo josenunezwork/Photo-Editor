@@ -78,7 +78,14 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
     },
     cutout: async (source, rgba, signal) => {
       const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-      return computeSubjectCutout({ ...source, rgba, documentId: useEditorStore.getState().document?.id ?? '' }, signal, undefined, { retainRuntime: true });
+      let refusalReason: import('@/ui/projects/marketplace-batch-lazy/subjectCutout').SubjectCutoutRefusalReason | null = null;
+      const outcome = await computeSubjectCutout(
+        { ...source, rgba, documentId: useEditorStore.getState().document?.id ?? '' },
+        signal,
+        undefined,
+        { retainRuntime: true, onRefusalReason: reason => { refusalReason = reason; } },
+      );
+      return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
     publish: (source, selection, mode, label) => {
       const live = read();

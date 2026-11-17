@@ -72,6 +72,7 @@ export const ASK_SET_REVIEW_COPY = {
   noteBackgroundReplaced: (label: string) => `${label} background replaced`,
   noteBackgroundAndTone: (label: string) => `${label} background · brightness matched`,
   noteMatteUncertain: 'Matte uncertain — check edges',
+  noteMoreThanOneProduct: 'Needs a check: more than one product',
   noteToneMatched: 'Brightness matched to set',
   noteLookMatched: 'Matched to reference look',
   noteAdjusted: (summary: string) => summary,

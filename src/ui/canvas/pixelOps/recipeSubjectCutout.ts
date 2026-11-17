@@ -1,11 +1,35 @@
 import type { Compositor } from '@/engine/Compositor';
+import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import type { AutomationExecutionAlreadyExclusive } from '@/lib/automation/recipe/executionGate';
 import type { CanvasMutationOptions, SubjectIsolationResult } from '@/lib/automation/agent/canvasPort';
 import { createSubjectBackgroundPreparation } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import { activeLayerOf } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { RECIPE_SUBJECT_CUTOUT_COPY as COPY } from './recipeSubjectCutoutCopy';
+
+function sampleSelectionRegionMask(selection: Selection | null, docW: number, docH: number, dstW: number, dstH: number): Uint8Array | null {
+  if (!selection || !selection.bounds || selection.width !== docW || selection.height !== docH || selection.data.length !== docW * docH) {
+    return null;
+  }
+  const mask = new Uint8Array(dstW * dstH);
+  let hasEditable = false;
+  let hasProtected = false;
+  for (let y = 0; y < dstH; y += 1) {
+    const sy = Math.min(docH - 1, Math.floor(((y + 0.5) * docH) / dstH));
+    const srcRow = sy * docW;
+    const dstRow = y * dstW;
+    for (let x = 0; x < dstW; x += 1) {
+      const sx = Math.min(docW - 1, Math.floor(((x + 0.5) * docW) / dstW));
+      const byte = Math.round(Math.max(0, Math.min(1, selection.data[srcRow + sx]!)) * 255);
+      mask[dstRow + x] = byte;
+      if (byte >= 32) hasEditable = true;
+      else hasProtected = true;
+    }
+  }
+  return hasEditable && hasProtected ? mask : null;
+}
 
 /** Uses Ask's matte preparation; only alpha changes, so labels and texture retain their source pixels. */
 export async function isolateRecipeSubject(
@@ -26,8 +50,23 @@ export async function isolateRecipeSubject(
     || layer.size.w !== before.width || layer.size.h !== before.height || layer.sourceSize.w !== before.width || layer.sourceSize.h !== before.height
     || layer.quad !== undefined || layer.opacity !== 1 || !layer.visible || layer.effects.length !== 0) return needsCheck(COPY.unsupported);
   const neutral = { ...before, selection: null };
+  const hasSelectionRegion = Boolean(
+    before.selection
+    && before.selection.bounds
+    && before.selection.width === before.width
+    && before.selection.height === before.height
+    && !(before.selection.bounds.x === 0 && before.selection.bounds.y === 0 && before.selection.bounds.w === before.width && before.selection.bounds.h === before.height
+      && before.selection.data.every(v => v >= 0.125)),
+  );
   const isCurrent = () => useEditorStore.getState().document === before && readRenderer() === renderer && useEditorStore.getState().resourceBridge === bridge;
-  const source = { identity: before, revision: before.revision, width: before.width, height: before.height, sourceTier: 'S1' as const };
+  const source = {
+    identity: before,
+    revision: before.revision,
+    width: before.width,
+    height: before.height,
+    sourceTier: 'S1' as const,
+    ...(hasSelectionRegion ? { guidedByRegion: true } : {}),
+  };
   let preview: ReturnType<Compositor['captureCompositeSample']> | null = null;
   const preparation = createSubjectBackgroundPreparation({
     read: () => isCurrent() ? source : null,
@@ -40,7 +79,25 @@ export async function isolateRecipeSubject(
     },
     cutout: async (working, rgba, signal) => {
       const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-      return computeSubjectCutout({ ...working, rgba, documentId: before.id }, signal, undefined, { retainRuntime: true });
+      const regionMask = hasSelectionRegion
+        ? sampleSelectionRegionMask(before.selection, before.width, before.height, working.width, working.height)
+        : null;
+      let refusalReason: SubjectCutoutRefusalReason | null = null;
+      const outcome = await computeSubjectCutout(
+        {
+          ...working,
+          rgba,
+          documentId: before.id,
+          ...(regionMask ? { hint: { regionMask, regionWidth: working.width, regionHeight: working.height } } : {}),
+        },
+        signal,
+        undefined,
+        {
+          retainRuntime: true,
+          onRefusalReason: reason => { refusalReason = reason; },
+        },
+      );
+      return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },
   });
   const signal = options?.signal ?? new AbortController().signal;
@@ -57,9 +114,12 @@ export async function isolateRecipeSubject(
     const working = await preparation.getWorking(signal);
     check();
     if (!isCurrent()) throw new Error('The photo changed during subject isolation.');
-    if (!working || preparation.isSubjectLowConfidence()) return needsCheck(COPY.needsCheck);
+    if (!working) {
+      return needsCheck(preparation.getRefusalReason?.() === 'more-than-one-product' ? COPY.moreThanOneProduct : COPY.needsCheck);
+    }
+    if (preparation.isSubjectLowConfidence()) return needsCheck(COPY.needsCheck);
     // A catalogue recipe cannot infer whether the person or a carried/displayed product is the intended subject.
-    if (preparation.hasFace()) return needsCheck(COPY.person);
+    if (!hasSelectionRegion && preparation.hasFace()) return needsCheck(COPY.person);
     const alpha = await preparation.getRefined('subject', signal);
     check();
     if (!isCurrent()) throw new Error('The photo changed during subject isolation.');

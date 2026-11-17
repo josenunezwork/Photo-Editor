@@ -1,4 +1,5 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+import { segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
 import { createSelectionFromNormalizedMask, growSelection, shrinkSelection } from '@/model/Selection';
 import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
 import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -368,21 +369,31 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
     }) === 'low';
     const clickedSubjectAlpha = cutout.alpha[wy * work.width + wx]!;
     if (clickedSubjectAlpha < 96) {
-      const boundedProp = fuzzyCandidates.find(
-        (cand) =>
-          cand.stats.coverage >= 0.002
-          && cand.stats.coverage <= (cutoutLowConfidence ? 0.45 : 0.22)
-          && cand.stats.borderTouches <= (cutoutLowConfidence ? 2 : 1)
-          && cand.stats.compactness <= (cutoutLowConfidence ? 24 : 16),
-      );
-      if (boundedProp) {
-        chosenWorkMask = boundedProp.mask;
-      } else if (!cutoutLowConfidence) {
-        const bgMask = new Float32Array(work.width * work.height);
-        for (let i = 0; i < cutout.alpha.length; i += 1) {
-          bgMask[i] = (255 - cutout.alpha[i]!) / 255;
+      if (cutoutLowConfidence) {
+        const pointed = segmentBusySceneSubject(workBuffer, null, {
+          point: { x: (wx + 0.5) / work.width, y: (wy + 0.5) / work.height },
+        });
+        if (pointed?.status === 'cutout' && pointed.alpha[wy * work.width + wx]! >= 96) {
+          chosenWorkMask = Float32Array.from(pointed.alpha, v => v / 255);
         }
-        chosenWorkMask = bgMask;
+      }
+      if (!chosenWorkMask) {
+        const boundedProp = fuzzyCandidates.find(
+          (cand) =>
+            cand.stats.coverage >= 0.002
+            && cand.stats.coverage <= (cutoutLowConfidence ? 0.45 : 0.22)
+            && cand.stats.borderTouches <= (cutoutLowConfidence ? 2 : 1)
+            && cand.stats.compactness <= (cutoutLowConfidence ? 24 : 16),
+        );
+        if (boundedProp) {
+          chosenWorkMask = boundedProp.mask;
+        } else if (!cutoutLowConfidence) {
+          const bgMask = new Float32Array(work.width * work.height);
+          for (let i = 0; i < cutout.alpha.length; i += 1) {
+            bgMask[i] = (255 - cutout.alpha[i]!) / 255;
+          }
+          chosenWorkMask = bgMask;
+        }
       }
     } else {
       let subjectPixels = 0;
@@ -442,6 +453,15 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
           ? Float32Array.from(subjectComp, (v, i) => (v > 0 ? normalizedSubject[i]! : 0))
           : normalizedSubject;
       }
+    }
+  }
+
+  if (!chosenWorkMask) {
+    const pointed = segmentBusySceneSubject(workBuffer, null, {
+      point: { x: (wx + 0.5) / work.width, y: (wy + 0.5) / work.height },
+    });
+    if (pointed?.status === 'cutout' && pointed.alpha[wy * work.width + wx]! >= 96) {
+      chosenWorkMask = Float32Array.from(pointed.alpha, v => v / 255);
     }
   }
 

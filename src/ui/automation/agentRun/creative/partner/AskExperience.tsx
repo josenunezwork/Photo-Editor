@@ -686,11 +686,11 @@ export function AskExperience(props: AskExperienceProps) {
       beginAskAreaPendingRequest({
         key: replyRequestKey,
         text: latestWords,
-        prompt: replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
+        prompt: subjectBackgroundFailure ?? replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
         mode: needsSubjectPointConfirm ? 'point' : 'brush',
       });
     }
-  }, [canDraftInRegion, hasOpenPhoto, latestWords, needsSubjectPointConfirm, presentation, replyLine, replyRequestKey, replySettled, taskWorkspaceActive]);
+  }, [canDraftInRegion, hasOpenPhoto, latestWords, needsSubjectPointConfirm, presentation, replyLine, replyRequestKey, replySettled, subjectBackgroundFailure, taskWorkspaceActive]);
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}

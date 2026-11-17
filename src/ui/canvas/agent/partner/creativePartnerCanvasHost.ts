@@ -10,6 +10,7 @@ import {
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
+import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
@@ -719,9 +720,52 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const priorBackgroundRegion = subjectBackgroundRegions.get('background');
         for (const target of targets) {
           const isColorFillReplacement = target.target === 'background' && target.operations.some(op => op.kind === 'color-fill');
-          const markedSubject = (target.target === 'subject' || target.target === 'background') && hasMarkedAskArea
+          const hasExplicitSubjectArea = activeAskArea !== null && activeAskArea.hasArea && activeAskArea.featheredMask !== null;
+          let markedSubject = (target.target === 'subject' || target.target === 'background') && hasExplicitSubjectArea
             ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height)
             : null;
+          // When the person drew a rectangular marquee box around one product on a shelf, refine the bounding box to
+          // the object silhouette inside it rather than cutting out a literal rectangle of background.
+          if (markedSubject && activeAskArea?.source === 'selection' && request.attempt.source.width >= 32 && request.attempt.source.height >= 32 && bound) {
+            const srcW = request.attempt.source.width;
+            const srcH = request.attempt.source.height;
+            let minX = srcW, maxX = 0, minY = srcH, maxY = 0, onCount = 0;
+            for (let y = 0; y < srcH; y += 1) {
+              const row = y * srcW;
+              for (let x = 0; x < srcW; x += 1) {
+                if (markedSubject[row + x]! >= 128) {
+                  onCount += 1;
+                  if (x < minX) minX = x;
+                  if (x > maxX) maxX = x;
+                  if (y < minY) minY = y;
+                  if (y > maxY) maxY = y;
+                }
+              }
+            }
+            const boxArea = Math.max(1, (maxX - minX + 1) * (maxY - minY + 1));
+            if (onCount >= 64 && onCount / boxArea >= 0.96) {
+              const env = activeSubjectEnv(bound.document);
+              const sample = env?.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(env.document), 1500) ?? null;
+              if (sample) {
+                ports.markDirty();
+                const [{ segmentBusySceneSubject }, { upsampleAlpha8Bilinear }] = await Promise.all([
+                  import('@/lib/marketplace/busySceneCutout'),
+                  import('@/lib/selection/subjectMattePreparation'),
+                ]);
+                if (signal.aborted) return refused('cancelled');
+                const boxed = segmentBusySceneSubject(sample, null, {
+                  regionMask: markedSubject,
+                  regionWidth: srcW,
+                  regionHeight: srcH,
+                });
+                if (boxed?.status === 'cutout') {
+                  markedSubject = boxed.width === srcW && boxed.height === srcH
+                    ? boxed.alpha
+                    : upsampleAlpha8Bilinear(boxed.alpha, boxed.width, boxed.height, srcW, srcH);
+                }
+              }
+            }
+          }
           const confirmedTargetAlpha = markedSubject
             ? (target.target === 'background' ? regionComplementMaskV1(markedSubject) : markedSubject)
             : null;
@@ -729,7 +773,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const replacementBg = isColorFillReplacement && !confirmedTargetAlpha ? await preparation.resolveReplacementBackground(signal) : null;
           if (isColorFillReplacement && !confirmedTargetAlpha && !replacementBg) {
             if (signal.aborted) return refused('cancelled');
-            if (preparation.isSubjectLowConfidence() && !preparation.getFailure()) return faceNeedsAreaInterpretation();
+            if ((preparation.isSubjectLowConfidence() && !preparation.getFailure()) || preparation.getRefusalReason() === 'more-than-one-product') {
+              return faceNeedsAreaInterpretation();
+            }
             return refused('unsupported');
           }
           const customAlpha = confirmedTargetAlpha ?? draggedFace ?? replacementBg;
@@ -742,7 +788,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               : await preparation.resolvePrepared(target.target, signal);
             if (!resolved) {
               if (signal.aborted) return refused('cancelled');
-              if ((target.target === 'face' || preparation.isSubjectLowConfidence()) && !preparation.getFailure()) return faceNeedsAreaInterpretation();
+              if (
+                ((target.target === 'face' || preparation.isSubjectLowConfidence()) && !preparation.getFailure())
+                || preparation.getRefusalReason() === 'more-than-one-product'
+              ) {
+                return faceNeedsAreaInterpretation();
+              }
               return refused('unsupported');
             }
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
@@ -1481,8 +1532,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       },
       cutout: async (source, rgba, signal) => {
         const documentId = (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '';
-        const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-        return await computeSubjectCutout({ ...source, rgba, documentId }, signal, undefined, { retainRuntime: true });
+        const mod = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
+        const outcome = await mod.computeSubjectCutout({ ...source, rgba, documentId }, signal, undefined, { retainRuntime: true });
+        if (outcome) return outcome;
+        const refusalReason: SubjectCutoutRefusalReason | null = mod.takeSubjectCutoutRefusalReason?.(documentId) ?? null;
+        return refusalReason ? { alpha: null, refusalReason } : null;
       },
       createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
     });

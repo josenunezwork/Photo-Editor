@@ -1070,21 +1070,21 @@ export function segmentBusySceneSubject(
 
     let bestMask: Uint8Array | null = null;
     let bestScore = -Infinity;
-    for (const radFrac of [0.14, 0.24, 0.38]) {
+    for (const radFrac of [0.16, 0.30, 0.52, 0.78]) {
       const bgSeeds = new Uint8Array(n);
       const maxR = Math.round(Math.max(w, h) * radFrac);
       for (let y = 0; y < h; y += 1) {
         for (let x = 0; x < w; x += 1) {
           const i = y * w + x;
-          if (
-            x === 0
-            || x === w - 1
-            || y === 0
-            || y === h - 1
-            || (regionOn && !regionOn[i])
-            || Math.hypot(x - px, y - py) >= maxR
-          ) {
+          const onFrame = x === 0 || x === w - 1 || y === 0 || y === h - 1;
+          const outsideRegion = Boolean(regionOn && !regionOn[i]);
+          if (onFrame || outsideRegion) {
             bgSeeds[i] = 1;
+          } else if (Math.hypot(x - px, y - py) >= maxR) {
+            // Do not seed the product's own body as background when a tall object extends past the trial radius.
+            if (Math.hypot(sL[i]! - seedL, sA[i]! - seedA, sB[i]! - seedB) > 16) {
+              bgSeeds[i] = 1;
+            }
           }
         }
       }
@@ -1103,7 +1103,11 @@ export function segmentBusySceneSubject(
         const single = Uint8Array.from(labels, id => (id === targetId ? 1 : 0));
         const filled = fillEnclosedInterior(single, w, h);
         const comp = components.find(c => c.id === targetId)!;
-        const cov = comp.pixels / n;
+        let filledPixels = 0;
+        for (let i = 0; i < n; i += 1) {
+          if (filled[i]) filledPixels += 1;
+        }
+        const cov = filledPixels / n;
         if (cov < 0.0015 || cov > 0.72) continue;
 
         let edgeSum = 0;
@@ -1119,8 +1123,8 @@ export function segmentBusySceneSubject(
           }
         }
         const meanEdge = edgeCnt > 0 ? edgeSum / edgeCnt : 0;
-        const compactness = edgeCnt / Math.sqrt(Math.max(1, comp.pixels));
-        const fillRatio = comp.pixels / Math.max(1, comp.box.width * comp.box.height);
+        const compactness = edgeCnt / Math.sqrt(Math.max(1, filledPixels));
+        const fillRatio = filledPixels / Math.max(1, comp.box.width * comp.box.height);
         if (compactness > 12 || fillRatio < 0.30) continue;
         const score = meanEdge * 1.1 + fillRatio * 14 - compactness * 1.4;
         if (score > bestScore) {
