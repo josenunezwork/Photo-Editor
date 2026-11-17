@@ -391,7 +391,7 @@ it.each(['witness-digest','effective-mask'] as const)('independently rejects alt
 });
 
 async function imageSpendFixture(){
- const f=await fixture();const definition:GeneralImageMethodDefinition={...f.manifest.method.definition,schema:'general-image-method-v2',artifact:{kind:'image-service',target:'task-allowed-area',promptParts:[{kind:'literal',text:'Tint'}]}};
+ const f=await fixture();const {regionPreparation:omittedRegionPreparation,...baseDefinition}=f.manifest.method.definition;void omittedRegionPreparation;const definition:GeneralImageMethodDefinition={...baseDefinition,schema:'general-image-method-v2',artifact:{kind:'image-service',target:'task-allowed-area',promptParts:[{kind:'literal',text:'Tint'}]}};
  const imageService={provider:'openai',model:'image-model',executionRevision:'fixture',maxCostMicrosPerCall:30};
  const manifest={...f.manifest,collectionId:'actual-collection',method:{...f.manifest.method,definition,contentDigest:await digestGeneralImageMethodDefinition(definition)},shareImageService:true,imageService,serviceContextDigest:await digestGeneralImageImageServiceContext(imageService),budgets:{modelMicros:100000,imageMicros:100,totalMicros:100100}};
  const receipt=(await f.broker.admit({version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)},{...f.status,imageService},f.signal))!,parent={version:GENERAL_IMAGE_PROTOCOL,collectionId:receipt.collectionId,manifestDigest:receipt.manifestDigest,ledgerId:receipt.ledgerId,admissionId:receipt.admissionId,executionEpoch:receipt.executionEpoch};

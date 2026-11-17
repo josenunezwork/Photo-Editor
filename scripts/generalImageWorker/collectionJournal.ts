@@ -21,7 +21,8 @@ export type CollectionJournalEvent = Identity & (
   | Readonly<{ kind: 'selection-choice'; selectionId: string; chosenMemberId: string; chosenIndex: number; selectionKind: 'model-choice' | 'first-eligible-fallback'; fallbackReason: 'unsupported' | 'schema-invalid' | null; reason: string }>
   | Readonly<{ kind: 'epoch'; executionEpoch: number; admissionId: string; authorizedMemberIdsDigest: string }>
   | Readonly<{ kind: 'attempt'; executionEpoch: number; memberId: string; index: number; attemptId: string; taskId: string; sourcePixelDigest: string; originalSha256: string; invocationDigest: string; deadlineAt: number; heldModelMicros: number; heldImageMicros: number }>
-  | Readonly<{ kind: 'image-settlement' | 'image-overage'; attemptId: string; reservationId: string; receipt: GeneralImageImageReceipt }>
+  | Readonly<{ kind: 'image-settlement'; attemptId: string; reservationId: string; receipt: GeneralImageImageReceipt }>
+  | Readonly<{ kind: 'image-overage'; attemptId: string; reservationId: string; receipt: GeneralImageImageReceipt }>
   | Readonly<{ kind: 'charge'; attemptId: string; reservationId: string; category: 'model' | 'image'; amountMicros: number }>
   | Readonly<{ kind: 'original-negative'; attemptId: string; negativeDigest: string; candidatePixelDigest: string; reviewReceiptId: string; verdict: 'revise' | 'reject' }>
   | Readonly<{ kind: 'repair-start'; attemptId: string; repairId: string; negativeDigest: string }>
