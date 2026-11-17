@@ -113,6 +113,8 @@ describe('hand-built methods and copy', () => {
   it('turns machine failure codes into plain words', () => {
     expect(projectMethodReasonText(['cropped-at-source-frame'])).toBe('The product touches the edge of the photo.');
     expect(projectMethodReasonText(['subject-fill:outside-method-threshold'])).toMatch(/^Product size in the frame/);
+    expect(projectMethodReasonText(['more-than-one-product'])).toBe('More than one product was found.');
+    expect(projectMethodReasonText(['mask covers 0.9000 of the frame (> 0.85)'])).toMatch(/too small or too large/);
     expect(projectMethodReasonText(['something-new'])).toBe('A required check did not pass.');
   });
 });

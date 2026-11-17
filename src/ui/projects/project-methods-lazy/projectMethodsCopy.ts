@@ -117,6 +117,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'unsupported-source-intake': 'This photo format cannot be read by the method.',
   'execution-time-limit': 'The method took too long on this photo.',
   'stale-subject-evidence': 'The photo changed while it was being checked.',
+  'more-than-one-product': 'More than one product was found.',
 });
 /** Plain words for a failed check; unknown reasons stay honest rather than guessed. */
 export function projectMethodReasonText(failures: readonly string[]): string {
@@ -124,6 +125,8 @@ export function projectMethodReasonText(failures: readonly string[]): string {
     if (REASONS[failure]) return REASONS[failure]!;
     const metric = failure.split(':')[0]!;
     if (Object.hasOwn(METHOD_CHECK_COPY, metric)) return `${METHOD_CHECK_COPY[metric as keyof typeof METHOD_CHECK_COPY]} is outside what the method allows.`;
+    if (/^mask covers/.test(failure)) return 'The product outline is too small or too large to trust.';
+    if (/^mask touches/.test(failure)) return 'The product touches the edge of the photo.';
     if (/multiple|several|busy|ambiguous/.test(failure)) return 'More than one product or a busy scene was found.';
   }
   return 'A required check did not pass.';

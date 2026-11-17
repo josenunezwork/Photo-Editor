@@ -4,7 +4,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { RgbaView, type RgbaCrop } from './RgbaView';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 
 /** The 1:1 detail is centred on the product: the same subject point in the source and the result. */
 function detailCrops(trial: ProjectSampleTrial, size: number): { before: RgbaCrop; after: RgbaCrop } | null {
@@ -33,8 +33,8 @@ export function ProjectMethodSampleCard({ trial, photo: ref, accepted, rejected,
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="min-w-0 truncate text-[12px] font-medium text-primary">{title}</h4>
       {passed ? <div aria-label={COPY.viewLabel(title)} className="flex gap-1" role="group">
-        <button aria-pressed={!actual} className={BUTTON} onClick={() => setActual(false)} type="button">{COPY.whole}</button>
-        <button aria-pressed={actual} className={BUTTON} onClick={() => setActual(true)} type="button">{COPY.actual}</button>
+        <button aria-pressed={!actual} className={TOGGLE} onClick={() => setActual(false)} type="button">{COPY.whole}</button>
+        <button aria-pressed={actual} className={TOGGLE} onClick={() => setActual(true)} type="button">{COPY.actual}</button>
       </div> : null}
     </div>
     <div className="grid grid-cols-2 gap-2">
