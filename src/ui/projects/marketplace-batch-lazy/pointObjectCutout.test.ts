@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { isolatePointedObjectMask } from './pointObjectCutout';
 
 describe('isolatePointedObjectMask on busy shelves', () => {
-  it('preserves the old fuzzy detail selection when it succeeds before busy-scene recovery', async () => {
+  it.each([false, true])('preserves fuzzy detail marks and recovers whole-product confirmations (%s)', async preferWholeSubject => {
     const width = 260;
     const height = 180;
     const data = new Uint8Array(width * height * 4);
@@ -35,6 +35,7 @@ describe('isolatePointedObjectMask on busy shelves', () => {
       docX: 174,
       docY: 50,
       documentId: 'shelf-click',
+      preferWholeSubject,
       signal: new AbortController().signal,
       defaultFeatherRadiusPx: 1,
       computeCutout: vi.fn(async () => null),
@@ -43,9 +44,10 @@ describe('isolatePointedObjectMask on busy shelves', () => {
     });
 
     expect(mask).not.toBeNull();
-    // The ordinary click marks the blue body; the differently coloured badge stays outside.
+    // Only whole-product confirmation includes the differently coloured badge.
     expect(mask![50 * width + 174]).toBeGreaterThan(0.8);
-    expect(mask![90 * width + 196]).toBeLessThan(0.1);
+    if (preferWholeSubject) expect(mask![90 * width + 196]).toBeGreaterThan(0.8);
+    else expect(mask![90 * width + 196]).toBeLessThan(0.1);
     // Neighbouring red bottle and shelf background remain unselected
     expect(mask![90 * width + 60]).toBeLessThan(0.1);
     expect(mask![158 * width + 120]).toBeLessThan(0.1);

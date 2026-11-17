@@ -460,6 +460,14 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
     }
   }
 
+  const readBusyPointMask = (): Float32Array | null => {
+    const pointed = segmentBusySceneSubject(workBuffer, null, {
+      point: { x: (wx + 0.5) / work.width, y: (wy + 0.5) / work.height },
+    });
+    return pointed?.status === 'cutout' && pointed.alpha[wy * work.width + wx]! >= 96
+      ? Float32Array.from(pointed.alpha, v => v / 255) : null;
+  };
+  if (!chosenWorkMask && options.preferWholeSubject) chosenWorkMask = readBusyPointMask();
 
   if (!chosenWorkMask) {
     let best: (typeof fuzzyCandidates)[number] | null = null;
@@ -478,14 +486,7 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
     }
   }
 
-  if (!chosenWorkMask) {
-    const pointed = segmentBusySceneSubject(workBuffer, null, {
-      point: { x: (wx + 0.5) / work.width, y: (wy + 0.5) / work.height },
-    });
-    if (pointed?.status === 'cutout' && pointed.alpha[wy * work.width + wx]! >= 96) {
-      chosenWorkMask = Float32Array.from(pointed.alpha, v => v / 255);
-    }
-  }
+  if (!chosenWorkMask && !options.preferWholeSubject) chosenWorkMask = readBusyPointMask();
 
   if (!chosenWorkMask) {
     const spotRadius = Math.max(4, Math.round(Math.min(work.width, work.height) * 0.08));
