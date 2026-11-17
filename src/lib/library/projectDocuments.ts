@@ -592,9 +592,10 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
   assertPixelBuffer(composite, document.width, document.height, 'composite');
 
   const savedAt = Date.now();
-  const existingSizes = await snapshotStore.listCasResourceSizes();
-  const knownHashes = new Set<string>(existingSizes.keys());
-  const byteLengthByHash = new Map<string, number>(existingSizes);
+  // Keys only: reading every stored raster to learn its size made each save
+  // cost the whole library in reads.
+  const knownHashes = await snapshotStore.listCasResourceHashes();
+  const byteLengthByHash = new Map<string, number>();
   const casWrites = new Map<string, StoredRecoveryResourceRecord>();
   const resourceRefs: Record<string, ProjectDocumentSnapshotResourceRef> = {};
   const orderedResourceIds: string[] = [];
@@ -691,6 +692,8 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
   }
 
   const uniqueHashes = [...new Set(Object.values(resourceRefs).map((ref) => ref.contentHash))];
+  const reused = uniqueHashes.filter((hash) => !byteLengthByHash.has(hash));
+  for (const [hash, bytes] of await snapshotStore.casResourceByteLengths(reused)) byteLengthByHash.set(hash, bytes);
   const compressedPixelBytes = uniqueHashes.reduce((sum, hash) => sum + (byteLengthByHash.get(hash) ?? 0), 0);
   const estimatedBytes = compressedPixelBytes + metaBytes;
   const releasePin = snapshotStore.pinInFlightResources(uniqueHashes);

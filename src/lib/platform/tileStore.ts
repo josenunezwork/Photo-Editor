@@ -1614,28 +1614,41 @@ export class IndexedDbTileStore {
   }
 
   /**
-   * Lists content-addressed resource hashes and compressed byte lengths stored in
-   * `TILE_STORE` (used by Library snapshots so `gimpshop-library-tiles` remains at
-   * schema v2 without duplicating shared source rasters across versions).
+   * Lists the content-addressed resource hashes stored in `TILE_STORE` (Library
+   * snapshots keep `gimpshop-library-tiles` at schema v2 and share identical
+   * rasters across versions). Keys only: no stored pixels are read.
    */
-  async listCasResourceSizes(): Promise<Map<string, number>> {
+  async listCasResourceHashes(): Promise<Set<string>> {
     const db = await this.open();
     try {
-      const tx = db.transaction(TILE_STORE, 'readonly');
-      const store = tx.objectStore(TILE_STORE);
+      const store = db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE);
       const range = typeof IDBKeyRange !== 'undefined'
         ? IDBKeyRange.bound(CAS_RESOURCE_PREFIX, '__cas__;', false, true)
         : undefined;
-      const values = await idbRequest<unknown[]>(range ? store.getAll(range) : store.getAll());
-      const sizes = new Map<string, number>();
-      for (const value of values) {
-        if (value && typeof value === 'object') {
-          const hash = (value as { contentHash?: unknown }).contentHash;
-          if (typeof hash === 'string' && isAdmissibleStoredResourceRecord(value, hash)) {
-            sizes.set(hash, value.byteLength);
-          }
-        }
+      const keys = await idbRequest<IDBValidKey[]>(range ? store.getAllKeys(range) : store.getAllKeys());
+      const hashes = new Set<string>();
+      for (const key of keys) {
+        if (typeof key === 'string' && key.startsWith(CAS_RESOURCE_PREFIX)) hashes.add(key.slice(CAS_RESOURCE_PREFIX.length));
       }
+      return hashes;
+    } finally {
+      db.close();
+    }
+  }
+
+  /** Stored byte lengths of the named resources; a missing or invalid record is left out. */
+  async casResourceByteLengths(hashes: Iterable<string>): Promise<Map<string, number>> {
+    const wanted = [...new Set(hashes)].filter((hash) => typeof hash === 'string' && hash.length > 0);
+    const sizes = new Map<string, number>();
+    if (wanted.length === 0) return sizes;
+    const db = await this.open();
+    try {
+      const store = db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE);
+      const values = await Promise.all(wanted.map((hash) => idbRequest<unknown>(store.get(casResourceKey(hash)))));
+      values.forEach((value, index) => {
+        const hash = wanted[index]!;
+        if (isAdmissibleStoredResourceRecord(value, hash)) sizes.set(hash, value.byteLength);
+      });
       return sizes;
     } finally {
       db.close();
