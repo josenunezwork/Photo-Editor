@@ -128,7 +128,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // Keep All Passing names exactly the passing results; one command and one version per photo. A photo larger than
-  // this device's graphics can open is refused before anything is written and stays ready to keep elsewhere.
+  // this device can open or save editably is refused before anything changes and stays ready to keep elsewhere.
   await dialog.getByRole('button', { name: COPY.keepPassing(changed.length) }).click();
   await expect(dialog.getByText(COPY.keeping, { exact: true })).toHaveCount(0, { timeout: 600_000 });
   await expect(dialog).toBeVisible();
@@ -136,7 +136,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   expect(keptIds.length).toBeGreaterThanOrEqual(3);
   for (const id of changed.filter(item => !keptIds.includes(item))) {
     await expect(dialog.locator(`[data-project-method-result="${id}"]`)).toHaveAttribute('data-project-method-result-state', 'changed');
-    await expect(dialog.locator(`[data-project-method-result="${id}"]`)).toContainText(COPY.keepOutcome['cannot-open']);
+    await expect(dialog.locator(`[data-project-method-result="${id}"]`)).toContainText(new RegExp(`${COPY.keepOutcome['cannot-open'].slice(0, 30)}|${COPY.keepOutcome['not-kept'].slice(0, 30)}`));
   }
   const kept = await storedRefs(page, project.id);
   for (const ref of kept) {
