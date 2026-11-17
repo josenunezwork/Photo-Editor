@@ -3437,6 +3437,18 @@
                           ],
                           "properties": {
                             "type": {
+                              "const": "isolate-subject"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
                               "const": "fit-to-window"
                             }
                           },
@@ -4025,6 +4037,18 @@
                           ],
                           "properties": {
                             "type": {
+                              "const": "isolate-subject"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
                               "const": "fit-to-window"
                             }
                           },
@@ -4483,6 +4507,18 @@
                     },
                     "anchor": {
                       "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "isolate-subject"
                     }
                   },
                   "additionalProperties": false
@@ -4959,6 +4995,18 @@
                   ],
                   "properties": {
                     "type": {
+                      "const": "isolate-subject"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
                       "const": "fit-to-window"
                     }
                   },
@@ -5413,6 +5461,18 @@
                     },
                     "anchor": {
                       "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "isolate-subject"
                     }
                   },
                   "additionalProperties": false
@@ -5945,6 +6005,18 @@
                       ],
                       "properties": {
                         "type": {
+                          "const": "isolate-subject"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
                           "const": "fit-to-window"
                         }
                       },
@@ -6427,6 +6499,18 @@
                         },
                         "anchor": {
                           "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "isolate-subject"
                         }
                       },
                       "additionalProperties": false
@@ -6971,6 +7055,18 @@
                         },
                         "anchor": {
                           "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "isolate-subject"
                         }
                       },
                       "additionalProperties": false
@@ -8346,6 +8442,18 @@
                       ],
                       "properties": {
                         "type": {
+                          "const": "isolate-subject"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
                           "const": "fit-to-window"
                         }
                       },
@@ -8917,6 +9025,18 @@
                         },
                         "anchor": {
                           "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "isolate-subject"
                         }
                       },
                       "additionalProperties": false
@@ -10428,6 +10548,18 @@
               ],
               "properties": {
                 "type": {
+                  "const": "isolate-subject"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
                   "const": "fit-to-window"
                 }
               },
@@ -10632,7 +10764,7 @@
       "id": "product-cleanup-white-bg",
       "name": "Product Cleanup White BG",
       "loop": "product-cleanup",
-      "description": "Run fast catalog corrections, keep them editable, and export marketplace-ready white background assets.",
+      "description": "Isolate the subject on this device and export white JPEG and transparent PNG assets, preserving original colour, lettering and texture. Photos without a confident cutout need a check.",
       "tags": [
         "product",
         "catalog",
@@ -10640,20 +10772,7 @@
       ],
       "steps": [
         {
-          "type": "apply-look-preset",
-          "presetId": "clarity-pop"
-        },
-        {
-          "type": "apply-photo-action",
-          "action": "adaptive-equalize"
-        },
-        {
-          "type": "apply-photo-action",
-          "action": "denoise"
-        },
-        {
-          "type": "set-background-color",
-          "color": "#ffffff"
+          "type": "isolate-subject"
         },
         {
           "type": "operator-note",
@@ -12856,6 +12975,18 @@
                                     ],
                                     "properties": {
                                       "type": {
+                                        "const": "isolate-subject"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type"
+                                    ],
+                                    "properties": {
+                                      "type": {
                                         "const": "fit-to-window"
                                       }
                                     },
@@ -14077,6 +14208,18 @@
                                     ],
                                     "properties": {
                                       "type": {
+                                        "const": "isolate-subject"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type"
+                                    ],
+                                    "properties": {
+                                      "type": {
                                         "const": "fit-to-window"
                                       }
                                     },
@@ -14672,6 +14815,18 @@
                                     ],
                                     "properties": {
                                       "type": {
+                                        "const": "isolate-subject"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type"
+                                    ],
+                                    "properties": {
+                                      "type": {
                                         "const": "fit-to-window"
                                       }
                                     },
@@ -15215,6 +15370,18 @@
                                   },
                                   "anchor": {
                                     "type": "string"
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "type"
+                                ],
+                                "properties": {
+                                  "type": {
+                                    "const": "isolate-subject"
                                   }
                                 },
                                 "additionalProperties": false
@@ -15787,6 +15954,18 @@
                                 ],
                                 "properties": {
                                   "type": {
+                                    "const": "isolate-subject"
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "type"
+                                ],
+                                "properties": {
+                                  "type": {
                                     "const": "fit-to-window"
                                   }
                                 },
@@ -16248,6 +16427,18 @@
                                           },
                                           "anchor": {
                                             "type": "string"
+                                          }
+                                        },
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "required": [
+                                          "type"
+                                        ],
+                                        "properties": {
+                                          "type": {
+                                            "const": "isolate-subject"
                                           }
                                         },
                                         "additionalProperties": false
@@ -16842,6 +17033,18 @@
                                       },
                                       "anchor": {
                                         "type": "string"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "const": "isolate-subject"
                                       }
                                     },
                                     "additionalProperties": false
@@ -20900,6 +21103,18 @@
                             ],
                             "properties": {
                               "type": {
+                                "const": "isolate-subject"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type"
+                            ],
+                            "properties": {
+                              "type": {
                                 "const": "fit-to-window"
                               }
                             },
@@ -21486,6 +21701,18 @@
                             ],
                             "properties": {
                               "type": {
+                                "const": "isolate-subject"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type"
+                            ],
+                            "properties": {
+                              "type": {
                                 "const": "fit-to-window"
                               }
                             },
@@ -21942,6 +22169,18 @@
                       },
                       "anchor": {
                         "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "isolate-subject"
                       }
                     },
                     "additionalProperties": false
@@ -22416,6 +22655,18 @@
                     ],
                     "properties": {
                       "type": {
+                        "const": "isolate-subject"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
                         "const": "fit-to-window"
                       }
                     },
@@ -22868,6 +23119,18 @@
                       },
                       "anchor": {
                         "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "isolate-subject"
                       }
                     },
                     "additionalProperties": false
@@ -23396,6 +23659,18 @@
                         ],
                         "properties": {
                           "type": {
+                            "const": "isolate-subject"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "properties": {
+                          "type": {
                             "const": "fit-to-window"
                           }
                         },
@@ -23876,6 +24151,18 @@
                           },
                           "anchor": {
                             "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "isolate-subject"
                           }
                         },
                         "additionalProperties": false
@@ -24418,6 +24705,18 @@
                           },
                           "anchor": {
                             "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "isolate-subject"
                           }
                         },
                         "additionalProperties": false
