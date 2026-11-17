@@ -1,3 +1,4 @@
+import { PROJECT_AUTOMATION_LOCAL_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { expect, test, type Page } from '@playwright/test';
 
 import {
@@ -133,6 +134,7 @@ test('keeps Batch Treatment scope matching local, freezes its exact set, and req
     .click();
   const workspace = page.getByRole('dialog', { name: 'Automate Project' });
   await expect(workspace).toBeVisible();
+  await page.getByRole('button', { name: PROJECT_AUTOMATION_LOCAL_COPY.providerPlanning }).click();
   await page.getByRole('button', { name: 'Start Batch Treatment' }).click();
 
   const mission = page.locator('[data-project-mission-workspace]');
@@ -380,6 +382,7 @@ test('reviews one consented Gemini Rule Helper proposal locally before replacing
   await page
     .getByRole('button', { name: 'Open AI and automation for this project' })
     .click();
+  await page.getByRole('button', { name: PROJECT_AUTOMATION_LOCAL_COPY.providerPlanning }).click();
   await page.getByRole('button', { name: 'Start Batch Treatment' }).click();
 
   const mission = page.locator('[data-project-mission-workspace]');
@@ -510,6 +513,7 @@ test('keeps Batch Treatment Scope open during a stalled Rule Helper request and 
     .getByRole('button', { name: 'Open AI and automation for this project' })
     .click();
   const workspace = page.getByRole('dialog', { name: 'Automate Project' });
+  await page.getByRole('button', { name: PROJECT_AUTOMATION_LOCAL_COPY.providerPlanning }).click();
   await page.getByRole('button', { name: 'Start Batch Treatment' }).click();
 
   const mission = page.locator('[data-project-mission-workspace]');

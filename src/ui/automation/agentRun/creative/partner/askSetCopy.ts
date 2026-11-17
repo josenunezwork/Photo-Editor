@@ -96,6 +96,7 @@ export const ASK_SET_REVIEW_COPY = {
       : `Estimated engine cost across ${countNoun(totalPhotos, 'photo')}: connect the image engine to estimate cost before sending.`,
   engineOverBudget: 'Estimated set cost exceeds your engine spending limit. Adjust Engine Options before sending.',
   openEngineButton: 'Review in Image Engine…',
+  replyPreparationStopped: 'Draft preparation stopped.',
   replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}. Undo is beside each kept photo.`,
   replyDraftedSet: (summary: string, total: number, needsCheck: number) =>
     needsCheck > 0

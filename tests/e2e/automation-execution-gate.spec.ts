@@ -444,7 +444,6 @@ test('mounted Adaptive Batch Treatment stays local through inspect, canary, appr
   const beforeStoredProjects = await storedProjects();
   await page.getByRole('button', { name: 'Open AI and automation for this project' }).click();
   await expect(page.getByRole('dialog', { name: 'Automate Project' })).toBeVisible();
-  await page.getByRole('button', { name: 'Use a Recipe Instead', exact: true }).click();
   await page.getByRole('button', { name: 'Adaptive Batch Treatment…' }).click();
   await expect(page.getByRole('heading', { name: 'Adaptive Batch Treatment' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Queue Automation' })).toHaveCount(0);

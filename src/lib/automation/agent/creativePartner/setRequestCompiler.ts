@@ -80,7 +80,7 @@ function parseReferenceOrdinal(phrase: string): number | null {
 }
 
 function hasExplicitSetTarget(text: string): boolean {
-  return /\b(?:all of (?:these|them)|all (?:the )?(?:open )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|picture|shot|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|these (?:photos|images|products|portraits|items)|(?:the )?whole (?:project|set|batch)|this (?:project|set)|selected (?:photos|images)|open photos|make (?:them|these)(?: all)?|put (?:them|these)(?: all)?|match (?:these|them|all)|bring (?:these|them|all)|across (?:the )?(?:set|project|photos))\b/iu.test(
+  return /\b(?:all of (?:these|them)|all (?:the )?(?:open )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|picture|shot|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|(?:these|the) (?:photos|images|products|portraits|items)|(?:the )?whole (?:project|set|batch)|this (?:project|set)|selected (?:photos|images)|open photos|make (?:them|these)(?: all)?|put (?:them|these)(?: all)?|match (?:these|them|all)|bring (?:these|them|all)|across (?:the )?(?:set|project|photos))\b/iu.test(
     text,
   );
 }
@@ -126,7 +126,7 @@ function parseBackgroundClause(clause: string, isConsistentOrProduct: boolean): 
     });
   }
 
-  const putOnMatch = /\b(?:put|place|set)\b.*?\bon (?:a )?([a-z][a-z -]{1,28}?)(?: background| backdrop)?$/iu.exec(clause);
+  const putOnMatch = /^(?:(?:put|place|set)\b.*?\s+)?on (?:a )?([a-z][a-z -]{1,28}?)(?: background| backdrop)?$/iu.exec(clause);
   if (putOnMatch) {
     const colour = resolveBackgroundColourName(putOnMatch[1]!.trim());
     if (colour) {
@@ -142,9 +142,10 @@ function parseBackgroundClause(clause: string, isConsistentOrProduct: boolean): 
     }
   }
 
-  const bareBgMatch = /^(?:consistent |clean |uniform )?([a-z][a-z -]{1,24}?) backgrounds?$/iu.exec(clause.trim());
+  const bareBgMatch = /^(?:consistent |uniform )?([a-z][a-z -]{1,24}?) backgrounds?$/iu.exec(clause.trim());
   if (bareBgMatch) {
-    const colour = resolveBackgroundColourName(bareBgMatch[1]!.trim());
+    const name = bareBgMatch[1]!.trim();
+    const colour = resolveBackgroundColourName(name === 'clean' ? 'white' : name);
     if (colour) {
       return Object.freeze({
         rgb: colour.rgb,
@@ -210,8 +211,8 @@ function stripSetFramingWords(clause: string): string {
   return clause
     .replace(/^(?:and|also|then|with|plus)\s+/iu, '')
     .replace(
-      /^(?:make|keep|turn|get|set|give|bring)\s+(?:all of (?:these|them)|(?:all )?(?:the )?(?:open |selected )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|these|them(?:\s+all)?|(?:the )?whole (?:project|set)|this (?:project|set))\s+/iu,
-      'make it ',
+      /^(?:make|keep|turn|get|set|give|bring|put|place|match|even out|balance|equalize|equalise|normalize|normalise)\s+(?:all of (?:these|them)|(?:all )?(?:the )?(?:open |selected )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|these(?: (?:photos|images|products|portraits|items))?|them(?:\s+all)?|(?:the )?whole (?:project|set)|this (?:project|set))\s+/iu,
+      match => `${/^(?:put|place|set|match|even out|balance|equalize|equalise|normalize|normalise)/iu.exec(match)?.[0] ?? 'make'} it `,
     )
     .replace(
       /\b(?:in|across|on|for)\s+(?:all of (?:these|them)|all (?:the )?(?:open |selected )?photos|(?:the )?whole (?:project|set)|this (?:project|set)|every (?:photo|product|portrait))\b/giu,
@@ -220,6 +221,22 @@ function stripSetFramingWords(clause: string): string {
     .replace(/\b(?:them all|all of them|all of these)\b/giu, 'it')
     .replace(/\s+/gu, ' ')
     .trim();
+}
+
+function parseSetToneWords(words: string): AskSetToneMatchMode | null {
+  const text = words
+    .replace(/^(?:make|keep|get|give|bring) it (?:look )?/iu, '')
+    .replace(/^(?:match|balance|equalize|equalise|normalize|normalise|even out)(?: it)? (?:the )?/iu, '')
+    .replace(/^(?:the )?/iu, '')
+    .replace(/\s+(?:across|between|among) (?:the )?(?:photos|images|products|set)$/iu, '')
+    .trim();
+  if (/^(?:consistent|uniform|consistent in tone|uniform in tone)$/iu.test(text)) return 'full';
+  const metric = '(?:brightness|exposures?|lightness|lighting|tones?|white balance)';
+  const quality = '(?:the )?(?:same|consistent|uniform|even|matched|matching)';
+  if (new RegExp(`^(?:${quality} ${metric}|${metric}(?: ${quality})?|${metric} (?:match|even out))$`, 'iu').test(text)) {
+    return /\b(?:lighting|tones?|white balance)\b/iu.test(text) ? 'full' : 'brightness';
+  }
+  return null;
 }
 
 function localCompilerServesWords(words: string): boolean {
@@ -305,18 +322,12 @@ export function readAskSetRequest(
 
   const scope = detectScope(repaired);
   const subjectFilter = detectSubjectFilter(repaired);
-  const mentionsConsistent = /\bconsistent\b/iu.test(repaired);
+  const mentionsConsistent = /\b(?:consistent|uniform)\b/iu.test(repaired);
 
   let working = repaired;
-  // Strip leading "make all of these consistent:" header when followed by specific clauses.
-  const colonSplit = /^(?:make|keep|get|bring)\b[^:]{0,80}?\bconsistent\s*:\s*(.+)$/iu.exec(working);
-  let bareConsistentOnly = false;
-  if (colonSplit) {
-    working = colonSplit[1]!.trim();
-  } else if (/^(?:make|keep|bring)\s+(?:all of (?:these|them)|these(?: photos)?|them(?: all)?|(?:the )?whole (?:project|set)|this project)\s+consistent$/iu.test(working)) {
-    bareConsistentOnly = true;
-    working = '';
-  }
+  // A consistency header describes the clauses that follow, rather than an engine task.
+  const colonSplit = /^(?:make|keep|get|bring)\b[^:]{0,80}?\b(?:consistent|uniform)\s*:\s*(.+)$/iu.exec(working);
+  if (colonSplit) working = colonSplit[1]!.trim();
 
   const refParsed = working ? parseReferenceLookClause(working) : null;
   const referenceLook = refParsed?.reference ?? null;
@@ -330,32 +341,39 @@ export function readAskSetRequest(
     : [];
 
   let backgroundFill: AskSetBackgroundFillIntent | null = null;
-  let toneMatch: AskSetToneMatchMode = bareConsistentOnly ? 'full' : 'none';
+  let toneMatch: AskSetToneMatchMode = 'none';
   const directParts: string[] = [];
   const engineParts: string[] = [];
 
   for (const part of rawParts) {
-    if (/^(?:the )?same (?:brightness|exposure|lightness)|^(?:consistent|even|matched|matching) (?:brightness|exposure)$/iu.test(part)) {
-      toneMatch = mentionsConsistent ? 'full' : 'brightness';
+    let words = stripSetFramingWords(part);
+    // A colour suffix may share a clause with tone matching: “consistent on white”.
+    // Only consume a complete colour/background phrase; scene descriptions remain engine words.
+    const onBackground = /\s+(on (?:a )?[a-z -]+?(?: backgrounds?| backdrops?)?)$/iu.exec(words);
+    if (onBackground) {
+      const bg = parseBackgroundClause(onBackground[1]!, mentionsConsistent || subjectFilter === 'product');
+      if (bg) {
+        backgroundFill = bg;
+        words = words.slice(0, onBackground.index).replace(/^(?:put|place|set) it$/iu, '').trim();
+      }
+    }
+    const tone = parseSetToneWords(words);
+    if (tone) {
+      if (tone === 'full' || toneMatch === 'none') toneMatch = tone;
       continue;
     }
-    if (/^(?:the )?same (?:lighting|tone|white balance|exposure and white balance)|^(?:consistent|even|matched) (?:lighting|tone|white balance)$/iu.test(part)) {
-      toneMatch = 'full';
-      continue;
-    }
-
-    const bg = parseBackgroundClause(part, mentionsConsistent || subjectFilter === 'product');
+    const bg = parseBackgroundClause(words, mentionsConsistent || subjectFilter === 'product');
     if (bg) {
       backgroundFill = bg;
       continue;
     }
 
-    const singlePhotoWords = stripSetFramingWords(part);
+    const singlePhotoWords = words;
     if (!singlePhotoWords || /^(?:make it|put|give|match)$/iu.test(singlePhotoWords)) continue;
     if (localCompilerServesWords(singlePhotoWords)) {
       directParts.push(singlePhotoWords);
     } else {
-      engineParts.push(part);
+      engineParts.push(singlePhotoWords);
     }
   }
 

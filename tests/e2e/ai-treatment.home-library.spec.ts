@@ -1,3 +1,4 @@
+import { PROJECT_AUTOMATION_LOCAL_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import {
   expect,
   test,
@@ -61,6 +62,7 @@ async function openAutomation(page: Page, detail: Locator): Promise<Locator> {
   await trigger.click();
   const planner = page.getByRole('dialog', { name: 'Automate Project' });
   await expect(planner).toBeVisible();
+  await planner.getByRole('button', { name: PROJECT_AUTOMATION_LOCAL_COPY.providerPlanning }).click();
   return planner;
 }
 
@@ -135,7 +137,7 @@ test('AI Treatment leads with intent, preserves provider boundaries, and restore
   await expect(trigger).toContainText('AI & Automation');
   const planner = await openAutomation(page, detail);
   await expect(planner).toHaveAccessibleDescription(
-    /Start a guided Batch Treatment or choose another planning, local-region, or reusable-recipe workflow\. Nothing is edited or queued from this screen\./,
+    new RegExp(PROJECT_AUTOMATION_LOCAL_COPY.providerDescription.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
   );
   await expect(
     planner.getByRole('heading', { name: 'What result do you want?' }),

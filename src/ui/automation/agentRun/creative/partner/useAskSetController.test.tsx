@@ -1,7 +1,8 @@
+import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
@@ -45,7 +46,7 @@ describe('whole-set controller', () => {
     const reply = vi.fn();
     const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
     await act(() => result.current.startSetDraft(compile('give all of these the same warm look as this one')));
-    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyClarifyOnce('this one', [], 3), false);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyClarifyOnce('this one', [], 3), false, expect.any(String));
     expect(result.current.view.firstPreviewMs).toBeNull();
     await act(() => result.current.handleFollowUp('this one'));
     expect(reply).toHaveBeenCalledTimes(1);
@@ -72,7 +73,7 @@ describe('whole-set controller', () => {
     await act(() => result.current.keepAll());
     expect(result.current.view.storageNotice).toBeNull();
     expect(result.current.view.tiles.every(tile => tile.status === 'kept')).toBe(true);
-    expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptSet(3, 3), false);
+    expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptSet(3, 3), false, expect.any(String));
   });
 });
 
@@ -109,4 +110,69 @@ it('drafts the selected project rather than the unrelated editor photo’s proje
   expect(result.current.view.tiles.every(tile => tile.status === 'ready')).toBe(true);
   expect(useEditorStore.getState().document).toBe(previous);
   useAgentWorkspaceStore.setState({ projectScopeId: null });
+});
+
+it('keeps a chosen review scope for later requests until the person changes it', async () => {
+  rememberProjectPhotoSelection(project.id, ['photo-1']);
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make these consistent')));
+  expect(result.current.view.scope).toBe('selection');
+  await act(async () => result.current.changeScope('project'));
+  expect(result.current.view.scope).toBe('project');
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  expect(result.current.view.scope).toBe('project');
+  expect(result.current.view.tiles).toHaveLength(3);
+  await act(() => result.current.startSetDraft(compile('make selected photos brighter')));
+  expect(result.current.view.scope).toBe('selection');
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  expect(result.current.view.scope).toBe('selection');
+  expect(result.current.view.tiles).toHaveLength(1);
+});
+
+it('does not carry a chosen scope into another project', async () => {
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make these consistent')));
+  await act(async () => result.current.changeScope('project'));
+  const other = { ...project, id: 'other-project' };
+  useLibraryStore.setState({ projects: [project, other], hubProjectId: other.id });
+  rememberProjectPhotoSelection(other.id, ['photo-2']);
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  expect(result.current.view.scope).toBe('selection');
+  expect(result.current.view.tiles.map(tile => tile.id)).toEqual(['photo-2']);
+});
+
+it('sends preparation and follow-up replies to their request callbacks and button replies to separate actions', async () => {
+  const actionReply = vi.fn();
+  const draftReply = vi.fn();
+  const skipReply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions: null, onReply: actionReply }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer'), undefined, draftReply));
+  expect(draftReply).toHaveBeenLastCalledWith(COPY.replyDraftedSet('warmer', 3, 0), true);
+  expect(actionReply).not.toHaveBeenCalled();
+  await act(() => result.current.handleFollowUp('Skip #2', () => skipReply));
+  expect(skipReply).toHaveBeenCalledWith(COPY.replySkippedTiles([2]), true);
+  const previousDraft = draftReply.mock.calls;
+  const previousSkip = skipReply.mock.calls;
+  storage.available = 0;
+  await act(() => result.current.keepAll());
+  expect(actionReply).toHaveBeenCalledWith(COPY.storageBeforeKeep(0, 2), false, expect.any(String));
+  expect(draftReply.mock.calls).toEqual(previousDraft);
+  expect(skipReply.mock.calls).toEqual(previousSkip);
+});
+
+it('settles a replaced preparation on its own request without leaving a stale preparing reply', async () => {
+  let release: (value: null) => void = () => {};
+  const pending = new Promise<null>(resolve => { release = resolve; });
+  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockImplementationOnce(() => pending);
+  const firstReply = vi.fn();
+  const secondReply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  let first: Promise<void>;
+  act(() => { first = result.current.startSetDraft(compile('make all photos warmer'), undefined, firstReply); });
+  await waitFor(() => expect(askPreparationWorkerClient.analyzeSetTile).toHaveBeenCalled());
+  await act(() => result.current.startSetDraft(compile('make all photos brighter'), undefined, secondReply));
+  expect(firstReply).toHaveBeenLastCalledWith(COPY.replyPreparationStopped, false);
+  expect(secondReply).toHaveBeenLastCalledWith(COPY.replyDraftedSet('brighter', 3, 0), true);
+  await act(async () => { release(null); await first!; });
+  expect(firstReply).toHaveBeenLastCalledWith(COPY.replyPreparationStopped, false);
 });

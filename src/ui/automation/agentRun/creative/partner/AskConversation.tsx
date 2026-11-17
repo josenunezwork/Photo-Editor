@@ -109,6 +109,7 @@ export function AskConversation({ view, messages = [], onWithdrawClause, latestR
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   let latestRequestId: string | null = null;
   for (const message of messages) if (message.role === 'user') latestRequestId = message.id;
+  const hasLaterOutcome = messages.length > 0 && messages[messages.length - 1]!.id !== latestRequestId;
   let requestOrdinal = 0;
   return <div className="grid min-w-0 grid-cols-1 gap-3 text-[12px] leading-5 text-primary">
     {/* Before a first request this renders nothing: the first screen is the box, and the primer
@@ -126,9 +127,9 @@ export function AskConversation({ view, messages = [], onWithdrawClause, latestR
       <p title={message.text} className={message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}>{message.text}</p>
       {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring cursor-pointer">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
       {message.discarded ? <p className="truncate text-[11px] text-muted">{ASK_COPY.discarded}</p>
-        : message.id !== latestRequestId && message.reply ? <p title={formatAskReplySentence(message.reply) ?? message.reply} className="truncate text-[11px] text-muted">{formatAskReplySentence(message.reply)}</p> : null}
+        : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <p title={formatAskReplySentence(message.reply) ?? message.reply} className="truncate text-[11px] text-muted">{formatAskReplySentence(message.reply)}</p> : null}
     </li>; })}</ol> : view.brief ? <p className="ml-6 whitespace-pre-wrap break-words rounded border border-border bg-input p-3">{view.brief.originalText}</p> : null}
-    {messages.length || view.brief ? <AskReply line={messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
+    {messages.length || view.brief ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
     {followUps}
     {unmet.length > 0 ? <section className="rounded border border-warn-border bg-warn-surface p-3" aria-label={ASK_COPY.remaining}>
       {/* CP1 §8 / R70: "Partial Draft" is the disposition of this result, not a count of the
