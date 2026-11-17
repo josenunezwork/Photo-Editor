@@ -304,7 +304,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('fetches Wand calculation and its first outline together, runtime-caching it after first use', () => {
     for (const path of ['src/ui/canvas/overlay/selectionOutline.ts', 'src/tools/select/wandSelectionMath.ts', 'src/tools/select/wandReducedPreview.ts', 'src/tools/select/fuzzy.ts']) {
-      expect(manualChunkForPinnedSource('/project/' + path)).toBe(path === 'src/tools/select/fuzzy.ts' ? 'selection-worker-math' : 'native-selection');
+      expect(manualChunkForPinnedSource('/project/' + path)).toBe(path === 'src/tools/select/fuzzy.ts' ? 'look-photo-analysis' : 'native-selection');
     }
     expect(emittedChunkFileName('native-selection')).toBe('native-selection-lazy/[name]-[hash].js');
   });
@@ -328,12 +328,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const file of ['AskSetSheet.tsx', 'askSetRecipe.ts']) {
         expect(manualChunkForPinnedSource(`/project/src/ui/automation/agentRun/creative/partner/${file}`, mode))
-          .toBe('agent-ask-set');
+          .toBe('agent-ask-replay');
       }
       expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx', mode))
         .toBe('agent-run');
     }
-    expect(emittedChunkFileName('agent-ask-set')).toBe('agent-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('agent-ask-set')).toBe('marketplace-batch-lazy/[name]-[hash].js');
     expect(emittedChunkFileName('agent-ask-set-extra')).toBe('assets/[name]-[hash].js');
   });
 
@@ -799,9 +799,9 @@ describe('the pinned filter set is derived from the registry, not remembered', (
 });
 
 describe('manualChunks dispatches every source pin through the shared resolver', () => {
-  it('keeps the CommonJS helper with vendor rather than a source-less application barrel', () => {
+  it('keeps CommonJS interop worker-safe without evaluating the UI vendor bundle', () => {
     const source = readFileSync(resolve('vite.config.ts'), 'utf8');
-    expect(source).toContain("if (id === '\\0commonjsHelpers.js') return 'vendor';");
+    expect(source).toContain("if (id === '\\0commonjsHelpers.js') return 'worker-codec-core';");
   });
 
   it('optimizes the shared worker decoder before a cold Export can trigger a page reload', () => {
@@ -923,7 +923,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/export/tiff.ts': ['image-codecs', 'flat-export-writers'],
   'src/lib/export/tiff16.ts': ['image-codecs', 'flat-export-writers'],
   'src/lib/homography.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/image/colorProfile.ts': ['image-codecs', 'image-open'],
+  'src/lib/image/colorProfile.ts': ['look-photo-analysis', 'image-open'],
   'src/lib/image/documentColorSettings.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/image/srgbSource.ts': ['worker-codec-core', 'image-open'],
   'src/lib/layer/layerQuad.ts': ['worker-codec-core', 'editor-core'],
@@ -977,11 +977,11 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-draft', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskStrength.tsx': ['agent-ask-draft', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProgress.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetStorage.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/ReviewedAreasReview.tsx': ['agent-reviewed-areas', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/reviewedAreaPreview.ts': ['agent-reviewed-areas', 'agent-run'],
@@ -1280,11 +1280,11 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
 ] as const;
 
 const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/subject.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/qualification.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/layout.ts' },
-  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/subjectBackgroundFill.ts' },
   { chunk: 'snapshot-open-identity', match: 'exact', path: 'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
@@ -1678,6 +1678,6 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
     expect(emittedChunkFileName(name!)).toBe(`${root}/[name]-[hash].js`);
   }
   expect(manualChunkForPinnedSource('/repo/src/lib/shell/askIdleScheduler.ts')).toBe('worker-codec-core');
-  expect(manualChunkForPinnedSource('/repo/src/lib/selection/subjectMask.ts')).toBe('subject-mask-contracts');
-  expect(emittedChunkFileName('subject-mask-contracts')).toBe('assets/[name]-[hash].js');
+  expect(manualChunkForPinnedSource('/repo/src/lib/selection/subjectMask.ts')).toBe('segmentation-worker-math');
+  expect(emittedChunkFileName('segmentation-worker-math')).toBe('segmentation-lazy/[name]-[hash].js');
 });

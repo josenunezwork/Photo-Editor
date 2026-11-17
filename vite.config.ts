@@ -355,6 +355,7 @@ export interface ManualChunkSourcePin {
 // binds. The bundle-budget check imports this registry and proves each pin is
 // still live, so a move cannot silently void a chunk assignment.
 export const MANUAL_CHUNK_SOURCE_PINS = [
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   // Worker entries stay separate from UI barrels; a shared entry would install and execute the whole workspace.
   { chunk: 'askPreparation.worker', match: 'exact', path: 'src/ui/canvas/agent/partner/askPreparation.worker.ts' },
   { chunk: 'pixelPreparation.worker', match: 'exact', path: 'src/lib/automation/generalImage/pixelPreparation.worker.ts' },
@@ -368,25 +369,24 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/core/idb.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/engine/ops/layerEffectCacheBudget.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/LutAsset.ts' },
-  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetWorkerOps.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/morphology.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/cutoutDetails.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/maskSanity.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMattePreparation.ts' },
-  { chunk: 'subject-mask-contracts', match: 'exact', path: 'src/lib/selection/subjectMask.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMask.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
-  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskReferences.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskReferences.ts' },
   { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskStore.ts' },
   { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/localSegmentationAcceptedStore.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/spatial/localSegmentation.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts' },
-  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/subject.ts' },
@@ -997,7 +997,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/canvas/overlay/selectionOutline.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/tools/select/wandSelectionMath.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/tools/select/wandReducedPreview.ts' },
-  { chunk: 'selection-worker-math', match: 'exact', path: 'src/tools/select/fuzzy.ts' },
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/tools/select/fuzzy.ts' },
   // A spill always serializes its tiles and opens storage, so neither operation waits on a second fetch.
   { chunk: 'undo-tile-spill', match: 'exact', path: 'src/ui/canvas/pixelOps/regionTileSpillSerialization.ts' },
   { chunk: 'undo-tile-spill', match: 'exact', path: 'src/ui/canvas/pixelOps/regionTileSpillStorage.ts' },
@@ -1060,8 +1060,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePlanner/' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
   // The existing sheet import runs only when a person chooses Apply to Other Photos.
-  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx' },
-  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts' },
   // Draft-only controls load when Ask has a draft, after the workspace opens.
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx' },
@@ -1429,8 +1429,8 @@ export default defineConfig(({ command }) => {
         // too creates a vendor<->react import cycle for no caching win. PSD
         // parsing stays isolated so its on-demand import does not inflate startup.
         manualChunks(id, { getModuleInfo }) {
-          // CommonJS interop belongs to vendor; placing it in an application barrel pulls that barrel into boot.
-          if (id === '\0commonjsHelpers.js') return 'vendor';
+          // Workers also decode images; the interop helper must not pull the DOM-owning vendor bundle into them.
+          if (id === '\0commonjsHelpers.js') return 'worker-codec-core';
           // Source pins are ordered. `manualChunkForPinnedSource` returns the
           // first matching exact or prefix pin, preserving every root's routing
           // without duplicating that ordered dispatch here.

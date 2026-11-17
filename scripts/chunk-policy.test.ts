@@ -52,7 +52,7 @@ describe('isAgentRunOnDemandChunkName', () => {
       'agent-run',
       'agent-reviewed-areas',
       'agent-ask-draft',
-      'agent-ask-set',
+      'agent-ask-replay',
       'agent-preparation-shared',
       'agent-pixel-math',
       'agent-set-pixels',
@@ -94,7 +94,6 @@ describe('reviewed non-agent on-demand roots', () => {
     expect([...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES]).toEqual([
       'local-segmentation',
       'segmentation-worker-math',
-      'selection-worker-math',
       'litert-runtime',
     ]);
     expect(isLocalSegmentationOnDemandChunkName('local-segmentation')).toBe(true);
@@ -681,8 +680,8 @@ describe('reviewed workflow on-demand families', () => {
 
 describe('marketplace shared numerical leaf', () => {
   it('routes only the reviewed chunks to one non-Agent root', () => {
-    expect([...chunkPolicy.MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES]).toEqual(['marketplace-batch', 'marketplace-color-difference', 'set-photo-math']);
-    for (const name of ['marketplace-batch', 'marketplace-color-difference', 'set-photo-math']) {
+    expect([...chunkPolicy.MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES]).toEqual(['marketplace-batch', 'marketplace-color-difference', 'set-photo-math', 'agent-ask-set']);
+    for (const name of ['marketplace-batch', 'marketplace-color-difference', 'set-photo-math', 'agent-ask-set']) {
       expect(chunkPolicy.marketplaceBatchOnDemandChunkRoot(name)).toBe('marketplace-batch-lazy');
       expect(chunkPolicy.marketplaceBatchOnDemandChunkRoot(name + '-extra')).toBeNull();
     }
