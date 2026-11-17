@@ -12,6 +12,7 @@ import {
   type AutomationBatchStepCompleted,
   type AutomationRunGuard,
   type AutomationRuntime,
+  type AutomationProjectResultReceipt,
   type AutomationTransientLeaseObserverV1,
   type ProjectDocumentMaterializationDeps,
   materializeProjectDocuments,
@@ -37,6 +38,7 @@ export interface ProjectBatchExecutionResult {
   plan: ProjectBatchPlan;
   project: LibraryProject;
   run: AutomationProjectBatchRunResult;
+  retainedResult?: AutomationProjectResultReceipt;
 }
 
 export interface PreparedProjectBatchExecution {
@@ -314,7 +316,16 @@ export async function executeProjectBatchTarget(
   const document = prepared.project.documents.find((entry) => entry.id === documentRefId);
   if (!document) throw new Error('This project document is no longer available for the durable batch target.');
   guard?.assertActive();
-  const run = await (deps.runProjectBatch ?? runAutomationProjectBatchWhileExclusive)(prepared.plan.recipe, [document], deps.runtime, prepared.plan.variables, {
+  const actions = deps.runtime.actions;
+  const reopenSnapshot = actions?.withTransientLibrarySnapshotDocument;
+  const runtime = document.source.kind === 'snapshot' && reopenSnapshot && actions ? {
+    ...deps.runtime,
+    actions: { ...actions, withTransientImageDocument: ((_file, callback, options) => reopenSnapshot({
+      tileDocumentId: document.source.kind === 'snapshot' ? document.source.tileDocumentId : '', title: document.title,
+    }, callback, options)) as NonNullable<typeof actions.withTransientImageDocument> },
+  } : deps.runtime;
+  let retainedResult: AutomationProjectResultReceipt | undefined;
+  const run = await (deps.runProjectBatch ?? runAutomationProjectBatchWhileExclusive)(prepared.plan.recipe, [document], runtime, prepared.plan.variables, {
     ...deps.materialization, handleWitnesses: prepared.plan.handleWitnesses, requireHandleWitness: true,
     ...(prepared.plan.approvedCanaryDocumentRefId ? { requiredDocumentIds: [prepared.plan.approvedCanaryDocumentRefId] } : {}),
   }, guard, deps.observer, deps.stepObserver, prepared.plan.lookPresetSnapshots, {
@@ -323,9 +334,14 @@ export async function executeProjectBatchTarget(
     // after-state is read once the recipe (including its export step) has
     // completed, still inside the one transient lease.
     ...(deps.criticEvidence ? { transientLeaseObserver: deps.criticEvidence.leaseObserver } : {}),
+    retainResult: async lease => {
+      guard?.assertActive(); lease.assertActive();
+      if (!deps.runtime.retainProjectResult) throw new Error('Saving recipe results to the project is unavailable.');
+      retainedResult = await deps.runtime.retainProjectResult(prepared.project.id, document, lease, guard);
+    },
   });
   guard?.assertActive();
-  return { ...prepared, run };
+  return { ...prepared, run, ...(retainedResult ? { retainedResult } : {}) };
 }
 
 /**

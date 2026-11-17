@@ -1,3 +1,4 @@
+import { projectBatchRetentionPreimage } from './projectBatchRetention';
 import type { LibraryProject } from '@/lib/library/types';
 import type { OpPreset } from '@/engine/ops/presets';
 
@@ -717,11 +718,12 @@ export class AutomationJobCoordinator {
         // The grant vanished between claim and execution. Park rather than run.
         return { status: 'ineligible', jobId: job.id };
       }
+      const items = await this.options.database.listItems(job.id);
       const prepared = rollout
         ? null
         : prepareProjectBatchExecution(
           job.plan,
-          project,
+          projectBatchRetentionPreimage(job.plan, project, items.items),
           this.options.resolveLookPreset,
         );
       const cancellationReportInput = {
@@ -794,7 +796,6 @@ export class AutomationJobCoordinator {
       ) {
         return { status: 'ineligible', jobId: job.id };
       }
-      const items = await this.options.database.listItems(job.id);
       const initialLedgerProblem = batchLedgerProblem(
         job,
         items,
@@ -994,13 +995,14 @@ export class AutomationJobCoordinator {
             }
             if (!prepared) return { status: 'ineligible', jobId: job.id };
             const adaptive = prepared.plan.goalEnvelopeSnapshot !== null;
+            let retainedResult: import('@/lib/automation/recipe/runtime').AutomationProjectResultReceipt | undefined;
             const run = adaptive
               ? await executeAdaptiveProjectBatchTarget(prepared, item.documentRefId, executorDeps, async (decision) => {
                 requireMutation(await this.options.database.recordItemResolvedDecision(job.id, fence, item.ordinal, decision), 'record the adaptive decision');
               }, async (verification) => {
                 requireMutation(await this.options.database.recordItemAdaptiveVerification(job.id, fence, item.ordinal, verification), 'record the adaptive verification');
               }, guard)
-              : (await executeProjectBatchTarget(prepared, item.documentRefId, executorDeps, guard)).run;
+              : await executeProjectBatchTarget(prepared, item.documentRefId, executorDeps, guard).then(result => { retainedResult = result.retainedResult; return result.run; });
             // The image/compositor work above can block the main thread longer
             // than the nominal lease. Renew at the target boundary before any
             // fenced receipt/settlement write; the durable renewal decides
@@ -1032,6 +1034,8 @@ export class AutomationJobCoordinator {
                   item.ordinal,
                   finalExports,
                   criticEvidence?.receipt(),
+                  undefined,
+                  retainedResult,
                 ),
                 'finish a target',
               );

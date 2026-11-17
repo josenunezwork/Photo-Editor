@@ -6,6 +6,7 @@ import { makeSingleLayerDocument } from '@/test/factories';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { retainProjectBatchResult } from './retainProjectBatchResult';
 import { saveProjectEdit } from './saveProjectEdit';
 import { addCurrentDocument } from './addCurrentDocument';
 import { rememberProjectDocumentLink, clearProjectDocumentLinks } from './projectDocumentLinkage';
@@ -52,6 +53,21 @@ describe('save a project photo edit', () => {
     useEditorStore.setState({ document });
     actions.captureLibrarySnapshot = vi.fn(async () => ({ tileDocumentId: 'second-edit', fidelity: 'editable' as const, estimatedBytes: 16 }));
     expect((await saveProjectEdit(project.id, saved, document, actions)).versions).toHaveLength(1);
+  });
+  it('retains a batch result through the save path with editable capture and every prior version', async () => {
+    ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' };
+    ref.versions = [{ id: 'earlier', tileDocumentId: 'earlier-tile', savedAt: 1, estimatedBytes: 16, revisionAtSave: 0 }];
+    await saveProject(project);
+    const assertActive = vi.fn();
+    const receipt = await retainProjectBatchResult(actions, project.id, ref, {
+      documentId: document.id, leaseId: 'batch', tabId: 'batch-tab', sourceDocumentId: null, sourceTabId: 'source-tab',
+      assertActive, mutationAuthority: { assertActive, isolationToken: {} as never },
+    });
+    const stored = (await loadProject(project.id))!;
+    expect(receipt).toEqual({ tileDocumentId: 'saved-edit', projectUpdatedAt: stored.updatedAt });
+    expect(stored.documents[0].versions?.map(version => version.tileDocumentId)).toEqual(['earlier-tile', 'old-head']);
+    expect(actions.captureLibrarySnapshot).toHaveBeenCalledWith('editable', expect.objectContaining({ expectedDocument: document }));
+    expect(await loadTileMaintenanceRecords()).not.toContainEqual(expect.objectContaining({ state: 'delete-pending' }));
   });
   it('Add Current saves a linked photo into its item instead of appending a duplicate', async () => {
     rememberProjectDocumentLink(document.id, { projectId: project.id, refId: ref.id });

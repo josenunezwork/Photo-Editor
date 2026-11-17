@@ -291,7 +291,7 @@ function sourceSummary(
       refId: ref.id,
       status: 'ready',
       title: ref.title,
-      detail: 'Saved snapshot; it runs as a flattened PNG reconstruction.',
+      detail: 'Saved photo; recipe results stay in the project with editable adjustments.',
     };
   }
 
