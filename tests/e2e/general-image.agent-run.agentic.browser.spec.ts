@@ -1766,6 +1766,7 @@ for (const reviewTiming of ['keep-first', 'accept-first', 'concern-first'] as co
 test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right reveal wipe, and Keep', async ({ page }, testInfo) => {
   const plannerHold = deferred<void>();
   const criticHold = deferred<void>();
+  let plannerEntered = false;
   const workerWithPainter = {
     ...status,
     imageService: { executionRevision: 'openai-image-png-v4', provider: 'openai', model: 'gpt-image-2.5-sunburst', maxCostMicrosPerCall: 250_000 },
@@ -1814,6 +1815,7 @@ test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       if (request.role === 'planner') {
+        plannerEntered = true;
         await plannerHold.promise;
         response = {
           kind: 'image-edit',
@@ -1847,8 +1849,10 @@ test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right
     await expect(panel.locator('[data-general-image-action-bar] input')).toBeVisible();
     const before = await nativeStatus(page);
     const pill = page.locator('[data-general-image-photo-pill]');
-    await expect(pill).toHaveAttribute('data-general-image-photo-pill', 'reading');
-    await expect(pill).toContainText(CANVAS_RESULT_COPY.photoStep.reading);
+    // The held planner request is stable; capture and status checks can finish between separate pill assertions.
+    await expect.poll(() => plannerEntered).toBe(true);
+    await expect(pill).toHaveAttribute('data-general-image-photo-pill', 'planning');
+    await expect(pill).toContainText(CANVAS_RESULT_COPY.photoStep.planning);
     await expect(pill).toContainText(CANVAS_RESULT_COPY.expectedFirstRun);
     await expect(page.locator('[data-general-image-photo-sheen="full"]')).toBeVisible();
 
