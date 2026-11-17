@@ -6,6 +6,8 @@ import { projectContinueTarget, projectContinueSources, reopenProjectSources } f
 import { useProjectEditingSession } from './useProjectEditingSession';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
@@ -1637,6 +1639,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
+        onAskSet={__AGENT_RUNS__ ? () => {
+          const ids = captureSelectedDocuments().map(ref => ref.id);
+          const captured = new Set(ids);
+          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
+          rememberProjectPhotoSelection(project.id, ids);
+          if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk();
+        } : undefined}
       />
       {snapshotOpen.view ? <Dialog open title={PROJECT_SNAPSHOT_OPEN_COPY.title} description={PROJECT_SNAPSHOT_OPEN_COPY.description}
         surfaceWidthClass="w-[min(560px,calc(100vw-24px))]" onOpenChange={open => { if (!open) snapshotOpen.close(); }}>

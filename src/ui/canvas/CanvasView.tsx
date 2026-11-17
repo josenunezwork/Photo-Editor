@@ -9986,6 +9986,40 @@ export function CanvasView() {
         if ('before' in result) throw new Error('Statistics unavailable');
         return result;
       },
+      sampleAskSetDocument: async (document, maxEdge = 768) => {
+        const renderer = compositorRef.current;
+        if (!renderer) throw new Error('Renderer unavailable');
+        const { sampleAskSetDocumentPixels } = await import('./agent/partner/askSetFullSizeKeep');
+        const { hydrateDocumentResources, pageInactiveDocument, acquireDocumentResourceVisit } = await import('./hooks/documentTabPaging');
+        const release = await acquireDocumentResourceVisit(renderer);
+        try {
+          await hydrateDocumentResources(renderer, document);
+          return sampleAskSetDocumentPixels(renderer, document, maxEdge);
+        } finally {
+          try { await pageInactiveDocument(renderer, document); }
+          finally { try { await refreshPagedTabBytes(); } finally { release(); } }
+        }
+      },
+      applyAskSetFullSize: async request => {
+        const renderer = compositorRef.current;
+        if (!renderer) throw new Error('Renderer unavailable');
+        const { applyAskSetFullSizeToActiveDocument } = await import('./agent/partner/askSetFullSizeKeep');
+        return applyAskSetFullSizeToActiveDocument(renderer, request);
+      },
+      inspectAskSetFullSize: async (document, request, maxEdge) => {
+        const renderer = compositorRef.current;
+        if (!renderer) throw new Error('Renderer unavailable');
+        const { renderAskSetInspectionPair } = await import('./agent/partner/askSetFullSizeKeep');
+        const { hydrateDocumentResources, pageInactiveDocument, acquireDocumentResourceVisit } = await import('./hooks/documentTabPaging');
+        const release = await acquireDocumentResourceVisit(renderer);
+        try {
+          await hydrateDocumentResources(renderer, document);
+          return await renderAskSetInspectionPair(renderer, document, request, maxEdge);
+        } finally {
+          try { await pageInactiveDocument(renderer, document); }
+          finally { try { await refreshPagedTabBytes(); } finally { release(); } }
+        }
+      },
       switchDocumentTab,
       closeDocumentTab,
       reviewRecoveryCheckpoints: recoveryReview.review,

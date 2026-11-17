@@ -548,6 +548,14 @@ export function resolveSetFollowUp(
 
   // 5. Bare target phrase mentioned alone ("the warm one", "the one with the red shoe") -> ask or focus.
   const bareAttr = resolveAttributeTarget(text, tiles);
+  if (bareAttr?.status === 'unique') {
+    return {
+      kind: 'resolved',
+      ordinals: bareAttr.ordinals,
+      action: { type: 'include' },
+      focusOrdinals: bareAttr.ordinals,
+    };
+  }
   if (bareAttr?.status === 'ambiguous') {
     const pending: PendingSetClarification = {
       pendingAction: { type: 'include' },

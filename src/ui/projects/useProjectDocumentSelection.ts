@@ -84,7 +84,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   }, [projectId, documents]);
 
   useLayoutEffect(() => {
-    if (selection.projectId === projectId && selection.enabled) rememberProjectPhotoSelection(projectId, [...selection.ids]);
+    if (selection.projectId === projectId && (selection.enabled || selection.ids.size === 0)) {
+      rememberProjectPhotoSelection(projectId, [...selection.ids]);
+    }
   }, [projectId, selection]);
 
   const visit = visitRef.current;

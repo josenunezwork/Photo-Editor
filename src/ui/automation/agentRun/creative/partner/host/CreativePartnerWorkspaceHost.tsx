@@ -8,7 +8,11 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { keptAskLook, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
-import { ASK_SET_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_SET_COPY, ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { detectAvailableAskSetContext, useAskSetController } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { engineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
@@ -86,6 +90,7 @@ import { AskDraftReplacementReview } from './AskDraftReplacementReview';
 import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
 
 const AskSetSheet = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetSheet')).AskSetSheet }), 'Apply to Other Photos', 'inline');
+const AskSetReviewSurface = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetReviewSurface')).AskSetReviewSurface }), 'Set Review', 'inline');
 
 /** Bounded metadata sweep. Reading saved records never decodes a photo or resumes work. */
 const SAVED_SERIES_PROJECT_LIMIT = 24;
@@ -203,9 +208,24 @@ interface AskSetLookBinding {
 
 export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHostProps) {
   const documentId = useEditorStore(state => state.document?.id ?? '');
+  const hubOpen = useEditorStore(state => state.hubOpen);
   const actions = useCanvasActions();
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
   const [setSheetOpen, setSetSheetOpen] = useState(false);
+  const setReplyBridgeRef = useRef<((reply: string, drafted: boolean) => void) | null>(null);
+  const openEngineRef = useRef<((words: string) => void) | undefined>(undefined);
+  const askSet = useAskSetController({
+    actions,
+    onReply: (reply, drafted) => { setReplyBridgeRef.current?.(reply, drafted); },
+  });
+  const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
+  const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
+  const setEstimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
+  const setEngineCost = useMemo(() => ({
+    perPhotoCostMicros: engineSetup?.allowImageServices ? null : setEstimate.costMicros,
+    spendingLimitMicros: engineSetup ? engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros : null,
+    onOpenEngine: generalImageTasksAvailable ? (words: string) => openEngineRef.current?.(words) : undefined,
+  }), [engineSetup, setEstimate.costMicros]);
   const askSetLook = useMemo<AskSetLookBinding>(() => ({
     ...kept,
     // A Keep that captured no look withdraws the offer beside "Kept." and leaves the last look in More Options.
@@ -213,14 +233,29 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     open: () => setSetSheetOpen(true),
   }), [kept]);
   return <>
-    <AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId} {...props} documentWorkspace={binding} askSetLook={askSetLook} />}</AskDocumentWorkspace>
+    <AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId} {...props} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openEngineRef={openEngineRef} />}</AskDocumentWorkspace>
     {setSheetOpen && kept.look && actions ? <Suspense fallback={null}><AskSetSheet look={kept.look} actions={actions} onClose={() => setSetSheetOpen(false)} /></Suspense> : null}
+    {props.active && !hubOpen && askSet.view.open ? <Suspense fallback={null}><AskSetReviewSurface
+      view={askSet.view}
+      engineCost={setEngineCost}
+      onToggleChecked={askSet.toggleChecked}
+      onKeepTile={id => { void askSet.keepTile(id); }}
+      onKeepAll={() => { void askSet.keepAll(); }}
+      onToggleSkipTile={askSet.toggleSkipTile}
+      onUndoTile={id => { void askSet.undoTile(id); }}
+      onInspectTile100={id => { void askSet.inspectTile100(id); }}
+      onCloseInspection={askSet.closeInspection}
+      onChangeScope={askSet.changeScope}
+      onChangeFidelity={askSet.setFidelity}
+      onStop={askSet.stop}
+      onClose={askSet.close}
+    /></Suspense> : null}
   </>;
 }
 
 /** Presentation owns unsent words; the Canvas session owns all native work. */
-function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook }: CreativePartnerWorkspaceHostProps
-  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding }>) {
+function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, askSet, setReplyBridgeRef, openEngineRef }: CreativePartnerWorkspaceHostProps
+  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; askSet: ReturnType<typeof useAskSetController>; setReplyBridgeRef: React.MutableRefObject<((reply: string, drafted: boolean) => void) | null>; openEngineRef: React.MutableRefObject<((words: string) => void) | undefined> }>) {
   const workspaceRef = useRef(documentWorkspace);
   workspaceRef.current = documentWorkspace;
   const conversation = documentWorkspace.conversation;
@@ -318,6 +353,38 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [savedSeriesStatus, setSavedSeriesStatus] = useState<'idle' | 'loading' | 'ready' | 'partial' | 'unavailable'>('idle');
   const [savedSeriesId, setSavedSeriesId] = useState<string | null>(null);
   const libraryProjects = useLibraryStore(state => state.projects);
+  const hubProjectId = useLibraryStore(state => state.hubProjectId);
+  const documentTabsCount = useDocumentTabsStore(state => state.tabs.filter(tab => tab.kind === 'document').length);
+  const availableSet = useMemo(() => {
+    const linkedProjectId = currentDocumentId ? getProjectDocumentLink(currentDocumentId)?.projectId ?? null : null;
+    const pid = linkedProjectId ?? hubProjectId;
+    const project = pid ? libraryProjects.find(item => item.id === pid) ?? null : null;
+    if (project) {
+      const selectedIds = projectPhotoSelection(project.id).filter(id =>
+        project.documents.some(doc => doc.id === id && doc.source.kind !== 'placeholder'),
+      );
+      if (selectedIds.length > 0) {
+        return {
+          availableCount: selectedIds.length,
+          label: ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, selectedIds.length),
+        };
+      }
+      const validDocs = project.documents.filter(doc => doc.source.kind !== 'placeholder');
+      if (validDocs.length > 0) {
+        return {
+          availableCount: validDocs.length,
+          label: ASK_SET_REVIEW_COPY.projectScopeHint(project.name, validDocs.length),
+        };
+      }
+    }
+    if (documentTabsCount > 1) {
+      return {
+        availableCount: documentTabsCount,
+        label: ASK_SET_REVIEW_COPY.openTabsScopeHint(documentTabsCount),
+      };
+    }
+    return { availableCount: 0, label: null };
+  }, [currentDocumentId, documentTabsCount, hubProjectId, libraryProjects]);
   const [messages, setMessages] = useState<readonly AskMessage[]>(conversation.messages);
   useLayoutEffect(() => { conversation.messages = messages; conversation.text = draft.text; }, [conversation, messages, draft.text]);
   const retainReply = useCallback((reply: string, drafted: boolean) => {
@@ -333,6 +400,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return next;
     });
   }, [conversation]);
+  useLayoutEffect(() => {
+    setReplyBridgeRef.current = retainReply;
+    return () => { if (setReplyBridgeRef.current === retainReply) setReplyBridgeRef.current = null; };
+  }, [retainReply, setReplyBridgeRef]);
   const [peekRequested, setPeekRequested] = useState(false);
   const demonstrationForeground = active && !peekRequested
     && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
@@ -971,6 +1042,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // Refs and store getters read live session state when the gesture completes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const recordSetSubmission = (text: string) => {
+    conversation.generation++;
+    conversation.strength = null;
+    recordMessage(text);
+    const next = { text: '', context: null };
+    publishDraft(next);
+    setAskWorkspaceComposerOccupied(false);
+    setFailure(null);
+  };
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     if (input.type === 'submit' || input.type === 'steer') {
       const reuse = askPhotoReuseRequest(input.text);
@@ -981,6 +1061,52 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         changeDraft({ text: '', context: null });
         void preparePhotoRequests(requests, true);
         return;
+      }
+      const liveSetContext = detectAvailableAskSetContext();
+      const effectiveSetCount = Math.max(availableSet.availableCount, liveSetContext.availableCount);
+      if (askSet.view.open) {
+        const explicitCompiled = readAskSetRequest(input.text, {
+          hasOpenDocument: true,
+          availableSetCount: effectiveSetCount,
+        });
+        const isStructuralNewSet = Boolean(
+          explicitCompiled
+            && (
+              explicitCompiled.backgroundFill !== null
+              || explicitCompiled.toneMatch !== 'none'
+              || explicitCompiled.referenceLook !== null
+              || explicitCompiled.subjectFilter !== 'all'
+              || explicitCompiled.scope !== 'auto'
+            ),
+        );
+        if (isStructuralNewSet && explicitCompiled) {
+          recordSetSubmission(input.text);
+          void askSet.startSetDraft(explicitCompiled);
+          return { code: 'accepted' as const };
+        }
+        void askSet.handleFollowUp(input.text, () => recordSetSubmission(input.text)).then(handled => {
+          if (handled) return;
+          const fallbackCompiled = explicitCompiled ?? readAskSetRequest(input.text, {
+            hasOpenDocument: false,
+            availableSetCount: Math.max(1, effectiveSetCount),
+          });
+          if (fallbackCompiled) {
+            recordSetSubmission(input.text);
+            void askSet.startSetDraft(fallbackCompiled);
+          }
+        });
+        return { code: 'accepted' as const };
+      }
+      if (effectiveSetCount > 0) {
+        const compiled = readAskSetRequest(input.text, {
+          hasOpenDocument: currentDocumentId !== null,
+          availableSetCount: effectiveSetCount,
+        });
+        if (compiled) {
+          recordSetSubmission(input.text);
+          void askSet.startSetDraft(compiled);
+          return { code: 'accepted' as const };
+        }
       }
     }
     if (generalImageTasksAvailable && input.type === 'submit') void generalImageConnection.discover();
@@ -1087,6 +1213,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (generalImageSessionSetup.get() !== null) { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); return; }
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
   };
+  openEngineRef.current = generalImageTasksAvailable && !generalImageOpen ? openEngine : undefined;
   const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   const estimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
@@ -1222,6 +1349,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onComposerCompositionChange={changeComposerComposition} draftFocusHandoff={draftFocusHandoff}
         progressive={progressive}
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
+        canAdmitProjectSet={availableSet.availableCount > 0}
+        projectSetLabel={availableSet.label}
+        setReviewOpen={askSet.view.open}
         subjectBackgroundEligible={subjectBackgroundEligible}
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen ? openEngine : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
@@ -1362,7 +1492,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={displayView} onInput={onInput} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
       <AskAreaCanvasOverlay
         active={active && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
-        suppressed={generalImageOpen || regionReview !== null}
+        suppressed={generalImageOpen || regionReview !== null || askSet.view.open}
         sampleMergedPixels={actions?.sampleMergedPixels}
         composerRef={composerRef}
       />
