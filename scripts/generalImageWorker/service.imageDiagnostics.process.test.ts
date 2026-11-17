@@ -78,3 +78,12 @@ describe('negotiated image response diagnostics over authenticated HTTP', () => 
     expect((await call('image-edit', edit)).status).toBe(409); expect(backend.imageEdit).toHaveBeenCalledTimes(1);
   });
 });
+
+it('sends only the closed pricing failure reason and releases a not-sent reservation', async () => {
+  const { backend, call } = await fixture();
+  vi.mocked(backend.imageEdit).mockRejectedValue(new ImageServiceFailure('input', 'notSent', 'PRIVATE PROVIDER BODY', undefined, 'token-count-rejected'));
+  const response = await call(`image-edit?features=${revision}`, edit);
+  expect(await response.json()).toEqual({ code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'token-count-rejected' });
+  expect((await call(`image-edit?features=${revision}`, edit)).status).toBe(422);
+  expect(backend.imageEdit).toHaveBeenCalledTimes(2);
+});

@@ -254,7 +254,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   }, [connection, state.view?.taskId, state.worker]);
   const selected = selectedCandidate(state.view);
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
-  const resultAdvice = selected ? selected.review === 'pending' ? RESULT_COPY.checkingDraft : selected.review === 'unreviewed' && selected.reviewRevision === null ? null : RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary)) : null;
+  const resultAdvice = selected ? selected.localFallback ? state.view && ['ready', 'partial'].includes(state.view.phase) ? null : RESULT_COPY.localFallback : selected.review === 'pending' ? RESULT_COPY.checkingDraft : selected.review === 'unreviewed' && selected.reviewRevision === null ? null : RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary, selected.localFallback)) : null;
   useEffect(() => { setRetryOpen(false); }, [selected?.id]);
   const stageSource = state.view?.taskId ? state.view.source : source;
   const stage = selected && state.view?.source ? 'candidate' : stageSource ? 'source' : 'empty';
@@ -992,7 +992,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   </div>
                 </section>
               ) : null}
-              {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) + ' · ' : ''}${CANDIDATE_COPY.choose}` : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary)}</p> : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) + ' · ' : ''}${CANDIDATE_COPY.choose}` : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary, selected.localFallback)}</p> : null}
               {view.humanCandidates && view.humanCandidateBatch?.failures?.length && !ACTIVE.has(view.phase) ? <GeneralImageFailedOptions failures={view.humanCandidateBatch.failures} cost={state.worker?.imageService?.maxCostMicrosPerCall} remaining={(allowance ?? 0) - view.imageCostMicros} busy={!!view.transitionPending} onRetry={option => void state.controller?.retryFailedOption?.(option)} /> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && areaScopedResult ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}

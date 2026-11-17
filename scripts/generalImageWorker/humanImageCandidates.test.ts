@@ -1,0 +1,26 @@
+import { expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import type { GeneralImageImageVariantsRequest } from '@/lib/automation/generalImage/imageVariantTypes';
+import { generateHumanImageCandidates } from './humanImageCandidates';
+import { ImageServiceFailure } from './imageServiceFailure';
+
+it.each([1, 3])('retains the safe pricing reason for %i human options without the provider message', async count => {
+  const failure = new ImageServiceFailure('input', 'notSent', 'PRIVATE PROVIDER BODY', undefined, 'token-count-rejected');
+  const imageEdit = vi.fn(async () => { throw failure; });
+  const imageEditMany = vi.fn(async () => { throw failure; });
+  const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: 'ChQe/w==' };
+  const request: GeneralImageImageVariantsRequest = {
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, requestId: 'request', humanSelection: true,
+    source, mask: null, variants: Array.from({ length: count }, () => ({ prompt: 'Add a lemon', explanation: 'Add the object' })),
+    imageService: { provider: 'fixture', model: 'fixture', executionRevision: 'fixture', maxCostMicrosPerCall: 500_000 },
+    maxCostMicrosPerCall: 500_000, reviewCeilingMicros: 0, selectorCeilingMicros: 0,
+  };
+  const outcomes = await generateHumanImageCandidates(request, {
+    signal: new AbortController().signal, imageEdit, ...(count === 3 ? { imageEditMany } : {}),
+    acquireImage: async () => () => undefined, verifyCurrent: async () => true,
+  }, { batchId: 'batch', variantId: ordinal => `variant-${ordinal}`, current: () => true, register: async (_ordinal, result) => result, failed: vi.fn() });
+  expect(outcomes).toHaveLength(count);
+  for (const outcome of outcomes) expect(outcome).toMatchObject({ kind: 'failed', receipt: { dispatch: 'notSent', retainedMicros: 0 }, failure: { reason: 'token-count-rejected' } });
+  expect(JSON.stringify(outcomes)).not.toContain('PRIVATE');
+  expect(count === 3 ? imageEditMany : imageEdit).toHaveBeenCalledOnce();
+});

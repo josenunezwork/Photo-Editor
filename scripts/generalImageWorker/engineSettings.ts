@@ -182,7 +182,7 @@ function imageServiceCheck(args: readonly string[], planner: string, ports: Engi
   if (provider === 'gemini' && !ports.environment.GEMINI_API_KEY?.trim() && !ports.environment.GOOGLE_API_KEY?.trim() && flag(args, 'credential-source') !== 'photo-editor-session') {
     return { name, ok: true, detail: `On: gemini, ${perRequest}, but no GEMINI_API_KEY or GOOGLE_API_KEY is in the environment, so every image request will fail. Start the engine through your key session to use it.` };
   }
-  return { name, ok: true, detail: `On: ${provider}, ${perRequest}. A task uses it only when the person allows it and sets an image limit.` };
+  return { name, ok: true, detail: `On: ${provider}, ${perRequest}. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
 }
 
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(micros / 1_000_000);

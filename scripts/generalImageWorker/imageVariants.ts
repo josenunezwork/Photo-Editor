@@ -107,7 +107,7 @@ export class ImageVariantsBatch {
         const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', dispatchedAt === null ? 'notSent' : 'unknown');
         if (['auth', 'billing', 'model-unavailable'].includes(failure.kind)) this.budget.imageBlocked = true;
         if (failure.dispatch === 'notSent') { this.budget.imageCalls--; this.budget.cost -= request.maxCostMicrosPerCall; dispatchedAt = null; }
-        return { arm, dispatchedAt, result: null, failure: { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch } satisfies GeneralImageImageServiceFailure };
+        return { arm, dispatchedAt, result: null, failure: { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(failure.reason ? { reason: failure.reason } : {}) } satisfies GeneralImageImageServiceFailure };
       } finally { release?.(); }
     }));
     this.#imageReceipts = Object.freeze(settled.map((settledArm, ordinal) => {

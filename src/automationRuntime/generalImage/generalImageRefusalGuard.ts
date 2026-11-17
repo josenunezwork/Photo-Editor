@@ -1,8 +1,8 @@
 /**
- * Bounds repeated image-edit refusals that happen before dispatch (no spend).
+ * Bounds repeated unclassified image-edit refusals before dispatch (no image spend).
  *
- * A worker can refuse an image edit locally — for example a reviewed-repair activation whose
- * edit mask disagrees with the request — and a planner that keeps proposing the same edit then
+ * GeneralImageTaskController stops deterministic input failures immediately. An unclassified
+ * worker refusal can still leave a planner proposing the same edit, which then
  * spends one planner call per refusal while producing nothing. The guard counts consecutive
  * not-sent refusals of the same normalized reason class on the same input path: the second steers
  * the planner toward another modality, the third withdraws that path for the rest of the task.
