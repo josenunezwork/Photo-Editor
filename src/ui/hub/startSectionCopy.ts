@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 /** Copy for the Project Hub's first-screen start path. */
 export const START_SECTION_COPY = Object.freeze({
   imageSizes: 'Prepare Image Sizes…',
@@ -7,7 +9,12 @@ export const START_SECTION_COPY = Object.freeze({
   openingPhoto: 'Opening your photo…',
   description: 'Ask for brighter light or a new look. Preview it, then Keep what you like.',
   manualDescription: 'Adjust light and colour, crop, and build with layers.',
-  dropFormats: 'Drop a photo anywhere, or paste an image.',
+  dropFormats: 'Drop a photo anywhere, or several to start a project.',
+  dropProjectRegion: 'New project from dropped photos',
+  dropProjectAdding: (count: number, name: string) => `Adding ${countNoun(count, 'photo')} to “${name}”…`,
+  dropProjectAdded: (count: number, name: string) => `${countNoun(count, 'photo')} added to “${name}”.`,
+  dropProjectFailed: 'Could not make a project from these photos.',
+  openInTabs: 'Open in tabs instead',
   sampleHeading: 'Or try a sample',
   sampleDescription: 'Two illustrated scenes to explore.',
   sampleCitrus: 'Citrus still life',

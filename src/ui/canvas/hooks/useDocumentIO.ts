@@ -122,6 +122,7 @@ import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { DROP_PROJECT_MIN_PHOTOS, hubDropRoutesToProject, isDropProjectPhotoName, requestDropProject } from '@/ui/hub/hubDropProject';
 import {
   liveSessionIsTransientDocument,
 } from '@/ui/canvas/pixelOps/spatialContentAwareFill';
@@ -3605,12 +3606,17 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // Handle a canvas drop. `handlePromises` are started synchronously in the drop
   // event (DataTransferItems are neutered once it returns) and carried through
   // opaque per-open tokens for lossless reopen. A single dropped file preserves the
-  // exact place-vs-open behavior; multiple files each open into their own tab.
+  // exact place-vs-open behavior. Several photos (or a folder of them) dropped on
+  // the open hub become one new project; any other multi-file drop opens a tab
+  // per file.
   const handleCanvasDrop = useCallback(async (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
   ): Promise<void> => {
     const intent = imageImportIntent(useEditorStore.getState());
+    // Read with the intent, before any await: the route belongs to where the
+    // person dropped, not to where the hub is once the handles resolve.
+    const hubOpenAtDrop = useEditorStore.getState().hubOpen;
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
     const handleForFile = (index: number): FileSystemFileHandle | undefined => {
       const handle = dropHandles[index];
@@ -3618,6 +3624,38 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     };
     const openable = files.flatMap((file, index) => isOpenableFile(file) ? [{ file, handle: handleForFile(index) ?? null }] : []);
     const unsupported = files.length - openable.length;
+    const routeToProject = (
+      photos: readonly File[],
+      photoHandles: readonly (FileSystemFileHandle | null)[],
+      folderName: string | null,
+    ) => {
+      const library = useLibraryStore.getState();
+      library.selectHubProject(null);
+      library.setHubSection('projects');
+      requestDropProject({
+        files: photos,
+        handles: photoHandles,
+        folderName,
+        openInTabs: () => { void openFileList([...photos], {}, photoHandles); },
+      });
+    };
+
+    if (hubOpenAtDrop && openable.length === 0) {
+      const folders = dropHandles.filter((handle): handle is FileSystemDirectoryHandle => handle?.kind === 'directory');
+      if (folders.length > 0) {
+        const scans = await Promise.all(folders.map((folder) => listOpenableFilesInDirectory(folder, isDropProjectPhotoName).catch(() => [])));
+        const entries = scans.flat();
+        if (scans.some((scan) => folderScanWasTruncated(scan.length))) showToast(folderScanLimitNotice('ingest'), 'info');
+        if (entries.length >= DROP_PROJECT_MIN_PHOTOS) {
+          routeToProject(entries.map((entry) => entry.file), entries.map((entry) => entry.handle), folders.length === 1 ? folders[0]!.name : null);
+          return;
+        }
+        if (entries.length === 1) {
+          await openFileByMode(entries[0]!.file, 'open', {}, entries[0]!.handle);
+          return;
+        }
+      }
+    }
 
     if (openable.length === 0) {
       if (files.length > 0) {
@@ -3651,6 +3689,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     if (unsupported > 0) {
       showToast(unsupportedDropMessage(unsupported), 'info');
+    }
+    if (hubDropRoutesToProject(hubOpenAtDrop, openable.map((entry) => entry.file.name))) {
+      routeToProject(openable.map((entry) => entry.file), openable.map((entry) => entry.handle), null);
+      return;
     }
     await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle));
   }, [isOpenableFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
