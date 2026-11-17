@@ -41,14 +41,14 @@ it('exposes the loaded investigation as a named focus destination containing its
   expect(within(investigation).getByRole('combobox', { name: TARGET_REVIEW_COPY.filter })).toBeTruthy();
 });
 
-it('centres using independent desktop edges so the dialog retains its content height', () => {
+it('uses the full window for result review', () => {
   render(<AutomationJobTargetResults review={{ jobId: 'job', loading: false, error: null, result: null }}
     stale={false} feedback={null} onClose={vi.fn()} onRefresh={vi.fn()} onDownload={vi.fn()}
     onDownloadMatching={vi.fn(async () => undefined)} onRestoreFocus={vi.fn()} />);
   const dialog = screen.getByRole('dialog');
-  expect(dialog.className).toContain('sm:inset-auto');
-  expect(dialog.className).toContain('sm:top-1/2');
-  expect(dialog.className).not.toContain('sm:inset-1/2');
+  expect(dialog.className).toContain('inset-0');
+  expect(dialog.className).toContain('h-[100dvh]');
+  expect(dialog.className).not.toContain('sm:inset-auto');
 });
 
 it('renders a before/after results grid, flags failures visually, and opens a large draggable split compare', async () => {
@@ -292,4 +292,26 @@ it('opens skipped photos immediately and retains the selected filter when invest
   await user.click(screen.getByRole('button', { name: COPY.findAndFilter }));
   expect((await screen.findByRole('combobox', { name: TARGET_REVIEW_COPY.filter }) as HTMLSelectElement).value).toBe('all');
   expect(screen.getByText('Changed photo')).toBeTruthy();
+});
+
+it('replaces the grid with comparison inside one dialog and closes the whole review once', async () => {
+  const onClose = vi.fn();
+  render(<AutomationJobTargetResults
+    review={{ jobId: 'single', loading: false, error: null, result: { status: 'available',
+      snapshot: { jobId: 'single', updatedAt: 1, rows: [
+        { ordinal: 0, name: 'Photo', evidence: 'matched', status: 'succeeded', downloadRequestCount: 0, reason: null },
+      ] } } }}
+    stale={false} feedback={null} onClose={onClose} onRefresh={vi.fn()} onDownload={vi.fn()}
+    onDownloadMatching={vi.fn(async () => undefined)} onRestoreFocus={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: COPY.compareCardAction('Photo') }));
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: COPY.refresh })).toBeNull();
+  await user.click(screen.getByRole('button', { name: COPY.gridView }));
+  expect(screen.getByRole('button', { name: COPY.compareCardAction('Photo') })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: COPY.compareCardAction('Photo') }));
+  await user.click(screen.getByRole('button', { name: COPY.close }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  await user.keyboard('{Escape}');
+  expect(onClose).toHaveBeenCalledTimes(2);
 });

@@ -5,6 +5,8 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createInteractiveAgentRunJobPlan, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from './automationJobTargetResultsCopy';
 import * as library from '@/lib/library/libraryDb';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -251,4 +253,20 @@ describe('mounted exact Jobs target recovery', () => {
     expect(onExactTargetResolved).not.toHaveBeenCalled();
     expect(scrollCalls).not.toContain(row.closest('[data-automation-job]'));
   });
+});
+
+it('replaces Jobs with target review and returns directly to the project from one close', async () => {
+  const job = recoveredJob();
+  useAutomationJobsStore.setState({ jobs: [job], refresh: vi.fn(async () => true) });
+  vi.spyOn(automationJobsDatabase, 'readTargetResultsSnapshot').mockResolvedValue({ status: 'available',
+    snapshot: { jobId: job.id, updatedAt: job.updatedAt, rows: [] } });
+  const onReturn = vi.fn();
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()}
+    exactTarget={{ jobId: job.id, requestToken: 'results', source: 'job-results' }}
+    onReturnFromTargetResults={onReturn} />);
+  await screen.findByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title });
+  expect(document.querySelector('[data-automation-jobs-dialog]')).toBeNull();
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: /^Close$/u }));
+  expect(onReturn).toHaveBeenCalledWith(job.id);
 });

@@ -1,4 +1,4 @@
-import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { rememberProjectPhotoSelection, subscribeProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -48,6 +48,13 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   useEffect(() => {
     if (selection.projectId === projectId) writeProjectGridView(projectId, { selected: [...selection.ids], selectionMode: selection.enabled });
   }, [projectId, selection]);
+  useLayoutEffect(() => subscribeProjectReviewPhotos((targetProjectId, ids) => {
+    if (targetProjectId !== projectId) return;
+    const available = new Set(documents.map(ref => ref.id));
+    const selected = ids.filter(id => available.has(id));
+    setSelection({ projectId, enabled: true, ids: new Set(selected), anchorId: selected.at(-1) ?? null,
+      rangeIds: new Set<string>() });
+  }), [projectId, documents]);
   const [result, setResult] = useState<ProjectDocumentBatchResult | null>(null);
   const [progress, setProgress] = useState<{ projectId: string; done: number; total: number } | null>(null);
   const [removal, setRemoval] = useState<{ projectId: string; targets: ProjectDocumentTarget[] } | null>(null);

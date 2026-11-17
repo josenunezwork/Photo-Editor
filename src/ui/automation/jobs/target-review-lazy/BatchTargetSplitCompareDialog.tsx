@@ -5,7 +5,6 @@ import {
   type CSSProperties,
   type RefObject,
 } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
 import {
   AlertCircle,
   AlertTriangle,
@@ -52,6 +51,7 @@ interface BatchTargetSplitCompareDialogProps {
   readonly onPrevious: () => void;
   readonly onNext: () => void;
   readonly onClose: () => void;
+  readonly onBack: () => void;
 }
 
 const CHECKERBOARD_STYLE: CSSProperties = {
@@ -176,7 +176,31 @@ export function BatchTargetSplitCompareDialog({
   onPrevious,
   onNext,
   onClose,
+  onBack,
 }: BatchTargetSplitCompareDialogProps) {
+  const surfaceRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const hidden: { element: HTMLElement; inert: boolean; ariaHidden: string | null }[] = [];
+    let branch = surfaceRef.current;
+    // Comparison replaces the grid inside its one dialog; keyboard focus stays on the visible view.
+    while (branch?.parentElement && branch.getAttribute('role') !== 'dialog') {
+      for (const sibling of branch.parentElement.children) {
+        if (sibling === branch || !(sibling instanceof HTMLElement)) continue;
+        hidden.push({ element: sibling, inert: sibling.inert, ariaHidden: sibling.getAttribute('aria-hidden') });
+        sibling.inert = true;
+        sibling.setAttribute('aria-hidden', 'true');
+      }
+      branch = branch.parentElement;
+    }
+    return () => {
+      for (const entry of hidden) {
+        entry.element.inert = entry.inert;
+        if (entry.ariaHidden === null) entry.element.removeAttribute('aria-hidden');
+        else entry.element.setAttribute('aria-hidden', entry.ariaHidden);
+      }
+    };
+  }, [open]);
   const [mode, setMode] = useState<BatchCompareMode>('split');
   const [naturalDims, setNaturalDims] = useState<{ ordinal: number; width: number; height: number } | null>(null);
   const openRef = useRef(open);
@@ -239,25 +263,19 @@ export function BatchTargetSplitCompareDialog({
   };
 
   return (
-    <Dialog.Root
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) onClose();
-      }}
-      open={open}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/70" />
-        <Dialog.Content
-          className="fixed inset-0 z-[60] flex flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-[calc(100dvh-32px)] sm:w-[min(1340px,calc(100vw-32px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-panel"
+    <section
+          ref={surfaceRef}
+          aria-label={COPY.compareDialogTitle(row.ordinal + 1, row.name)}
+          className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-panel text-primary outline-none"
           data-batch-compare-detail-state={viewport.detailState}
           data-batch-target-compare-dialog="true"
           data-gimpshop-focus-layer="true"
         >
           <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-4 py-2.5">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Dialog.Title className="truncate text-[14px] font-medium text-primary">
+              <h2 className="truncate text-[14px] font-medium text-primary">
                 {COPY.compareDialogTitle(row.ordinal + 1, row.name)}
-              </Dialog.Title>
+              </h2>
               <BatchTargetStatusBadge row={row} />
               <span className="numeric text-[11px] text-secondary">
                 {COPY.downloadCountBadge(row.downloadRequestCount)}
@@ -392,17 +410,16 @@ export function BatchTargetSplitCompareDialog({
                 </button>
               </div>
 
-              <Dialog.Close asChild>
-                <button aria-label={COPY.close} className={CONTROL_BUTTON} type="button">
+              <button className={CONTROL_BUTTON} onClick={onBack} type="button">{COPY.gridView}</button>
+                <button autoFocus aria-label={COPY.close} className={CONTROL_BUTTON} onClick={onClose} type="button">
                   <X aria-hidden="true" className="h-4 w-4" />
                 </button>
-              </Dialog.Close>
             </div>
           </header>
 
-          <Dialog.Description className="sr-only">
+          <p className="sr-only">
             {COPY.compareDialogDescription}
-          </Dialog.Description>
+          </p>
 
           {needsReview || reason !== COPY.noReason ? (
             <div
@@ -640,8 +657,6 @@ export function BatchTargetSplitCompareDialog({
               </>
             )}
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    </section>
   );
 }

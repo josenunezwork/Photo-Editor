@@ -73,7 +73,9 @@ export function BatchTargetResultsGrid({
   previews,
   fallbackBeforeUrls,
   targetSources,
+  onCloseReview,
 }: {
+  readonly onCloseReview?: () => void;
   readonly rows: readonly AutomationJobTargetResult[];
   readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
   readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
@@ -94,8 +96,9 @@ export function BatchTargetResultsGrid({
   return (
     <>
       <div
+        style={activeRow ? { display: 'none' } : undefined}
         aria-label={COPY.gridView}
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+        className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5"
         data-batch-target-results-grid="true"
         role="region"
       >
@@ -114,7 +117,7 @@ export function BatchTargetResultsGrid({
 
           return (
             <article
-              className={`flex min-w-0 flex-col rounded p-2.5 transition-colors duration-150 ease-pro ${cardFrameClass}`}
+              className={`flex min-w-0 flex-col rounded p-2 transition-colors duration-150 ease-pro ${cardFrameClass}`}
               data-batch-target-card={row.ordinal.toString()}
               data-batch-target-flagged={needsReview ? 'true' : undefined}
               key={row.ordinal}
@@ -214,7 +217,11 @@ export function BatchTargetResultsGrid({
         hasNext={activeIndex >= 0 && activeIndex < rows.length - 1}
         hasPrevious={activeIndex > 0}
         nativeSource={activeRow ? targetSources?.get(activeRow.ordinal) : undefined}
-        onClose={() => setActiveOrdinal(null)}
+        onBack={() => {
+          setActiveOrdinal(null);
+          requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-batch-target-card="${activeOrdinal}"] button`)?.focus({ preventScroll: true }));
+        }}
+        onClose={onCloseReview ?? (() => setActiveOrdinal(null))}
         onNext={() => {
           const nextRow = rows[activeIndex + 1];
           if (nextRow) setActiveOrdinal(nextRow.ordinal);
