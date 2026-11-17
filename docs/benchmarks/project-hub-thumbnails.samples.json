@@ -1,0 +1,395 @@
+{
+  "baselineCommit": "5932f58c5",
+  "implementationCommit": "d413fcd95",
+  "viewport": {
+    "width": 1440,
+    "height": 900,
+    "deviceScaleFactor": 2
+  },
+  "projects": 5,
+  "referencesPerProject": 20,
+  "distinctPhotographs": 20,
+  "sourceMegapixels": [
+    24,
+    51
+  ],
+  "thumbnailSize": "L",
+  "timeUnit": "milliseconds",
+  "memoryUnit": "MiB",
+  "before": [
+    {
+      "trial": 0,
+      "warmth": "cold",
+      "hubInteractive": 643.7000000476837,
+      "coversSharp": 7055.600000023842,
+      "gridInteractive": 1624.5999999046326,
+      "gridSharp": 11940.599999904633,
+      "scrollSharp": 4431.399999976158,
+      "hubMetrics": {
+        "longTasks": 5,
+        "longTaskMs": 6249,
+        "maxLongTaskMs": 3166,
+        "heapMiB": 336.0832271575928,
+        "peakHeapMiB": 678.8257064819336
+      },
+      "gridMetrics": {
+        "longTasks": 11,
+        "longTaskMs": 11004,
+        "maxLongTaskMs": 1404,
+        "heapMiB": 378.47907638549805,
+        "peakHeapMiB": 678.8257064819336
+      },
+      "scrollMetrics": {
+        "longTasks": 4,
+        "longTaskMs": 4133,
+        "maxLongTaskMs": 1321,
+        "heapMiB": 327.0933790206909,
+        "peakHeapMiB": 678.8257064819336
+      },
+      "peakBrowserRSSMiB": 1672.59375
+    },
+    {
+      "trial": 0,
+      "warmth": "warm",
+      "hubInteractive": 612.2999999523163,
+      "coversSharp": 643.3999999761581,
+      "gridInteractive": 1815.2999999523163,
+      "gridSharp": 3130.899999976158,
+      "scrollSharp": 851.8000000715256,
+      "hubMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 368.5653591156006,
+        "peakHeapMiB": 358.25260639190674
+      },
+      "gridMetrics": {
+        "longTasks": 3,
+        "longTaskMs": 2765,
+        "maxLongTaskMs": 1527,
+        "heapMiB": 353.8252534866333,
+        "peakHeapMiB": 692.4481039047241
+      },
+      "scrollMetrics": {
+        "longTasks": 1,
+        "longTaskMs": 821,
+        "maxLongTaskMs": 821,
+        "heapMiB": 368.6296339035034,
+        "peakHeapMiB": 692.4481039047241
+      },
+      "peakBrowserRSSMiB": 1909.546875
+    },
+    {
+      "trial": 1,
+      "warmth": "cold",
+      "hubInteractive": 564.1000000238419,
+      "coversSharp": 5281.299999952316,
+      "gridInteractive": 1721.5,
+      "gridSharp": 13427.399999976158,
+      "scrollSharp": 3146,
+      "hubMetrics": {
+        "longTasks": 5,
+        "longTaskMs": 4609,
+        "maxLongTaskMs": 1540,
+        "heapMiB": 362.06761360168457,
+        "peakHeapMiB": 664.6081066131592
+      },
+      "gridMetrics": {
+        "longTasks": 12,
+        "longTaskMs": 12450,
+        "maxLongTaskMs": 1546,
+        "heapMiB": 379.3501281738281,
+        "peakHeapMiB": 676.9738721847534
+      },
+      "scrollMetrics": {
+        "longTasks": 3,
+        "longTaskMs": 2925,
+        "maxLongTaskMs": 1224,
+        "heapMiB": 400.6867723464966,
+        "peakHeapMiB": 676.9738721847534
+      },
+      "peakBrowserRSSMiB": 1925.78125
+    },
+    {
+      "trial": 1,
+      "warmth": "warm",
+      "hubInteractive": 540.7000000476837,
+      "coversSharp": 564.5,
+      "gridInteractive": 1789.5,
+      "gridSharp": 3972,
+      "scrollSharp": 65.60000002384186,
+      "hubMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 87.22739505767822,
+        "peakHeapMiB": 358.25653648376465
+      },
+      "gridMetrics": {
+        "longTasks": 4,
+        "longTaskMs": 3537,
+        "maxLongTaskMs": 1505,
+        "heapMiB": 348.9158744812012,
+        "peakHeapMiB": 708.9747772216797
+      },
+      "scrollMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 356.2514591217041,
+        "peakHeapMiB": 708.9747772216797
+      },
+      "peakBrowserRSSMiB": 1953.71875
+    },
+    {
+      "trial": 2,
+      "warmth": "cold",
+      "hubInteractive": 1033.2999999523163,
+      "coversSharp": 5335.299999952316,
+      "gridInteractive": 796.2000000476837,
+      "gridSharp": 12296.300000071526,
+      "scrollSharp": 4428.899999976158,
+      "hubMetrics": {
+        "longTasks": 5,
+        "longTaskMs": 4775,
+        "maxLongTaskMs": 1734,
+        "heapMiB": 495.55352687835693,
+        "peakHeapMiB": 672.572865486145
+      },
+      "gridMetrics": {
+        "longTasks": 11,
+        "longTaskMs": 11426,
+        "maxLongTaskMs": 1640,
+        "heapMiB": 416.46460247039795,
+        "peakHeapMiB": 691.0140466690063
+      },
+      "scrollMetrics": {
+        "longTasks": 4,
+        "longTaskMs": 4126,
+        "maxLongTaskMs": 1229,
+        "heapMiB": 474.6593656539917,
+        "peakHeapMiB": 691.0140466690063
+      },
+      "peakBrowserRSSMiB": 1874.5
+    },
+    {
+      "trial": 2,
+      "warmth": "warm",
+      "hubInteractive": 623.1999999284744,
+      "coversSharp": 640,
+      "gridInteractive": 798.2999999523163,
+      "gridSharp": 3388.0999999046326,
+      "scrollSharp": 1194.3999999761581,
+      "hubMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 122.12448692321777,
+        "peakHeapMiB": 390.89019680023193
+      },
+      "gridMetrics": {
+        "longTasks": 3,
+        "longTaskMs": 3021,
+        "maxLongTaskMs": 1794,
+        "heapMiB": 691.892240524292,
+        "peakHeapMiB": 686.4669179916382
+      },
+      "scrollMetrics": {
+        "longTasks": 1,
+        "longTaskMs": 1113,
+        "maxLongTaskMs": 1113,
+        "heapMiB": 384.9268579483032,
+        "peakHeapMiB": 686.4669179916382
+      },
+      "peakBrowserRSSMiB": 1816.96875
+    }
+  ],
+  "after": [
+    {
+      "trial": 0,
+      "warmth": "cold",
+      "hubInteractive": 547.2000000476837,
+      "coversSharp": 5320.100000023842,
+      "gridInteractive": 218.60000002384186,
+      "gridSharp": 7743.299999952316,
+      "scrollSharp": 3633.8000000715256,
+      "hubMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 167.2036371231079,
+        "peakHeapMiB": 164.0245237350464
+      },
+      "gridMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 185.8063621520996,
+        "peakHeapMiB": 207.97645950317383
+      },
+      "scrollMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 110.87566471099854,
+        "peakHeapMiB": 236.41443252563477
+      },
+      "peakBrowserRSSMiB": 2216.0625
+    },
+    {
+      "trial": 0,
+      "warmth": "warm",
+      "hubInteractive": 631.2999999523163,
+      "coversSharp": 635.7000000476837,
+      "gridInteractive": 245.80000007152557,
+      "gridSharp": 246.60000002384186,
+      "scrollSharp": 23.799999952316284,
+      "hubMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 113.70115089416504,
+        "peakHeapMiB": 152.66691970825195
+      },
+      "gridMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 144.30147171020508,
+        "peakHeapMiB": 152.66691970825195
+      },
+      "scrollMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 144.43024253845215,
+        "peakHeapMiB": 152.66691970825195
+      },
+      "peakBrowserRSSMiB": 1814.796875
+    },
+    {
+      "trial": 1,
+      "warmth": "cold",
+      "hubInteractive": 571.1000000238419,
+      "coversSharp": 3769.5,
+      "gridInteractive": 202.10000002384186,
+      "gridSharp": 8656.299999952316,
+      "scrollSharp": 2277.899999976158,
+      "hubMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 134.24235153198242,
+        "peakHeapMiB": 179.48126983642578
+      },
+      "gridMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 208.54366302490234,
+        "peakHeapMiB": 194.45939254760742
+      },
+      "scrollMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 231.37015438079834,
+        "peakHeapMiB": 227.03388786315918
+      },
+      "peakBrowserRSSMiB": 2488.671875
+    },
+    {
+      "trial": 1,
+      "warmth": "warm",
+      "hubInteractive": 559.6000000238419,
+      "coversSharp": 575.2000000476837,
+      "gridInteractive": 236.79999995231628,
+      "gridSharp": 237.59999990463257,
+      "scrollSharp": 24.899999976158142,
+      "hubMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 268.3687982559204,
+        "peakHeapMiB": 279.6809949874878
+      },
+      "gridMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 106.16551113128662,
+        "peakHeapMiB": 279.6809949874878
+      },
+      "scrollMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 106.26783180236816,
+        "peakHeapMiB": 279.6809949874878
+      },
+      "peakBrowserRSSMiB": 1273.25
+    },
+    {
+      "trial": 2,
+      "warmth": "cold",
+      "hubInteractive": 613.8999999761581,
+      "coversSharp": 3149.7999999523163,
+      "gridInteractive": 185.5,
+      "gridSharp": 8649,
+      "scrollSharp": 2570.399999976158,
+      "hubMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 109.52517890930176,
+        "peakHeapMiB": 169.01332569122314
+      },
+      "gridMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 181.55105018615723,
+        "peakHeapMiB": 196.73021507263184
+      },
+      "scrollMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 237.79059219360352,
+        "peakHeapMiB": 223.47158813476562
+      },
+      "peakBrowserRSSMiB": 2561.078125
+    },
+    {
+      "trial": 2,
+      "warmth": "warm",
+      "hubInteractive": 553.3000000715256,
+      "coversSharp": 560.3999999761581,
+      "gridInteractive": 303.6999999284744,
+      "gridSharp": 304.60000002384186,
+      "scrollSharp": 49.10000002384186,
+      "hubMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 264.768367767334,
+        "peakHeapMiB": 262.7381172180176
+      },
+      "gridMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 132.23938083648682,
+        "peakHeapMiB": 262.7381172180176
+      },
+      "scrollMetrics": {
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "maxLongTaskMs": 0,
+        "heapMiB": 132.34194946289062,
+        "peakHeapMiB": 262.7381172180176
+      },
+      "peakBrowserRSSMiB": 1870.140625
+    }
+  ]
+}
