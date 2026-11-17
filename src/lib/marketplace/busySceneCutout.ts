@@ -4,6 +4,16 @@ import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { contrastSubjectCutout, type ContrastSubjectCutout } from './contrastSubjectCutout';
 import { dilate, erode, labelComponents, squaredDistanceTransform } from './morphology';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Public Types                                — Hints, refusal reasons and the busy-scene result union callers branch on.
+//   2. Colour Distance and Background Models       — Lab conversion, minimum-barrier distance and the border background model.
+//   3. Mask Shaping and Component Analysis         — Interior fill, pinch splitting, container expansion, solidity and thresholds.
+//   4. Product Routing and Busy-Scene Segmentation — Matched-pair test, busy-scene routing and single-subject segmentation.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Public Types ────────────────────────────────────────────────────────────────────────────────────────────────
+
 export interface SubjectCutoutHint {
   readonly point?: { readonly x: number; readonly y: number } | null;
   readonly regionMask?: Uint8Array | null;
@@ -32,6 +42,8 @@ export type BusySceneCutoutResult =
       readonly runnerUpRatio: number;
     }
   | null;
+
+// ── 2. Colour Distance and Background Models ───────────────────────────────────────────────────────────────────────
 
 const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, index) => srgbToLinearChannel(index / 255));
 
@@ -368,6 +380,8 @@ function buildBorderBackgroundModel(
 
   return { seedAll, seedT, seedB, seedL, seedR, bgPaletteDist, multiSideSuppression };
 }
+
+// ── 3. Mask Shaping and Component Analysis ─────────────────────────────────────────────────────────────────────────
 
 function fillEnclosedInterior(mask: Uint8Array, width: number, height: number): Uint8Array {
   const n = width * height;
@@ -766,6 +780,8 @@ function otsuThreshold(values: readonly number[]): number {
 }
 
 /** A matching two-piece set stays together even when a smooth backdrop changes colour across the frame. */
+// ── 4. Product Routing and Busy-Scene Segmentation ─────────────────────────────────────────────────────────────────
+
 function isMatchedProductPair(source: PixelBuffer, candidate: ContrastSubjectCutout): boolean {
   const { width, height, alpha } = candidate;
   const binary = Uint8Array.from(alpha, v => v >= 128 ? 1 : 0);

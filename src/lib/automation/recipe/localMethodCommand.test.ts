@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { localMethodFixture, localMethodPixels } from '../../../../tests/fixtures/localMethod';
+import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
 import { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
 import { parseAutomationCommand } from './commands';
 

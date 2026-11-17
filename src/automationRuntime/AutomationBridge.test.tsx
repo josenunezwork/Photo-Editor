@@ -1,5 +1,5 @@
-import { localMethodFixture, localMethodPixels } from '../../tests/fixtures/localMethod';
 // @vitest-environment jsdom
+import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
 import { cleanup, render } from '@testing-library/react';
 import { StrictMode, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

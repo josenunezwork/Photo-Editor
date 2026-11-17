@@ -188,6 +188,76 @@
     },
     {
       "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "run-local-method",
+      "description": "GIMPshop Web automation command “run-local-method”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runLocalMethod(request).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "methodJson": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true,
+            "description": "Bounded scalar parameters declared by the method."
+          },
+          "source": {
+            "additionalProperties": false,
+            "properties": {
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "rgbaBase64": {
+                "type": "string"
+              },
+              "identity": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "decoder": {
+                "type": "string"
+              },
+              "orientation": {
+                "type": "integer"
+              },
+              "profile": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "width",
+              "height",
+              "rgbaBase64",
+              "identity",
+              "revision",
+              "decoder",
+              "orientation",
+              "profile"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "methodJson",
+          "source"
+        ],
+        "type": "object"
+      },
+      "name": "run-local-method"
+    },
+    {
+      "annotations": {
         "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false,

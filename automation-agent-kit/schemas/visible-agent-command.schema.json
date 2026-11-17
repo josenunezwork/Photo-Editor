@@ -12,6 +12,99 @@
       "additionalProperties": false,
       "properties": {
         "command": {
+          "const": "run-local-method"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "methodJson",
+            "source"
+          ],
+          "properties": {
+            "methodJson": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200000
+            },
+            "parameters": {
+              "type": "object",
+              "maxProperties": 32,
+              "additionalProperties": {
+                "type": [
+                  "number",
+                  "boolean",
+                  "string"
+                ]
+              }
+            },
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "width",
+                "height",
+                "rgbaBase64",
+                "identity",
+                "revision",
+                "decoder",
+                "orientation",
+                "profile"
+              ],
+              "properties": {
+                "width": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16384
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16384
+                },
+                "rgbaBase64": {
+                  "type": "string",
+                  "maxLength": 357913944,
+                  "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+                },
+                "identity": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "revision": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "decoder": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "orientation": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8
+                },
+                "profile": {
+                  "const": "srgb"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
           "const": "get-project-batch-status"
         },
         "payload": {

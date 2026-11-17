@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import { afterEach, expect, it, vi } from 'vitest';
-import { localMethodFixture, localMethodPixels } from '../../tests/fixtures/localMethod';
+import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';

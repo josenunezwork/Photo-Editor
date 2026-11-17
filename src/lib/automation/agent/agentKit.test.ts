@@ -109,7 +109,7 @@ describe('automation agent kit', () => {
     ]);
     expect(kit.summary).toEqual({
       apiToolCount: 39,
-      capabilityCount: 52,
+      capabilityCount: 53,
       fileCount: 35,
       generatedAt: '2026-01-01T00:00:00.000Z',
       promptBytes: kitFile('prompts/llm-automation-prompt.md').length,
@@ -292,7 +292,7 @@ describe('automation agent kit', () => {
     expect(validateAutomationCommandText(photoActionAgentCommandText).ok).toBe(true);
     expect(validateAutomationCommandText(socialCommandText).ok).toBe(true);
     expect(validateAutomationJobSheetText(jobSheetText).ok).toBe(true);
-    expect(JSON.parse(capabilitiesText)).toHaveLength(52);
+    expect(JSON.parse(capabilitiesText)).toHaveLength(53);
     expect(JSON.parse(agentRunCapabilitiesText)).toMatchObject({ surfaceVersion: 'agent-run-v2', protocolVersion: AGENT_RUN_PROTOCOL_VERSION, profile: AGENT_RUN_PROFILE });
     expect(JSON.parse(apiToolsText)).toHaveLength(39);
     expect(JSON.parse(creativeBriefCommandText)).toMatchObject({
@@ -360,7 +360,7 @@ describe('automation agent kit', () => {
       toolCallCount: 1,
     });
     expect(summary.apiToolCount).toBe(39);
-    expect(summary.capabilityCount).toBe(52);
+    expect(summary.capabilityCount).toBe(53);
     expect(summary.fileCount).toBe(35);
   });
 

@@ -157,3 +157,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0148 | [Optional Review and Export Dialogs Load on First Use](0148-optional-review-surfaces-load-on-first-use.md) |
 | 0149 | [Core Project-Grid Interaction Is Installed](0149-core-grid-interaction-is-installed.md) |
 | 0150 | [Paid Image Requests Reserve the Cap and Record Actual Spend](0150-paid-images-reserve-the-cap.md) |
+| 0151 | [`run-local-method`: A Saved Method Runs Locally from Automation and the Command Line](0151-run-local-method-command.md) |
