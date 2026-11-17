@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { runMethodFiles } from './catalogue/methodRun';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 
-const usage = 'npm run method -- run --method FILE --in DIR --out NEW_DIR [--parameters JSON]\nLocal PNG/JPEG inputs only. No providers. Inputs and existing outputs are never overwritten.\nWrites PNG, native .gimpshop and verified receipt.json. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
+const usage = 'npm run method -- run --method FILE --in DIR --out NEW_DIR [--parameters JSON] [--mattes DIR]\nLocal PNG/JPEG inputs only. No providers. Inputs and existing outputs are never overwritten. --mattes holds mattes named <sha256 of the source file>.png; a method with a subject noun may also use the local SAM 3.1 runtime named in the engine settings.\nWrites PNG, native .gimpshop and verified receipt.json. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
 async function main() {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
   if (args.includes('--help')) { console.log(usage); return; }
@@ -10,7 +10,7 @@ async function main() {
   const flags = new Map<string, string>();
   while (args.length) {
     const key = args.shift()!, value = args.shift();
-    if (!['--method', '--in', '--out', '--parameters'].includes(key) || flags.has(key) || !value) throw new Error(usage);
+    if (!['--method', '--in', '--out', '--parameters', '--mattes'].includes(key) || flags.has(key) || !value) throw new Error(usage);
     flags.set(key, value);
   }
   if (!flags.has('--method') || !flags.has('--in') || !flags.has('--out')) throw new Error(usage);
@@ -19,7 +19,7 @@ async function main() {
   const rawParameters: unknown = JSON.parse(flags.get('--parameters') ?? '{}');
   if (!rawParameters || typeof rawParameters !== 'object' || Array.isArray(rawParameters)
     || Object.values(rawParameters).some(v => typeof v !== 'string' && typeof v !== 'boolean' && (typeof v !== 'number' || !Number.isFinite(v)))) throw new Error('Parameters must be a scalar JSON object.');
-  const receipt = await runMethodFiles({ method: JSON.parse(methodBytes.toString('utf8')), input: flags.get('--in')!, out: flags.get('--out')!, parameters: rawParameters as LocalMethodParameters });
+  const receipt = await runMethodFiles({ method: JSON.parse(methodBytes.toString('utf8')), input: flags.get('--in')!, out: flags.get('--out')!, parameters: rawParameters as LocalMethodParameters, ...(flags.has('--mattes') ? { mattes: flags.get('--mattes')! } : {}) });
   console.log(JSON.stringify({ methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written, needsCheck: receipt.needsCheck, providerRequests: 0, providerSpend: 0 }));
   process.exitCode = receipt.needsCheck ? 2 : 0;
 }

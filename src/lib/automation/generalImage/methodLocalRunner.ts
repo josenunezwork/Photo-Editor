@@ -29,7 +29,9 @@ export interface LocalMethodSource {
   readonly originalProfile?: string;
   readonly originalByteDigest?: string;
   readonly originalByteLength?: number;
-  evidence?: { readonly width: number; readonly height: number; readonly pixelDigest: string; readonly alpha?: Uint8Array; readonly confidence?: number; readonly refusalReason?: string };
+  evidence?: { readonly width: number; readonly height: number; readonly pixelDigest: string; readonly alpha?: Uint8Array; readonly confidence?: number; readonly refusalReason?: string;
+    /** Which local route produced the supplied matte, recorded in the receipt; defaults to `admitted-matte`. */
+    readonly route?: string };
   toneEvidence?: { readonly width: number; readonly height: number; readonly pixelDigest: string; readonly kind: 'same-product' | 'neutral-reference'; readonly profileDigest: string };
 }
 export interface LocalMethodCandidate {
@@ -119,7 +121,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     receipt = { ...receipt, pixelDigest };
     if (input.evidence && (input.evidence.pixelDigest !== pixelDigest || input.evidence.width !== source.width || input.evidence.height !== source.height)) return refuse('stale-subject-evidence');
     let admitted: LocalSubjectEvidence | undefined;
-    if (input.evidence) admitted = { alpha: input.evidence.alpha ?? null, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: 'admitted-matte', borderContact: 0 };
+    if (input.evidence) admitted = { alpha: input.evidence.alpha ?? null, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
     const requiresSubject = artifact.helpers.some(h => h.op !== 'measure-source' && h.op !== 'reference-tone') || artifact.checks.some(c => c.scope === 'subject' || c.scope === 'background');
     const subject = requiresSubject ? deriveLocalSubjectEvidence(source, admitted) : null;
     if (subject) { const { alpha: _alpha, ...summary } = subject; receipt = { ...receipt, subject: summary }; }

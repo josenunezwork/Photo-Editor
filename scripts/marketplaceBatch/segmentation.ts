@@ -465,3 +465,62 @@ export async function segmentSource(input: SegmentInput): Promise<CoarseMask> {
   await writeFile(sidecarPath, JSON.stringify(record) + '\n');
   return { route: best.route, mask, samScore: best.modelScore, status: finalStatus, reason: finalReason, candidate: best.label, ...(best.route === 'sam31-box' && samBbox ? { bbox: samBbox } : {}), notes };
 }
+
+/** Nouns asked of the text detector only to keep people and animals out of a product matte. */
+export const SAM31_EXCLUDED_SUBJECT_NOUNS: readonly string[] = ['person', 'animal'];
+
+/** SAM 3.1 answers for one named subject, all on the same downscaled grid. Choosing and admitting a mask is the caller's. */
+export interface PromptedSubjectMasks {
+  readonly width: number;
+  readonly height: number;
+  /** Text detections for the subject noun, highest detector confidence first. */
+  readonly detections: readonly { readonly mask: Uint8Array; readonly score: number }[];
+  /** The interactive answer to a box drawn around the top detection, when it agrees with that detection. */
+  readonly refined: { readonly mask: Uint8Array; readonly score: number } | null;
+  /** People and animals the detector found anywhere in the frame. */
+  readonly excluded: readonly Uint8Array[];
+}
+
+function maskBox(mask: Uint8Array, width: number, height: number): { x: number; y: number; width: number; height: number } | null {
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (mask[y * width + x]! >= 128) {
+    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  return maxX < 0 ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
+function maskIoU(a: Uint8Array, b: Uint8Array): number {
+  let both = 0, either = 0;
+  for (let i = 0; i < a.length; i++) { const p = a[i]! >= 128, q = b[i]! >= 128; if (p && q) both++; if (p || q) either++; }
+  return either ? both / either : 0;
+}
+
+/**
+ * Text prompt first, then a box drawn from the best text detection so the interactive decoder can tighten the edge.
+ * Everything runs in the local SAM 3.1 child over loopback: nothing leaves the device and nothing is spent.
+ */
+export async function segmentPromptedSubject(source: Raster, noun: string, port: NonNullable<SegmenterPorts['sam31']>, signal: AbortSignal): Promise<PromptedSubjectMasks> {
+  const { raster } = downscaleForSam(source);
+  const samSource = { width: raster.width, height: raster.height, rgbaBase64: Buffer.from(raster.rgba).toString('base64'), sha256: sha256(raster.rgba) };
+  const requestId = 'method-' + samSource.sha256.slice(0, 16);
+  const text = async (value: string) => (await port.segment({ version: SAM31_VERSION, requestId, source: samSource, mode: 'text', text: value }, signal)).masks
+    .map(entry => ({ mask: binarise(new Uint8Array(Buffer.from(entry.alpha8Base64, 'base64'))), score: entry.score }));
+  const detections = await text(noun);
+  const excluded: Uint8Array[] = [];
+  for (const other of SAM31_EXCLUDED_SUBJECT_NOUNS) excluded.push(...(await text(other)).map(entry => entry.mask));
+  let refined: PromptedSubjectMasks['refined'] = null;
+  const top = detections[0], box = top ? maskBox(top.mask, raster.width, raster.height) : null;
+  if (top && box) {
+    const pad = Math.round(Math.max(box.width, box.height) * 0.02);
+    const x = Math.max(0, box.x - pad), y = Math.max(0, box.y - pad);
+    const padded = { x, y, width: Math.min(raster.width, box.x + box.width + pad) - x, height: Math.min(raster.height, box.y + box.height + pad) - y };
+    const response = await port.segment({ version: SAM31_VERSION, requestId, source: samSource, mode: 'interactive', prompts: { foreground: [], background: [], box: samBox(padded, raster) } }, signal);
+    // The box answer replaces the text mask only when both describe the same object.
+    for (const entry of response.masks) {
+      const mask = binarise(new Uint8Array(Buffer.from(entry.alpha8Base64, 'base64')));
+      const agreement = maskIoU(mask, top.mask);
+      if (agreement >= 0.85 && (!refined || entry.score > refined.score)) refined = { mask, score: entry.score };
+    }
+  }
+  return { width: raster.width, height: raster.height, detections, refined, excluded };
+}

@@ -4,10 +4,14 @@ import { lstat, mkdir, open, readFile, readdir, realpath, writeFile } from 'node
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
-import { prepareCatalogueMethod } from './localMethod';
+import { openCatalogueSubjectSupport, prepareCatalogueMethod } from './localMethod';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-export interface MethodRunOptions { readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters }
+export interface MethodRunOptions {
+  readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
+  /** Subject hook: a directory of agent-supplied mattes named by the original file's sha256. */
+  readonly mattes?: string;
+}
 export interface MethodRunRow {
   readonly source: string; readonly sourceSha256: string | null; readonly originalUnchanged: boolean | null;
   readonly status: 'written' | 'needs-check'; readonly failures: readonly string[];
@@ -45,7 +49,10 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const entries = (await readdir(input, { withFileTypes: true })).filter(entry => !entry.isDirectory()).map(entry => entry.name).sort();
   // mkdir without recursive refuses even an empty existing directory and any symlink at the destination.
   await mkdir(destination);
+  // Subject hook: supplied mattes and the local segmenter, closed when the run ends.
+  const subject = await openCatalogueSubjectSupport({ method: invocation.method, ...(options.mattes ? { matteDirectory: await realpath(options.mattes) } : {}) });
   const rows: MethodRunRow[] = [];
+  try {
   for (const [index, name] of entries.entries()) {
     const path = join(input, name), outputs: MethodRunRow['outputs'][number][] = [];
     let sourceSha256: string | null = null, originalUnchanged: boolean | null = null, execution: unknown;
@@ -53,7 +60,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
       const bytes = await readOriginal(path, invocation.method.artifact.limits.bytes);
       sourceSha256 = hash(bytes);
       if (!['.png', '.jpg', '.jpeg'].includes(extname(name).toLowerCase())) throw new Error('unsupported-input-format');
-      const result = await prepareCatalogueMethod({ method: invocation.method, bytes, parameters: invocation.parameters });
+      const result = await prepareCatalogueMethod({ method: invocation.method, bytes, parameters: invocation.parameters, subject: subject.support });
       execution = result.receipt;
       await verifyMethodOriginal(path, sourceSha256, invocation.method.artifact.limits.bytes);
       originalUnchanged = true;
@@ -76,6 +83,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
       rows.push({ source: name, sourceSha256, originalUnchanged, status: 'needs-check', failures: [error instanceof Error ? error.message : 'local-execution-failed'], outputs, execution });
     }
   }
+  } finally { await subject.close(); }
   const receipt = { schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
     localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length, written: rows.filter(row => row.status === 'written').length,
     needsCheck: rows.filter(row => row.status === 'needs-check').length, rows };

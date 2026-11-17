@@ -1,14 +1,130 @@
 import { createHash } from 'node:crypto';
-import { runLocalMethod, type LocalMethodResult } from '@/lib/automation/generalImage/methodLocalRunner';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { PNG } from 'pngjs';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { runLocalMethod, type LocalMethodResult, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
+import {
+  admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, deriveClassicalSubject, localMethodWorkingSource, resampleAlphaArea,
+  type SubjectMatteMeasures,
+} from '@/lib/automation/generalImage/methodLocalSubject';
+import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { decodeSourceSrgb, type BrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
+import { segmentPromptedSubject, type SegmenterPorts } from '../marketplaceBatch/segmentation';
+import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/engineSettings';
+import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 
+/** Local matte sources beyond the classical routes. Both stay on this machine and cost nothing. */
+export interface CatalogueSubjectSupport {
+  /** The local SAM 3.1 child, used only when the method names a subject noun and the classical routes refuse. */
+  readonly segmenter?: NonNullable<SegmenterPorts['sam31']>;
+  /** A directory of agent-supplied mattes, each named `<sha256 of the original file bytes>.png`. */
+  readonly matteDirectory?: string;
+}
 export interface CatalogueMethodInput {
   readonly method: unknown;
   readonly bytes: Uint8Array;
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
   /** Optional reusable colour decoder; otherwise the shared decoder owns its lifetime. */
   readonly colorDecoder?: () => Promise<BrowserColorDecoder>;
+  readonly subject?: CatalogueSubjectSupport;
 }
+/** How the matte was chosen, for the row receipt. Measures are present when a non-classical matte was assessed. */
+export interface SubjectAdmissionRecord {
+  readonly route: string;
+  readonly classicalReason: string | null;
+  readonly attempts: readonly { readonly route: string; readonly reason: string | null; readonly measures?: SubjectMatteMeasures }[];
+}
+type Evidence = NonNullable<LocalMethodSource['evidence']>;
+type Source = { width: number; height: number; rgba: Uint8Array };
+
+/** Detections whose confidence and size rival the best one name a second product, so the prompt did not pick one. */
+function rivalDetection(detections: readonly { mask: Uint8Array; score: number }[]): boolean {
+  const [top, ...rest] = detections;
+  if (!top) return false;
+  const area = (m: Uint8Array) => { let n = 0; for (const v of m) if (v >= 128) n++; return n; };
+  const topArea = area(top.mask);
+  return rest.some(other => {
+    if (other.score < top.score * 0.6) return false;
+    let both = 0, otherArea = 0;
+    for (let i = 0; i < other.mask.length; i++) { const o = other.mask[i]! >= 128; if (o) otherArea++; if (o && top.mask[i]! >= 128) both++; }
+    // A part of the top detection (a cap, a label) is the same product.
+    return otherArea >= topArea * 0.25 && both / Math.max(1, otherArea) < 0.5;
+  });
+}
+
+async function suppliedMatte(directory: string, digest: string, width: number, height: number): Promise<Uint8Array | 'wrong-size' | null> {
+  let bytes: Buffer;
+  try { bytes = await readFile(join(directory, digest + '.png')); } catch { return null; }
+  const png = PNG.sync.read(bytes);
+  if (png.width !== width || png.height !== height) return 'wrong-size';
+  const out = new Uint8Array(width * height);
+  let alphaUsed = false;
+  for (let i = 0; i < out.length; i++) if (png.data[i * 4 + 3] !== 255) { alphaUsed = true; break; }
+  // A transparent PNG carries the matte in alpha; an opaque one is a grey mask.
+  for (let i = 0; i < out.length; i++) out[i] = png.data[i * 4 + (alphaUsed ? 3 : 0)]!;
+  return out;
+}
+
+/**
+ * Chooses the subject evidence for one source. Classical first; when it refuses, an agent-supplied matte or the local
+ * SAM 3.1 answer for the method's subject noun, each admitted only by the photograph's own checks. Every outcome is
+ * bound to the decoded pixels, and the receipt names the route.
+ */
+export async function resolveCatalogueSubject(method: unknown, source: Source, originalByteDigest: string, support: CatalogueSubjectSupport): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord } | null> {
+  const parsed = parseStoredGeneralImageMethodDefinition(method);
+  if (!parsed || parsed.schema !== 'general-image-method-v6') return null;
+  const artifact = parsed.artifact;
+  const requiresSubject = artifact.helpers.some(h => h.op !== 'measure-source' && h.op !== 'reference-tone') || artifact.checks.some(c => c.scope === 'subject' || c.scope === 'background');
+  if (!requiresSubject) return null;
+  const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
+  const attempts: SubjectAdmissionRecord['attempts'][number][] = [];
+  const refuse = (route: string, reason: string, classicalReason: string | null) => ({ evidence: { ...bound, refusalReason: reason, route }, record: { route, classicalReason, attempts } });
+
+  if (support.matteDirectory) {
+    const supplied = await suppliedMatte(support.matteDirectory, originalByteDigest, source.width, source.height);
+    if (supplied === 'wrong-size') return refuse('supplied-matte', 'supplied-matte-size-mismatch', null);
+    if (supplied) {
+      const working = localMethodWorkingSource(source);
+      const small = resampleAlphaArea(supplied, source.width, source.height, working.width, working.height);
+      const { pieces } = consolidateSubjectMatte(small, working.width, working.height);
+      const { measures, reason } = assessSubjectMatte(working, small, { pieces });
+      attempts.push({ route: 'supplied-matte', reason, measures });
+      // A supplied matte is the agent's explicit answer: when it fails, the row stops rather than quietly using another.
+      if (reason) return refuse('supplied-matte', 'supplied-matte: ' + reason, null);
+      return { evidence: { ...bound, alpha: supplied, confidence: admittedMatteConfidence(measures), route: 'supplied-matte' }, record: { route: 'supplied-matte', classicalReason: null, attempts } };
+    }
+  }
+
+  const classical = deriveClassicalSubject(source);
+  const { evidence: found } = classical;
+  if (!found.reason && found.alpha) return { evidence: { ...bound, alpha: found.alpha, confidence: found.confidence, route: found.route }, record: { route: found.route, classicalReason: null, attempts } };
+  const classicalReason = found.reason ?? 'no-subject';
+  const noun = artifact.subjectPrompt;
+  if (classical.hasAlpha || !noun || !support.segmenter) return refuse(found.route, classicalReason, classicalReason);
+
+  let masks: Awaited<ReturnType<typeof segmentPromptedSubject>>;
+  try { masks = await segmentPromptedSubject(source, noun, support.segmenter, AbortSignal.timeout(180_000)); }
+  catch { return refuse(found.route, classicalReason + '; local-segmenter-unavailable', classicalReason); }
+  if (!masks.detections.length) return refuse('sam31-text', classicalReason + '; subject-prompt-not-found', classicalReason);
+  if (rivalDetection(masks.detections)) return refuse('sam31-text', classicalReason + '; more-than-one-product', classicalReason);
+
+  const { working } = classical;
+  const toWorking = (mask: Uint8Array) => resampleAlphaArea(mask, masks.width, masks.height, working.width, working.height);
+  const excluded = masks.excluded.map(toWorking);
+  const candidates = [...(masks.refined ? [{ route: 'sam31-box', kind: 'box' as const, ...masks.refined }] : []), { route: 'sam31-text', kind: 'text' as const, ...masks.detections[0]! }];
+  for (const candidate of candidates) {
+    const consolidated = consolidateSubjectMatte(candidate.mask, masks.width, masks.height);
+    const { measures, reason } = assessSubjectMatte(working, toWorking(consolidated.mask), { pieces: consolidated.pieces, classical: classical.workingAlpha, excluded, modelScore: { kind: candidate.kind, value: candidate.score } });
+    attempts.push({ route: candidate.route, reason, measures });
+    if (reason) continue;
+    const alpha = upsampleAlpha8Bilinear(consolidated.mask, masks.width, masks.height, source.width, source.height);
+    return { evidence: { ...bound, alpha, confidence: admittedMatteConfidence(measures), route: candidate.route }, record: { route: candidate.route, classicalReason, attempts } };
+  }
+  return refuse(candidates.at(-1)!.route, classicalReason + '; ' + attempts.at(-1)!.reason!, classicalReason);
+}
+
 /** Detached candidates only. Delivery and native project serialization belong to the explicit CLI destination path. */
 export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promise<LocalMethodResult | {
   readonly status: 'needs-check'; readonly receipt: { readonly originalByteDigest: string; readonly failures: readonly string[] };
@@ -20,8 +136,31 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
   catch { return { status: 'needs-check', receipt: { originalByteDigest, failures: ['colour-managed-intake-unavailable'] } }; }
   if (!decoded.ok) return { status: 'needs-check', receipt: { originalByteDigest, failures: [decoded.reason] } };
   const { source } = decoded;
-  return runLocalMethod(input.method, { width: source.width, height: source.height, rgba: source.rgba, identity: originalByteDigest,
+  const subject = input.subject ? await resolveCatalogueSubject(input.method, source, originalByteDigest, input.subject) : null;
+  const result = await runLocalMethod(input.method, { width: source.width, height: source.height, rgba: source.rgba, identity: originalByteDigest,
     revision: originalByteDigest, originalByteDigest, originalByteLength: bytes.byteLength,
     ...(source.colorProfile ? { originalProfile: source.colorProfile } : {}),
+    ...(subject ? { evidence: subject.evidence } : {}),
     decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1', orientation: source.orientation, profile: 'srgb' }, input.parameters);
+  return subject ? { ...result, receipt: { ...result.receipt, subjectAdmission: subject.record } } : result;
+}
+
+/**
+ * Subject support for a method run: the agent's matte directory, and the local SAM 3.1 child when the method names a
+ * subject noun and `~/.config/gimpshop/engine.json` (or GIMPSHOP_ENGINE_SETTINGS) names an installed runtime. The child
+ * starts on first use only and runs over a local pipe: no network, no provider, no spend.
+ */
+export async function openCatalogueSubjectSupport(options: { readonly method: unknown; readonly matteDirectory?: string }): Promise<{ support: CatalogueSubjectSupport; close(): Promise<void> }> {
+  const parsed = parseStoredGeneralImageMethodDefinition(options.method);
+  const noun = parsed?.schema === 'general-image-method-v6' ? parsed.artifact.subjectPrompt : undefined;
+  let runner: Sam31Runner | null = null;
+  if (noun) {
+    const settings = await readEngineSettings(engineSettingsPath(process.env));
+    const python = settings['sam31-python'], checkpoint = settings['sam31-checkpoint'], codeRoot = settings['sam31-code-root'];
+    if (python && checkpoint && codeRoot) runner = new Sam31Runner({ python, checkpoint, codeRoot });
+  }
+  return {
+    support: { ...(runner ? { segmenter: runner } : {}), ...(options.matteDirectory ? { matteDirectory: options.matteDirectory } : {}) },
+    close: async () => { await runner?.close(); },
+  };
 }
