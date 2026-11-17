@@ -1755,7 +1755,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}
       {photoRename.notice}
       {photoRename.dialog}
-      {grid.quickLook ? <ProjectQuickLook key={grid.quickLook.id} photo={grid.quickLook} onClose={grid.closeQuickLook} /> : null}
+      {grid.quickLook ? <ProjectQuickLook count={visibleDocuments.length} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} /> : null}
       <ProjectDocumentOpenStatus
         busy={working}
         onDismiss={documentOpenWorkflow.dismiss}

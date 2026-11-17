@@ -626,4 +626,52 @@ describe('photo manager grid', () => {
     fireEvent.keyDown(tile('ref-2'), { key: 'ArrowRight', shiftKey: true });
     expect(pressedIds()).toEqual(['ref-2', 'ref-3']);
   });
+
+  it('keeps browsing photos with Arrow keys while Quick Look is open and restores focus to the current photo on Space or Escape', async () => {
+    const docs = [1, 2, 3].map(n => ({
+      ...versionedDocument(),
+      id: `ref-${n.toString()}`,
+      title: `Catalogue Photo ${n.toString()}`,
+      addedAt: 100 - n,
+    }));
+    const shown = project('project-1', docs);
+    useLibraryStore.setState({ projects: [shown] });
+    renderDetail(shown);
+
+    const tile = (id: string) => document.querySelector<HTMLButtonElement>(`[data-project-photo-target="${id}"]`)!;
+    tile('ref-1').focus();
+    fireEvent.keyDown(tile('ref-1'), { key: ' ' });
+
+    const dialog = await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.quickLook });
+    expect(dialog.textContent).toContain('Catalogue Photo 1');
+    expect(document.querySelector('[data-quick-look-counter]')?.textContent).toBe(
+      PROJECT_GRID_COPY.quickLookPosition(1, 3),
+    );
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(dialog.textContent).toContain('Catalogue Photo 2');
+    expect(document.querySelector('[data-quick-look-counter]')?.textContent).toBe(
+      PROJECT_GRID_COPY.quickLookPosition(2, 3),
+    );
+    expect(tile('ref-2').getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(dialog.textContent).toContain('Catalogue Photo 3');
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(dialog.textContent).toContain('Catalogue Photo 2');
+
+    fireEvent.keyDown(window, { key: ' ' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeNull());
+    expect(document.activeElement).toBe(tile('ref-2'));
+
+    fireEvent.keyDown(tile('ref-2'), { key: ' ' });
+    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.quickLookNext }));
+    expect(document.querySelector('[data-quick-look-counter]')?.textContent).toBe(
+      PROJECT_GRID_COPY.quickLookPosition(3, 3),
+    );
+    fireEvent.keyDown(document.activeElement ?? window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeNull());
+    expect(document.activeElement).toBe(tile('ref-3'));
+  });
 });
