@@ -129,6 +129,15 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
     validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
   },
   {
+    command: 'run-local-method', browserMethod: 'runLocalMethod(request)',
+    description: 'Run a saved local method on caller-normalized straight-alpha sRGB pixels. Returns detached PNG and native-project bytes with hashes; never publishes, downloads or contacts a provider.',
+    input: '{ methodJson, parameters?, source: { width, height, rgbaBase64, identity, revision, decoder, orientation, profile: "srgb" } }',
+    producesRunReport: false, recommendedFor: ['provider-free saved methods'], requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json', sideEffect: 'none', transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
+    cliRoute: 'npm run method -- run --method FILE --in DIR --out NEW_DIR',
+  },
+  {
     command: 'correct-photo-tone',
     availability: 'reviewed-local',
     browserMethod: 'correctPhotoTone(policy)',

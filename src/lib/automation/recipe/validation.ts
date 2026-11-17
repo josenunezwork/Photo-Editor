@@ -260,6 +260,10 @@ export function validateAutomationCommandText(text: string): AutomationValidatio
     return { command: command.command, errors: [], ok: true, summary: 'Project command is valid; current membership is checked in the browser.' };
   }
 
+  if (command.command === 'run-local-method') {
+    return { command: command.command, errors: [], ok: true, summary: 'Local method request is structurally valid; installed capabilities and parameter ranges are checked before execution.' };
+  }
+
   if (command.command === 'run-project-batch') {
     const recipe = parseAutomationRecipeJson(command.recipe);
 

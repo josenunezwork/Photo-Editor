@@ -152,8 +152,8 @@ const MUTATING_ANNOTATIONS: McpToolAnnotationsV1 = Object.freeze({
 
 /**
  * Read-only means "returns information and changes nothing observable". Preview
- * and validate are read-only by contract; every `run-*` is mutating, and so is
- * `import-recipe-json` (it persists a custom recipe) and every Library write.
+ * and validate are read-only by contract. Detached local method computation also
+ * changes no stored state; editor runs, recipe imports and Library writes are mutating.
  */
 const COMMAND_EFFECTS: Readonly<Record<McpToolCommandName, McpToolEffectClass>> = Object.freeze({
   'list-project-documents': 'read-only',
@@ -177,6 +177,7 @@ const COMMAND_EFFECTS: Readonly<Record<McpToolCommandName, McpToolEffectClass>> 
   'rename-project': 'mutating',
   'run-project-selection': 'mutating',
 
+  'run-local-method': 'read-only',
   'correct-photo-tone': 'mutating',
   'create-and-run-recipe-json': 'mutating',
   'create-and-run-recipe-json-variants': 'mutating',
@@ -299,6 +300,10 @@ const OPENAI_EDIT_SCHEMA: McpJsonSchemaObjectV1 = objectSchema(
  */
 const PAYLOAD_SCHEMAS: Readonly<Record<AutomationCommandPayloadBinding, McpJsonSchemaObjectV1>> = Object.freeze({
   'project-management': EMPTY_SCHEMA,
+  'local-method': objectSchema({
+    methodJson: { type: 'string' }, parameters: { type: 'object', properties: {}, additionalProperties: true, description: 'Bounded scalar parameters declared by the method.' },
+    source: objectSchema({ width: { type: 'integer' }, height: { type: 'integer' }, rgbaBase64: { type: 'string' }, identity: { type: 'string' }, revision: { type: 'string' }, decoder: { type: 'string' }, orientation: { type: 'integer' }, profile: { type: 'string' } }, ['width', 'height', 'rgbaBase64', 'identity', 'revision', 'decoder', 'orientation', 'profile']),
+  }, ['methodJson', 'source']),
   'tone-policy': objectSchema({
     allowed: { type: 'object', properties: {}, additionalProperties: true },
     caps: { type: 'object', properties: {}, additionalProperties: true },

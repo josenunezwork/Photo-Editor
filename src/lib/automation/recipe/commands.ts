@@ -1,3 +1,4 @@
+import { parseLocalMethodRequest, type AutomationLocalMethodRequest } from './localMethodCommand';
 import { parseProjectManagementRequest, isProjectManagementCommand, type ProjectManagementPanelCommand } from './projectManagement';
 import { parseTonePolicy, type TonePolicy } from './tonePolicySchema';
 import { errorMessage } from '@/lib/platform/errors';
@@ -69,6 +70,7 @@ export interface AutomationRunOpenAiEditPayload {
 }
 
 export type AutomationPanelCommand =
+  | { command: 'run-local-method'; request: AutomationLocalMethodRequest }
   | ProjectManagementPanelCommand
   | { command: 'create-and-run-recipe-json'; document: AutomationCreateBlankDocumentPayload; json: string; variables: AutomationRecipeVariables }
   | { command: 'create-and-run-recipe-json-variants'; document: AutomationCreateBlankDocumentPayload; jobs: AutomationVariantJob[]; json: string }
@@ -717,6 +719,11 @@ export function parseAutomationCommand(value: unknown): { command: AutomationPan
     case 'editor-command-run': {
       const request = editorCommandRunRequestFromUnknown(payload ?? parsed, errors);
       return { command: request && errors.length === 0 ? { command: descriptor.command, request } : null, errors };
+    }
+
+    case 'local-method': {
+      try { return { command: { command: descriptor.command, request: parseLocalMethodRequest(payload) }, errors: [] }; }
+      catch { return { command: null, errors: ['Invalid local method request.'] }; }
     }
 
     case 'tone-policy': {

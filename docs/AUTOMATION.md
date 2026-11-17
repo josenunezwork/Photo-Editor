@@ -74,6 +74,42 @@ headless session open, so stop every process started. Quota exhaustion is a
 nonzero `AGY_ERROR` with `RESOURCE_EXHAUSTED` on stderr. Capture exit status,
 stdout, stderr and wall time; a failed run is not output parity evidence.
 
+## Saved local methods
+
+`npm run method -- run --method FILE --in DIR --out NEW_DIR [--parameters JSON]` runs a
+`general-image-method-v6` recipe using installed local helpers. It uses no provider, network,
+Python or image worker. Invocation admission checks method/helper/check identities and bounded
+parameters before decoding or creating the destination. PNG/JPEG files use the existing catalogue
+sRGB intake; unsupported profiles/formats receive needs-check entries rather than guessed pixels.
+Inputs are read-only. The destination must be new, have an existing parent, and be disjoint from
+the input directory. Symlink inputs and existing destinations are refused. Outputs use exclusive
+creation and are hashed again from disk. Independent per-file failures continue.
+
+`receipt.json` records the method digest, resolved parameters, original-byte hashes, source
+preservation checks, local execution/check receipts and verified output hashes. Every file in the
+input folder receives a written or needs-check row; subdirectories are not traversed. Exit 0 means
+all rows were written, 2 means the receipt contains needs-check rows, and 1 means an invalid
+invocation or fatal delivery failure. Inspect the receipt before using results. A partial artifact
+from a failed delivery may remain in the fresh output directory and is never called a completed row.
+
+The closed `run-local-method` command / `window.gimpshopAutomation.runLocalMethod(request)` accepts
+`{ methodJson, parameters?, source: { width, height, rgbaBase64, identity, revision, decoder,
+orientation, profile: "srgb" } }`. Source pixels are caller-normalized, upright, straight-alpha sRGB
+RGBA8, capped at 64 million pixels. Identity, revision and decoder are caller-supplied witnesses,
+not host-issued source or publication proof. The shared runner derives the pixel digest itself.
+It returns a needs-check receipt or detached PNG and native-project base64 bytes with SHA-256 hashes.
+No document, History, project head, download or provider changes. Browser callers own input decoding;
+byte-level parity requires the same normalized pixels, method and parameters. Filesystem persistence
+is verified only by the CLI's disk readback, not by the browser's returned bytes.
+
+The native `.gimpshop` opens with the exact rendered result on its visible Result layer and retains
+a hidden Original layer with full-resolution decoded pixels, mask, layout transform and effect nodes.
+Hide Result and show Original to edit that source. This is not a completely decomposed rendition of
+the local background/shadow/edge operations; those remain baked into Result. The archive also carries
+`method.json` and `method-receipt.json`. Ordinary project resaving need not preserve these ancillary
+archive entries; retain the original output archive and filesystem receipt as execution evidence.
+Machine checks establish the declared measurements, not human product/label fidelity or approval.
+
 ## Designer Loops
 
 For shell-driven scraped listings and local asset folders, use

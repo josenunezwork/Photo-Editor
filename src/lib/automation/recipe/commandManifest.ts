@@ -35,6 +35,7 @@ export type AutomationCommandPayloadBinding =
   | 'editor-command-list'
   | 'editor-command-preview'
   | 'editor-command-run'
+  | 'local-method'
   | 'tone-policy'
   | 'blank-document'
   | 'image-data-url'
@@ -129,6 +130,13 @@ export const AUTOMATION_COMMAND_MANIFEST = [
     command: 'run-editor-command',
     dispatch: 'runtime-session',
     payload: 'editor-command-run',
+    transports: ALL_TRANSPORTS,
+  },
+  {
+    browserMethod: 'runLocalMethod(request)',
+    command: 'run-local-method',
+    dispatch: 'bridge-handler',
+    payload: 'local-method',
     transports: ALL_TRANSPORTS,
   },
   {
