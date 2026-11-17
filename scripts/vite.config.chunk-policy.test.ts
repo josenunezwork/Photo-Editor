@@ -360,7 +360,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodOutputs.ts', mode))
         .toBe('project-method');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodProtocol.ts', mode))
-        .toBe('project-method-contracts');
+        .toBe(mode === 'agentic' ? 'agent-image-task' : 'project-method-contracts');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodLocalOperations.ts', mode))
         .toBe('agent-set-pixels');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/project/jobs/projectMethodTypes.ts', mode))
