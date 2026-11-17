@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "254c1ab77185059ba0b75d91145012bba68425b9",
-  "editorRevision": "254c1ab77185059ba0b75d91145012bba68425b9",
+  "qualifiedBase": "68c63c969efaa6922bb2bf750e022a1468c2c4c3",
+  "editorRevision": "68c63c969efaa6922bb2bf750e022a1468c2c4c3",
   "files": [
     {
       "path": "index.html",
@@ -8451,8 +8451,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "6ee0ed00aaba327ade3a5cf489746b5fe0d9f408c28c066bfa7a4944a9beb93a",
-      "bytes": 49429
+      "sha256": "372eaefb1cda14ee78c1134864f4c1867bec7f5524d3f4c650f0132faf2af72c",
+      "bytes": 49706
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
