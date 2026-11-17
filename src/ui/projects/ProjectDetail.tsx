@@ -1336,7 +1336,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     },
     {
       key: 'add-files', label: 'Add files…', ariaLabel: ingestBusy ? 'Add files' : undefined,
-      detail: ingestBusy ? 'Finish adding files before adding more.' : undefined,
+      detail: ingestBusy ? 'Finish adding files before adding more.' : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name),
       refused: ingestBusy, dataAttribute: 'data-project-ingest-add-files', onSelect: () => void handleAddFiles(),
     },
     {
@@ -1404,8 +1404,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           </span>
         </div>
       ) : null}
-      {/* Title row: Back, the inline title, AI & Automation, Continue This Project and one Project
-          options menu holding the colour label, rename, delete and the secondary actions. */}
+      {/* Title row: Back, the inline title, Add Photos, AI & Automation, Continue This Project and
+          one Project options menu holding the colour label, rename, delete and secondary actions. */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           aria-label="Back to all projects"
@@ -1454,6 +1454,21 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           readOnly={rename.readOnly}
           value={rename.view?.name ?? project.name}
         />
+        {project.documents.length > 0 ? (
+          <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
+            <button
+              aria-disabled={ingestBusy || undefined}
+              aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
+              className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              data-project-add-photos="true"
+              onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
+              type="button"
+            >
+              <Upload aria-hidden="true" className="h-3.5 w-3.5" />
+              {FIRST_RUN_EMPTY_COPY.addPhotos}
+            </button>
+          </Tooltip>
+        ) : null}
         {project.documents.length > 0 ? (
           <Tooltip content={ingestBusy ? AUTOMATE_PROJECT_INGEST_BUSY_REASON : PROJECT_AUTOMATION_LAUNCH_TOOLTIP} side="bottom">
             {/* A refused launch stays a focusable button whose name states the prerequisite. */}

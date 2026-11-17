@@ -42,6 +42,7 @@ vi.mock('@/lib/library/bulkIngest', () => ({
   ingestSummaryToast: vi.fn(() => 'Added one file.'),
 }));
 
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { ingestFilesToProject } from '@/lib/library/bulkIngest';
 import { writeProjectGridView } from './projectGridViewState';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
@@ -361,6 +362,19 @@ describe('Project Detail fallback picker intent', () => {
     expect(ingest).not.toHaveBeenCalled();
 
     await chooseProjectOption(user, 'Add files…');
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(ingest.mock.calls[0]?.[1]).toBe('project-1');
+  });
+
+  it('keeps a visible project-scoped Add Photos action once the project already has photos', async () => {
+    renderDetail(project('project-1', [versionedDocument()]));
+    const addPhotos = screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
+    expect(addPhotos.getAttribute('data-project-add-photos')).toBe('true');
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(['pixels'], 'next-batch.png', { type: 'image/png' });
+
+    fireEvent.click(addPhotos);
     fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
     expect(ingest.mock.calls[0]?.[1]).toBe('project-1');
