@@ -1,11 +1,12 @@
-import { installPhotoMeasurementWorker } from '@/lib/library/photoMeasurementWorker';
+import type { PhotoSubjectAnalyzer } from '@/lib/library/photoMeasurementWorker';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
-import { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
+import { LocalSegmentationRuntime } from './localSegmentationRuntime';
 
 let runtime: LocalSegmentationRuntime | null = null;
 let unavailable = false;
-installPhotoMeasurementWorker(async (frame, assetsUrl) => {
+/** Worker-side face presence and subject matte for project photo measurements; a failure stays unavailable for this worker. */
+export const analyzeProjectPhotoSubject: PhotoSubjectAnalyzer = async (frame, assetsUrl) => {
   if (unavailable) return { faceDetected: null, matte: null };
   try {
     const wasmUrl = assetsUrl ?? new URL('/litert-wasm/', self.location.origin).href;
@@ -23,4 +24,4 @@ installPhotoMeasurementWorker(async (frame, assetsUrl) => {
     runtime?.dispose(); runtime = null;
     return { faceDetected: null, matte: null };
   }
-});
+};

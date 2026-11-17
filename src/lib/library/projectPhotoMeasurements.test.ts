@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from './types';
 import { measurePhoto } from './photoMeasurements';
 
-const ports = vi.hoisted(() => ({ project: null as LibraryProject | null, file: null as File | null, decoded: 0 }));
+const ports = vi.hoisted(() => ({ project: null as LibraryProject | null, file: null as File | null, decoded: 0, posted: [] as unknown[] }));
 vi.mock('./libraryDb', () => ({
   loadProjectStrict: async () => ports.project,
   mutateProject: async (_id: string, transform: (project: LibraryProject) => LibraryProject | null) => {
@@ -13,18 +13,21 @@ vi.mock('./libraryDb', () => ({
   },
 }));
 vi.mock('./projectGridThumbnails', () => ({ projectPhotoPreviewFile: async () => ports.file }));
-import { getProjectPhotoMeasurements } from './projectPhotoMeasurements';
+import { getProjectPhotoMeasurements as readMeasurements } from './projectPhotoMeasurements';
+
+const getProjectPhotoMeasurements = (projectId: string, options: Omit<Parameters<typeof readMeasurements>[1], 'workerFactory'> = {}) =>
+  readMeasurements(projectId, { workerFactory: () => new Worker('photo-measurements'), ...options });
 
 const measured = measurePhoto({ width: 32, height: 32, data: new Uint8Array(32 * 32 * 4).fill(128) });
 class TestWorker {
   onmessage: ((event: { data: { evidence: typeof measured } }) => void) | null = null;
   onerror: (() => void) | null = null;
-  postMessage() { ports.decoded++; queueMicrotask(() => this.onmessage?.({ data: { evidence: measured } })); }
+  postMessage(message: unknown) { ports.posted.push(message); ports.decoded++; queueMicrotask(() => this.onmessage?.({ data: { evidence: measured } })); }
   terminate() {}
 }
 beforeEach(() => {
   vi.stubGlobal('Worker', TestWorker);
-  ports.decoded = 0; ports.file = new File(['photo'], 'photo.jpg', { type: 'image/jpeg', lastModified: 1 });
+  ports.decoded = 0; ports.posted = []; ports.file = new File(['photo'], 'photo.jpg', { type: 'image/jpeg', lastModified: 1 });
   ports.project = { id: 'p', name: 'Project', createdAt: 1, updatedAt: 1, notes: '', documents: [{ id: 'a', title: 'Photo', width: 6000, height: 4000,
     addedAt: 1, layerCount: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: 'tile-1' } }] };
 });
@@ -69,4 +72,12 @@ it('serializes concurrent reads so the same photo is decoded once', async () => 
   const [first, second] = await Promise.all([getProjectPhotoMeasurements('p'), getProjectPhotoMeasurements('p')]);
   expect(first).toEqual(second);
   expect(ports.decoded).toBe(1);
+});
+
+it('posts subject-cutout worker messages and re-measures plain evidence when subject evidence is asked for', async () => {
+  await getProjectPhotoMeasurements('p');
+  expect(ports.posted).toEqual([expect.objectContaining({ kind: 'photo-measurement', subject: false, width: 6000, height: 4000 })]);
+  await getProjectPhotoMeasurements('p', { subject: true });
+  expect(ports.posted[1]).toMatchObject({ kind: 'photo-measurement', subject: true });
+  expect(ports.decoded).toBe(2);
 });

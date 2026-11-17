@@ -1,72 +1,22 @@
-import { photoMeasurementSourceKey, photoMeasurementFileKey } from '@/lib/library/photoMeasurementCache';
-import { loadProjectStrict, mutateProject } from '@/lib/library/libraryDb';
-import { readProjectPhotoEvidence } from './projectPhotoSubjectEvidence';
-import { PHOTO_TRIAGE_COPY, triageProjectPhotos, type PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
-import { applyTriageFlagChange, captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
-import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import type { PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
-import { useLibraryStore } from '@/state/libraryStore';
-import { useEditorStore } from '@/state/editorStore';
 
+// The installed project grid keeps only Clear; measuring, ranking and flagging load at first use.
 let activeReview: AbortController | null = null;
-function refreshProject(project: NonNullable<Awaited<ReturnType<typeof loadProjectStrict>>>) {
-  useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === project.id && item.createdAt === project.createdAt ? project : item) }));
+/** Aborts any running review and tracks the new one. */
+export function startTriageReview(): AbortController {
+  activeReview?.abort();
+  activeReview = new AbortController();
+  return activeReview;
 }
+export function finishTriageReview(review: AbortController): void { if (activeReview === review) activeReview = null; }
 
 export function clearProjectTriage() { activeReview?.abort(); activeReview = null; useProjectTriageStore.setState({ view: null }); }
 
 export async function reviewProjectPhotos(projectId: string, request: PhotoTriageRequest): Promise<void> {
-  activeReview?.abort();
-  const abort = new AbortController(); activeReview = abort;
-  const project = await loadProjectStrict(projectId);
-  if (abort.signal.aborted || !project) return;
-  const token = {}, selected = projectPhotoSelection(projectId).filter(id => project.documents.some(ref => ref.id === id));
-  useProjectTriageStore.setState({ view: { projectId, createdAt: project.createdAt, token, phase: 'measuring', done: 0,
-    total: selected.length || project.documents.length, result: null, offer: null, undo: null, message: null, busy: false } });
-  useLibraryStore.getState().setHubSection('projects');
-  useLibraryStore.getState().selectHubProject(projectId);
-  useEditorStore.getState().setHubOpen(true);
-  const patch = (values: Partial<NonNullable<ReturnType<typeof useProjectTriageStore.getState>['view']>>) => {
-    useProjectTriageStore.setState(state => state.view?.token === token ? { view: { ...state.view, ...values } } : {});
-  };
-  try {
-    const photos = request.kind === 'eyes' ? [] : await readProjectPhotoEvidence(projectId, {
-      ...(selected.length ? { ids: selected } : {}), signal: abort.signal, progress: (done, total) => patch({ done, total }),
-    });
-    abort.signal.throwIfAborted();
-    const fresh = await loadProjectStrict(projectId);
-    if (!fresh || fresh.createdAt !== project.createdAt) throw new Error('Project changed.');
-    for (const photo of photos) {
-      if (!photo.evidence) continue;
-      const live = fresh.documents.find(ref => ref.id === photo.id);
-      if (!live || photoMeasurementSourceKey(live) !== photo.sourceKey || live.photoMeasurements?.fileKey !== photo.fileKey) throw new Error('Photo changed.');
-    }
-    refreshProject(fresh);
-    const result = triageProjectPhotos(photos, request);
-    patch({ phase: 'ready', result, offer: captureTriageFlagChange(fresh, result.photos.map(photo => photo.id), result.flag) });
-  } catch { if (!abort.signal.aborted) patch({ phase: 'error', message: PHOTO_TRIAGE_COPY.failed }); }
-  finally { if (activeReview === abort) activeReview = null; }
+  return (await import('./projectTriageReview')).reviewProjectPhotos(projectId, request);
 }
 
 export async function flagProjectTriage(undo = false): Promise<void> {
-  const view = useProjectTriageStore.getState().view;
-  if (!view || view.busy || !view.result || (!undo && view.undo) || view.result.photos.length === 0) return;
-  const project = await loadProjectStrict(view.projectId);
-  if (!project || project.createdAt !== view.createdAt || useProjectTriageStore.getState().view !== view) return;
-  const change = undo ? view.undo : view.offer;
-  if (!change) return;
-  useProjectTriageStore.setState({ view: { ...view, busy: true } });
-  try {
-    for (const target of change.targets) {
-      const ref = project.documents.find(photo => photo.id === target.id);
-      if (ref?.source.kind === 'handle' && photoMeasurementFileKey(await ref.source.handle.getFile()) !== target.fileKey) throw new Error('Photo changed.');
-    }
-    if (useProjectTriageStore.getState().view?.token !== view.token) return;
-    const result = await mutateProject(view.projectId, current => applyTriageFlagChange(current, change, undo));
-    if (result.status !== 'changed') throw new Error('Flag targets changed.');
-    refreshProject(result.project);
-    useProjectTriageStore.setState(state => state.view?.token === view.token ? { view: { ...state.view, busy: false, undo: undo ? null : change,
-      message: undo ? PHOTO_TRIAGE_COPY.flagsUndone : PHOTO_TRIAGE_COPY.flagsSaved } } : {});
-  } catch { useProjectTriageStore.setState(state => state.view?.token === view.token ? { view: { ...state.view, busy: false,
-    message: undo ? PHOTO_TRIAGE_COPY.undoFailed : PHOTO_TRIAGE_COPY.flagFailed } } : {}); }
+  return (await import('./projectTriageReview')).flagProjectTriage(undo);
 }
