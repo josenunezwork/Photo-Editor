@@ -7,6 +7,7 @@ import {
   MAX_MULTI_CANDIDATE_WHOLE_PHOTO_REQUEST_PIXELS,
   MAX_SCALED_WHOLE_PHOTO_REQUEST_PIXELS,
   buildWholePhotoChangePlan,
+  createWholePhotoStripCompositor,
   renderScaledPreviewWithPlan,
   compositeWholePhotoFullBuffer,
   downsampleWholePhotoRgba,
@@ -401,4 +402,28 @@ it('leaves protected source detail visible through the screen preview instead of
   expect(result.previewRgba[3]).toBe(0);
   expect(result.previewRgba[(50 * width + 50) * 4 + 3]).toBe(255);
   expect(renderScaledPreviewWithPlan(source, width, height, source, source, width, height, true)!.previewRgba.every(value => value === 0)).toBe(true);
+});
+
+
+it('retains native colour edges under a smooth light transfer in both compositors', () => {
+  const docW = 128, docH = 96, reqW = 32, reqH = 24;
+  const native = new Uint8Array(docW * docH * 4);
+  for (let y = 0; y < docH; y++) for (let x = 0; x < docW; x++) {
+    native.set(x & 1 ? [150, 105, 80, 255] : [70, 115, 180, 255], (y * docW + x) * 4);
+  }
+  const source = downsampleWholePhotoRgba(native, docW, docH, reqW, reqH), candidate = source.slice();
+  for (let at = 0; at < candidate.length; at += 4) for (let c = 0; c < 3; c++) candidate[at + c] += 20;
+  const plan = buildWholePhotoChangePlan(source, candidate, reqW, reqH, docW, docH);
+  const result = createWholePhotoStripCompositor(plan, source, candidate, { x: 0, y: 0, width: docW, height: docH }).compositeStrip(native, 0, docH).compositedStripRgba;
+  for (let y = 0; y < docH; y++) for (let x = 1; x < docW; x += 2) {
+    const at = (y * docW + x) * 4;
+    expect(result[at]! - result[at - 4]!).toBeGreaterThan(50);
+    expect(result[at - 2]! - result[at + 2]!).toBeGreaterThan(70);
+  }
+  const channel = createDirectWorkerChannel();
+  const ready = channel.send({ kind: 'initComposite', documentWidth: docW, documentHeight: docH, requestWidth: reqW, requestHeight: reqH, sourceBuffer: source.buffer, candidateBuffer: candidate.buffer, forceFullDocument: true });
+  expect(ready).toMatchObject({ kind: 'compositeReady' });
+  channel.send({ kind: 'pushCompositeStrip', localStripY: 0, stripHeight: docH, buffer: native.buffer });
+  const done = channel.send({ kind: 'finishComposite' }) as { buffer: ArrayBuffer };
+  expect(new Uint8Array(done.buffer)).toEqual(result);
 });

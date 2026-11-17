@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GENERATIVE_DETAIL_RESTORATION_VERSION, restoreGenerativeDetail } from './generativeDetailRestoration';
+import { GENERATIVE_DETAIL_RESTORATION_VERSION, generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 
 const size = 256;
 const at = (x: number, y: number) => (y * size + x) * 4;
@@ -113,4 +113,55 @@ describe('generative detail restoration', () => {
     expect(() => restoreGenerativeDetail(source, source, new Uint8Array(4), size, size)).toThrow('dimensions');
     expect(() => restoreGenerativeDetail(source, source, null, size + 1, size)).toThrow('dimensions');
   });
+});
+
+
+it('keeps every distant native pixel exact for an unmasked local removal despite full-frame softening and colour drift', async () => {
+  const source = texture(), candidate = soften(source);
+  for (let offset = 0; offset < candidate.length; offset += 4) for (let c = 0; c < 3; c++) candidate[offset + c] += 8;
+  fill(candidate, 96, 160, () => [220, 35, 35]);
+  const restored = restoreGenerativeDetail(source, candidate, null, size, size, 'local');
+  expect(exactShare(restored.pixels, source, far)).toBe(1);
+  expect(sameRgb(restored.pixels, candidate, at(128, 128))).toBe(true);
+  const { downsampleWholePhotoRgba, createWholePhotoStripCompositor, buildWholePhotoChangePlan } = await import('@/lib/automation/generalImage/wholePhotoScale');
+  const native = new Uint8Array(512 * 512 * 4);
+  for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) {
+    const offset = (y * 512 + x) * 4;
+    native.set(source.subarray(at(x >> 1, y >> 1), at(x >> 1, y >> 1) + 4), offset);
+    native[offset] += (x + y) & 1 ? 3 : -3;
+  }
+  const working = downsampleWholePhotoRgba(native, 512, 512, size, size);
+  const after = new Uint8Array(working);
+  for (let offset = 0; offset < after.length; offset += 4) for (let c = 0; c < 3; c++) after[offset + c] += 8;
+  fill(after, 96, 160, () => [220, 35, 35]);
+  const clean = restoreGenerativeDetail(working, after, null, size, size, 'local').pixels;
+  const plan = buildWholePhotoChangePlan(working, clean, size, size, 512, 512);
+  const result = createWholePhotoStripCompositor(plan, working, clean, { x: 0, y: 0, width: 512, height: 512 }).compositeStrip(native, 0, 512).compositedStripRgba;
+  for (let y = 0; y < 512; y++) expect(result.subarray(y * 512 * 4, (y * 512 + 64) * 4)).toEqual(native.subarray(y * 512 * 4, (y * 512 + 64) * 4));
+});
+
+it('transfers light onto source edges even when the provider displaces them', () => {
+  const source = texture(), candidate = new Uint8Array(source.length);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    candidate.set(source.subarray(at((x + 5) % size, y), at((x + 5) % size, y) + 4), at(x, y));
+    for (let c = 0; c < 3; c++) candidate[at(x, y) + c] += 20;
+  }
+  const output = restoreGenerativeDetail(source, candidate, null, size, size, 'tone').pixels;
+  for (let y = 32; y < size - 32; y++) for (let x = 32; x < size - 32; x++) {
+    const beforeEdge = source[at(x, y)]! - source[at(x - 1, y)]!;
+    const afterEdge = output[at(x, y)]! - output[at(x - 1, y)]!;
+    if (Math.abs(beforeEdge) > 30) expect(Math.sign(afterEdge)).toBe(Math.sign(beforeEdge));
+    else expect(Math.abs(afterEdge)).toBeLessThanOrEqual(2);
+  }
+});
+
+it.each([
+  ['LOCAL EDIT: Remove a label, preserve the sunlight.', 'local'],
+  ['TONE EDIT: Add sunlight, keep branches fixed.', 'tone'],
+  ['STRUCTURAL EDIT: Replace the background with a sunlit kitchen.', 'structural'],
+  ['Remove the tag and loop. Preserve the fabric.', 'local'],
+  ['Add shafts of soft morning sunlight from upper left through forest fog; keep every tree fixed.', 'tone'],
+  ['Replace background with a sunlit kitchen.', 'structural'],
+])('chooses preservation intent for %s', (prompt, expected) => {
+  expect(generativePreservationMode(prompt)).toBe(expected);
 });

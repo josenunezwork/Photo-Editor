@@ -571,6 +571,9 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
       }
     }
     const detailWeights = boxMean3(rawDetail, reqW, reqH);
+    for (let i = 0; i < count; i++) {
+      if (signedA[i] === 0 && Math.max(Math.abs(signedR[i]! - meanSignedR[i]!), Math.abs(signedG[i]! - meanSignedG[i]!), Math.abs(signedB[i]! - meanSignedB[i]!)) < 1.5 / 255) detailWeights[i] = 1;
+    }
 
     let activeBounds: AreaEditRect | null = null;
     if (support) {
@@ -630,7 +633,7 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
     const candPremulG = new Float32Array(count);
     const candPremulB = new Float32Array(count);
     const candAlpha = new Float32Array(count);
-    const srcPercepY = new Float32Array(count);
+    const sourceChannels = [new Float32Array(count), new Float32Array(count), new Float32Array(count)];
 
     for (let i = 0; i < count; i += 1) {
       const idx = i * 4;
@@ -639,10 +642,7 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
       candPremulG[i] = SRGB8_TO_LIN[candRgba[idx + 1]!]! * ca;
       candPremulB[i] = SRGB8_TO_LIN[candRgba[idx + 2]!]! * ca;
       candAlpha[i] = ca;
-      srcPercepY[i] = Math.sqrt(Math.max(
-        0,
-        0.2126 * SRGB8_TO_LIN[srcRgba[idx]!]! + 0.7152 * SRGB8_TO_LIN[srcRgba[idx + 1]!]! + 0.0722 * SRGB8_TO_LIN[srcRgba[idx + 2]!]!,
-      ));
+      for (let channel = 0; channel < 3; channel++) sourceChannels[channel]![i] = SRGB8_TO_LIN[srcRgba[idx + channel]!]!;
     }
 
     const outW = bounds.width;
@@ -680,7 +680,7 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
     const vertG = new Float32Array(reqW);
     const vertB = new Float32Array(reqW);
     const vertA = new Float32Array(reqW);
-    const vertSrcY = new Float32Array(reqW);
+    const vertSource = [new Float32Array(reqW), new Float32Array(reqW), new Float32Array(reqW)];
     const vertMask = new Float32Array(reqW);
     const vertDetail = new Float32Array(reqW);
 
@@ -737,7 +737,7 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
           vertG[wx] = clampCubic(candPremulG, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
           vertB[wx] = clampCubic(candPremulB, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
           vertA[wx] = clampCubic(candAlpha, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-          vertSrcY[wx] = clampCubic(srcPercepY, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          for (let channel = 0; channel < 3; channel++) vertSource[channel]![wx] = clampCubic(sourceChannels[channel]!, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
         }
 
         for (let col = 0; col < outW; col += 1) {
@@ -782,27 +782,13 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
 
           const detailTau = vertDetail[bx0]! * (1 - btx) + vertDetail[bx1]! * btx;
           if (detailTau > 0.01 && cAlpha > 1e-5 && origA > 0) {
-            const invCA = 1 / cAlpha;
-            let cLinR = cPremulR * invCA;
-            let cLinG = cPremulG * invCA;
-            let cLinB = cPremulB * invCA;
-            const origPercepY = Math.sqrt(Math.max(
-              0,
-              0.2126 * SRGB8_TO_LIN[origR]! + 0.7152 * SRGB8_TO_LIN[origG]! + 0.0722 * SRGB8_TO_LIN[origB]!,
-            ));
-            const lowSrcPercepY = clampCubic(vertSrcY, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-            const deltaPercepY = Math.max(-0.18, Math.min(0.18, origPercepY - lowSrcPercepY)) * detailTau;
-            if (Math.abs(deltaPercepY) > 1e-5) {
-              const candPercepYVal = Math.sqrt(Math.max(0, 0.2126 * cLinR + 0.7152 * cLinG + 0.0722 * cLinB));
-              const nextPercepY = Math.min(1, Math.max(0, candPercepYVal + deltaPercepY));
-              const deltaLin = nextPercepY * nextPercepY - candPercepYVal * candPercepYVal;
-              cLinR = Math.min(1, Math.max(0, cLinR + deltaLin));
-              cLinG = Math.min(1, Math.max(0, cLinG + deltaLin));
-              cLinB = Math.min(1, Math.max(0, cLinB + deltaLin));
-              cPremulR = cLinR * cAlpha;
-              cPremulG = cLinG * cAlpha;
-              cPremulB = cLinB * cAlpha;
-            }
+            // Transfer each native colour channel, so chromatic texture survives alongside luminance detail.
+            const lowR = clampCubic(vertSource[0]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+            const lowG = clampCubic(vertSource[1]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+            const lowB = clampCubic(vertSource[2]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+            cPremulR = Math.min(cAlpha, Math.max(0, cPremulR + (SRGB8_TO_LIN[origR]! - lowR) * detailTau * cAlpha));
+            cPremulG = Math.min(cAlpha, Math.max(0, cPremulG + (SRGB8_TO_LIN[origG]! - lowG) * detailTau * cAlpha));
+            cPremulB = Math.min(cAlpha, Math.max(0, cPremulB + (SRGB8_TO_LIN[origB]! - lowB) * detailTau * cAlpha));
           }
 
           let outR = 0;

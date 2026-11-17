@@ -12,7 +12,7 @@ import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalIma
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 
 import { digestImageVariantSelectionRequest } from './imageVariantSelectionModelContract';
-import { createGeneralImageProviderBackend, generalImagePromptCacheField, generalImagePromptCacheKey, GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED } from './provider';
+import { cropAndRestore, createGeneralImageProviderBackend, generalImagePromptCacheField, generalImagePromptCacheKey, GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED } from './provider';
 import { createRoutingPolicy } from './providerRouting';
 import { GENERAL_IMAGE_TURN_GUIDANCE_HEADER, prepareGeneralImageModelContract } from './modelContract';
 // Pixel transport tests supply a synthetic input bound; provider.spending.test.ts covers the real pricing refusal.
@@ -638,7 +638,7 @@ describe('general image provider backend', () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(resultPng).toString('base64') }] }), { status: 200 }));
     const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Replace the old logo.', source, mask: { ...source, id: 'mask', role: 'mask' }, maxCostMicros: 250_000 };
     const result = await provider(fetcher, true).imageEdit(serviceRequest, signal);
-    expect(result).toMatchObject({ chargedMicros: 250_000, costStatus: 'upper-bound', pixels: { width: 1, height: 1 }, measurements: { detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 } });
+    expect(result).toMatchObject({ chargedMicros: 250_000, costStatus: 'upper-bound', pixels: { width: 1, height: 1 }, measurements: { detailRestorationVersion: 2, detailSourceFraction: 0, detailCandidateFraction: 1 } });
     const form = fetcher.mock.calls[0]?.[1]?.body;
     expect(form).toBeInstanceOf(FormData);
     expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('error');
@@ -648,7 +648,7 @@ describe('general image provider backend', () => {
   });
 
   it('keeps the image service output in same-dimension straight RGBA form', async () => {
-    const resultPng = outputPng(1024, 1024, [200, 100, 37, 1]);
+    const resultPng = outputPng(1024, 1024, [200, 100, 37, 255]);
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(resultPng).toString('base64') }] }), { status: 200 }));
     const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Repair a small mark.', source, mask: null, maxCostMicros: 250_000 };
     const edited = await provider(fetcher, true).imageEdit(serviceRequest, signal);
@@ -711,18 +711,18 @@ describe('general image provider backend', () => {
     const edited = await provider(fetcher, true).imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Replace the old logo.', source: photo, mask: null, maxCostMicros: 250_000 }, signal);
     const form = fetcher.mock.calls[0]?.[1]?.body as FormData;
     expect(form.get('size')).toBe('1024x1024');
-    expect(form.get('prompt')).toContain('do not zoom, crop, rotate, or reframe');
+    expect(form.get('prompt')).toContain('Do not zoom, crop, rotate, or reframe');
     const image = await decodePngPixels(new Uint8Array(await (form.get('image[]') as File).arrayBuffer()));
     const offset = (212 * 1024 + 62) * 4;
     expect(Array.from(image.data.slice(offset, offset + 4))).toEqual([11, 22, 33, 44]);
     const lastOffset = ((212 + inputHeight - 1) * 1024 + 62 + inputWidth - 1) * 4;
     expect(Array.from(image.data.slice(lastOffset, lastOffset + 4))).toEqual([99, 88, 77, 66]);
-    expect(Array.from(image.data.slice(0, 4))).toEqual([0, 0, 0, 0]);
+    expect(Array.from(image.data.slice(0, 4))).toEqual([11, 22, 33, 44]);
     expect(Array.from(decodeGeneralImagePixels(edited.pixels)!.slice(0, 4))).toEqual([90, 80, 70, 44]);
-    expect(edited.measurements.detailRestorationVersion).toBe(1);
+    expect(edited.measurements.detailRestorationVersion).toBe(2);
     expect(edited.measurements.detailSourceFraction).toBeGreaterThan(0);
     expect(edited.measurements.detailCandidateFraction).toBeGreaterThan(0);
-    expect((await provider(vi.fn<typeof fetch>(), true).status(signal)).imageService?.executionRevision).toBe('openai-image-png-v4');
+    expect((await provider(vi.fn<typeof fetch>(), true).status(signal)).imageService?.executionRevision).toBe('openai-image-png-v5');
   });
 
   it('admits a portrait on an unscaled documented carrier', async () => {
@@ -853,4 +853,36 @@ it('requests three native image edits in one provider call and returns all three
   expect(results).toHaveLength(3);
   expect(new Set(results.map(result => result.pixels.rgbaBase64)).size).toBe(3);
   expect(results.every(result => result.chargedMicros === 250_000 && result.costStatus === 'upper-bound')).toBe(true);
+});
+
+
+describe('provider source frame', () => {
+  const w = 128, h = 96, geometry = { width: 144, height: 112, x: 8, y: 8 };
+  function opaque(width: number, height: number): Uint8Array {
+    const bytes = new Uint8Array(width * height * 4);
+    for (let at = 0; at < bytes.length; at += 4) bytes.set([30, 80, 45, 255], at);
+    return bytes;
+  }
+  it('crops transport padding exactly, even when the padding is transparent', () => {
+    const source = opaque(w, h), candidate = new Uint8Array(geometry.width * geometry.height * 4);
+    for (let y = 0; y < h; y++) candidate.set(source.subarray(y * w * 4, (y + 1) * w * 4), ((y + 8) * geometry.width + 8) * 4);
+    expect(cropAndRestore(candidate, source, null, w, h, geometry)).toEqual(source);
+  });
+  it('refuses transparent missing coverage instead of concealing it by restoring source alpha', () => {
+    const source = opaque(w, h), candidate = opaque(geometry.width, geometry.height);
+    candidate[((8 * geometry.width) + 8) * 4 + 3] = 0;
+    expect(() => cropAndRestore(candidate, source, null, w, h, geometry)).toThrow('transparent gaps');
+  });
+  it('refuses a baked opaque checkerboard on each of the four source edges', () => {
+    const source = opaque(w, h);
+    for (const edge of ['top', 'bottom', 'left', 'right']) {
+      const candidate = opaque(geometry.width, geometry.height);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        if (!(edge === 'top' && y < 8 || edge === 'bottom' && y >= h - 8 || edge === 'left' && x < 8 || edge === 'right' && x >= w - 8)) continue;
+        const gray = ((x >> 3) + (y >> 3)) & 1 ? 192 : 224;
+        candidate.set([gray, gray, gray, 255], ((y + 8) * geometry.width + x + 8) * 4);
+      }
+      expect(() => cropAndRestore(candidate, source, null, w, h, geometry)).toThrow('checkerboard border');
+    }
+  });
 });
