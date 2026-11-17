@@ -3,7 +3,7 @@ import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
-import { projectEditorSession, projectEditorThumbnail, projectSessionHasUnsavedEdit } from './projectEditorSession';
+import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectEditExportFile } from './projectEditExport';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
@@ -1740,7 +1740,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             const session = editSession(ref);
             const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
             const edited = unsavedEdit || !!ref.originalHandle;
-            const tileThumbnail = projectEditorThumbnail(ref, session?.preview);
+            const tileThumbnail = projectUnsavedSessionPreview(ref, session);
             const isPlaceholder = ref.source.kind === 'placeholder';
             // Revision counts belong only to the exact project/ref captured by this live document.
             const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;

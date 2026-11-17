@@ -38,6 +38,7 @@ export interface DocumentTabSummary {
   /** Session-only label; the document and saved filename retain their original names. */
   displayTitle?: string;
   preview?: string;
+  previewRevision?: number;
   width?: number;
   height?: number;
   origin?: Readonly<{ kind: 'opened-file' | 'recovered' | 'project'; name?: string }>;
