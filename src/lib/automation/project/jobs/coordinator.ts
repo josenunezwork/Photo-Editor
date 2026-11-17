@@ -1,3 +1,5 @@
+import { PROJECT_METHOD_JOB_KIND } from './projectMethodTypes';
+import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { projectBatchRetentionPreimage } from './projectBatchRetention';
 import type { LibraryProject } from '@/lib/library/types';
 import type { OpPreset } from '@/engine/ops/presets';
@@ -60,6 +62,7 @@ export interface AutomationJobCoordinatorOptions {
   getProject: (projectId: string) => Promise<LibraryProject | null>;
   getRuntime: () => AutomationRuntime | null;
   materialization?: ProjectDocumentMaterializationDeps;
+  projectMethod?: ProjectMethodExecutionPorts;
   /** Runtime seam for deterministic tests; production uses runAutomationProjectBatch. */
   runProjectBatch?: typeof runAutomationProjectBatch;
   /** Observational IDs only; delivery failure cannot change execution or durable outcomes. */
@@ -349,7 +352,7 @@ export class AutomationJobCoordinator {
       const queuedProjectJobs = listing.jobs
         .filter(
           (job) =>
-            job.status === 'queued' && job.plan.kind === 'project-batch-v1'
+            job.status === 'queued' && (job.plan.kind === 'project-batch-v1' || job.plan.kind === PROJECT_METHOD_JOB_KIND && !!this.options.projectMethod)
             && (job.notBeforeAt === undefined || job.notBeforeAt <= now),
         );
       // CR9 — a rollout job becomes a candidate only while its session grant
@@ -377,7 +380,7 @@ export class AutomationJobCoordinator {
         ? { status: 'blocked', jobId: unsupportedAdaptive.id }
         : { status: 'idle' };
       // Keep a queued job queued while the editor surface is temporarily absent.
-      if (!this.options.getRuntime())
+      if (candidate.plan.kind !== PROJECT_METHOD_JOB_KIND && !this.options.getRuntime())
         return { status: 'blocked', jobId: candidate.id };
       const claim = await this.options.database.claim(
         candidate.id,
@@ -559,6 +562,13 @@ export class AutomationJobCoordinator {
       void renewAndObserve().catch(() => undefined);
     }, this.heartbeatMs);
     try {
+      if (job.plan.kind === PROJECT_METHOD_JOB_KIND) {
+        if (!this.options.projectMethod) throw new Error('Local method execution is unavailable.');
+        const { runProjectMethodJob } = await import('./projectMethodExecutor');
+        await runProjectMethodJob(job, fence, this.options.database, this.options.projectMethod, this.options.getProject, guard);
+        this.changed(job.id);
+        return { status: 'ran', jobId: job.id };
+      }
       // Read the durable phase before looking up a project or materializing a
       // source. A crash after the final target was committed leaves a fully
       // executed batch whose only remaining work is its local metadata report;

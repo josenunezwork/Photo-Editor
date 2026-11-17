@@ -7,6 +7,8 @@ import {
   AUTOMATION_JOB_EVENTS_STORE,
   AUTOMATION_JOB_ITEMS_STORE,
   AUTOMATION_JOBS_DB_VERSION,
+  AUTOMATION_METHOD_CANDIDATES_STORE,
+  AUTOMATION_METHOD_PUBLICATIONS_STORE,
   AUTOMATION_JOBS_STORE,
   AUTOMATION_SERIES_DRAFTS_STORE,
   AutomationJobsDatabase,
@@ -829,11 +831,11 @@ describe('AutomationJobsDatabase', () => {
     expect(decodeAutomationJobRecord(late.job)).toEqual(late.job);
   });
 
-  it('creates the v5 jobs schema and inert series store with required indexes', async () => {
+  it('creates the v6 jobs schema with detached method and inert series stores with required indexes', async () => {
     await database.list();
     const db = await openRaw(factory, name);
     expect(db.version).toBe(AUTOMATION_JOBS_DB_VERSION);
-    expect([...db.objectStoreNames]).toEqual([AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_JOBS_STORE, AUTOMATION_SERIES_DRAFTS_STORE]);
+    expect([...db.objectStoreNames]).toEqual([AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_JOBS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE, AUTOMATION_SERIES_DRAFTS_STORE]);
     const tx = db.transaction([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE]);
     expect([...tx.objectStore(AUTOMATION_JOBS_STORE).indexNames]).toEqual(['byDedupeKey', 'byStatus', 'byUpdatedAt']);
     expect([...tx.objectStore(AUTOMATION_JOB_EVENTS_STORE).indexNames]).toEqual(['byJobId']);
@@ -1149,7 +1151,7 @@ describe('AutomationJobsDatabase', () => {
     upgraded.close();
   });
 
-  it('upgrades all v4 stores byte-for-byte and opens inert v5 sidecars with legacy readers', async () => {
+  it('upgrades all v4 stores byte-for-byte and opens v6 sidecars with legacy readers', async () => {
     const originals = [
       [AUTOMATION_JOBS_STORE, { id: 'legacy', dedupeKey: 'legacy', status: 'interrupted' }],
       [AUTOMATION_JOB_EVENTS_STORE, { jobId: 'legacy', sequence: 1, payload: { type: 'info', message: 'Retained.' } }],
@@ -1178,7 +1180,7 @@ describe('AutomationJobsDatabase', () => {
     expect(await database.inspectSeriesDraftStorageV1()).toEqual({ records: 0, measuredBytes: 0,
       unknownRecords: 0, overLimit: false, writesEnabled: true, influenceEnabled: false });
     const upgraded = await openRaw(factory, name);
-    expect(upgraded.version).toBe(5);
+    expect(upgraded.version).toBe(AUTOMATION_JOBS_DB_VERSION);
     for (const [storeName, value] of originals) {
       const rows = await new Promise<unknown[]>((resolve, reject) => {
         const request = upgraded.transaction(storeName).objectStore(storeName).getAll();

@@ -1,0 +1,91 @@
+import type { ProjectMethodNativePixels } from './projectMethodNativePixels';
+import { readExactDataRecord, readDenseDataArray } from '@/lib/automation/core/exactData';
+import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
+
+export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
+export interface ProjectMethodTarget {
+  readonly documentRefId: string;
+  readonly headTileDocumentId: string | null;
+  readonly revisionAtAdd: number | null;
+  readonly versionCount: number;
+  readonly sourceJson: string;
+}
+export interface ProjectMethodScope {
+  readonly versionJson: string;
+  readonly proofJson: string;
+  readonly projectCreatedAt: number;
+  readonly targets: readonly ProjectMethodTarget[];
+}
+export interface ProjectMethodResultReceipt {
+  readonly candidateId: string;
+  readonly payloadDigest: string;
+  readonly storageBytes: number;
+  readonly executionJson: string;
+}
+export interface ProjectMethodPublicationReceipt {
+  readonly operationId: string;
+  readonly commandId: string;
+  readonly versionId: string;
+  readonly headTileDocumentId: string;
+  readonly priorHeadTileDocumentId: string;
+  readonly documentRevision: number;
+}
+export interface ProjectMethodKeepJournal {
+  readonly operationId: string;
+  readonly state: 'intent' | 'kept' | 'undo-intent' | 'undone' | 'uncertain';
+  readonly publication?: ProjectMethodPublicationReceipt;
+}
+/** Pixels reside only in this detached store, never the plan or item ledger. */
+export interface ProjectMethodCandidateRecord {
+  readonly id: string;
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly candidate: LocalMethodCandidate;
+  readonly nativePixels: ProjectMethodNativePixels;
+  readonly receipt: LocalMethodReceipt;
+  readonly payloadDigest: string;
+}
+const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(v);
+const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+const integer = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+const jsonText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
+
+/** Only structural, bounded metadata parsing belongs in the boot-reachable Jobs decoder. */
+export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | null {
+  const v = readExactDataRecord(value, { required: ['versionJson', 'proofJson', 'projectCreatedAt', 'targets'] });
+  const targets = v && readDenseDataArray(v.targets, 256);
+  if (!v || !jsonText(v.versionJson, 65536) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length) return null;
+  const parsed: ProjectMethodTarget[] = [];
+  for (const target of targets) {
+    const t = readExactDataRecord(target, { required: ['documentRefId', 'headTileDocumentId', 'revisionAtAdd', 'versionCount', 'sourceJson'] });
+    let source: unknown;
+    try { source = t && typeof t.sourceJson === 'string' && t.sourceJson.length <= 4096 ? JSON.parse(t.sourceJson) : null; } catch { return null; }
+    const s = t && readExactDataRecord(source, { required: ['id', 'sourceIdentity', 'revision', 'originalByteDigest', 'pixelDigest', 'width', 'height', 'decoder', 'orientation', 'profile', 'originalProfile'] });
+    if (!t || !id(t.documentRefId) || !(t.headTileDocumentId === null || id(t.headTileDocumentId)) || !(t.revisionAtAdd === null || integer(t.revisionAtAdd)) || !integer(t.versionCount)
+      || !s || !id(s.id) || !id(s.sourceIdentity) || !jsonText(s.revision, 256) || !hash(s.originalByteDigest) || !hash(s.pixelDigest)
+      || !integer(s.width) || !integer(s.height) || s.width < 1 || s.height < 1 || s.width * s.height > 268435456
+      || !jsonText(s.decoder, 256) || !integer(s.orientation) || s.orientation < 1 || s.orientation > 8 || s.profile !== 'srgb'
+      || !(s.originalProfile === null || jsonText(s.originalProfile, 256))) return null;
+    parsed.push(t as unknown as ProjectMethodTarget);
+  }
+  if (new Set(parsed.map(t => t.documentRefId)).size !== parsed.length) return null;
+  return { versionJson: v.versionJson, proofJson: v.proofJson, projectCreatedAt: v.projectCreatedAt, targets: parsed };
+}
+export function decodeProjectMethodResult(value: unknown): ProjectMethodResultReceipt | null {
+  const v = readExactDataRecord(value, { required: ['candidateId', 'payloadDigest', 'storageBytes', 'executionJson'] });
+  return v && id(v.candidateId) && hash(v.payloadDigest) && integer(v.storageBytes) && v.storageBytes <= 1024 * 1024 * 1024 && jsonText(v.executionJson, 32768) ? v as unknown as ProjectMethodResultReceipt : null;
+}
+export function decodeProjectMethodKeep(value: unknown): ProjectMethodKeepJournal | null {
+  const v = readExactDataRecord(value, { required: ['operationId', 'state'], optional: ['publication'] });
+  if (!v || !id(v.operationId) || !['intent', 'kept', 'undo-intent', 'undone', 'uncertain'].includes(String(v.state))) return null;
+  if (v.publication !== undefined) {
+    const p = readExactDataRecord(v.publication, { required: ['operationId', 'commandId', 'versionId', 'headTileDocumentId', 'priorHeadTileDocumentId', 'documentRevision'] });
+    if (!p || p.operationId !== v.operationId || !id(p.commandId) || !id(p.versionId) || !id(p.headTileDocumentId) || !id(p.priorHeadTileDocumentId) || !integer(p.documentRevision)) return null;
+  }
+  if (['kept', 'undo-intent', 'undone'].includes(String(v.state)) && !v.publication) return null;
+  if (v.state === 'intent' && v.publication !== undefined) return null;
+  return v as unknown as ProjectMethodKeepJournal;
+}
+
+export function projectMethodSource(target: ProjectMethodTarget): MethodSampleWitness { return JSON.parse(target.sourceJson) as MethodSampleWitness; }

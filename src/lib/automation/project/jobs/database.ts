@@ -1,3 +1,6 @@
+import { sha256Text } from '@/lib/automation/core/digest';
+import type { ProjectMethodPublicationData } from './projectMethodLibrary';
+import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal } from './projectMethodTypes';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import {
   DEFAULT_AUTOMATION_JOBS_POLICY,
@@ -63,7 +66,9 @@ import {
 // ── 1. Schema and Public Contracts ────────────────────────────────────────────
 
 export const AUTOMATION_JOBS_DB_NAME = 'gimpshop-automation-jobs';
-export const AUTOMATION_JOBS_DB_VERSION = 5;
+export const AUTOMATION_JOBS_DB_VERSION = 6;
+export const AUTOMATION_METHOD_CANDIDATES_STORE = 'methodCandidates';
+export const AUTOMATION_METHOD_PUBLICATIONS_STORE = 'methodPublications';
 export const AUTOMATION_JOBS_STORE = 'jobs';
 export const AUTOMATION_JOB_EVENTS_STORE = 'events';
 export const AUTOMATION_JOB_ITEMS_STORE = 'jobItems';
@@ -545,6 +550,7 @@ function checkpointAdvancesMonotonically(
  */
 const CHECKPOINTED_PROJECT_JOB_KINDS: ReadonlySet<string> = new Set([
   'project-batch-v1',
+  PROJECT_METHOD_JOB_KIND,
   CREATIVE_SERIES_JOB_KIND,
   PROJECT_LOOK_ROLLOUT_JOB_KIND,
 ]);
@@ -687,6 +693,14 @@ export class AutomationJobsDatabase {
           const checkpoints = db.createObjectStore(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE, { keyPath: 'jobId' });
           checkpoints.createIndex('byCheckpointDigest', 'checkpointDigest', { unique: true });
           checkpoints.createIndex('byUpdatedAt', 'updatedAt');
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_METHOD_PUBLICATIONS_STORE)) {
+          const publications = db.createObjectStore(AUTOMATION_METHOD_PUBLICATIONS_STORE, { keyPath: 'id' });
+          publications.createIndex('byOperationId', 'operationId', { unique: true });
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_METHOD_CANDIDATES_STORE)) {
+          const candidates = db.createObjectStore(AUTOMATION_METHOD_CANDIDATES_STORE, { keyPath: 'id' });
+          candidates.createIndex('byJobId', 'jobId');
         }
         if (!db.objectStoreNames.contains(AUTOMATION_SERIES_DRAFTS_STORE)) {
           const drafts = db.createObjectStore(AUTOMATION_SERIES_DRAFTS_STORE, { keyPath: 'id' });
@@ -1342,6 +1356,106 @@ export class AutomationJobsDatabase {
     });
   }
 
+  /** The exact prior row is stored before the Library transaction, never in portable method metadata. */
+  async writeMethodPublicationData(input: ProjectMethodPublicationData): Promise<boolean> {
+    const data = structuredClone(input);
+    if (data.priorRef.originalHandle || !['handle', 'snapshot'].includes(data.priorSourceKind)) return false;
+    const digest = await sha256Text(canonicalJson(data));
+    if (!data.operationId || !data.commandId || !data.nextTileDocumentId || !Number.isSafeInteger(data.nextRevision) || data.nextRevision < 0
+      || data.id !== `publication:${data.jobId}:${data.ordinal}`) return false;
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
+      const job = decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(data.jobId)));
+      const item = decodeAutomationJobItem(await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([data.jobId, data.ordinal])));
+      const target = job?.plan.projectMethod?.targets[data.ordinal];
+      if (!job || job.plan.target.kind !== 'project' || job.plan.target.projectId !== data.projectId || !target || item?.methodKeep?.state !== 'intent'
+        || item.methodKeep.operationId !== data.operationId || data.priorRef.id !== target.documentRefId
+        || data.priorRef.source.kind !== 'snapshot' || (target.headTileDocumentId === null ? data.priorSourceKind !== 'handle' : data.priorSourceKind !== 'snapshot' || data.priorRef.source.tileDocumentId !== target.headTileDocumentId)
+        || (data.priorRef.revisionAtAdd ?? null) !== target.revisionAtAdd || (data.priorRef.versions?.length ?? 0) !== target.versionCount) return false;
+      const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
+      if (await requestResult(publications.get(data.id))) return false;
+      await requestResult(publications.add({ ...data, digest })); return true;
+    });
+  }
+
+  async readMethodPublicationData(operationId: string): Promise<ProjectMethodPublicationData | null> {
+    const stored = await this.transact(AUTOMATION_METHOD_PUBLICATIONS_STORE, 'readonly', async ({ store }) =>
+      await requestResult(store(AUTOMATION_METHOD_PUBLICATIONS_STORE).index('byOperationId').get(operationId)) as (ProjectMethodPublicationData & { digest: string }) | undefined);
+    if (!stored) return null;
+    const { digest, ...data } = stored;
+    return data.operationId === operationId && !data.priorRef.originalHandle && await sha256Text(canonicalJson(data)) === digest ? data : null;
+  }
+
+  /** Candidate bytes and their successful item receipt settle together, without a Library write. */
+  async stageMethodCandidate(jobId: string, fence: AutomationJobFence, input: ProjectMethodCandidateRecord): Promise<AutomationJobMutationResult> {
+    const candidate = structuredClone(input);
+    const checked = await this.load(jobId);
+    const module = await import('./projectMethodCandidate');
+    if (!checked.job || checked.job.plan.kind !== PROJECT_METHOD_JOB_KIND || candidate.jobId !== jobId
+      || !await module.validateMethodCandidate(checked.job.plan, candidate)) return { status: 'invalid-transition' };
+    const bytes = module.methodCandidateByteLength(candidate);
+    if (bytes > 1024 * 1024 * 1024) return { status: 'invalid-transition' };
+    const planJson = canonicalJson(checked.job.plan);
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE), candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
+      const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId))), now = this.now;
+      if (!record || !isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      const summary = record.batchSummary;
+      const item = decodeAutomationJobItem(await requestResult(items.get([jobId, candidate.ordinal])));
+      if (canonicalJson(record.plan) !== planJson || !summary || summary.activeOrdinal !== candidate.ordinal || !item || item.status !== 'running'
+        || item.exportCount || candidate.id !== `method:${jobId}:${candidate.ordinal}`) return { status: 'invalid-transition' };
+      const ledgerRows = await requestResult(items.getAll()) as AutomationJobItem[];
+      const storedBytes = ledgerRows.reduce((sum, row) => sum + (decodeAutomationJobItem(row)?.methodResult?.storageBytes ?? 0), 0);
+      if (await requestResult(candidates.getKey(candidate.id)) || storedBytes + bytes > 4 * 1024 * 1024 * 1024) return { status: 'invalid-transition' };
+      const methodResult = { candidateId: candidate.id, payloadDigest: candidate.payloadDigest, storageBytes: bytes, executionJson: canonicalJson(candidate.receipt) };
+      const nextItem = { ...item, status: 'succeeded' as const, endedAt: now, methodResult };
+      if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary,
+        completed: summary.completed + 1, processed: summary.processed + 1, nextOrdinal: candidate.ordinal + 1, activeOrdinal: null, activeTimeMs: null } }, this.policy);
+      await requestResult(candidates.add(candidate)); await requestResult(items.put(nextItem)); await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
+  async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {
+    const snapshot = await this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readonly', async ({ store }) => ({
+      job: decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(jobId))),
+      item: decodeAutomationJobItem(await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([jobId, ordinal]))),
+      candidate: await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(`method:${jobId}:${ordinal}`)) as ProjectMethodCandidateRecord | undefined,
+    }));
+    const { job, item, candidate } = snapshot;
+    if (!job || !item?.methodResult || !candidate || candidate.jobId !== jobId || candidate.ordinal !== ordinal
+      || item.methodResult.candidateId !== candidate.id || item.methodResult.payloadDigest !== candidate.payloadDigest
+      || item.methodResult.executionJson !== canonicalJson(candidate.receipt)) return null;
+    return await (await import('./projectMethodCandidate')).validateMethodCandidate(job.plan, candidate) ? candidate : null;
+  }
+
+  /** Compare-and-set journals fence duplicate clicks and uncertain cross-database publication. */
+  async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null, journal: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
+    const parsed = decodeProjectMethodKeep(journal);
+    if (!parsed) return { status: 'invalid-transition' };
+    assertDurableAutomationMetadataSafe(parsed);
+    const captured = JSON.parse(canonicalJson(parsed)) as ProjectMethodKeepJournal;
+    const expectedJson = canonicalJson(expected);
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE), items = store(AUTOMATION_JOB_ITEMS_STORE);
+      const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+      const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
+      if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)
+        || !item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson) return { status: 'invalid-transition' };
+      if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(item.methodResult.candidateId))) return { status: 'invalid-transition' };
+      const from = item.methodKeep;
+      const allowed = !from ? captured.state === 'intent' : from.operationId === captured.operationId && (
+        from.state === 'intent' && ['kept', 'uncertain'].includes(captured.state)
+        || from.state === 'uncertain' && !from.publication && captured.state === 'kept'
+        || from.state === 'kept' && captured.state === 'undo-intent'
+        || from.state === 'undo-intent' && ['undone', 'uncertain'].includes(captured.state));
+      if (!allowed || from?.publication && canonicalJson(from.publication) !== canonicalJson(captured.publication)) return { status: 'invalid-transition' };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, this.now) }, this.policy);
+      await requestResult(items.put({ ...item, methodKeep: captured })); await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
   /** Atomically claims the next pending target and records its durable boundary. */
   async beginItem(jobId: string, fence: AutomationJobFence, ordinal: number): Promise<AutomationJobMutationResult> {
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
@@ -1606,7 +1720,7 @@ export class AutomationJobsDatabase {
       if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
       if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
       const summary = record.batchSummary;
-      if (!summary || summary.activeOrdinal !== ordinal) return { status: 'invalid-transition' };
+      if (record.plan.kind === PROJECT_METHOD_JOB_KIND || !summary || summary.activeOrdinal !== ordinal) return { status: 'invalid-transition' };
       const itemStore = store(AUTOMATION_JOB_ITEMS_STORE); const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
       if (!item || item.status !== 'running') return { status: 'invalid-transition' };
       // A sampled receipt from this target/step proves this callback was
@@ -1626,13 +1740,14 @@ export class AutomationJobsDatabase {
       return { status: 'updated', job: next };
     });
   }
-  async skipItem(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string, needsCheck = false): Promise<AutomationJobMutationResult> {
-    assertTextSafe(reason, 'item skip reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'skipped', 0, reason, undefined, undefined, undefined, needsCheck);
+  async skipItem(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string, needsCheck = false, methodFailureJson?: string): Promise<AutomationJobMutationResult> {
+    if (methodFailureJson !== undefined) assertTextSafe(methodFailureJson, 'method failure receipt', 32768);
+    assertTextSafe(reason, 'item skip reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'skipped', 0, reason, undefined, undefined, undefined, needsCheck, methodFailureJson);
   }
   async markItemUncertain(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string): Promise<AutomationJobMutationResult> {
     assertTextSafe(reason, 'item uncertainty reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'uncertain', 0, reason);
   }
-  private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1, projectResult?: AutomationProjectResultReceipt, needsCheck = false): Promise<AutomationJobMutationResult> {
+  private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null, criticReceipt?: AutomationJobCriticReceipt, libraryVersion?: AutomationJobLibraryVersionReceiptV1, projectResult?: AutomationProjectResultReceipt, needsCheck = false, methodFailureJson?: string): Promise<AutomationJobMutationResult> {
     // Canonical replay uses WebCrypto and therefore cannot run inside the
     // short-lived IDB write transaction. Capture the complete adaptive state,
     // validate it before opening that transaction, then require those exact
@@ -1666,6 +1781,7 @@ export class AutomationJobsDatabase {
         || JSON.stringify(record.plan.goalEnvelopeSnapshot) !== adaptivePreflight.envelopeJson
         || !item.resolvedDecision || JSON.stringify(item.resolvedDecision) !== adaptivePreflight.decisionJson
         || !item.adaptiveVerification || JSON.stringify(item.adaptiveVerification) !== adaptivePreflight.verificationJson)) return { status: 'invalid-transition' };
+      if (status === 'succeeded' && record.plan.kind === PROJECT_METHOD_JOB_KIND) return { status: 'invalid-transition' };
       if (status === 'succeeded' && record.plan.goalEnvelopeSnapshot && (!item.resolvedDecision || !item.adaptiveVerification || !adaptiveVerificationMatchesDecision(item.resolvedDecision, item.adaptiveVerification) || Math.max(item.exportCount, exportCount) < 1)) return { status: 'invalid-transition' };
       const nextExportCount = status === 'succeeded' ? Math.max(item.exportCount, exportCount) : item.exportCount;
       const additionalExports = nextExportCount - item.exportCount;
@@ -1681,7 +1797,9 @@ export class AutomationJobsDatabase {
         || item.libraryVersion.priorTileId !== libraryVersion.priorTileId
         || item.libraryVersion.state !== 'prepared')) return { status: 'invalid-transition' };
       if (status === 'succeeded' && (record.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || record.plan.kind === CREATIVE_SERIES_JOB_KIND) && !libraryVersion) return { status: 'invalid-transition' };
-      const nextItem: AutomationJobItem = { ...item, status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(needsCheck ? { needsCheck: true as const } : {}), ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}), ...(status === 'succeeded' && projectResult ? { projectResult } : {}) };
+      if (methodFailureJson !== undefined && (record.plan.kind !== PROJECT_METHOD_JOB_KIND || status !== 'skipped' || !needsCheck)) return { status: 'invalid-transition' };
+      const nextItem: AutomationJobItem = { ...item, ...(methodFailureJson ? { methodFailureJson } : {}), status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(needsCheck ? { needsCheck: true as const } : {}), ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}), ...(status === 'succeeded' && projectResult ? { projectResult } : {}) };
+      if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
       const completed = status === 'uncertain' ? summary.completed : summary.completed + 1;
       const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, completed, processed: summary.processed + (status === 'succeeded' ? 1 : 0), skipped: summary.skipped + (status === 'skipped' ? 1 : 0), ...(summary.needsCheck !== undefined || needsCheck ? { needsCheck: (summary.needsCheck ?? 0) + (needsCheck ? 1 : 0) } : {}), exported: summary.exported + additionalExports, nextOrdinal: status === 'uncertain' ? summary.nextOrdinal : ordinal + 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: status === 'uncertain' ? 'uncertain' as const : summary.resumeSafety } }, this.policy);
       await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next)); return { status: 'updated', job: next };
@@ -1846,7 +1964,7 @@ export class AutomationJobsDatabase {
           && (!record.batchSummary || record.batchSummary.resumeSafety !== 'safe')) {
           return { status: 'invalid-transition' };
         }
-        if (record.plan.kind === 'project-batch-v1'
+        if ((record.plan.kind === 'project-batch-v1' || record.plan.kind === PROJECT_METHOD_JOB_KIND)
           && record.attempts.length >= this.policy.maxAttemptsPerJob) {
           return { status: 'invalid-transition' };
         }
@@ -2314,7 +2432,7 @@ export class AutomationJobsDatabase {
       for (const value of rawJobs) {
         const record = decodeAutomationJobRecord(value);
         if (!record) corruptCount += 1;
-        else if (!record.pinned && (isTerminalAutomationJob(record.status) || record.attentionReviewedAt !== undefined)) retained.push(record);
+        else if (record.plan.kind !== PROJECT_METHOD_JOB_KIND && !record.pinned && (isTerminalAutomationJob(record.status) || record.attentionReviewedAt !== undefined)) retained.push(record);
       }
       const retentionAnchor = (record: AutomationJobRecord): number => record.attentionReviewedAt ?? record.outcome?.completedAt ?? record.updatedAt;
       retained.sort((left, right) => retentionAnchor(right) - retentionAnchor(left));

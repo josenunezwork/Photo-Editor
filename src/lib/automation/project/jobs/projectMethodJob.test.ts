@@ -1,0 +1,142 @@
+import { expect, it, describe, vi } from 'vitest';
+import { methodJobTestSetup as setup } from './projectMethodTestFixtures';
+import { keepProjectMethodResults, undoProjectMethodResult } from './projectMethodKeep';
+import { automationJobOutcomeLabel } from './jobOutcomeCopy';
+describe('saved local method Jobs', () => {
+  it('stages frozen candidates without heads, versions, History or provider authority, then keeps only named results once', async () => {
+    const s = await setup(); const before = structuredClone(s.project);
+    Object.assign(s.version.definition, { name: 'Edited catalog name' });
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    expect(s.project).toEqual(before); expect(s.commands()).toBe(0);
+    expect((await s.database.load('method-job')).job?.outcome).toEqual({ kind: 'succeeded', completedAt: expect.any(Number) });
+    const items = await s.database.listItems('method-job');
+    expect(items.items.map(item => item.status)).toEqual(['succeeded', 'succeeded', 'succeeded']);
+    expect(items.items[0]!.methodResult).toBeDefined();
+    expect(await keepProjectMethodResults('method-job', [0, 2], { database: s.database, ...s.publication })).toEqual(['kept', 'kept']);
+    expect(s.commands()).toBe(2); expect(s.project.documents.map(ref => ref.versions?.length)).toEqual([1, 0, 1]);
+    expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['already-kept']);
+    expect(s.commands()).toBe(2);
+    expect(await undoProjectMethodResult('method-job', 0, { database: s.database, ...s.publication })).toBe('undone');
+    expect(s.project.documents[0]).toEqual(before.documents[0]);
+  });
+  it('refuses stale sources before Keep and immediately before publication', async () => {
+    const s = await setup(); await s.coordinator.runNext();
+    s.sources[0]!.rgba[0] = 12;
+    expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['stale-source']);
+    expect(s.publication.publish).not.toHaveBeenCalled();
+    s.publication.publish.mockImplementationOnce(async request => {
+      s.project.documents[1]!.revisionAtAdd = 2;
+      if (!request.assertCurrent(s.project)) throw new Error('stale');
+      throw new Error('publication fence was bypassed');
+    });
+    expect(await keepProjectMethodResults('method-job', [1], { database: s.database, ...s.publication })).toEqual(['uncertain']);
+    expect(s.commands()).toBe(0);
+  });
+  it('continues after a failed target and reports needs-check durably', async () => {
+    const s = await setup(); s.sources[0]!.rgba.fill(255);
+    await s.coordinator.runNext();
+    const loaded = (await s.database.load('method-job')).job!;
+    expect(loaded.status).toBe('succeeded');
+    expect(loaded.batchSummary).toMatchObject({ processed: 2, skipped: 1, needsCheck: 1, exported: 0 });
+    expect((await s.database.listItems('method-job')).items[0]).toMatchObject({ status: 'skipped', needsCheck: true });
+    expect(automationJobOutcomeLabel(loaded)).toBe('Done: 2 changed, 1 needs a check');
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'idle' });
+  });
+  it('never repeats an uncertain Keep, even after a new coordinator resumes', async () => {
+    const s = await setup(); await s.coordinator.runNext();
+    s.publication.publish.mockRejectedValueOnce(new Error('write outcome unknown'));
+    expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['uncertain']);
+    expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['uncertain']);
+    expect(s.publication.publish).toHaveBeenCalledTimes(1);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'idle' });
+  });
+  it('refuses a missing or corrupt staged payload and never replaces it during Keep', async () => {
+    const s = await setup(); await s.coordinator.runNext();
+    const read = vi.spyOn(s.database, 'readMethodCandidate').mockResolvedValueOnce(null);
+    expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['storage-refused']);
+    expect(s.publication.publish).not.toHaveBeenCalled(); read.mockRestore();
+  });
+});
+
+it('persists hard-check failures before continuing to the next target', async () => {
+  const s = await setup();
+  s.publication.readSource.mockImplementationOnce(async () => ({ ...s.sources[0]!, evidence: { width: s.sources[0]!.width, height: s.sources[0]!.height,
+    pixelDigest: JSON.parse(s.submission.plan.projectMethod!.targets[0]!.sourceJson).pixelDigest, refusalReason: 'unresolved-glass' } }));
+  await s.coordinator.runNext();
+  const first = (await s.database.listItems('method-job')).items[0]!;
+  expect(first).toMatchObject({ status: 'skipped', needsCheck: true });
+  expect(JSON.parse(first.methodFailureJson!)).toMatchObject({ failures: ['unresolved-glass'] });
+  expect((await s.database.listItems('method-job')).items[1]!.status).toBe('succeeded');
+});
+it('parks an uncertain target after a lost lease and refuses resume and external export', async () => {
+  let now = 1000; const s = await setup(() => now);
+  const claimed = await s.database.claim('method-job', 'worker', 100);
+  if (claimed.status !== 'claimed') throw new Error('No claim');
+  await s.database.updateStep('method-job', claimed.fence, 'run-batch', { status: 'running' });
+  await s.database.beginItem('method-job', claimed.fence, 0);
+  expect(await s.database.recordItemExport('method-job', claimed.fence, 0, null)).toMatchObject({ status: 'invalid-transition' });
+  now = 1200; await s.database.recoverStaleRunning();
+  expect((await s.database.listItems('method-job')).items[0]!.status).toBe('uncertain');
+  expect(await s.database.requestControl('method-job', 'resume', 'person')).toMatchObject({ status: 'invalid-transition' });
+  expect(await s.coordinator.runNext()).toMatchObject({ status: 'idle' });
+  expect(s.publication.readSource).not.toHaveBeenCalled();
+});
+it('resumes only proven pending photos after a safe pause', async () => {
+  const s = await setup();
+  const read = s.publication.readSource.getMockImplementation()!;
+  s.publication.readSource.mockImplementationOnce(async (project, id) => {
+    await s.database.requestControl('method-job', 'pause', 'person'); return read(project, id);
+  });
+  await s.coordinator.runNext();
+  expect((await s.database.load('method-job')).job?.status).toBe('paused');
+  expect((await s.database.listItems('method-job')).items.map(row => row.status)).toEqual(['succeeded', 'pending', 'pending']);
+  expect(await s.database.requestControl('method-job', 'resume', 'person')).toMatchObject({ status: 'updated' });
+  await s.coordinator.runNext();
+  expect(s.publication.readSource).toHaveBeenCalledTimes(3);
+  expect((await s.database.load('method-job')).job?.status).toBe('succeeded');
+});
+it('blocks duplicate concurrent Keep and refuses Undo over a later head', async () => {
+  const s = await setup(); await s.coordinator.runNext();
+  const results = await Promise.all([keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication }),
+    keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })]);
+  expect(results.flat().filter(r => r === 'kept')).toHaveLength(1); expect(s.commands()).toBe(1);
+  s.project.documents[0]!.source = { kind: 'snapshot', tileDocumentId: 'later-edit' };
+  expect(await undoProjectMethodResult('method-job', 0, { database: s.database, ...s.publication })).toBe('unavailable');
+  expect(s.publication.undo).not.toHaveBeenCalled();
+});
+it('retains detached candidates and Keep receipts during ordinary Jobs garbage collection', async () => {
+  let now = 1000; const s = await setup(() => now); await s.coordinator.runNext();
+  now += 100 * 24 * 60 * 60 * 1000; await s.database.garbageCollect();
+  expect((await s.database.load('method-job')).job).not.toBeNull();
+  expect(await s.database.readMethodCandidate('method-job', 0)).not.toBeNull();
+});
+
+it('detects changed detached pixels on read before publication', async () => {
+  const s = await setup(); await s.coordinator.runNext();
+  await new Promise<void>((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result; const tx = db.transaction('methodCandidates', 'readwrite'); const store = tx.objectStore('methodCandidates');
+      const get = store.get('method:method-job:0');
+      get.onsuccess = () => { const record = get.result as import('./projectMethodTypes').ProjectMethodCandidateRecord;
+        record.candidate.preview.rgba[0] = record.candidate.preview.rgba[0]! ^ 255; store.put(record); };
+      tx.oncomplete = () => { db.close(); resolve(); }; tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+  expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
+  expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['storage-refused']);
+  expect(s.publication.publish).not.toHaveBeenCalled();
+});
+
+it('keeps method jobs inert without a local source adapter and refuses missing checkpoint summaries', async () => {
+  const { AutomationJobCoordinator } = await import('./coordinator');
+  const { decodeAutomationJobRecord } = await import('./types');
+  const s = await setup();
+  const reader = new AutomationJobCoordinator({ database: s.database, ownerId: 'reader', getProject: async () => s.project, getRuntime: () => null });
+  expect(await reader.runNext()).toMatchObject({ status: 'idle' });
+  const job = (await s.database.load('method-job')).job!;
+  expect(job.status).toBe('queued');
+  const { batchSummary: _summary, ...withoutSummary } = job;
+  expect(decodeAutomationJobRecord(withoutSummary)).toBeNull();
+});

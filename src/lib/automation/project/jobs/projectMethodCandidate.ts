@@ -1,0 +1,53 @@
+import { prepareProjectMethodNativePixels, type ProjectMethodNativePixels } from './projectMethodNativePixels';
+import { projectMethodSource } from './projectMethodTypes';
+import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
+import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import type { LocalMethodResult } from '@/lib/automation/generalImage/methodLocalRunner';
+import { readProjectMethodPlan, methodJobJson } from './projectMethodPlan';
+import type { AutomationJobPlan } from './types';
+import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
+
+export function methodCandidateByteLength(record: ProjectMethodCandidateRecord): number {
+  const c = record.candidate;
+  return c.source.rgba.byteLength + c.mask.byteLength + (c.shadowAlpha?.byteLength ?? 0) + c.preview.rgba.byteLength + record.nativePixels.foreground.byteLength + record.nativePixels.alpha.byteLength;
+}
+export async function methodCandidatePayloadDigest(candidate: ProjectMethodCandidateRecord['candidate'], receipt: ProjectMethodCandidateRecord['receipt'], nativePixels: ProjectMethodNativePixels): Promise<string> {
+  const { rgba: _rgba, evidence: _evidence, toneEvidence: _tone, ...source } = candidate.source;
+  return sha256Text(methodJobJson({ receiptJson: methodJobJson(receipt), source, width: candidate.width, height: candidate.height, transform: candidate.transform,
+    background: candidate.background, effects: candidate.effects, shadow: candidate.shadow,
+    foregroundDigest: await sha256Bytes(nativePixels.foreground), nativeAlphaDigest: await sha256Bytes(new Uint8Array(nativePixels.alpha.buffer, nativePixels.alpha.byteOffset, nativePixels.alpha.byteLength)),
+    sourceDigest: await sha256Bytes(candidate.source.rgba), maskDigest: await sha256Bytes(candidate.mask),
+    shadowDigest: candidate.shadowAlpha ? await sha256Bytes(candidate.shadowAlpha) : null,
+    preview: { width: candidate.preview.width, height: candidate.preview.height, digest: await sha256Bytes(candidate.preview.rgba) } }));
+}
+export async function validateMethodCandidate(plan: AutomationJobPlan, record: ProjectMethodCandidateRecord): Promise<boolean> {
+  try {
+    const { scope, version, proof } = await readProjectMethodPlan(plan);
+    const artifact = version.definition.artifact;
+    if (artifact.kind !== 'recipe') return false;
+    const target = scope.targets[record.ordinal]; const c = record.candidate, r = record.receipt;
+    if (!target || !(record.nativePixels.foreground instanceof Uint8Array) || !(record.nativePixels.alpha instanceof Float32Array)
+      || record.nativePixels.foreground.length !== c.source.rgba.length || record.nativePixels.alpha.length !== c.mask.length
+      || !(c.source.rgba instanceof Uint8Array) || !(c.mask instanceof Uint8Array) || !(c.preview.rgba instanceof Uint8Array)
+      || c.source.evidence || c.source.toneEvidence || c.source.width * c.source.height * 4 !== c.source.rgba.length
+      || c.mask.length !== c.source.width * c.source.height || c.preview.width !== c.width || c.preview.height !== c.height
+      || c.preview.rgba.length !== c.width * c.height * 4 || c.shadowAlpha !== null && (!(c.shadowAlpha instanceof Uint8Array) || c.shadowAlpha.length !== c.mask.length)
+      || c.width !== artifact.targetProfile.width || c.height !== artifact.targetProfile.height
+      || r.methodDigest !== version.contentDigest || r.invocationDigest !== proof.invocationDigest || r.catalogDigest !== proof.catalogDigest
+      || r.failures.length || r.checks.length !== artifact.checks.length
+      || r.checks.some((check, i) => check.metric !== artifact.checks[i]?.metric || check.required !== artifact.checks[i]?.required || check.required && check.status !== 'pass')
+      || methodJobJson(await methodSampleWitness(projectMethodSource(target).id, c.source)) !== methodJobJson(projectMethodSource(target))
+      || r.pixelDigest !== projectMethodSource(target).pixelDigest || await sha256Bytes(c.preview.rgba) !== r.outputPixelDigest
+      || await sha256Bytes(c.mask) !== r.maskDigest) return false;
+    const planDigest = await sha256Text(methodJobJson({ methodDigest: r.methodDigest, invocationDigest: r.invocationDigest, pixelDigest: r.pixelDigest,
+      maskDigest: r.maskDigest, transform: c.transform, background: c.background, shadow: c.shadow, effects: c.effects }));
+    return planDigest === r.planDigest && record.payloadDigest === await methodCandidatePayloadDigest(c, r, record.nativePixels);
+  } catch { return false; }
+}
+export async function createMethodCandidateRecord(jobId: string, ordinal: number, result: Extract<LocalMethodResult, { status: 'checks-passed' }>): Promise<ProjectMethodCandidateRecord> {
+  const captured = structuredClone(result);
+  const candidate = captured.candidate;
+  const nativePixels = prepareProjectMethodNativePixels(candidate);
+  return { nativePixels, id: `method:${jobId}:${ordinal}`, jobId, ordinal, candidate, receipt: captured.receipt,
+    payloadDigest: await methodCandidatePayloadDigest(candidate, captured.receipt, nativePixels) };
+}
