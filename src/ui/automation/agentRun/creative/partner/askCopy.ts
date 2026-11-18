@@ -311,6 +311,17 @@ export const ASK_SET_STARTERS: readonly AskStarter[] = Object.freeze([
 ]);
 export const ASK_SET_TILE_STARTER_COUNT = 3;
 
+/**
+ * Shop-relevant starting points for sets of plain-background product photos.
+ * Each starter compiles to an on-device draft without the image engine; "Straighten" is omitted
+ * because set-wide straightening has no on-device tilt solver in the default build.
+ */
+export const ASK_SHOP_SET_STARTERS: readonly AskStarter[] = Object.freeze([
+  Object.freeze({ id: 'set-white-background', label: 'White background', text: 'Put them on a white background', group: 'background' as const }),
+  Object.freeze({ id: 'set-even-lighting', label: 'Even out the lighting', text: 'Even out the lighting', group: 'fixes' as const }),
+  Object.freeze({ id: 'set-sharper', label: 'Sharper', text: 'Make them sharper', group: 'fixes' as const, property: 'sharpen' as const }),
+]);
+
 export const ASK_SUBJECT_STARTERS: readonly AskStarter[] = Object.freeze([
   { id: 'blur-background', label: 'Blur background', text: 'Blur the background', group: 'background' },
   { id: 'darken-background', label: 'Darken background', text: 'Darken the background', group: 'background' },

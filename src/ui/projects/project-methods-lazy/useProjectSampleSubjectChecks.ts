@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectSampleOption } from './projectMethodFlow';
 import type { ProjectSampleSubject } from './projectMethodSampleSubject';
@@ -6,89 +6,134 @@ import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.w
 
 interface CheckResults {
   readonly options: readonly ProjectSampleOption[];
+  readonly anchorClipped: boolean;
   readonly results: ReadonlyMap<string, ProjectSampleSubject | null>;
 }
 
-export function useProjectSampleSubjectChecks(mode: 'all' | 'chosen' | null, options: readonly ProjectSampleOption[] | null,
-  samples: readonly string[], documents: LibraryProject['documents'], anchorClipped: boolean): ReadonlyMap<string, ProjectSampleSubject | null> | null {
+interface Session {
+  readonly options: readonly ProjectSampleOption[];
+  readonly anchorClipped: boolean;
+  readonly results: Map<string, ProjectSampleSubject | null>;
+  pending: string[];
+  running: string | undefined;
+  worker: Worker | null;
+  stop: () => void;
+  pump: () => void;
+}
+
+export function useProjectSampleSubjectChecks(
+  active: boolean,
+  options: readonly ProjectSampleOption[] | null,
+  manualSamples: readonly string[] | null,
+  suggest: (results: ReadonlyMap<string, ProjectSampleSubject | null> | null) => readonly string[],
+  documents: LibraryProject['documents'],
+  anchorClipped: boolean,
+): {
+  readonly exactSubjects: ReadonlyMap<string, ProjectSampleSubject | null> | null;
+  readonly suggested: readonly string[];
+} {
   const [completed, setCompleted] = useState<CheckResults | null>(null);
-  const completedNow = useRef(completed);
-  const chosen = useRef(samples);
   const latestDocuments = useRef(documents);
-  useEffect(() => { chosen.current = samples; }, [samples]);
   useEffect(() => { latestDocuments.current = documents; }, [documents]);
 
+  const exactSubjects = completed?.options === options && completed.anchorClipped === anchorClipped ? completed.results : null;
+  const suggested = useMemo(() => suggest(exactSubjects), [suggest, exactSubjects]);
+  const samples = manualSamples ?? suggested;
+  const sessionRef = useRef<Session | null>(null);
+
   useEffect(() => {
-    if (!mode || !options) return;
-    const results = new Map(completedNow.current?.options === options ? completedNow.current.results : []);
-    const ids = mode === 'chosen' ? chosen.current : options.map(option => option.sample.id);
-    const pending = new Set(ids.filter(id => !results.has(id)));
-    if (!pending.size) return;
-    let stopped = false;
-    let running: string | undefined;
-    let cancelIdle: (() => void) | undefined;
-    let worker: Worker;
-
-    const stop = () => {
-      if (stopped) return;
-      stopped = true;
-      cancelIdle?.();
-      worker?.terminate();
-    };
-    const publish = () => {
-      const next = { options, results: new Map(results) };
-      completedNow.current = next;
-      setCompleted(next);
-    };
-    const unavailable = () => {
-      if (stopped) return;
-      if (running !== undefined) results.set(running, null);
-      for (const id of pending) results.set(id, null);
-      stop();
-      publish();
-    };
-    try { worker = new Worker(new URL('./projectMethodSampleSubject.worker.ts', import.meta.url), { type: 'module' }); }
-    catch { unavailable(); return; }
-    const nextChosen = () => chosen.current.find(id => pending.has(id));
-    const schedule = () => {
-      if (!pending.size) { stop(); return; }
-      const preferred = nextChosen();
-      if (preferred !== undefined) { dispatch(preferred); return; }
-      // Recheck the selection at dispatch so a newly chosen photo moves ahead of unstarted background work.
-      const whenIdle = () => {
-        cancelIdle = undefined;
-        const id = nextChosen() ?? pending.values().next().value;
-        if (id !== undefined) dispatch(id);
+    if (!active || !options) {
+      sessionRef.current?.stop();
+      return;
+    }
+    let session = sessionRef.current;
+    if (!session || session.options !== options || session.anchorClipped !== anchorClipped) {
+      session?.stop();
+      const results = new Map<string, ProjectSampleSubject | null>();
+      const nextSession: Session = {
+        options,
+        anchorClipped,
+        results,
+        pending: [],
+        running: undefined,
+        worker: null,
+        stop() {
+          nextSession.pending = [];
+          nextSession.running = undefined;
+          if (nextSession.worker) {
+            const current = nextSession.worker;
+            nextSession.worker = null;
+            current.onmessage = null;
+            current.onerror = null;
+            current.onmessageerror = null;
+            current.terminate();
+          }
+        },
+        pump() {
+          if (sessionRef.current !== nextSession || nextSession.running !== undefined) return;
+          const id = nextSession.pending.shift();
+          if (id === undefined) {
+            nextSession.stop();
+            return;
+          }
+          const publish = () => {
+            if (sessionRef.current !== nextSession) return;
+            setCompleted({ options, anchorClipped, results: new Map(results) });
+          };
+          const unavailable = () => {
+            if (sessionRef.current !== nextSession) return;
+            if (nextSession.running !== undefined) results.set(nextSession.running, null);
+            for (const queued of nextSession.pending) results.set(queued, null);
+            nextSession.stop();
+            publish();
+          };
+          if (!nextSession.worker) {
+            try {
+              const worker = new Worker(new URL('./projectMethodSampleSubject.worker.ts', import.meta.url), { type: 'module' });
+              worker.onmessage = (event: MessageEvent<ProjectSampleSubject | null>) => {
+                if (sessionRef.current !== nextSession || nextSession.running === undefined) return;
+                results.set(nextSession.running, event.data);
+                nextSession.running = undefined;
+                publish();
+                nextSession.pump();
+              };
+              worker.onerror = event => { event.preventDefault(); unavailable(); };
+              worker.onmessageerror = unavailable;
+              nextSession.worker = worker;
+            } catch {
+              results.set(id, null);
+              unavailable();
+              return;
+            }
+          }
+          nextSession.running = id;
+          const request: ProjectSampleSubjectRequest = {
+            id,
+            anchorClipped,
+            documents: latestDocuments.current.filter(ref => ref.id === id),
+          };
+          try {
+            nextSession.worker.postMessage(request);
+          } catch {
+            results.set(id, null);
+            nextSession.running = undefined;
+            publish();
+            nextSession.pump();
+          }
+        },
       };
-      if (typeof requestIdleCallback === 'function') {
-        const idle = requestIdleCallback(whenIdle, { timeout: 250 });
-        cancelIdle = () => cancelIdleCallback(idle);
-      } else {
-        const idle = setTimeout(whenIdle, 0);
-        cancelIdle = () => clearTimeout(idle);
-      }
-    };
-    const finish = (result: ProjectSampleSubject | null) => {
-      if (stopped || running === undefined) return;
-      results.set(running, result);
-      running = undefined;
-      publish();
-      schedule();
-    };
-    const dispatch = (id: string) => {
-      if (stopped) return;
-      pending.delete(id);
-      running = id;
-      const request: ProjectSampleSubjectRequest = { id, anchorClipped, documents: latestDocuments.current.filter(ref => ref.id === id) };
-      try { worker.postMessage(request); } catch { finish(null); }
-    };
-    worker.onmessage = (event: MessageEvent<ProjectSampleSubject | null>) => finish(event.data);
-    worker.onerror = event => { event.preventDefault(); unavailable(); };
-    worker.onmessageerror = unavailable;
-    schedule();
-    // Terminating the worker also interrupts a synchronous matte check or snapshot decode.
-    return stop;
-  }, [mode, options, anchorClipped]);
+      session = nextSession;
+      sessionRef.current = session;
+    }
+    const known = new Set(options.map(option => option.sample.id));
+    session.pending = samples.filter(id => known.has(id) && !session.results.has(id) && id !== session.running);
+    session.pump();
+  }, [active, options, anchorClipped, samples]);
 
-  return completed?.options === options ? completed.results : null;
+  useEffect(() => () => {
+    sessionRef.current?.stop();
+    sessionRef.current = null;
+  }, []);
+
+  return { exactSubjects, suggested };
 }

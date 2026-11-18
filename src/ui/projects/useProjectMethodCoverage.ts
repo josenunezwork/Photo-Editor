@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { projectMethodJobs, readProjectMethodCoverage, type ProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import {
+  projectMethodJobs, readProjectMethodCoverage,
+  type ProjectMethodCoverage,
+} from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { SavedProjectMethod } from '@/ui/projects/project-methods-lazy/projectMethodSavedLooks';

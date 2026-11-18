@@ -6,6 +6,7 @@ import { sha256Text } from '@/lib/automation/core/digest';
 import { readExactDataRecord, type ExactDataRecord } from '@/lib/automation/core/exactData';
 import { readProjectIncarnationV1, runImageMethodTransaction } from '@/lib/library/libraryDb';
 import { publishLibraryChange } from '@/lib/library/libraryNotifications';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion, type GeneralImageMethodEvidence, type GeneralImageSelectedMethodEvidence, type GeneralImageSelectedMethodLearning } from './methodTypes';
 import { digestGeneralImageMethodDefinition, parseGeneralImageMethodVersion, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import { GENERAL_IMAGE_METHOD_LEARNING_LIMITS, parseGeneralImageMethodLearningObservations, retainGeneralImageMethodLearningObservation, type GeneralImageMethodLearningObservation } from './methodLearning';
@@ -20,7 +21,17 @@ export type { GeneralImageMethodEvidence } from './methodTypes';
 export interface GeneralImageMethodFence { readonly incarnation: string; readonly epoch: string }
 type LibraryFailure = 'stale' | 'invalid' | 'project-missing' | 'quota' | 'corrupt' | 'unavailable';
 export interface GeneralImageReadOnlyMethodHistory { readonly version: GeneralImageMethodVersion; readonly evidence: GeneralImageMethodEvidence; readonly reason: 'requires-prepared-reference-support' | 'requires-support-set-support' }
-export type GeneralImageMethodList = Readonly<{ status: 'ready'; unavailableMethods?: readonly GeneralImageUnavailableMethod[]; readOnlyHistory?: readonly GeneralImageReadOnlyMethodHistory[]; learning: readonly GeneralImageProjectMethodLearning[]; selectedLearning: readonly GeneralImageSelectedMethodLearning[]; methods: readonly GeneralImageMethodVersion[]; evidence: readonly Readonly<{ methodId: string; contentDigest: string; summary: GeneralImageMethodEvidence }>[]; selectedEvidence: readonly GeneralImageSelectedMethodEvidence[]; fence: GeneralImageMethodFence }> | Readonly<{ status: 'unavailable' | 'project-missing' | 'corrupt' }>;
+export interface GeneralImageRecipeMethodMeta {
+  readonly methodId: string;
+  readonly contentDigest: string;
+  readonly sourceProjectName?: string;
+  readonly samplePreviewDataUrl?: string;
+}
+export interface GeneralImageRecipeSaveOptions {
+  readonly sourceProjectName?: string;
+  readonly samplePreviewDataUrl?: string;
+}
+export type GeneralImageMethodList = Readonly<{ status: 'ready'; unavailableMethods?: readonly GeneralImageUnavailableMethod[]; readOnlyHistory?: readonly GeneralImageReadOnlyMethodHistory[]; learning: readonly GeneralImageProjectMethodLearning[]; selectedLearning: readonly GeneralImageSelectedMethodLearning[]; methods: readonly GeneralImageMethodVersion[]; evidence: readonly Readonly<{ methodId: string; contentDigest: string; summary: GeneralImageMethodEvidence }>[]; recipeMeta?: readonly GeneralImageRecipeMethodMeta[]; selectedEvidence: readonly GeneralImageSelectedMethodEvidence[]; fence: GeneralImageMethodFence }> | Readonly<{ status: 'unavailable' | 'project-missing' | 'corrupt' }>;
 export type GeneralImageMethodSave = Readonly<{ status: 'saved' | 'existing' | LibraryFailure }>;
 export type GeneralImageMethodDelete = Readonly<{ status: 'deleted' | 'missing' | 'invalid' | 'stale' | 'project-missing' | 'unavailable' }>;
 declare const learningRecordBrand: unique symbol;
@@ -38,8 +49,12 @@ const unavailableSnapshots = new WeakMap<object, readonly GeneralImageUnavailabl
 const issuedLearning = new WeakMap<object, IssuedLearningSnapshot>();
 interface ParsedMethodRow {
   readonly version: GeneralImageMethodVersion; readonly evidence: GeneralImageMethodEvidence; readonly evidenceDigest: string | null;
+  readonly sourceProjectName?: string; readonly samplePreviewDataUrl?: string;
   readonly record: ExactDataRecord; readonly baseBytes: string; readonly learning: GeneralImageMethodLearningSidecar;
 }
+const OPTIONAL_METHOD_ROW_KEYS = ['evidenceDigest', 'learningObservations', 'sourceProjectName', 'samplePreviewDataUrl'] as const;
+const validSourceProjectName = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0 && value.length <= 256 && value.trim() === value;
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 // The host's project selection binds intent; this registry only verifies that the prior-trial token came from a checked local record.
@@ -129,13 +144,18 @@ function validPreparationEvidence(version: GeneralImageMethodVersion, evidence: 
     && matchesEvidencePreparation(version, evidence.qualification?.preparation, evidence.qualification?.sourceDigest);
 }
 function parseRow(value: unknown, projectId: string): ParsedMethodRow | null {
-  const row = readExactDataRecord(value, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest', 'learningObservations'] });
+  const row = readExactDataRecord(value, { required: ['id', 'projectId', 'version', 'evidence'], optional: OPTIONAL_METHOD_ROW_KEYS });
   const version = row ? parseStoredGeneralImageMethodVersion(row.version) : null;
   const evidence = row ? parseEvidence(row.evidence, true) : null;
-  return row && row.projectId === projectId && version && evidence && (evidence.sampleProof ? version.definition.schema === 'general-image-method-v6' && evidence.sampleProof.methodContentDigest === version.contentDigest && digest(row.evidenceDigest) : validPreparationEvidence(version, evidence)) && (version.definition.artifact.kind === 'image-service' || evidence.serviceContextDigest === undefined)
+  const validRecipeMeta = row !== null
+    && (row.sourceProjectName === undefined || validSourceProjectName(row.sourceProjectName))
+    && (row.samplePreviewDataUrl === undefined || isBoundedLocalLibraryThumbnail(row.samplePreviewDataUrl));
+  return row && validRecipeMeta && row.projectId === projectId && version && evidence && (evidence.sampleProof ? version.definition.schema === 'general-image-method-v6' && evidence.sampleProof.methodContentDigest === version.contentDigest && digest(row.evidenceDigest) : row.sourceProjectName === undefined && row.samplePreviewDataUrl === undefined && validPreparationEvidence(version, evidence)) && (version.definition.artifact.kind === 'image-service' || evidence.serviceContextDigest === undefined)
     && (!evidence.qualification || evidence.qualification.methodContentDigest === version.contentDigest
-      && (version.definition.artifact.kind !== 'image-service' || evidence.serviceContextDigest !== undefined)) && (row.evidenceDigest === undefined || digest(row.evidenceDigest)) && (!evidence.sourceDigest || digest(row.evidenceDigest)) && row.id === key(projectId, version.methodId, version.contentDigest) ? { version, evidence, evidenceDigest: typeof row.evidenceDigest === 'string' ? row.evidenceDigest : null, record: row,
-      baseBytes: methodLibraryBaseBytes(row), learning: readMethodLibrarySidecar(row, version) } : null;
+      && (version.definition.artifact.kind !== 'image-service' || evidence.serviceContextDigest !== undefined)) && (row.evidenceDigest === undefined || digest(row.evidenceDigest)) && (!evidence.sourceDigest || digest(row.evidenceDigest)) && row.id === key(projectId, version.methodId, version.contentDigest) ? { version, evidence, evidenceDigest: typeof row.evidenceDigest === 'string' ? row.evidenceDigest : null,
+      ...(typeof row.sourceProjectName === 'string' ? { sourceProjectName: row.sourceProjectName } : {}),
+      ...(typeof row.samplePreviewDataUrl === 'string' ? { samplePreviewDataUrl: row.samplePreviewDataUrl } : {}),
+      record: row, baseBytes: methodLibraryBaseBytes(row), learning: readMethodLibrarySidecar(row, version) } : null;
 }
 
 type ReadProjectMethodsResult = GeneralImageMethodList | Readonly<{ status: 'empty' }>;
@@ -218,15 +238,21 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
     });
     const selectedLearning = learning.flatMap(item => item.qualified && !item.warning && item.observations.length
       ? [Object.freeze({ methodId: item.methodId, contentDigest: item.contentDigest, observations: item.observations })] : []);
+    const recipeMeta = hydrated.flatMap(row => row.sourceProjectName || row.samplePreviewDataUrl ? [Object.freeze({
+      methodId: row.version.methodId,
+      contentDigest: row.version.contentDigest,
+      ...(row.sourceProjectName ? { sourceProjectName: row.sourceProjectName } : {}),
+      ...(row.samplePreviewDataUrl ? { samplePreviewDataUrl: row.samplePreviewDataUrl } : {}),
+    })] : []);
     const list: GeneralImageMethodList = { status: 'ready', ...(unavailable.length ? { unavailableMethods: Object.freeze(unavailable.map(row => row.summary)) } : {}), readOnlyHistory: Object.freeze(readOnlyHistory), learning: Object.freeze(learning), selectedLearning: Object.freeze(selectedLearning), methods: Object.freeze(methods), evidence: Object.freeze(hydrated.map(row => ({ methodId: row.version.methodId,
-      contentDigest: row.version.contentDigest, summary: row.evidence }))), selectedEvidence: Object.freeze(selectedEvidence), fence: result.fence };
+      contentDigest: row.version.contentDigest, summary: row.evidence }))), ...(recipeMeta.length ? { recipeMeta: Object.freeze(recipeMeta) } : {}), selectedEvidence: Object.freeze(selectedEvidence), fence: result.fence };
     unavailableSnapshots.set(list, unavailable);
     return list;
   } catch { return { status: 'unavailable' }; }
 }
 
 /** Caller admits only a method with a host-owned successful trial. */
-export async function saveProjectMethod(projectId: string, fenceInput: GeneralImageMethodFence, value: GeneralImageMethodVersion, stillAuthorized: () => boolean, valueEvidence: GeneralImageMethodEvidence, preparedReferenceCapability?: unknown, supportSetCapability?: unknown, recipeContext?: MethodProofContext): Promise<GeneralImageMethodSave> {
+export async function saveProjectMethod(projectId: string, fenceInput: GeneralImageMethodFence, value: GeneralImageMethodVersion, stillAuthorized: () => boolean, valueEvidence: GeneralImageMethodEvidence, preparedReferenceCapability?: unknown, supportSetCapability?: unknown, recipeContext?: MethodProofContext, recipeSaveOptions?: GeneralImageRecipeSaveOptions): Promise<GeneralImageMethodSave> {
   const fence = { ...fenceInput };
   const preparedReference = parseGeneralImageMethodPreparedReferenceCapability(preparedReferenceCapability);
   const supportSet = parseGeneralImageMethodSupportSetCapability(supportSetCapability);
@@ -236,6 +262,12 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
   // Parsing clones the qualification, so the original object must carry host-issued identity first.
   const originalEvidence = readExactDataRecord(valueEvidence, { required: ['basis', 'requirementCount'], optional: ['sourceDigest', 'serviceContextDigest', 'qualification', 'preparation', 'sampleProof'] });
   const localRecipe = value?.definition?.schema === 'general-image-method-v6';
+  const parsedOptions = recipeSaveOptions === undefined ? null : readExactDataRecord(recipeSaveOptions, { required: [], optional: ['sourceProjectName', 'samplePreviewDataUrl'] });
+  if (recipeSaveOptions !== undefined && (!localRecipe || !parsedOptions
+    || (parsedOptions.sourceProjectName !== undefined && !validSourceProjectName(parsedOptions.sourceProjectName))
+    || (parsedOptions.samplePreviewDataUrl !== undefined && !isBoundedLocalLibraryThumbnail(parsedOptions.samplePreviewDataUrl)))) return { status: 'invalid' };
+  const sourceProjectName = typeof parsedOptions?.sourceProjectName === 'string' ? parsedOptions.sourceProjectName : undefined;
+  const samplePreviewDataUrl = typeof parsedOptions?.samplePreviewDataUrl === 'string' ? parsedOptions.samplePreviewDataUrl : undefined;
   if (!originalEvidence || (localRecipe ? !recipeContext || !isIssuedMethodSampleProof(originalEvidence.sampleProof)
     : !isIssuedGeneralImageMethodQualification(originalEvidence.qualification))) return { status: 'invalid' };
   const version = localRecipe ? parseStoredGeneralImageMethodVersion(value) : parseGeneralImageMethodVersion(value, preparedReference, supportSet);
@@ -289,7 +321,15 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
       const identities = [...methods, ...retained.map(row => row.summary)];
       const uniqueMethods = new Set(identities.map(item => item.methodId));
       if ((!uniqueMethods.has(version.methodId) && uniqueMethods.size >= GENERAL_IMAGE_METHOD_LIMITS.projectMethods) || identities.filter(item => item.methodId === version.methodId).length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions) return { status: 'quota' };
-      store.put({ id: key(projectId, version.methodId, version.contentDigest), projectId, version, evidence, evidenceDigest: evidenceHash });
+      store.put({
+        id: key(projectId, version.methodId, version.contentDigest),
+        projectId,
+        version,
+        evidence,
+        evidenceDigest: evidenceHash,
+        ...(sourceProjectName ? { sourceProjectName } : {}),
+        ...(samplePreviewDataUrl ? { samplePreviewDataUrl } : {}),
+      });
       return { status: 'saved' };
     });
     if (result.status === 'saved' || result.status === 'existing' && !localRecipe) publishLibraryChange({ kind: 'looks-changed', projectId });
@@ -298,8 +338,8 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
 }
 
 /** The selection is rechecked inside the storage transaction; acceptance alone never writes a method. */
-export async function saveProjectRecipeMethod(projectId: string, fence: GeneralImageMethodFence, context: MethodProofContext, proof: MethodSampleProof, stillAuthorized: () => boolean): Promise<GeneralImageMethodSave> {
-  return saveProjectMethod(projectId, fence, context.version, stillAuthorized, { basis: 'human', requirementCount: proof.trials.length, sampleProof: proof }, undefined, undefined, context);
+export async function saveProjectRecipeMethod(projectId: string, fence: GeneralImageMethodFence, context: MethodProofContext, proof: MethodSampleProof, stillAuthorized: () => boolean, options?: GeneralImageRecipeSaveOptions): Promise<GeneralImageMethodSave> {
+  return saveProjectMethod(projectId, fence, context.version, stillAuthorized, { basis: 'human', requirementCount: proof.trials.length, sampleProof: proof }, undefined, undefined, context, options);
 }
 
 export async function deleteProjectMethod(projectId: string, fenceInput: GeneralImageMethodFence, methodId: string, contentDigest: string): Promise<GeneralImageMethodDelete> {
@@ -310,7 +350,7 @@ export async function deleteProjectMethod(projectId: string, fenceInput: General
       if (!incarnation) return { status: 'project-missing' };
       if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch) return { status: 'stale' };
       const rowKey = key(projectId, methodId, contentDigest);
-      if (!rows.some(row => readExactDataRecord(row, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest', 'learningObservations'] })?.id === rowKey)) return { status: 'missing' };
+      if (!rows.some(row => readExactDataRecord(row, { required: ['id', 'projectId', 'version', 'evidence'], optional: OPTIONAL_METHOD_ROW_KEYS })?.id === rowKey)) return { status: 'missing' };
       // Deletion revokes outstanding saves so an older task cannot recreate this version.
       store.put({ id: fenceKey(projectId), epoch: crypto.randomUUID() });
       store.delete(rowKey);

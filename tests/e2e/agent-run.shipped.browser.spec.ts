@@ -8,6 +8,8 @@ import { expect, test, type BrowserContext, type Locator, type Page } from '@pla
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { RECOVERY_REVIEW_COPY } from '@/ui/canvas/recoverySessionCopy';
 import { ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/askWorkspaceLoadCopy';
+import { LAZY_SURFACE_COPY } from '@/ui/layout/lazySurfaceCopy';
+import { HISTORY_CLEAR_COPY } from '@/lib/history/historyClearCopy';
 import { AUTOMATION_JOB_LATE_CANCEL_COPY } from '@/ui/automation/jobs/automationJobsViewModel';
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
 import { TARGET_RESULTS_REVIEW_COPY } from '@/ui/automation/jobs/target-review-lazy/targetResultsLabels';
@@ -349,6 +351,74 @@ test('works offline after first Ask open and reports the honest first-open offli
   await expect(askComposer(networkPage)).toHaveCount(0);
   expect(await shippedStatus(networkPage)).toMatchObject({ document: networkBefore.document, history: networkBefore.history, structure: networkBefore.structure });
   await networkContext.close();
+});
+
+test('loads Automation and Clear History on request, with safe cold-offline fallbacks', async ({ browser }) => {
+  const automationToggle = (page: Page) => page.getByRole('button', { name: /Automation panel/ });
+  const automationBody = (page: Page) => page.locator('[data-automation-developer-integrations]');
+  const openClearHistory = async (page: Page) => {
+    await page.getByRole('treegrid', { name: 'Layers' }).getByRole('button', { name: /^Hide / }).first().click();
+    await expect.poll(async () => (await shippedStatus(page)).history.undoCount).toBe(1);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('menuitem', { name: HISTORY_CLEAR_COPY.title }).click();
+  };
+  const clearReview = (page: Page) => page.getByRole('alertdialog', { name: HISTORY_CLEAR_COPY.title });
+
+  const cold = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await cold.newPage();
+    await prepareProLayeredDocument(page);
+    await expectServiceWorkerControlled(page);
+    await cold.setOffline(true);
+    await automationToggle(page).click();
+    await expect(page.getByRole('alert').filter({ hasText: LAZY_SURFACE_COPY.message('Automation') })).toBeVisible();
+    await expect(automationBody(page)).toHaveCount(0);
+    await automationToggle(page).click();
+    await openClearHistory(page);
+    await expect(page.getByRole('status').filter({ hasText: HISTORY_CLEAR_COPY.loadFailure })).toBeVisible();
+    await expect(clearReview(page)).toHaveCount(0);
+    await page.getByRole('button', { name: HISTORY_CLEAR_COPY.dismissLoadFailure }).click();
+    expect((await shippedStatus(page)).history).toEqual({ undoCount: 1, redoCount: 0 });
+    await expect(page.locator('#canvas-workspace')).toBeVisible();
+  } finally {
+    await cold.close();
+  }
+
+  const warm = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await warm.newPage();
+    const loads = new Set<string>();
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/(automation-panel|clear-history)-lazy\//.test(path)) loads.add(path);
+    });
+    await prepareProLayeredDocument(page);
+    await expectServiceWorkerControlled(page);
+    expect([...loads]).toEqual([]);
+    await automationToggle(page).click();
+    await expect(automationBody(page)).toBeAttached();
+    expect([...loads]).toEqual([expect.stringContaining('/automation-panel-lazy/')]);
+    await automationToggle(page).click();
+    await openClearHistory(page);
+    await expect(clearReview(page)).toBeVisible();
+    expect([...loads]).toEqual([expect.stringContaining('/automation-panel-lazy/'), expect.stringContaining('/clear-history-lazy/')]);
+    await clearReview(page).getByRole('button', { name: HISTORY_CLEAR_COPY.cancel }).click();
+
+    await warm.setOffline(true);
+    await page.reload();
+    await awaitAutomationBridge(page);
+    await openShippedLayeredSample(page);
+    await enterProWorkspace(page);
+    await automationToggle(page).click();
+    await expect(automationBody(page)).toBeAttached();
+    await automationToggle(page).click();
+    await openClearHistory(page);
+    await expect(clearReview(page)).toBeVisible();
+    await clearReview(page).getByRole('button', { name: HISTORY_CLEAR_COPY.cancel }).click();
+    expect((await shippedStatus(page)).history).toEqual({ undoCount: 1, redoCount: 0 });
+  } finally {
+    await warm.close();
+  }
 });
 
 // These journeys exercise the built standalone app through the public UI and

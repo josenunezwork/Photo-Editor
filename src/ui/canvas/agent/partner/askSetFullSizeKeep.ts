@@ -17,7 +17,7 @@ import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import {
-  applyOperationsPreviewRgba,
+  applySetPreviewOperationsRgba,
   prepareAskFramedToneRegions,
   prepareAskToneRegions,
   renderAskRegionalTone,
@@ -397,7 +397,7 @@ export async function renderAskSetInspectionPair(
   }
   const { width, height } = filled;
   const afterRgba = !unframed && request.operations.length > 0
-    ? applyOperationsPreviewRgba(tonedRgba, width, height, request.operations)
+    ? applySetPreviewOperationsRgba(tonedRgba, width, height, request.operations)
     : tonedRgba;
   const [beforePng, afterPng] = await Promise.all([
     encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba),

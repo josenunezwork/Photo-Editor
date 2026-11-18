@@ -10,15 +10,15 @@ describe('project grid view preferences', () => {
   beforeEach(() => localStorage.clear());
   it('retains criteria, sort, selection, scroll and tile preferences independently per project', () => {
     writeProjectGridView('a', { query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 450 });
-    writeProjectGridView('a', { square: true, size: 2 });
-    expect(readProjectGridView('a')).toMatchObject({ query: { title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 450, square: true, size: 2 });
-    expect(readProjectGridView('b')).toMatchObject({ query: EMPTY_PROJECT_PHOTO_QUERY, sort: 'added', selected: [], scrollTop: 0 });
+    writeProjectGridView('a', { square: true, groupByProduct: true, size: 2 });
+    expect(readProjectGridView('a')).toMatchObject({ query: { title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 450, square: true, groupByProduct: true, size: 2 });
+    expect(readProjectGridView('b')).toMatchObject({ query: EMPTY_PROJECT_PHOTO_QUERY, sort: 'added', selected: [], scrollTop: 0, groupByProduct: false });
   });
   it('rejects broken or unbounded saved preferences', () => {
     localStorage.setItem('gimpshop.projectGrid.v1:a', '{');
     expect(readProjectGridView('a').size).toBe(1);
-    localStorage.setItem('gimpshop.projectGrid.v1:a', JSON.stringify({ size: 100, sort: 'oops', scrollTop: -20, selected: [null, 42, 'ok'], query: { title: 'x'.repeat(900), rating: 99, source: 'nonsense' } }));
-    expect(readProjectGridView('a')).toMatchObject({ size: 1, sort: 'added', scrollTop: 0, selected: ['ok'], query: { rating: 'any', source: 'any' } });
+    localStorage.setItem('gimpshop.projectGrid.v1:a', JSON.stringify({ size: 100, sort: 'oops', scrollTop: -20, selected: [null, 42, 'ok'], query: { title: 'x'.repeat(900), rating: 99, source: 'nonsense', size: 'huge', shape: 'round', lookState: 'bogus' } }));
+    expect(readProjectGridView('a')).toMatchObject({ size: 1, sort: 'added', scrollTop: 0, selected: ['ok'], query: { rating: 'any', source: 'any', size: 'any', shape: 'any', lookState: 'any' } });
     expect(readProjectGridView('a').query.title).toHaveLength(512);
   });
   it('moves by actual columns and stops at project boundaries', () => {

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PixelBuffer } from './encode';
 import { normalizeExportMetadata } from './metadata';
-import { encodePdf, type PdfStreamCompressor } from './pdf';
+import { encodePdf, encodePdfPages, type PdfStreamCompressor } from './pdf';
 
 const latin1 = new TextDecoder('latin1');
 const asciiEncoder = new TextEncoder();
@@ -286,5 +286,28 @@ describe('encodePdf', () => {
       .rejects.toThrow(/complete JPEG/i);
     await expect(encodePdf({ kind: 'rgba', pixels: { width: 2, height: 2, data: new Uint8Array(8) } }))
       .rejects.toThrow(/does not match/i);
+  });
+
+  it('assembles a multi-page PDF with distinct page streams, US Letter density, and valid xref entries', async () => {
+    const jpegA = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x11, 0x22, 0xff, 0xd9]);
+    const jpegB = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x33, 0x44, 0xff, 0xd9]);
+    const rgbaPage = pixels(2, 1, [240, 241, 242, 255, 10, 20, 30, 255]);
+    const bytes = await encodePdfPages([
+      { kind: 'jpeg', data: jpegA, width: 1275, height: 1650 },
+      { kind: 'jpeg', data: jpegB, width: 1275, height: 1650 },
+      { kind: 'rgba', pixels: rgbaPage },
+    ], { compressor: zlibCompressor, resolution: 150 });
+    const text = latin1.decode(bytes);
+
+    expect(text).toContain('/Type /Pages /Kids [3 0 R 6 0 R 9 0 R] /Count 3');
+    expect(text).toContain('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>');
+    expect(text).toContain('6 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 8 0 R >> >> /Contents 7 0 R >>');
+    expect(text).toContain('9 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 0.96 0.48] /Resources << /XObject << /Im0 11 0 R >> >> /Contents 10 0 R >>');
+    expect(Array.from(objectStream(bytes, 5).stream)).toEqual(Array.from(jpegA));
+    expect(Array.from(objectStream(bytes, 8).stream)).toEqual(Array.from(jpegB));
+    expect(Array.from(inflateSync(objectStream(bytes, 11).stream))).toEqual([240, 241, 242, 10, 20, 30]);
+    assertClassicXref(bytes, 11);
+
+    await expect(encodePdfPages([])).rejects.toThrow(/at least one page/i);
   });
 });

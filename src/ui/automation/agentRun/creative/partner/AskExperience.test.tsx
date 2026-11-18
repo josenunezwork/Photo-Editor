@@ -16,7 +16,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
@@ -1876,5 +1876,34 @@ describe('set starting points', () => {
     const compiled = readAskSetRequest(ASK_SET_STARTERS[0]!.text, { hasOpenDocument: false, availableSetCount: 5 });
     expect(compiled).toMatchObject({ subjectFilter: 'all', backgroundFill: { hex: '#ffffff', transparent: false } });
     expect(compiled?.engineStepWords).toBeNull();
+  });
+
+  it('submits every shop set starter directly as an on-device set request', async () => {
+    const onInput = vi.fn();
+    const ids = ['s0', 's1', 's2', 's3'];
+    useLibraryStore.setState({ hubProjectId: 'shop-starters', projects: [{ id: 'shop-starters', name: 'Shop', createdAt: 1, updatedAt: 1,
+      documents: ids.map(id => ({
+        id, title: id, width: 1000, height: 1000, source: { kind: 'snapshot', tileDocumentId: id },
+        photoMeasurements: {
+          sourceKey: id, fileKey: id,
+          evidence: {
+            version: 1, width: 100, height: 100, sharpness: 100, sharpnessRegion: 'subject',
+            exposure: { mean: 0.5, median: 0.5, shadowsClipped: 0, highlightsClipped: 0 },
+            noise: 1, colourCast: { red: 0, green: 0, blue: 0, strength: 0 }, hash: '0'.repeat(16),
+            subject: { area: 0.4, x: 0.5, y: 0.5, method: 'plain-background' },
+          },
+        },
+      })) }] as never });
+    rememberProjectPhotoSelection('shop-starters', ids);
+    const mounted = render(<AskExperience {...props({ view: noSource(), onInput })} canAdmitProjectSet onMakeConsistent={vi.fn()} />);
+    const starters = await waitFor(() => {
+      const found = mounted.container.querySelector('[data-ask-set-starters="true"]');
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    for (const starter of ASK_SHOP_SET_STARTERS) {
+      fireEvent.click(within(starters).getByRole('button', { name: starter.label }));
+      expect(onInput).toHaveBeenLastCalledWith({ type: 'submit', text: starter.text, context: null });
+    }
   });
 });

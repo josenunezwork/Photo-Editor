@@ -24,7 +24,7 @@ const budget = { maxDepth: 16, maxNodes: 5000, maxStringCodeUnits: 80000, maxUtf
 export function readUnavailableMethodRow(value: unknown, projectId: string): GeneralImageUnavailableMethodRow | null {
   try {
     const bytes = canonicalStableJson(value, budget);
-    const row = readExactDataRecord(value, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest', 'learningObservations'] });
+    const row = readExactDataRecord(value, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest', 'learningObservations', 'sourceProjectName', 'samplePreviewDataUrl'] });
     const version = row && readExactDataRecord(row.version, { required: ['methodId', 'version', 'contentDigest', 'parentDigest', 'definition', 'provenance'] });
     const definition = version && readExactDataRecord(version.definition, { required: ['schema', 'name', 'purpose', 'appliesWhen', 'excludes', 'guidance', 'parameters', 'referenceSlots', 'artifact'], optional: ['regionPreparation'] });
     if (!row || row.projectId !== projectId || !version || !definition || typeof definition.schema !== 'string' || !/^general-image-method-v[1-9][0-9]{0,3}$/.test(definition.schema)) return null;

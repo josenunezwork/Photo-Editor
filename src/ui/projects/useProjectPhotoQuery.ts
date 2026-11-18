@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { sortDocuments, type DocumentSortOrder } from './browserModel';
 import {
@@ -10,7 +11,8 @@ import { readProjectGridView, writeProjectGridView } from './projectGridViewStat
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 
 /** Criteria are local project view preferences and survive editor visits. */
-export function useProjectPhotoQuery(projectId: string, documents: readonly LibraryDocumentRef[], sort: DocumentSortOrder, initialQuery?: ProjectPhotoQuery) {
+export function useProjectPhotoQuery(projectId: string, documents: readonly LibraryDocumentRef[], sort: DocumentSortOrder,
+  initialQuery?: ProjectPhotoQuery, lookStates?: ReadonlyMap<string, ProjectPhotoLookState>) {
   const initialScope = () => ({ projectId, ...readProjectGridView(projectId),
     ...(initialQuery ? { query: initialQuery, expanded: true } : {}), resetVersion: 0 });
   const [scope, setScope] = useState(initialScope);
@@ -31,7 +33,7 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
     ...current, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, resetVersion: current.resetVersion + 1,
   }), [projectId]);
   const setExpanded = (value: boolean) => setScope(current => current.projectId !== projectId ? current : { ...current, expanded: value });
-  const visibleDocuments = useMemo(() => sortDocuments(filterProjectPhotos(documents, query), sort), [documents, query, sort]);
+  const visibleDocuments = useMemo(() => sortDocuments(filterProjectPhotos(documents, query, lookStates), sort), [documents, lookStates, query, sort]);
   const cameraOptions = useMemo(() => projectPhotoCameraOptions(documents, query.camera), [documents, query.camera]);
   const sourceInventory = useMemo(() => projectSourceInventory(documents), [documents]);
   return { query, expanded, change, clear, setExpanded, visibleDocuments, cameraOptions, sourceInventory, titleInputRef, resetVersion: scope.resetVersion,

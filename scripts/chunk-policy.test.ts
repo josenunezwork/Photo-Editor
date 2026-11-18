@@ -598,6 +598,7 @@ const REVIEWED_WORKFLOW_FAMILIES = [
   ['color-comparison', chunkPolicy.COLOR_COMPARISON_ON_DEMAND_CHUNK_NAMES, chunkPolicy.colorComparisonOnDemandChunkRoot],
   ['library-organization', chunkPolicy.LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES, chunkPolicy.libraryOrganizationOnDemandChunkRoot],
   ['project-duplicates', chunkPolicy.PROJECT_DUPLICATES_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectDuplicatesOnDemandChunkRoot],
+  ['project-families', chunkPolicy.PROJECT_FAMILIES_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectFamiliesOnDemandChunkRoot],
   ['selection-refinement', chunkPolicy.SELECTION_REFINEMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.selectionRefinementOnDemandChunkRoot],
   ['mask-reuse', chunkPolicy.MASK_REUSE_ON_DEMAND_CHUNK_NAMES, chunkPolicy.maskReuseOnDemandChunkRoot],
   ['gradient-ramp', chunkPolicy.GRADIENT_RAMP_ON_DEMAND_CHUNK_NAMES, chunkPolicy.gradientRampOnDemandChunkRoot],
@@ -684,7 +685,7 @@ describe('marketplace shared numerical leaf', () => {
 describe('editor first-use codec routing', () => {
   it('registers the PSD codec and vendor as independent first-use chunks', () => {
     expect([...chunkPolicy.EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES]).toEqual([
-      'content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint',
+      'content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict',
     ]);
   });
 });

@@ -1,0 +1,176 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectMethodResultRow } from './projectMethodFlow';
+import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
+import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const THUMB = 'data:image/png;base64,iVBORw0KGgo=';
+
+function makeProject(ids: readonly string[], options: { nullThumbIds?: ReadonlySet<string> } = {}): LibraryProject {
+  return {
+    id: 'shop',
+    name: 'Shop Catalogue',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: ids.map((id, index) => ({
+      id,
+      title: `Photo ${id}`,
+      width: index < 3 ? 320 : 1000,
+      height: index < 3 ? 320 : 1000,
+      layerCount: 1,
+      thumbnail: options.nullThumbIds?.has(id) ? null : THUMB,
+      addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: `tile-${id}` },
+    })),
+  };
+}
+
+function row(ordinal: number, documentRefId: string, extra: Partial<ProjectMethodResultRow> = {}): ProjectMethodResultRow {
+  return {
+    ordinal,
+    documentRefId,
+    state: 'needs-check',
+    reason: 'Needs check',
+    ...extra,
+  };
+}
+
+describe('ProjectMethodNeedCheckGroups', () => {
+  it('shows the labelled original thumbnail when no candidate exists and never renders an empty box', () => {
+    const project = makeProject(['with-thumb', 'without-thumb'], {
+      nullThumbIds: new Set(['without-thumb']),
+    });
+    const rows = [
+      row(0, 'with-thumb', { failure: { failures: ['source-enlargement-required'] } }),
+      row(1, 'without-thumb', { failure: { failures: ['source-enlargement-required'] } }),
+    ];
+
+    render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-1"
+        onOpenInEditor={vi.fn()}
+        project={project}
+        rows={rows}
+        terminal
+      />,
+    );
+
+    const firstCard = within(screen.getByRole('heading', { name: 'Photo with-thumb' }).closest('li')!);
+    expect(firstCard.getByText(COPY.original)).toBeTruthy();
+    expect(firstCard.getByRole('img', { name: 'Photo with-thumb' }).getAttribute('src')).toBe(THUMB);
+
+    const secondCard = within(screen.getByRole('heading', { name: 'Photo without-thumb' }).closest('li')!);
+    expect(secondCard.getByText(COPY.original)).toBeTruthy();
+    expect(secondCard.queryByRole('img')).toBeNull();
+    expect(secondCard.getByText(COPY.samplePreviewUnavailable)).toBeTruthy();
+  });
+
+  it('shows the result draft labelled Draft when a candidate preview exists', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const project = makeProject(['draft-photo']);
+    const rows = [
+      row(0, 'draft-photo', {
+        hasCandidate: true,
+        failure: { failures: ['background-residual:outside-method-threshold'] },
+      }),
+    ];
+    const readCandidate = vi.fn().mockResolvedValue({
+      candidate: {
+        preview: { width: 2, height: 2, rgba: new Uint8Array(16).fill(220) },
+      },
+    });
+
+    render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-draft"
+        project={project}
+        readCandidate={readCandidate}
+        rows={rows}
+        terminal
+      />,
+    );
+
+    const draftImg = await screen.findByRole('img', { name: `Photo draft-photo ${COPY.resultDraft}` });
+    const card = within(draftImg.closest('li')!);
+    expect(card.getByText(COPY.resultDraft)).toBeTruthy();
+    expect(card.queryByText(COPY.original)).toBeNull();
+    expect(readCandidate).toHaveBeenCalledExactlyOnceWith('job-draft', 0);
+  });
+
+  it('calls out with each group’s exact photo ids for Try Again and Select in Project, and explains groups under 3', () => {
+    const ids = ['s1', 's2', 's3', 'c1', 'c2', 'b1', 'b2', 'b3'];
+    const project = makeProject(ids);
+    const rows: ProjectMethodResultRow[] = [
+      row(0, 'c1', { failure: { failures: ['cropped-at-source-frame'], borderContact: 0.2 } }),
+      row(1, 'c2', { failure: { failures: ['cropped-at-source-frame'], borderContact: 0.05 } }),
+      row(2, 's1', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 320, height: 320 } } }),
+      row(3, 's2', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 320, height: 320 } } }),
+      row(4, 's3', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 320, height: 320 } } }),
+      row(5, 'b1', { failure: { failures: ['not-separated'], subjectRoute: 'busy-scene' } }),
+      row(6, 'b2', { failure: { failures: ['not-separated'], subjectRoute: 'busy-scene' } }),
+      row(7, 'b3', { failure: { failures: ['not-separated'], subjectRoute: 'busy-scene' } }),
+    ];
+
+    const onTryGroupAgain = vi.fn();
+    const onSelectInProject = vi.fn();
+    const onOpenInEditor = vi.fn();
+
+    const { container } = render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-groups"
+        onOpenInEditor={onOpenInEditor}
+        onSelectInProject={onSelectInProject}
+        onTryGroupAgain={onTryGroupAgain}
+        project={project}
+        rows={rows}
+        terminal
+      />,
+    );
+
+    const groupEls = [...container.querySelectorAll<HTMLDetailsElement>('[data-project-method-check-group]')];
+    expect(groupEls.map(el => el.dataset.projectMethodCheckGroup)).toEqual([
+      'would-enlarge',
+      'busy-background',
+      'cropped-at-edge',
+    ]);
+    expect(groupEls.every(el => el.open)).toBe(true);
+
+    // 3-photo enlarge group: both Try Again and Select are shown and pass exact group IDs.
+    const enlargeGroup = within(groupEls[0]!);
+    expect(enlargeGroup.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['would-enlarge'].title, 3))).toBeTruthy();
+    fireEvent.click(enlargeGroup.getByRole('button', { name: COPY.tryGroupAgain(3) }));
+    expect(onTryGroupAgain).toHaveBeenCalledExactlyOnceWith(['s1', 's2', 's3']);
+    fireEvent.click(enlargeGroup.getByRole('button', { name: COPY.selectGroupInProject(3) }));
+    expect(onSelectInProject).toHaveBeenCalledWith(['s1', 's2', 's3']);
+
+    // 3-photo busy-scene group: settings cannot fix a busy scene, so only Select in Project is shown.
+    const busyGroup = within(groupEls[1]!);
+    expect(busyGroup.queryByRole('button', { name: COPY.tryGroupAgain(3) })).toBeNull();
+    fireEvent.click(busyGroup.getByRole('button', { name: COPY.selectGroupInProject(3) }));
+    expect(onSelectInProject).toHaveBeenCalledWith(['b1', 'b2', 'b3']);
+
+    // 2-photo cropped group: retryable reason with < 3 photos explains plainly and offers Select in Project (ordered nearest-miss first: c2 then c1).
+    const croppedGroup = within(groupEls[2]!);
+    expect(croppedGroup.queryByRole('button', { name: COPY.tryGroupAgain(2) })).toBeNull();
+    expect(croppedGroup.getByText(COPY.tryGroupTooFew)).toBeTruthy();
+    fireEvent.click(croppedGroup.getByRole('button', { name: COPY.selectGroupInProject(2) }));
+    expect(onSelectInProject).toHaveBeenCalledWith(['c2', 'c1']);
+
+    // Per-card Open in Editor remains intact.
+    fireEvent.click(croppedGroup.getAllByRole('button', { name: COPY.openInEditor })[0]!);
+    expect(onOpenInEditor).toHaveBeenCalledExactlyOnceWith('c2', expect.any(HTMLButtonElement));
+  });
+});

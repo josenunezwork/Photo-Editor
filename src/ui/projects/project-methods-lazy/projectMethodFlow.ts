@@ -1,7 +1,7 @@
 import type { ProjectMethodKeepReconciliation, ProjectMethodUndoReconciliation } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
-import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
+import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageRecipeSaveOptions } from '@/lib/automation/generalImage/methodLibrary';
 import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
@@ -22,9 +22,11 @@ import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automatio
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectMethodReasonText } from './projectMethodsCopy';
+import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { assessProjectSampleSubject, projectMethodSubjectFraming, UNASSESSED_PROJECT_SAMPLE, type ProjectMethodSubjectFraming, type ProjectSampleSubject } from './projectMethodSampleSubject';
+import { storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
-import { libraryThumbnailDataUrl } from '@/lib/library/libraryDb';
+import { libraryThumbnailDataUrl, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 
 export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
 
@@ -32,6 +34,19 @@ export type ProjectMethodSourceReader = (project: LibraryProject, documentRefId:
 export async function localThumbnailDataUrl(ref: Pick<LibraryDocumentRef, 'thumbnail'>): Promise<string | null> {
   const value = await libraryThumbnailDataUrl(ref.thumbnail).catch(() => null);
   return isBoundedLocalLibraryThumbnail(value) ? value : null;
+}
+
+/** Batch-resolves stored thumbnail references in one IndexedDB read per slice so large catalogues open immediately. */
+export async function localThumbnailDataUrls(refs: readonly Pick<LibraryDocumentRef, 'thumbnail'>[]): Promise<(string | null)[]> {
+  const stored = await readLibraryThumbnailRecords(refs.map(ref => ref.thumbnail)).catch(() => new Map());
+  return Promise.all(refs.map(async ref => {
+    const value = ref.thumbnail;
+    if (!value) return null;
+    if (isBoundedLocalLibraryThumbnail(value)) return value;
+    const record = stored.get(value);
+    const url = record ? storedThumbnailDataUrl(record) : await libraryThumbnailDataUrl(value).catch(() => null);
+    return isBoundedLocalLibraryThumbnail(url) ? url : null;
+  }));
 }
 
 // ── Samples ─────────────────────────────────────────────────────────────────
@@ -56,7 +71,11 @@ export function projectSampleFeatures(pixels: ThumbnailPixels | null, anchorClip
   }));
   const alpha = transparent / (width * height);
   const plainBackground = Math.max(0, Math.min(1, 1 - spread / 48));
-  const subject = assessProjectSampleSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, false, anchorClipped);
+  // Opaque thumbnails already supply border and tone features; full cutout segmentation runs only on the chosen
+  // originals in the worker so opening a large catalogue never blocks on unchosen photos.
+  const subject = transparent > 0
+    ? assessProjectSampleSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, false, anchorClipped)
+    : UNASSESSED_PROJECT_SAMPLE;
   return { group: alpha > 0.01 ? 'Transparent background' : plainBackground >= 0.7 ? 'Plain background' : 'Busy background',
     alpha, plainBackground, tone: luminance / (width * height), materialRisk: null,
     ...(projectSampleFound(subject) ? subject : UNASSESSED_PROJECT_SAMPLE) };
@@ -147,14 +166,20 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
 }
 export const acceptProjectSample = (trial: ProjectSampleTrial) => trial.trial ? acceptMethodSampleTrial(trial.trial) : Promise.resolve(false);
 
+const issuedSamplePreviews = new WeakMap<MethodSampleProof, string>();
+
 /** The proof binds the exact context in force when every sample was accepted. */
 export async function proveProjectMethod(version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'], trials: readonly ProjectSampleTrial[], name?: string) {
   if (trials.some(t => !t.trial || !t.witness)) return null;
   const context: MethodProofContext = { version, parameters, samples: trials.map(t => t.witness!) };
   const checked = trials.map(t => t.trial!);
-  if (name !== undefined) return nameMethodSampleProof(context, checked, name);
-  const proof = await createMethodSampleProof(context, checked);
-  return proof ? { context, proof } : null;
+  const proved = name !== undefined ? await nameMethodSampleProof(context, checked, name) : await createMethodSampleProof(context, checked).then(proof => proof ? { context, proof } : null);
+  if (proved) {
+    const passed = checked.find(trial => trial.result.status === 'checks-passed');
+    const preview = passed && passed.result.status === 'checks-passed' ? rgbaPreviewDataUrl(passed.result.candidate.preview) : null;
+    if (preview) issuedSamplePreviews.set(proved.proof, preview);
+  }
+  return proved;
 }
 
 export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
@@ -162,7 +187,7 @@ export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
  * Save checks the proof against the context the person sees now. A change after the samples were accepted makes the proof
  * stale and nothing is written.
  */
-export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null): Promise<ProjectMethodSaveOutcome> {
+export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null, options?: GeneralImageRecipeSaveOptions): Promise<ProjectMethodSaveOutcome> {
   const existing = await readProjectMethods(projectId);
   if (existing.status !== 'ready' && existing.status !== 'empty') return 'failed';
   const view = await methodVersionView(current, proof, existing.status === 'ready' ? existing.methods : []);
@@ -170,13 +195,19 @@ export async function saveProvenProjectMethod(projectId: string, current: Method
   if (!view.canSave) return view.saved ? 'saved' : 'quota';
   const list = existing.status === 'ready' ? existing : await listProjectMethods(projectId);
   if (list.status !== 'ready') return 'failed';
-  const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true);
+  const trimmedSource = options?.sourceProjectName?.trim().slice(0, 256);
+  const previewUrl = options?.samplePreviewDataUrl ?? issuedSamplePreviews.get(proof);
+  const saveOptions = trimmedSource || previewUrl ? {
+    ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
+    ...(previewUrl ? { samplePreviewDataUrl: previewUrl } : {}),
+  } : undefined;
+  const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true, saveOptions);
   return saved.status === 'saved' || saved.status === 'existing' ? 'saved'
     : saved.status === 'quota' ? 'quota' : saved.status === 'invalid' || saved.status === 'stale' ? 'stale' : 'failed';
 }
 
 // ── Saved methods ───────────────────────────────────────────────────────────
-export { readSavedProjectMethods, type SavedProjectMethod } from './projectMethodSavedLooks';
+export { readSavedProjectMethods, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodSavedLooks';
 /** A rename or change makes a successor version; the old version and its proof stay untouched. */
 export async function successorProjectMethod(base: GeneralImageMethodVersion, history: readonly GeneralImageMethodVersion[], next: GeneralImageMethodVersion) {
   const edited = await editMethodVersion(base, history, { definition: next.definition });
@@ -248,11 +279,30 @@ export async function projectMethodRunSubmission(project: LibraryProject, versio
 }
 
 // ── Review ──────────────────────────────────────────────────────────────────
+export interface ProjectMethodFailedCheck {
+  readonly metric: string;
+  readonly required: boolean;
+  readonly status: string;
+  readonly value: number | null;
+}
+
+export interface ProjectMethodFailureSummary {
+  readonly failures: readonly string[];
+  readonly subjectRoute?: string;
+  readonly subjectConfidence?: number;
+  readonly borderContact?: number;
+  readonly sourceSize?: { readonly width: number; readonly height: number };
+  readonly checks?: readonly ProjectMethodFailedCheck[];
+  readonly hasDraft?: true;
+}
+
 export interface ProjectMethodResultRow {
   readonly ordinal: number;
   readonly documentRefId: string;
   readonly state: 'pending' | 'running' | 'changed' | 'needs-check' | 'kept' | 'undone' | 'uncertain';
   readonly reason: string | null;
+  readonly failure?: ProjectMethodFailureSummary;
+  readonly hasCandidate?: true;
   readonly missing?: true;
   readonly undoneOperationId?: string;
   readonly staleLook?: true;
@@ -304,12 +354,47 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
     let failures: string[] = [];
     let subjectRoute: string | undefined;
     let derivedSummary: LocalMethodDerivedSummary | undefined;
+    let failure: ProjectMethodFailureSummary | undefined;
     try {
       const receipt: unknown = item.methodFailureJson ? JSON.parse(item.methodFailureJson) : null;
-      const summary = receipt as { failures?: unknown; subject?: { route?: unknown } } | null;
+      const summary = receipt as {
+        failures?: unknown;
+        outputPixelDigest?: unknown;
+        source?: { width?: unknown; height?: unknown };
+        subject?: { route?: unknown; confidence?: unknown; borderContact?: unknown };
+        checks?: unknown;
+      } | null;
       const recorded = summary?.failures;
       if (typeof summary?.subject?.route === 'string') subjectRoute = summary.subject.route;
       if (Array.isArray(recorded)) failures = recorded.filter((reason): reason is string => typeof reason === 'string');
+      if (summary && typeof summary === 'object') {
+        const subjectConfidence = typeof summary.subject?.confidence === 'number' && Number.isFinite(summary.subject.confidence)
+          ? summary.subject.confidence : undefined;
+        const borderContact = typeof summary.subject?.borderContact === 'number' && Number.isFinite(summary.subject.borderContact)
+          ? summary.subject.borderContact : undefined;
+        const sw = summary.source?.width, sh = summary.source?.height;
+        const sourceSize = typeof sw === 'number' && Number.isFinite(sw) && sw > 0 && typeof sh === 'number' && Number.isFinite(sh) && sh > 0
+          ? { width: sw, height: sh } : undefined;
+        const checks = Array.isArray(summary.checks)
+          ? summary.checks.flatMap(entry => {
+              if (!entry || typeof entry !== 'object') return [];
+              const c = entry as { metric?: unknown; required?: unknown; status?: unknown; value?: unknown };
+              if (typeof c.metric !== 'string' || typeof c.required !== 'boolean' || typeof c.status !== 'string') return [];
+              return [{ metric: c.metric, required: c.required, status: c.status,
+                value: typeof c.value === 'number' && Number.isFinite(c.value) ? c.value : null }];
+            })
+          : undefined;
+        const hasDraft = typeof summary.outputPixelDigest === 'string' && summary.outputPixelDigest.length > 0 ? true : undefined;
+        failure = {
+          failures,
+          ...(subjectRoute ? { subjectRoute } : {}),
+          ...(subjectConfidence !== undefined ? { subjectConfidence } : {}),
+          ...(borderContact !== undefined ? { borderContact } : {}),
+          ...(sourceSize ? { sourceSize } : {}),
+          ...(checks?.length ? { checks } : {}),
+          ...(hasDraft ? { hasDraft: true } : {}),
+        };
+      }
     } catch { /* Missing failure details leave the original skip reason available. */ }
     if (item.methodResult?.executionJson) {
       try {
@@ -320,12 +405,14 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
     const notes = describeMethodResultNotes(derivedSummary);
     const state = projectMethodReviewItemState(item, keep ?? null);
     rows.push({ ordinal, documentRefId, state,
+      ...(item.methodResult ? { hasCandidate: true } : {}),
       ...(peerBusy ? { peerBusy: true } : {}),
       ...(state === 'undone' && undoneOperationId ? { undoneOperationId } : {}),
       ...(projectMethodItemHasStaleLook(item) ? { staleLook: true } : {}),
       ...(notes.enlargement !== null && notes.enlargementLabel ? { enlargement: notes.enlargement, enlargementLabel: notes.enlargementLabel } : {}),
       ...(notes.marginAdjusted ? { marginAdjusted: true as const, ...(notes.effectiveMargin !== null ? { effectiveMargin: notes.effectiveMargin } : {}) } : {}),
       ...(notes.markAction ? { markAction: notes.markAction } : {}),
+      ...(state === 'needs-check' && failure ? { failure } : {}),
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
   }
   return rows;

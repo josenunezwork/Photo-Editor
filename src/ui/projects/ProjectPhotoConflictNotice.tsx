@@ -11,7 +11,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectDocumentLink, projectPhotoIsStale, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
-import { RELOAD_BUTTON_ID, setCanvasConflictReloadButton } from './projectPhotoConflictPlacement';
+import { RELOAD_BUTTON_ID, setCanvasConflictTarget } from './projectPhotoConflictPlacement';
 import { refreshProjectPhotoCache, saveProjectEdit } from './saveProjectEdit';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { editableSnapshotDecision } from './projectSnapshotModel';
@@ -60,7 +60,7 @@ async function reloadLatest(actions: CanvasActions, project: LibraryProject, ref
   return true;
 }
 
-interface Props {
+export interface ProjectPhotoConflictNoticeProps {
   actions: CanvasActions;
   project: LibraryProject;
   photo: LibraryDocumentRef;
@@ -75,7 +75,7 @@ interface Props {
 
 const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary hover:bg-hover disabled:opacity-50';
 
-export function ProjectPhotoConflictNotice({ actions, project, photo, document, tabId, busy, forced, onSaveAsNew, onReloaded, editor }: Props) {
+export function ProjectPhotoConflictNotice({ actions, project, photo, document, tabId, busy, forced, onSaveAsNew, onReloaded, editor }: ProjectPhotoConflictNoticeProps) {
   const [reloading, setReloading] = useState(false);
   const [failure, setFailure] = useState(false);
   const head = projectPhotoHead(photo);
@@ -85,7 +85,7 @@ export function ProjectPhotoConflictNotice({ actions, project, photo, document, 
     <p role="alert">{projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))}</p>
     {failure ? <p role="status">{COPY.reloadFailed}</p> : null}
     <div className="flex flex-wrap gap-1.5">
-      <button type="button" id={editor ? RELOAD_BUTTON_ID : undefined} ref={editor ? setCanvasConflictReloadButton : undefined}
+      <button type="button" id={editor ? RELOAD_BUTTON_ID : undefined} ref={editor ? setCanvasConflictTarget : undefined}
         className={BUTTON} disabled={busy || reloading} onClick={() => {
         setReloading(true); setFailure(false);
         void reloadLatest(actions, project, photo.id, document, tabId)

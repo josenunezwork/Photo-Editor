@@ -101,3 +101,57 @@ export async function readProjectKeptLooks(project: LibraryProject, database: Pi
   }
   return kept;
 }
+
+export type ProjectPhotoLookState = 'kept' | 'ready' | 'needs-check' | 'none';
+
+const LOOK_STATE_RANK: Record<ProjectPhotoLookState, number> = { none: 0, 'needs-check': 1, ready: 2, kept: 3 };
+const RANK_TO_LOOK_STATE: readonly ProjectPhotoLookState[] = ['none', 'needs-check', 'ready', 'kept'];
+
+function itemLookStateRank(item: AutomationJobItem, ref: LibraryDocumentRef, active: boolean): number {
+  const keep = item.methodKeep;
+  if (keep?.state === 'kept' || (keep?.state === 'undo-intent' || keep?.state === 'uncertain')
+    && keep.publication && ref.source.kind === 'snapshot' && ref.source.tileDocumentId === keep.publication.headTileDocumentId) {
+    return LOOK_STATE_RANK.kept;
+  }
+  if (item.status === 'succeeded' && item.methodResult && !keep) return LOOK_STATE_RANK.ready;
+  if (projectMethodItemHasStaleLook(item) || keep?.state === 'undone') return LOOK_STATE_RANK.none;
+  if (!active && (item.status === 'skipped' || item.status === 'uncertain'
+    || keep?.state === 'intent' || keep?.state === 'uncertain'
+    || (item.status === 'succeeded' && !item.methodResult))) {
+    return LOOK_STATE_RANK['needs-check'];
+  }
+  return LOOK_STATE_RANK.none;
+}
+
+/**
+ * Summarizes each project photo's highest-settled look state across saved job ledgers.
+ * Photos with no matching job record are absent from the returned map and read as `'none'`.
+ */
+export async function readProjectPhotoLookStates(
+  project: LibraryProject,
+  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
+  signal?: AbortSignal,
+): Promise<ReadonlyMap<string, ProjectPhotoLookState>> {
+  const photos = projectMethodPhotos(project);
+  const refs = new Map(photos.map(ref => [ref.id, ref]));
+  const ranks = new Map<string, number>();
+  const jobs = projectMethodJobs((await database.list()).jobs, project);
+  for (const job of jobs) {
+    signal?.throwIfAborted();
+    const targets = job.plan.projectMethod?.targets;
+    if (!targets?.some(target => refs.has(target.documentRefId))) continue;
+    const { items, corruptCount } = await database.listItems(job.id);
+    if (corruptCount || items.length !== targets.length
+      || items.some((item, ordinal) => item.ordinal !== ordinal || item.documentRefId !== targets[ordinal]?.documentRefId)) {
+      continue;
+    }
+    const active = !isTerminalAutomationJob(job.status);
+    for (const item of items) {
+      const ref = refs.get(item.documentRefId);
+      if (!ref) continue;
+      const rank = itemLookStateRank(item, ref, active);
+      if (rank > (ranks.get(ref.id) ?? 0)) ranks.set(ref.id, rank);
+    }
+  }
+  return new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!]));
+}

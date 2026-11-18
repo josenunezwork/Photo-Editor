@@ -3,7 +3,8 @@ import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-rea
 import { Select } from '@/ui/primitives';
 import {
   PROJECT_PHOTO_TITLE_LIMIT, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
-  type ProjectPhotoFlag, type ProjectPhotoQuery, type ProjectPhotoRating,
+  type ProjectPhotoFlag, type ProjectPhotoLookStateFilter, type ProjectPhotoQuery, type ProjectPhotoRating,
+  type ProjectPhotoShape, type ProjectPhotoSize,
 } from './projectPhotoQueryModel';
 import {
   PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoFilterSummary, projectPhotoMinimumRating, projectPhotoShownCount,
@@ -12,6 +13,19 @@ import { ProjectSourceFilterFields } from './ProjectSourceFilterFields';
 import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
 import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
 
+const SIZE_OPTIONS = [
+  { value: 'any', label: COPY.anySize }, { value: 'under-500', label: COPY.under500 },
+  { value: 'under-1000', label: COPY.under1000 }, { value: '1000-or-larger', label: COPY.atLeast1000 },
+];
+const SHAPE_OPTIONS = [
+  { value: 'any', label: COPY.anyShape }, { value: 'square', label: COPY.square },
+  { value: 'wide', label: COPY.wide }, { value: 'tall', label: COPY.tall },
+];
+const LOOK_STATE_OPTIONS = [
+  { value: 'any', label: COPY.anyLookState }, { value: 'kept', label: COPY.keptLook },
+  { value: 'ready', label: COPY.readyLook }, { value: 'needs-check', label: COPY.needsCheckLook },
+  { value: 'none', label: COPY.noLookYet },
+];
 const FLAG_OPTIONS = [
   { value: 'any', label: COPY.anyFlag }, { value: 'pick', label: COPY.pick },
   { value: 'reject', label: COPY.reject }, { value: 'unflagged', label: COPY.unflagged },
@@ -93,6 +107,17 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           <ProjectPhotoQuickFilters query={query} onChange={onChange} />
           <button aria-controls={advancedId} aria-expanded={advanced} className={BUTTON_CLASS}
             onClick={() => setAdvanced(!advanced)} type="button">{COPY.moreFilters}</button>
+        </div>
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.size}</span>
+            <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.size} options={SIZE_OPTIONS}
+              onChange={value => onChange({ size: value as ProjectPhotoSize })} value={query.size} /></div>
+          <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.shape}</span>
+            <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.shape} options={SHAPE_OPTIONS}
+              onChange={value => onChange({ shape: value as ProjectPhotoShape })} value={query.shape} /></div>
+          <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.lookState}</span>
+            <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.lookState} options={LOOK_STATE_OPTIONS}
+              onChange={value => onChange({ lookState: value as ProjectPhotoLookStateFilter })} value={query.lookState} /></div>
         </div>
         <div hidden={!advanced} id={advancedId}>
           {/* Remount only on explicit clearing so native date segments with an empty value cannot retain a partial entry. */}
