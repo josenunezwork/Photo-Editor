@@ -1,5 +1,4 @@
 import { guidedMaskSubjectShare, samplePlainBackdrop } from '@/lib/marketplace/pointProductBackdrop';
-export { guidedMaskSubjectShare } from '@/lib/marketplace/pointProductBackdrop';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';

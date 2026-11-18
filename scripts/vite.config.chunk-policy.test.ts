@@ -1028,6 +1028,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/maskSanity.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/morphology.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/plainBackgroundCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/lib/marketplace/pointProductBackdrop.ts': ['agent-set-pixels', 'marketplace-batch'],
   'src/lib/marketplace/qualification.ts': ['set-photo-math', 'marketplace-batch'],
   'src/lib/marketplace/resample.ts': ['codec-worker-pack', 'marketplace-batch'],
   'src/lib/marketplace/setSummary.ts': ['ask-set-compare', 'marketplace-batch'],
@@ -1388,6 +1389,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
 ] as const;
 
 const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/subject.ts' },

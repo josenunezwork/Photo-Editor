@@ -1,6 +1,5 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
-import { guidedMaskIsolatesSingleProduct, segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
-import { guidedMaskSubjectShare, samplePlainBackdrop } from '@/lib/marketplace/pointProductBackdrop';
+import { segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
 import { createSelectionFromNormalizedMask, growSelection, shrinkSelection } from '@/model/Selection';
 import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
 import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -31,19 +30,6 @@ export interface IsolatePointedObjectOptions {
 
 const WORK_MAX_EDGE = 768;
 const DIRECT_FEATHER_MAX_PIXELS = 4_000_000;
-
-/** Saved-method review needs a complete product. The ordinary pointing tool can also select a detail or background. */
-export function isolatePointedProductMask(source: PixelBuffer, point: { readonly x: number; readonly y: number }): Uint8Array | null {
-  if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1
-    || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
-  const { width, height, data } = source;
-  const rgba = data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  if (!samplePlainBackdrop(rgba, width, height)) return null;
-  const pointed = segmentBusySceneSubject(source, null, { point });
-  if (pointed?.status !== 'cutout' || !guidedMaskIsolatesSingleProduct(source, pointed.alpha, point)
-    || (guidedMaskSubjectShare(rgba, width, height, pointed.alpha) ?? 0) < 0.5) return null;
-  return pointed.alpha;
-}
 
 function clampInt(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.floor(value)));
