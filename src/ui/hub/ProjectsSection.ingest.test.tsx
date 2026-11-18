@@ -9,6 +9,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { projectCardProgressCopy, projectCardStopLabel } from '@/ui/projects/projectCardCopy';
+import { projectIngestScanning } from '@/ui/projects/folderScanCopy';
 
 vi.mock('@/ui/projects/SyncControls', () => ({
   BrowserRefreshButton: () => null,
@@ -97,6 +98,40 @@ afterEach(() => {
 });
 
 describe('Project card import ownership', () => {
+  it('adds all 1,200 folder photos dropped on an existing card', async () => {
+    let resumeRead!: () => void;
+    const reading = new Promise<void>((resolve) => { resumeRead = resolve; });
+    const directory = {
+      kind: 'directory',
+      async *values() {
+        for (let index = 0; index < 1_200; index += 1) {
+          if (index === 100) await reading;
+          const name = `photo-${index.toString()}.png`;
+          yield { kind: 'file', name, getFile: async () => new File(['pixels'], name) };
+        }
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    getHandle.mockResolvedValueOnce(directory);
+    ingest.mockImplementationOnce(async (sources) => ({
+      added: sources.length, skipped: [], total: sources.length, stopped: false,
+    }));
+    renderProjects();
+
+    dropFile('first', 'photo-0.png');
+    try {
+      await screen.findByText(projectIngestScanning(64));
+      expect(screen.getByRole('button', { name: projectCardStopLabel('First project', 'preparing') })).toBeTruthy();
+      expect(ingest).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => resumeRead());
+    }
+
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(ingest.mock.calls[0]?.[1]).toBe('first');
+    expect(ingest.mock.calls[0]?.[0]).toHaveLength(1_200);
+    expect(ingest.mock.calls[0]?.[0][1_199]?.handle?.name).toBe('photo-1199.png');
+  });
+
   it('reserves one card before handle resolution and Stop discards its late selection', async () => {
     const pending = deferredHandle();
     getHandle.mockReturnValue(pending.promise);

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { IngestSummary } from '@/lib/library/bulkIngest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
+import { getHandleFromDataTransferItem, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -39,6 +39,7 @@ vi.mock('@/lib/platform/fsAccess', async (importOriginal) => ({
 }));
 
 vi.mock('@/lib/library/bulkIngest', () => ({
+  isIngestableFileName: (name: string) => name.endsWith('.png'),
   ingestFilesToProject: vi.fn(async () => ({ added: 1, skipped: [], total: 1, stopped: false })),
   ingestSummaryToast: vi.fn(() => 'Added one file.'),
 }));
@@ -52,7 +53,7 @@ import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, projectVersionDescription } from './projectDetailCopy';
-import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING } from './folderScanCopy';
+import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScanning } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
 
@@ -155,11 +156,94 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   ingest.mockClear();
   getHandle.mockReset();
+  vi.mocked(supportsDirectoryPicker).mockReturnValue(false);
   useEditorStore.setState({ hubOpen: true });
   useLibraryStore.setState({ projects: [project()], hubSection: 'projects', hubProjectId: 'project-1', cullRequest: null, projectAutomationProjectId: null });
 });
 
 describe('Project Detail import ownership', () => {
+  it.each(['picker', 'drop'])('hands all 1,200 folder photos to project ingest via %s', async (route) => {
+    const directory = {
+      kind: 'directory',
+      async *values() {
+        for (let index = 0; index < 1_200; index += 1) {
+          const name = `photo-${index.toString()}.png`;
+          yield { kind: 'file', name, getFile: async () => new File(['pixels'], name) };
+        }
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    const write = vi.fn(async (_projectId: string, _refs: readonly LibraryDocumentRef[]) => undefined);
+    useLibraryStore.setState({ addDocumentsToProject: write });
+    const realIngest = await vi.importActual<typeof import('@/lib/library/bulkIngest')>('@/lib/library/bulkIngest');
+    ingest.mockImplementationOnce(realIngest.ingestFilesToProject);
+    const decode = vi.spyOn(await import('@/lib/image/open'), 'openImageFile').mockResolvedValue({
+      originalWidth: 4_000,
+      originalHeight: 3_000,
+      pixels: { width: 1, height: 1, data: new Uint8Array(4) },
+    } as Awaited<ReturnType<typeof import('@/lib/image/open').openImageFile>>);
+    vi.mocked(supportsDirectoryPicker).mockReturnValue(true);
+    vi.stubGlobal('showDirectoryPicker', async () => directory);
+    try {
+      renderDetail(project('project-1', []));
+      if (route === 'picker') {
+        await chooseProjectOption(userEvent.setup(), 'Add folder…');
+      } else {
+        getHandle.mockResolvedValueOnce(directory);
+        dropOnDetail('project-1');
+      }
+      await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(document.querySelector('[data-ingest-progress]')).toBeNull());
+      const sources = ingest.mock.calls[0]![0];
+      expect(sources).toHaveLength(1_200);
+      expect(sources[1_199]?.handle?.name).toBe('photo-1199.png');
+      expect(write.mock.calls.every(([projectId]) => projectId === 'project-1')).toBe(true);
+      const refs = write.mock.calls.flatMap(([, batch]) => batch);
+      expect(refs).toHaveLength(1_200);
+      expect(refs.at(-1)).toMatchObject({ title: 'photo-1199', source: { kind: 'handle', handle: sources[1_199]?.handle } });
+    } finally {
+      decode.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('shows folder scan progress and stops before adding any files', async () => {
+    let resumeRead!: () => void;
+    const reading = new Promise<void>((resolve) => { resumeRead = resolve; });
+    const closed = vi.fn();
+    const read = vi.fn(async (index: number, name: string) => {
+      if (index === 100) await reading;
+      return new File(['pixels'], name);
+    });
+    getHandle.mockResolvedValueOnce({
+      kind: 'directory',
+      async *values() {
+        try {
+          for (let index = 0; index < 1_200; index += 1) {
+            const name = `photo-${index.toString()}.png`;
+            yield { kind: 'file', name, getFile: () => read(index, name) };
+          }
+        } finally {
+          closed();
+        }
+      },
+    } as unknown as FileSystemDirectoryHandle);
+    renderDetail(project('project-1', []));
+
+    dropOnDetail('project-1');
+    try {
+      await screen.findByText(projectIngestScanning(64));
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(101));
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    } finally {
+      await act(async () => resumeRead());
+    }
+
+    expect(closed).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledTimes(101);
+    expect(ingest).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-ingest-progress]')).toBeNull();
+  });
+
   it('makes an unavailable saved source keyboard reachable without opening it', async () => {
     const ref: LibraryDocumentRef = { ...versionedDocument(), source: { kind: 'placeholder', reason: 'remote-pending' } };
     renderDetail(project('project-1', [ref]));

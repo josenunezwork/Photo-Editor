@@ -21,12 +21,15 @@ export interface OpenableFile {
   path: string;
 }
 
-/** Caps for {@link listOpenableFilesInDirectory} — keep folder imports bounded. */
+/** Options for a bounded, optionally cancellable directory scan. */
 export interface DirectoryScanOptions {
   /** Levels to descend; 1 = direct children only. Default 2. */
   maxDepth?: number;
   /** Hard ceiling on files collected. Default 200. */
   maxFiles?: number;
+  signal?: AbortSignal;
+  /** Reports the number of matching files read. The total is unknown while walking. */
+  onProgress?: (found: number) => void;
 }
 
 /**
@@ -39,11 +42,12 @@ export interface DirectoryScanOptions {
  */
 export const DIRECTORY_SCAN_MAX_DEPTH = 2;
 
-/** Files {@link listOpenableFilesInDirectory} collects before it stops. */
+/** Default file cap used when scanning a folder to open editor tabs. */
 export const DIRECTORY_SCAN_MAX_FILES = 200;
 
 const DEFAULT_MAX_DEPTH = DIRECTORY_SCAN_MAX_DEPTH;
 const DEFAULT_MAX_FILES = DIRECTORY_SCAN_MAX_FILES;
+const DIRECTORY_SCAN_SLICE_ENTRIES = 64;
 
 /** The subset of `window` we touch — structural so tests can inject a fake. */
 interface FsAccessWindow {
@@ -200,11 +204,21 @@ export async function listOpenableFilesInDirectory(
 ): Promise<OpenableFile[]> {
   const maxDepth = Math.max(1, options.maxDepth ?? DEFAULT_MAX_DEPTH);
   const maxFiles = Math.max(0, options.maxFiles ?? DEFAULT_MAX_FILES);
+  const { onProgress, signal } = options;
   const collected: OpenableFile[] = [];
 
+  signal?.throwIfAborted();
   if (maxFiles === 0 || typeof directory.values !== 'function') {
     return collected;
   }
+
+  let sliceEntries = 0;
+  let reported = 0;
+  const reportProgress = () => {
+    if (!onProgress || signal?.aborted || collected.length === reported) return;
+    reported = collected.length;
+    onProgress(reported);
+  };
 
   const visit = async (
     dir: FileSystemDirectoryHandle,
@@ -212,28 +226,37 @@ export async function listOpenableFilesInDirectory(
     prefix: string,
   ): Promise<void> => {
     for await (const entry of dir.values()) {
-      if (collected.length >= maxFiles) {
-        return;
-      }
-
+      signal?.throwIfAborted();
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
 
       if (entry.kind === 'file') {
         if (isOpenable(entry.name)) {
           const file = await entry.getFile();
+          signal?.throwIfAborted();
           collected.push({ file, handle: entry, path });
         }
       } else if (entry.kind === 'directory' && depth < maxDepth) {
         await visit(entry, depth + 1, path);
+      }
 
-        if (collected.length >= maxFiles) {
-          return;
-        }
+      if (collected.length >= maxFiles) return;
+      sliceEntries += 1;
+      if (sliceEntries >= DIRECTORY_SCAN_SLICE_ENTRIES && (onProgress || signal)) {
+        sliceEntries = 0;
+        // Promise continuations alone can starve paint and input when reads resolve immediately.
+        // Count all entries so a folder with few matching images still gives Stop a turn.
+        reportProgress();
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        signal?.throwIfAborted();
       }
     }
   };
 
+  onProgress?.(0);
+  signal?.throwIfAborted();
   await visit(directory, 1, '');
+  reportProgress();
+  signal?.throwIfAborted();
 
   return collected;
 }

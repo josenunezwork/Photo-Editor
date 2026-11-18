@@ -16,9 +16,9 @@ const DOCUMENT_IO = read('../canvas/hooks/useDocumentIO.ts');
 
 describe('every folder scan states its bound', () => {
   it('notices a truncated ingest scan in the hub Projects pane', () => {
-    expect(PROJECTS_SECTION).toContain('folderScanWasTruncated(entries.length)');
-    expect(PROJECTS_SECTION).toContain("folderScanLimitNotice('ingest')");
-    expect(PROJECTS_SECTION).toContain('maxFiles: DIRECTORY_SCAN_MAX_FILES');
+    expect(PROJECTS_SECTION).toContain('folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES)');
+    expect(PROJECTS_SECTION).toContain("folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES)");
+    expect(PROJECTS_SECTION).toContain('maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES');
     expect(PROJECTS_SECTION).toContain('maxDepth: DIRECTORY_SCAN_MAX_DEPTH');
     expect(PROJECTS_SECTION).not.toMatch(/maxFiles:\s*200/u);
   });
