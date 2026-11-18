@@ -246,7 +246,7 @@ export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
 }
 
 function run(): void {
-  const errors = evaluateSegmentationLazyArtifact();
+  const errors = evaluateSegmentationLazyArtifact(resolve(process.argv[2] ?? dist));
   if (errors.length > 0) {
     for (const error of errors) console.error(error);
     process.exitCode = 1;

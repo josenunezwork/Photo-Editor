@@ -3,7 +3,7 @@ import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
 import { GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 
-import { GENERAL_IMAGE_WORKER_ORIGIN as ORIGIN } from './workerOrigin';
+import { GENERAL_IMAGE_WORKER_ORIGIN as ORIGIN } from '@/lib/security/imageWorkerOrigin';
 const NETWORK_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET']);
 function transientTransport(error: unknown, reading: boolean): boolean {
   if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) return false;

@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { GeneralImageWorkerHttpError } from '@/lib/automation/generalImage/errors';
 import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringSpend, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringReceipt, type ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';

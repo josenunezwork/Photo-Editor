@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { probeEngineConnection } from './generalImageConnectionProbe';
 import { runEngineProbe } from './runEngineProbe';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
-import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 

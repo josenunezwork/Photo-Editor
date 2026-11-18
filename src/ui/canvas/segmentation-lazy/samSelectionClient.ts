@@ -7,8 +7,8 @@ import {
   type SamSelectionStatus,
 } from '@/lib/segmentation/samSelectionProtocol';
 
-import { METHOD_SAM_MAX_RESPONSE_BYTES, parseMethodSamResponse, type MethodSamRequest, type MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
-import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
+import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 
 export interface SamSelectionClient {
   status(signal: AbortSignal): Promise<SamSelectionStatus>;
@@ -31,7 +31,7 @@ export function createSamSelectionClient(pairingUri: string): SamSelectionClient
   const parsedPairing = pairing(pairingUri);
   if (!parsedPairing) throw new Error('Enter the pairing address printed by the local image worker.');
   const admitted = parsedPairing;
-  async function request(path: 'status' | 'segment' | 'subject', body: unknown, signal: AbortSignal): Promise<unknown> {
+  async function request(path: 'status' | 'segment' | 'subject', body: unknown, limit: number, signal: AbortSignal): Promise<unknown> {
     const payload = body === null ? null : JSON.stringify(body);
     if (payload && new TextEncoder().encode(payload).length > SAM_SELECTION_MAX_WIRE_BYTES) throw new Error('The SAM request exceeds the local worker limit.');
     const response = await fetch(`${admitted.origin}/v1/sam/${path}`, {
@@ -39,7 +39,6 @@ export function createSamSelectionClient(pairingUri: string): SamSelectionClient
       headers: { Authorization: `Bearer ${admitted.token}`, ...(payload === null ? {} : { 'Content-Type': 'application/json' }) },
       body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
     });
-    const limit = body === null ? 4096 : path === 'subject' ? METHOD_SAM_MAX_RESPONSE_BYTES : SAM_SELECTION_MAX_WIRE_BYTES;
     const length = response.headers.get('Content-Length');
     if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) {
       await response.body?.cancel();
@@ -63,14 +62,17 @@ export function createSamSelectionClient(pairingUri: string): SamSelectionClient
     } finally { await reader.cancel().catch(() => undefined); }
   }
   return {
-    async status(signal) { const value = parseSamSelectionStatus(await request('status', null, signal)); if (!value) throw new Error('The local SAM worker returned invalid status.'); return value; },
+    async status(signal) { const value = parseSamSelectionStatus(await request('status', null, 4096, signal)); if (!value) throw new Error('The local SAM worker returned invalid status.'); return value; },
     async segment(input, signal) {
-      const value = parseSamSelectionResponse(await request('segment', input, signal));
+      const value = parseSamSelectionResponse(await request('segment', input, SAM_SELECTION_MAX_WIRE_BYTES, signal));
       if (!value || value.requestId !== input.requestId || value.sourceSha256 !== input.source.sha256 || value.width !== input.source.width || value.height !== input.source.height) throw new Error('The local SAM worker returned an invalid mask.');
       return value;
     },
     async segmentSubject(input, signal) {
-      const value = parseMethodSamResponse(await request('subject', input, signal), input);
+      // Only saved methods use the subject protocol. Ordinary selection can warm without it.
+      const { METHOD_SAM_MAX_RESPONSE_BYTES, parseMethodSamResponse } = await import('@/lib/automation/generalImage/methodSamProtocol');
+      signal.throwIfAborted();
+      const value = parseMethodSamResponse(await request('subject', input, METHOD_SAM_MAX_RESPONSE_BYTES, signal), input);
       if (!value) throw new Error('The local SAM worker returned an invalid subject mask.');
       return value;
     },

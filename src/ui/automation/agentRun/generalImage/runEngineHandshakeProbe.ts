@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import { GENERAL_IMAGE_DISCOVERY_MAX_BYTES, parseGeneralImageDiscovery } from '@/lib/automation/generalImage/discovery';
 import type { EngineProbeInput, EngineProbeResult } from './runEngineProbe';
 

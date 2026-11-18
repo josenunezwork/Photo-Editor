@@ -1,6 +1,6 @@
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { EngineProbeInput, EngineProbeResult } from './runEngineProbe';
-import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/workerOrigin';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 /** `interrupted` = a live transport failed (polling confirms recovery); `capacity` = the engine refused a new pairing. */
